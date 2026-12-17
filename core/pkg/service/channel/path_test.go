@@ -13,15 +13,19 @@ import (
 	"encoding/json/v2"
 	"os"
 	"strconv"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/filter"
@@ -123,6 +127,19 @@ var _ = Describe("Paths", Ordered, func() {
 		},
 	)
 
+	It("Should read a path that holds only digits as a key, in any folder", func(
+		ctx SpecContext,
+	) {
+		Expect(keysAt(ctx, db, channel.MatchPaths(
+			nested.String(),
+			stand+"."+nameOf(ctx, top),
+		))).To(ConsistOf(nested, top))
+	})
+
+	It("Should match nothing at a key that no channel holds", func(ctx SpecContext) {
+		Expect(keysAt(ctx, db, channel.MatchPaths("4294967"))).To(BeEmpty())
+	})
+
 	It("Should match no channel in a folder by its name alone", func(ctx SpecContext) {
 		Expect(keysAt(ctx, db, channel.MatchPaths(nameOf(ctx, top)))).To(BeEmpty())
 	})
@@ -143,6 +160,52 @@ var _ = Describe("Paths", Ordered, func() {
 			"",
 		))).To(BeEmpty())
 	})
+
+	Describe("MatchSiblings", func() {
+		It("Should match a channel at the top by its name", func(ctx SpecContext) {
+			Expect(keysAt(ctx, db, channel.MatchSiblings(
+				group.Sibling{Name: nameOf(ctx, root)},
+			))).To(ConsistOf(root))
+		})
+
+		It("Should match a channel in a folder by the folder and its name", func(
+			ctx SpecContext,
+		) {
+			Expect(keysAt(ctx, db, channel.MatchSiblings(
+				group.Sibling{Parent: standKey, Name: nameOf(ctx, top)},
+			))).To(ConsistOf(top))
+		})
+
+		It("Should match no channel of the name in another folder", func(
+			ctx SpecContext,
+		) {
+			Expect(keysAt(ctx, db, channel.MatchSiblings(
+				group.Sibling{Parent: standKey, Name: nameOf(ctx, root)},
+				group.Sibling{Name: nameOf(ctx, top)},
+			))).To(BeEmpty())
+		})
+	})
+
+	It("Should delete by name only the channel of the name that is not in a folder",
+		func(ctx SpecContext) {
+			name := UniqueChannelName()
+			var atTop, inStand channel.Key
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				atTop = create(tx, ctx, name, nil)
+				inStand = create(tx, ctx, name, &standKey)
+				return nil
+			})).To(Succeed())
+			places := channel.MatchSiblings(
+				group.Sibling{Name: name},
+				group.Sibling{Parent: standKey, Name: name},
+			)
+			Expect(keysAt(ctx, db, places)).To(ConsistOf(atTop, inStand))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).DeleteManyByNames(ctx, []string{name}, false)
+			})).To(Succeed())
+			Expect(keysAt(ctx, db, places)).To(ConsistOf(inStand))
+		},
+	)
 
 	It("Should find a channel and a folder that its transaction staged", func(
 		ctx SpecContext,
@@ -321,4 +384,248 @@ var _ = Describe("Paths over stored duplicates", func() {
 		Expect(at("pt_01")).To(ConsistOf(atTop.Key()))
 		Expect(at("stand.pt_01")).To(ConsistOf(inFolder.Key()))
 	})
+})
+
+var _ = Describe("PathRename", func() {
+	It("Should bind a name to the channel with the highest key and read its path", func(
+		ctx SpecContext,
+	) {
+		fresh := testutil.NewNode(ctx)
+		_, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
+		dir := group.Group{Name: "stand", Scope: resource.TypeChannel}
+		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, &dir)
+		})).To(Succeed())
+		atTop := channel.Channel{
+			Name:        "pt_01",
+			Leaseholder: node.KeyFree,
+			LocalKey:    7,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+		}
+		inFolder := atTop
+		inFolder.LocalKey, inFolder.Group = 8, &dir.Key
+		createStored(ctx, fresh.DB, atTop, inFolder)
+		renames := MustSucceed(channel.PathRename(
+			ctx,
+			fresh.DB,
+			[]channel.Channel{atTop, inFolder},
+			parser.Config{},
+		))
+		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
+		Expect(MustBeOk(renames.Path(inFolder.Key()))).To(Equal("stand.pt_01"))
+		_, folded := renames.Path(atTop.Key())
+		Expect(folded).To(BeFalse())
+		w := channelv1.Rewriter{Renames: renames, Ambient: stl.NewSymbols()}
+		Expect(MustSucceed(w.Rewrite(ctx, channelv1.Source{
+			Text: "return pt_01 * 2",
+			Form: channelv1.FormCalculation,
+		})).Text).To(Equal("return stand.pt_01 * 2"))
+	})
+})
+
+var _ = Describe("ImportRename", func() {
+	var (
+		db           *gorp.DB
+		stand, plant group.Group
+	)
+	BeforeEach(func(ctx SpecContext) {
+		fresh := testutil.NewNode(ctx)
+		db = fresh.DB
+		_, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
+		stand = group.Group{Name: "stand", Scope: resource.TypeChannel}
+		plant = group.Group{Name: "plant", Scope: resource.TypeChannel}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := groupSvc.NewWriter(tx)
+			if err := w.Create(ctx, &stand); err != nil {
+				return err
+			}
+			return w.Create(ctx, &plant)
+		})).To(Succeed())
+	})
+	// stored stores a channel named pt_01 with localKey in folder, or at the top level
+	// when folder is nil.
+	stored := func(ctx SpecContext, localKey channel.LocalKey, folder *group.Group) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name:        "pt_01",
+			Leaseholder: node.KeyFree,
+			LocalKey:    localKey,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+		}
+		if folder != nil {
+			ch.Group = &folder.Key
+		}
+		createStored(ctx, db, ch)
+		return ch
+	}
+	rewrite := func(ctx SpecContext, renames *channelv1.Renames) string {
+		GinkgoHelper()
+		w := channelv1.Rewriter{Renames: renames, Ambient: stl.NewSymbols()}
+		return MustSucceed(w.Rewrite(ctx, channelv1.Source{
+			Text: "return pt_01 * 2",
+			Form: channelv1.FormCalculation,
+		})).Text
+	}
+
+	It("Should write the path of the one channel that holds a name", func(
+		ctx SpecContext,
+	) {
+		inFolder := stored(ctx, 7, &stand)
+		renames := MustSucceed(channel.ImportRename(
+			ctx,
+			db,
+			[]channel.Channel{inFolder},
+			parser.Config{},
+		))
+		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
+		Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
+	})
+
+	It("Should bind the top-level channel of a name that a channel with a higher key "+
+		"in a folder also holds, and keep the name", func(ctx SpecContext) {
+		atTop, inFolder := stored(ctx, 7, nil), stored(ctx, 8, &stand)
+		renames := MustSucceed(channel.ImportRename(
+			ctx,
+			db,
+			[]channel.Channel{atTop, inFolder},
+			parser.Config{},
+		))
+		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(atTop.Key()))
+		_, folded := renames.Path(inFolder.Key())
+		Expect(folded).To(BeFalse())
+		Expect(rewrite(ctx, renames)).To(Equal("return pt_01 * 2"))
+	})
+
+	It("Should keep a name that channels in several folders hold, with no path", func(
+		ctx SpecContext,
+	) {
+		inStand, inPlant := stored(ctx, 7, &stand), stored(ctx, 8, &plant)
+		renames := MustSucceed(channel.ImportRename(
+			ctx,
+			db,
+			[]channel.Channel{inStand, inPlant},
+			parser.Config{},
+		))
+		key := MustBeOk(renames.Bound("pt_01"))
+		Expect(key).To(BeElementOf(inStand.Key(), inPlant.Key()))
+		_, folded := renames.Path(key)
+		Expect(folded).To(BeFalse())
+		Expect(rewrite(ctx, renames)).To(Equal("return pt_01 * 2"))
+	})
+})
+
+var _ = Describe("Create over stored duplicates", func() {
+	var (
+		db              *gorp.DB
+		svc             *channel.Service
+		dir             group.Group
+		atTop, inFolder channel.Channel
+	)
+	BeforeEach(func(ctx SpecContext) {
+		fresh := testutil.NewNode(ctx)
+		db = fresh.DB
+		cfg, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
+		dir = group.Group{Name: "stand", Scope: resource.TypeChannel}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, &dir)
+		})).To(Succeed())
+		atTop = channel.Channel{
+			Name:        "pt_01",
+			Leaseholder: node.KeyFree,
+			LocalKey:    7,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+		}
+		inFolder = atTop
+		inFolder.LocalKey, inFolder.Group = 8, &dir.Key
+		createStored(ctx, db, atTop, inFolder)
+		svc = MustOpen(channel.OpenService(ctx, cfg))
+	})
+
+	It("Should retrieve a channel by its key before the namesake in its folder", func(
+		ctx SpecContext,
+	) {
+		retrieveOrCreate := func(ch channel.Channel) channel.Key {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					Create(ctx, &ch, channel.RetrieveIfNameExists())
+			})).To(Succeed())
+			return ch.Key()
+		}
+		Expect(retrieveOrCreate(atTop)).To(Equal(atTop.Key()))
+		byKey := inFolder
+		byKey.Group = nil
+		Expect(retrieveOrCreate(byKey)).To(Equal(inFolder.Key()))
+		byName := byKey
+		byName.LocalKey = 0
+		Expect(retrieveOrCreate(byName)).To(Equal(atTop.Key()))
+	})
+
+	It("Should retrieve a channel by its key and the namesake at its place in one "+
+		"create", func(ctx SpecContext) {
+		byKey := inFolder
+		byKey.Group = nil
+		byName := byKey
+		byName.LocalKey = 0
+		chs := []channel.Channel{byKey, byName}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+		})).To(Succeed())
+		Expect(channel.KeysFromChannels(chs)).
+			To(Equal(channel.Keys{inFolder.Key(), atTop.Key()}))
+	})
+
+	It("Should refuse a create that names one stored channel twice by its key", func(
+		ctx SpecContext,
+	) {
+		byKey := inFolder
+		byKey.Group = nil
+		chs := []channel.Channel{byKey, byKey}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+		})).To(MatchError(ContainSubstring(
+			"duplicate channel name 'pt_01' in request",
+		)))
+	})
+
+	It("Should create a channel whose key holds a channel of another name", func(
+		ctx SpecContext,
+	) {
+		renamed := atTop
+		renamed.Name = "pt_03"
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				Create(ctx, &renamed, channel.RetrieveIfNameExists())
+		})).To(Succeed())
+		Expect(renamed.Key()).ToNot(Equal(atTop.Key()))
+		Expect(renamed.Name).To(Equal("pt_03"))
+	})
+})
+
+var _ = Describe("Path", func() {
+	stand := group.Group{Key: uuid.New(), Name: "stand"}
+	sensors := group.Group{Key: uuid.New(), Name: "sensors"}
+	refused := func(id resource.ID) bool { return id != sensors.ResourceID() }
+
+	DescribeTable("Should report whether a subject can see each folder of a path",
+		func(p channel.Path, visible bool) {
+			Expect(p.Visible(refused)).To(Equal(visible))
+		},
+		Entry(
+			"through folders that the subject can see",
+			channel.Path{Folders: group.Path{stand}, Name: "pt"},
+			true,
+		),
+		Entry(
+			"through a folder that the subject cannot see",
+			channel.Path{Folders: group.Path{stand, sensors}, Name: "pt"},
+			false,
+		),
+		Entry("at the top level", channel.Path{Name: "pt"}, true),
+	)
 })

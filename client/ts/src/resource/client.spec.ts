@@ -18,7 +18,7 @@ import { lineplot } from "@/lineplot";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { status } from "@/status";
-import { createTestClient } from "@/testutil";
+import { createTestClient, subscribeSearch, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -91,16 +91,14 @@ describe("Resource", () => {
     const subscribe = async (
       params: resource.SearchParams,
     ): Promise<() => resource.Resource[] | undefined> => {
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       return () => list.getCached()?.records;
     };
 
-    // The Core holds groups from other specs, so the list takes the most it can.
     it("should add a created resource to a subscribed list", async () => {
-      const read = await subscribe({ searchTerm: "", types: ["group"], limit: 1000 });
-      const g = await createGroup(randomToken());
+      const token = randomToken();
+      const read = await subscribe({ searchTerm: token, types: ["group"] });
+      const g = await createGroup(token);
       await expect.poll(() => read()?.map((r) => r.id)).toContainEqual(g);
     });
 
@@ -111,8 +109,8 @@ describe("Resource", () => {
         types: ["channel"],
         limit: 50,
       });
-      const builtIn = await client.channels.retrieve(channel.SET_CHANNEL_NAME);
-      const id = channel.resourceID(builtIn.key);
+      const builtin = await client.channels.retrieve(channel.SET_CHANNEL_NAME);
+      const id = channel.resourceID(builtin.key);
       await client.resources.retrieve(id);
       expect(read()?.map((r) => r.id)).not.toContainEqual(id);
     });
@@ -157,6 +155,7 @@ describe("Resource", () => {
       const list = client.resources.watch(params);
       const off = list.onChange(() => {});
       await list.retrieve();
+      await waitForStreamLive(client.connection);
       off();
       const left = performance.now();
       const inGrace = () => ({
@@ -227,6 +226,7 @@ describe("Resource", () => {
       });
       onTestFinished(off);
       await client.resources.retrieve(id);
+      await waitForStreamLive(client.connection);
       await client.lineplots.rename(plot.key, "renamed");
       await expect.poll(() => latest?.name).toEqual("renamed");
     });
@@ -246,6 +246,7 @@ describe("Resource", () => {
       });
       onTestFinished(off);
       await client.resources.retrieve(ids);
+      await waitForStreamLive(client.connection);
       await client.lineplots.rename(plot.key, "renamed");
       await expect.poll(() => latest?.map((r) => r.name)).toEqual(["renamed"]);
     });
@@ -263,6 +264,7 @@ describe("Resource", () => {
       });
       onTestFinished(off);
       await client.resources.retrieve(ids);
+      await waitForStreamLive(client.connection);
       await client.lineplots.delete(plot.key);
       await expect.poll(() => latest).toEqual([]);
     });
@@ -280,6 +282,7 @@ describe("Resource", () => {
       });
       onTestFinished(off);
       await client.resources.retrieve(ids);
+      await waitForStreamLive(client.connection);
       await client.statuses.delete(key);
       await expect.poll(() => latest).toEqual([]);
       await set();
@@ -300,6 +303,7 @@ describe("Resource", () => {
       });
       onTestFinished(off);
       await client.resources.retrieve(ids);
+      await waitForStreamLive(client.connection);
       await client.statuses.delete(first);
       await expect.poll(() => latest?.map((r) => r.name)).toEqual([second]);
       await set(first);
@@ -346,6 +350,7 @@ describe("Resource", () => {
         deleted = !query.isLive(answer);
       });
       onTestFinished(off);
+      await waitForStreamLive(client.connection);
       await client.statuses.delete(key);
       await expect.poll(() => deleted).toBe(true);
       await set();

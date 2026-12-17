@@ -141,4 +141,30 @@ describe("LabJack.Device.useListenForChanges", async () => {
       ).toBe(false);
     });
   });
+
+  describe("SCANNER.hasConfiguredDevice", () => {
+    const createOnRack = async (identifier: string): Promise<number> => {
+      const r = await driver.racks.create({ name: uniqueName("labjack_rack") });
+      await driver.labjack.devices.create({
+        rack: r.key,
+        name: uniqueName("labjack_dev"),
+        serial: Math.floor(Math.random() * 400_000) * 10_000 + 6,
+        connection: "LJM_ctUSB",
+        model: "t7",
+        ports: { model: "t7" },
+        identifier,
+      });
+      return r.key;
+    };
+
+    it("should find a rack with a device that has an identifier", async () => {
+      const r = await createOnRack("dev1");
+      expect(await LabJack.Device.SCANNER.hasConfiguredDevice(client, r)).toBe(true);
+    });
+
+    it("should not find a rack whose devices have no identifier", async () => {
+      const r = await createOnRack("");
+      expect(await LabJack.Device.SCANNER.hasConfiguredDevice(client, r)).toBe(false);
+    });
+  });
 });

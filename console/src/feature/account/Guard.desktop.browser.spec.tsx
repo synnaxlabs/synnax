@@ -237,7 +237,7 @@ describe("Account.Guard", () => {
     expect(url.searchParams.get("state")).toBe("minted");
   });
 
-  it("should let the user retry a log in whose fingerprint read failed", async () => {
+  it("should let the user retry a login whose fingerprint read failed", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     let statuses: Status.NotificationSpec[] = [];
     const { wrapper } = await createConsoleWrapper({ client: null });

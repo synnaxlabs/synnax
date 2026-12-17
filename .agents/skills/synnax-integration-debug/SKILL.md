@@ -49,7 +49,7 @@ the browser under "Artifacts" at the bottom.
    server log. This is the highest-signal-per-token entry point. Read it first.
 2. **Cross-reference `summary.json`** for run-level stats and the exact per-test bundle
    path. Failures and timeouts are the ones to triage.
-3. **For each failure still ambiguous after step 1, drill into `tests/CASE/`**
+3. **For each failure still ambiguous after step 1, drill into its `bundle_dir`**
    (`trace.zip` + sliced `server.log` + screenshots/exports). The trace CLI cheatsheet
    below is for when you need to inspect DOM at a specific action or compare snapshots.
 4. **Cross-reference the server log slice** for backend cause of any 4xx/5xx the trace
@@ -92,7 +92,10 @@ Fields:
 
 - `case` -> registry path like `console/pages/open_close`
 - `name` -> display name (a renamed test has the bundle `tests/<case> (<name>)/`)
-- `status` -> `PASSED`, `FLAKY`, `SKIPPED`, `FAILED`, `TIMEOUT`, `KILLED`
+- `status` -> `PASSED`, `FLAKY`, `SKIPPED`, `FAILED`, `TIMEOUT`, `KILLED`. A `FLAKY`
+  test failed, then passed on a retry. A test that ran again, as a retry or as a peer of
+  one, has a second bundle with ` (attempt 2)` after its name, such as
+  `tests/<case> (attempt 2)/`. `bundle_dir` names the bundle of the last attempt.
 - `started_at` / `ended_at` -> ISO UTC; use these to correlate with external logs
 - `duration_s` -> wall-clock seconds
 - `error_message` -> populated when the test called `self.fail(msg)`

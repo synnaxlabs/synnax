@@ -24,6 +24,7 @@ import { User } from "@/feature/user";
 import { answerMethods } from "@/platform/core/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
+import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   awaitGranted,
@@ -44,7 +45,7 @@ interface Login {
   as: Synnax;
 }
 
-const loginAs = async (roleName: string): Promise<Login> => {
+const logInAs = async (roleName: string): Promise<Login> => {
   const roles = await client.access.roles.retrieve({});
   const role = roles.find((r) => r.name === roleName);
   if (role == null) throw new Error(`no role named ${roleName}`);
@@ -67,15 +68,15 @@ const renderAs = async (
   });
 };
 
-const type = async (placeholder: string, value: string): Promise<void> => {
-  fireEvent.change(await screen.findByPlaceholderText(placeholder), {
+const type = async (label: string, value: string): Promise<void> => {
+  fireEvent.change(await screen.findByLabelText(new RegExp(`^${label}`)), {
     target: { value },
   });
 };
 
 describe("User.ProfileSettings", () => {
   it("should rename the logged-in user when the name field loses focus", async () => {
-    const { u, as } = await loginAs("Owner");
+    const { u, as } = await logInAs("Owner");
     await awaitGranted(as, user.resourceID(u.key), "update");
     await renderAs(as, <User.ProfileSettings />);
     const input = await screen.findByRole("textbox", { name: "Name" });
@@ -86,29 +87,45 @@ describe("User.ProfileSettings", () => {
   });
 
   it("should show the name as text to a user who cannot rename users", async () => {
-    const { u, as } = await loginAs("Engineer");
+    const { u, as } = await logInAs("Engineer");
     await renderAs(as, <User.ProfileSettings />);
     expect(await screen.findByText(u.name)).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
   });
 
   it("should show the username of the selected Core connection", async () => {
-    const { as } = await loginAs("Engineer");
+    const { as } = await logInAs("Engineer");
     const core = createCore("Local", { username: uniqueName("login") });
     await renderAs(as, <User.ProfileSettings />, createCoreState([core], core.key));
     expect(await screen.findByText(core.username)).toBeTruthy();
   });
 
   it("should hide the username of a Core logged in through a provider", async () => {
-    const { as } = await loginAs("Engineer");
+    const { as } = await logInAs("Engineer");
     const core = createCore("Local", { username: "" });
     await renderAs(as, <User.ProfileSettings />, createCoreState([core], core.key));
     await screen.findByText("Name");
     expect(screen.queryByText("Username")).toBeNull();
   });
 
+  it("should log out of the selected Core", async () => {
+    const { as } = await logInAs("Engineer");
+    const core = createCore("Local");
+    const { wrapper, store } = await createConsoleWrapper({
+      client: as,
+      preloadedState: createCoreState([core], core.key),
+    });
+    await act(async () => {
+      render(<User.ProfileSettings />, { wrapper });
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+    await waitFor(() =>
+      expect(Session.Core.selectSelected(store.getState())).toBeUndefined(),
+    );
+  });
+
   it("should change the logged-in user's password", async () => {
-    const { username, as } = await loginAs("Engineer");
+    const { username, as } = await logInAs("Engineer");
     await renderAs(as, <User.ProfileSettings />);
     const next = "changed123";
     await type("Current password", PASSWORD);
@@ -124,7 +141,7 @@ describe("User.ProfileSettings", () => {
 
   it("should hide the password card when the Core refuses passwords", async () => {
     answerMethods(["api_key"]);
-    const { as } = await loginAs("Engineer");
+    const { as } = await logInAs("Engineer");
     await renderAs(as, <User.ProfileSettings />);
     await screen.findByText("Name");
     await waitFor(() => expect(screen.queryByText("Password")).toBeNull());
@@ -146,7 +163,7 @@ describe("User.ProfileSettings", () => {
     const as = createScriptClient(token);
     await renderAs(as, <User.ProfileSettings />);
     expect(await screen.findByText("Create password")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("Current password")).toBeNull();
+    expect(screen.queryByLabelText(/^Current password/)).toBeNull();
   });
 });
 
@@ -166,7 +183,7 @@ describe("User.ProfileSettings sign-in", () => {
   // No provider backs the test Core, so the client reads and unlinks a stand-in link.
   const renderEngineer = async () => {
     answerMethods(["password", "api_key", "oidc"], [LINKED, UNLINKED]);
-    const { u, as } = await loginAs("Engineer");
+    const { u, as } = await logInAs("Engineer");
     const link: auth.oidc.Link = {
       key: uuid.create(),
       user: u.key,
@@ -190,7 +207,7 @@ describe("User.ProfileSettings sign-in", () => {
   it("should show an Engineer their password form and provider accounts", async () => {
     await renderEngineer();
     expect(screen.getByText("Sign-in")).toBeTruthy();
-    expect(await screen.findByPlaceholderText("Current password")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Current password/)).toBeTruthy();
     // the providers load after the links
     expect(await screen.findByText(`Link ${UNLINKED.provider}`)).toBeTruthy();
     expect(screen.getByText(LINKED.provider)).toBeTruthy();
@@ -208,16 +225,16 @@ describe("User.ProfileSettings sign-in", () => {
 
   it("should hide provider accounts when the Core refuses OIDC", async () => {
     answerMethods(["password", "api_key"]);
-    const { as } = await loginAs("Engineer");
+    const { as } = await logInAs("Engineer");
     await renderAs(as, <User.ProfileSettings />);
-    await screen.findByPlaceholderText("Current password");
+    await screen.findByLabelText(/^Current password/);
     expect(screen.queryByText("Provider accounts")).toBeNull();
   });
 });
 
 describe("User.KeySettings", () => {
   it("should create an API key for the logged-in user", async () => {
-    const { u, as } = await loginAs("Engineer");
+    const { u, as } = await logInAs("Engineer");
     await renderAs(
       as,
       <>
@@ -229,6 +246,8 @@ describe("User.KeySettings", () => {
     fireEvent.click(findButton("Create key"));
     const name = uniqueName("key");
     await type("Key name", name);
+    // Create waits for the expiry choices.
+    await screen.findByText("Custom");
     fireEvent.click(findButton("Create"));
     await screen.findByText(`Copy the key for ${name}`);
     // Copying the token is the main action, so its button carries a label.
@@ -241,7 +260,7 @@ describe("User.KeySettings", () => {
   });
 
   it("should delete an API key from its menu after confirming", async () => {
-    const { u, as } = await loginAs("Engineer");
+    const { u, as } = await logInAs("Engineer");
     const { key } = await as.auth.apiKeys.create({ name: uniqueName("key") });
     await renderAs(
       as,

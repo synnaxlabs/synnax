@@ -13,7 +13,9 @@ package ni
 
 import (
 	"context"
+	"reflect"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -27,9 +29,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -69,7 +73,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("ni.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -83,19 +87,23 @@ type Service struct {
 	// Devices stores NI devices.
 	Devices *device.Service
 	// AnalogRead stores ni_analog_read task configuration records.
-	AnalogRead *config.Service[AnalogReadConfig]
+	AnalogRead *config.Service[AnalogReadConfig, *AnalogReadConfig]
 	// AnalogWrite stores ni_analog_write task configuration records.
-	AnalogWrite *config.Service[AnalogWriteConfig]
+	AnalogWrite *config.Service[AnalogWriteConfig, *AnalogWriteConfig]
 	// CounterRead stores ni_counter_read task configuration records.
-	CounterRead *config.Service[CounterReadConfig]
+	CounterRead *config.Service[CounterReadConfig, *CounterReadConfig]
 	// DigitalRead stores ni_digital_read task configuration records.
-	DigitalRead *config.Service[DigitalReadConfig]
+	DigitalRead *config.Service[DigitalReadConfig, *DigitalReadConfig]
 	// DigitalWrite stores ni_digital_write task configuration records.
-	DigitalWrite *config.Service[DigitalWriteConfig]
+	DigitalWrite *config.Service[DigitalWriteConfig, *DigitalWriteConfig]
 	// Scanner stores ni_scanner task configuration records.
-	Scanner *config.Service[ScanConfig]
+	Scanner *config.Service[ScanConfig, *ScanConfig]
 	closer  xio.MultiCloser
 }
+
+// danglingDevices clears each config reference to a device that did not move into the
+// typed device table, such as a dropped device.
+const danglingDevices = "v63_ni_config_dangling_devices"
 
 // OpenService opens the NI service with the provided configuration. If error is nil,
 // the service is ready for use and must be closed by calling Close to prevent resource
@@ -137,15 +145,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.AnalogRead, err = config.OpenService(
-		ctx, config.ServiceConfig[AnalogReadConfig]{
+		ctx, config.ServiceConfig[AnalogReadConfig, *AnalogReadConfig]{
 			DB:         cfg.DB,
 			References: analogReadConfigReferences(),
 			Migrations: []gorp.Migration{
 				v3.AnalogReadMigration,
 				v4.AnalogReadMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_read",
+			Rates:           analogReadRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.AnalogReadConfigLadder,
 			Legacy:          &legacy.AnalogRead,
@@ -153,9 +163,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:      (*AnalogReadConfig).Patch,
 			HashEntry:       (*AnalogReadConfig).HashContent,
 			ValidateEntry: func(c *AnalogReadConfig) error {
-				v := validate.New("ni.AnalogReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+				config.ValidateReadSize(
+					v, c.SampleRate, c.StreamRate, lo.CountBy(c.Channels, aiEnabled),
+				)
 				return v.Error()
 			},
 		},
@@ -163,15 +176,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.AnalogWrite, err = config.OpenService(
-		ctx, config.ServiceConfig[AnalogWriteConfig]{
+		ctx, config.ServiceConfig[AnalogWriteConfig, *AnalogWriteConfig]{
 			DB:         cfg.DB,
 			References: analogWriteConfigReferences(),
 			Migrations: []gorp.Migration{
 				v3.AnalogWriteMigration,
 				v4.AnalogWriteMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_write",
+			Rates:           analogWriteRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.AnalogWriteConfigLadder,
 			Legacy:          &legacy.AnalogWrite,
@@ -184,15 +199,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.CounterRead, err = config.OpenService(
-		ctx, config.ServiceConfig[CounterReadConfig]{
+		ctx, config.ServiceConfig[CounterReadConfig, *CounterReadConfig]{
 			DB:         cfg.DB,
 			References: counterReadConfigReferences(),
 			Migrations: []gorp.Migration{
 				v3.CounterReadMigration,
 				v4.CounterReadMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_counter_read",
+			Rates:           counterReadRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.CounterReadConfigLadder,
 			Legacy:          &legacy.CounterRead,
@@ -200,9 +217,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:      (*CounterReadConfig).Patch,
 			HashEntry:       (*CounterReadConfig).HashContent,
 			ValidateEntry: func(c *CounterReadConfig) error {
-				v := validate.New("ni.CounterReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+				config.ValidateReadSize(
+					v,
+					c.SampleRate,
+					c.StreamRate,
+					lo.CountBy(
+						c.Channels,
+						func(ch CIChannel) bool { return !ch.Base().Disabled },
+					),
+				)
 				return v.Error()
 			},
 		},
@@ -210,15 +236,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.DigitalRead, err = config.OpenService(
-		ctx, config.ServiceConfig[DigitalReadConfig]{
+		ctx, config.ServiceConfig[DigitalReadConfig, *DigitalReadConfig]{
 			DB:         cfg.DB,
 			References: digitalReadConfigReferences(),
 			Migrations: []gorp.Migration{
 				v3.DigitalReadMigration,
 				v4.DigitalReadMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_read",
+			Rates:           digitalReadRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.DigitalReadConfigLadder,
 			Legacy:          &legacy.Digital,
@@ -226,9 +254,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:      (*DigitalReadConfig).Patch,
 			HashEntry:       (*DigitalReadConfig).HashContent,
 			ValidateEntry: func(c *DigitalReadConfig) error {
-				v := validate.New("ni.DigitalReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+				config.ValidateReadSize(
+					v,
+					c.SampleRate,
+					c.StreamRate,
+					lo.CountBy(
+						c.Channels,
+						func(ch DIChannel) bool { return !ch.Disabled },
+					),
+				)
 				return v.Error()
 			},
 		},
@@ -236,15 +273,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.DigitalWrite, err = config.OpenService(
-		ctx, config.ServiceConfig[DigitalWriteConfig]{
+		ctx, config.ServiceConfig[DigitalWriteConfig, *DigitalWriteConfig]{
 			DB:         cfg.DB,
 			References: digitalWriteConfigReferences(),
 			Migrations: []gorp.Migration{
 				v3.DigitalWriteMigration,
 				v4.DigitalWriteMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_write",
+			Rates:           digitalWriteRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.DigitalWriteConfigLadder,
 			Legacy:          &legacy.Digital,
@@ -257,10 +296,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scanner, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_scanner",
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scanner,
@@ -290,4 +330,44 @@ func (s *Service) Stores() []config.Store {
 		s.DigitalWrite,
 		s.Scanner,
 	}
+}
+
+func analogReadRates(c *AnalogReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func counterReadRates(c *CounterReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func digitalReadRates(c *DigitalReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func analogWriteRates(c *AnalogWriteConfig) []*telem.Rate {
+	return []*telem.Rate{&c.StateRate, &c.ExecutionRate}
+}
+
+func digitalWriteRates(c *DigitalWriteConfig) []*telem.Rate {
+	return []*telem.Rate{&c.StateRate, &c.ExecutionRate}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
+}
+
+// aiEnabled returns false when ch is disabled. Every analog input variant has a
+// Disabled
+// field, but the built-in temperature variant does not embed BaseAIChannel, so no
+// generated accessor reaches it.
+func aiEnabled(ch AIChannel) bool {
+	v := reflect.ValueOf(ch.Variant)
+	if v.Kind() != reflect.Struct {
+		return true
+	}
+	disabled := v.FieldByName("Disabled")
+	if !disabled.IsValid() {
+		panic(errors.Newf("analog input variant %T has no Disabled field", ch.Variant))
+	}
+	return !disabled.Bool()
 }

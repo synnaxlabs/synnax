@@ -13,6 +13,7 @@ package log
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -41,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.log")
+	v := validate.New()
 	v.NotNil("log", c.Log)
 	return v.Error()
 }
@@ -71,6 +72,39 @@ type (
 		Logs []log.Log `json:"logs"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Logs, func(e log.Log, _ int) resource.ID {
+		return log.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the logs of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, log.Key] {
+	return bind.Replay[CreateResponse, log.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []log.Key {
+			return lo.Map(res.Logs, func(e log.Log, _ int) log.Key { return e.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[log.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(log.MatchKeys(rec.Keys...)).
+				Entries(&res.Logs).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates the logs. It returns an error wrapping validate.ErrValidation when a
 // log with one of their keys exists.
@@ -103,13 +137,11 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	added, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
-	if err != nil {
-		return DispatchResponse{}, err
-	}
-	return DispatchResponse{Actions: added}, nil
+	return actions.Added(
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -129,7 +161,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Logs))
 	if err != nil {
 		return RetrieveResponse{}, err

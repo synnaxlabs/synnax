@@ -102,6 +102,26 @@ describe("symbol editor spec", () => {
       );
     });
 
+    it("should return the motion of a part over a later motion of the drawing", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "a", part: "body", motion: { type: "spin", rate: 1 } },
+        { key: "b", motion: { type: "flow", rate: 2 } },
+      ];
+      const spec = { looks, states: STATES };
+      expect(Spec.effective(spec, "body", "motion", at(0))).toEqual(looks[0].motion);
+      expect(Spec.effective(spec, "seat", "motion", at(0))).toEqual(looks[1].motion);
+    });
+
+    it("should return the blink of a part over a later blink of the drawing", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "a", part: "body", when: equals(0), blink: { period: 1e9 } },
+        { key: "b", blink: { period: 2e9 } },
+      ];
+      const spec = { looks, states: STATES };
+      expect(Spec.effective(spec, "body", "blink", at(0))).toEqual(looks[0].blink);
+      expect(Spec.effective(spec, "body", "blink", at(1))).toEqual(looks[1].blink);
+    });
+
     it("should not count the looks of a part for the whole drawing", () => {
       const looks: schematic.symbol.Look[] = [
         { key: "a", part: "body", fill: fixed(RED) },

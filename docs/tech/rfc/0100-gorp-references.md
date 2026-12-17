@@ -396,8 +396,9 @@ PagerDuty `status` key) and `channel.index`. Each phase stacks on the one before
 4. The device chassis policy: `cascade` for discovered modules, or `detach` for
    hand-made chassis.
 5. Whether `group.scope` can go once each group has a parent or a member.
-6. Whether a task config keeps `restrict` on its channels and devices, or moves to
-   `detach` with a binding the task form shows as broken.
+6. Answered: a task config keeps `restrict` on its channels and devices, and the impact
+   plan offers an explicit `drop` that removes each entry that holds a deleted record
+   (RFC 0119 §4.11).
 
 ## 8 What this RFC does not cover
 

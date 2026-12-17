@@ -20,8 +20,9 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Progress } from "@synnaxlabs/lyra/progress";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
 import { Rack } from "@synnaxlabs/pluto";
 import {
   type KeyboardEvent,
@@ -35,6 +36,14 @@ import {
 import { useDispatch } from "react-redux";
 
 import { CSS } from "@/platform/css";
+import {
+  BACK_COMMAND,
+  EDIT_PATH_COMMAND,
+  FILTER_COMMAND,
+  FORWARD_COMMAND,
+  HIDDEN_FILES_COMMAND,
+  UP_COMMAND,
+} from "@/platform/file-browser/commands";
 import {
   COLUMNS,
   Entries,
@@ -60,7 +69,6 @@ import { Places, placesOf } from "@/platform/file-browser/Places";
 import { useSession } from "@/platform/file-browser/Provider";
 import type { Session, Snapshot } from "@/platform/file-browser/session";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 import { FileBrowser } from "@/session/file-browser";
 
 const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
@@ -108,7 +116,31 @@ export interface ModalParams {
   path?: string;
 }
 
-const HIDDEN_FILES_TRIGGER: PTriggers.Trigger = ["Control", "Shift", "Period"];
+interface CommandsProps {
+  onBack: () => void;
+  onForward: () => void;
+  onUp: () => void;
+  onEditPath: () => void;
+  onFilter: () => void;
+  onToggleHidden: () => void;
+}
+
+const Commands = ({
+  onBack,
+  onForward,
+  onUp,
+  onEditPath,
+  onFilter,
+  onToggleHidden,
+}: CommandsProps): null => {
+  Shortcut.useCommand(BACK_COMMAND, onBack);
+  Shortcut.useCommand(FORWARD_COMMAND, onForward);
+  Shortcut.useCommand(UP_COMMAND, onUp);
+  Shortcut.useCommand(EDIT_PATH_COMMAND, onEditPath);
+  Shortcut.useCommand(FILTER_COMMAND, onFilter);
+  Shortcut.useCommand(HIDDEN_FILES_COMMAND, onToggleHidden);
+  return null;
+};
 
 const Content = ({
   close,
@@ -314,42 +346,11 @@ const Content = ({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
-    // The path field keeps the keys it edits with.
-    if (editing != null) return;
-    const mod = e.metaKey || e.ctrlKey;
-    const key = e.key.toLowerCase();
-    // The filter keeps the arrow keys that move its caret.
-    const inInput = e.target instanceof HTMLInputElement;
-    if (e.key === "Escape" && query !== "") {
-      // The filter clears first, so the dialog stays open.
-      e.preventDefault();
-      e.stopPropagation();
-      setQuery("");
-    } else if ((e.ctrlKey && key === "l") || (mod && e.shiftKey && key === "g")) {
-      e.preventDefault();
-      setEditing(withSeparator(path));
-    } else if (
-      (!inInput && e.altKey && e.key === "ArrowLeft") ||
-      (e.metaKey && e.key === "[")
-    ) {
-      e.preventDefault();
-      back();
-    } else if (
-      (!inInput && e.altKey && e.key === "ArrowRight") ||
-      (e.metaKey && e.key === "]")
-    ) {
-      e.preventDefault();
-      forward();
-    } else if (!inInput && (e.altKey || e.metaKey) && e.key === "ArrowUp") {
-      e.preventDefault();
-      up();
-    } else if (mod && key === "f") {
-      e.preventDefault();
-      filterRef.current?.focus();
-    } else if (mod && e.shiftKey && e.code === "Period") {
-      e.preventDefault();
-      setHiddenShown((shown) => !shown);
-    }
+    // The filter clears first, so the dialog stays open. The path field keeps Escape.
+    if (editing != null || e.key !== "Escape" || query === "") return;
+    e.preventDefault();
+    e.stopPropagation();
+    setQuery("");
   };
   const handleFilterKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
     // The filter keeps the focus while Escape clears it.
@@ -375,9 +376,9 @@ const Content = ({
         <Text.Text level="small" status="error">
           {failure.message}
         </Text.Text>
-        <Text.Text level="small" color={10}>
+        <Status.Description level="small" color={10}>
           {failure.description}
-        </Text.Text>
+        </Status.Description>
         <Flex.Box x gap="small">
           <Button.Button
             variant="text"
@@ -476,6 +477,17 @@ const Content = ({
   const rackName = rackResult.variant === "success" ? rackResult.data.name : null;
   return (
     <Modal.Frame className={CSS.BE("file-browser", "frame")} onKeyDown={handleKeyDown}>
+      {/* The path field keeps the keys it edits with. */}
+      {editing == null && (
+        <Commands
+          onBack={back}
+          onForward={forward}
+          onUp={up}
+          onEditPath={() => setEditing(withSeparator(path))}
+          onFilter={() => filterRef.current?.focus()}
+          onToggleHidden={() => setHiddenShown((shown) => !shown)}
+        />
+      )}
       <Modal.Header icon={<Icon.Folder />}>
         {rackName == null ? "Browse files" : ["Browse files", rackName]}
       </Modal.Header>
@@ -504,9 +516,9 @@ const Content = ({
                   textColor={9}
                   aria-label="Back"
                   tooltip={
-                    <PTriggers.Text trigger={["Alt", "ArrowLeft"]} level="small">
+                    <Shortcut.Text command={BACK_COMMAND} level="small">
                       Back
-                    </PTriggers.Text>
+                    </Shortcut.Text>
                   }
                   disabled={history.index === 0}
                   onClick={back}
@@ -519,9 +531,9 @@ const Content = ({
                   textColor={9}
                   aria-label="Forward"
                   tooltip={
-                    <PTriggers.Text trigger={["Alt", "ArrowRight"]} level="small">
+                    <Shortcut.Text command={FORWARD_COMMAND} level="small">
                       Forward
-                    </PTriggers.Text>
+                    </Shortcut.Text>
                   }
                   disabled={history.index >= history.stack.length - 1}
                   onClick={forward}
@@ -534,9 +546,9 @@ const Content = ({
                   textColor={9}
                   aria-label="Up"
                   tooltip={
-                    <PTriggers.Text trigger={["Alt", "ArrowUp"]} level="small">
+                    <Shortcut.Text command={UP_COMMAND} level="small">
                       Up
-                    </PTriggers.Text>
+                    </Shortcut.Text>
                   }
                   disabled={!canGoUp}
                   onClick={up}
@@ -572,9 +584,9 @@ const Content = ({
                   size="small"
                   textColor={hiddenShown ? 11 : 9}
                   tooltip={
-                    <PTriggers.Text trigger={HIDDEN_FILES_TRIGGER} level="small">
+                    <Shortcut.Text command={HIDDEN_FILES_COMMAND} level="small">
                       {hiddenShown ? "Hide hidden files" : "Show hidden files"}
-                    </PTriggers.Text>
+                    </Shortcut.Text>
                   }
                   aria-label="Hidden files"
                   aria-pressed={hiddenShown}
@@ -627,7 +639,7 @@ const Content = ({
           <Button.Button
             variant="outlined"
             onClick={() => close()}
-            triggerIndicator={PTriggers.ESCAPE}
+            shortcut={Shortcut.CANCEL_COMMAND}
           >
             Cancel
           </Button.Button>
@@ -637,8 +649,8 @@ const Content = ({
             onClick={() => {
               if (picked != null) pick(picked);
             }}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Select
           </Button.Button>

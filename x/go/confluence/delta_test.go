@@ -26,9 +26,9 @@ var _ = Describe("Delta", func() {
 	)
 	BeforeEach(func() {
 		inputOne = NewStream[int](1)
-		outputOne = NewStream[int](0)
+		outputOne = NewStream[int](2)
 		outputOne.SetInletAddress("outputOne")
-		outputTwo = NewStream[int](0)
+		outputTwo = NewStream[int](2)
 		outputTwo.SetInletAddress("outputTwo")
 	})
 
@@ -41,10 +41,14 @@ var _ = Describe("Delta", func() {
 			defer cancel()
 			delta.Flow(ctx)
 			inputOne.Inlet() <- 1
-			v1 := <-outputOne.Outlet()
-			v2 := <-outputTwo.Outlet()
-			Expect(v1).To(Equal(1))
-			Expect(v2).To(Equal(1))
+			Eventually(outputOne.Outlet()).Should(Receive(Equal(1)))
+			Eventually(outputTwo.Outlet()).Should(Receive(Equal(1)))
+		})
+		It("Should hold an inlet given twice once", func() {
+			delta := &DeltaMultiplier[int]{}
+			delta.OutTo(outputOne, outputTwo)
+			delta.OutTo(outputOne)
+			Expect(delta.Out).To(HaveExactElements(outputOne, outputTwo))
 		})
 		It("Should close inlets when the delta is closed", func() {
 			delta := &DeltaMultiplier[int]{}
@@ -55,10 +59,9 @@ var _ = Describe("Delta", func() {
 			delta.Flow(ctx, CloseOutputInletsOnExit())
 			inputOne.Inlet() <- 1
 			inputOne.Close()
-			v1 := <-outputOne.Outlet()
-			Expect(v1).To(Equal(1))
-			_, ok := <-outputOne.Outlet()
-			Expect(ok).To(BeFalse())
+			Expect(ctx.Wait()).To(Succeed())
+			Expect(outputOne.Outlet()).To(Receive(Equal(1)))
+			Expect(outputOne.Outlet()).To(BeClosed())
 		})
 	})
 
@@ -74,10 +77,8 @@ var _ = Describe("Delta", func() {
 			defer cancel()
 			delta.Flow(ctx)
 			inputOne.Inlet() <- 1
-			v1 := <-outputOne.Outlet()
-			v2 := <-outputTwo.Outlet()
-			Expect(v1).To(Equal(2))
-			Expect(v2).To(Equal(2))
+			Eventually(outputOne.Outlet()).Should(Receive(Equal(2)))
+			Eventually(outputTwo.Outlet()).Should(Receive(Equal(2)))
 		})
 		It("Should close inlets when the delta is closed", func() {
 			delta := &DeltaTransformMultiplier[int, int]{}
@@ -91,10 +92,9 @@ var _ = Describe("Delta", func() {
 			delta.Flow(ctx, CloseOutputInletsOnExit())
 			inputOne.Inlet() <- 1
 			inputOne.Close()
-			v1 := <-outputOne.Outlet()
-			Expect(v1).To(Equal(2))
-			_, ok := <-outputOne.Outlet()
-			Expect(ok).To(BeFalse())
+			Expect(ctx.Wait()).To(Succeed())
+			Expect(outputOne.Outlet()).To(Receive(Equal(2)))
+			Expect(outputOne.Outlet()).To(BeClosed())
 		})
 		It("Should not send a value when the transform returns false", func() {
 			delta := &DeltaTransformMultiplier[int, int]{}
@@ -108,8 +108,8 @@ var _ = Describe("Delta", func() {
 			delta.Flow(ctx, CloseOutputInletsOnExit())
 			inputOne.Inlet() <- 1
 			inputOne.Close()
-			_, ok := <-outputOne.Outlet()
-			Expect(ok).To(BeFalse())
+			Expect(ctx.Wait()).To(Succeed())
+			Expect(outputOne.Outlet()).To(BeClosed())
 		})
 	})
 })

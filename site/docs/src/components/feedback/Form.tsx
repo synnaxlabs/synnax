@@ -18,7 +18,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, type SubmitEvent, useEffect, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 const path = deep.path<z.infer<typeof formSchema>>();
 
@@ -90,17 +90,21 @@ export const Form = (): ReactElement => {
       data.append("email", value.email);
       data.append("description", value.description);
       setLoading(true);
-      const res = await fetch("https://formspree.io/f/mpwwklbr", {
-        method: "POST",
-        body: data,
-        headers: { Accept: "application/json" },
-      });
-      setLoading(false);
-      if (res.ok) setSuccess(true);
-      else {
-        console.error(res);
-        window.alert("Something went wrong. Please try again later");
+      let ok = false;
+      try {
+        const res = await fetch("https://formspree.io/f/mpwwklbr", {
+          method: "POST",
+          body: data,
+          headers: { Accept: "application/json" },
+        });
+        ok = res.ok;
+        if (!ok) console.error(res);
+      } catch (e) {
+        console.error(e);
       }
+      setLoading(false);
+      if (ok) setSuccess(true);
+      else window.alert("Something went wrong. Please try again later");
     })();
   };
 

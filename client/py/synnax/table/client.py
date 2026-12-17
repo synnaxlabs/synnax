@@ -13,6 +13,8 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_
+from synnax.group import member as group_member
+from synnax.table import actions_gen
 from synnax.table.types_gen import (
     Key,
     RetrieveRequest,
@@ -21,7 +23,7 @@ from synnax.table.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -34,28 +36,8 @@ class _CreateResponse(BaseModel):
     tables: list[Table]
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _SetPayload(BaseModel):
-    path: list[str]
-    value: Any
-
-
-class _SetAction(BaseModel):
-    type: Literal["set"] = "set"
-    set: _SetPayload
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[_SetAction]
-
-
 class Client:
-    """Client for creating, retrieving, renaming, and deleting tables in a Core."""
+    """Client for creating, retrieving, editing, and deleting tables in a Core."""
 
     _client: UnaryClient
 
@@ -188,8 +170,23 @@ class Client:
         :param key: The key of the table to rename.
         :param name: The new name for the table.
         """
-        action = _SetAction(set=_SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a table, in order, in one transaction.
+
+        :param key: The key of the table.
+        :param actions: The actions to apply, such as ``table.add_row`` and
+            ``table.set_cell``.
+        :raises NotFoundError: If no table has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/table/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -197,4 +194,15 @@ class Client:
 
         :param keys: A single table key or a list of keys to delete.
         """
-        self._client.send("/table/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/table/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves tables into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the tables into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/table/dispatch", keys, group)

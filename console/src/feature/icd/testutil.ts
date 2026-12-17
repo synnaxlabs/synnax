@@ -17,11 +17,44 @@ export const client = createTestClient();
 /** A CSV import that holds one message, Engine, with one field, Rpm. */
 export const ENGINE_CSV = "message,field,start_bit,bit_length\nEngine,Rpm,0,16";
 
+/** An XTCE import that holds one message, Housekeeping, with one field, Mode. */
+export const SPACECRAFT_XTCE = `<SpaceSystem name="Spacecraft">
+  <TelemetryMetaData>
+    <ParameterTypeSet>
+      <IntegerParameterType name="U8"><IntegerDataEncoding/></IntegerParameterType>
+    </ParameterTypeSet>
+    <ParameterSet><Parameter name="Mode" parameterTypeRef="U8"/></ParameterSet>
+    <ContainerSet>
+      <SequenceContainer name="Housekeeping">
+        <EntryList><ParameterRefEntry parameterRef="Mode"/></EntryList>
+      </SequenceContainer>
+    </ContainerSet>
+  </TelemetryMetaData>
+</SpaceSystem>`;
+
 /** Creates an ICD on the Core with a unique name and the given messages. */
 export const createICD = async (
   messages: icd.Message[] = [],
   c: Client = client,
 ): Promise<icd.ICD> => await c.icds.create({ name: uniqueName("icd"), messages });
+
+/** Creates a write task that sends the message of the ICD. */
+export const createWriteTask = async (
+  ic: icd.Key,
+  message: icd.MessageKey,
+): Promise<task.Task> => {
+  const target = mqtt.plainWriteTargetZ.parse({
+    type: "plain",
+    topic: "plant/valve/set",
+    icd: ic,
+    message: { message, bindings: [] },
+  });
+  return await client.tasks.create({
+    name: uniqueName("task"),
+    type: "mqtt_write",
+    config: mqtt.writeConfigZ.parse({ targets: [target] }),
+  });
+};
 
 /**
  * Creates an ICD that holds a Command message and the other messages, and a write task
@@ -36,17 +69,7 @@ export const createUsedICD = async (
     payload: { format: "json", fields: [] },
   });
   const ic = await createICD([message, ...others]);
-  const target = mqtt.plainWriteTargetZ.parse({
-    type: "plain",
-    topic: "plant/valve/set",
-    icd: ic.key,
-    message: { message: message.key, bindings: [] },
-  });
-  const used = await client.tasks.create({
-    name: uniqueName("task"),
-    type: "mqtt_write",
-    config: mqtt.writeConfigZ.parse({ targets: [target] }),
-  });
+  const used = await createWriteTask(ic.key, message.key);
   return { ic, used };
 };
 
@@ -54,7 +77,7 @@ export const createUsedICD = async (
  * Fails each lookup by c of the tasks that use an ICD until the test finishes. A frame
  * from another spec makes c fetch the task it names, and that fetch must not fail.
  */
-export const failTaskLookup = (c: Client): void =>
+export const failTaskLookup = (c: Client): { failed: () => number } =>
   failRequests(
     c,
     (target, req) =>

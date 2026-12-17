@@ -11,7 +11,6 @@ package mqtt
 
 import (
 	"context"
-	"io"
 	"strconv"
 	"sync"
 	"time"
@@ -20,28 +19,32 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// errFactoryStopped is the error of an edge task that starts after Run returns or after
+// Close.
+var errFactoryStopped = errors.New("the MQTT factory has stopped")
 
 // FactoryConfig is the configuration for the MQTT task factory.
 type FactoryConfig struct {
@@ -49,10 +52,18 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Device retrieves and observes broker devices.
+	// Brokers retrieves and observes the brokers that tasks connect to.
 	//
 	// [REQUIRED]
-	Device *device.Service
+	Brokers *broker.Service
+	// Secret reveals the passwords of brokers.
+	//
+	// [REQUIRED]
+	Secret *secret.Service
+	// Certificate reveals the TLS certificates of brokers.
+	//
+	// [REQUIRED]
+	Certificate *certificate.Service
 	// Channel retrieves the channels that tasks read and write.
 	//
 	// [REQUIRED]
@@ -61,7 +72,7 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
-	// Status writes task and device statuses.
+	// Status writes task and broker statuses.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -86,6 +97,21 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 8s.
 	BirthGrace time.Duration
+	// SkipHold is how long a task warns after it last skips a message or drops a
+	// command.
+	//
+	// [OPTIONAL] - Defaults to driver.SkipHold.
+	SkipHold time.Duration
+	// OperationTimeout bounds one connect, subscribe, unsubscribe, or publish of a
+	// client, and the dial of a connection test.
+	//
+	// [OPTIONAL] - Defaults to 10s.
+	OperationTimeout time.Duration
+	// ReconnectInterval is the first wait between two attempts of a client to connect.
+	// Each failed attempt doubles it, up to 30 seconds.
+	//
+	// [OPTIONAL] - Defaults to 1s.
+	ReconnectInterval time.Duration
 	// NewClient builds the client of each connection of a read, write, or edge task.
 	//
 	// [OPTIONAL] - Defaults to paho.NewClient.
@@ -100,11 +126,14 @@ var (
 	_ config.Config[FactoryConfig] = FactoryConfig{}
 	// DefaultFactoryConfig is the default configuration for the MQTT task factory.
 	DefaultFactoryConfig = FactoryConfig{
-		QueueSize:       4096,
-		RebirthInterval: sparkplug.DefaultRebirthInterval,
-		BirthGrace:      sparkplug.DefaultRebirthInterval + 3*time.Second,
-		NewClient:       paho.NewClient,
-		Now:             telem.Now,
+		QueueSize:         4096,
+		RebirthInterval:   sparkplug.DefaultRebirthInterval,
+		BirthGrace:        sparkplug.DefaultRebirthInterval + 3*time.Second,
+		SkipHold:          driver.SkipHold,
+		OperationTimeout:  10 * time.Second,
+		ReconnectInterval: time.Second,
+		NewClient:         paho.NewClient,
+		Now:               telem.Now,
 	}
 )
 
@@ -112,7 +141,9 @@ var (
 func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Device = override.Nil(c.Device, other.Device)
+	c.Brokers = override.Nil(c.Brokers, other.Brokers)
+	c.Secret = override.Nil(c.Secret, other.Secret)
+	c.Certificate = override.Nil(c.Certificate, other.Certificate)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Status = override.Nil(c.Status, other.Status)
@@ -120,6 +151,9 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.QueueSize = override.Numeric(c.QueueSize, other.QueueSize)
 	c.RebirthInterval = override.Numeric(c.RebirthInterval, other.RebirthInterval)
 	c.BirthGrace = override.Numeric(c.BirthGrace, other.BirthGrace)
+	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
+	c.OperationTimeout = override.Numeric(c.OperationTimeout, other.OperationTimeout)
+	c.ReconnectInterval = override.Numeric(c.ReconnectInterval, other.ReconnectInterval)
 	c.NewClient = override.Nil(c.NewClient, other.NewClient)
 	c.Now = override.Nil(c.Now, other.Now)
 	return c
@@ -127,63 +161,91 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate implements config.Config.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("mqtt.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
-	v.NotNil("device", c.Device)
+	v.NotNil("brokers", c.Brokers)
+	v.NotNil("secret", c.Secret)
+	v.NotNil("certificate", c.Certificate)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("status", c.Status)
 	v.NotNil("icd", c.ICD)
 	v.Positive("queue_size", c.QueueSize)
 	v.Positive("rebirth_interval", c.RebirthInterval)
+	v.Positive("operation_timeout", c.OperationTimeout)
+	v.Positive("reconnect_interval", c.ReconnectInterval)
+	v.Ternaryf(
+		"reconnect_interval",
+		c.ReconnectInterval > maxReconnectInterval,
+		"must be at most %s",
+		maxReconnectInterval,
+	)
 	v.Ternary(
 		"birth_grace",
 		c.BirthGrace <= c.RebirthInterval,
 		"must be longer than rebirth_interval",
 	)
+	v.Positive("skip_hold", c.SkipHold)
 	return v.Error()
 }
 
 // Factory configures the MQTT task types. Its tasks share one connection for each
-// broker device, and an edit of the properties of a broker device reaches that
-// connection, whether or not a scan task runs. Safe for concurrent use.
+// broker, and an edit of a broker reaches that connection, whether or not a scan task
+// runs. Safe for concurrent use.
 type Factory struct {
 	pool     *pool
+	brokers  brokers
 	reporter driver.ConfigReporter
 	cfg      FactoryConfig
 	reads    read.Resolver
 	writes   write.Resolver
-	// edited holds the keys of the broker devices that changed since the last
-	// reconfigure.
+	// edited holds the keys of the brokers that changed since the last reconfigure.
 	edited struct {
-		keys set.Set[device.Key]
+		keys set.Set[broker.Key]
 		sync.Mutex
 	}
 	// wake signals that edited holds a key.
 	wake       chan struct{}
 	disconnect observe.Disconnect
-	shutdown   io.Closer
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	mu    struct {
+		sync.Mutex
+		closed bool
+		// stop cancels the ctx of a running Run.
+		stop context.CancelCauseFunc
+		// running counts the Run that Close waits for.
+		running sync.WaitGroup
+	}
 }
 
 var _ driver.Factory = (*Factory)(nil)
 
-// OpenFactory opens the factory for the MQTT task types. The caller must Close it after
-// the last of its tasks stops.
+// OpenFactory opens the factory for the MQTT task types. Its tasks connect to brokers
+// only while Run runs. The caller must Close it after the last of its tasks stops.
 func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 	cfg, err := config.New(DefaultFactoryConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
+	b := brokers{
+		db:      cfg.DB,
+		brokers: cfg.Brokers,
+		secrets: cfg.Secret,
+		certs:   cfg.Certificate,
+	}
 	f := &Factory{
-		cfg:    cfg,
-		reads:  read.NewResolver(cfg.ICD, channels),
-		writes: write.NewResolver(cfg.ICD, channels),
+		cfg:     cfg,
+		brokers: b,
+		reads:   read.NewResolver(cfg.ICD, channels),
+		writes:  write.NewResolver(cfg.ICD, channels),
 		pool: newPool(
 			cfg.Instrumentation,
-			cfg.DB,
-			cfg.Device,
+			b,
 			cfg.RebirthInterval,
+			cfg.OperationTimeout,
+			cfg.ReconnectInterval,
 			cfg.NewClient,
 		),
 		reporter: driver.ConfigReporter{
@@ -193,28 +255,86 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 		},
 		wake: make(chan struct{}, 1),
 	}
-	f.edited.keys = make(set.Set[device.Key])
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
-	sCtx.Go(f.reconfigureEdited, signal.RecoverWithErrOnPanic())
-	f.shutdown = signal.NewHardShutdown(sCtx, cancel)
-	f.disconnect = cfg.Device.Observe().OnChange(f.onDeviceChange)
+	f.edited.keys = make(set.Set[broker.Key])
+	stopBrokers := cfg.Brokers.Observe().OnChange(f.onBrokerChange)
+	stopCredentials := b.observeCredentials(f.onCredentialChange)
+	f.disconnect = func() {
+		stopBrokers()
+		stopCredentials()
+	}
 	return f, nil
 }
 
-// Close stops following the edits of broker devices.
-func (f *Factory) Close() error {
-	f.disconnect()
-	return f.shutdown.Close()
+// Run runs the connections of the tasks to their brokers, and points each one at the
+// new settings of its broker after an edit, until ctx ends or Close is called. Run also
+// runs the edge sessions and the writes of historical values. A task that starts before
+// Run waits for it to connect, and an edit before Run applies when Run starts. When ctx
+// ends, edge sessions disconnect and historical values not yet written are dropped, so
+// the caller must stop its tasks before ctx ends. Run waits for every connection,
+// session, and write to stop before it returns. A second Run, or a Run after Close,
+// returns an error.
+func (f *Factory) Run(ctx context.Context) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if err := f.begin(stop); err != nil {
+		return err
+	}
+	defer f.end()
+	var reconfigures sync.WaitGroup
+	reconfigures.Go(func() { f.reconfigureEdited(ctx) })
+	f.pool.loops.run(ctx)
+	reconfigures.Wait()
+	return nil
 }
 
-// onDeviceChange runs in the commit of a device change, so it hands the edited brokers
+// begin marks the Factory running, and stores stop for Close to call. When it returns
+// no error, the caller must call end.
+func (f *Factory) begin(stop context.CancelCauseFunc) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.mu.closed {
+		return errors.New("run called after close")
+	}
+	if err := f.guard.Begin(); err != nil {
+		return err
+	}
+	f.mu.stop = stop
+	f.mu.running.Add(1)
+	return nil
+}
+
+func (f *Factory) end() {
+	f.guard.End()
+	f.mu.running.Done()
+}
+
+// Close ends a running Run and waits for it, and stops following the edits of brokers.
+// A connection that Run has not started never connects.
+func (f *Factory) Close() error {
+	f.mu.Lock()
+	f.mu.closed = true
+	if f.mu.stop != nil {
+		f.mu.stop(errors.New("mqtt factory closed"))
+	}
+	f.mu.Unlock()
+	f.mu.running.Wait()
+	first, err := f.guard.Close()
+	if !first || err != nil {
+		return err
+	}
+	f.disconnect()
+	f.pool.loops.end()
+	return nil
+}
+
+// onBrokerChange runs in the commit of a broker change, so it hands the edited brokers
 // to reconfigureEdited and never waits.
-func (f *Factory) onDeviceChange(
+func (f *Factory) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[device.Key, device.Device],
+	r gorp.TxReader[broker.Key, *broker.Broker],
 ) {
 	for ch := range r {
-		if ch.Kind == gorp.ChangeDelete || ch.Value.Make != Make {
+		if ch.Kind == gorp.ChangeDelete {
 			continue
 		}
 		f.edited.Lock()
@@ -227,18 +347,37 @@ func (f *Factory) onDeviceChange(
 	}
 }
 
-// reconfigureEdited points the connection of each edited broker at its new properties
+// onCredentialChange runs in the commit of a certificate or secret change. It marks
+// every open connection edited, as any of them may use the changed credential, and
+// reconfigureEdited reconnects only those whose settings changed.
+func (f *Factory) onCredentialChange() {
+	keys := f.pool.keys()
+	if len(keys) == 0 {
+		return
+	}
+	f.edited.Lock()
+	for _, k := range keys {
+		f.edited.keys.Add(k)
+	}
+	f.edited.Unlock()
+	select {
+	case f.wake <- struct{}{}:
+	default:
+	}
+}
+
+// reconfigureEdited points the connection of each edited broker at its new settings
 // until ctx is cancelled.
-func (f *Factory) reconfigureEdited(ctx context.Context) error {
+func (f *Factory) reconfigureEdited(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case <-f.wake:
 		}
 		f.edited.Lock()
 		keys := f.edited.keys
-		f.edited.keys = make(set.Set[device.Key])
+		f.edited.keys = make(set.Set[broker.Key])
 		f.edited.Unlock()
 		for key := range keys {
 			f.pool.reconfigure(ctx, key)
@@ -297,43 +436,6 @@ func (f *Factory) ConfigureTask(
 	return configured, nil
 }
 
-func (f *Factory) retrieveDevice(
-	ctx context.Context,
-	key device.Key,
-) (device.Device, error) {
-	var dev device.Device
-	if key == "" {
-		return device.Device{}, errors.Wrap(
-			validate.ErrValidation,
-			"device: a broker is required",
-		)
-	}
-	err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return f.cfg.Device.NewRetrieve().
-			Where(device.MatchKeys(key)).
-			Entry(&dev).
-			Exec(ctx, snap)
-	})
-	if errors.Is(err, query.ErrNotFound) {
-		return device.Device{}, errors.Wrapf(
-			validate.ErrValidation, "device: broker %s does not exist", key,
-		)
-	}
-	if err != nil {
-		return device.Device{}, err
-	}
-	if dev.Make != Make {
-		return device.Device{}, errors.Wrapf(
-			validate.ErrValidation, "device: %s is not an MQTT broker", dev.Name,
-		)
-	}
-	// Bad properties fail the configure, not the first start.
-	if _, err = newClientConfig(dev); err != nil {
-		return device.Device{}, err
-	}
-	return dev, nil
-}
-
 func (f *Factory) retrieveChannels(
 	ctx context.Context,
 	keys channel.Keys,
@@ -365,15 +467,16 @@ func (f *Factory) configureRead(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	dev, err := f.retrieveDevice(ctx, cfg.Device)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	src := &readSource{
 		pool:       f.pool,
-		broker:     dev.Key,
+		broker:     b.Key,
 		queueSize:  f.cfg.QueueSize,
 		birthGrace: f.cfg.BirthGrace,
+		skipHold:   f.cfg.SkipHold,
 		topics:     make(map[string]*readTopic),
 		tags:       make(map[tagID]readTag),
 		lastStamp:  make(map[channel.Key]telem.TimeStamp),
@@ -383,7 +486,7 @@ func (f *Factory) configureRead(
 	}
 	var w writers
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
+		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -448,8 +551,8 @@ func (s *readSource) addEntries(c read.Checker, entries []ReadEntry, w *writers)
 		}
 	}
 	if len(s.topics) == 0 && len(s.tags) == 0 {
-		return errors.Wrap(
-			validate.ErrValidation, "entries: the task has no enabled entries",
+		return validate.PathedError(
+			validate.Errorf("the task has no enabled entries"), "entries",
 		)
 	}
 	return nil
@@ -476,9 +579,9 @@ func (s *readSource) addEntry(
 			return err
 		}
 		if _, ok := s.topics[topic.topic]; ok {
-			return errors.Wrapf(
-				validate.ErrValidation,
-				"entries: topic %s appears more than once", topic.topic,
+			return validate.PathedError(
+				validate.Errorf("topic %s appears more than once", topic.topic),
+				"entries", strconv.Itoa(i), "topic",
 			)
 		}
 		s.topics[topic.topic] = topic
@@ -500,15 +603,18 @@ func (s *readSource) addEntry(
 			return err
 		}
 		if _, ok := s.tags[tag.tagID]; ok {
-			return errors.Wrapf(
-				validate.ErrValidation, "entries: %s appears more than once", tag,
+			return validate.PathedError(
+				validate.Errorf("%s appears more than once", tag),
+				"entries", strconv.Itoa(i),
 			)
 		}
 		s.tags[tag.tagID] = tag
 		w.add(tag.keys(), tag.index)
 		return nil
 	case nil:
-		return errors.Wrap(validate.ErrValidation, "entries: an entry is null")
+		return validate.PathedError(
+			validate.Errorf("the entry is null"), "entries", strconv.Itoa(i),
+		)
 	default:
 		panic(errors.Newf("mqtt: unknown read entry variant %T", entry))
 	}
@@ -522,7 +628,7 @@ func (f *Factory) configureWrite(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	dev, err := f.retrieveDevice(ctx, cfg.Device)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
@@ -539,7 +645,7 @@ func (f *Factory) configureWrite(
 	)
 	sink := &writeSink{
 		pool:      f.pool,
-		broker:    dev.Key,
+		broker:    b.Key,
 		byChannel: make(map[channel.Key][]int),
 	}
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -560,6 +666,7 @@ func (f *Factory) configureWrite(
 		Channel:         f.cfg.Channel,
 		Channels:        keys.Unique(),
 		Task:            t,
+		SkipHold:        f.cfg.SkipHold,
 	})
 	if err != nil {
 		return nil, cfg.AutoStart, err
@@ -573,7 +680,7 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 		enabled []WriteTargetVariant
 		keys    channel.Keys
 	)
-	for _, tg := range targets {
+	for i, tg := range targets {
 		switch target := tg.Variant.(type) {
 		case PlainWriteTarget:
 			if target.Disabled {
@@ -588,8 +695,8 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 			}
 			keys = append(keys, target.Channel)
 		case nil:
-			return nil, nil, errors.Wrap(
-				validate.ErrValidation, "targets: a target is null",
+			return nil, nil, validate.PathedError(
+				validate.Errorf("the target is null"), "targets", strconv.Itoa(i),
 			)
 		default:
 			panic(errors.Newf("mqtt: unknown write target variant %T", target))
@@ -597,8 +704,8 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 		enabled = append(enabled, tg.Variant)
 	}
 	if len(enabled) == 0 {
-		return nil, nil, errors.Wrap(
-			validate.ErrValidation, "targets: the task has no enabled targets",
+		return nil, nil, validate.PathedError(
+			validate.Errorf("the task has no enabled targets"), "targets",
 		)
 	}
 	return enabled, keys, nil
@@ -644,7 +751,7 @@ func (f *Factory) configureEdge(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	dev, err := f.retrieveDevice(ctx, cfg.Device)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
@@ -661,18 +768,20 @@ func (f *Factory) configureEdge(
 		return nil, cfg.AutoStart, err
 	}
 	edge := &edgeNode{
-		ins:       f.cfg.Child(t.Key.String()),
-		broker:    dev.Key,
-		db:        f.cfg.DB,
-		devices:   f.cfg.Device,
-		newClient: f.cfg.NewClient,
-		command:   sparkplug.CommandTopic(node, "").String(),
-		tags:      make(map[channel.Key][]publishedTag),
-		byName:    make(map[string]publishedTag),
-		framer:    f.cfg.Framer,
-		task:      t,
-		authority: control.Authority(cfg.Authority),
-		clock:     telem.MonoClock{Source: f.cfg.Now},
+		ins:               f.cfg.Child(t.Key.String()),
+		broker:            b.Key,
+		brokers:           f.brokers,
+		newClient:         f.cfg.NewClient,
+		loops:             f.pool.loops,
+		operationTimeout:  f.cfg.OperationTimeout,
+		reconnectInterval: f.cfg.ReconnectInterval,
+		command:           sparkplug.CommandTopic(node, "").String(),
+		tags:              make(map[channel.Key][]publishedTag),
+		byName:            make(map[string]publishedTag),
+		framer:            f.cfg.Framer,
+		task:              t,
+		authority:         cfg.Authority,
+		clock:             telem.MonoClock{Source: f.cfg.Now},
 	}
 	declared, streamKeys, err := edge.addTags(node, cfg.Tags, channels)
 	if err != nil {
@@ -689,6 +798,7 @@ func (f *Factory) configureEdge(
 		Channel:         f.cfg.Channel,
 		Channels:        streamKeys.Unique(),
 		Task:            t,
+		SkipHold:        f.cfg.SkipHold,
 	})
 	if err != nil {
 		return nil, cfg.AutoStart, err
@@ -709,8 +819,8 @@ func enabledTagKeys(tags []EdgeTag) (channel.Keys, error) {
 		}
 	}
 	if len(keys) == 0 {
-		return nil, errors.Wrap(
-			validate.ErrValidation, "tags: the task has no enabled tags",
+		return nil, validate.PathedError(
+			validate.Errorf("the task has no enabled tags"), "tags",
 		)
 	}
 	return keys, nil
@@ -725,7 +835,7 @@ func (n *edgeNode) addTags(
 ) (declared []sparkplug.Tag, streamKeys channel.Keys, err error) {
 	// commanded names the tag that writes to each command channel.
 	commanded := make(map[channel.Key]string)
-	for _, tg := range tags {
+	for i, tg := range tags {
 		if tg.Disabled {
 			continue
 		}
@@ -734,17 +844,20 @@ func (n *edgeNode) addTags(
 			return nil, nil, err
 		}
 		if _, ok := n.byName[et.name]; ok {
-			return nil, nil, errors.Wrapf(
-				validate.ErrValidation, "tags: tag %s appears more than once", et.name,
+			return nil, nil, validate.PathedError(
+				validate.Errorf("tag %s appears more than once", et.name),
+				"tags", strconv.Itoa(i), "name",
 			)
 		}
 		if et.command != nil {
 			// One command would carry two values for one sample of the channel.
 			if other, ok := commanded[et.command.channel]; ok {
-				return nil, nil, errors.Wrapf(
-					validate.ErrValidation,
-					"tags: tag %s and tag %s write to the same command channel %d",
-					other, et.name, et.command.channel,
+				return nil, nil, validate.PathedError(
+					validate.Errorf(
+						"tag %s and tag %s write to the same command channel %d",
+						other, et.name, et.command.channel,
+					),
+					"tags", strconv.Itoa(i), "command_channel",
 				)
 			}
 			commanded[et.command.channel] = et.name
@@ -765,18 +878,19 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, true, err
 	}
-	scanCfg := driver.DeviceScanTaskConfig{
+	scanCfg := driver.ScanTaskConfig[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails]{
 		Instrumentation: f.cfg.Child("scan"),
 		Scanner: &scanner{
-			ins:    f.cfg.Instrumentation,
-			pool:   f.pool,
-			db:     f.cfg.DB,
-			device: f.cfg.Device,
+			ins:              f.cfg.Instrumentation,
+			pool:             f.pool,
+			brokers:          f.brokers,
+			rack:             t.Rack,
+			operationTimeout: f.cfg.OperationTimeout,
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,
-		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
+		Resources:          brokerResources(f.cfg.Brokers, t.Rack),
 		ReachableMessage:   "Broker connected",
 		UnreachableMessage: "Failed to reach broker",
 		Task:               t,

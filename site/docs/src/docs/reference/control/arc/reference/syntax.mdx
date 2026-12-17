@@ -48,7 +48,7 @@ These words are reserved. You cannot use them as identifiers.
 | Group       | Keywords                                                               |
 | ----------- | ---------------------------------------------------------------------- |
 | Declaration | `func` `sequence` `stage` `authority` `import` `export` `as`           |
-| Control     | `if` `else` `for` `break` `continue` `return` `next`                   |
+| Control     | `if` `else` `for` `break` `continue` `return` `inline` `next`          |
 | Operators   | `and` `or` `not`                                                       |
 | Literals    | `true` `false`                                                         |
 | Types       | `i8` `i16` `i32` `i64` `u8` `u16` `u32` `u64` `f32` `f64` `str` `bool` |
@@ -165,7 +165,7 @@ You can import standard library modules or
 | Path  | `import lib.tank`       | `tank.vent`       |
 
 The [standard library modules](/reference/control/arc/standard-library) are `control`,
-`math`, `ranges`, `stable`, `status`, and `time`.
+`math`, `program`, `ranges`, `stable`, `status`, and `time`.
 
 ```arc channels="tank_pt, tank_pt_avg, vent_vlv_cmd"
 import (
@@ -232,13 +232,13 @@ func over() {p f64} u8 {
 
 tank_pt -> over() -> high_alarm
 
-sequence press {
+sequence press() {
     1 -> press_vlv_cmd
     time.wait(duration=5s)
     0 -> press_vlv_cmd
 }
 
-start_cmd == 1 => press
+start_cmd == 1 => press()
 ```
 
 You cannot reassign a top-level variable. To change a value, declare it in a function,

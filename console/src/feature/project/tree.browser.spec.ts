@@ -131,6 +131,21 @@ describe("project tree item", () => {
     expect(archive).toContain(`${logName}.json`);
   });
 
+  it("should leave out the create items on a project that is not open", async () => {
+    const [p, open] = await Promise.all([createProject(), createProject()]);
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [projectResource(p.key, p.name)],
+      store: await createStoreWithActive(open.key),
+    });
+    expect(await screen.findByText("Import components")).toBeTruthy();
+    expect(screen.queryByText("Create line plot")).toBeNull();
+    expect(screen.queryByText("Create log")).toBeNull();
+    expect(screen.queryByText("Create table")).toBeNull();
+    expect(screen.queryByText("Create schematic")).toBeNull();
+  });
+
   it("should create a log inside the project from the context menu", async () => {
     const p = await createProject();
     assertDefined(Item.ContextMenu);
@@ -202,7 +217,7 @@ describe("project tree item", () => {
         root,
         destination,
         ancestors: [root],
-        moved: [{ id: resource.parseID(key), ancestors: [root] }],
+        moved: [{ id: resource.parseID(key), name: key, ancestors: [root] }],
       });
     expect(canDrop("log:abc")).toBe(true);
     expect(canDrop("schematic:abc")).toBe(true);
@@ -252,9 +267,10 @@ describe("project tree drop", () => {
     await Item.drop({
       client,
       destination: projectResource(dst.key, dst.name),
+      ancestors: [],
       items: [
-        { id: schematic.resourceID(s.key), ancestors },
-        { id: group.resourceID(g.key), ancestors },
+        { id: schematic.resourceID(s.key), name: s.name, ancestors },
+        { id: group.resourceID(g.key), name: g.name, ancestors },
       ],
     });
     const [movedSchematic] = await client.schematics.retrieve({ projects: [dst.key] });
@@ -278,9 +294,11 @@ describe("project tree drop", () => {
     await Item.drop({
       client,
       destination: projectResource(p.key, p.name),
+      ancestors: [],
       items: [
         {
           id: log.resourceID(l.key),
+          name: l.name,
           ancestors: [group.resourceID(g.key), id, project.TYPE_RESOURCE_ID],
         },
       ],
@@ -299,7 +317,7 @@ describe("permission to write the project", () => {
       client: await roles.get("Viewer"),
       resources: [projectResource(p.key, p.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
     expect(screen.queryByText("New Line Plot")).toBeNull();

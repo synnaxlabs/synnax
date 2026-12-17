@@ -101,8 +101,9 @@ func (n number) int64() (int64, bool) {
 		return int64(n.u), n.u <= math.MaxInt64
 	case float:
 		return int64(n.f), n.f == math.Trunc(n.f) && n.f >= -(1<<63) && n.f < 1<<63
+	default:
+		panic("unknown number kind")
 	}
-	panic("unknown number kind")
 }
 
 // uint64 returns n as a uint64. ok is false for a fraction, a NaN, and a number out of
@@ -115,8 +116,9 @@ func (n number) uint64() (uint64, bool) {
 		return n.u, true
 	case float:
 		return uint64(n.f), n.f == math.Trunc(n.f) && n.f >= 0 && n.f < 1<<64
+	default:
+		panic("unknown number kind")
 	}
-	panic("unknown number kind")
 }
 
 func (n number) float64() float64 {
@@ -127,8 +129,9 @@ func (n number) float64() float64 {
 		return float64(n.u)
 	case float:
 		return n.f
+	default:
+		panic("unknown number kind")
 	}
-	panic("unknown number kind")
 }
 
 // float32 returns n as a float32. ok is false for a finite number past the float32
@@ -160,46 +163,54 @@ func Compatible(ch telem.DataType, t DataType) bool {
 			return true
 		case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT,
 			telem.BooleanT:
+			fallthrough
+		default:
+			return false
 		}
 	case String, Text, UUID:
 		return ch == telem.StringT
 	case DateTime:
 		return ch == telem.TimestampT
+	default:
+		return false
 	}
-	return false
 }
 
-// ValueAt returns sample i of series as a Value. It panics for a data type that
-// Compatible matches to no tag.
-func ValueAt(series telem.Series, i int) Value {
+// ValueAt returns sample i of series as a Value. It returns an error that wraps
+// validate.ErrValidation for a data type that Compatible matches to no tag.
+func ValueAt(series telem.Series, i int) (Value, error) {
 	switch series.DataType {
 	case telem.Int8T:
-		return IntValue(series.ValueAt[int8](i))
+		return IntValue(series.ValueAt[int8](i)), nil
 	case telem.Int16T:
-		return IntValue(series.ValueAt[int16](i))
+		return IntValue(series.ValueAt[int16](i)), nil
 	case telem.Int32T:
-		return IntValue(series.ValueAt[int32](i))
+		return IntValue(series.ValueAt[int32](i)), nil
 	case telem.Int64T:
-		return IntValue(series.ValueAt[int64](i))
+		return IntValue(series.ValueAt[int64](i)), nil
 	case telem.Uint8T:
-		return UintValue(series.ValueAt[uint8](i))
+		return UintValue(series.ValueAt[uint8](i)), nil
 	case telem.Uint16T:
-		return UintValue(series.ValueAt[uint16](i))
+		return UintValue(series.ValueAt[uint16](i)), nil
 	case telem.Uint32T:
-		return UintValue(series.ValueAt[uint32](i))
+		return UintValue(series.ValueAt[uint32](i)), nil
 	case telem.Uint64T:
-		return UintValue(series.ValueAt[uint64](i))
+		return UintValue(series.ValueAt[uint64](i)), nil
 	case telem.Float32T:
-		return FloatValue(series.ValueAt[float32](i))
+		return FloatValue(series.ValueAt[float32](i)), nil
 	case telem.Float64T:
-		return FloatValue(series.ValueAt[float64](i))
+		return FloatValue(series.ValueAt[float64](i)), nil
 	case telem.StringT:
-		return StringValue(series.At(i))
+		return StringValue(series.At(i)), nil
 	case telem.TimestampT:
-		return DateTimeValue(series.ValueAt[telem.TimeStamp](i))
+		return DateTimeValue(series.ValueAt[telem.TimeStamp](i)), nil
 	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT:
+		fallthrough
+	default:
+		return nil, errors.Wrapf(
+			validate.ErrValidation, "no tag takes samples of %s", series.DataType,
+		)
 	}
-	panic("sparkplug: no tag takes samples of " + series.DataType)
 }
 
 // AppendSample appends v to dst as one sample of a channel of type dt, in the encoding
@@ -235,6 +246,7 @@ func AppendSample(dst []byte, dt telem.DataType, v Value) ([]byte, error) {
 			return telem.ByteOrder.AppendUint64(dst, uint64(ts)), nil
 		}
 	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT:
+	default:
 	}
 	return dst, misfit(v, dt)
 }

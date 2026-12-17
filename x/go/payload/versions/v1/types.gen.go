@@ -20,6 +20,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// Pointer is a JSON Pointer to a value within a JSON document. The empty pointer is the
+// whole document.
+type Pointer = v0.Pointer
+
 // Kind is the kind of value a payload field holds.
 type Kind = v0.Kind
 
@@ -282,7 +286,7 @@ func (u Scalar) Type() ScalarType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Scalar) Validate() error {
-	v := validate.New("Scalar")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }

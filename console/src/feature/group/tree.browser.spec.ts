@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, device, group, rack, resource } from "@synnaxlabs/client";
+import { channel, DataType, group, rack, resource } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
@@ -17,9 +17,10 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
-import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
+import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
+import { Device } from "@/platform/device";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 import {
@@ -32,7 +33,12 @@ import {
   retrieveChildGroupKeys,
   searchTree,
 } from "@/platform/tree/testutil";
-import { awaitTextEditingElement, commitTextEdit, uniqueToken } from "@/testutil";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  MONACO_TIMEOUT,
+  uniqueToken,
+} from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -70,7 +76,7 @@ describe("group tree item", () => {
         root,
         destination: res,
         ancestors: [root],
-        moved: [{ id: resource.parseID(key), ancestors: [root] }],
+        moved: [{ id: resource.parseID(key), name: key, ancestors: [root] }],
       });
     expect(canDrop(`group:${uuid.create()}`)).toBe(true);
     expect(canDrop("channel:1")).toBe(true);
@@ -79,11 +85,8 @@ describe("group tree item", () => {
   });
 
   it("should refuse a rack into a group under a rack", () => {
-    const root = device.TYPE_RESOURCE_ID;
-    const DeviceItem = Group.createTreeItems([
-      Device.GROUP_MEMBER,
-      Rack.GROUP_MEMBER,
-    ]).group;
+    const root = Device.SCOPE_RESOURCE_ID;
+    const DeviceItem = Group.createTreeItems([Rack.GROUP_MEMBER]).group;
     const canDrop = (ancestors: resource.ID[]): boolean =>
       DeviceItem.canDrop({
         source: { key: "tree", type: PTree.HAUL_TYPE },
@@ -91,7 +94,7 @@ describe("group tree item", () => {
         root,
         destination: createResource(group.resourceID("g"), "g"),
         ancestors,
-        moved: [{ id: rack.resourceID(2), ancestors: [root] }],
+        moved: [{ id: rack.resourceID(2), name: "rack", ancestors: [root] }],
       });
     expect(canDrop([root])).toBe(true);
     expect(canDrop([rack.resourceID(1), root])).toBe(false);
@@ -107,7 +110,7 @@ describe("group tree item", () => {
     expect(await screen.findByText("Reload Console")).toBeTruthy();
   });
 
-  it("should offer to create a channel in a channel folder", async () => {
+  it("should offer to create a channel and a calculated channel in a channel folder", async () => {
     const g = await createGroup();
     assertDefined(Item.ContextMenu);
     await renderTreeContextMenu(Item.ContextMenu, {
@@ -115,7 +118,41 @@ describe("group tree item", () => {
       resources: [groupResource(g)],
     });
     expect(await screen.findByText("Create channel")).toBeTruthy();
+    expect(screen.getByText("Create calculated channel")).toBeTruthy();
   });
+
+  it("should open the channel dialog in the folder from the folder's menu", async () => {
+    const g = await createGroup();
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(g)],
+    });
+    fireEvent.click(await screen.findByText("Create channel"));
+    await screen.findByPlaceholderText("Channel name");
+    expect(await screen.findByText(g.name)).toBeTruthy();
+  });
+
+  it(
+    "should open the calculated channel dialog in the folder from the folder's menu",
+    { timeout: MONACO_TIMEOUT },
+    async () => {
+      const g = await createGroup();
+      assertDefined(Item.ContextMenu);
+      await renderTreeContextMenu(Item.ContextMenu, {
+        client,
+        resources: [groupResource(g)],
+      });
+      const item = await screen.findByText("Create calculated channel");
+      // The dialog suspends until Monaco loads, so the click needs an awaited act.
+      await act(async () => {
+        fireEvent.click(item);
+      });
+      expect(
+        await screen.findByText(g.name, undefined, { timeout: MONACO_TIMEOUT }),
+      ).toBeTruthy();
+    },
+  );
 
   it("should not offer to create a channel to a user who cannot create one", async () => {
     const g = await createGroup();
@@ -126,6 +163,7 @@ describe("group tree item", () => {
     });
     expect(await screen.findByText("Reload Console")).toBeTruthy();
     expect(screen.queryByText("Create channel")).toBeNull();
+    expect(screen.queryByText("Create calculated channel")).toBeNull();
   });
 
   it("should offer rename and ungroup for a closed top-level group", async () => {
@@ -137,7 +175,7 @@ describe("group tree item", () => {
     });
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(screen.getByText("Ungroup")).toBeTruthy();
-    expect(screen.getByText("Copy properties")).toBeTruthy();
+    expect(screen.getByText("Copy as JSON")).toBeTruthy();
   });
 
   it("should ungroup a nested group, moving its groups and members to the parent", async () => {
@@ -174,7 +212,9 @@ describe("group tree item", () => {
         await retrieveChildGroupKeys(client, group.resourceID(parent.key)),
       ).toEqual([grandchild.key]),
     );
-    expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key);
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
+    );
   });
 
   it("should move every child of an ungrouped group, not only the shown ones", async () => {
@@ -284,7 +324,9 @@ describe("group tree item", () => {
     await waitFor(async () =>
       expect((await client.groups.retrieve({ key: child.key })).parent).toBeUndefined(),
     );
-    expect((await client.channels.retrieve(ch.key)).group).toBeUndefined();
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBeUndefined(),
+    );
   });
 
   it("should ungroup a group that holds a channel with the name of the group", async () => {
@@ -391,8 +433,8 @@ describe("a group and its child selected in flat search results", () => {
     assertDefined(outerRow);
     fireEvent.click(innerRow);
     // A Shift-click selects without opening the group.
-    fireEvent.keyDown(window, { key: "Shift", code: "ShiftLeft" });
-    fireEvent.click(outerRow);
+    fireEvent.keyDown(window, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+    fireEvent.click(outerRow, { shiftKey: true });
     fireEvent.keyUp(window, { key: "Shift", code: "ShiftLeft" });
     await act(async () => {
       fireEvent.contextMenu(outerRow);
@@ -443,9 +485,40 @@ describe("permission to write the group", () => {
       client: await roles.get("Viewer"),
       resources: [groupResource(g)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("New group")).toBeNull();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
+  });
+});
+
+describe("ungrouping under a rack", () => {
+  it("should move the typed records of the group back to the rack", async () => {
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const g = await client.groups.create({
+      parent: rack.resourceID(r.key),
+      name: uniqueName("group"),
+    });
+    const chassis = await client.ni.chassis.create({
+      rack: r.key,
+      name: uniqueName("chassis"),
+      resourceName: uniqueName("res"),
+      model: "cDAQ-9178",
+      group: g.key,
+    });
+    const DeviceItem = Group.createTreeItems([NI.Chassis.GROUP_MEMBER]).group;
+    assertDefined(DeviceItem.ContextMenu);
+    await renderTreeContextMenu(DeviceItem.ContextMenu, {
+      client,
+      resources: [groupResource(g)],
+      rootID: Device.SCOPE_RESOURCE_ID,
+      parentID: rack.resourceID(r.key),
+    });
+    fireEvent.click(await screen.findByText("Ungroup"));
+    await waitFor(async () =>
+      expect(
+        (await client.ni.chassis.retrieve({ key: chassis.key })).group,
+      ).toBeUndefined(),
+    );
   });
 });

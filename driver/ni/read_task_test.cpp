@@ -10,8 +10,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <memory>
+#include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -19,11 +22,15 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/errors/errors.h"
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
+#include "driver/ni/ni.h"
 #include "driver/ni/read_task.h"
+#include "driver/ni/testutil/testutil.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 /// @brief it should correctly parse a basic analog read task.
@@ -54,28 +61,33 @@ x::json::json base_analog_config() {
     };
 }
 
-/// @brief it should parse basic analog read task configuration.
-TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
+/// @brief creates an NI device and a virtual channel, and returns the base analog
+/// config with its one channel set to read them.
+x::json::json create_analog_config(const std::shared_ptr<synnax::Synnax> &client) {
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    synnax::ni::device::Device dev{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
+    EXPECT_NIL(client->ni.devices.create(dev));
+    const auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
         x::telem::FLOAT64_T,
         true
     ));
-
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
+    return j;
+}
+
+/// @brief it should parse basic analog read task configuration.
+TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = create_analog_config(client);
 
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
@@ -86,29 +98,12 @@ TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
 /// once instead of starting the task again.
 TEST(ReadTaskConfigTest, testApplyTurnsOffReadAutoStart) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
-        .name = "my_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     auto p = x::json::Parser(j);
     const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
     ASSERT_NIL(p.error());
-    const auto mock = std::make_shared<daqmx::MockAPI>();
-    ASSERT_NIL(cfg.apply(std::make_shared<daqmx::SugaredAPI>(mock), nullptr));
+    const auto mock = std::make_shared<testutil::ClockAPI>();
+    ASSERT_NIL(cfg.apply(std::make_shared<daqmx::SugaredAPI>(mock), nullptr, {0}));
     const auto calls = mock->calls_to("SetReadAttributeBool");
     ASSERT_EQ(calls.size(), 1);
     EXPECT_EQ(calls[0]["args"]["attribute"], DAQmx_Read_AutoStart);
@@ -126,7 +121,7 @@ TEST(ReadTaskConfigTest, testNonExistingAnalogReadDevice) {
     ));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = "definitely_not_an_existing_device";
+    j["channels"][0]["device"] = x::uuid::create().to_string();
     j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
@@ -138,18 +133,17 @@ TEST(ReadTaskConfigTest, testNonExistingAnalogReadDevice) {
 TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = 12121212;
 
     auto p = x::json::Parser(j);
@@ -161,26 +155,7 @@ TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
 /// stream rate.
 TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
-        .name = "my_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
-
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["sample_rate"] = 10;
 
     auto p = x::json::Parser(j);
@@ -188,28 +163,33 @@ TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
+/// @brief it should bound the samples in one read across the enabled channels only.
+TEST(ReadTaskConfigTest, testReadSizeCountsEnabledChannels) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = create_analog_config(client);
+    j["sample_rate"] = 60'000'000;
+    j["stream_rate"] = 1;
+    auto second = j["channels"][0];
+    second["key"] = "second";
+    second["port"] = 1;
+    j["channels"].push_back(second);
+
+    auto over = x::json::Parser(j);
+    ni::ReadTaskConfig over_cfg(client, over, "ni_analog_read");
+    ASSERT_OCCURRED_AS(over.error(), x::errors::VALIDATION);
+    ASSERT_EQ(over.errors->size(), 1);
+    EXPECT_EQ(over.errors->at(0)["path"], "sample_rate");
+
+    j["channels"][1]["disabled"] = true;
+    auto under = x::json::Parser(j);
+    ni::ReadTaskConfig under_cfg(client, under, "ni_analog_read");
+    ASSERT_NIL(under.error());
+}
+
 /// @brief it should return a validation error if no channels in the task are enabled.
 TEST(ReadTaskConfigTest, testNoEnabledChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
-        .name = "my_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["channels"][0]["disabled"] = true;
 
     auto p = x::json::Parser(j);
@@ -220,25 +200,7 @@ TEST(ReadTaskConfigTest, testNoEnabledChannels) {
 /// @brief it should return a validation error if a channel has an unknown type.
 TEST(ReadTaskConfigTest, testUnknownChannelType) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
-        .name = "my_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["channels"][0]["type"] = "unknown_channel_type"; // Set an invalid channel type
 
     auto p = x::json::Parser(j);
@@ -246,7 +208,24 @@ TEST(ReadTaskConfigTest, testUnknownChannelType) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
-class AnalogReadTest : public ::testing::Test {
+/// @brief the parts of a mock read task that differ between the kinds of read.
+struct MockReadSpec {
+    std::string rack_name;
+    std::string device_name;
+    std::string alias;
+    std::string model;
+    std::string task_name;
+    std::string task_type;
+    bool data_saving_disabled;
+    /// @brief the config of the one channel, which gets the device and the data
+    /// channel.
+    x::json::json channel;
+};
+
+/// @brief a read task of one data channel on an NI device, which reads samples of type
+/// T from mock hardware.
+template<typename T>
+class MockReadTest : public ::testing::Test {
 protected:
     /// @brief the cancel token given to each start.
     x::breaker::Breaker cancel;
@@ -255,7 +234,7 @@ protected:
     std::unique_ptr<ni::ReadTaskConfig> cfg;
     std::shared_ptr<task::MockContext> ctx;
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
-    std::shared_ptr<hardware::mock::Reader<double>> mock_hw;
+    std::shared_ptr<hardware::mock::Reader<T>> mock_hw;
     std::size_t make_hw_calls = 0;
     synnax::channel::Channel index_channel = synnax::channel::Channel{
         .name = make_unique_channel_name("time_channel"),
@@ -263,81 +242,64 @@ protected:
         .is_index = true,
         .index = 0,
     };
-    synnax::channel::Channel data_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("data_channel"),
-        .data_type = x::telem::FLOAT64_T,
-        .is_index = false,
-        .index = index_channel.key,
-    };
+    synnax::channel::Channel data_channel;
 
-    void parse_config() {
+    MockReadTest(const std::string &data_name, const x::telem::DataType &data_type):
+        data_channel{
+            .name = make_unique_channel_name(data_name),
+            .data_type = data_type,
+            .is_index = false,
+            .index = index_channel.key,
+        } {}
+
+    void parse_config(const MockReadSpec &spec) {
         client = std::make_shared<synnax::Synnax>(new_test_client());
-
         ASSERT_NIL(client->channels.create(index_channel));
-
         data_channel.index = index_channel.key;
         ASSERT_NIL(client->channels.create(data_channel));
-
-        auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni_device"),
+        auto rack = ASSERT_NIL_P(client->racks.create(spec.rack_name));
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
-            .name = "my_device",
+            .name = spec.device_name,
+            .resource_name = x::uuid::create().to_string(),
+            .alias = spec.alias,
+            .model = spec.model,
         };
-
-        ASSERT_NIL(client->devices.create(dev));
-
+        ASSERT_NIL(client->ni.devices.create(dev));
         task = synnax::task::Task{
             .rack = rack.key,
-            .name = "my_task",
-            .type = "ni_analog_read",
+            .name = spec.task_name,
+            .type = spec.task_type,
         };
-
+        auto channel = spec.channel;
+        channel["device"] = dev.key.to_string();
+        channel["channel"] = data_channel.key;
         x::json::json j{
-            {"data_saving_disabled", true},
+            {"data_saving_disabled", spec.data_saving_disabled},
             {"sample_rate", 25},
             {"stream_rate", 25},
-            {"channels",
-             x::json::json::array(
-                 {{{"type", "ai_accel"},
-                   {"key", "ks1VnWdrSVA"},
-                   {"port", 0},
-                   {"disabled", false},
-                   {"name", ""},
-                   {"channel", data_channel.key},
-                   {"terminal_config", "Cfg_Default"},
-                   {"range", {{"lower", 0}, {"upper", 1}}},
-                   {"sensitivity", 0},
-                   {"current_excit_source", "Internal"},
-                   {"current_excit_val", 0},
-                   {"custom_scale", {{"type", "none"}}},
-                   {"units", "g"},
-                   {"sensitivity_units", "mVoltsPerG"},
-                   {"device", dev.key}}}
-             )}
+            {"channels", x::json::json::array({channel})}
         };
-
         auto p = x::json::Parser(j);
-        cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
+        cfg = std::make_unique<ni::ReadTaskConfig>(client, p, spec.task_type);
         ASSERT_NIL(p.error());
-
-        ctx = std::make_shared<task::MockContext>(client);
+        ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
         mock_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     }
 
     std::unique_ptr<common::ReadTask>
-    create_task(std::unique_ptr<hardware::mock::Reader<double>> hw) {
+    create_task(std::unique_ptr<hardware::mock::Reader<T>> hw) {
         this->mock_hw = std::move(hw);
-        ni::ReadTaskSource<double>::MakeHardware make_hw =
-            [this](const ni::ReadTaskConfig &)
-            -> std::pair<std::unique_ptr<hardware::Reader<double>>, x::errors::Error> {
+        typename ni::ReadTaskSource<T>::MakeHardware make_hw =
+            [this](
+                const ni::ReadTaskConfig &
+            ) -> std::pair<std::unique_ptr<hardware::Reader<T>>, x::errors::Error> {
             ++this->make_hw_calls;
             return {
-                std::make_unique<hardware::mock::SharedReader<double>>(this->mock_hw),
+                std::make_unique<hardware::mock::SharedReader<T>>(this->mock_hw),
                 x::errors::NIL
             };
         };
@@ -345,17 +307,35 @@ protected:
     }
 
     std::unique_ptr<common::ReadTask>
-    create_task(ni::ReadTaskSource<double>::MakeHardware make_hw) {
+    create_task(ni::ReadTaskSource<T>::MakeHardware make_hw) {
         return std::make_unique<common::ReadTask>(
             task,
             ctx,
             x::breaker::default_config(task.name),
-            std::make_unique<ni::ReadTaskSource<double>>(
+            std::make_unique<ni::ReadTaskSource<T>>(
                 std::move(*cfg),
                 std::move(make_hw)
             ),
             mock_factory
         );
+    }
+};
+
+class AnalogReadTest : public MockReadTest<double> {
+protected:
+    AnalogReadTest(): MockReadTest("data_channel", x::telem::FLOAT64_T) {}
+
+    void parse_config() {
+        MockReadTest::parse_config({
+            .rack_name = "cat",
+            .device_name = "my_device",
+            .alias = "dev1",
+            .model = "PXI-6255",
+            .task_name = "my_task",
+            .task_type = "ni_analog_read",
+            .data_saving_disabled = true,
+            .channel = base_analog_config()["channels"][0],
+        });
     }
 };
 
@@ -734,6 +714,63 @@ TEST_F(AnalogReadTest, testTemporaryReadErrorRebuildsHardware) {
     EXPECT_EQ(make_hw_calls, 2);
 }
 
+/// @brief it should show a read error that a restart does not fix, instead of
+/// restarting the hardware again and again with no warning.
+TEST_F(AnalogReadTest, testRestartReportsReadError) {
+    parse_config();
+    const auto rt = create_task(
+        std::make_unique<hardware::mock::Reader<double>>(
+            std::vector{x::errors::NIL},
+            std::vector{x::errors::NIL},
+            std::vector<hardware::mock::Reader<double>::ReadResponse>{
+                {.error = daqmx::ADC_CONVERSION_ERROR}
+            }
+        )
+    );
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        ctx->statuses.size(),
+        2,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    const auto read_err_state = ctx->statuses[1];
+    EXPECT_EQ(read_err_state.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(read_err_state.message, "Failed to read data");
+    rt->stop("stop_cmd", true);
+    EXPECT_LE(make_hw_calls, 3);
+}
+
+/// @brief it should stop the hardware on a read error that needs a restart and
+/// rebuild it only after the breaker wait, so the hardware does not acquire unread
+/// samples during the wait.
+TEST_F(AnalogReadTest, testRestartErrorStopsHardwareDuringWait) {
+    parse_config();
+    const auto rt = create_task(
+        std::make_unique<hardware::mock::Reader<double>>(
+            std::vector{x::errors::NIL},
+            std::vector{x::errors::NIL},
+            std::vector<hardware::mock::Reader<double>::ReadResponse>{
+                {.error = daqmx::DEVICE_DISCONNECTED},
+                {.data = {0.5}}
+            }
+        )
+    );
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(make_hw_calls, 1);
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        mock_factory->writes->size(),
+        1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(make_hw_calls, 2);
+}
+
 /// @brief it should make no read with hardware that a read rebuilt after the task
 /// stopped, since the stop found no hardware to abort.
 TEST_F(AnalogReadTest, testStopDuringRebuildSkipsRead) {
@@ -830,98 +867,22 @@ TEST_F(AnalogReadTest, testStartNeverBuildsOverALiveClaim) {
     EXPECT_EQ(live->load(), 0);
 }
 
-class DigitalReadTest : public ::testing::Test {
+class DigitalReadTest : public MockReadTest<uint8_t> {
 protected:
-    /// @brief the cancel token given to each start.
-    x::breaker::Breaker cancel;
-    std::shared_ptr<synnax::Synnax> client;
-    synnax::task::Task task;
-    std::unique_ptr<ni::ReadTaskConfig> cfg;
-    std::shared_ptr<task::MockContext> ctx;
-    std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
-    std::shared_ptr<hardware::mock::Reader<uint8_t>> mock_hw;
-    synnax::channel::Channel index_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("time_channel"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0,
-    };
-    synnax::channel::Channel data_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("digital_channel"),
-        .data_type = x::telem::UINT8_T, // Digital data is typically boolean/uint8
-        .is_index = false,
-        .index = index_channel.key,
-    };
+    DigitalReadTest(): MockReadTest("digital_channel", x::telem::UINT8_T) {}
 
     void parse_config() {
-        client = std::make_shared<synnax::Synnax>(new_test_client());
-
-        ASSERT_NIL(client->channels.create(index_channel));
-
-        data_channel.index = index_channel.key;
-        ASSERT_NIL(client->channels.create(data_channel));
-
-        auto rack = ASSERT_NIL_P(client->racks.create("digital_rack"));
-
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni"),
-            .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
+        MockReadTest::parse_config({
+            .rack_name = "digital_rack",
+            .device_name = "digital_device",
+            .alias = "dev1",
             .model = "PXI-6255",
-            .name = "digital_device",
-        };
-        ASSERT_NIL(client->devices.create(dev));
-
-        task = synnax::task::Task{
-            .rack = rack.key,
-            .name = "digital_task",
-            .type = "ni_digital_read",
-        };
-
-        x::json::json j{
-            {"data_saving_disabled", false},
-            {"sample_rate", 25},
-            {"stream_rate", 25},
-            {"device", dev.key},
-            {"channels",
-             x::json::json::array({{
-                 {"key", "output_key"},
-                 {"port", 0},
-                 {"disabled", false},
-                 {"line", 1},
-                 {"channel", data_channel.key},
-             }})}
-        };
-
-        auto p = x::json::Parser(j);
-        cfg = std::make_unique<ReadTaskConfig>(client, p, "ni_digital_read");
-        ASSERT_NIL(p.error());
-
-        ctx = std::make_shared<task::MockContext>(client);
-        mock_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    }
-
-    std::unique_ptr<common::ReadTask>
-    create_task(std::unique_ptr<hardware::mock::Reader<uint8_t>> hw) {
-        this->mock_hw = std::move(hw);
-        ReadTaskSource<uint8_t>::MakeHardware make_hw = [this](const ReadTaskConfig &)
-            -> std::pair<std::unique_ptr<hardware::Reader<uint8_t>>, x::errors::Error> {
-            return {
-                std::make_unique<hardware::mock::SharedReader<uint8_t>>(this->mock_hw),
-                x::errors::NIL
-            };
-        };
-        return std::make_unique<common::ReadTask>(
-            task,
-            ctx,
-            x::breaker::default_config(task.name),
-            std::make_unique<ReadTaskSource<uint8_t>>(
-                std::move(*cfg),
-                std::move(make_hw)
-            ),
-            mock_factory
-        );
+            .task_name = "digital_task",
+            .task_type = "ni_digital_read",
+            .data_saving_disabled = false,
+            .channel =
+                {{"key", "output_key"}, {"port", 0}, {"disabled", false}, {"line", 1}},
+        });
     }
 };
 
@@ -1001,15 +962,14 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("device123"),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod1",
-        .make = "ni",
-        .model = "NI 9229",
         .name = "test_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("test_ch"),
         x::telem::FLOAT64_T,
@@ -1017,7 +977,7 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
     ));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
@@ -1029,107 +989,34 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
     EXPECT_EQ(cfg->channels[0]->dev_loc, "cDAQ1Mod1");
 }
 
-class CounterReadTest : public ::testing::Test {
+class CounterReadTest : public MockReadTest<double> {
 protected:
-    /// @brief the cancel token given to each start.
-    x::breaker::Breaker cancel;
-    std::shared_ptr<synnax::Synnax> client;
-    synnax::task::Task task;
-    std::unique_ptr<ni::ReadTaskConfig> cfg;
-    std::shared_ptr<task::MockContext> ctx;
-    std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
-    std::shared_ptr<hardware::mock::Reader<double>> mock_hw;
-    synnax::channel::Channel index_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("time_channel"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0,
-    };
-    synnax::channel::Channel data_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("counter_channel"),
-        .data_type = x::telem::FLOAT64_T, // Counter frequency data
-        .is_index = false,
-        .index = index_channel.key,
-    };
+    CounterReadTest(): MockReadTest("counter_channel", x::telem::FLOAT64_T) {}
 
     void parse_config() {
-        client = std::make_shared<synnax::Synnax>(new_test_client());
-
-        ASSERT_NIL(client->channels.create(index_channel));
-
-        data_channel.index = index_channel.key;
-        ASSERT_NIL(client->channels.create(data_channel));
-
-        auto rack = ASSERT_NIL_P(client->racks.create("counter_rack"));
-
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni"),
-            .rack = rack.key,
-            .location = "Dev1",
-            .make = "ni",
+        MockReadTest::parse_config({
+            .rack_name = "counter_rack",
+            .device_name = "counter_device",
+            .alias = "Dev1",
             .model = "PCIe-6343",
-            .name = "counter_device",
-        };
-        ASSERT_NIL(client->devices.create(dev));
-
-        task = synnax::task::Task{
-            .rack = rack.key,
-            .name = "counter_task",
-            .type = "ni_counter_read",
-        };
-
-        x::json::json j{
-            {"data_saving_disabled", false},
-            {"sample_rate", 25},
-            {"stream_rate", 25},
-            {"device", dev.key},
-            {"channels",
-             x::json::json::array({{
-                 {"type", "ci_frequency"},
-                 {"key", "counter_freq_key"},
-                 {"port", 0},
-                 {"disabled", false},
-                 {"channel", data_channel.key},
-                 {"range", {{"lower", 2}, {"upper", 10000}}},
-                 {"units", "Hz"},
-                 {"edge", "Rising"},
-                 {"meas_method", "DynamicAvg"},
-                 {"meas_time", 1000000},
-                 {"divisor", 4},
-                 {"terminal", ""},
-                 {"custom_scale", {{"type", "none"}}},
-             }})}
-        };
-
-        auto p = x::json::Parser(j);
-        cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_counter_read");
-        ASSERT_NIL(p.error());
-
-        ctx = std::make_shared<task::MockContext>(client);
-        mock_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    }
-
-    std::unique_ptr<common::ReadTask>
-    create_task(std::unique_ptr<hardware::mock::Reader<double>> hw) {
-        this->mock_hw = std::move(hw);
-        ni::ReadTaskSource<double>::MakeHardware make_hw =
-            [this](const ni::ReadTaskConfig &)
-            -> std::pair<std::unique_ptr<hardware::Reader<double>>, x::errors::Error> {
-            return {
-                std::make_unique<hardware::mock::SharedReader<double>>(this->mock_hw),
-                x::errors::NIL
-            };
-        };
-        return std::make_unique<common::ReadTask>(
-            task,
-            ctx,
-            x::breaker::default_config(task.name),
-            std::make_unique<ni::ReadTaskSource<double>>(
-                std::move(*cfg),
-                std::move(make_hw)
-            ),
-            mock_factory
-        );
+            .task_name = "counter_task",
+            .task_type = "ni_counter_read",
+            .data_saving_disabled = false,
+            .channel = {
+                {"type", "ci_frequency"},
+                {"key", "counter_freq_key"},
+                {"port", 0},
+                {"disabled", false},
+                {"range", {{"lower", 2}, {"upper", 10000}}},
+                {"units", "Hz"},
+                {"edge", "Rising"},
+                {"meas_method", "DynamicAvg"},
+                {"meas_time", 1000000},
+                {"divisor", 4},
+                {"terminal", ""},
+                {"custom_scale", {{"type", "none"}}},
+            },
+        });
     }
 };
 
@@ -1326,15 +1213,14 @@ TEST(ReadTaskConfigTest, testCounterEdgeCountConfig) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("counter_dev"),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "Dev1",
-        .make = "ni",
-        .model = "USB-6343",
         .name = "test_counter_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "Dev1",
+        .model = "USB-6343",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("edge_count"),
         x::telem::UINT32_T,
@@ -1345,10 +1231,10 @@ TEST(ReadTaskConfigTest, testCounterEdgeCountConfig) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", dev.key},
         {"channels",
          x::json::json::array({{
              {"type", "ci_edge_count"},
+             {"device", dev.key.to_string()},
              {"key", "edge_count_key"},
              {"port", 0},
              {"disabled", false},
@@ -1374,15 +1260,14 @@ TEST(ReadTaskConfigTest, testCounterPeriodConfig) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("counter_dev"),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "Dev2",
-        .make = "ni",
-        .model = "PCIe-6343",
         .name = "test_period_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "Dev2",
+        .model = "PCIe-6343",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("period"),
         x::telem::FLOAT64_T,
@@ -1393,10 +1278,10 @@ TEST(ReadTaskConfigTest, testCounterPeriodConfig) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", dev.key},
         {"channels",
          x::json::json::array({{
              {"type", "ci_period"},
+             {"device", dev.key.to_string()},
              {"key", "period_key"},
              {"port", 0},
              {"disabled", false},
@@ -1426,25 +1311,23 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev1 = synnax::device::Device{
-        .key = make_unique_channel_name("d1"),
+    auto dev1 = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod1",
-        .make = "ni",
-        .model = "NI 9229",
         .name = "dev1",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
     };
-    ASSERT_NIL(client->devices.create(dev1));
+    ASSERT_NIL(client->ni.devices.create(dev1));
 
-    auto dev2 = synnax::device::Device{
-        .key = make_unique_channel_name("d2"),
+    auto dev2 = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod2",
-        .make = "ni",
-        .model = "NI 9205",
         .name = "dev2",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod2",
+        .model = "NI 9205",
     };
-    ASSERT_NIL(client->devices.create(dev2));
+    ASSERT_NIL(client->ni.devices.create(dev2));
 
     auto ch1 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("ch1"),
@@ -1466,7 +1349,6 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", "cross-device"},
         {"channels",
          x::json::json::array(
              {{{"type", "ai_voltage"},
@@ -1477,7 +1359,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
                {"terminal_config", "Cfg_Default"},
                {"range", {{"lower", -10}, {"upper", 10}}},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev1.key}},
+               {"device", dev1.key.to_string()}},
               {{"type", "ai_voltage"},
                {"key", "key2"},
                {"port", 0},
@@ -1486,7 +1368,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
                {"terminal_config", "Cfg_Default"},
                {"range", {{"lower", -10}, {"upper", 10}}},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev2.key}}}
+               {"device", dev2.key.to_string()}}}
          )}
     };
 
@@ -1512,15 +1394,14 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
 TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("missing_cross_d1"),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod1",
-        .make = "ni",
-        .model = "NI 9229",
         .name = "dev1",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch1 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("ch1"),
         x::telem::FLOAT64_T,
@@ -1549,11 +1430,10 @@ TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", "cross-device"},
         {"channels",
          x::json::json::array(
-             {voltage_channel(ch1.key, dev.key),
-              voltage_channel(ch2.key, "missing_cross_none")}
+             {voltage_channel(ch1.key, dev.key.to_string()),
+              voltage_channel(ch2.key, x::uuid::create().to_string())}
          )}
     };
     auto p = x::json::Parser(j);
@@ -1561,31 +1441,85 @@ TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief Verify a counter read config without a top-level device binds each
-/// channel's own device, the wire shape produced by per-channel-device consoles.
+/// @brief it should fail to parse a task when a channel names no device.
+TEST(ReadTaskConfigTest, testCrossDeviceChannelWithoutDevice) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
+    auto dev = synnax::ni::device::Device{
+        .rack = rack.key,
+        .name = "dev1",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
+    };
+    ASSERT_NIL(client->ni.devices.create(dev));
+    auto ch1 = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("ch1"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    auto ch2 = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("ch2"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    const auto voltage_channel = [](const synnax::channel::Key key) {
+        return x::json::json{
+            {"type", "ai_voltage"},
+            {"key", "key" + std::to_string(key)},
+            {"port", 0},
+            {"disabled", false},
+            {"channel", key},
+            {"terminal_config", "Cfg_Default"},
+            {"range", {{"lower", -10}, {"upper", 10}}},
+            {"custom_scale", {{"type", "none"}}},
+        };
+    };
+    x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels",
+         x::json::json::array(
+             {[&] {
+                  auto ch = voltage_channel(ch1.key);
+                  ch["device"] = dev.key.to_string();
+                  return ch;
+              }(),
+              voltage_channel(ch2.key)}
+         )}
+    };
+    auto p = x::json::Parser(j);
+    auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    EXPECT_NE(
+        p.error().message().find("every channel must name a device"),
+        std::string::npos
+    );
+}
+
+/// @brief it should bind each counter channel to the location of its own device.
 TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev1 = synnax::device::Device{
-        .key = make_unique_channel_name("ci_d1"),
+    auto dev1 = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ2Mod1",
-        .make = "ni",
-        .model = "NI 9361",
         .name = "ci_dev1",
-    };
-    ASSERT_NIL(client->devices.create(dev1));
-
-    auto dev2 = synnax::device::Device{
-        .key = make_unique_channel_name("ci_d2"),
-        .rack = rack.key,
-        .location = "cDAQ2Mod2",
-        .make = "ni",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ2Mod1",
         .model = "NI 9361",
-        .name = "ci_dev2",
     };
-    ASSERT_NIL(client->devices.create(dev2));
+    ASSERT_NIL(client->ni.devices.create(dev1));
+
+    auto dev2 = synnax::ni::device::Device{
+        .rack = rack.key,
+        .name = "ci_dev2",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ2Mod2",
+        .model = "NI 9361",
+    };
+    ASSERT_NIL(client->ni.devices.create(dev2));
 
     auto ch1 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("ci_ch1"),
@@ -1617,7 +1551,7 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
                {"divisor", 4},
                {"terminal", ""},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev1.key}},
+               {"device", dev1.key.to_string()}},
               {{"type", "ci_frequency"},
                {"key", "ci_key2"},
                {"port", 1},
@@ -1631,7 +1565,7 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
                {"divisor", 4},
                {"terminal", ""},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev2.key}}}
+               {"device", dev2.key.to_string()}}}
          )}
     };
 
@@ -1642,29 +1576,6 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
     ASSERT_EQ(cfg->channels.size(), 2);
     EXPECT_EQ(cfg->channels[0]->dev_loc, "cDAQ2Mod1");
     EXPECT_EQ(cfg->channels[1]->dev_loc, "cDAQ2Mod2");
-}
-
-/// @brief Test that the minimum sample rate error message is formatted correctly
-TEST(ReadTaskConfigTest, testMinimumSampleRateErrorMessageFormat) {
-    // This test verifies the error message format without requiring DAQmx hardware
-    x::telem::Rate configured_rate(25.0);
-    float64 min_rate = 50.0;
-    std::string location = "cDAQ1Mod1";
-    std::string model = "NI SIM";
-
-    std::ostringstream msg;
-    msg << "configured sample rate (" << configured_rate
-        << ") is below device minimum (" << min_rate << " Hz) for " << location << " ("
-        << model << ")";
-
-    std::string result = msg.str();
-
-    // Verify the message contains all required components
-    EXPECT_TRUE(result.contains("25 Hz"));
-    EXPECT_TRUE(result.contains("50 Hz"));
-    EXPECT_TRUE(result.contains("cDAQ1Mod1"));
-    EXPECT_TRUE(result.contains("NI SIM"));
-    EXPECT_TRUE(result.contains("below device minimum"));
 }
 
 /// Regression test to ensure enable_auto_commit is set to true in WriterConfig.
@@ -1734,26 +1645,8 @@ TEST_F(CounterReadTest, testSkewWarningSuppressedForCounterRead) {
 
 TEST(ReadTaskConfigTest, testNIDriverSetsAutoCommitTrue) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("test_device_key"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
-        .name = "test_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("test_channel"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
+    auto j = create_analog_config(client);
     j["data_saving_disabled"] = false;
-    j["channels"][0]["device"] = dev.key;
-    j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
@@ -1791,7 +1684,7 @@ protected:
 
     std::shared_ptr<synnax::Synnax> client;
     synnax::rack::Rack rack;
-    synnax::device::Device dev;
+    synnax::ni::device::Device dev;
     synnax::channel::Channel index;
 
     void SetUp() override {
@@ -1803,15 +1696,14 @@ protected:
             true
         ));
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
-        this->dev = synnax::device::Device{
-            .key = make_unique_channel_name("shared_index_device"),
+        this->dev = synnax::ni::device::Device{
             .rack = this->rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
-        ASSERT_NIL(this->client->devices.create(this->dev));
+        ASSERT_NIL(this->client->ni.devices.create(this->dev));
     }
 
     void create_task(
@@ -1831,7 +1723,7 @@ protected:
         auto j = base_analog_config();
         j["data_saving_disabled"] = data_saving_disabled;
         j["channels"][0]["port"] = port;
-        j["channels"][0]["device"] = this->dev.key;
+        j["channels"][0]["device"] = this->dev.key.to_string();
         j["channels"][0]["channel"] = data.key;
         auto p = x::json::Parser(j);
         ni::ReadTaskConfig cfg(this->client, p, "ni_analog_read");
@@ -1841,7 +1733,10 @@ protected:
             -> std::pair<std::unique_ptr<hardware::Reader<double>>, x::errors::Error> {
             return {std::make_unique<PacedReader>(), x::errors::NIL};
         };
-        run.ctx = std::make_shared<task::MockContext>(this->client);
+        run.ctx = std::make_shared<task::MockContext>(
+            this->client,
+            ::driver::outbox::testutil::open(this->client->statuses)
+        );
         run.writers = std::make_shared<pipeline::testutil::CoreWriterFactory>(
             this->client
         );
@@ -1924,5 +1819,269 @@ TEST_F(SharedIndexReadTest, testRestartIgnoresReleasedWriter) {
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
     for (const auto &status: second.ctx->snapshot())
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
+}
+
+namespace {
+/// @brief a DAQmx API that rejects the sample clock or Verify with DAQmx error text.
+class RejectingAPI final : public testutil::ErrorTextAPI {
+public:
+    /// @brief the error text for configuring the sample clock, when not empty.
+    std::string timing_error;
+    /// @brief the error text for Verify, when not empty.
+    std::string verify_error;
+
+    int32 CfgSampClkTiming(
+        TaskHandle task,
+        const char source[],
+        const float64 rate,
+        const int32 activeEdge,
+        const int32 sampleMode,
+        const uInt64 sampsPerChan
+    ) override {
+        MockAPI::CfgSampClkTiming(
+            task,
+            source,
+            rate,
+            activeEdge,
+            sampleMode,
+            sampsPerChan
+        );
+        return this->fail(this->timing_error);
+    }
+
+    int32 TaskControl(TaskHandle task, const int32 action) override {
+        MockAPI::TaskControl(task, action);
+        return this->fail(this->verify_error);
+    }
+};
+
+/// @brief parses the analog config of create_analog_config at the sample rate.
+std::unique_ptr<ReadTaskConfig> parse_analog_config(const double sample_rate = 25) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = create_analog_config(client);
+    j["sample_rate"] = sample_rate;
+    auto p = x::json::Parser(j);
+    auto cfg = std::make_unique<ReadTaskConfig>(client, p, "ni_analog_read");
+    EXPECT_NIL(p.error());
+    return cfg;
+}
+
+/// @brief applies an analog read config at the sample rate to a sample clock that runs
+/// at rate from timebase. A non-zero rate_status or timebase_status fails that read.
+x::errors::Error apply_at_rate(
+    const double sample_rate,
+    const float64 rate,
+    const float64 timebase,
+    const int32 rate_status = 0,
+    const int32 timebase_status = 0
+) {
+    const auto cfg = parse_analog_config(sample_rate);
+    auto api = std::make_shared<testutil::ClockAPI>();
+    api->rate = rate;
+    api->timebase = timebase;
+    api->rate_status = rate_status;
+    api->timebase_status = timebase_status;
+    return cfg->apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0});
+}
+
+/// @brief applies cfg to the rejecting API and returns its field errors.
+x::json::json apply_field_errors(
+    const ReadTaskConfig &cfg,
+    const std::shared_ptr<RejectingAPI> &api
+) {
+    const auto err = cfg.apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0});
+    EXPECT_TRUE(err.matches(x::errors::VALIDATION)) << err;
+    return x::json::json::parse(err.data())["errors"];
+}
+
+using SplitReadTest = testutil::SplitTest;
+using testutil::args_per_task;
+using testutil::ci_frequency;
+using testutil::task_names;
+}
+
+/// @brief it should put a Verify error on the field of the channel that DAQmx names.
+TEST(ReadTaskConfigTest, testApplyPutsVerifyErrorOnChannel) {
+    const auto cfg = parse_analog_config();
+    auto api = std::make_shared<RejectingAPI>();
+    api->verify_error = "Requested value is not a supported value for this property."
+                        "\n\nProperty: DAQmx_AI_Max\nValue Must Be Greater Than: -5.0"
+                        "\nValue Must Be Less Than: 5.0\nChannel Name: channels_0\n";
+    const auto fields = apply_field_errors(*cfg, api);
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "channels.0.range.upper");
+    EXPECT_EQ(fields[0]["message"], "Must be between -5 and 5");
+}
+
+/// @brief it should put a sample clock source error on the timing source field.
+TEST(ReadTaskConfigTest, testApplyPutsTimingSourceError) {
+    const auto cfg = parse_analog_config();
+    auto api = std::make_shared<RejectingAPI>();
+    api->timing_error = "Source terminal to be routed could not be found on the "
+                        "device.\n\nProperty: DAQmx_SampClk_Src\n";
+    const auto fields = apply_field_errors(*cfg, api);
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "timing_source");
+    EXPECT_EQ(
+        fields[0]["message"],
+        "Source terminal to be routed could not be found on the device."
+    );
+    EXPECT_TRUE(api->calls_to("TaskControl").empty());
+}
+
+/// @brief it should fail with a sample rate field error when DAQmx moves the rate by
+/// more than one step of the timebase, as an NI 9229 runs 1000 Hz at 1612.9 Hz.
+TEST(ReadTaskConfigTest, testApplyFailsOnMovedSampleRate) {
+    const auto err = apply_at_rate(1000, 1612.903226, 12.8e6);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "sample_rate");
+    EXPECT_EQ(fields[0]["message"], "Device would run at 1612.903226 Hz");
+}
+
+/// @brief it should fail on a rate that moved by more than one step of the timebase
+/// but less than 0.1 % of the rate. 10000 Hz is 50 kHz / 5, so a 12.8 MHz timebase
+/// gives a 7.8 Hz step, and 9991 Hz is 9 Hz away.
+TEST(ReadTaskConfigTest, testApplyFailsOnRateMovedByMoreThanOneStep) {
+    const auto err = apply_at_rate(9991, 10000, 12.8e6);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "sample_rate");
+    EXPECT_EQ(fields[0]["message"], "Device would run at 10000 Hz");
+}
+
+/// @brief it should accept the nearest rate of the timebase, as an X Series device
+/// runs 30000 Hz at 30003.0003 Hz.
+TEST(ReadTaskConfigTest, testApplyAcceptsNearestTimebaseRate) {
+    ASSERT_NIL(apply_at_rate(30000, 30003.0003, 100e6));
+}
+
+/// @brief it should fail on a rate one step away when the step is more than 0.1 % of
+/// the rate, as an X Series device runs 1004000 Hz at 1010101.01 Hz.
+TEST(ReadTaskConfigTest, testApplyFailsOnLargeTimebaseStep) {
+    const auto err = apply_at_rate(1004000, 1010101.0101, 100e6);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["message"], "Device would run at 1010101.01 Hz");
+}
+
+/// @brief it should start when DAQmx cannot report the sample rate, as the old minimum
+/// rate check did when it could not read the minimum.
+TEST(ReadTaskConfigTest, testApplySkipsRateCheckWhenRateIsUnreadable) {
+    ASSERT_NIL(apply_at_rate(1000, 1612.903226, 12.8e6, DAQmxErrorAttrNotSupported));
+}
+
+/// @brief it should accept a rate within 0.1 % when DAQmx cannot report the timebase,
+/// though one step of the timebase would fail it.
+TEST(ReadTaskConfigTest, testApplyAcceptsSmallMoveWhenTimebaseIsUnreadable) {
+    ASSERT_NIL(apply_at_rate(9991, 10000, 12.8e6, 0, DAQmxErrorAttrNotSupported));
+}
+
+/// @brief it should fail on a rate more than 0.1 % away when DAQmx cannot report the
+/// timebase.
+TEST(ReadTaskConfigTest, testApplyFailsOnLargeMoveWhenTimebaseIsUnreadable) {
+    const auto
+        err = apply_at_rate(1000, 1612.903226, 12.8e6, 0, DAQmxErrorAttrNotSupported);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "sample_rate");
+}
+
+/// @brief it should accept a rate that DAQmx reads back with rounding, as a PXIe-4303
+/// reads 1000 Hz back as 1000.0000003 Hz.
+TEST(ReadTaskConfigTest, testApplyAcceptsRoundedRate) {
+    ASSERT_NIL(apply_at_rate(1000, 1000.0000003, 16.384e6));
+}
+
+/// @brief it should give each counter channel a DAQmx task of its own, as DAQmx
+/// allows one counter channel per task.
+TEST_F(SplitReadTest, testCounterReadRunsOneDAQmxTaskPerCounter) {
+    const auto dev = this->create_device("dev1");
+    synnax::channel::Channel ch_0;
+    synnax::channel::Channel ch_1;
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_0));
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_1));
+    const x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels",
+         x::json::json::array(
+             {ci_frequency(0, ch_0.key, dev.key.to_string()),
+              ci_frequency(1, ch_1.key, dev.key.to_string())}
+         )},
+    };
+    auto p = x::json::Parser(j);
+    const ReadTaskConfig cfg(this->client, p, "ni_counter_read");
+    ASSERT_NIL(p.error());
+    const auto hw = ASSERT_NIL_P(
+        (make_hardware<hardware::daqmx::CounterReader, ReadTaskSource<double>>(
+            this->dmx,
+            "my_task",
+            cfg
+        ))
+    );
+    EXPECT_NE(dynamic_cast<hardware::SplitReader<double> *>(hw.get()), nullptr);
+    EXPECT_EQ(
+        task_names(*this->mock),
+        (std::vector<std::string>{"my_task [0]", "my_task [1]"})
+    );
+    EXPECT_EQ(
+        args_per_task(*this->mock, "CreateCIFreqChan", "counter"),
+        (std::vector<std::vector<std::string>>{{"dev1/ctr0"}, {"dev1/ctr1"}})
+    );
+}
+
+/// @brief it should keep a hardware-timed analog read across two devices in one
+/// DAQmx task, so its channels share one sample clock.
+TEST_F(SplitReadTest, testHardwareTimedAnalogReadRunsOneDAQmxTask) {
+    const auto dev_1 = this->create_device("dev1");
+    const auto dev_2 = this->create_device("dev2");
+    synnax::channel::Channel ch_0;
+    synnax::channel::Channel ch_1;
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_0));
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_1));
+    x::json::json channel{
+        {"type", "ai_voltage"},
+        {"key", "ai0"},
+        {"port", 0},
+        {"disabled", false},
+        {"terminal_config", "Cfg_Default"},
+        {"range", {{"lower", -10}, {"upper", 10}}},
+        {"custom_scale", {{"type", "none"}}},
+        {"channel", ch_0.key},
+        {"device", dev_1.key.to_string()},
+    };
+    auto second = channel;
+    second["key"] = "ai1";
+    second["channel"] = ch_1.key;
+    second["device"] = dev_2.key.to_string();
+    const x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels", x::json::json::array({channel, second})},
+    };
+    auto p = x::json::Parser(j);
+    const ReadTaskConfig cfg(this->client, p, "ni_analog_read");
+    ASSERT_NIL(p.error());
+    const auto hw = ASSERT_NIL_P(
+        (make_hardware<hardware::daqmx::AnalogReader, ReadTaskSource<double>>(
+            this->dmx,
+            "my_task",
+            cfg
+        ))
+    );
+    EXPECT_EQ(dynamic_cast<hardware::SplitReader<double> *>(hw.get()), nullptr);
+    EXPECT_EQ(task_names(*this->mock), (std::vector<std::string>{"my_task"}));
+    EXPECT_EQ(
+        args_per_task(*this->mock, "CreateAIVoltageChan", "physicalChannel"),
+        (std::vector<std::vector<std::string>>{{"dev1/ai0", "dev2/ai0"}})
+    );
+    EXPECT_EQ(this->mock->calls_to("CfgSampClkTiming").size(), 1);
 }
 }

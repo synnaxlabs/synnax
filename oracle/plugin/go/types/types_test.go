@@ -751,6 +751,55 @@ var _ = Describe("Go Types Plugin", func() {
 			)
 
 			It(
+				"Should list the members of an enum whose readers drop unknown values",
+				func() {
+					source := `
+					@go output "core/rack"
+
+					Integration enum {
+						ni = "ni"
+						opc = "opc"
+						@unknown drop
+					}
+				`
+					table, diag := Analyze(source, "rack", loader)
+					Expect(diag.Ok()).To(BeTrue())
+					resp := MustSucceed(
+						goPlugin.Generate(&plugin.Request{Resolutions: table}),
+					)
+					Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+						`func IntegrationValues() []Integration {
+	return []Integration{
+		IntegrationNI,
+		IntegrationOpc,
+	}
+}`,
+					))
+				},
+			)
+
+			It(
+				"Should not list the members of an enum that keeps unknown values",
+				func() {
+					source := `
+					@go output "core/status"
+
+					Variant enum {
+						success = "success"
+					}
+				`
+					table, diag := Analyze(source, "status", loader)
+					Expect(diag.Ok()).To(BeTrue())
+					resp := MustSucceed(
+						goPlugin.Generate(&plugin.Request{Resolutions: table}),
+					)
+					Expect(
+						string(resp.Files[0].Content),
+					).ToNot(ContainSubstring("Values()"))
+				},
+			)
+
+			It(
 				"Should generate the reference tag of each value of a direction enum",
 				func() {
 					source := `
@@ -1335,7 +1384,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas with the same filename", func() {
 			BeforeEach(func() {
 				loader.Add("schemas/x/color", `
 					@go output "x/go/color"
@@ -1454,7 +1503,6 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 					resp := MustSucceed(goPlugin.Generate(req))
 					Expect(resp.Files).To(HaveLen(2))
 
-					// Find the task file
 					var taskContent string
 					for _, f := range resp.Files {
 						if f.Path == "core/task/types.gen.go" {
@@ -1505,7 +1553,6 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 
 					resp := MustSucceed(goPlugin.Generate(req))
 
-					// Find the task file
 					var taskContent string
 					for _, f := range resp.Files {
 						if f.Path == "core/task/types.gen.go" {

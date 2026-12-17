@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { rack, Synnax, task } from "@synnaxlabs/client";
-import { deep, id } from "@synnaxlabs/x";
+import type { opcua, rack, Synnax, task } from "@synnaxlabs/client";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 
@@ -34,33 +34,24 @@ IQDyvwdbi7qXLS7bkjYtMlxZ94PTGKApVOsBgqdDntq6EA==
   notAfter: "2029-10-27T03:26:04Z",
 };
 
-export interface CreateOPCDeviceOptions {
-  configured?: boolean;
-  properties?: Partial<Device.Properties>;
-  /** The rack of the device. A new rack when absent. */
+export interface CreateOPCServerOptions {
+  /** The rack of the server. A new rack when absent. */
   rack?: rack.Key;
+  /** The key of the server. A new key when absent. */
+  key?: string;
 }
 
-/** Creates a configured OPC UA server device on the live Core. */
-export const createOPCDevice = async (
+/** Creates an OPC UA server on the live Core. */
+export const createOPCServer = async (
   client: Synnax,
-  { configured = true, properties, rack }: CreateOPCDeviceOptions = {},
-): Promise<Device.Device> => {
-  const rackKey = rack ?? (await client.racks.create({ name: uniqueName("rack") })).key;
-  return await client.devices.create(
-    {
-      key: id.create(),
-      name: uniqueName("opc_server"),
-      rack: rackKey,
-      location: "opc.tcp://localhost:4840",
-      make: Device.MAKE,
-      model: "OPC UA server",
-      configured,
-      properties: { ...deep.copy(Device.ZERO_PROPERTIES), ...properties },
-    },
-    Device.SCHEMAS,
-  );
-};
+  { rack, key = uuid.create() }: CreateOPCServerOptions = {},
+): Promise<opcua.server.Server> =>
+  await client.opcua.servers.create({
+    key,
+    rack: rack ?? (await client.racks.create({ name: uniqueName("rack") })).key,
+    name: uniqueName("opc_server"),
+    connection: { endpoint: "opc.tcp://localhost:4840" },
+  });
 
 /**
  * Creates a variable node with a unique name, as the browser lists it. A structure node
@@ -81,18 +72,18 @@ export const createVariableNode = (dataType: string = ""): Device.ScannedNode =>
 
 /**
  * Creates a rack that reports as running until the test ends, with an OPC UA scan task
- * and a device on that rack.
+ * and a server on that rack.
  */
 export const createScannedDevice = async (
   client: Synnax,
-): Promise<{ scan: task.Task; device: Device.Device }> => {
+): Promise<{ scan: task.Task; device: opcua.server.Server }> => {
   const rack = await createRunningRack(client, "opc");
   const scan = await rack.createTask({
     name: uniqueName("opcua_scan"),
     type: Device.SCAN_TYPE,
     config: {},
   });
-  return { scan, device: await createOPCDevice(client, { rack: rack.key }) };
+  return { scan, device: await createOPCServer(client, { rack: rack.key }) };
 };
 
 /** Creates the member at field of a structure node, as the browser lists it. */

@@ -11,7 +11,6 @@ import {
   access,
   arc,
   channel,
-  device,
   lineplot,
   NotFoundError,
   panel,
@@ -26,7 +25,7 @@ import {
   user,
 } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
@@ -46,8 +45,8 @@ import {
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
-  createIdentifier,
-  createSlaveDevice,
+  createBusSlave,
+  createMaster,
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
 import { NI } from "@/feature/ni";
@@ -55,6 +54,7 @@ import { createNIDevice } from "@/feature/ni/task/testutil";
 import { Task } from "@/feature/task";
 import { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import {
@@ -64,6 +64,7 @@ import {
   createSelectedPanel,
   createTaskStatus,
 } from "@/platform/task/testutil";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
   awaitTextEditing,
@@ -153,7 +154,7 @@ const isTaskType = ({ type, key }: resource.ID): boolean =>
 // The toolbar lists every task its user can read, and other spec files leave tasks on
 // the Core. The policies of a built-in role, with the reading of tasks narrowed to the
 // tasks of the test, show the same rows on any Core.
-const createTestTasksClient = async (roleName: BuiltInRole): Promise<Client> => {
+const createTestTasksClient = async (roleName: BuiltinRole): Promise<Client> => {
   const roles = await client.access.roles.retrieve({});
   const role = roles.find((r) => r.name === roleName);
   assertDefined(role, `no built-in role named ${roleName}`);
@@ -184,7 +185,7 @@ const createTestTasksClient = async (roleName: BuiltInRole): Promise<Client> => 
 };
 
 interface RenderToolbarOptions {
-  as?: Client | BuiltInRole;
+  as?: Client | BuiltinRole;
   analytics?: Analytics.Sink;
   onStatuses?: CaptureStatusesProps["onStatuses"];
 }
@@ -204,13 +205,16 @@ const renderToolbar = async ({
   // The panel's create broadcast may not have reached `as`, and opening a tab reads it.
   onTestFinished(as.panels.watch(created.panelKey).onChange(() => {}));
   await as.panels.retrieve(created.panelKey);
+  // The Arc menu copies through the tree items, which the app provides at its root.
   render(
     <Analytics.Provider sink={analytics}>
-      <Task.RegistryProvider registry={Task.REGISTRY}>
-        {Task.TOOLBAR.content}
-        <Modals.Stack />
-        {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
-      </Task.RegistryProvider>
+      <Tree.Provider items={{}}>
+        <Task.RegistryProvider registry={Task.REGISTRY}>
+          {Task.TOOLBAR.content}
+          <Modals.Stack />
+          {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
+        </Task.RegistryProvider>
+      </Tree.Provider>
     </Analytics.Provider>,
     { wrapper },
   );
@@ -241,9 +245,9 @@ const selectRow = async (name: string, control: boolean): Promise<void> => {
     const row = screen.getByText(name).closest(".lyra-list__item");
     assertDefined(row, `no list item for ${name}`);
     if (row.getAttribute("aria-selected") !== "true") {
-      if (control) fireEvent.keyDown(document.body, { code: "Control" });
-      fireEvent.click(screen.getByText(name));
-      if (control) fireEvent.keyUp(document.body, { code: "Control" });
+      if (control) fireEvent.keyDown(document.body, { key: "Control", ctrlKey: true });
+      fireEvent.click(screen.getByText(name), { ctrlKey: control });
+      if (control) fireEvent.keyUp(document.body, { key: "Control" });
     }
     expect(row.getAttribute("aria-selected")).toBe("true");
   });
@@ -265,7 +269,7 @@ const createTaskDeleter = async (): Promise<Client> =>
         arc.TYPE_RESOURCE_ID,
         arc.directory.TYPE_RESOURCE_ID,
         rack.TYPE_RESOURCE_ID,
-        device.TYPE_RESOURCE_ID,
+        Device.SCOPE_RESOURCE_ID,
         channel.TYPE_RESOURCE_ID,
         ranger.TYPE_RESOURCE_ID,
         panel.TYPE_RESOURCE_ID,
@@ -526,7 +530,7 @@ describe("task/Toolbar Arc rows", () => {
       await renderToolbar({ as: await createTaskDeleter() });
       // The client sees Delete on the task alone, so its grants have loaded.
       await openContextMenuUntil(t.name, "Delete");
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(() =>
         expect(document.querySelector(".lyra-menu-context")).toBeNull(),
       );
@@ -937,12 +941,7 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
   };
 
   const createSlave = async (): Promise<string> =>
-    (
-      await createSlaveDevice(client, slaveRack.key, {
-        identifier: createIdentifier(),
-        network: "eth0",
-      })
-    ).key;
+    (await createBusSlave(client, await createMaster(client, slaveRack.key))).key;
 
   const createReadTask = async (channels: channel.Channel[]) => {
     const slave = await createSlave();

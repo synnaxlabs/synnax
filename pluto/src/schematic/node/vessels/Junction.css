@@ -9,7 +9,8 @@
  * included in the file licenses/APL.txt.
  */
 
-/* Lines join at a junction's center, so the junction draws nothing. */
-.react-flow__node .pluto-junction svg {
-    opacity: 0;
+/* The line layer draws the arms. Their ports sit on the sides of this box. */
+.pluto-symbol-primitive.pluto-junction {
+    width: var(--pluto-junction-size);
+    height: var(--pluto-junction-size);
 }

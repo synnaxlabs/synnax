@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeTimeSpan, TimeSpan } from "@/telem";
+import type { CrudeTimeSpan } from "@/telem";
+import { timer } from "@/timer";
 
 /**
  * @returns the value of the promise, if it settles within the timeout. The timeout does
@@ -22,16 +23,13 @@ export const withTimeout = async <T>(
   timeout: CrudeTimeSpan,
   error: () => Error | Promise<Error>,
 ): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const expired = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => void Promise.resolve().then(error).then(reject, reject),
-      new TimeSpan(timeout).milliseconds,
-    );
+  const expiry = timer.start(timeout);
+  const expired = expiry.expired.then(async () => {
+    throw await error();
   });
   try {
     return await Promise.race([promise, expired]);
   } finally {
-    clearTimeout(timer);
+    expiry.cancel();
   }
 };

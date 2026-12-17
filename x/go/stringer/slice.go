@@ -29,7 +29,12 @@ func TruncateAndFormatSlice[T any](
 	if len(last) == 0 {
 		return fmt.Sprintf("%v", first)
 	}
-	firstStr := strings.Trim(fmt.Sprintf("%v", first), "[]")
-	lastStr := strings.Trim(fmt.Sprintf("%v", last), "[]")
+	firstStr := unwrap(fmt.Sprintf("%v", first))
+	lastStr := unwrap(fmt.Sprintf("%v", last))
 	return fmt.Sprintf("[%s ... %s]", firstStr, lastStr)
+}
+
+// unwrap removes the one pair of brackets that formatting a slice adds.
+func unwrap(s string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(s, "["), "]")
 }

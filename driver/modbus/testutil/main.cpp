@@ -23,33 +23,31 @@ void signal_handler(const int signal) {
 }
 
 int main() {
-    // Set up signal handling for graceful shutdown
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
 
     driver::modbus::testutil::SlaveConfig config;
 
-    config.coils[0] = 1; // ON
-    config.coils[1] = 0; // OFF
-    config.coils[2] = 1; // ON
+    config.coils[0] = 1;
+    config.coils[1] = 0;
+    config.coils[2] = 1;
 
-    config.discrete_inputs[0] = 1; // HIGH
-    config.discrete_inputs[1] = 0; // LOW
-    config.discrete_inputs[2] = 1; // HIGH
+    config.discrete_inputs[0] = 1;
+    config.discrete_inputs[1] = 0;
+    config.discrete_inputs[2] = 1;
 
-    config.holding_registers[0] = static_cast<float>(100); // Decimal value
-    config.holding_registers[4] = static_cast<float>(200); // Decimal value
+    config.holding_registers[0] = static_cast<float>(100);
+    config.holding_registers[4] = static_cast<float>(200);
 
-    config.input_registers[0] = static_cast<float>(54321); // Decimal value
+    config.input_registers[0] = static_cast<float>(54321);
 
-    config.host = "127.0.0.1"; // localhost
-    config.port = 1502; // standard Modbus TCP port
+    config.host = "127.0.0.1";
+    config.port = 1502;
 
     try {
         std::cout << "Starting Modbus slave on " << config.host << ":" << config.port
                   << std::endl;
 
-        // Create and start the slave
         driver::modbus::testutil::Slave slave(config);
         if (const auto err = slave.start()) {
             std::cerr << "Failed to start slave: " << err.message() << std::endl;

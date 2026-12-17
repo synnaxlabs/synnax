@@ -10,6 +10,7 @@
 package node
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/samber/lo"
@@ -346,6 +347,8 @@ func (s *State) Reset(Context) {
 		case rearmOnReset:
 			s.accumulated[i].consumed = false
 			s.accumulated[i].lastRev = 0
+		default:
+			panic(fmt.Sprintf("unknown rearm rule %d", s.rearm[i]))
 		}
 	}
 }
@@ -520,18 +523,18 @@ func (s *State) absorbInput(i int) {
 	}
 }
 
-// ConsumeInput returns input i's unconsumed data, marking it consumed. ok is
-// false when input i is a reference or has no new data.
-func (s *State) ConsumeInput(i int) (telem.Series, bool) {
+// ConsumeInput returns input i's unconsumed data and its stamps, marking them consumed.
+// ok is false when input i is a reference or has no new data.
+func (s *State) ConsumeInput(i int) (data, time telem.Series, ok bool) {
 	if i < 0 || i >= len(s.ir.inputs) || s.isReference[i] {
-		return telem.Series{}, false
+		return telem.Series{}, telem.Series{}, false
 	}
 	src := s.inputSources[i]
 	if src == nil || src.data.Len() == 0 {
-		return telem.Series{}, false
+		return telem.Series{}, telem.Series{}, false
 	}
 	if src.rev <= s.accumulated[i].lastRev && s.accumulated[i].consumed {
-		return telem.Series{}, false
+		return telem.Series{}, telem.Series{}, false
 	}
 	s.accumulated[i] = inputEntry{
 		data:     src.data,
@@ -539,7 +542,7 @@ func (s *State) ConsumeInput(i int) (telem.Series, bool) {
 		lastRev:  src.rev,
 		consumed: true,
 	}
-	return src.data, true
+	return src.data, src.time, true
 }
 
 // InputFresh reports whether input i has unconsumed data, without consuming it.
@@ -711,6 +714,8 @@ func isSeriesTruthy(s telem.Series) bool {
 	case telem.StringT:
 		return len(s.At(-1)) > 0
 	case telem.UUIDT, telem.BytesT, telem.JSONT:
+	default:
+		panic("unknown data type " + string(dt))
 	}
 	return false
 }

@@ -19,8 +19,7 @@ import (
 
 	v2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
-	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	thermocouple "github.com/synnaxlabs/x/thermocouple/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -72,7 +71,7 @@ type AnalogReadChannel struct {
 	// devices. When absent, the channel reads against ground.
 	NegChan *uint16 `json:"neg_chan,omitzero" msgpack:"neg_chan,omitempty"`
 	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	Scale task.Scale `json:"scale" msgpack:"scale"`
 }
 
 func (AnalogReadChannel) isReadChannelVariant() {}
@@ -81,15 +80,13 @@ func (AnalogReadChannel) isReadChannelVariant() {}
 func (a *AnalogReadChannel) SetDefaults() {
 	a.Port = "AIN0"
 	a.Range = 10
-	a.Scale.Variant = taskv2.NoneScale{}
+	a.Scale.Variant = task.NoneScale{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AnalogReadChannel) Validate() error {
-	v := validate.New("AnalogReadChannel")
-	v.GreaterThan("range", a.Range, 0)
-	v.Finite("range", a.Range)
+	v := validate.New()
 	if a.NegChan != nil {
 		v.LessThanEq("neg_chan", *a.NegChan, 127)
 	}
@@ -129,7 +126,7 @@ type ThermocoupleReadChannel struct {
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	Scale task.Scale `json:"scale" msgpack:"scale"`
 }
 
 func (ThermocoupleReadChannel) isReadChannelVariant() {}
@@ -141,13 +138,13 @@ func (t *ThermocoupleReadChannel) SetDefaults() {
 	t.CJCSource = "TEMPERATURE_DEVICE_K"
 	t.CJCSlope = 1
 	t.Units = TemperatureUnitsKelvin
-	t.Scale.Variant = taskv2.NoneScale{}
+	t.Scale.Variant = task.NoneScale{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThermocoupleReadChannel) Validate() error {
-	v := validate.New("ThermocoupleReadChannel")
+	v := validate.New()
 	v.Ternaryf("thermocouple_type", !t.ThermocoupleType.IsValid(), "invalid thermocouple_type: %v", t.ThermocoupleType)
 	v.Ternaryf("units", !t.Units.IsValid(), "invalid units: %v", t.Units)
 	if t.NegChan != nil {
@@ -264,7 +261,7 @@ func (u ReadChannel) Type() ReadChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadChannel) Validate() error {
-	v := validate.New("ReadChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case AnalogReadChannel:
@@ -373,7 +370,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	if r.DeviceScanBacklogWarnOnCount != nil {
 		v.GreaterThanEq("device_scan_backlog_warn_on_count", *r.DeviceScanBacklogWarnOnCount, 1)
 	}
@@ -426,7 +423,7 @@ func (s *ScanConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScanConfig) Validate() error {
-	v := validate.New("ScanConfig")
+	v := validate.New()
 	v.GreaterThanEq("tcp_scan_multiplier", s.TCPScanMultiplier, 1)
 	v.Exec(s.ScanConfig.Validate)
 	return v.Error()

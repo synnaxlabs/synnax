@@ -69,14 +69,15 @@ var _ = Describe("Task migration", func() {
 			Enumeration: enumerations,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
-		Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&t).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v2.Key, *v2.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
 		Expect(ontology.DefineResources(ctx, db, resource.ID{
 			Type: resource.TypeTask,
 			Key:  t.Key.String(),
 		})).To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Task]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Task]{
 			DB:   db,
 			Name: string(resource.TypeTask),
 			Migrations: []gorp.Migration{v3.NewMigration(v3.MigrationConfig{
@@ -170,7 +171,6 @@ var _ = Describe("Task migration", func() {
 	)
 })
 
-// retrieveICD returns the ICD with key.
 func retrieveICD(ctx context.Context, key icd.Key) icd.ICD {
 	GinkgoHelper()
 	var ic icd.ICD
@@ -199,6 +199,7 @@ var _ = Describe("ICDMigration", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
@@ -227,9 +228,9 @@ var _ = Describe("ICDMigration", func() {
 	) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
-		Expect(gorp.WrapWriter[uuid.UUID, http.ReadConfig](db).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *http.ReadConfig](db).Set(
 			ctx,
-			http.ReadConfig{Key: key, Rate: 1, Endpoints: []http.ReadEndpoint{{
+			&http.ReadConfig{Key: key, Rate: 1, Endpoints: []http.ReadEndpoint{{
 				Key:    "ep",
 				Method: "GET",
 				Path:   "/level",
@@ -259,9 +260,8 @@ var _ = Describe("ICDMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) http.ReadConfig {
 		GinkgoHelper()
 		var cfg http.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *http.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *http.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -417,6 +417,7 @@ var _ = Describe("WriteICDMigration", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
@@ -441,9 +442,9 @@ var _ = Describe("WriteICDMigration", func() {
 		GinkgoHelper()
 		key := uuid.New()
 		ep := http.WriteEndpoint{Key: "sp", Method: "PUT", Path: "/setpoint"}
-		Expect(gorp.WrapWriter[uuid.UUID, http.WriteConfig](db).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *http.WriteConfig](db).Set(
 			ctx,
-			http.WriteConfig{Key: key, Endpoints: []http.WriteEndpoint{ep}},
+			&http.WriteConfig{Key: key, Endpoints: []http.WriteEndpoint{ep}},
 		)).To(Succeed())
 		b := MustSucceed(json.Marshal(http.InlineWrite{
 			Endpoints: []http.InlineWriteEndpoint{{
@@ -468,9 +469,8 @@ var _ = Describe("WriteICDMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) http.WriteConfig {
 		GinkgoHelper()
 		var cfg http.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, http.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, http.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *http.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *http.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}

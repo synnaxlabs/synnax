@@ -9,6 +9,7 @@
 
 import type { Status as Base } from "@synnaxlabs/lyra/status";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -32,7 +33,7 @@ describe("SelectVariant", () => {
 
   it("should open and show all variant options", async () => {
     const c = await renderThemed(<TestSelect />);
-    await c.getByText("Variant").click();
+    await clickInPage(c.getByText("Variant"));
     await expect.element(c.getByText("Success")).toBeInTheDocument();
     await expect.element(c.getByText("Error")).toBeInTheDocument();
     await expect.element(c.getByText("Warning")).toBeInTheDocument();
@@ -43,8 +44,8 @@ describe("SelectVariant", () => {
 
   it("should call onChange when a variant is selected", async () => {
     const c = await renderThemed(<TestSelect />);
-    await c.getByText("Variant").click();
-    await c.getByText("Error").click();
+    await clickInPage(c.getByText("Variant"));
+    await clickInPage(c.getByText("Error"));
     expect(onChange).toHaveBeenCalledWith("error");
   });
 });

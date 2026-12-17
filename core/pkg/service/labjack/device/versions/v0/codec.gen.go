@@ -13,51 +13,11 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 )
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (csp CommandStatePair) EncodeOrc(w *orc.Writer) error {
-	w.Uint32(uint32(csp.Command))
-	if csp.State != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*csp.State))
-	} else {
-		w.Bool(false)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (csp *CommandStatePair) DecodeOrc(r *orc.Reader) error {
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		csp.Command = channel.Key(rawV)
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			csp.State = &hv
-		}
-	}
-	return nil
-}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (d Device) EncodeOrc(w *orc.Writer) error {
@@ -82,6 +42,12 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	w.String(string(d.Model))
 	if err := d.Ports.EncodeOrc(w); err != nil {
 		return err
+	}
+	if d.Group != nil {
+		w.Bool(true)
+		w.Write((*d.Group)[:])
+	} else {
+		w.Bool(false)
 	}
 	return nil
 }
@@ -158,6 +124,19 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 	}
 	if err = d.Ports.DecodeOrc(r); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			d.Group = &hv
+		}
 	}
 	return nil
 }
@@ -337,10 +316,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.AnalogOutput = make(map[AnalogOutputPort]CommandStatePair, n)
+				v.AnalogOutput = make(map[AnalogOutputPort]channel.CommandStatePair, n)
 				for range n {
 					var key AnalogOutputPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
@@ -397,10 +376,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.DigitalOutput = make(map[T4DigitalPort]CommandStatePair, n)
+				v.DigitalOutput = make(map[T4DigitalPort]channel.CommandStatePair, n)
 				for range n {
 					var key T4DigitalPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
@@ -463,10 +442,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.AnalogOutput = make(map[AnalogOutputPort]CommandStatePair, n)
+				v.AnalogOutput = make(map[AnalogOutputPort]channel.CommandStatePair, n)
 				for range n {
 					var key AnalogOutputPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
@@ -523,10 +502,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.DigitalOutput = make(map[T7DigitalPort]CommandStatePair, n)
+				v.DigitalOutput = make(map[T7DigitalPort]channel.CommandStatePair, n)
 				for range n {
 					var key T7DigitalPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
@@ -586,10 +565,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.AnalogOutput = make(map[AnalogOutputPort]CommandStatePair, n)
+				v.AnalogOutput = make(map[AnalogOutputPort]channel.CommandStatePair, n)
 				for range n {
 					var key AnalogOutputPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
@@ -646,10 +625,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.DigitalOutput = make(map[T8DigitalPort]CommandStatePair, n)
+				v.DigitalOutput = make(map[T8DigitalPort]channel.CommandStatePair, n)
 				for range n {
 					var key T8DigitalPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {

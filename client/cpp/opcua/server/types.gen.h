@@ -29,7 +29,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/opcua/server/pb/opcua_server.pb.h"
@@ -167,67 +167,64 @@ to_proto(const Auth &value);
 std::pair<Auth, x::errors::Error>
 auth_from_proto(const ::service::opcua_server::pb::Auth &pb);
 
-/// @brief FirstUseServerTrust trusts the first certificate that the server presents,
-/// which the scanner then pins.
-struct FirstUseServerTrust {
+/// @brief FirstUseTrust trusts the first certificate that the server presents, which
+/// the scanner then pins.
+struct FirstUseTrust {
     std::string type = "first_use";
 
-    static FirstUseServerTrust parse(x::json::Parser parser);
+    static FirstUseTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::service::opcua_server::pb::ServerTrustFirstUsePayload;
+    using proto_type = ::service::opcua_server::pb::TrustFirstUsePayload;
     [[nodiscard]] std::
-        pair<::service::opcua_server::pb::ServerTrustFirstUsePayload, x::errors::Error>
+        pair<::service::opcua_server::pb::TrustFirstUsePayload, x::errors::Error>
         to_proto() const;
-    static std::pair<FirstUseServerTrust, x::errors::Error>
-    from_proto(const ::service::opcua_server::pb::ServerTrustFirstUsePayload &pb);
+    static std::pair<FirstUseTrust, x::errors::Error>
+    from_proto(const ::service::opcua_server::pb::TrustFirstUsePayload &pb);
 };
 
-/// @brief PinnedServerTrust trusts one stored server certificate.
-struct PinnedServerTrust {
+/// @brief PinnedTrust trusts one stored server certificate.
+struct PinnedTrust {
     std::string type = "pinned";
     /// @brief certificate is the only server certificate that the Driver trusts.
     ::synnax::certificate::Key certificate;
 
-    static PinnedServerTrust parse(x::json::Parser parser);
+    static PinnedTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::service::opcua_server::pb::ServerTrustPinnedPayload;
+    using proto_type = ::service::opcua_server::pb::TrustPinnedPayload;
     [[nodiscard]] std::
-        pair<::service::opcua_server::pb::ServerTrustPinnedPayload, x::errors::Error>
+        pair<::service::opcua_server::pb::TrustPinnedPayload, x::errors::Error>
         to_proto() const;
-    static std::pair<PinnedServerTrust, x::errors::Error>
-    from_proto(const ::service::opcua_server::pb::ServerTrustPinnedPayload &pb);
+    static std::pair<PinnedTrust, x::errors::Error>
+    from_proto(const ::service::opcua_server::pb::TrustPinnedPayload &pb);
 };
 
-/// @brief ValidationDisabledServerTrust accepts any server certificate.
-struct ValidationDisabledServerTrust {
+/// @brief ValidationDisabledTrust accepts any server certificate.
+struct ValidationDisabledTrust {
     std::string type = "validation_disabled";
 
-    static ValidationDisabledServerTrust parse(x::json::Parser parser);
+    static ValidationDisabledTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::service::opcua_server::pb::
-        ServerTrustValidationDisabledPayload;
+    using proto_type = ::service::opcua_server::pb::TrustValidationDisabledPayload;
     [[nodiscard]] std::pair<
-        ::service::opcua_server::pb::ServerTrustValidationDisabledPayload,
+        ::service::opcua_server::pb::TrustValidationDisabledPayload,
         x::errors::Error>
     to_proto() const;
-    static std::pair<ValidationDisabledServerTrust, x::errors::Error> from_proto(
-        const ::service::opcua_server::pb::ServerTrustValidationDisabledPayload &pb
-    );
+    static std::pair<ValidationDisabledTrust, x::errors::Error>
+    from_proto(const ::service::opcua_server::pb::TrustValidationDisabledPayload &pb);
 };
 
-/// @brief ServerTrust is which server certificates the Driver trusts.
-using ServerTrust = std::
-    variant<FirstUseServerTrust, PinnedServerTrust, ValidationDisabledServerTrust>;
+/// @brief Trust is which server certificates the Driver trusts.
+using Trust = std::variant<FirstUseTrust, PinnedTrust, ValidationDisabledTrust>;
 
-ServerTrust parse_server_trust(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const ServerTrust &value);
-[[nodiscard]] std::pair<::service::opcua_server::pb::ServerTrust, x::errors::Error>
-to_proto(const ServerTrust &value);
-std::pair<ServerTrust, x::errors::Error>
-server_trust_from_proto(const ::service::opcua_server::pb::ServerTrust &pb);
+Trust parse_trust(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Trust &value);
+[[nodiscard]] std::pair<::service::opcua_server::pb::Trust, x::errors::Error>
+to_proto(const Trust &value);
+std::pair<Trust, x::errors::Error>
+trust_from_proto(const ::service::opcua_server::pb::Trust &pb);
 
 /// @brief StatusDetails identifies the server and rack that a status pertains to.
 struct StatusDetails {
@@ -368,7 +365,7 @@ struct SecuredChannel {
     /// for the Driver certificate.
     std::optional<::synnax::certificate::Key> client_certificate;
     /// @brief server_trust is which server certificates the Driver trusts.
-    ServerTrust server_trust = FirstUseServerTrust{};
+    Trust server_trust = Trust{std::in_place_type<FirstUseTrust>};
 
     static SecuredChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -383,7 +380,8 @@ struct SecuredChannel {
 
 /// @brief Order is a sort of servers.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -460,7 +458,7 @@ security_from_proto(const ::service::opcua_server::pb::Security &pb);
 struct RetrieveOptions {
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the servers. An absent order sorts them by key.
+    /// @brief order sorts the servers. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
@@ -477,7 +475,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the servers. An absent order sorts them by key.
+    /// @brief order sorts the servers. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
@@ -513,9 +511,9 @@ struct Connection {
     /// @brief endpoint is the endpoint URL of the server.
     std::string endpoint;
     /// @brief auth is how the Driver logs in.
-    Auth auth = AnonymousAuth{};
+    Auth auth = Auth{std::in_place_type<AnonymousAuth>};
     /// @brief security is the message security of the connection.
-    Security security = NoneSecurity{};
+    Security security = Security{std::in_place_type<NoneSecurity>};
     /// @brief client_timeout is the timeout of each request and connection attempt.
     ::x::telem::TimeSpan client_timeout = ::x::telem::TimeSpan(5000000000);
     /// @brief secure_channel_lifetime is the lifetime of the secure channel.
@@ -569,6 +567,9 @@ struct Server {
 struct RetrieveResponse {
     /// @brief servers are the servers the request selects.
     std::vector<Server> servers;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

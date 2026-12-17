@@ -16,12 +16,13 @@ import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   createTestClientWithRole,
   expectDeleted,
   expectLive,
   RoleClients,
+  waitForStreamLive,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -159,7 +160,7 @@ describe("role", () => {
 
     it("should throw when no built-in role carries the name", async () => {
       await expect(
-        createTestClientWithRole(client, "Nobody" as BuiltInRole),
+        createTestClientWithRole(client, "Nobody" as BuiltinRole),
       ).rejects.toThrow(NotFoundError);
     });
   });
@@ -203,6 +204,7 @@ describe("cached reads", () => {
       const off = client.access.roles.watch(r.key).onChange((res) => results.push(res));
       try {
         await client.access.roles.retrieve(r.key);
+        await waitForStreamLive(client.connection);
         await remote.access.roles.delete(r.key);
         await expect
           .poll(() =>

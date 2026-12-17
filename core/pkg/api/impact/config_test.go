@@ -14,12 +14,23 @@ import (
 	. "github.com/onsi/gomega"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() apiimpact.ServiceConfig {
-		return apiimpact.ServiceConfig{RBAC: &rbac.Service{}, Impact: &impact.Service{}}
+		return apiimpact.ServiceConfig{
+			RBAC:     &rbac.Service{},
+			Impact:   &impact.Service{},
+			Tree:     &tree.Service{},
+			Channel:  &channel.Service{},
+			Resource: &resource.Service{},
+			ImEx:     &imex.Service{},
+		}
 	}
 
 	Describe("Validate", func() {
@@ -43,6 +54,26 @@ var _ = Describe("ServiceConfig", func() {
 				"impact",
 				func(c *apiimpact.ServiceConfig) { c.Impact = nil },
 				"impact: must be non-nil",
+			),
+			Entry(
+				"tree",
+				func(c *apiimpact.ServiceConfig) { c.Tree = nil },
+				"tree: must be non-nil",
+			),
+			Entry(
+				"channel",
+				func(c *apiimpact.ServiceConfig) { c.Channel = nil },
+				"channel: must be non-nil",
+			),
+			Entry(
+				"resource",
+				func(c *apiimpact.ServiceConfig) { c.Resource = nil },
+				"resource: must be non-nil",
+			),
+			Entry(
+				"imex",
+				func(c *apiimpact.ServiceConfig) { c.ImEx = nil },
+				"imex: must be non-nil",
 			),
 		)
 	})

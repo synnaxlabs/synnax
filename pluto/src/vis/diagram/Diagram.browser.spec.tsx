@@ -11,13 +11,13 @@ import "@/vis/diagram/Diagram.css";
 import "@xyflow/react/dist/base.css";
 
 import { Component } from "@synnaxlabs/lyra/component";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { useReactFlow } from "@xyflow/react";
+import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -26,6 +26,7 @@ import { render } from "@/testutil";
 import { Viewport } from "@/viewport";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
+import { BINDINGS } from "@/vis/diagram/testutil";
 
 // The nodrag child stands in for a connection handle: React Flow's drag filter rejects
 // it, so its mousedown reaches the window like a click on the canvas would.
@@ -52,8 +53,13 @@ interface HarnessProps {
   onViewportChange: (viewport: Diagram.Viewport) => void;
   editable?: boolean;
   onPaste?: () => void;
+  onCopy?: () => void;
+  onCut?: () => void;
   onDelete?: (keys: Diagram.SelectionKeys) => void;
   viewportMode?: Viewport.Mode;
+  snap?: Diagram.snap.State;
+  onSnapChange?: (state: Diagram.snap.State) => void;
+  onNodesChange?: (changes: Diagram.NodeChange[]) => void;
 }
 
 // The diagram fills its parent, so the parent gives it a size.
@@ -68,29 +74,41 @@ const Harness = ({
   children,
   editable = true,
   onPaste,
+  onCopy,
+  onCut,
   onDelete,
   viewportMode = "zoom",
+  snap: initialSnap,
+  onSnapChange,
+  onNodesChange = noop,
 }: HarnessProps): ReactElement => {
   const [selected, setSelected] = useState<string[]>([]);
+  const [snap, setSnap] = useState(initialSnap);
+  const handleSnapChange = (next: Diagram.snap.State): void => {
+    setSnap(next);
+    onSnapChange?.(next);
+  };
   const handleSelectionChange = (next: string[]): void => {
     setSelected(next);
     onSelectionChange(next);
   };
   return (
     <Theming.Provider theme={{ key: themeKey }} applyCSSVars={false}>
-      <Triggers.Provider>
+      <Shortcut.Provider bindings={BINDINGS} os="macOS">
         <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
           <div style={SIZE}>
             <Base
               nodes={NODES}
               edges={[]}
-              onNodesChange={noop}
+              onNodesChange={onNodesChange}
               onEdgesChange={noop}
               selected={selected}
               onSelectionChange={handleSelectionChange}
               editable={editable}
               onEditableChange={noop}
               onPaste={onPaste}
+              onCopy={onCopy}
+              onCut={onCut}
               onDelete={onDelete}
               viewport={VIEWPORT}
               onViewportChange={onViewportChange}
@@ -98,14 +116,16 @@ const Harness = ({
               setFitViewOnResize={noop}
               viewportMode={viewportMode}
               onViewportModeChange={noop}
-              triggers={Viewport.DEFAULT_TRIGGERS[viewportMode]}
+              gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
+              snap={snap}
+              onSnapChange={handleSnapChange}
               visible
             >
               {children}
             </Base>
           </div>
         </Tooltip.Config>
-      </Triggers.Provider>
+      </Shortcut.Provider>
     </Theming.Provider>
   );
 };
@@ -114,7 +134,16 @@ const renderDiagram = async (
   children?: ReactNode,
   props: Pick<
     HarnessProps,
-    "editable" | "onPaste" | "onDelete" | "themeKey" | "viewportMode"
+    | "editable"
+    | "onPaste"
+    | "onCopy"
+    | "onCut"
+    | "onDelete"
+    | "themeKey"
+    | "viewportMode"
+    | "snap"
+    | "onSnapChange"
+    | "onNodesChange"
   > = {},
 ) => {
   const onSelectionChange = vi.fn<(selected: string[]) => void>();
@@ -142,6 +171,49 @@ const handle = (key: string): HTMLElement =>
 const pane = (): HTMLElement =>
   document.querySelector(".react-flow__pane") as HTMLElement;
 
+const flowRoot = (): HTMLElement =>
+  document.querySelector(".react-flow") as HTMLElement;
+
+const container = (): HTMLElement =>
+  document.querySelector(".pluto-diagram__container") as HTMLElement;
+
+// Each button moves the view away from the fit to its zoom, so a fit or a reset has
+// something to change.
+const ZOOMS = {
+  Pan: 0.5,
+  "Zoom between stops": 1.03,
+  "Zoom in far": 4,
+  "Zoom out far": 0.25,
+};
+
+const Pan = (): ReactElement => {
+  const { setViewport } = useReactFlow();
+  return (
+    <>
+      {Object.entries(ZOOMS).map(([name, zoom]) => (
+        <button key={name} onClick={() => void setViewport({ x: 40, y: 40, zoom })}>
+          {name}
+        </button>
+      ))}
+    </>
+  );
+};
+
+// The diagram fits its view once React Flow measures the nodes.
+const waitForFit = async (
+  onViewportChange: ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>,
+): Promise<void> =>
+  await waitFor(() =>
+    expect(onViewportChange).toHaveBeenCalledWith(
+      expect.not.objectContaining({ position: VIEWPORT.position }),
+    ),
+  );
+
+const pressKeys = (code: string, init: KeyboardEventInit = {}): void => {
+  fireEvent.keyDown(document.activeElement ?? document.body, { code, ...init });
+  fireEvent.keyUp(document.activeElement ?? document.body, { code, ...init });
+};
+
 describe("Diagram", () => {
   // Canvas.useRegion measures against the lower2d canvas and bails without it.
   const canvas = document.createElement("div");
@@ -164,6 +236,50 @@ describe("Diagram", () => {
       ).toBeDefined();
     });
 
+    it("should show the zoom level and keep its menu open after a pick", async () => {
+      const { onViewportChange } = await renderDiagram(<Diagram.Controls.Zoom />);
+      await waitForFit(onViewportChange);
+      const trigger = screen.getByRole("button", { name: "Zoom" });
+      await waitFor(() => expect(trigger.textContent).toBe("100%"));
+      fireEvent.click(trigger);
+      fireEvent.click(await screen.findByText("Zoom in"));
+      await waitFor(() => expect(trigger.textContent).toBe("110%"));
+      expect(screen.getByText("Zoom out")).toBeDefined();
+    });
+
+    it("should pick a snap mode and hide the mode button while snapping is off", async () => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      await renderDiagram(
+        <>
+          <Diagram.Controls.SnapMode />
+          <Diagram.Controls.ToggleSnap />
+        </>,
+        { snap: { disabled: false, mode: "partner" }, onSnapChange },
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Snap mode" }));
+      fireEvent.click(await screen.findByText("Box"));
+      expect(onSnapChange).toHaveBeenLastCalledWith({ disabled: false, mode: "box" });
+      await waitFor(() => expect(screen.queryByText("Handles")).toBeNull());
+      fireEvent.click(screen.getByRole("button", { name: "Snap" }));
+      expect(onSnapChange).toHaveBeenLastCalledWith({ disabled: true, mode: "box" });
+      expect(screen.queryByRole("button", { name: "Snap mode" })).toBeNull();
+    });
+
+    it("should render no snap controls for a diagram that does not snap", async () => {
+      await renderDiagram(
+        <>
+          <Diagram.Controls.SnapMode />
+          <Diagram.Controls.ToggleSnap />
+          <Diagram.Controls.FitView />
+        </>,
+      );
+      expect(
+        screen.getByRole("button", { name: "Fit view to contents" }),
+      ).toBeDefined();
+      expect(screen.queryByRole("button", { name: "Snap" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Snap mode" })).toBeNull();
+    });
+
     it.each([
       { mode: "pan", button: 0, keys: 1 },
       { mode: "pan", button: 1, keys: 2 },
@@ -180,7 +296,7 @@ describe("Diagram", () => {
         await waitFor(() => {
           const tip = document.querySelector(".lyra-tooltip");
           if (tip == null) throw new Error("tooltip did not open");
-          expect(tip.querySelectorAll(".lyra-triggers__keys > *")).toHaveLength(keys);
+          expect(tip.querySelectorAll(".lyra-shortcut__keys > *")).toHaveLength(keys);
         });
       },
     );
@@ -195,40 +311,73 @@ describe("Diagram", () => {
       expect(onSelectionChange).toHaveBeenLastCalledWith(["b"]);
     });
 
-    it.each(["Meta", "Control", "Shift"])(
-      "toggles the clicked node in the selection while %s is held",
+    it("toggles the clicked node in the selection while Shift is held", async () => {
+      const { onSelectionChange } = await renderDiagram();
+      fireEvent.click(node("a"));
+      fireEvent.keyDown(window, { key: "Shift", code: "ShiftLeft" });
+      fireEvent.click(node("b"));
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
+      fireEvent.click(node("a"));
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["b"]);
+      fireEvent.keyUp(window, { key: "Shift", code: "ShiftLeft" });
+      fireEvent.click(node("a"));
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a"]);
+    });
+
+    // Command inverts snapping during a drag, so it does not toggle the selection.
+    it.each(["Meta", "Control"])(
+      "replaces the selection on a click while %s is held",
       async (key) => {
         const { onSelectionChange } = await renderDiagram();
         fireEvent.click(node("a"));
         fireEvent.keyDown(window, { key, code: `${key}Left` });
         fireEvent.click(node("b"));
-        expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
-        fireEvent.click(node("a"));
         expect(onSelectionChange).toHaveBeenLastCalledWith(["b"]);
         fireEvent.keyUp(window, { key, code: `${key}Left` });
-        fireEvent.click(node("a"));
-        expect(onSelectionChange).toHaveBeenLastCalledWith(["a"]);
       },
     );
   });
 
   describe("delete", () => {
-    it("reports a delete as one change and drops it from the selection", async () => {
+    it.each(["Delete", "Backspace"])(
+      "reports a %s as one change and drops it from the selection",
+      async (key) => {
+        const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+        const { onSelectionChange } = await renderDiagram(undefined, { onDelete });
+        fireEvent.click(node("a"));
+        container().focus();
+        fireEvent.keyDown(container(), { key, code: key });
+        await waitFor(() =>
+          expect(onDelete).toHaveBeenCalledWith({ nodes: ["a"], edges: [] }),
+        );
+        expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+      },
+    );
+
+    it("leaves the selection alone while the focus is outside the diagram", async () => {
       const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
-      const { onSelectionChange } = await renderDiagram(undefined, { onDelete });
+      await renderDiagram(undefined, { onDelete });
       fireEvent.click(node("a"));
-      fireEvent.keyDown(document.body, { key: "Delete", code: "Delete" });
-      await waitFor(() =>
-        expect(onDelete).toHaveBeenCalledWith({ nodes: ["a"], edges: [] }),
-      );
-      expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(
+        fireEvent.keyDown(document.body, { key: "Backspace", code: "Backspace" }),
+      ).toBe(true);
+      await act(async () => {});
+      expect(onDelete).not.toHaveBeenCalled();
+    });
+
+    it("deletes nothing in view mode", async () => {
+      const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+      await renderDiagram(undefined, { onDelete, editable: false });
+      fireEvent.click(node("a"));
+      container().focus();
+      fireEvent.keyDown(container(), { key: "Delete", code: "Delete" });
+      await act(async () => {});
+      expect(onDelete).not.toHaveBeenCalled();
     });
   });
 
   describe("color mode", () => {
-    const flowRoot = (): HTMLElement =>
-      document.querySelector(".react-flow") as HTMLElement;
-
     const preferDark = (dark: boolean): void => {
       vi.stubGlobal("matchMedia", (query: string): Partial<MediaQueryList> => ({
         matches: dark && query === "(prefers-color-scheme: dark)",
@@ -252,48 +401,393 @@ describe("Diagram", () => {
     });
   });
 
-  describe("zoom reset", () => {
-    // Moves the view away from the fit, so a reset has something to change.
-    const Pan = (): ReactElement => {
+  describe("zoom", () => {
+    const zoomOf = (
+      onViewportChange: ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>,
+    ): number | undefined => onViewportChange.mock.lastCall?.[0].zoom;
+
+    const renderFocused = async (children?: ReactNode) => {
+      const { onViewportChange } = await renderDiagram(
+        <>
+          <Pan />
+          {children}
+        </>,
+      );
+      await waitForFit(onViewportChange);
+      container().focus();
+      return onViewportChange;
+    };
+
+    // The key each code types, without Shift and with it, on a US keyboard.
+    const TYPED: Record<string, [string, string]> = {
+      Equal: ["=", "+"],
+      Minus: ["-", "_"],
+    };
+
+    const pressCommand = (code: string, shift = false): void =>
+      pressKeys(code, {
+        key: TYPED[code][shift ? 1 : 0],
+        metaKey: true,
+        shiftKey: shift,
+      });
+
+    it.each([
+      { from: undefined, shift: false, code: "Equal", to: 1.1 },
+      { from: undefined, shift: false, code: "Minus", to: 0.9 },
+      { from: undefined, shift: true, code: "Equal", to: 1.1 },
+      { from: undefined, shift: true, code: "Minus", to: 0.9 },
+      { from: "Zoom between stops", shift: false, code: "Equal", to: 1.1 },
+      { from: "Zoom between stops", shift: false, code: "Minus", to: 1 },
+      { from: "Pan", shift: false, code: "Minus", to: 0.33 },
+    ] as const)(
+      "should step from $from to the zoom stop $to on Command+$code (Shift: $shift)",
+      async ({ from, shift, code, to }) => {
+        const onViewportChange = await renderFocused();
+        expect(zoomOf(onViewportChange)).toBe(1);
+        if (from != null) {
+          fireEvent.click(screen.getByRole("button", { name: from }));
+          await waitFor(() => expect(zoomOf(onViewportChange)).toBe(ZOOMS[from]));
+          container().focus();
+        }
+        pressCommand(code, shift);
+        await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(to));
+      },
+    );
+
+    // The second press steps from where the first one goes, so it shows that the first
+    // one stayed at the limit.
+    it.each([
+      { from: "Zoom in far", first: "Equal", next: "Minus", to: 3 },
+      { from: "Zoom out far", first: "Minus", next: "Equal", to: 0.33 },
+    ] as const)(
+      "should hold the zoom at $from on Command+$first",
+      async ({ from, first, next, to }) => {
+        const onViewportChange = await renderFocused();
+        fireEvent.click(screen.getByRole("button", { name: from }));
+        await waitFor(() => expect(zoomOf(onViewportChange)).toBe(ZOOMS[from]));
+        container().focus();
+        pressCommand(first);
+        pressCommand(next);
+        await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(to));
+      },
+    );
+
+    it("should step once for each press while a step animates", async () => {
+      const onViewportChange = await renderFocused();
+      pressCommand("Equal");
+      pressCommand("Equal");
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
+    });
+
+    // The press and two repeats step three stops.
+    it.each([
+      { code: "Equal", key: "=", to: 1.5 },
+      { code: "Minus", key: "-", to: 0.75 },
+    ])(
+      "should step on each repeat of a held Command+$code",
+      async ({ code, key, to }) => {
+        const onViewportChange = await renderFocused();
+        const press = { key, code, metaKey: true };
+        fireEvent.keyDown(container(), press);
+        fireEvent.keyDown(container(), { ...press, repeat: true });
+        fireEvent.keyDown(container(), { ...press, repeat: true });
+        fireEvent.keyUp(container(), press);
+        await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(to));
+      },
+    );
+
+    // macOS sends no key up for = while Cmd is held.
+    it("should step once for each press when the key up is lost", async () => {
+      const onViewportChange = await renderFocused();
+      fireEvent.keyDown(container(), { key: "=", code: "Equal", metaKey: true });
+      fireEvent.keyDown(container(), { key: "=", code: "Equal", metaKey: true });
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
+    });
+
+    it("should step from the current zoom once another change stops a step", async () => {
+      const onViewportChange = await renderFocused();
+      pressCommand("Equal");
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
+      container().focus();
+      pressCommand("Equal");
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(0.67));
+    });
+
+    it("should step on from a menu pick when a key press follows it", async () => {
+      const onViewportChange = await renderFocused(<Diagram.Controls.Zoom />);
+      fireEvent.click(screen.getByRole("button", { name: "Zoom" }));
+      fireEvent.click(await screen.findByText("Zoom in"));
+      // The focus leaving the menu closes it.
+      act(() => container().focus());
+      pressCommand("Equal");
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
+    });
+
+    it("should fit at no more than 100% on Shift+1", async () => {
+      const onViewportChange = await renderFocused();
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(4));
+      container().focus();
+      pressKeys("Digit1", { key: "!", shiftKey: true });
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(1));
+    });
+
+    it("should zoom to the selection at no more than 200% on Shift+2", async () => {
+      const onViewportChange = await renderFocused();
+      fireEvent.click(node("a"));
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
+      container().focus();
+      pressKeys("Digit2", { key: "@", shiftKey: true });
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(2));
+    });
+
+    it("should fit at no more than 100% on Shift+2 with nothing selected", async () => {
+      const onViewportChange = await renderFocused();
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
+      container().focus();
+      pressKeys("Digit2", { key: "@", shiftKey: true });
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(1));
+    });
+
+    it("should zoom to 100% on Shift+0", async () => {
+      const onViewportChange = await renderFocused();
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(4));
+      container().focus();
+      pressKeys("Digit0", { key: ")", shiftKey: true });
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(1));
+    });
+
+    it.each([false, true])(
+      "should keep the browser from zooming the page while the diagram has the focus (Shift: %s)",
+      async (shiftKey) => {
+        await renderFocused();
+        fireEvent.keyDown(container(), { code: "MetaLeft", metaKey: true });
+        if (shiftKey)
+          fireEvent.keyDown(container(), {
+            code: "ShiftLeft",
+            metaKey: true,
+            shiftKey,
+          });
+        const event = new KeyboardEvent("keydown", {
+          code: "Equal",
+          key: shiftKey ? "+" : "=",
+          metaKey: true,
+          shiftKey,
+          bubbles: true,
+          cancelable: true,
+        });
+        container().dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+      },
+    );
+
+    // macOS sends no key up for Equal while Cmd is held, and a Cmd held when the window
+    // gets the focus sends no key down.
+    it.each([
+      { name: "after Cmd+Equal", earlier: true },
+      { name: "when Cmd went down before the focus", earlier: false },
+    ])("should keep the browser from zooming the page $name", async ({ earlier }) => {
+      await renderFocused();
+      if (earlier) {
+        fireEvent.keyDown(container(), { code: "MetaLeft", metaKey: true });
+        fireEvent.keyDown(container(), { code: "Equal", metaKey: true });
+      }
+      const event = new KeyboardEvent("keydown", {
+        code: "Minus",
+        key: "-",
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      container().dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it("should keep handles their size on screen up to 100% and grow them above it", async () => {
+      const onViewportChange = await renderFocused();
+      const scale = (): string =>
+        flowRoot().style.getPropertyValue("--pluto-diagram-handle-scale");
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
+      expect(scale()).toBe("2");
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(4));
+      expect(scale()).toBe("0.5");
+    });
+  });
+
+  describe("snap", () => {
+    // A resize from the top and a moved line end move a node this way.
+    const MoveNode = (): ReactElement => {
+      const { optionsStore } = useReactFlowStoreApi();
+      const move = (): void =>
+        optionsStore
+          .getState()
+          .emitNodeChanges([{ type: "position", id: "a", position: { x: -20, y: 7 } }]);
+      return <button onClick={move}>Move a</button>;
+    };
+
+    it("should leave a move that is not a drag or an arrow key in place", async () => {
+      const onNodesChange = vi.fn<(changes: Diagram.NodeChange[]) => void>();
+      await renderDiagram(<MoveNode />, {
+        snap: { disabled: false, mode: "box" },
+        onNodesChange,
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Move a" }));
+      const moves = onNodesChange.mock.calls
+        .flat(2)
+        .filter((c) => c.type === "position");
+      expect(moves.at(-1)).toMatchObject({ key: "a", position: { x: -20, y: 7 } });
+    });
+
+    const SNAP: Diagram.snap.State = { disabled: false, mode: "partner" };
+    const pressToggleSnap = (): void => pressKeys("Quote", { key: "'", metaKey: true });
+
+    it("should turn snapping off on Command+'", async () => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      await renderDiagram(undefined, { snap: SNAP, onSnapChange });
+      pressToggleSnap();
+      expect(onSnapChange).toHaveBeenCalledExactlyOnceWith({ ...SNAP, disabled: true });
+    });
+
+    it("should leave snapping alone in view mode", async () => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      await renderDiagram(undefined, { snap: SNAP, onSnapChange, editable: false });
+      pressToggleSnap();
+      await act(async () => {});
+      expect(onSnapChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("background", () => {
+    const GRID_ZOOMS = [0.3, 0.4, 1, 1.5, 2];
+
+    const ZoomTo = (): ReactElement => {
       const { setViewport } = useReactFlow();
       return (
-        <button onClick={() => void setViewport({ x: 40, y: 40, zoom: 0.5 })}>
-          Pan
-        </button>
+        <>
+          {GRID_ZOOMS.map((zoom) => (
+            <button key={zoom} onClick={() => void setViewport({ x: 0, y: 0, zoom })}>
+              {`${Math.round(zoom * 100)}%`}
+            </button>
+          ))}
+        </>
       );
     };
 
-    // The diagram fits its view once React Flow measures the nodes. The spec waits for
-    // that fit, then pans away from it and holds Control over the canvas.
-    const panAndHoldControl = async (): Promise<
+    // Each dot grid of the background: the gap between its dots in diagram units, and
+    // its opacity.
+    const readGrids = (zoom: number): Array<{ gap: number; opacity: number }> =>
+      Array.from(
+        document.querySelectorAll<SVGSVGElement>("svg.react-flow__background"),
+        (svg) => ({
+          gap: Math.round(
+            Number(svg.querySelector("pattern")?.getAttribute("width")) / zoom,
+          ),
+          opacity: svg.style.opacity === "" ? 1 : Number(svg.style.opacity),
+        }),
+      );
+
+    // The spec waits for the first fit, as a fit after a zoom would undo it.
+    const renderBackground = async (disabled: boolean): Promise<void> => {
+      const { onViewportChange } = await renderDiagram(
+        <>
+          <ZoomTo />
+          <Diagram.Background />
+        </>,
+        { snap: { disabled, mode: "box" } },
+      );
+      await waitForFit(onViewportChange);
+    };
+
+    const zoomTo = async (zoom: number): Promise<void> => {
+      fireEvent.click(
+        screen.getByRole("button", { name: `${Math.round(zoom * 100)}%` }),
+      );
+      await waitFor(() =>
+        expect(flowRoot().style.getPropertyValue("--pluto-diagram-zoom")).toBe(
+          `${zoom}`,
+        ),
+      );
+    };
+
+    const MAJOR = Diagram.snap.GRID * 4;
+    const MINOR = Diagram.snap.GRID;
+    // The gap of React Flow's own grid.
+    const PLAIN = 20;
+
+    it.each([
+      { zoom: 0.3, grids: [] },
+      { zoom: 0.4, grids: [{ gap: MAJOR, opacity: 1 / 3 }] },
+      { zoom: 1, grids: [{ gap: MAJOR, opacity: 1 }] },
+      {
+        zoom: 1.5,
+        grids: [
+          { gap: MAJOR, opacity: 1 },
+          { gap: MINOR, opacity: 0.375 },
+        ],
+      },
+      {
+        zoom: 2,
+        grids: [
+          { gap: MAJOR, opacity: 1 },
+          { gap: MINOR, opacity: 0.75 },
+        ],
+      },
+    ])(
+      "should fade the major dots out below 50% and the snap grid in from 100% to 200% at $zoom",
+      async ({ zoom, grids }) => {
+        await renderBackground(false);
+        await zoomTo(zoom);
+        await waitFor(() =>
+          expect(readGrids(zoom)).toEqual(
+            grids.map(({ gap, opacity }) => ({
+              gap,
+              opacity: expect.closeTo(opacity),
+            })),
+          ),
+        );
+      },
+    );
+
+    it("should draw one grid while snapping is off", async () => {
+      await renderBackground(true);
+      for (const zoom of [2, 0.3]) {
+        await zoomTo(zoom);
+        await waitFor(() =>
+          expect(readGrids(zoom)).toEqual([{ gap: PLAIN, opacity: 1 }]),
+        );
+      }
+    });
+  });
+
+  describe("zoom reset", () => {
+    // The spec waits for the fit, then pans away from it.
+    const panAway = async (): Promise<
       ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>
     > => {
       const { onViewportChange } = await renderDiagram(<Pan />);
-      // The mount reports the initial viewport, and the fit reports a new one.
-      await waitFor(() =>
-        expect(onViewportChange).toHaveBeenCalledWith(
-          expect.not.objectContaining({ position: VIEWPORT.position }),
-        ),
-      );
+      await waitForFit(onViewportChange);
       onViewportChange.mockClear();
       fireEvent.click(screen.getByRole("button", { name: "Pan" }));
       await waitFor(() => expect(onViewportChange).toHaveBeenCalled());
-      const { left, top } = pane().getBoundingClientRect();
-      fireEvent.mouseMove(window, { clientX: left + 10, clientY: top + 10 });
-      fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });
       onViewportChange.mockClear();
       return onViewportChange;
     };
 
     it("resets the view on a Control-click of the canvas", async () => {
-      const onViewportChange = await panAndHoldControl();
-      fireEvent.mouseDown(pane(), { button: 0 });
+      const onViewportChange = await panAway();
+      fireEvent.pointerDown(pane(), { button: 0, ctrlKey: true });
       await waitFor(() => expect(onViewportChange).toHaveBeenCalled());
     });
 
     it("leaves the view alone on a Control-click of a node", async () => {
-      const onViewportChange = await panAndHoldControl();
-      fireEvent.mouseDown(handle("a"), { button: 0 });
+      const onViewportChange = await panAway();
+      fireEvent.pointerDown(handle("a"), { button: 0, ctrlKey: true });
       await act(async () => {});
       expect(onViewportChange).not.toHaveBeenCalled();
     });
@@ -305,6 +799,29 @@ describe("Diagram", () => {
       await renderDiagram(undefined, { editable: false, onPaste });
       fireEvent.paste(document.querySelector(".pluto-diagram__container") as Element);
       expect(onPaste).not.toHaveBeenCalled();
+    });
+
+    it("leaves a paste in a text field of a child to the field", async () => {
+      const onPaste = vi.fn();
+      await renderDiagram(<input aria-label="Search" />, { onPaste });
+      fireEvent.paste(screen.getByRole("textbox", { name: "Search" }));
+      expect(onPaste).not.toHaveBeenCalled();
+    });
+
+    it("leaves a copy and a cut in a text field of a child to the field", async () => {
+      const onCopy = vi.fn();
+      const onCut = vi.fn();
+      await renderDiagram(<input aria-label="Search" />, { onCopy, onCut });
+      const field = screen.getByRole("textbox", { name: "Search" });
+      fireEvent.copy(field);
+      fireEvent.cut(field);
+      expect(onCopy).not.toHaveBeenCalled();
+      expect(onCut).not.toHaveBeenCalled();
+      const container = document.querySelector(".pluto-diagram__container") as Element;
+      fireEvent.copy(container);
+      fireEvent.cut(container);
+      expect(onCopy).toHaveBeenCalledTimes(1);
+      expect(onCut).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -810,6 +810,25 @@ var _ = Describe("ResolveGoSliceElemType", func() {
 		)).To(Equal("[]Box[string]"))
 	})
 
+	It("should keep the size of an alias of a fixed-size array", func() {
+		table := resolution.NewTable()
+		quad := resolution.TypeRef{
+			Name:      "Array",
+			TypeArgs:  []resolution.TypeRef{{Name: "float64"}},
+			ArraySize: new(int64(4)),
+		}
+		Expect(table.Add(resolution.Type{
+			Name:          "Quad",
+			QualifiedName: "test.Quad",
+			Form:          resolution.AliasForm{Target: quad},
+		})).To(Succeed())
+		Expect(typemap.ResolveGoSliceElemType(
+			resolution.TypeRef{Name: "test.Quad"},
+			table,
+			goTypeName,
+		)).To(Equal("[4]float64"))
+	})
+
 	It("should render a type parameter element", func() {
 		param := resolution.TypeParam{Name: "T"}
 		Expect(typemap.ResolveGoSliceElemType(
@@ -840,5 +859,24 @@ var _ = Describe("ResolveGoSliceElemType", func() {
 			),
 		)
 		Expect(result).To(Equal("[]string"))
+	})
+
+	It("should keep the name of a distinct type over an array", func() {
+		table := resolution.NewTable()
+		Expect(table.Add(resolution.Type{
+			Name:          "Stratum",
+			QualifiedName: "test.Stratum",
+			Form: resolution.DistinctForm{
+				Base: resolution.TypeRef{
+					Name:     "Array",
+					TypeArgs: []resolution.TypeRef{{Name: "string"}},
+				},
+			},
+		})).To(Succeed())
+		Expect(typemap.ResolveGoSliceElemType(
+			resolution.TypeRef{Name: "test.Stratum"},
+			table,
+			goTypeName,
+		)).To(Equal("Stratum"))
 	})
 })

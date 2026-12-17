@@ -47,8 +47,6 @@ const (
 	TypeRack Type = "rack"
 	// TypeRange identifies a range.
 	TypeRange Type = "range"
-	// TypeRangeAlias identifies a range alias. The Core no longer stores range aliases.
-	TypeRangeAlias Type = "range-alias"
 	// TypeRole identifies an access control role.
 	TypeRole Type = "role"
 	// TypeSchematic identifies a schematic.
@@ -96,13 +94,19 @@ const (
 	TypeUDPSocket Type = "udp_socket"
 	// TypeSerialPort identifies a serial port.
 	TypeSerialPort Type = "serial_port"
+	// TypeCANBus identifies a CAN bus.
+	TypeCANBus Type = "can_bus"
+	// TypeCalculation identifies a calculation.
+	TypeCalculation Type = "calculation"
+	// TypeWebsocketServer identifies a WebSocket server.
+	TypeWebsocketServer Type = "websocket_server"
 )
 
 // IsValid reports whether t is one of the defined Type
 // values.
 func (t Type) IsValid() bool {
 	switch t {
-	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRangeAlias, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeArcDirectory, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort:
+	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeArcDirectory, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort, TypeCANBus, TypeCalculation, TypeWebsocketServer:
 		return true
 	default:
 		return false
@@ -128,7 +132,7 @@ type ID struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i ID) Validate() error {
-	v := validate.New("ID")
+	v := validate.New()
 	v.Ternaryf("type", !i.Type.IsValid(), "invalid type: %v", i.Type)
 	return v.Error()
 }

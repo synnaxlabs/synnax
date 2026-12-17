@@ -52,13 +52,13 @@ class BenchResponse(Latency):
             if self._manual_timeout is not None
             else 10 * sy.TimeSpan.SECOND
         )
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
 
         with self.bench_client.open_streamer(cmd_channel) as stream:
             with self.bench_client.open_writer(
-                sy.TimeStamp.now(), state_channel
+                sy.Timestamp.now(), state_channel
             ) as writer:
-                while sy.TimeStamp.since(start) < timeout and not self._should_stop:
+                while sy.Timestamp.since(start) < timeout and not self._should_stop:
                     frame = stream.read(timeout=3)
                     if frame is not None:
                         writer.write(state_channel, frame[cmd_channel].to_numpy())

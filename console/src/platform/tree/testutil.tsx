@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, group, resource, type Synnax } from "@synnaxlabs/client";
+import { channel, group, rack, resource, type Synnax } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { array, sleep, TimeSpan } from "@synnaxlabs/x";
+import { array, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -29,8 +29,11 @@ import {
   within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
+import { describe, expect, it } from "vitest";
 
+import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
+import type { Group } from "@/platform/group";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import type { Session } from "@/session";
@@ -96,6 +99,14 @@ export const createState = (
     shape: PTree.flatten({ nodes, expanded }),
     getChildren: (key) => children.get(key),
     getParent: (key) => parents.get(key),
+    getAncestors: (key) => {
+      const ancestors: Tree.Resource[] = [];
+      for (let p = parents.get(key); p != null && p !== ""; p = parents.get(p)) {
+        const found = lookup(p);
+        if (found != null) ancestors.push(found);
+      }
+      return ancestors;
+    },
     addDraft: () => () => {},
     getResource,
     subscribeResource: () => () => {},
@@ -293,15 +304,14 @@ export const renderCopyContextMenuItem = async ({
   preloadedState,
 }: RenderCopyContextMenuItemOptions): Promise<() => Status.NotificationSpec[]> => {
   const store = await createTestStore({ preloadedState });
-  const props: Tree.CopyContextMenuItemProps = {
-    selection: createSelection({ ids: selected ?? resources.map(({ id }) => id) }),
-    state: createState(resources),
-  };
+  const keys = new Set(selected?.map((id) => resource.idToString(id)));
+  const copied =
+    selected == null ? resources : resources.filter(({ key }) => keys.has(key));
   let statuses: Status.NotificationSpec[] = [];
   await renderWithConsole(
     <Tree.Provider items={items}>
       <Menu.Menu>
-        <Tree.CopyContextMenuItem {...props} />
+        <Tree.CopyContextMenuItem resources={copied} />
       </Menu.Menu>
       <CaptureStatuses onStatuses={(next) => (statuses = next)} />
     </Tree.Provider>,
@@ -324,6 +334,8 @@ export interface RenderLiveTreeOptions extends Pick<RenderOptions, "onCaughtErro
   search?: Tree.UseSearch;
   preloadedState?: ConsolePreloadedState;
   contextMenus?: Tree.ContextMenus;
+  /** The keys of the commands, by command. */
+  bindings?: Record<string, string[]>;
 }
 
 export interface LiveTreeHandle extends RenderResult {
@@ -333,8 +345,7 @@ export interface LiveTreeHandle extends RenderResult {
 /**
  * Renders the real Tree.Tree against the live Core inside the full console
  * provider stack, with a mounted modal stack so context-menu flows can open prompts.
- * The Triggers provider is included so held-modifier interactions (control-click
- * multi-select) behave as they do in the app. An active project is established so
+ * An active project is established so
  * onSelect handlers that place a tab have a project to create panels under.
  */
 interface SearchableTreeProps extends Pick<Tree.TreeProps, "listRoot"> {
@@ -369,12 +380,17 @@ export const renderLiveTree = async ({
   contextMenus,
   onCaughtError,
   preloadedState,
+  bindings,
 }: RenderLiveTreeOptions): Promise<LiveTreeHandle> => {
-  const { wrapper, store } = await createConsoleWrapper({ client, preloadedState });
+  const { wrapper, store } = await createConsoleWrapper({
+    client,
+    preloadedState,
+    bindings,
+  });
   await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);
   const rendered = render(
-    <Triggers.Provider>
+    <>
       <Haul.Provider>
         <Tree.Provider items={items} contextMenus={contextMenus}>
           {SearchableTree == null ? (
@@ -386,7 +402,7 @@ export const renderLiveTree = async ({
         </Tree.Provider>
       </Haul.Provider>
       {extra}
-    </Triggers.Provider>,
+    </>,
     { wrapper, onCaughtError },
   );
   return { ...rendered, store };
@@ -612,6 +628,31 @@ export const renderTreeContextMenu = async (
   return { store: resolvedStore, props, wrapper };
 };
 
+export interface RenderResourceMenuOptions {
+  client: Synnax;
+  /** The tree items the app provides, which the copy item reads. */
+  items?: Tree.Items;
+}
+
+/**
+ * Renders the shared menu of a resource type outside any tree, as a surface that holds
+ * only keys, with a live modal stack. Returns the store.
+ */
+export const renderResourceMenu = async (
+  menu: ReactElement,
+  { client, items = {} }: RenderResourceMenuOptions,
+): Promise<{ store: TestStore }> => {
+  const { wrapper, store } = await createConsoleWrapper({ client });
+  await renderSuspended(
+    <Tree.Provider items={items}>
+      {menu}
+      <Modals.Stack />
+    </Tree.Provider>,
+    { wrapper },
+  );
+  return { store };
+};
+
 export interface RenderToolbarOptions extends Pick<RenderOptions, "onCaughtError"> {
   client: Synnax;
   /**
@@ -660,11 +701,18 @@ export const searchTree = (term: string): void => {
   });
 };
 
-/** Returns the tree row (`.lyra-tree__item`) whose label matches text. */
+/**
+ * Returns the tree row (`.lyra-tree__item`) whose label matches text. Text outside the
+ * tree, such as the name in a drag preview, does not count.
+ * @throws {Error} if no tree row or more than one matches text.
+ */
 export const getTreeRow = (text: string): HTMLElement => {
-  const row = screen.getByText(text).closest<HTMLElement>(".lyra-tree__item");
-  if (row == null) throw new Error(`tree row for ${text} not found`);
-  return row;
+  const rows = screen
+    .getAllByText(text)
+    .map((el) => el.closest<HTMLElement>(".lyra-tree__item"))
+    .filter((row) => row != null);
+  if (rows.length !== 1) throw new Error(`${rows.length} tree rows for ${text}, not 1`);
+  return rows[0];
 };
 
 /**
@@ -690,4 +738,116 @@ export const findModalButton = (text: string): HTMLButtonElement => {
     .find((b) => b != null);
   if (btn == null) throw new Error(`modal button with text ${text} not found`);
   return btn;
+};
+
+export interface ResourceItemSuiteConfig<R extends { key: string; name: string }> {
+  /** What a test title calls the resource, such as "server". */
+  noun: string;
+  /** The type name that a dragged resource previews with, such as "Modbus server". */
+  typeName: string;
+  /** The tree items of the resource type. */
+  items: Tree.Items;
+  /** Returns the ID of the resource with the key. */
+  resourceID: (key: string) => resource.ID;
+  /** Creates the rack that holds the resources of a suite. */
+  createRack: (client: Synnax) => Promise<rack.Rack>;
+  /** Creates a resource on the rack. */
+  create: (client: Synnax, rack: rack.Key) => Promise<R>;
+  /** Lists the resources of the rack under the host. */
+  source: (client: Synnax, rack: rack.Key) => Tree.Source;
+  /** Renames the resource from the client. */
+  rename: (client: Synnax, key: R["key"], name: string) => Promise<unknown>;
+  /** Registers more tests, which render the tree through the given function. */
+  extra?: (renderTree: () => Promise<R>) => void;
+  /** Lists the resources in a group, and moves a resource into a group. */
+  group?: {
+    member: Group.Member;
+    move: (client: Synnax, key: R["key"], group: group.Key) => Promise<unknown>;
+  };
+}
+
+/**
+ * Tests that a tree item lists a resource of a rack, offers to group it, lists it in a
+ * group, shows a rename from another client, and previews a dragged resource with its
+ * type name.
+ */
+export const describeResourceItem = <R extends { key: string; name: string }>(
+  name: string,
+  cfg: ResourceItemSuiteConfig<R>,
+): void => {
+  const client = createTestClient();
+  describe(name, async () => {
+    const { key: rackKey } = await cfg.createRack(client);
+    const renderTree = async (): Promise<R> => {
+      const created = await cfg.create(client, rackKey);
+      await renderLiveTree({
+        client,
+        root: HOST_ID,
+        items: {
+          ...createHostItems((c) => [cfg.source(c, rackKey)]),
+          ...cfg.items,
+        },
+      });
+      return created;
+    };
+
+    it(`should list the ${cfg.noun} on the rack`, async () => {
+      const created = await renderTree();
+      expect(await findTreeRow(created.name)).not.toBeNull();
+    });
+
+    cfg.extra?.(renderTree);
+
+    it(`should offer to group the ${cfg.noun}`, async () => {
+      const created = await cfg.create(client, rackKey);
+      const id = cfg.resourceID(created.key);
+      const ItemMenu = cfg.items[id.type]?.ContextMenu;
+      if (ItemMenu == null) throw new Error(`no menu for ${id.type}`);
+      await renderTreeContextMenu(ItemMenu, {
+        client,
+        resources: [createResource(id, created.name)],
+        rootID: Device.SCOPE_RESOURCE_ID,
+        parentID: rack.resourceID(rackKey),
+        items: cfg.items,
+      });
+      expect(await screen.findByText("Group selection")).toBeTruthy();
+    });
+
+    const grouping = cfg.group;
+    if (grouping != null)
+      it(`should list a ${cfg.noun} in its group`, async () => {
+        const created = await cfg.create(client, rackKey);
+        const g = await client.groups.create({
+          parent: rack.resourceID(rackKey),
+          name: uniqueName("group"),
+        });
+        await grouping.move(client, created.key, g.key);
+        const { resources } = await grouping.member.children(client, g.key).retrieve();
+        expect(resources.map(({ name }) => name)).toEqual([created.name]);
+      });
+
+    it("should show a rename from another client", async () => {
+      const created = await renderTree();
+      await findTreeRow(created.name);
+      const renamed = uniqueName("renamed");
+      await cfg.rename(createTestClient(), created.key, renamed);
+      await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
+    });
+
+    it(`should preview a dragged ${cfg.noun} with its type name`, () => {
+      const id = cfg.resourceID(uuid.create());
+      const item = cfg.items[id.type];
+      if (item == null) throw new Error(`no tree item for ${id.type}`);
+      render(
+        item.haulPreview({
+          resource: createResource(id, "Resource A"),
+          client,
+          count: 1,
+          resolveColor: () => undefined,
+        }),
+      );
+      expect(screen.getByText("Resource A")).toBeTruthy();
+      expect(screen.getByText(cfg.typeName)).toBeTruthy();
+    });
+  });
 };

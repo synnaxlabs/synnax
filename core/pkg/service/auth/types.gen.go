@@ -57,7 +57,7 @@ type Credentials struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Credentials) Validate() error {
-	v := validate.New("Credentials")
+	v := validate.New()
 	v.NotEmptyString("username", c.Username)
 	v.NotEmptyString("password", c.Password)
 	return v.Error()
@@ -72,7 +72,7 @@ type APIKeyCredentials struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a APIKeyCredentials) Validate() error {
-	v := validate.New("APIKeyCredentials")
+	v := validate.New()
 	v.NotEmptyString("key", a.Key)
 	return v.Error()
 }
@@ -93,7 +93,7 @@ type OIDCCredentials struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OIDCCredentials) Validate() error {
-	v := validate.New("OIDCCredentials")
+	v := validate.New()
 	v.NotEmptyString("provider", o.Provider)
 	v.NotEmptyString("code", o.Code)
 	v.NotEmptyString("verifier", o.Verifier)
@@ -116,7 +116,7 @@ func (PasswordProof) isProofVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PasswordProof) Validate() error {
-	v := validate.New("PasswordProof")
+	v := validate.New()
 	v.Exec(p.Credentials.Validate)
 	return v.Error()
 }
@@ -131,7 +131,7 @@ func (APIKeyProof) isProofVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a APIKeyProof) Validate() error {
-	v := validate.New("APIKeyProof")
+	v := validate.New()
 	v.Exec(a.APIKeyCredentials.Validate)
 	return v.Error()
 }
@@ -146,7 +146,7 @@ func (OIDCProof) isProofVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OIDCProof) Validate() error {
-	v := validate.New("OIDCProof")
+	v := validate.New()
 	v.Exec(o.OIDCCredentials.Validate)
 	return v.Error()
 }
@@ -256,7 +256,7 @@ func (u Proof) Method() Method {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Proof) Validate() error {
-	v := validate.New("Proof")
+	v := validate.New()
 	v.Ternary("method", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PasswordProof:

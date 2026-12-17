@@ -34,14 +34,13 @@ ReadTaskConfig::parse(const synnax::task::Task &task) {
     static_cast<::synnax::http::ReadConfig &>(cfg) = ::synnax::http::ReadConfig::parse(
         parser
     );
-    if (cfg.device.empty()) parser.field_err("device", "this field is required");
+    if (!cfg.device) parser.field_err("device", "this field is required");
     std::erase_if(cfg.endpoints, [](const auto &ep) { return ep.disabled; });
     for (const auto &ep: cfg.endpoints)
         validate_request(ep, parser);
     if (cfg.endpoints.empty())
         parser.field_err("endpoints", "at least one enabled endpoint is required");
-    if (!parser.ok()) return {std::move(cfg), parser.error()};
-    return {std::move(cfg), x::errors::NIL};
+    return {std::move(cfg), parser.error()};
 }
 
 std::pair<Readers, x::errors::Error> build_readers(
@@ -67,7 +66,7 @@ std::pair<Readers, x::errors::Error> build_readers(
     // Every endpoint writes into one frame, so no two may write one channel.
     std::map<synnax::channel::Key, std::string> writers;
     for (const auto &ep: endpoints) {
-        const auto name = "endpoint " + ep.method + " " + ep.path;
+        const auto name = endpoint_name(ep.method, ep.path);
         if (!ep.icd.has_value() || ep.messages.empty())
             return {
                 Readers{},
@@ -169,9 +168,9 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     common::ReadResult res;
     this->sample_clock.wait(breaker);
 
-    const auto tick_start = x::telem::TimeStamp::now();
+    const auto tick_start = x::telem::Timestamp::now();
     auto results = this->processor->execute(this->requests);
-    const auto tick = x::telem::TimeStamp::now() - tick_start;
+    const auto tick = x::telem::Timestamp::now() - tick_start;
 
     fr.reserve(this->keys.size());
 
@@ -193,17 +192,13 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
 
         if (req_err) {
             failed++;
-            warnings.push_back(
-                std::string(to_string(req.method)) + " " + req.url +
-                " failed: " + req_err.data()
-            );
+            warnings.push_back(req.describe() + " failed: " + req_err.data());
             continue;
         }
 
         if (auto status_err = errors::from_status(resp.status_code); status_err) {
             rejected++;
-            auto msg = std::string(to_string(req.method)) + " " + req.url +
-                       " returned " + std::to_string(resp.status_code);
+            auto msg = req.describe() + " returned " + std::to_string(resp.status_code);
             if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
             warnings.push_back(msg);
             continue;
@@ -216,7 +211,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
                 reinterpret_cast<const std::uint8_t *>(resp.body.data()),
                 resp.body.size()
             ),
-            x::telem::TimeStamp::midpoint(resp.time_range.start, resp.time_range.end),
+            x::telem::Timestamp::midpoint(resp.time_range.start, resp.time_range.end),
             fr,
             1,
             this->cfg.nan_fill_enabled
@@ -270,7 +265,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
                   " at a time takes longer than the " +
                   this->cfg.rate.period().to_string() +
                   " read period. Lower the rate or raise the max concurrent "
-                  "requests in the device properties.";
+                  "requests of the server.";
 
     if (!warnings.empty()) {
         if (!overrun.empty()) warnings.push_back(overrun);
@@ -303,14 +298,16 @@ std::vector<Request> build_requests(
 std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
-    const std::shared_ptr<Processor> &processor
+    const std::shared_ptr<Processor> &processor,
+    const secret::Reader &reader
 ) {
     auto [cfg, parse_err] = ReadTaskConfig::parse(task);
     if (parse_err) return {common::ConfigureResult{}, parse_err};
 
     auto [conn, conn_err] = device::retrieve_connection(
-        ctx->client->devices,
-        cfg.device
+        *ctx->client,
+        reader,
+        cfg.device.value()
     );
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 

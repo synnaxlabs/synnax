@@ -35,7 +35,7 @@ class TestStamps:
     """Tests the stamps of the written history."""
 
     def test_should_start_at_start_and_step_exactly(self) -> None:
-        start = sy.TimeStamp(1_800_000_000_123_456_789)
+        start = sy.Timestamp(1_800_000_000_123_456_789)
         s = stamps(start, 1000)
         assert s.dtype == np.int64
         assert s[0] == int(start)

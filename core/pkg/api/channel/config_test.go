@@ -16,19 +16,24 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() apichannel.ServiceConfig {
 		return apichannel.ServiceConfig{
-			DB:      &gorp.DB{},
-			RBAC:    &rbac.Service{},
-			Channel: &channel.Service{},
-			Status:  &status.Service{},
-			Impact:  &impact.Service{},
+			DB:          &gorp.DB{},
+			RBAC:        &rbac.Service{},
+			Channel:     &channel.Service{},
+			Calculation: &calculation.Service{},
+			Holders:     taskconfig.NewHolders(arc.DriftTable),
+			Impact:      &impact.Service{},
+			Tree:        &tree.Service{},
 		}
 	}
 
@@ -60,14 +65,24 @@ var _ = Describe("ServiceConfig", func() {
 				"channel: must be non-nil",
 			),
 			Entry(
-				"status",
-				func(c *apichannel.ServiceConfig) { c.Status = nil },
-				"status: must be non-nil",
+				"calculation",
+				func(c *apichannel.ServiceConfig) { c.Calculation = nil },
+				"calculation: must be non-nil",
+			),
+			Entry(
+				"holders",
+				func(c *apichannel.ServiceConfig) { c.Holders = nil },
+				"holders: must be non-nil",
 			),
 			Entry(
 				"impact",
 				func(c *apichannel.ServiceConfig) { c.Impact = nil },
 				"impact: must be non-nil",
+			),
+			Entry(
+				"tree",
+				func(c *apichannel.ServiceConfig) { c.Tree = nil },
+				"tree: must be non-nil",
 			),
 		)
 	})
@@ -79,8 +94,10 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
-			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
+			Expect(merged.Calculation).To(BeIdenticalTo(cfg.Calculation))
+			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Impact).To(BeIdenticalTo(cfg.Impact))
+			Expect(merged.Tree).To(BeIdenticalTo(cfg.Tree))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -89,8 +106,9 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
-			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
+			Expect(merged.Calculation).To(BeIdenticalTo(cfg.Calculation))
 			Expect(merged.Impact).To(BeIdenticalTo(cfg.Impact))
+			Expect(merged.Tree).To(BeIdenticalTo(cfg.Tree))
 		})
 	})
 })

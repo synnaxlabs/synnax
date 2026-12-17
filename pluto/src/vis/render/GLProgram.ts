@@ -54,6 +54,11 @@ export class GLProgram {
     this.renderCtx.gl.uniform2fv(this.getUniformLoc(name), xy.couple(value));
   }
 
+  /** Sets a uniform float value. */
+  uniformFloat(name: string, value: number): void {
+    this.renderCtx.gl.uniform1f(this.getUniformLoc(name), value);
+  }
+
   /** Sets a uniform color value. */
   uniformColor(name: string, value: color.Color): void {
     this.renderCtx.gl.uniform4fv(this.getUniformLoc(name), color.rgba1(value));
@@ -73,6 +78,8 @@ export class GLProgram {
     this.compileShader(this.vertShader, gl.VERTEX_SHADER);
     this.compileShader(this.fragShader, gl.FRAGMENT_SHADER);
     gl.linkProgram(this.prog);
+    const linked = gl.getProgramParameter(this.prog, gl.LINK_STATUS) as GLboolean;
+    if (!linked) throw errorCompile(gl.getProgramInfoLog(this.prog) ?? "unknown");
   }
 
   private compileShader(shader: string, type: number): void {

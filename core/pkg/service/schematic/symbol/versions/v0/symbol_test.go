@@ -21,9 +21,15 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Symbol", func() {
+	It("Should keep the stored name", func() {
+		Expect(types.Name[v0.Symbol]()).To(Equal("Symbol"))
+		Expect(types.Name[*v0.Symbol]()).To(Equal("Symbol"))
+	})
+
 	Describe("GorpKey", func() {
 		It("Should return the symbol's key", func() {
 			k := uuid.New()
@@ -47,14 +53,14 @@ var _ = Describe("NormalizeKeys", func() {
 				e.GorpKey(),
 				e,
 			)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Symbol]{
+			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Symbol]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.NormalizeKeys},
 			}))
 			var res v0.Symbol
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[v0.Key, v0.Symbol](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[v0.Key, *v0.Symbol](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

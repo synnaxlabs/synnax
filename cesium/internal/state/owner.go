@@ -11,7 +11,9 @@ package state
 
 import (
 	"context"
+	"iter"
 	"maps"
+	"runtime"
 	"sync"
 	"sync/atomic"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -49,16 +52,86 @@ type Config struct {
 	//
 	// [REQUIRED]
 	OnHead func(generation uint64, s *Snapshot)
+	// OnDead gets the Deads of the segments that a request or a replayed entry took out
+	// of the state, once it ends, on a step of the owner. It must return at once. A nil
+	// OnDead gets nothing.
+	OnDead func(dead []Dead)
+	// Bounds are the bounds at which an open segment seals. A zero field takes its
+	// default: 1 GiB, 4,096 pointers, or 7 days.
+	//
+	// [OPTIONAL]
+	Bounds Bounds
+	// OpenPointers is the number of durable pointers of the open segments that no
+	// writer holds, of keys with no live delete intent, past which a switch seals the
+	// ones with the most pointers. Zero takes 16 MiB of the 36-byte pointer records of
+	// a head.
+	//
+	// [OPTIONAL]
+	OpenPointers int
+	// Now returns the time of the clock of the database. Nil takes telem.Now.
+	//
+	// [OPTIONAL]
+	Now func() telem.TimeStamp
+	// After closes once the owner may stop. After the context of Run is done, the
+	// owner runs the requests that come until After closes, then stops. A nil After
+	// stops the owner as soon as the context is done.
+	//
+	// [OPTIONAL]
+	After <-chan struct{}
+}
+
+// openPointers is the default of Config.OpenPointers.
+const openPointers = 16 << 20 / 36
+
+// Bounds are the bounds of an open segment.
+type Bounds struct {
+	// Length is the stream length.
+	Length int64
+	// Pointers is the number of pointers.
+	Pointers int
+	// Span is the time from the first stamp.
+	Span telem.TimeSpan
+}
+
+// defaultBounds are the defaults of Config.Bounds.
+var defaultBounds = Bounds{Length: 1 << 30, Pointers: 4096, Span: 7 * telem.Day}
+
+// Reached returns true when s is at a bound of b at the stamp at, which is its last
+// stamp or the first one that a writer would add to it.
+func (b Bounds) Reached(s Segment, at telem.TimeStamp) bool {
+	n := s.Pointers.Len()
+	return int64(s.Length) >= b.Length || n >= b.Pointers ||
+		n > 0 && telem.TimeSpan(at-s.Pointers.At(0).First) >= b.Span
+}
+
+// orDefault returns b with each zero field set to its default.
+func (b Bounds) orDefault() Bounds {
+	if b.Length == 0 {
+		b.Length = defaultBounds.Length
+	}
+	if b.Pointers == 0 {
+		b.Pointers = defaultBounds.Pointers
+	}
+	if b.Span == 0 {
+		b.Span = defaultBounds.Span
+	}
+	return b
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
 // set.
 func (c Config) validate() error {
-	v := validate.New("state.Config")
+	v := validate.New()
 	v.Ternary("versions", !c.Versions.Contains(c.Version), "must hold version")
 	v.NotNil("append", c.Append)
 	v.NotNil("executor", c.Executor)
 	v.NotNil("on_head", c.OnHead)
+	v.Ternary(
+		"bounds",
+		c.Bounds.Length < 0 || c.Bounds.Pointers < 0 || c.Bounds.Span < 0,
+		"must not be negative",
+	)
+	v.Ternary("open_pointers", c.OpenPointers < 0, "must not be negative")
 	return v.Error()
 }
 
@@ -88,7 +161,11 @@ type State struct {
 	}
 	step    func()
 	stepped chan bool
+	// replayed is true once replay mode ends.
+	replayed bool
 	// The fields below belong to the owner.
+	// spare is the queue that the next step gives to enqueue.
+	spare             []request
 	nextID, nextAlign uint64
 	blocks            blocks
 	// refusedBlocks holds blocks from before the Reserve in flight, which a refusal of
@@ -97,6 +174,12 @@ type State struct {
 	entry         log.Entry
 	// parked holds the requests that wait for a durable Reserve.
 	parked []request
+	// stampWaits holds the waits for durable stamps of a clock.
+	stampWaits []*stampWaitRequest
+	// grown holds the views that the records of the commit in check leave.
+	grown []grown
+	// deletes holds each delete whose entry is in the log.
+	deletes []*Delete
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
@@ -105,6 +188,18 @@ type State struct {
 func Open(cfg Config, head *Snapshot) (*State, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
+	}
+	cfg.Bounds = cfg.Bounds.orDefault()
+	if cfg.OpenPointers == 0 {
+		cfg.OpenPointers = openPointers
+	}
+	if cfg.Now == nil {
+		cfg.Now = telem.Now
+	}
+	if cfg.After == nil {
+		after := make(chan struct{})
+		close(after)
+		cfg.After = after
 	}
 	s := &State{
 		cfg:     cfg,
@@ -117,33 +212,72 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 		return nil, err
 	}
 	s.storeKeys()
+	s.core.count.end()
 	s.step = s.run
 	return s, nil
 }
+
+// Bounds returns the bounds at which an open segment seals, with each default set.
+func (s *State) Bounds() Bounds { return s.cfg.Bounds }
 
 // Replay applies the records of the durable entry of sequence, in replay mode, before
 // Run. It returns an error that wraps ErrRefused for a record that breaks a rule, or
 // log.ErrUnknown for one this binary does not apply.
 func (s *State) Replay(sequence uint64, records []log.Record) error {
+	defer s.pushDead()
+	defer s.core.count.end()
 	return s.core.apply(sequence, records)
 }
 
-// Run ends replay mode, publishes the visible state of every key, and runs one step of
-// the owner on the executor each time requests are queued, until Close, until ctx is
-// done, or until a step fails the state. It returns the error of ctx, the error that
-// failed the state, or nil at Close. A request that Run leaves queued gets the error.
-func (s *State) Run(ctx context.Context) error {
-	defer close(s.exit)
+// Replayed returns the snapshot of the state that Replay built. Call it only before
+// Run.
+func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
+
+// Unsealed returns the segments that Replay left created and unsealed, with the key of
+// each, in rising order of segment ID. Each segment has its durable length and tail
+// checksum, and no pointers. Call it only before Run.
+func (s *State) Unsealed() iter.Seq2[uint32, Segment] { return s.core.unsealed() }
+
+// EndReplay ends replay mode and publishes the visible state of every key, so readers
+// see the replayed state before Run. It returns the durable state that replay built.
+// Replay must not follow it.
+func (s *State) EndReplay() *Snapshot {
+	s.endReplay()
+	return s.core.snapshot()
+}
+
+// endReplay ends replay mode and publishes the visible state of every key, in one
+// publish.
+func (s *State) endReplay() {
 	s.core.endReplay()
 	s.storeKeys()
+	s.core.count.end()
+	s.replayed = true
+}
+
+// Run ends replay mode unless EndReplay did, publishes the visible state of every key,
+// and runs one step of the owner on the executor each time requests are queued. Once
+// ctx is done, it goes on until After closes, then refuses new requests, runs the
+// queued ones, and returns nil. A step that fails the state stops Run at once: Run
+// returns the error, and each request that it leaves queued gets it.
+func (s *State) Run(ctx context.Context) error {
+	defer close(s.exit)
+	if !s.replayed {
+		s.endReplay()
+	}
 	s.nextID = max(s.core.limits.Segments, 1)
 	s.nextAlign = max(s.core.limits.Alignments, 1)
+	var after <-chan struct{}
+	done := ctx.Done()
 	for {
 		select {
-		case <-ctx.Done():
-			s.fail(ctx.Err())
-			s.drain()
-			return ctx.Err()
+		case <-done:
+			done, after = nil, s.cfg.After
+			continue
+		case <-after:
+			s.mu.Lock()
+			s.mu.closed = true
+			s.mu.Unlock()
 		case <-s.wake:
 		}
 		s.cfg.Executor(s.step)
@@ -157,6 +291,9 @@ func (s *State) Run(ctx context.Context) error {
 		}
 	}
 }
+
+// Done returns a channel that closes once Run returns.
+func (s *State) Done() <-chan struct{} { return s.exit }
 
 // drain fails the queued and the parked requests with the error of the failed state,
 // which refuses new ones.
@@ -172,11 +309,12 @@ func (s *State) drain() {
 	s.failParked(err)
 }
 
-// run is one step of the owner: it runs every queued request.
+// run is one step of the owner: it runs every queued request, and ends the publish
+// count after each.
 func (s *State) run() {
 	s.mu.Lock()
 	queue, closed := s.mu.queue, s.mu.closed
-	s.mu.queue = nil
+	s.mu.queue = s.spare
 	s.mu.Unlock()
 	for _, r := range queue {
 		if err := s.Err(); err != nil {
@@ -184,13 +322,30 @@ func (s *State) run() {
 			continue
 		}
 		r.run(s)
+		s.core.count.end()
+		s.pushDead()
 	}
+	clear(queue)
+	s.spare = queue[:0]
 	if err := s.Err(); err != nil {
 		s.failParked(err)
 	} else if closed {
 		s.failParked(errClosed)
 	}
 	s.stepped <- closed
+}
+
+// pushDead hands the Deads of the request that just ended to OnDead. Only the owner
+// calls it.
+func (s *State) pushDead() {
+	if len(s.core.dead) == 0 {
+		return
+	}
+	dead := s.core.dead
+	s.core.dead = nil
+	if s.cfg.OnDead != nil {
+		s.cfg.OnDead(dead)
+	}
 }
 
 // enqueue queues r, or returns the error that refuses it.
@@ -230,20 +385,6 @@ func (s *State) Err() error {
 	return s.mu.err
 }
 
-// Close stops the owner after the queued requests, and waits for Run to return. Call it
-// while Run runs or after Run returns: it blocks when Run never runs.
-func (s *State) Close() error {
-	s.mu.Lock()
-	s.mu.closed = true
-	s.mu.Unlock()
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
-	<-s.exit
-	return s.Err()
-}
-
 // storeKeysIfChanged publishes the map of keys when a key joined or left. Only the
 // owner calls it.
 func (s *State) storeKeysIfChanged() {
@@ -254,14 +395,16 @@ func (s *State) storeKeysIfChanged() {
 
 // storeKeys publishes the map of keys for readers. Only the owner calls it.
 func (s *State) storeKeys() {
+	s.core.count.begin()
 	s.core.keysChanged = false
 	m := maps.Clone(s.core.channels)
 	s.keys.Store(&m)
 }
 
-// Channel returns the visible state of key, or nil when the state holds no segment of
-// it. Until Run ends replay, that is the state of the head that Open loaded. It takes
-// no lock, and the Channel never changes.
+// Channel returns the visible state of key, or nil for a key that the state does not
+// hold: one it has not published yet, or one that a Drop took out. The Channel of a key
+// with no segment holds no segment. Until Run ends replay, that is the state of the
+// head that Open loaded. It takes no lock, and the Channel never changes.
 func (s *State) Channel(key uint32) *Channel {
 	ch, ok := (*s.keys.Load())[key]
 	if !ok {
@@ -269,6 +412,31 @@ func (s *State) Channel(key uint32) *Channel {
 	}
 	return ch.pub.Load()
 }
+
+// Load sets each of chs to the visible state of the key of keys at its index, from one
+// request of the owner, or to nil for a key that the state does not hold. It loads them
+// all again while the owner publishes between its loads. It returns the publish count
+// of the loads, which is at or past a Count read before the call. chs must be as long
+// as keys.
+func (s *State) Load(keys []uint32, chs []*Channel) uint64 {
+	for {
+		count := s.core.count.n.Load()
+		if count%2 == 1 {
+			runtime.Gosched()
+			continue
+		}
+		for i, key := range keys {
+			chs[i] = s.Channel(key)
+		}
+		if s.core.count.n.Load() == count {
+			return count
+		}
+	}
+}
+
+// Count returns the publish count of the owner, which is odd while a request publishes
+// and grows by two with each request that publishes. It takes no lock.
+func (s *State) Count() uint64 { return s.core.count.n.Load() }
 
 type durableRequest struct {
 	sequence uint64
@@ -282,14 +450,78 @@ func (r *durableRequest) run(s *State) {
 		s.fail(err)
 		return
 	}
+	s.sealDeleted(r.records)
+	s.endDeletes(r.records, nil)
 	if invariants.Enabled {
 		s.checkCommits(r.records)
 	}
 	if len(s.parked) > 0 {
 		s.unpark()
 	}
+	if len(s.stampWaits) > 0 {
+		s.checkStampWaits()
+	}
 	s.storeKeysIfChanged()
 }
+
+// sealDeleted logs the Seal of each segment that a Tombstone of records left with no
+// live pointer, so its file goes once the Seal is durable: each open segment that no
+// writer holds, and each segment whose Seal the log refused. The entry may use the
+// delete reserve, since on a full disk no switch comes to seal the segment.
+func (s *State) sealDeleted(records []log.Record) {
+	var e log.Entry
+	for _, rec := range records {
+		r, ok := rec.(*log.Tombstone)
+		if !ok {
+			continue
+		}
+		ch := s.core.channels[r.Key]
+		if ch == nil {
+			continue
+		}
+		sealed := false
+		for _, seg := range ch.segs {
+			if !seg.unused() || (seg.vis.Sealed && !seg.sealDue) {
+				continue
+			}
+			if !seg.vis.Sealed {
+				ch.seal(seg)
+				sealed = true
+			}
+			seg.sealDue = false
+			e.AddDeleteSeal(&log.Seal{
+				Segment: seg.vis.ID,
+				Length:  seg.dur.length,
+				TailCRC: seg.dur.tailCRC,
+			})
+		}
+		if sealed {
+			ch.publish()
+		}
+	}
+	if e.Len() > 0 {
+		s.cfg.Append(&e)
+	}
+}
+
+type settleRequest struct{ done chan error }
+
+func (r *settleRequest) fail(err error) { r.done <- err }
+
+func (r *settleRequest) run(*State) { r.done <- nil }
+
+// Settle returns once the owner ran every request queued before the call, or with the
+// error of a failed or closed state.
+func (s *State) Settle() error {
+	r := &settleRequest{done: make(chan error, 1)}
+	if err := s.enqueue(r); err != nil {
+		return err
+	}
+	return wait(s, r.done)
+}
+
+// Drops returns the count of the Drop records that the state applied.
+func (s *State) Drops() uint64 { return s.core.drops.Load() }
 
 // Durable queues the records of the durable entry of sequence, which the log owner
 // hands over in log order after the entry's frame is synced. The owner applies them to
@@ -300,29 +532,18 @@ func (s *State) Durable(sequence uint64, records []log.Record) error {
 	return s.enqueue(&durableRequest{sequence: sequence, records: records})
 }
 
-type deadRequest struct {
-	dead []uint64
-	done chan error
-}
-
-func (r *deadRequest) fail(err error) { r.done <- err }
-
-func (r *deadRequest) run(s *State) {
-	r.dead, s.core.dead = s.core.dead, nil
-	r.done <- nil
-}
-
-// TakeDead returns the segments that left the state since the last call, whose files
-// the database unlinks once no reader pins them.
-func (s *State) TakeDead() ([]uint64, error) {
-	r := &deadRequest{done: make(chan error, 1)}
-	if err := s.enqueue(r); err != nil {
-		return nil, err
-	}
-	if err := wait(s, r.done); err != nil {
-		return nil, err
-	}
-	return r.dead, nil
+// Dead is a segment that left the state, whose file the database unlinks.
+type Dead struct {
+	// Segment is the identity of the segment.
+	Segment uint64
+	// Key is the key whose samples the segment held.
+	Key uint32
+	// Sequence is the entry whose record took the segment out of the state, or 0 when
+	// no durable record named the segment.
+	Sequence uint64
+	// Count is the publish count from which no Load sees the segment: the count at the
+	// end of the request of the owner that took it out of what readers see.
+	Count uint64
 }
 
 func (s *State) checkCommits(records []log.Record) {

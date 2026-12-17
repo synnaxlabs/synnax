@@ -9,6 +9,7 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ethercat/master/master.h"
+#include "client/cpp/ethercat/master/proto.gen.h"
 
 namespace synnax::ethercat::master {
 Client::Client(
@@ -69,18 +70,9 @@ std::pair<Master, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Master{}, errors::paged_one_error()};
-    auto [masters, err] = this->retrieve(where, options);
-    if (err) return {Master{}, err};
-    if (const auto one_err = errors::check_one(
-            "master",
-            where.to_json(),
-            options.search_term,
-            masters.size()
-        ))
-        return {Master{}, one_err};
-    return {std::move(masters[0]), x::errors::NIL};
+    return errors::retrieve_one("master", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 
 x::errors::Error

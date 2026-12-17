@@ -19,7 +19,6 @@ import tempfile
 import time
 from pathlib import Path
 from typing import override
-from uuid import uuid4
 
 import synnax as sy
 from examples.simulators.device_sim import DeviceSim
@@ -113,18 +112,12 @@ class SerialSim(DeviceSim):
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
 
-    @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> sy.Device:
-        return sy.Device(
-            key=str(uuid4()),
+    def create_port(client: sy.Synnax, rack_key: int) -> serial.port.Port:
+        """Returns the serial port of the sim on a rack."""
+        return serial.port.Port(
             rack=rack_key,
-            location=SerialSim.serial_port,
-            make="serial",
-            model="serial",
             name=SerialSim.device_name,
-            configured=True,
-            properties=serial.Properties(port=SerialSim.serial_port).model_dump(
-                mode="json"
-            ),
+            path=SerialSim.serial_port,
+            line=serial.port.Line(),
         )

@@ -10,6 +10,8 @@
 package analyzer_test
 
 import (
+	gocontext "context"
+
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -883,6 +885,201 @@ var _ = Describe("Analyzer Integration", func() {
 			},
 		)
 
+		It("Should allow self-recursion in a for loop body", func(bCtx SpecContext) {
+			analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) i64 {
+					total i64 := 0
+					for i := range(n) {
+						total = total + a(n - 1)
+					}
+					return total
+				}
+			`, chResolver)
+		})
+
+		It(
+			"Should allow self-recursion in the right operand of and",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) bool {
+					x := n > 0 and a(n - 1)
+					return x
+				}
+			`, chResolver)
+			},
+		)
+
+		It("Should error on self-recursion in an if condition", func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if a(n) > 0 {
+						return 1
+					}
+					return 0
+				}
+			`, chResolver)
+			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+		})
+
+		It("Should error on self-recursion in a return value", func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					return a(n - 1) + 1
+				}
+			`, chResolver)
+			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+		})
+
+		It(
+			"Should error on self-recursion in the left operand of or",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) bool {
+					x := a(n) or n > 0
+					return x
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in a for loop clause",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					total i64 := 0
+					for i := range(a(n)) {
+						total = total + i
+					}
+					return total
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion at the start of a loop with no clause",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) {
+					for {
+						a(n)
+					}
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a break in a loop with no clause",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) {
+					for {
+						if n > 0 {
+							break
+						}
+						a(n)
+					}
+				}
+			`, chResolver)
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a loop that can return",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) i64 {
+					for i := range(n) {
+						if i > 2 {
+							return i
+						}
+					}
+					return a(n + 1)
+				}
+			`, chResolver)
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a nested if that can return",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if n > 0 {
+						if n > 1 {
+							return 0
+						}
+					}
+					return a(n - 1)
+				}
+			`, chResolver)
+			},
+		)
+
+		It(
+			"Should error on self-recursion in the right operand of a series and",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(s series f64) f64 {
+					x := s > 0 and a(s) > 0
+					return 1.0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in an else-if condition",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if n > 0 {
+						a(n)
+					} else if a(n) > 0 {
+						return 1
+					}
+					return 0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in the right operand of a series or",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(s series f64) f64 {
+					x := s > 0 or a(s) > 0
+					return 1.0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a continue in a loop with no clause",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) {
+					for {
+						if n > 0 {
+							continue
+						}
+						a(n)
+					}
+				}
+			`, chResolver)
+			},
+		)
+
 		It("Should allow self-recursion in else-if block", func(bCtx SpecContext) {
 			analyzeAndExpectWithResolver(bCtx, `
 				func a() {
@@ -1531,7 +1728,7 @@ var _ = Describe("Lifted reads in WASM call nodes", func() {
 		"Should lift a reassigned stage variable read by an argument",
 		func(bCtx SpecContext) {
 			ast := MustSucceed(parser.Parse(`
-sequence main {
+sequence main() {
     stage start {
         s str := "a"
         label -> s
@@ -1571,7 +1768,7 @@ var _ = Describe("Declaration order", func() {
 		func(bCtx SpecContext) {
 			ctx := analyzeAndExpect(bCtx, `
 			import time
-			sequence main {
+			sequence main() {
 			    stage a {
 			        true => next
 			    }
@@ -1580,7 +1777,7 @@ var _ = Describe("Declaration order", func() {
 			        time.wait(1s)
 			    }
 			}
-			true => main`)
+			true => main()`)
 			Expect(*ctx.Diagnostics).To(HaveLen(1))
 			Expect(
 				(*ctx.Diagnostics)[0].Code,
@@ -1594,11 +1791,11 @@ var _ = Describe("Declaration order", func() {
 	It("Should warn on a declaration after a flow in a stage", func(bCtx SpecContext) {
 		ctx := analyzeAndExpect(bCtx, `
 			import time
-			stage main {
+			stage main() {
 			    time.wait(1s)
 			    x := 1
 			}
-			true => main`)
+			true => main()`)
 		Expect(*ctx.Diagnostics).To(HaveLen(1))
 		Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.DeclarationAfterStep.Code))
 	})
@@ -1606,7 +1803,7 @@ var _ = Describe("Declaration order", func() {
 	It("Should warn once per late declaration", func(bCtx SpecContext) {
 		ctx := analyzeAndExpect(bCtx, `
 			import time
-			sequence main {
+			sequence main() {
 			    base := 1
 			    stage a {
 			        true => next
@@ -1622,7 +1819,7 @@ var _ = Describe("Declaration order", func() {
 			        time.wait(1s)
 			    }
 			}
-			true => main`)
+			true => main()`)
 		Expect(*ctx.Diagnostics).To(HaveLen(3))
 		for _, d := range *ctx.Diagnostics {
 			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
@@ -1632,7 +1829,7 @@ var _ = Describe("Declaration order", func() {
 	It("Should accept declarations before the steps", func(bCtx SpecContext) {
 		ctx := analyzeAndExpect(bCtx, `
 			import time
-			sequence main {
+			sequence main() {
 			    t0 := time.now()
 			    count $= 0
 			    stage a {
@@ -1643,7 +1840,7 @@ var _ = Describe("Declaration order", func() {
 			        time.wait(1s)
 			    }
 			}
-			true => main`)
+			true => main()`)
 		Expect(*ctx.Diagnostics).To(BeEmpty())
 	})
 })
@@ -1671,11 +1868,11 @@ var _ = DescribeTable("Name conflicts with an earlier nested declaration",
 var _ = It("Should report each declaration that shadows an outer variable",
 	func(bCtx SpecContext) {
 		ctx := analyzeAndExpectErrorWithResolver(bCtx, `foo := 1.0
-sequence main {
+sequence main() {
     limit := 1.0
     foo := 2.0
 }
-stage other {
+stage other() {
     limit := 1.0
     foo := 2.0
 }
@@ -1750,13 +1947,299 @@ var _ = Describe("Channel reads through later declarations", func() {
 	It("Should reject a stateful that reads a reactive local", func(bCtx SpecContext) {
 		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
 			s := raw * 2.0
-			sequence main {
+			sequence main() {
 			    y $= s + 1.0
 			}`, rawResolver)
 		Expect(ctx.Diagnostics.String()).To(
 			ContainSubstring("cannot be assigned to stateful"),
 		)
 	})
+})
+
+var _ = Describe("Stages and sequences that name each other", func() {
+	DescribeTable("Should accept a line that names the body that holds it",
+		func(bCtx SpecContext, source string) {
+			analyzeAndExpectWithResolver(bCtx, source, chResolver)
+		},
+		Entry("a sequence", `
+			sequence main() {
+				stage run {
+					ch > 0 => main()
+				}
+			}
+		`),
+		Entry("a sequence with parameters", `
+			sequence main(valve chan f32) {
+				stage press {
+					ch > 0 => main(valve)
+				}
+			}
+		`),
+		Entry("a stage", `
+			stage hold() {
+				ch > 0 => hold()
+			}
+		`),
+		Entry("a stage with parameters", `
+			stage hold(valve chan f32) {
+				ch > 0 => hold(valve)
+			}
+		`),
+		Entry("two sequences that name each other", `
+			sequence main() {
+				stage run {
+					ch > 0 => abort()
+				}
+			}
+			sequence abort() {
+				stage safe {
+					ch > 0 => main()
+				}
+			}
+		`),
+		Entry("two sequences with parameters that name each other", `
+			sequence fill(valve chan f32) {
+				stage open {
+					ch > 0 => drain(valve)
+				}
+			}
+			sequence drain(valve chan f32) {
+				stage open {
+					ch > 0 => fill(valve)
+				}
+			}
+		`),
+		Entry("a name and a call", `
+			sequence fill(valve chan f32) {
+				stage open {
+					ch > 0 => idle()
+				}
+			}
+			sequence idle() {
+				stage wait {
+					ch > 0 => fill(ch)
+				}
+			}
+		`),
+	)
+
+	DescribeTable("Should reject a body that holds an inline copy of itself",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Message).To(MatchRegexp(message))
+		},
+		Entry("a sequence", `
+			sequence main() {
+				inline main()
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("a stage", `
+			stage hold() {
+				inline hold()
+			}
+		`, `^circular function call: stage 'hold' cannot hold an inline copy of itself$`),
+		Entry("a sequence with parameters", `
+			sequence main(valve chan f32) {
+				stage press {
+					ch > 0 => inline main(valve)
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("two stages that hold each other", `
+			stage one() {
+				inline two()
+			}
+			stage two() {
+				inline one()
+			}
+		`, `^circular function call: stage '(one|two)' cannot hold an inline copy of itself$`),
+		Entry("a copy after a trigger", `
+			sequence main() {
+				stage run {
+					ch > 0 => inline main()
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("a copy in an anonymous sequence", `
+			sequence main() {
+				stage run {
+					ch > 0 => inline sequence {
+						inline main()
+					}
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("a sequence that a variable declares", `
+			main := sequence {
+				stage run {
+					inline main
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("two stages that variables declare and that hold each other", `
+			one := stage {
+				inline two
+			}
+			two := stage {
+				inline one
+			}
+		`, `^circular function call: stage '(one|two)' cannot hold an inline copy of itself$`),
+		Entry("a stage that a variable declares in a stage", `
+			stage holder() {
+				w := stage {
+					inline w
+				}
+				ch > 0 => w
+			}
+		`, `^circular function call: stage 'w' cannot hold an inline copy of itself$`),
+		Entry("a variable that names a copy of the sequence", `
+			sequence main() {
+				a := main()
+				stage run {
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("a variable that names a copy of the stage, with a call", `
+			stage hold(valve chan f32) {
+				a := hold(valve)
+			}
+		`, `^circular function call: stage 'hold' cannot hold an inline copy of itself$`),
+		Entry("two sequences with a variable that names a copy of the other", `
+			sequence one() {
+				a := two()
+				stage run {
+				}
+			}
+			sequence two() {
+				b := one()
+				stage run {
+				}
+			}
+		`, `^circular function call: sequence '(one|two)' cannot hold an inline copy of itself$`),
+	)
+
+	It("Should show the chain of a cycle of inline copies", func(bCtx SpecContext) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			sequence fill(valve chan f32) {
+				stage open {
+					ch > 0 => inline drain(valve)
+				}
+			}
+			sequence drain(valve chan f32) {
+				stage open {
+					ch > 0 => inline fill(valve)
+				}
+			}
+		`, chResolver)
+		Expect(*ctx.Diagnostics).To(HaveLen(1))
+		d := (*ctx.Diagnostics)[0]
+		Expect(d.Message).To(MatchRegexp(
+			`^circular function call: sequence '(fill|drain)' cannot hold an inline ` +
+				`copy of itself$`,
+		))
+		Expect(d.Notes).To(HaveLen(1))
+		Expect(d.Notes[0].Message).To(MatchRegexp(
+			`^call chain: (fill -> drain -> fill|drain -> fill -> drain)$`,
+		))
+	})
+
+	It("Should reject a step with the name of a stage that holds the sequence", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			sequence main() {
+				sequence inner {
+					stage abort {}
+					stage run {
+						ch > 0 => abort
+					}
+				}
+			}
+			stage abort() {
+				inline main()
+			}
+		`, chResolver)
+		Expect((*ctx.Diagnostics)[0].Message).To(
+			ContainSubstring("name abort conflicts with existing stage"),
+		)
+	})
+
+	DescribeTable("Should reject inline on a body that is not external",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TransitionTarget.Code))
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+		},
+		Entry("a sibling stage", `
+			sequence main() {
+				stage press {}
+				inline press
+			}
+		`, "invalid transition target: cannot inline 'press', which is not declared "+
+			"at the top level or in a module"),
+		Entry("a sibling sequence after a trigger", `
+			sequence main() {
+				sequence fill {
+					stage open {}
+				}
+				ch > 0 => inline fill
+			}
+		`, "invalid transition target: cannot inline 'fill', which is not declared "+
+			"at the top level or in a module"),
+		Entry("a channel", `
+			stage main() {
+				inline ch
+			}
+		`, "invalid transition target: cannot inline 'ch', which is not a stage or "+
+			"sequence"),
+	)
+
+	DescribeTable("Should reject the name of a body with no arrow and no inline",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.InlineRequired.Code))
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+		},
+		Entry("a stage in a stage", `
+			stage abort() {}
+			stage main() {
+				abort
+			}
+		`, "missing inline: 'abort' needs a trigger or inline"),
+		Entry("a sequence in a sequence", `
+			sequence purge() {
+				stage open {}
+			}
+			sequence main() {
+				purge
+			}
+		`, "missing inline: 'purge' needs a trigger or inline"),
+		Entry("a call in a stage", `
+			stage watch(valve chan f32) {}
+			stage main() {
+				watch(ch)
+			}
+		`, "missing inline: 'watch' needs a trigger or inline"),
+	)
+
+	It(
+		"Should reject the name of a sibling step with no arrow",
+		func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			sequence main() {
+				stage press {}
+				press
+			}
+		`, chResolver)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TransitionTarget.Code))
+			Expect((*ctx.Diagnostics)[0].Message).
+				To(Equal("invalid transition target: 'press' needs a trigger"))
+		},
+	)
 })
 
 var _ = DescribeTable("Reads of a top-level variable that is not a constant",
@@ -1780,3 +2263,76 @@ var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 		"1:8 error [E2007]: constant overflow: 300 overflows i8",
 	),
 )
+
+var _ = Describe("Namesakes", func() {
+	resolver := []symbol.Symbol{
+		{
+			Name:      "pt",
+			Kind:      symbol.KindChannel,
+			Type:      types.Chan(types.F32()),
+			ID:        10,
+			Namesakes: []string{"Stand A.pt"},
+		},
+		{Name: "out", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 11},
+	}
+	DescribeTable(
+		"Should warn at each bare use of a channel with a namesake that the code "+
+			"cannot read",
+		func(bCtx SpecContext, source string) {
+			prog := MustSucceed(parser.Parse(source))
+			ctx := context.NewRoot(bCtx, prog, NewRoot(nil, resolver...))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(*ctx.Diagnostics).To(ContainElement(SatisfyAll(
+				HaveField("Code", codes.UnreadableNamesake.Code),
+				HaveField("Message", ContainSubstring(
+					`'pt' reads the channel that is not in a folder, not "Stand A.pt"`,
+				)),
+			)))
+		},
+		Entry("a read", "func f() f32 {\n\treturn pt\n}"),
+		Entry("a write", "func f() {\n\tpt = 1.0\n}"),
+		Entry("a declaration", "func f() {\n\tx := pt\n\tout = x\n}"),
+		Entry("a flow", "pt -> out"),
+	)
+
+	It("Should record no channel for the lookup of the path of a namesake", func(
+		bCtx SpecContext,
+	) {
+		lookups := &lookupRecorder{StaticResolver: StaticResolver{
+			{
+				Name:      "pt",
+				Kind:      symbol.KindChannel,
+				Type:      types.Chan(types.F32()),
+				ID:        10,
+				Namesakes: []string{"plant.pt"},
+			},
+			{
+				Name: "plant.pt",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   12,
+			},
+		}}
+		root := NewRoot(lookups)
+		prog := MustSucceed(parser.Parse("func f() f32 {\n\treturn pt\n}"))
+		ctx := context.NewRoot(bCtx, prog, root)
+		analyzer.AnalyzeProgram(ctx)
+		Expect(*ctx.Diagnostics).To(BeEmpty())
+		Expect(lookups.names).To(ContainElement("plant.pt"))
+		Expect(root.ResolvedChannels()).To(Equal(map[string]uint32{"pt": 10}))
+	})
+})
+
+// lookupRecorder records each name that a lookup reads from a StaticResolver.
+type lookupRecorder struct {
+	StaticResolver
+	names []string
+}
+
+func (r *lookupRecorder) Resolve(
+	ctx gocontext.Context,
+	name string,
+) (*symbol.Symbol, error) {
+	r.names = append(r.names, name)
+	return r.StaticResolver.Resolve(ctx, name)
+}

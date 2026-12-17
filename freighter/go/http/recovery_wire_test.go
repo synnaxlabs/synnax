@@ -11,30 +11,25 @@ package http_test
 
 import (
 	"context"
-	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/freighter/testutil"
+	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Recovery (wire)", func() {
 	It("should contain a handler panic and keep serving", func(ctx context.Context) {
-		app := newFiberApp(fiber.Config{})
-		app.Get(
-			"/health",
-			func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusOK) },
-		)
 		router := MustSucceed(
 			fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
 		)
 		server := router.NewUnaryServer[testutil.Request, testutil.Response]("/")
-		server.Use(recovery.Middleware(alamos.Instrumentation{}))
+		server.Use(recovery.Middleware(alamos.Instrumentation{}, fault.Guard{}))
 
 		panicNext := true
 		server.BindHandler(
@@ -45,17 +40,9 @@ var _ = Describe("Recovery (wire)", func() {
 				return testutil.Response(req), nil
 			},
 		)
-		router.BindTo(app)
-		addr := serveApp(app)
-		Eventually(func(g Gomega) {
-			g.Expect(pollHealth("http://" + addr.String() + "/health")).To(Succeed())
-		}).WithPolling(time.Millisecond).Should(Succeed())
+		addr := serveRouter(router)
 
-		client := MustSucceed(
-			fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-				fhttp.UnaryClientConfig{Errors: errorCodec()},
-			),
-		)
+		client := newUnaryClient(json.Codec)
 
 		By(
 			"surfacing the panic to the client as a generic error, not a dropped connection",

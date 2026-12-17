@@ -400,6 +400,66 @@ export default manifest.define([
     serial: true,
   },
   {
+    id: "hardware/serial/connect-port",
+    script: "scripts/serial-connect-port.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/serial/read-task",
+    script: "scripts/serial-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/serial/write-task",
+    script: "scripts/serial-write-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/tcp/connect-server",
+    script: "scripts/tcp-connect-server.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/tcp/read-task",
+    script: "scripts/tcp-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/tcp/write-task",
+    script: "scripts/tcp-write-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/udp/connect-socket",
+    script: "scripts/udp-connect-socket.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/udp/read-task",
+    script: "scripts/udp-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/udp/write-task",
+    script: "scripts/udp-write-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/can/connect-bus",
+    script: "scripts/can-connect-bus.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/can/read-task",
+    script: "scripts/can-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/can/write-task",
+    script: "scripts/can-write-task.ts",
+    serial: true,
+  },
+  {
     id: "hardware/modbus/read-task",
     script: "scripts/modbus-read-task.ts",
     serial: true,

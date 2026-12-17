@@ -41,6 +41,10 @@ service AuthAPIKeyDeleteService {
   rpc Exec(APIKeyDeleteRequest) returns (google.protobuf.Empty);
 }
 
+service AuthAPIKeyRotateService {
+  rpc Exec(APIKeyRotateRequest) returns (APIKeyCreateResponse);
+}
+
 // Proof is what a subject presents to log in. The method selects which fields apply.
 message Proof {
   string method = 1;
@@ -90,9 +94,15 @@ message APIKey {
 }
 
 message APIKeyCreateRequest {
+  reserved 3;
   Subject subject = 1;
   string name = 2;
-  int64 expires = 3;
+  // expiry is when the key stops logging in. Leaving it out asks for the longest.
+  oneof expiry {
+    google.protobuf.Empty longest = 4;
+    int64 lifetime = 5;
+    int64 at = 6;
+  }
 }
 
 message APIKeyCreateResponse {
@@ -110,4 +120,9 @@ message APIKeyRetrieveResponse {
 
 message APIKeyDeleteRequest {
   repeated string keys = 1;
+}
+
+// APIKeyRotateRequest proves that the caller holds the API key it rotates.
+message APIKeyRotateRequest {
+  string token = 1;
 }

@@ -20,11 +20,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 )
 
 const (
@@ -90,22 +90,22 @@ func newLegacyProperties() legacyProperties {
 // legacyMigration moves each Modbus device of the legacy device table into the server
 // table, under device.TypedKey of its key, and its channels into bindings. Each moved
 // device keeps its status. A device whose properties do not decode or whose server is
-// invalid is quarantined. Every Modbus device leaves the legacy table.
+// invalid is dropped. Every Modbus device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_modbus_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := cfg.Legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, legacyMake), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				cfg.Legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, legacyMake), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			overrides, err := taskOverrides(ctx, tx)
@@ -113,12 +113,11 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				return err
 			}
 			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, overrides: overrides}
-			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err = m.run(ctx, d); err != nil {
 					return err
 				}
-				if err = w.Delete(ctx, d.Key); err != nil {
+				if err = cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -132,7 +131,7 @@ type move struct {
 	svc       *Service
 	tx        gorp.Tx
 	ins       alamos.Instrumentation
-	overrides map[device.Key]map[location]overrideSet
+	overrides map[server.Key]map[location]overrideSet
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {
@@ -143,10 +142,16 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	}
 	if err != nil {
 		reason := errors.Wrap(err, "properties do not decode").Error()
-		return device.Quarantine(ctx, m.tx, m.ins, d, reason)
+		device.Drop(m.ins, d, reason)
+		return nil
 	}
 	next, reason := newServer(d, p)
 	if reason == "" {
+		if next.Group, err = device.KeepGroup(
+			ctx, m.tx, m.ins, d, resource.TypeModbusServer, next.Rack.ResourceID(),
+		); err != nil {
+			return err
+		}
 		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return err
@@ -156,14 +161,8 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		}
 	}
 	if reason != "" {
-		return device.Quarantine(ctx, m.tx, m.ins, d, reason)
-	}
-	if d.Group != nil {
-		m.ins.L.Warn(
-			"a Modbus device left its group because typed devices have no groups",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
+		device.Drop(m.ins, d, reason)
+		return nil
 	}
 	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, server.ResourceID(next.Key),

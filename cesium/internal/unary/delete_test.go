@@ -10,6 +10,8 @@
 package unary_test
 
 import (
+	"context"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,7 +22,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -38,12 +39,42 @@ var _ = Describe("Delete", func() {
 				data    uint32 = 2
 				fs      fs.FS
 			)
+			openSplitPair := func(
+				ctx SpecContext,
+				dataFileSize telem.Size,
+			) (*unary.DB, *unary.DB) {
+				GinkgoHelper()
+				iKey := GenerateChannelKey()
+				dbKey := GenerateChannelKey()
+				indexDB := MustSucceed(unary.Open(ctx, unary.Config{
+					FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
+					Channel: channel.Channel{
+						Key:      iKey,
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+						Index:    iKey,
+					},
+					Instrumentation: PanicLogger(),
+					FileSize:        40 * telem.Byte,
+				}))
+				db := MustSucceed(unary.Open(ctx, unary.Config{
+					FS: MustSucceed(fs.Sub(strconv.Itoa(int(dbKey)))),
+					Channel: channel.Channel{
+						Key:      dbKey,
+						DataType: telem.Int64T,
+						Index:    iKey,
+					},
+					Instrumentation: PanicLogger(),
+					FileSize:        dataFileSize,
+				}))
+				db.SetIndex(indexDB.Index())
+				return indexDB, db
+			}
 			BeforeEach(func(ctx SpecContext) {
 				By("Creating channels")
 				fs = openFS()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      index,
 						DataType: telem.TimestampT,
@@ -53,8 +84,7 @@ var _ = Describe("Delete", func() {
 					Instrumentation: PanicLogger(),
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      data,
 						DataType: telem.Int64T,
@@ -70,44 +100,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel with both exact timestamps",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
-							Expect(
-								unary.Write(
-									ctx,
-									dataDB,
-									10*telem.SecondTS,
-									telem.NewSeriesV[int64](
-										0,
-										1,
-										2,
-										3,
-										4,
-										5,
-										6,
-										7,
-										8,
-										9,
-									),
-								),
-							).To(Succeed())
+							writeStandardData(ctx, indexDB, dataDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, dataDB, telem.TimeRange{
@@ -125,15 +118,15 @@ var _ = Describe("Delete", func() {
 
 							Expect(frame.Count()).To(Equal(2))
 							Expect(
-								frame.SeriesAt(0).TimeRange.End,
+								SeriesAt(frame, 0).TimeRange.End,
 							).To(Equal(12 * telem.SecondTS))
-							series0Data := frame.SeriesAt(0).Unmarshal[int64]()
+							series0Data := SeriesAt(frame, 0).Unmarshal[int64]()
 							Expect(series0Data).To(ConsistOf(int64(0), int64(1)))
 
 							Expect(
-								frame.SeriesAt(1).TimeRange.Start,
+								SeriesAt(frame, 1).TimeRange.Start,
 							).To(Equal(17 * telem.SecondTS))
-							series1Data := frame.SeriesAt(1).Unmarshal[int64]()
+							series1Data := SeriesAt(frame, 1).Unmarshal[int64]()
 							Expect(
 								series1Data,
 							).To(ConsistOf(int64(7), int64(8), int64(9)))
@@ -201,66 +194,29 @@ var _ = Describe("Delete", func() {
 							Expect(frame.Count()).To(Equal(3))
 
 							Expect(
-								frame.SeriesAt(0).TimeRange.End,
+								SeriesAt(frame, 0).TimeRange.End,
 							).To(Equal(10*telem.SecondTS + 1))
 							Expect(
-								frame.SeriesAt(0).Data,
+								SeriesAt(frame, 0).Data,
 							).To(Equal(telem.NewSeriesV[int64](10).Data))
 							Expect(
-								frame.SeriesAt(1).TimeRange,
+								SeriesAt(frame, 1).TimeRange,
 							).To(Equal((17 * telem.SecondTS).Range(19 * telem.SecondTS)))
 							Expect(
-								frame.SeriesAt(1).Data,
+								SeriesAt(frame, 1).Data,
 							).To(Equal(telem.NewSeriesV[int64](17).Data))
 							Expect(
-								frame.SeriesAt(2).TimeRange,
+								SeriesAt(frame, 2).TimeRange,
 							).To(Equal((23 * telem.SecondTS).Range(23*telem.SecondTS + 1)))
 							Expect(
-								frame.SeriesAt(2).Data,
+								SeriesAt(frame, 2).Data,
 							).To(Equal(telem.NewSeriesV[int64](23).Data))
 						},
 					)
 					It(
 						"Should delete chunks of a channel if the start is out of the pointer",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
-							Expect(
-								unary.Write(
-									ctx,
-									dataDB,
-									10*telem.SecondTS,
-									telem.NewSeriesV[int64](
-										0,
-										1,
-										2,
-										3,
-										4,
-										5,
-										6,
-										7,
-										8,
-										9,
-									),
-								),
-							).To(Succeed())
+							writeStandardData(ctx, indexDB, dataDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, dataDB, telem.TimeRange{
@@ -278,53 +234,16 @@ var _ = Describe("Delete", func() {
 							Expect(frame.Count()).To(Equal(1))
 
 							Expect(
-								frame.SeriesAt(0).TimeRange.Start,
+								SeriesAt(frame, 0).TimeRange.Start,
 							).To(Equal(18 * telem.SecondTS))
-							series1Data := frame.SeriesAt(0).Unmarshal[int64]()
+							series1Data := SeriesAt(frame, 0).Unmarshal[int64]()
 							Expect(series1Data).To(ConsistOf(int64(8), int64(9)))
 						},
 					)
 					It(
 						"Should delete chunks of a channel if the end is out of the pointer",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
-							Expect(
-								unary.Write(
-									ctx,
-									dataDB,
-									10*telem.SecondTS,
-									telem.NewSeriesV[int64](
-										0,
-										1,
-										2,
-										3,
-										4,
-										5,
-										6,
-										7,
-										8,
-										9,
-									),
-								),
-							).To(Succeed())
+							writeStandardData(ctx, indexDB, dataDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, dataDB, telem.TimeRange{
@@ -342,34 +261,16 @@ var _ = Describe("Delete", func() {
 							Expect(frame.Count()).To(Equal(1))
 
 							Expect(
-								frame.SeriesAt(0).TimeRange.End,
+								SeriesAt(frame, 0).TimeRange.End,
 							).To(Equal(13 * telem.SecondTS))
-							series0Data := frame.SeriesAt(0).Unmarshal[int64]()
+							series0Data := SeriesAt(frame, 0).Unmarshal[int64]()
 							Expect(
 								series0Data,
 							).To(ConsistOf(int64(0), int64(1), int64(2)))
 						},
 					)
 					It("Should delete the whole channel", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(
-									10,
-									11,
-									12,
-									13,
-									14,
-									15,
-									16,
-									17,
-									18,
-									19,
-								),
-							),
-						).To(Succeed())
+						writeTenToNineteen(ctx, indexDB)
 						Expect(
 							unary.Write(
 								ctx,
@@ -397,25 +298,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel with both exact timestamps",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -433,17 +316,17 @@ var _ = Describe("Delete", func() {
 
 							Expect(frame.Count()).To(Equal(2))
 							Expect(
-								frame.SeriesAt(0).TimeRange.End,
+								SeriesAt(frame, 0).TimeRange.End,
 							).To(Equal(12 * telem.SecondTS))
-							series0Data := frame.SeriesAt(0).Unmarshal[telem.TimeStamp]()
+							series0Data := SeriesAt(frame, 0).Unmarshal[telem.TimeStamp]()
 							Expect(
 								series0Data,
 							).To(ConsistOf(10*telem.SecondTS, 11*telem.SecondTS))
 
 							Expect(
-								frame.SeriesAt(1).TimeRange.Start,
+								SeriesAt(frame, 1).TimeRange.Start,
 							).To(Equal(17 * telem.SecondTS))
-							series1Data := frame.SeriesAt(1).Unmarshal[telem.TimeStamp]()
+							series1Data := SeriesAt(frame, 1).Unmarshal[telem.TimeStamp]()
 							Expect(
 								series1Data,
 							).To(ConsistOf(17*telem.SecondTS, 18*telem.SecondTS, 19*telem.SecondTS))
@@ -452,25 +335,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel without exact timestamps",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -488,17 +353,17 @@ var _ = Describe("Delete", func() {
 
 							Expect(frame.Count()).To(Equal(2))
 							Expect(
-								frame.SeriesAt(0).TimeRange.End,
+								SeriesAt(frame, 0).TimeRange.End,
 							).To(Equal(12*telem.SecondTS + 1))
-							series0Data := frame.SeriesAt(0).Unmarshal[telem.TimeStamp]()
+							series0Data := SeriesAt(frame, 0).Unmarshal[telem.TimeStamp]()
 							Expect(
 								series0Data,
 							).To(ConsistOf(10*telem.SecondTS, 11*telem.SecondTS, 12*telem.SecondTS))
 
 							Expect(
-								frame.SeriesAt(1).TimeRange.Start,
+								SeriesAt(frame, 1).TimeRange.Start,
 							).To(Equal(18 * telem.SecondTS))
-							series1Data := frame.SeriesAt(1).Unmarshal[telem.TimeStamp]()
+							series1Data := SeriesAt(frame, 1).Unmarshal[telem.TimeStamp]()
 							Expect(
 								series1Data,
 							).To(ConsistOf(18*telem.SecondTS, 19*telem.SecondTS))
@@ -507,25 +372,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel if the start is out of the pointer",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -544,9 +391,9 @@ var _ = Describe("Delete", func() {
 							Expect(frame.Count()).To(Equal(1))
 
 							Expect(
-								frame.SeriesAt(0).TimeRange.Start,
+								SeriesAt(frame, 0).TimeRange.Start,
 							).To(Equal(18 * telem.SecondTS))
-							series1Data := frame.SeriesAt(0).Unmarshal[telem.TimeStamp]()
+							series1Data := SeriesAt(frame, 0).Unmarshal[telem.TimeStamp]()
 							Expect(
 								series1Data,
 							).To(ConsistOf(18*telem.SecondTS, 19*telem.SecondTS))
@@ -555,25 +402,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel if the end is out of the pointer",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -591,34 +420,16 @@ var _ = Describe("Delete", func() {
 
 							Expect(frame.Count()).To(Equal(1))
 							Expect(
-								frame.SeriesAt(0).TimeRange.End,
+								SeriesAt(frame, 0).TimeRange.End,
 							).To(Equal(12*telem.SecondTS + 1))
-							series0Data := frame.SeriesAt(0).Unmarshal[telem.TimeStamp]()
+							series0Data := SeriesAt(frame, 0).Unmarshal[telem.TimeStamp]()
 							Expect(
 								series0Data,
 							).To(ConsistOf(10*telem.SecondTS, 11*telem.SecondTS, 12*telem.SecondTS))
 						},
 					)
 					It("Should delete the whole channel", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(
-									10,
-									11,
-									12,
-									13,
-									14,
-									15,
-									16,
-									17,
-									18,
-									19,
-								),
-							),
-						).To(Succeed())
+						writeTenToNineteen(ctx, indexDB)
 
 						By("Deleting channel data")
 						Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -713,15 +524,15 @@ var _ = Describe("Delete", func() {
 								Expect(frame.Count()).To(Equal(2))
 
 								Expect(
-									frame.SeriesAt(0).TimeRange.End,
+									SeriesAt(frame, 0).TimeRange.End,
 								).To(Equal(13*telem.SecondTS + 1))
-								series0Data := frame.SeriesAt(0).Unmarshal[int64]()
+								series0Data := SeriesAt(frame, 0).Unmarshal[int64]()
 								Expect(series0Data).To(ConsistOf(int64(10), int64(13)))
 
 								Expect(
-									frame.SeriesAt(1).TimeRange.Start,
+									SeriesAt(frame, 1).TimeRange.Start,
 								).To(Equal(25100 * telem.MillisecondTS))
-								series1Data := frame.SeriesAt(1).Unmarshal[int64]()
+								series1Data := SeriesAt(frame, 1).Unmarshal[int64]()
 								Expect(
 									series1Data,
 								).To(ConsistOf(int64(251), int64(278)))
@@ -744,9 +555,9 @@ var _ = Describe("Delete", func() {
 							Expect(frame.Count()).To(Equal(1))
 
 							Expect(
-								frame.SeriesAt(0).TimeRange.Start,
+								SeriesAt(frame, 0).TimeRange.Start,
 							).To(Equal(20 * telem.SecondTS))
-							series0Data := frame.SeriesAt(0).Unmarshal[int64]()
+							series0Data := SeriesAt(frame, 0).Unmarshal[int64]()
 							Expect(series0Data).To(ConsistOf(
 								int64(200),
 								int64(235),
@@ -803,7 +614,7 @@ var _ = Describe("Delete", func() {
 								)
 								Expect(frame.Count()).To(Equal(6))
 
-								series2 := frame.SeriesAt(2)
+								series2 := SeriesAt(frame, 2)
 								Expect(
 									series2.TimeRange.End,
 								).To(Equal(33 * telem.SecondTS))
@@ -811,7 +622,7 @@ var _ = Describe("Delete", func() {
 									series2,
 								).To(MatchSeriesData(telem.NewSeriesSecondsTSV(30, 31, 32)))
 
-								series3 := frame.SeriesAt(3)
+								series3 := SeriesAt(frame, 3)
 								Expect(
 									series3.TimeRange.Start,
 								).To(Equal(75 * telem.SecondTS))
@@ -820,7 +631,7 @@ var _ = Describe("Delete", func() {
 								).To(MatchSeriesData(telem.NewSeriesSecondsTSV(75, 76, 77, 78, 79)))
 
 								Expect(
-									frame.SeriesAt(5).TimeRange.End,
+									SeriesAt(frame, 5).TimeRange.End,
 								).To(BeNumerically("<", 100*telem.SecondTS))
 							},
 						)
@@ -859,21 +670,21 @@ var _ = Describe("Delete", func() {
 								)
 								Expect(frame.Count()).To(Equal(6))
 
-								series0 := frame.SeriesAt(0)
+								series0 := SeriesAt(frame, 0)
 								Expect(
 									series0,
 								).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19)))
 
-								series1 := frame.SeriesAt(1)
+								series1 := SeriesAt(frame, 1)
 								Expect(
-									frame.SeriesAt(1).TimeRange.Start,
+									SeriesAt(frame, 1).TimeRange.Start,
 								).To(Equal(50 * telem.SecondTS))
 								Expect(
 									series1,
 								).To(MatchSeriesData(telem.NewSeriesSecondsTSV(50, 51, 52, 53, 54, 55, 56, 57, 58, 59)))
 
 								Expect(
-									frame.SeriesAt(5).TimeRange.End,
+									SeriesAt(frame, 5).TimeRange.End,
 								).To(BeNumerically("<", 100*telem.SecondTS))
 							},
 						)
@@ -922,18 +733,18 @@ var _ = Describe("Delete", func() {
 								)
 								Expect(frame.Count()).To(Equal(6))
 
-								series0Data := frame.SeriesAt(0).Unmarshal[int64]()
+								series0Data := SeriesAt(frame, 0).Unmarshal[int64]()
 								Expect(series0Data).ToNot(ContainElement(int64(200)))
 
 								Expect(
-									frame.SeriesAt(1).TimeRange.Start,
+									SeriesAt(frame, 1).TimeRange.Start,
 								).To(Equal(50 * telem.SecondTS))
-								series1Data := frame.SeriesAt(1).Unmarshal[int64]()
+								series1Data := SeriesAt(frame, 1).Unmarshal[int64]()
 								Expect(series1Data).ToNot(ContainElement(int64(490)))
 								Expect(series1Data).To(ContainElement(int64(500)))
 
 								Expect(
-									frame.SeriesAt(5).TimeRange.End,
+									SeriesAt(frame, 5).TimeRange.End,
 								).To(BeNumerically("<", 100*telem.SecondTS))
 							},
 						)
@@ -1075,20 +886,20 @@ var _ = Describe("Delete", func() {
 					Expect(frame.Count()).To(Equal(3))
 
 					Expect(
-						frame.SeriesAt(0).TimeRange.End,
+						SeriesAt(frame, 0).TimeRange.End,
 					).To(Equal(12*telem.SecondTS + 1))
-					series0Data := frame.SeriesAt(0).Unmarshal[telem.TimeStamp]()
+					series0Data := SeriesAt(frame, 0).Unmarshal[telem.TimeStamp]()
 					Expect(
 						series0Data,
 					).To(ConsistOf(10*telem.SecondTS, 11*telem.SecondTS, 12*telem.SecondTS))
 
 					Expect(
-						frame.SeriesAt(1).TimeRange.Start,
+						SeriesAt(frame, 1).TimeRange.Start,
 					).To(Equal(24 * telem.SecondTS))
 					Expect(
-						frame.SeriesAt(1).TimeRange.End,
+						SeriesAt(frame, 1).TimeRange.End,
 					).To(Equal(24*telem.SecondTS + 1))
-					series1Data := frame.SeriesAt(1).Unmarshal[telem.TimeStamp]()
+					series1Data := SeriesAt(frame, 1).Unmarshal[telem.TimeStamp]()
 					Expect(series1Data).To(ConsistOf(24 * telem.SecondTS))
 				})
 
@@ -1113,20 +924,20 @@ var _ = Describe("Delete", func() {
 					Expect(frame.Count()).To(Equal(2))
 
 					Expect(
-						frame.SeriesAt(0).TimeRange.End,
+						SeriesAt(frame, 0).TimeRange.End,
 					).To(Equal(12*telem.SecondTS + 1))
-					series0Data := frame.SeriesAt(0).Unmarshal[telem.TimeStamp]()
+					series0Data := SeriesAt(frame, 0).Unmarshal[telem.TimeStamp]()
 					Expect(
 						series0Data,
 					).To(ConsistOf(10*telem.SecondTS, 11*telem.SecondTS, 12*telem.SecondTS))
 
 					Expect(
-						frame.SeriesAt(1).TimeRange.Start,
+						SeriesAt(frame, 1).TimeRange.Start,
 					).To(Equal(33 * telem.SecondTS))
 					Expect(
-						frame.SeriesAt(1).TimeRange.End,
+						SeriesAt(frame, 1).TimeRange.End,
 					).To(Equal(37*telem.SecondTS + 1))
-					series1Data := frame.SeriesAt(1).Unmarshal[telem.TimeStamp]()
+					series1Data := SeriesAt(frame, 1).Unmarshal[telem.TimeStamp]()
 					Expect(
 						series1Data,
 					).To(ConsistOf(33*telem.SecondTS, 34*telem.SecondTS, 35*telem.SecondTS, 36*telem.SecondTS, 37*telem.SecondTS))
@@ -1153,17 +964,17 @@ var _ = Describe("Delete", func() {
 					Expect(frame.Count()).To(Equal(2))
 
 					Expect(
-						frame.SeriesAt(0).TimeRange.End,
+						SeriesAt(frame, 0).TimeRange.End,
 					).To(Equal(12*telem.SecondTS + 1))
-					series0Data := frame.SeriesAt(0).Unmarshal[telem.TimeStamp]()
+					series0Data := SeriesAt(frame, 0).Unmarshal[telem.TimeStamp]()
 					Expect(
 						series0Data,
 					).To(ConsistOf(10*telem.SecondTS, 11*telem.SecondTS, 12*telem.SecondTS))
 
 					Expect(
-						frame.SeriesAt(1).TimeRange.Start,
+						SeriesAt(frame, 1).TimeRange.Start,
 					).To(Equal(30 * telem.SecondTS))
-					series1Data := frame.SeriesAt(1).Unmarshal[telem.TimeStamp]()
+					series1Data := SeriesAt(frame, 1).Unmarshal[telem.TimeStamp]()
 					Expect(
 						series1Data,
 					).To(ConsistOf(30*telem.SecondTS, 31*telem.SecondTS, 33*telem.SecondTS, 34*telem.SecondTS, 35*telem.SecondTS, 36*telem.SecondTS, 37*telem.SecondTS))
@@ -1211,7 +1022,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(frame.Count()).To(Equal(2))
 
-						series0 := frame.SeriesAt(0)
+						series0 := SeriesAt(frame, 0)
 						Expect(
 							series0.TimeRange.End,
 						).To(BeNumerically(">", 13*telem.SecondTS))
@@ -1222,7 +1033,7 @@ var _ = Describe("Delete", func() {
 							series0,
 						).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
 
-						series1 := frame.SeriesAt(1)
+						series1 := SeriesAt(frame, 1)
 						Expect(series1.TimeRange.Start).To(Equal(32 * telem.SecondTS))
 						Expect(series1.TimeRange.End).To(Equal(37*telem.SecondTS + 1))
 						Expect(
@@ -1243,7 +1054,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(frame.Count()).To(Equal(1))
 
-						series0 := frame.SeriesAt(0)
+						series0 := SeriesAt(frame, 0)
 						Expect(series0.TimeRange.Start).To(Equal(32 * telem.SecondTS))
 						Expect(series0.TimeRange.End).To(Equal(37*telem.SecondTS + 1))
 						Expect(
@@ -1269,14 +1080,14 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(frame.Count()).To(Equal(2))
 
-						series0 := frame.SeriesAt(0)
+						series0 := SeriesAt(frame, 0)
 						Expect(series0.TimeRange.Start).To(Equal(20 * telem.SecondTS))
 						Expect(series0.TimeRange.End).To(Equal(23 * telem.SecondTS))
 						Expect(
 							series0,
 						).To(MatchSeriesData(telem.NewSeriesSecondsTSV(20, 21, 22)))
 
-						series1 := frame.SeriesAt(1)
+						series1 := SeriesAt(frame, 1)
 						Expect(series1.TimeRange.Start).To(Equal(30 * telem.SecondTS))
 						Expect(series1.TimeRange.End).To(Equal(37*telem.SecondTS + 1))
 						Expect(
@@ -1297,7 +1108,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(frame.Count()).To(Equal(1))
 
-						series0 := frame.SeriesAt(0)
+						series0 := SeriesAt(frame, 0)
 						Expect(series0.TimeRange.Start).To(Equal(10 * telem.SecondTS))
 						Expect(series0.TimeRange.End).To(Equal(12 * telem.SecondTS))
 						Expect(
@@ -1319,14 +1130,14 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(frame.Count()).To(Equal(2))
 
-						series0 := frame.SeriesAt(0)
+						series0 := SeriesAt(frame, 0)
 						Expect(series0.TimeRange.Start).To(Equal(10 * telem.SecondTS))
 						Expect(series0.TimeRange.End).To(Equal(13*telem.SecondTS + 1))
 						Expect(
 							series0,
 						).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
 
-						series1 := frame.SeriesAt(1)
+						series1 := SeriesAt(frame, 1)
 						Expect(series1.TimeRange.Start).To(Equal(30 * telem.SecondTS))
 						Expect(series1.TimeRange.End).To(Equal(37*telem.SecondTS + 1))
 						Expect(
@@ -1380,7 +1191,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(frame.Count()).To(Equal(2))
 
-						series0 := frame.SeriesAt(0)
+						series0 := SeriesAt(frame, 0)
 						Expect(series0.TimeRange.Start).To(Equal(21 * telem.SecondTS))
 						Expect(series0.TimeRange.End).To(Equal(24*telem.SecondTS + 1))
 						Expect(
@@ -1401,7 +1212,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(frame.Count()).To(Equal(3))
 
-						series0 := frame.SeriesAt(0)
+						series0 := SeriesAt(frame, 0)
 						Expect(series0.TimeRange.Start).To(Equal(10 * telem.SecondTS))
 						Expect(series0.TimeRange.End).To(Equal(13*telem.SecondTS + 1))
 						Expect(
@@ -1422,7 +1233,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(frame.Count()).To(Equal(3))
 
-						lastSeries := frame.SeriesAt(-1)
+						lastSeries := SeriesAt(frame, -1)
 						Expect(
 							lastSeries.TimeRange.Start,
 						).To(Equal(30 * telem.SecondTS))
@@ -1449,7 +1260,7 @@ var _ = Describe("Delete", func() {
 					)
 					Expect(frame.Count()).To(Equal(2))
 					Expect(
-						frame.SeriesAt(0),
+						SeriesAt(frame, 0),
 					).To(MatchSeriesData(telem.NewSeriesSecondsTSV(20, 21, 22, 23, 24)))
 				})
 
@@ -1492,10 +1303,14 @@ var _ = Describe("Delete", func() {
 							},
 						))
 						MustSucceed2(
-							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11, 12), nil),
+							w.WriteUnless(
+								ctx,
+								telem.NewSeriesSecondsTSV(10, 11, 12),
+								nil,
+							),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						Expect(
 							deleteRange(ctx, indexDB, telem.NewRangeSeconds(14, 20)),
@@ -1509,7 +1324,7 @@ var _ = Describe("Delete", func() {
 							),
 						)
 
-						series0 := frame.SeriesAt(0)
+						series0 := SeriesAt(frame, 0)
 						Expect(series0.TimeRange.Start).To(Equal(20 * telem.SecondTS))
 						Expect(series0.TimeRange.End).To(Equal(24*telem.SecondTS + 1))
 						Expect(
@@ -1544,54 +1359,13 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when the index is split into two domains",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
+						indexDB2, db2 := openSplitPair(ctx, 40*telem.Byte)
+						writeCommits(
+							ctx,
+							indexDB2,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+							telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20),
 						)
-						db2.SetIndex(indexDB2.Index())
-						w := MustSucceed(
-							indexDB2.OpenWriter(ctx, unary.WriterConfig{
-								Start: 10 * telem.SecondTS,
-							}),
-						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
 						Expect(unary.Write(
 							ctx,
 							db2,
@@ -1623,89 +1397,25 @@ var _ = Describe("Delete", func() {
 					},
 				)
 
-				// This test addresses a bug of the same origin as the previous one: it
-				// is important to realize that the start of the domain used to find the
-				// offset in delete is NOT necessarily the start of the domain in the
-				// index channel as well. Previously in the codebase we checked that the
-				// ensuing Stamp operation must be exact since we made that assumption,
-				// as a result, the codebase DPanic'ed when it did not need to.
+				// The start of the domain that delete uses to find the offset is not
+				// always the start of the index domain. So the Stamp that follows is
+				// not always exact, and delete must not DPanic when it is not.
 				It(
 					"Should work when the index approximation is not exact",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        17 * telem.Byte,
-							}))
+						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
+						writeCommits(
+							ctx,
+							indexDB2,
+							telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
+							telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
 						)
-						db2.SetIndex(indexDB2.Index())
-						w := MustSucceed(
-							indexDB2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
+						writeCommits(
+							ctx,
+							db2,
+							telem.NewSeriesV[int64](10, 12, 14, 16, 18),
+							telem.NewSeriesV[int64](20, 22, 24, 26, 28, 30),
 						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
-						w = MustSucceed(
-							db2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
-						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](10, 12, 14, 16, 18),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](20, 22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
 						Expect(
 							deleteRange(
 								ctx,
@@ -1719,9 +1429,9 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(f.Count()).To(Equal(2))
 						Expect(
-							f.SeriesAt(0),
+							SeriesAt(f, 0),
 						).To(MatchSeriesDataV[int64](10, 12, 14, 16, 18))
-						Expect(f.SeriesAt(1)).To(MatchSeriesDataV[int64](28, 30))
+						Expect(SeriesAt(f, 1)).To(MatchSeriesDataV[int64](28, 30))
 
 						Expect(indexDB2.Close()).To(Succeed())
 						Expect(db2.Close()).To(Succeed())
@@ -1733,80 +1443,19 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when we delete before the first element in a cut-off domain",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        17 * telem.Byte,
-							}))
+						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
+						writeCommits(
+							ctx,
+							indexDB2,
+							telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
+							telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
 						)
-						db2.SetIndex(indexDB2.Index())
-						w := MustSucceed(
-							indexDB2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
+						writeCommits(
+							ctx,
+							db2,
+							telem.NewSeriesV[int64](10, 12, 14, 16, 18, 20),
+							telem.NewSeriesV[int64](22, 24, 26, 28, 30),
 						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
-						w = MustSucceed(
-							db2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
-						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](10, 12, 14, 16, 18, 20),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
 						Expect(
 							deleteRange(
 								ctx,
@@ -1820,9 +1469,9 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(f.Count()).To(Equal(2))
 						Expect(
-							f.SeriesAt(0),
+							SeriesAt(f, 0),
 						).To(MatchSeriesDataV[int64](10, 12, 14, 16, 18, 20))
-						Expect(f.SeriesAt(1)).To(MatchSeriesDataV[int64](28, 30))
+						Expect(SeriesAt(f, 1)).To(MatchSeriesDataV[int64](28, 30))
 
 						Expect(indexDB2.Close()).To(Succeed())
 						Expect(db2.Close()).To(Succeed())
@@ -1831,80 +1480,19 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when we delete at the first element in a cut-off domain",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        17 * telem.Byte,
-							}))
+						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
+						writeCommits(
+							ctx,
+							indexDB2,
+							telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
+							telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
 						)
-						db2.SetIndex(indexDB2.Index())
-						w := MustSucceed(
-							indexDB2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
+						writeCommits(
+							ctx,
+							db2,
+							telem.NewSeriesV[int64](10, 12, 14, 16, 18, 20),
+							telem.NewSeriesV[int64](22, 24, 26, 28, 30),
 						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
-						w = MustSucceed(
-							db2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
-						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](10, 12, 14, 16, 18, 20),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
 						Expect(
 							deleteRange(
 								ctx,
@@ -1918,15 +1506,96 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(f.Count()).To(Equal(3))
 						Expect(
-							f.SeriesAt(0),
+							SeriesAt(f, 0),
 						).To(MatchSeriesDataV[int64](10, 12, 14, 16, 18, 20))
-						Expect(f.SeriesAt(1)).To(MatchSeriesDataV[int64](22))
-						Expect(f.SeriesAt(2)).To(MatchSeriesDataV[int64](28, 30))
+						Expect(SeriesAt(f, 1)).To(MatchSeriesDataV[int64](22))
+						Expect(SeriesAt(f, 2)).To(MatchSeriesDataV[int64](28, 30))
 
 						Expect(indexDB2.Close()).To(Succeed())
 						Expect(db2.Close()).To(Succeed())
 					},
 				)
+
+				// The second domain of each channel starts at 20s + 1ns, which is not a
+				// sample of the index, so the stamps of its samples are inexact.
+				Describe("Cut-off domain", func() {
+					var indexDB2, db2 *unary.DB
+					BeforeEach(func(ctx SpecContext) {
+						indexDB2, db2 = openSplitPair(ctx, 17*telem.Byte)
+						DeferClose(indexDB2)
+						DeferClose(db2)
+						writeCommits(
+							ctx,
+							indexDB2,
+							telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
+							telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
+						)
+						writeCommits(
+							ctx,
+							db2,
+							telem.NewSeriesV[int64](10, 12, 14, 16, 18, 20),
+							telem.NewSeriesV[int64](22, 24, 26, 28, 30),
+						)
+					})
+					read := func(
+						ctx SpecContext,
+						start, end telem.TimeStamp,
+					) telem.MultiSeries {
+						GinkgoHelper()
+						f := MustSucceed(ReadUnary(ctx, db2, start.Range(end)))
+						return telem.NewMultiSeriesV(f.SeriesSlice()...)
+					}
+					It(
+						"Should delete through a time before the first sample",
+						func(ctx SpecContext) {
+							Expect(deleteRange(
+								ctx,
+								db2,
+								(15 * telem.SecondTS).Range(21*telem.SecondTS),
+							)).To(Succeed())
+							f := MustSucceed(ReadUnary(ctx, db2, telem.TimeRangeMax))
+							Expect(f.Count()).To(Equal(2))
+							Expect(
+								SeriesAt(f, 0),
+							).To(MatchSeriesDataV[int64](10, 12, 14))
+							Expect(
+								SeriesAt(f, 1),
+							).To(MatchSeriesDataV[int64](22, 24, 26, 28, 30))
+							Expect(
+								SeriesAt(f, 1).TimeRange.Start,
+							).To(Equal(22 * telem.SecondTS))
+						},
+					)
+					It(
+						"Should keep the stamps of the samples after an inexact end",
+						func(ctx SpecContext) {
+							Expect(deleteRange(
+								ctx,
+								db2,
+								(22 * telem.SecondTS).Range(23*telem.SecondTS),
+							)).To(Succeed())
+							Expect(
+								read(ctx, 22*telem.SecondTS, 24*telem.SecondTS).Len(),
+							).To(BeZero())
+							Expect(
+								read(ctx, 24*telem.SecondTS, 25*telem.SecondTS).Series,
+							).To(ConsistOf(MatchSeriesDataV[int64](24)))
+						},
+					)
+					It(
+						"Should keep the samples before an exact start",
+						func(ctx SpecContext) {
+							Expect(deleteRange(
+								ctx,
+								db2,
+								(26 * telem.SecondTS).Range(31*telem.SecondTS),
+							)).To(Succeed())
+							Expect(
+								read(ctx, 24*telem.SecondTS, 25*telem.SecondTS).Series,
+							).To(ConsistOf(MatchSeriesDataV[int64](24)))
+						},
+					)
+				})
 			})
 
 			Describe("OpenDelete", func() {
@@ -1940,7 +1609,7 @@ var _ = Describe("Delete", func() {
 						telem.NewSeriesV[int64](0, 1, 2, 3),
 					)).To(Succeed())
 					tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
-					del, release := MustSucceed2(dataDB.OpenDelete(tr))
+					del, release := MustSucceed2(dataDB.OpenDelete(ctx, tr))
 					MustSucceed(del(ctx))
 					release()
 					Expect(MustSucceed(hasDataFor(ctx,
@@ -1952,21 +1621,30 @@ var _ = Describe("Delete", func() {
 							Start: 10 * telem.SecondTS,
 						}))
 						Expect(dataDB.OpenDelete(
-							(10 * telem.SecondTS).Range(12 * telem.SecondTS),
+							ctx,
+							(10 * telem.SecondTS).Range(12*telem.SecondTS),
 						)).Error().To(MatchError(claim.ErrHeld))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					})
-				It("Should return an error for an invalid range", func() {
-					Expect(dataDB.OpenDelete(
-						(12 * telem.SecondTS).Range(10 * telem.SecondTS),
-					)).Error().To(MatchError(ContainSubstring("cannot be after")))
-				})
-				It("Should return an error when the DB is closed", func() {
-					Expect(dataDB.Close()).To(Succeed())
-					Expect(dataDB.OpenDelete(
-						(10 * telem.SecondTS).Range(12 * telem.SecondTS),
-					)).Error().To(MatchError(unary.ErrDBClosed))
-				})
+				It(
+					"Should return an error for an invalid range",
+					func(ctx SpecContext) {
+						Expect(dataDB.OpenDelete(
+							ctx,
+							(12 * telem.SecondTS).Range(10*telem.SecondTS),
+						)).Error().To(MatchError(ContainSubstring("cannot be after")))
+					},
+				)
+				It(
+					"Should return an error when the DB is closed",
+					func(ctx SpecContext) {
+						Expect(dataDB.Close()).To(Succeed())
+						Expect(dataDB.OpenDelete(
+							ctx,
+							(10 * telem.SecondTS).Range(12*telem.SecondTS),
+						)).Error().To(MatchError(unary.ErrDBClosed))
+					},
+				)
 				It("Should make OpenHold wait until release", func(ctx SpecContext) {
 					Expect(unary.Write(
 						ctx, indexDB, 10*telem.SecondTS,
@@ -1977,7 +1655,7 @@ var _ = Describe("Delete", func() {
 						telem.NewSeriesV[int64](0, 1, 2, 3),
 					)).To(Succeed())
 					tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
-					del, release := MustSucceed2(dataDB.OpenDelete(tr))
+					del, release := MustSucceed2(dataDB.OpenDelete(ctx, tr))
 					found := make(chan bool, 1)
 					go func() {
 						defer GinkgoRecover()
@@ -1991,7 +1669,7 @@ var _ = Describe("Delete", func() {
 				})
 				It("Should make WriteCursor wait until release", func(ctx SpecContext) {
 					tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
-					_, release := MustSucceed2(indexDB.OpenDelete(tr))
+					_, release := MustSucceed2(indexDB.OpenDelete(ctx, tr))
 					cursor := make(chan telem.Alignment, 1)
 					go func() {
 						defer GinkgoRecover()
@@ -2007,7 +1685,7 @@ var _ = Describe("Delete", func() {
 						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 					)).To(Succeed())
 					tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
-					_, release := MustSucceed2(dataDB.OpenDelete(tr))
+					_, release := MustSucceed2(dataDB.OpenDelete(ctx, tr))
 					opened := make(chan *unary.Writer, 1)
 					go func() {
 						defer GinkgoRecover()
@@ -2021,10 +1699,10 @@ var _ = Describe("Delete", func() {
 					var w *unary.Writer
 					Eventually(opened).Should(Receive(&w))
 					MustSucceed2(
-						w.WriteUnless(telem.NewSeriesV[int64](0, 1, 2, 3), nil),
+						w.WriteUnless(ctx, telem.NewSeriesV[int64](0, 1, 2, 3), nil),
 					)
 					MustSucceed(w.Commit(ctx))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 			})
 
@@ -2092,7 +1770,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(hasData).To(BeTrue())
 
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						hasData = MustSucceed(
 							hasDataFor(
@@ -2120,7 +1798,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(hasData).To(BeTrue())
 
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						hasData = MustSucceed(
 							hasDataFor(
@@ -2148,7 +1826,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(hasData).To(BeFalse())
 
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					},
 				)
 				It("Should make a writer wait until release", func(ctx SpecContext) {
@@ -2166,7 +1844,7 @@ var _ = Describe("Delete", func() {
 					release()
 					var w *unary.Writer
 					Eventually(opened).Should(Receive(&w))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 				It(
 					"Should return an error when the DB is closed",
@@ -2180,23 +1858,62 @@ var _ = Describe("Delete", func() {
 				)
 			})
 
-			Describe("MarkClosed", func() {
+			Describe("Close", func() {
 				tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
-				It("Should refuse while a delete is open", func() {
-					_, release := MustSucceed2(dataDB.OpenDelete(tr))
-					Expect(dataDB.MarkClosed()).To(MatchError(resource.ErrOpen))
+				It("Should refuse while a delete is open", func(ctx SpecContext) {
+					_, release := MustSucceed2(dataDB.OpenDelete(ctx, tr))
+					Expect(dataDB.Close()).To(MatchError(resource.ErrOpen))
 					release()
-					Expect(dataDB.MarkClosed()).To(Succeed())
-					dataDB.UnmarkClosed()
+					Expect(dataDB.Close()).To(Succeed())
 				})
 				It("Should refuse while a hold is open", func(ctx SpecContext) {
 					_, release := MustSucceed2(dataDB.OpenHold(ctx, tr))
-					Expect(dataDB.MarkClosed()).To(MatchError(resource.ErrOpen))
+					Expect(dataDB.Close()).To(MatchError(resource.ErrOpen))
 					release()
-					Expect(dataDB.MarkClosed()).To(Succeed())
-					dataDB.UnmarkClosed()
+					Expect(dataDB.Close()).To(Succeed())
 				})
 			})
 		})
 	}
 })
+
+// writeStandardData writes timestamps 10s to 19s to indexDB and values 0 to 9 to
+// dataDB.
+func writeStandardData(ctx context.Context, indexDB, dataDB *unary.DB) {
+	GinkgoHelper()
+	Expect(unary.Write(
+		ctx,
+		indexDB,
+		10*telem.SecondTS,
+		telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
+	)).To(Succeed())
+	Expect(unary.Write(
+		ctx,
+		dataDB,
+		10*telem.SecondTS,
+		telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+	)).To(Succeed())
+}
+
+// writeTenToNineteen writes the timestamps of seconds 10 through 19 to db.
+func writeTenToNineteen(ctx context.Context, db *unary.DB) {
+	GinkgoHelper()
+	Expect(unary.Write(
+		ctx,
+		db,
+		10*telem.SecondTS,
+		telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
+	)).To(Succeed())
+}
+
+// writeCommits opens a writer on db at second 10 and commits each series in turn. Each
+// series is its own domain only when db's file size is smaller than a series.
+func writeCommits(ctx context.Context, db *unary.DB, series ...telem.Series) {
+	GinkgoHelper()
+	w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{Start: 10 * telem.SecondTS}))
+	for _, s := range series {
+		MustSucceed2(w.WriteUnless(ctx, s, nil))
+		MustSucceed(w.Commit(ctx))
+	}
+	Expect(w.Close(ctx)).To(Succeed())
+}

@@ -9,8 +9,17 @@
 
 @cpp output "x/cpp/http"
 @go output  "x/go/http"
+@pb
 @py output  "x/py/x/http"
 @ts output  "x/ts/src/http"
+
+Path = string {
+    @doc value   """
+        is the path of a URL, with no query or fragment. It may be empty, and it holds
+        no whitespace.
+    """
+    @go validate pattern "^[^?#[:space:]]*$" "Path must not hold a query, a fragment, or whitespace"
+}
 
 Method enum {
     get     = "GET" {

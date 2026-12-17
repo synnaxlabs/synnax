@@ -12,7 +12,7 @@
 #include <filesystem>
 
 namespace x::path {
-/// @param returns the current working directory as a string.
+/// @returns the current working directory as a string.
 inline std::string cwd() {
     return std::filesystem::current_path().string();
 }

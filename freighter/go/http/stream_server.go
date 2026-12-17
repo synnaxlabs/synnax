@@ -12,6 +12,7 @@ package http
 import (
 	"context"
 	"io"
+	nethttp "net/http"
 	"os"
 	"strconv"
 	"sync"
@@ -19,8 +20,6 @@ import (
 	"time"
 
 	ws "github.com/fasthttp/websocket"
-	fiberws "github.com/gofiber/contrib/v3/websocket"
-	"github.com/gofiber/fiber/v3"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -47,9 +46,9 @@ type additionalCodec struct {
 // stateful codecs whose state lives for the duration of a single WebSocket connection;
 // per-request construction is supported.
 type streamServerOptions struct {
-	// additionalCodecs are codecs registered alongside the defaults. They are matched
-	// by content type before the default registry, with a fresh codec instance
-	// constructed per request via the registered factory.
+	// additionalCodecs are the codecs the server can negotiate, matched by content type
+	// in order. JSON is registered first. Each connection gets a fresh codec from the
+	// registered factory.
 	additionalCodecs []additionalCodec
 }
 
@@ -91,11 +90,10 @@ func newStreamServerOptions(opts []StreamServerOption) streamServerOptions {
 
 type streamServer[RQ, RS freighter.Payload] struct {
 	alamos.Instrumentation
-	serverCtx context.Context
+	router *Router
 	streamServerOptions
 	errs    *errors.Codec
 	handler func(context.Context, freighter.ServerStream[RQ, RS]) error
-	wg      *sync.WaitGroup
 	path    string
 	freighter.MiddlewareCollector
 	writeDeadline    time.Duration
@@ -133,42 +131,96 @@ func (s *streamServer[RQ, RS]) BindHandler(
 	s.handler = handler
 }
 
-// fiberHandler handles the incoming WebSocket connection and upgrades the connection to
-// a WebSocket connection.
-func (s *streamServer[RQ, RS]) fiberHandler(upgradeCtx fiber.Ctx) error {
-	// If the caller is hitting this endpoint with a standard HTTP request, tell them
-	// they can only use WebSockets.
-	if !fiberws.IsWebSocketUpgrade(upgradeCtx) {
-		return fiber.ErrUpgradeRequired
+// upgrader accepts a WebSocket from any origin. A browser that sends a session cookie
+// from another origin fails the session cookie middleware.
+var upgrader = ws.Upgrader{
+	Subprotocols: []string{subprotocol},
+	CheckOrigin:  func(*nethttp.Request) bool { return true },
+}
+
+// ServeHTTP implements http.Handler. It upgrades the request to a WebSocket, hands the
+// stream to Run, and returns when the stream ends.
+func (s *streamServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
+	if !ws.IsWebSocketUpgrade(r) {
+		w.WriteHeader(nethttp.StatusUpgradeRequired)
+		return
 	}
-	// Parse the incoming request context. Used to pull various headers and parameters
-	// from the request (e.g., content-type or authorization). upgradeCtx is only valid
-	// for the lifetime of this function, but its user context outlives it.
-	iCtx := parseRequestCtx(
-		upgradeCtx.Context(),
-		upgradeCtx,
-		address.Address(s.path),
-		true,
-	)
-	headerContentType, ok := iCtx.GetDefault(fiber.HeaderContentType, "").(string)
+	iCtx := parseRequest(r, address.Address(s.path), true)
+	// A browser cannot set headers on a WebSocket, so it sends the content type as a
+	// query param.
+	contentType, _ := iCtx.GetDefault(headerContentType, "").(string)
+	newCodec, ok := s.resolveStreamCodec(contentType)
 	if !ok {
-		return upgradeCtx.SendStatus(fiber.StatusUnsupportedMediaType)
+		w.WriteHeader(nethttp.StatusUnsupportedMediaType)
+		return
 	}
-	newCodec, ok := s.resolveStreamCodec(headerContentType)
-	if !ok {
-		return upgradeCtx.SendStatus(fiber.StatusUnsupportedMediaType)
+	// Upgrade answers a handshake that it refuses.
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		s.L.Debug("failed to upgrade stream", zap.Error(err))
+		return
 	}
-	// Upgrade the connection to a WebSocket connection.
-	return fiberws.New(
-		func(c *fiberws.Conn) { s.handleSocket(iCtx, newCodec, c) },
-		fiberws.Config{Subprotocols: []string{subprotocol}},
-	)(upgradeCtx)
+	if err = s.router.serveStream(r.Context().Done(), func(ctx context.Context) {
+		fCtx := iCtx
+		fCtx.Context = ctx
+		s.handleSocket(fCtx, newCodec, conn)
+	}); err != nil {
+		s.refuse(r.Context(), newCodec, conn, err)
+	}
+}
+
+// refuse closes the WebSocket of a stream that Run did not take, and sends err to the
+// peer.
+func (s *streamServer[RQ, RS]) refuse(
+	ctx context.Context,
+	newCodec func(context.Context) encoding.Codec,
+	c *ws.Conn,
+	err error,
+) {
+	stream := s.newStream(newCodec(ctx), c, nil, func() error { return nil }, nil)
+	s.closeStream(stream, err)
+}
+
+func (s *streamServer[RQ, RS]) newStream(
+	codec encoding.Codec,
+	c *ws.Conn,
+	forced <-chan struct{},
+	cause func() error,
+	done <-chan struct{},
+) *serverStream[RQ, RS] {
+	c.SetReadLimit(s.messageSizeLimit)
+	return &serverStream[RQ, RS]{streamCore: newStreamCore[RQ, RS](
+		streamCoreConfig{
+			writeDeadline: s.writeDeadline,
+			conn:          c,
+			codec:         codec,
+			errs:          s.errs,
+			forced:        forced,
+			cause:         cause,
+		},
+		done,
+	)}
+}
+
+// closeStream closes stream with err, and logs an error that an abrupt close by the
+// peer does not explain.
+func (s *streamServer[RQ, RS]) closeStream(stream *serverStream[RQ, RS], err error) {
+	// These errors occur when the client abruptly closes the connection (e.g. reloading
+	// web pages, closing the app). They're not anomalous.
+	if err := errors.Skip(
+		stream.close(err),
+		ws.ErrCloseSent,
+		syscall.EPIPE,
+		syscall.ECONNRESET,
+	); err != nil {
+		s.L.Error("error closing connection", zap.Error(err))
+	}
 }
 
 func (s *streamServer[RQ, RS]) handleSocket(
 	ctx freighter.Context,
 	newCodec func(context.Context) encoding.Codec,
-	c *fiberws.Conn,
+	c *ws.Conn,
 ) {
 	var (
 		forced     = make(chan struct{})
@@ -176,31 +228,12 @@ func (s *streamServer[RQ, RS]) handleSocket(
 		handlerCtx context.Context
 	)
 	defer close(exited)
-	streamCtx, cancel := context.WithCancel(ctx.Context)
-	defer cancel()
-	defer context.AfterFunc(s.serverCtx, cancel)()
-	ctx.Context = streamCtx
-	codec := newCodec(streamCtx)
-	c.SetReadLimit(s.messageSizeLimit)
-	stream := &serverStream[RQ, RS]{streamCore: newStreamCore[RQ, RS](
-		streamCoreConfig{
-			writeDeadline: s.writeDeadline,
-			conn:          c.Conn,
-			codec:         codec,
-			errs:          s.errs,
-			forced:        forced,
-			cause: func() error {
-				if handlerCtx == nil {
-					return nil
-				}
-				return context.Cause(handlerCtx)
-			},
-		},
-		ctx.Done(),
-	)}
-	// Register the stream with the server so it gets gracefully shut down.
-	s.wg.Add(1)
-	defer s.wg.Done()
+	stream := s.newStream(newCodec(ctx), c, forced, func() error {
+		if handlerCtx == nil {
+			return nil
+		}
+		return context.Cause(handlerCtx)
+	}, ctx.Done())
 	_, handlerErr := s.Exec(
 		ctx,
 		freighter.FinalizerFunc(func(ctx freighter.Context) (freighter.Context, error) {
@@ -221,7 +254,6 @@ func (s *streamServer[RQ, RS]) handleSocket(
 					return oCtx, err
 				}
 			}
-			// Send a confirmation message to the client that the stream is open.
 			if err = stream.send(WSMessage[RS]{Type: WSMessageTypeOpen}); err != nil {
 				return oCtx, err
 			}
@@ -229,16 +261,7 @@ func (s *streamServer[RQ, RS]) handleSocket(
 			return oCtx, s.handler(ctx, stream)
 		}),
 	)
-	// These errors occur when the client abruptly closes the connection (e.g. reloading
-	// web pages, closing the app). They're not anomalous.
-	if err := errors.Skip(
-		stream.close(handlerErr),
-		ws.ErrCloseSent,
-		syscall.EPIPE,
-		syscall.ECONNRESET,
-	); err != nil {
-		s.L.Error("error closing connection", zap.Error(err))
-	}
+	s.closeStream(stream, handlerErr)
 }
 
 // watchForcedEnd ignores a plain cancellation.
@@ -279,7 +302,7 @@ func parseKeepAlive(params freighter.Params) (time.Duration, error) {
 	}
 	str, isString := raw.(string)
 	ns, err := strconv.ParseInt(str, 10, 64)
-	v := validate.New("stream")
+	v := validate.New()
 	if v.Ternary(
 		keepAliveParam,
 		!isString || err != nil,
@@ -445,7 +468,7 @@ func (s *serverStream[RQ, RS]) close(err error) (closeErr error) {
 		}
 	}
 
-	s.peerCloseErr = freighter.ErrStreamClosed
+	s.setPeerError(freighter.ErrStreamClosed)
 
 	// Tell the client we're closing the connection. Make sure to include a write
 	// deadline here in-case the client is stuck.
@@ -464,7 +487,10 @@ func (s *serverStream[RQ, RS]) close(err error) (closeErr error) {
 		return err
 	}
 
-	// Wait until the client acknowledges the closure.
+	// Wait until the client acknowledges the closure. The read deadline ends a Receive
+	// that still holds the lock.
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
 	for {
 		if _, err = s.receiveRaw(); err != nil {
 			if !ws.IsCloseError(err, ws.CloseNormalClosure, ws.CloseGoingAway) &&

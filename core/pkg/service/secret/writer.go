@@ -26,7 +26,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	aead       cipher.AEAD
-	table      *gorp.Table[Key, Secret]
+	table      *gorp.Table[Key, *Secret]
 	now        func() telem.TimeStamp
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -81,27 +81,32 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	broadcast := slices.Clone(acts)
 	var added []Action
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Secret](key)).
-		ChangeErr(func(_ gorp.Context, s Secret) (Secret, error) {
-			var err error
+		Where(gorp.MatchKeys[Key, *Secret](key)).
+		ChangeErr(func(_ gorp.Context, s *Secret) (*Secret, error) {
+			var (
+				next Secret
+				err  error
+			)
 			added = nil
 			for i, a := range acts {
 				if a.Type == ActionTypeReplaceValue && a.ReplaceValue != nil {
-					if s, err = w.replaceValue(s, *a.ReplaceValue); err != nil {
-						return Secret{}, err
+					if next, err = w.replaceValue(*s, *a.ReplaceValue); err != nil {
+						return nil, err
 					}
+					*s = next
 					broadcast[i] = NewValueChangedAction(
 						ValueChangedPayload{Updated: s.Base().Updated},
 					)
 					added = append(added, broadcast[i])
 					continue
 				}
-				if s, err = Reduce(s, a); err != nil {
-					return Secret{}, err
+				if next, err = Reduce(*s, a); err != nil {
+					return nil, err
 				}
+				*s = next
 			}
 			if err = s.Validate(); err != nil {
-				return Secret{}, err
+				return nil, err
 			}
 			return s, nil
 		}).
@@ -115,7 +120,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 // replaceValue encrypts the value into the stored secret s and sets Updated.
 func (w Writer) replaceValue(s Secret, p ReplaceValuePayload) (Secret, error) {
 	stored, ok := s.Variant.(StoredSecret)
-	v := validate.New("secret")
+	v := validate.New()
 	v.Ternary("source", !ok, "must be stored to replace the value")
 	v.Ternary("value", p.Value == "", "required")
 	if err := v.Error(); err != nil {
@@ -142,14 +147,14 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // anything uses one of them. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Secret](keys...)).
+		Where(gorp.MatchKeys[Key, *Secret](keys...)).
 		Exec(ctx, w.tx)
 }
 
-// ValidateFileName adds an error to v at field unless name is a file name, so a rack
+// ValidateFilename adds an error to v at field unless name is a filename, so a rack
 // that joins it to a folder stays in that folder. A colon starts a Windows drive, such
 // as C:key.pem.
-func ValidateFileName(v *validate.Validator, field, name string) {
+func ValidateFilename(v *validate.Validator, field, name string) {
 	if name == "" {
 		v.Ternary(field, true, "required")
 		return
@@ -157,17 +162,17 @@ func ValidateFileName(v *validate.Validator, field, name string) {
 	v.Ternary(
 		field,
 		name == "." || name == ".." || strings.ContainsAny(name, `/\:`),
-		"must be a file name, not a path",
+		"must be a filename, not a path",
 	)
 }
 
 func validateSecret(s Secret, value []byte) error {
-	v := validate.New("secret")
+	v := validate.New()
 	switch variant := s.Variant.(type) {
 	case StoredSecret:
 		v.Ternary("value", len(value) == 0, "required")
 	case FileSecret:
-		ValidateFileName(v, "file_name", variant.FileName)
+		ValidateFilename(v, "filename", variant.Filename)
 		v.Ternary("value", len(value) != 0, "must be empty for a file secret")
 	default:
 		v.Ternary("source", true, "required")

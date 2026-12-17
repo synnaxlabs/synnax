@@ -10,12 +10,13 @@
 package table_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apitable "github.com/synnaxlabs/synnax/pkg/api/table"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -30,19 +31,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 var _ = Describe("Retrieve", func() {
 	It("Should leave out the tables that the subject cannot retrieve", func(
@@ -70,6 +58,48 @@ var _ = Describe("Retrieve", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = newCreator(ctx)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+				Type: resource.TypeTable,
+			})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apitable.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apitable.CreateRequest{
+				Tables: []table.Table{{Name: name, Project: &proj.Key}},
+			})
+		}
+
+		It("Should return the same table for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Tables).To(HaveLen(1))
+			Expect(second.Tables[0].Key).To(Equal(first.Tables[0].Key))
+			Expect(second.Tables[0].Name).To(Equal(key))
+		})
+
+		It("Should return a not found error for a deleted table", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Table.NewWriter(tx).Delete(ctx, first.Tables[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It("Should stamp the dispatch key onto the create broadcast", func(
 		ctx SpecContext,
 	) {
@@ -91,7 +121,7 @@ var _ = Describe("Create", func() {
 		t := table.Table{Key: uuid.New(), Name: "Denied", Project: &proj.Key}
 		Expect(create(AuthedCtx(ctx, u), apitable.CreateRequest{
 			Tables: []table.Table{t},
-		})).Error().To(denied(u, access.ActionCreate, t.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, t.ResourceID()))
 		Expect(svc.Table.NewRetrieve().
 			Where(table.MatchKeys(t.Key)).
 			Entry(&table.Table{}).
@@ -136,7 +166,7 @@ var _ = Describe("Delete", func() {
 			refusedOn func() resource.ID,
 		) {
 			grant(ctx, granted, u.ResourceID(), grantedOn())
-			Expect(deleteAs(ctx)).Error().To(denied(u, refused, refusedOn()))
+			Expect(deleteAs(ctx)).Error().To(Denied(u, refused, refusedOn()))
 			Expect(retrieveTable(ctx, t.Key).Key).To(Equal(t.Key))
 		},
 		Entry(
@@ -191,7 +221,7 @@ var _ = Describe("Dispatch", func() {
 		"Should refuse a dispatch without update on the table and write nothing",
 		func(ctx SpecContext) {
 			Expect(dispatchAs(ctx)).Error().
-				To(denied(u, access.ActionUpdate, t.ResourceID()))
+				To(Denied(u, access.ActionUpdate, t.ResourceID()))
 			Expect(retrieveTable(ctx, t.Key).Name).To(Equal("Dispatched"))
 		},
 	)
@@ -471,7 +501,7 @@ var _ = Describe("Dispatch of a move", func() {
 			before := retrieveTable(ctx, target.Key)
 			acts, granted, refused := move()
 			Expect(moveAs(ctx, acts, granted...)).Error().
-				To(denied(u, access.ActionUpdate, refused))
+				To(Denied(u, access.ActionUpdate, refused))
 			Expect(retrieveTable(ctx, target.Key)).To(Equal(before))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},

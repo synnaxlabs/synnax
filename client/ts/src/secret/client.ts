@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, caseconv, filter, id, uuid } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, caseconv, id, uuid } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { query } from "@/query";
@@ -33,6 +33,7 @@ import {
   type Secret,
   secretZ,
   storedSecretZ,
+  TYPE_RESOURCE_ID,
 } from "@/secret/types.gen";
 import { LINES } from "@/secret/where";
 import {
@@ -45,6 +46,7 @@ import {
   shortcutZ,
 } from "@/secret/where.gen";
 import { task } from "@/task";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_secret_action_set";
 export const DELETE_CHANNEL_NAME = "sy_secret_delete";
@@ -100,10 +102,7 @@ export interface GrantParams {
 }
 const grantCreateResZ = z.object({ grant: grantKeyZ });
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = {
   key: Key;
@@ -117,11 +116,6 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 export interface ClientConfig {
   unary: UnaryClient;
   cache: query.Cache;
-  /**
-   * The channels that announce changes to resources that can use a secret. A change on
-   * one refetches the uses that a maintained query watches.
-   */
-  usesChannels: string[];
 }
 
 export class Client extends query.Retriever<
@@ -151,15 +145,13 @@ export class Client extends query.Retriever<
       key: keyZ,
       retrieve: async (req) => await this.execRetrieve(req),
       request: (key) => ({ where: { key }, includeUses: true }),
-      channels: cfg.usesChannels,
+      type: TYPE_RESOURCE_ID.type,
     });
     // Every write to a secret reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Secret, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/secret/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -173,9 +165,10 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // A secret whose uses the client does not hold fetches the query again.
+        // A matching secret whose uses the client does not hold fetches the query
+        // again.
         matches: (secret, req) =>
-          uses.lacks(secret, req) ? null : matches(LINES, secret, req.where),
+          uses.match(secret, req, matches(LINES, secret, req.where)),
         serverComputed: (req) => serverComputed(LINES, req.where),
         triggers: [uses.trigger],
       },
@@ -256,20 +249,13 @@ export class Client extends query.Retriever<
    * @throws {AccessDeniedError} if the caller cannot delete one of the secrets.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/secret/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/secret/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /**
@@ -277,8 +263,8 @@ export class Client extends query.Retriever<
    * to test a connection before the device that uses them is saved. Only racks can be
    * subjects.
    * @returns the key of the grant to send to the task of the command.
-   * @throws {AccessDeniedError} if the caller cannot create devices or cannot retrieve
-   * one of the secrets or certificates.
+   * @throws {AccessDeniedError} if the caller cannot create devices, or cannot retrieve
+   * the task of the command or one of the secrets or certificates.
    * @throws {NotFoundError} if a secret, a certificate, or the task of the command does
    * not exist.
    * @throws {PathError} if the task of the command is not on the subject rack.
@@ -296,13 +282,13 @@ export class Client extends query.Retriever<
     return res.grant;
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Secret[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Secret>> {
     const res = await this.cfg.unary.send(
       "/secret/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.secrets;
+    return { records: res.secrets, seq: res.seq };
   }
 }

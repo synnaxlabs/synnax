@@ -74,7 +74,7 @@ const Owned = ({
     onChange,
   });
   return (
-    <Select.Context value={selected} onSelect={setSelected}>
+    <Select.Context value={selected} onSelect={setSelected} reselectNoop>
       <Box {...rest} />
     </Select.Context>
   );

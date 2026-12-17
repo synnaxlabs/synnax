@@ -106,8 +106,8 @@ export const Text = ({
   bordered,
   rounded,
   tabIndex,
-  trigger,
-  triggerIndicator,
+  command,
+  shortcut,
   textColor,
   textVariant,
   preventClick,
@@ -287,8 +287,8 @@ export const Text = ({
       preview={preview}
       rounded={rounded}
       tabIndex={tabIndex}
-      trigger={trigger}
-      triggerIndicator={triggerIndicator}
+      command={command}
+      shortcut={shortcut}
       textColor={textColor}
       textVariant={textVariant}
       preventClick={preventClick}
@@ -309,6 +309,7 @@ export const Text = ({
             centerPlaceholder && CSS.M("centered"),
           )}
           level={level ?? Component.SIZE_TEXT_LEVELS[size]}
+          overflow="fade"
         >
           {placeholder}
         </BaseText.Text>

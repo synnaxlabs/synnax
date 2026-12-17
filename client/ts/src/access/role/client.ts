@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { createOf, reduceAll } from "@/access/role/actions";
 import { type Action, scopedActionZ } from "@/access/role/actions.gen";
@@ -34,14 +34,12 @@ import {
 } from "@/access/role/where.gen";
 import { actions } from "@/actions";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_role_action_set";
 export const DELETE_CHANNEL_NAME = "sy_role_delete";
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 const singleCreateParamsZ = roleZ.transform((r) => ({ roles: [r] }));
 export type SingleCreateParams = z.input<typeof singleCreateParamsZ>;
@@ -87,9 +85,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
     const dispatcher = new actions.Controller<Key, Role, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       createOf,
     });
@@ -132,10 +128,9 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
   }
 
   async delete(params: DeleteParams, opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(params);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys: params,
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.cfg.unary.send(
@@ -145,16 +140,15 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
           deleteResZ,
         ),
     });
-    drop();
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Role[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Role>> {
     const res = await this.cfg.unary.send(
       "/access/role/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.roles;
+    return { records: res.roles, seq: res.seq };
   }
 }

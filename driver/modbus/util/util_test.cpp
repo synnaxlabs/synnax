@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <array>
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/testutil/testutil.h"
@@ -27,6 +29,25 @@ protected:
         ASSERT_NIL(util::format_register(value, registers, dt, swap_bytes, swap_words));
         const auto parsed_value = ASSERT_NIL_P(
             util::parse_register_value(registers, dt, swap_bytes, swap_words)
+        );
+        ASSERT_EQ(x::telem::cast<T>(parsed_value), value);
+    }
+
+    template<typename T, std::size_t N>
+    void expect_registers(
+        const T &value,
+        const x::telem::DataType &dt,
+        const std::array<uint16_t, N> &expected,
+        const bool swap_bytes,
+        const bool swap_words
+    ) {
+        std::array<uint16_t, N> registers{};
+        ASSERT_NIL(
+            util::format_register(value, registers.data(), dt, swap_bytes, swap_words)
+        );
+        ASSERT_EQ(registers, expected);
+        const auto parsed_value = ASSERT_NIL_P(
+            util::parse_register_value(expected.data(), dt, swap_bytes, swap_words)
         );
         ASSERT_EQ(x::telem::cast<T>(parsed_value), value);
     }
@@ -100,6 +121,123 @@ TEST_F(ModbusUtilTest, testByteAndWordSwapping) {
     expect_format_parse_eq<uint32_t>(0x12345678, x::telem::UINT32_T, true, true);
     expect_format_parse_eq<float>(3.14159f, x::telem::FLOAT32_T, true, true);
     expect_format_parse_eq<double>(3.14159265359, x::telem::FLOAT64_T, true, true);
+}
+
+/// @brief it should put the least significant word first and swap as configured for
+/// 32-bit types.
+TEST_F(ModbusUtilTest, testRegisterLayout32Bit) {
+    using A = std::array<uint16_t, 2>;
+    expect_registers(
+        uint32_t{0x12345678},
+        x::telem::UINT32_T,
+        A{0x5678, 0x1234},
+        false,
+        false
+    );
+    expect_registers(
+        uint32_t{0x12345678},
+        x::telem::UINT32_T,
+        A{0x1234, 0x5678},
+        false,
+        true
+    );
+    expect_registers(
+        uint32_t{0x12345678},
+        x::telem::UINT32_T,
+        A{0x7856, 0x3412},
+        true,
+        false
+    );
+    expect_registers(
+        uint32_t{0x12345678},
+        x::telem::UINT32_T,
+        A{0x3412, 0x7856},
+        true,
+        true
+    );
+    expect_registers(int32_t{-2}, x::telem::INT32_T, A{0xFFFE, 0xFFFF}, false, false);
+    expect_registers(int32_t{-2}, x::telem::INT32_T, A{0xFFFF, 0xFFFE}, false, true);
+    expect_registers(int32_t{-2}, x::telem::INT32_T, A{0xFEFF, 0xFFFF}, true, false);
+    expect_registers(1.0f, x::telem::FLOAT32_T, A{0x0000, 0x3F80}, false, false);
+    expect_registers(1.0f, x::telem::FLOAT32_T, A{0x3F80, 0x0000}, false, true);
+    expect_registers(1.0f, x::telem::FLOAT32_T, A{0x0000, 0x803F}, true, false);
+}
+
+/// @brief it should put the least significant word first and swap as configured for
+/// 64-bit types.
+TEST_F(ModbusUtilTest, testRegisterLayout64Bit) {
+    using A = std::array<uint16_t, 4>;
+    constexpr uint64_t v = 0x123456789ABCDEF0;
+    expect_registers(
+        v,
+        x::telem::UINT64_T,
+        A{0xDEF0, 0x9ABC, 0x5678, 0x1234},
+        false,
+        false
+    );
+    expect_registers(
+        v,
+        x::telem::UINT64_T,
+        A{0x1234, 0x5678, 0x9ABC, 0xDEF0},
+        false,
+        true
+    );
+    expect_registers(
+        v,
+        x::telem::UINT64_T,
+        A{0xF0DE, 0xBC9A, 0x7856, 0x3412},
+        true,
+        false
+    );
+    expect_registers(
+        v,
+        x::telem::UINT64_T,
+        A{0x3412, 0x7856, 0xBC9A, 0xF0DE},
+        true,
+        true
+    );
+    expect_registers(
+        int64_t{-2},
+        x::telem::INT64_T,
+        A{0xFFFE, 0xFFFF, 0xFFFF, 0xFFFF},
+        false,
+        false
+    );
+    expect_registers(
+        int64_t{-2},
+        x::telem::INT64_T,
+        A{0xFFFF, 0xFFFF, 0xFFFF, 0xFFFE},
+        false,
+        true
+    );
+    expect_registers(
+        int64_t{-2},
+        x::telem::INT64_T,
+        A{0xFEFF, 0xFFFF, 0xFFFF, 0xFFFF},
+        true,
+        false
+    );
+    expect_registers(
+        1.0,
+        x::telem::FLOAT64_T,
+        A{0x0000, 0x0000, 0x0000, 0x3FF0},
+        false,
+        false
+    );
+    expect_registers(
+        1.0,
+        x::telem::FLOAT64_T,
+        A{0x3FF0, 0x0000, 0x0000, 0x0000},
+        false,
+        true
+    );
+    expect_registers(
+        1.0,
+        x::telem::FLOAT64_T,
+        A{0x0000, 0x0000, 0x0000, 0xF03F},
+        true,
+        false
+    );
 }
 
 /// @brief it should reject invalid data type in register operations.

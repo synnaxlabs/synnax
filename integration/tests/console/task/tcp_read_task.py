@@ -12,8 +12,8 @@ from console.task.bus import TCPRead
 from synnax import tcp
 from tests.console.task.tcp_case import TCPCase
 
-# The simulator sends a temperature and a pressure on each line: "21.500,101.300".
-# Each maps to the range its values stay in.
+# The simulator sends a temperature and a pressure on each line: "21.500,101.300". Each
+# maps to the range its values stay in.
 FIELDS = {"temperature": (15.0, 25.0), "pressure": (98.0, 102.0)}
 
 
@@ -54,28 +54,11 @@ class TCPReadTask(TCPCase):
         newline. Returns the channel that holds each field, by field name."""
         self.log("Testing: The ICD holds the message the form defined")
         [entry] = tcp.ReadTask(self.retrieve_task(page.page_name)).config.entries
-        ic = self.client.icds.retrieve(key=entry.icd)
-        assert ic.name == self.device_name, (
-            f"The ICD should be named {self.device_name}, got {ic.name}"
-        )
-        assert ic.framing == sy.icd.DelimitedFraming(), (
-            f"The ICD should split lines at each newline, got {ic.framing}"
-        )
         [read] = entry.messages
-        message = next((m for m in ic.messages if m.key == read.message), None)
-        assert message is not None, f"The ICD should hold message {read.message}"
-        payload = message.payload
-        assert isinstance(payload, sy.icd.TextPayload), (
-            f"The message should be text, got {payload}"
-        )
-        positions = [
-            (f.name, f.position)
-            for f in payload.fields
-            if isinstance(f, sy.icd.DelimitedTextField)
-        ]
-        expected = [(name, i) for i, name in enumerate(FIELDS)]
-        assert positions == expected, (
-            f"Fields should sit at {expected}, got {payload.fields}"
+        payload = self.assert_text_message(
+            icd_key=entry.icd,
+            message_key=read.message,
+            fields=[(name, i) for i, name in enumerate(FIELDS)],
         )
         names = {f.key: f.name for f in payload.fields}
         return {names[b.field]: b.channel for b in read.bindings}

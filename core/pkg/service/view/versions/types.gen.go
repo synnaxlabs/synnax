@@ -20,8 +20,9 @@ type Key = v3.Key
 type Type = v3.Type
 
 const (
-	TypeRange  Type = v3.TypeRange
-	TypeStatus Type = v3.TypeStatus
+	TypeRange   Type = v3.TypeRange
+	TypeStatus  Type = v3.TypeStatus
+	TypeChannel Type = v3.TypeChannel
 )
 
 // RangeSort is the order of the ranges in a range view.
@@ -61,5 +62,18 @@ type RangeView = v3.RangeView
 // StatusView is a saved view of statuses.
 type StatusView = v3.StatusView
 
+// ChannelView is a saved view of channels.
+type ChannelView = v3.ChannelView
+
 // Base carries the fields shared by every view variant.
 type Base = v3.Base
+
+// ChannelLayout is how a channel view shows its channels.
+type ChannelLayout = v3.ChannelLayout
+
+const (
+	// ChannelLayoutTree shows each channel under the group it sits in.
+	ChannelLayoutTree ChannelLayout = v3.ChannelLayoutTree
+	// ChannelLayoutList shows the channels in one flat list.
+	ChannelLayoutList ChannelLayout = v3.ChannelLayoutList
+)

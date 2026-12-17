@@ -49,6 +49,13 @@ class TestRadius:
         r = border.Radius.model_validate({"x": 4, "y": 8})
         assert r.top_left == r.bottom_right == spatial.XY(x=4, y=8)
 
+    def test_xy(self) -> None:
+        """Should expand a single XY to every corner, with its own pair at each."""
+        r = border.Radius.model_validate(spatial.XY(x=4, y=8))
+        assert r.top_left == r.bottom_right == spatial.XY(x=4, y=8)
+        r.top_left.x = 9
+        assert r.top_right == spatial.XY(x=4, y=8)
+
     def test_corner_numbers(self) -> None:
         """Should expand per-corner numbers and zero a missing corner."""
         r = border.Radius.model_validate({"top_left": 2, "top_right": {"x": 1, "y": 3}})

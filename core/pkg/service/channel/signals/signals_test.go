@@ -22,6 +22,7 @@ import (
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -68,7 +69,7 @@ func receiveSeries(
 	Eventually(func(g Gomega) {
 		var res framer.StreamerResponse
 		g.Expect(responses.Outlet()).To(Receive(&res))
-		check(g, res.Frame.SeriesAt(0))
+		check(g, SeriesAt(res.Frame, 0))
 	}).Should(Succeed())
 }
 
@@ -113,7 +114,7 @@ var _ = Describe("Signals", func() {
 		func(
 			ctx SpecContext,
 			write func(context.Context, channel.Writer, *channel.Channel) error,
-			builtIn bool,
+			builtin bool,
 		) {
 			responses := openStreamer(ctx, "sy_channel_set")
 			ch := channel.Channel{
@@ -125,7 +126,7 @@ var _ = Describe("Signals", func() {
 			receiveSeries(responses, func(g Gomega, s telem.Series) {
 				g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(SatisfyAll(
 					HaveKeyWithValue("name", ch.Name),
-					HaveKeyWithValue("built_in", builtIn),
+					HaveKeyWithValue("builtin", builtin),
 				)))
 			})
 		},

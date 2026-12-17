@@ -152,12 +152,14 @@ inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
             "enumerations",
             std::vector<Enumeration>{}
         ),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["enumerations"] = x::json::to_array(this->enumerations);
+    j["seq"] = this->seq;
     return j;
 }
 

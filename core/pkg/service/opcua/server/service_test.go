@@ -20,8 +20,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -94,10 +96,10 @@ var _ = Describe("Service", func() {
 			keyFile = new("plc.key")
 		}
 		c := certificate.Certificate{Variant: certificate.FileCertificate{
-			Base:            certificate.Base{Name: "PLC file"},
-			CertificatePath: "/etc/plc.pem",
-			PrivateKeyFile:  keyFile,
-			Rack:            e.racks.EmbeddedKey,
+			Base:           certificate.Base{Name: "PLC file"},
+			Path:           "/etc/plc.pem",
+			PrivateKeyFile: keyFile,
+			Rack:           e.racks.EmbeddedKey,
 		}}
 		Expect(e.certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
@@ -141,6 +143,17 @@ var _ = Describe("Service", func() {
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(e.status))
 			Expect(cfg.Validate()).To(Succeed())
+		})
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[server.Key]{
+				Keys: []server.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(e.svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(e.svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 		})
 	})
 
@@ -470,7 +483,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Pin", func() {
-		firstUse := server.ServerTrust{Variant: server.FirstUseServerTrust{}}
+		firstUse := server.Trust{Variant: server.FirstUseTrust{}}
 		// createSecured creates a server whose connection has the given security.
 		createSecured := func(ctx context.Context, sec server.Security) server.Server {
 			GinkgoHelper()
@@ -498,7 +511,7 @@ var _ = Describe("Service", func() {
 		}
 
 		DescribeTable("Should pin the certificate and keep every other field",
-			func(ctx SpecContext, secure func(server.ServerTrust) server.Security) {
+			func(ctx SpecContext, secure func(server.Trust) server.Security) {
 				s := createSecured(ctx, secure(firstUse))
 				cert := createCertificate(ctx, false)
 				Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
@@ -524,7 +537,7 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should refuse a pin that does not match the stored server",
 			func(
 				ctx SpecContext,
-				trust func(certificate.Key) server.ServerTrust,
+				trust func(certificate.Key) server.Trust,
 				change func(*server.PinPayload),
 				msg string,
 			) {
@@ -541,9 +554,9 @@ var _ = Describe("Service", func() {
 				"pins another certificate"),
 			Entry(
 				"validation disabled",
-				func(certificate.Key) server.ServerTrust {
-					return server.ServerTrust{
-						Variant: server.ValidationDisabledServerTrust{},
+				func(certificate.Key) server.Trust {
+					return server.Trust{
+						Variant: server.ValidationDisabledTrust{},
 					}
 				},
 				func(*server.PinPayload) {},
@@ -551,13 +564,13 @@ var _ = Describe("Service", func() {
 			),
 			Entry(
 				"another endpoint",
-				func(certificate.Key) server.ServerTrust { return firstUse },
+				func(certificate.Key) server.Trust { return firstUse },
 				func(p *server.PinPayload) { p.Endpoint = "opc.tcp://other:4840" },
 				"differs from the endpoint",
 			),
 			Entry(
 				"another policy",
-				func(certificate.Key) server.ServerTrust { return firstUse },
+				func(certificate.Key) server.Trust { return firstUse },
 				func(p *server.PinPayload) {
 					p.Policy = server.SecurityPolicyAes256Sha256RsaPss
 				},
@@ -661,7 +674,7 @@ var _ = Describe("Service", func() {
 		Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 		file := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "PLC password"},
-			FileName: "plc",
+			Filename: "plc",
 			Rack:     other.Key,
 		}}
 		Expect(e.secret.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
@@ -714,4 +727,41 @@ var _ = Describe("Service", func() {
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"server",
+		func() racktestutil.Groups[server.Key, server.Action] {
+			return racktestutil.Groups[server.Key, server.Action]{
+				Tx:    tx,
+				Racks: e.racks,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (server.Key, rack.Key, error) {
+					s := newServer()
+					s.Group = g
+					if err := e.svc.NewWriter(tx).Create(ctx, &s); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return s.Key, s.Rack, nil
+				},
+				Apply: func(
+					ctx context.Context,
+					key server.Key,
+					acts ...server.Action,
+				) error {
+					_, err := e.svc.NewWriter(tx).Apply(ctx, key, acts...)
+					return err
+				},
+				Set: func(path string, value any) server.Action {
+					return server.NewSetAction(
+						server.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key server.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

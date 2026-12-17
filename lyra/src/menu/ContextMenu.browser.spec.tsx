@@ -14,9 +14,10 @@ import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "@/dialog";
 import { List } from "@/list";
 import { Menu } from "@/menu";
+import { ChooseMenu } from "@/menu/testutil";
 import { Portal } from "@/portal";
 import { Select } from "@/select";
-import { Triggers } from "@/triggers";
+import { Shortcut } from "@/shortcut";
 
 const TestMenu = (): ReactElement => {
   const ctx = Menu.useContextMenu();
@@ -135,41 +136,6 @@ const FocusMenu = (): ReactElement => {
   );
 };
 
-const ChooseMenu = ({
-  onChoose,
-}: {
-  onChoose: (focused: Element | null) => void;
-}): ReactElement => {
-  const ctx = Menu.useContextMenu();
-  return (
-    <Menu.ContextMenu
-      menu={() => (
-        <Menu.Menu>
-          <Menu.Item itemKey="edit" onClick={() => onChoose(document.activeElement)}>
-            Edit
-          </Menu.Item>
-          <Menu.Sub itemKey="move" textValue="Move">
-            <Menu.SubTrigger>Move</Menu.SubTrigger>
-            <Menu.Dialog aria-label="Move">
-              <Menu.Menu>
-                <Menu.Item
-                  itemKey="up"
-                  onClick={() => onChoose(document.activeElement)}
-                >
-                  Up
-                </Menu.Item>
-              </Menu.Menu>
-            </Menu.Dialog>
-          </Menu.Sub>
-        </Menu.Menu>
-      )}
-      {...ctx}
-    >
-      <button onContextMenu={ctx.open}>Opener</button>
-    </Menu.ContextMenu>
-  );
-};
-
 const ListMenu = ({ onChange }: { onChange: (key: string) => void }): ReactElement => {
   const ctx = Menu.useContextMenu();
   return (
@@ -185,7 +151,7 @@ const ListMenu = ({ onChange }: { onChange: (key: string) => void }): ReactEleme
         data={["alpha", "bravo"]}
         onChange={onChange}
         initialHover={0}
-        enableTriggers
+        keysActive
       >
         <List.Scroll>
           <Select.Items<string>>
@@ -255,13 +221,13 @@ describe("ContextMenu", () => {
 
   it("should show the menu over the modal it opens in", () => {
     render(
-      <Triggers.Provider>
+      <Shortcut.Provider>
         <Dialog.Frame variant="modal" visible>
           <Dialog.Dialog>
             <TestMenu />
           </Dialog.Dialog>
         </Dialog.Frame>
-      </Triggers.Provider>,
+      </Shortcut.Provider>,
     );
     fireEvent.contextMenu(screen.getByText("Right click me"));
     const item = screen.getByText("Action 1").getBoundingClientRect();
@@ -326,9 +292,9 @@ describe("ContextMenu", () => {
   describe("keyboard", () => {
     const open = (): HTMLElement => {
       render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <FocusMenu />
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const opener = screen.getByText("Opener");
       opener.focus();
@@ -344,9 +310,9 @@ describe("ContextMenu", () => {
     it("should keep its keys from a list behind it", () => {
       const onChange = vi.fn();
       render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <ListMenu onChange={onChange} />
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       fireEvent.contextMenu(screen.getByText("bravo"));
       press("ArrowDown");
@@ -354,7 +320,7 @@ describe("ContextMenu", () => {
       press("Enter");
       expect(onChange).not.toHaveBeenCalled();
       act(() => {
-        fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+        fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       });
       fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
       expect(onChange).toHaveBeenCalledExactlyOnceWith("alpha", expect.anything());
@@ -364,7 +330,7 @@ describe("ContextMenu", () => {
       const opener = open();
       expect(document.activeElement).toBe(screen.getByRole("menu"));
       act(() => {
-        fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+        fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       });
       expect(document.activeElement).toBe(opener);
     });
@@ -411,9 +377,9 @@ describe("ContextMenu", () => {
   describe("choosing an item", () => {
     const open = (onChoose: (focused: Element | null) => void): HTMLElement => {
       render(
-        <Triggers.Provider>
-          <ChooseMenu onChoose={onChoose} />
-        </Triggers.Provider>,
+        <Shortcut.Provider>
+          <ChooseMenu onChoose={onChoose} sub />
+        </Shortcut.Provider>,
       );
       const opener = screen.getByText("Opener");
       opener.focus();
@@ -478,14 +444,14 @@ describe("ContextMenu", () => {
 
     it("should remove the stamp when Escape closes the menu", () => {
       render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <StampMenu />
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       fireEvent.contextMenu(screen.getByText("Row 3"));
       expect(stamped("Row 3")).toBe(true);
       act(() => {
-        fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+        fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       });
       expect(screen.queryByText("Action 1")).toBeNull();
       expect(stamped("Row 3")).toBe(false);

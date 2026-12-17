@@ -35,6 +35,7 @@ import {
   type AlertConfig,
   type AlertSchemas,
   deployAlertTaskConfigZ,
+  PREFIX,
 } from "@/feature/pagerduty/task/types";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
@@ -75,7 +76,7 @@ const SelectRack = (p: Omit<Rack.SelectSingleProps, "variant">) => (
 const selectRackRenderProp = Component.renderProp(SelectRack);
 
 const INITIAL_RACK_QUERY: rack.RetrieveMultipleParams = {
-  where: { integrations: { any: ["pagerduty"] } },
+  where: { integrations: { any: [PREFIX] } },
 };
 
 interface AlertDetailsProps {
@@ -99,28 +100,24 @@ const AlertDetails = ({ itemKey }: AlertDetailsProps) => {
         <PForm.TextField
           path={alert.component}
           label="Component"
-          inputProps={COMPONENT_INPUT_PROPS}
+          inputProps={NONE_INPUT_PROPS}
         />
         <PForm.TextField
           path={alert.group}
           label="Group"
-          inputProps={GROUP_INPUT_PROPS}
+          inputProps={NONE_INPUT_PROPS}
         />
         <PForm.TextField
           path={alert.class}
           label="Class"
-          inputProps={CLASS_INPUT_PROPS}
+          inputProps={NONE_INPUT_PROPS}
         />
       </PForm.Section>
     </PForm.Sections>
   );
 };
 
-const COMPONENT_INPUT_PROPS = { placeholder: "engine-1" };
-
-const GROUP_INPUT_PROPS = { placeholder: "engines" };
-
-const CLASS_INPUT_PROPS = { placeholder: "engine-failure" };
+const NONE_INPUT_PROPS = { placeholder: "None" } as const;
 
 const SelectStatus = (p: Omit<Status.SelectProps, "variant">) => (
   <Status.Select {...p} />

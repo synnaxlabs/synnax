@@ -15,7 +15,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/telem/code.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 namespace x::telem {
 /// @brief it should map each data type to its type code and back.
@@ -39,7 +39,7 @@ TEST(DataTypeCodeTest, RoundTrip) {
         {BOOLEAN_T, 16},
     };
     for (const auto &[dt, code]: codes) {
-        ASSERT_EQ(static_cast<std::uint8_t>(code_of(dt)), code);
+        ASSERT_EQ(static_cast<std::uint8_t>(dt.code()), code);
         ASSERT_EQ(data_type_of(code), dt);
     }
 }
@@ -47,8 +47,8 @@ TEST(DataTypeCodeTest, RoundTrip) {
 /// @brief it should map a type with no code to Unknown, and a code with none to no
 /// data type.
 TEST(DataTypeCodeTest, Unknown) {
-    ASSERT_EQ(code_of(DataType()), DataTypeCode::Unknown);
-    ASSERT_EQ(code_of(DataType("int128")), DataTypeCode::Unknown);
+    ASSERT_EQ(DataType().code(), DataTypeCode::Unknown);
+    ASSERT_EQ(DataType("int128").code(), DataTypeCode::Unknown);
     ASSERT_EQ(data_type_of(0), std::nullopt);
     ASSERT_EQ(data_type_of(17), std::nullopt);
     ASSERT_EQ(data_type_of(255), std::nullopt);

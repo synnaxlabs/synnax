@@ -46,12 +46,12 @@ var primitiveMapper = cppprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "json.gen.h",
+		FilenamePattern: "json.gen.h",
 	}
 }
 
@@ -94,7 +94,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, errors.Wrapf(err, "failed to generate json for %s", outputPath)
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+			Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 			Content: content,
 		})
 	}
@@ -110,7 +110,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		if req.RepoRoot != "" && req.ValidateOutputPath(outputPath) != nil {
 			continue
 		}
-		deletions.Add(fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern))
+		deletions.Add(fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern))
 	}
 	for d := range deletions {
 		resp.Deletions = append(resp.Deletions, d)
@@ -297,15 +297,8 @@ func (p *Plugin) resolveExtendsType(
 		}
 	}
 
-	if len(extendsRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(extendsRef.TypeArgs))
-		for _, arg := range extendsRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-
-	return name
+	params := resolution.TypeParams(parent.Form)
+	return name + p.typeArgsToCpp(params, extendsRef.TypeArgs, data)
 }
 
 func (p *Plugin) processStruct(
@@ -380,7 +373,7 @@ func lessThans(s resolution.Type, table *resolution.Table) []checkData {
 				"!(result.%s < result.%s)", memberName(f), memberName(other),
 			),
 			Key:     f.Name,
-			Message: strconv.Quote(message),
+			Message: literal.CppString(message),
 		})
 	}
 	return checks
@@ -409,7 +402,7 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 		checks = append(checks, checkData{
 			Invalid:    invalid,
 			Key:        key,
-			Message:    strconv.Quote(message),
+			Message:    literal.CppString(message),
 			Pattern:    `R"re(` + *rules.Pattern + `)re"`,
 			PatternVar: patternVar,
 		})
@@ -438,7 +431,7 @@ func fieldCheck(f resolution.Field, checks *[]checkData) func(invalid, message s
 		*checks = append(*checks, checkData{
 			Invalid: guard + invalid,
 			Key:     casing.FieldSnake(f.Name),
-			Message: strconv.Quote(message),
+			Message: literal.CppString(message),
 		})
 	}
 }
@@ -621,7 +614,7 @@ func listChecks(fields []resolution.Field, data *templateData) []checkData {
 					"%s%ssize() < %d", guard, memberAccess(f), *rules.MinLength,
 				),
 				Key: key,
-				Message: strconv.Quote(
+				Message: literal.CppString(
 					fmt.Sprintf("must hold at least %d items", *rules.MinLength),
 				),
 			})
@@ -686,7 +679,12 @@ func itemChecks(fields []resolution.Field, data *templateData) []checkData {
 		}
 		var body strings.Builder
 		add := func(invalid, message string) {
-			fmt.Fprintf(&body, "if (%s) return %s; ", invalid, strconv.Quote(message))
+			fmt.Fprintf(
+				&body,
+				"if (%s) return %s; ",
+				invalid,
+				literal.CppString(message),
+			)
 		}
 		switch base := resolution.PrimitiveBase(item, data.table); {
 		case !rules.Required:
@@ -909,14 +907,8 @@ func (p *Plugin) typeRefToCpp(typeRef resolution.TypeRef, data *templateData) st
 		data.AddInternal(foreignInclude(resolved, outputPath, data))
 		name = qualify(outputPath, name)
 	}
-	if len(typeRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(typeRef.TypeArgs))
-		for _, arg := range typeRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-	return name
+	params := resolution.TypeParams(resolved.Form)
+	return name + p.typeArgsToCpp(params, typeRef.TypeArgs, data)
 }
 
 func (p *Plugin) mapToCpp(typeRef resolution.TypeRef, data *templateData) string {
@@ -1138,6 +1130,9 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 	if !ok {
 		return f.vector(innerType)
 	}
+	if enum, drops := resolution.DropUnknownElem(f.field.Type, f.data.table); drops {
+		return f.dropUnknown(enum, f.vector(innerType))
+	}
 	if structForm, isStruct := elemResolved.Form.(resolution.StructForm); isStruct {
 		structType := f.data.qualifiedName(elemResolved) +
 			f.typeArgsToCpp(structForm.TypeParams, elemType.TypeArgs, f.data)
@@ -1145,6 +1140,18 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 	}
 	if union, ok := dealiasUnion(elemType, f.data.table); ok {
 		_, parseFn := f.unionNames(union)
+		if f.field.Optional {
+			return fmt.Sprintf(
+				`[&]() -> std::optional<std::vector<%s>> {
+        if (!parser.has("%s") || parser.field<x::json::json>("%s").is_null())
+            return std::nullopt;
+        std::vector<%s> result;
+        parser.iter("%s", [&result](x::json::Parser& p) { result.push_back(%s(p)); });
+        return result;
+    }()`,
+				innerType, f.jsonName, f.jsonName, innerType, f.jsonName, parseFn,
+			)
+		}
 		return fmt.Sprintf(
 			`[&] {
         std::vector<%s> result;%s
@@ -1157,6 +1164,26 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 		)
 	}
 	return f.vector(innerType)
+}
+
+// dropUnknown wraps the parse expression of a list of the enum with @unknown drop, and
+// drops each parsed value that no member of the enum has.
+func (f fieldParser) dropUnknown(enum resolution.Type, parse string) string {
+	is := cppnaming.EnumIs(enum.Name)
+	if outputPath := f.data.foreignOutputPath(enum); outputPath != "" {
+		f.data.AddInternal(foreignInclude(enum, outputPath, f.data))
+		is = qualify(outputPath, is)
+	}
+	target := "values"
+	guard := ""
+	if f.field.Optional {
+		target, guard = "*values", "if (values) "
+	}
+	return fmt.Sprintf(`[&] {
+        auto values = %s;
+        %sstd::erase_if(%s, [](const std::string &v) { return !%s(v); });
+        return values;
+    }()`, parse, guard, target, is)
 }
 
 // nonEmptyBefore returns the statement that counts the parser's errors before a
@@ -1282,8 +1309,7 @@ func (f fieldParser) union(union resolution.Type) string {
 		f.field.Type,
 		f.data.table,
 	); ok {
-		fallback = fmt.Sprintf(
-			"%s{%s{}}",
+		fallback = defaults.InPlaceVariant(
 			f.cppType,
 			cppnaming.QualifiedVariantTypeName(unionType, uv.Variant.Name),
 		)
@@ -1517,21 +1543,21 @@ func (w fieldWriter) array(elemType resolution.TypeRef) string {
 		return w.call("x::json::to_array")
 	}
 	if _, isUnion := elem.Form.(resolution.UnionForm); isUnion {
-		return fmt.Sprintf(`{
+		return w.guard(fmt.Sprintf(`{
         auto arr = x::json::json::array();
         for (const auto& item : %s) arr.push_back(%s::to_json(item));
         j["%s"] = arr;
-    }`, w.member, w.data.unionQualifier(elem), w.jsonName)
+    }`, w.source(), w.data.unionQualifier(elem), w.jsonName))
 	}
 	// nlohmann_json cannot serialize vector<vector<Struct>>, so write each inner array
 	// through to_array.
 	if innerElem, ok := arrays.ElementType(elemType, w.data.table); ok &&
 		isStructRef(innerElem, w.data.table) {
-		return fmt.Sprintf(`{
+		return w.guard(fmt.Sprintf(`{
         auto arr = x::json::json::array();
         for (const auto& inner : %s) arr.push_back(x::json::to_array(inner));
         j["%s"] = arr;
-    }`, w.member, w.jsonName)
+    }`, w.source(), w.jsonName))
 	}
 	return w.value()
 }
@@ -1656,7 +1682,10 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 	v := *field.Default
 	switch v.Kind {
 	case resolution.ValueKindString:
-		return fmt.Sprintf("%q", v.StringValue)
+		if resolution.PrimitiveBase(field.Type, table) == "bytes" {
+			return "{}"
+		}
+		return literal.CppString(v.StringValue)
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(v.IntValue, 10)
 	case resolution.ValueKindFloat:
@@ -1674,7 +1703,7 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 			field.Type,
 			table,
 		); ok {
-			return fmt.Sprintf("%q", ev.Variant.StringValue())
+			return literal.CppString(ev.Variant.StringValue())
 		}
 		if v.IdentValue == "true" || v.IdentValue == "false" {
 			return v.IdentValue
@@ -1699,7 +1728,7 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 			return "{}"
 		}
 		if v.IdentValue == "now" && telem.IsTimeStamp(field.Type, table, "cpp") {
-			return "x::telem::TimeStamp::now()"
+			return "x::telem::Timestamp::now()"
 		}
 		// Other unresolvable idents have no C++ rendering; the field stays required.
 		return ""

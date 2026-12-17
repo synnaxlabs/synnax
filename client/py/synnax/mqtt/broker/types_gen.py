@@ -11,13 +11,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
     channel as channel_,
+    group as group_,
     icd,
     rack as rack_,
     secret,
@@ -25,7 +26,8 @@ from synnax import (
     tls,
 )
 from synnax.resource import ID
-from x import filter, net, telem, validate
+from x import filter, net, payload, telem, validate
+from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -55,7 +57,7 @@ class Order(BaseModel):
     """Is a sort of brokers.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -110,7 +112,7 @@ class PlainRead(BaseModel):
     type: Literal["plain"] = "plain"
     topic: str = Field(min_length=1)
     message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
-    pointer: str = ""
+    pointer: payload.Pointer = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -185,6 +187,8 @@ class Where(BaseModel):
         key: Selects by key.
         name: Selects by name.
         rack: Selects by rack.
+        groups: Matches the brokers in any of the given groups.
+        grouped: Matches the brokers in a group, or in no group when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -195,6 +199,13 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -208,6 +219,8 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
     },
     total=False,
 )
@@ -248,7 +261,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the brokers to retrieve. An absent where selects all of them.
         search_term: Keeps the brokers that match the term, closest match first.
-        order: Sorts the brokers. An absent order sorts them by key.
+        order: Sorts the brokers. An absent order returns them in no set order.
         after: Starts the brokers strictly past this position in their order.
         limit: Is the most brokers to return.
         include_status: Includes the status of each record.
@@ -284,6 +297,7 @@ class Broker(BaseModel):
         edge_commands: Bind the tags that the Core publishes as an edge node to
             channels.
         status: Is the current connection status of the broker.
+        group: Is the group the broker sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -303,6 +317,7 @@ class Broker(BaseModel):
     writes: list[Write] = Field(default_factory=list)
     edge_commands: list[EdgeCommand] = Field(default_factory=list)
     status: Status | None = None
+    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -314,9 +329,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         brokers: Are the brokers the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     brokers: list[Broker] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

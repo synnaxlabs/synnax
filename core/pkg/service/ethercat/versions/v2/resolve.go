@@ -43,11 +43,11 @@ type Slave struct {
 
 // Slaves returns the slaves among keys, read through snap. A key with no slave is
 // absent from the result.
-type Slaves func(
+type Slaves[K comparable] func(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	keys []string,
-) (map[string]Slave, error)
+	keys []K,
+) (map[K]Slave, error)
 
 // ResolveReadConfig addresses each unresolved channel in cfg to the input entry its
 // slave lists under the channel's entry name. A channel stays unresolved when the name
@@ -55,7 +55,7 @@ type Slaves func(
 func ResolveReadConfig(
 	ctx context.Context,
 	tx gorp.Tx,
-	slaves Slaves,
+	slaves Slaves[string],
 	cfg *ReadConfig,
 ) error {
 	found, err := ReadSlaves(
@@ -93,7 +93,7 @@ func ResolveReadConfig(
 func ResolveWriteConfig(
 	ctx context.Context,
 	tx gorp.Tx,
-	slaves Slaves,
+	slaves Slaves[string],
 	cfg *WriteConfig,
 ) error {
 	found, err := ReadSlaves(
@@ -127,7 +127,7 @@ func ResolveWriteConfig(
 
 // NewReadMigration returns the migration that lifts stored read configs to v2 and
 // resolves their channels against slaves.
-func NewReadMigration(slaves Slaves) gorp.Migration {
+func NewReadMigration(slaves Slaves[string]) gorp.Migration {
 	return newMigration(
 		"v60_ethercat_read_entry_address",
 		slaves,
@@ -138,7 +138,7 @@ func NewReadMigration(slaves Slaves) gorp.Migration {
 
 // NewWriteMigration returns the migration that lifts stored write configs to v2 and
 // resolves their channels against slaves.
-func NewWriteMigration(slaves Slaves) gorp.Migration {
+func NewWriteMigration(slaves Slaves[string]) gorp.Migration {
 	return newMigration(
 		"v60_ethercat_write_entry_address",
 		slaves,
@@ -147,33 +147,43 @@ func NewWriteMigration(slaves Slaves) gorp.Migration {
 	)
 }
 
-func newMigration[I, O gorp.Entry[uuid.UUID]](
+func newMigration[
+	I, O any,
+	PI interface {
+		*I
+		gorp.Entry[uuid.UUID]
+	},
+	PO interface {
+		*O
+		gorp.Entry[uuid.UUID]
+	},
+](
 	key string,
-	slaves Slaves,
+	slaves Slaves[string],
 	lift func(context.Context, I) (O, error),
-	resolve func(context.Context, gorp.Tx, Slaves, *O) error,
+	resolve func(context.Context, gorp.Tx, Slaves[string], *O) error,
 ) gorp.Migration {
 	return migrate.New(
 		key,
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var olds []I
-			if err := gorp.NewRetrieve[uuid.UUID, I]().
-				Entries(&olds).
+			if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, PI](), &olds).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			news := make([]O, 0, len(olds))
-			for _, old := range olds {
-				cfg, err := lift(ctx, old)
+			news := make([]PO, 0, len(olds))
+			for i := range olds {
+				key := PI(&olds[i]).GorpKey()
+				cfg, err := lift(ctx, olds[i])
 				if err != nil {
-					return errors.Wrapf(err, "config %s", old.GorpKey())
+					return errors.Wrapf(err, "config %s", key)
 				}
 				if err = resolve(ctx, tx, slaves, &cfg); err != nil {
-					return errors.Wrapf(err, "config %s", old.GorpKey())
+					return errors.Wrapf(err, "config %s", key)
 				}
-				news = append(news, cfg)
+				news = append(news, &cfg)
 			}
-			return gorp.WrapWriter[uuid.UUID, O](tx).Set(ctx, news...)
+			return gorp.WrapWriter[uuid.UUID, PO](tx).Set(ctx, news...)
 		},
 	)
 }
@@ -193,12 +203,12 @@ func FindEntry(entries []Entry, name string) (Entry, bool) {
 
 // ReadSlaves returns the slaves among keys, read through snap. It reads nothing when
 // keys is empty.
-func ReadSlaves(
+func ReadSlaves[K comparable](
 	ctx context.Context,
 	snap gorp.Snapshot,
-	slaves Slaves,
-	keys []string,
-) (map[string]Slave, error) {
+	slaves Slaves[K],
+	keys []K,
+) (map[K]Slave, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}

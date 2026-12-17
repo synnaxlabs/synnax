@@ -43,6 +43,9 @@ type Rules struct {
 	Required       bool
 	// Finite refuses NaN and the infinities in a floating point field.
 	Finite bool
+	// NonNil refuses the nil UUID in a UUID field. Unlike Required, it also checks an
+	// optional field when the field is present.
+	NonNil bool
 	// Skip excludes the field from generated validation entirely, including recursion
 	// into it. Used for fields that hold a reference to another entity (e.g. a parent
 	// key or label keys) rather than embedded data to validate.
@@ -91,6 +94,8 @@ func Parse(domain resolution.Domain) *Rules {
 				rules.Required = true
 			case "finite":
 				rules.Finite = true
+			case "non_nil":
+				rules.NonNil = true
 			case "skip":
 				rules.Skip = true
 			case "increasing":
@@ -170,6 +175,26 @@ func Matches(domains map[string]resolution.Domain, lang string) *Match {
 	return m
 }
 
+// FieldMatches returns the pattern rule that field sets for lang, or the first one its
+// type chain sets when it sets none. It returns nil when neither sets one.
+func FieldMatches(field resolution.Field, table *resolution.Table, lang string) *Match {
+	if m := Matches(field.Domains, lang); m != nil {
+		return m
+	}
+	return TypeMatches(TypeChain(field.Type, table), lang)
+}
+
+// TypeMatches returns the first pattern rule that a type of chain sets for lang, or nil
+// when none sets one.
+func TypeMatches(chain []resolution.Type, lang string) *Match {
+	for _, t := range chain {
+		if m := Matches(t.Domains, lang); m != nil {
+			return m
+		}
+	}
+	return nil
+}
+
 // FieldRules returns the rules that apply to field: its own rules merged with the
 // TypeRules of its type chain. Skip comes from the field alone.
 func FieldRules(field resolution.Field, table *resolution.Table) *Rules {
@@ -224,6 +249,7 @@ func Merge(a, b *Rules) *Rules {
 	out := *a
 	out.Required = a.Required || b.Required
 	out.Finite = a.Finite || b.Finite
+	out.NonNil = a.NonNil || b.NonNil
 	out.Skip = a.Skip || b.Skip
 	out.MinLength = tighterLength(a.MinLength, b.MinLength, true)
 	out.MaxLength = tighterLength(a.MaxLength, b.MaxLength, false)
@@ -289,7 +315,8 @@ func IsEmpty(r *Rules) bool {
 	if r == nil {
 		return true
 	}
-	return !r.Required && !r.Finite && r.MinLength == nil && r.MaxLength == nil &&
-		r.MaxBytes == nil && len(r.Unique) == 0 && r.Increasing == nil && r.Min == nil &&
-		r.GT == nil && r.Max == nil && r.MultipleOf == nil && r.Pattern == nil
+	return !r.Required && !r.Finite && !r.NonNil && r.MinLength == nil &&
+		r.MaxLength == nil && r.MaxBytes == nil && len(r.Unique) == 0 &&
+		r.Increasing == nil && r.Min == nil && r.GT == nil && r.Max == nil &&
+		r.MultipleOf == nil && r.Pattern == nil
 }

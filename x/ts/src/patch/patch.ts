@@ -224,13 +224,14 @@ const descend = (
       continue;
     }
     if (!narrow.isObject(node)) throw notContainer(path.slice(0, depth));
-    const child = field(node, seg);
+    let child = field(node, seg);
     if (child == null) {
       if (!create) return null;
       created ??= { depth, wasNull: child === null };
-      node[seg] = {};
+      child = {};
+      node[seg] = child;
     }
-    node = node[seg];
+    node = child;
   }
   return { node, created };
 };

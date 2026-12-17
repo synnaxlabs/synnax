@@ -545,6 +545,9 @@ func synthesizeRetrieveTypes(c *analysisCtx) {
 		return
 	}
 	request = append(request, includeFields(records)...)
+	if request, ok = addRequestOptions(c, where, request); !ok {
+		return
+	}
 	if !checkRetrieveOptions(c, where, request) {
 		return
 	}
@@ -590,7 +593,9 @@ func pageFields(
 		fields = append(fields, optionalField(
 			"order",
 			resolution.TypeRef{Name: c.namespace + ".Order"},
-			fmt.Sprintf("sorts the %s. An absent order sorts them by key.", words),
+			fmt.Sprintf(
+				"sorts the %s. An absent order returns them in no set order.", words,
+			),
 		))
 	}
 	if hasCursor {
@@ -626,6 +631,44 @@ func includeFields(records []resolution.Field) []resolution.Field {
 		}
 	}
 	return fields
+}
+
+// addRequestOptions appends to request a bool option, false by default, for the name
+// and doc of each @request of where. It reports false when an option is malformed or
+// takes the name of another retrieve option.
+func addRequestOptions(
+	c *analysisCtx, where resolution.Type, request []resolution.Field,
+) ([]resolution.Field, bool) {
+	for _, expr := range where.Domains["request"].Expressions {
+		if len(expr.Values) != 1 || expr.Values[0].Kind != resolution.ValueKindString {
+			c.report(diagnostics.Errorf(
+				filterDef(where),
+				"filter %s: @request %s takes one doc string",
+				where.Name,
+				expr.Name,
+			))
+			return nil, false
+		}
+		name := casing.FieldSnake(expr.Name)
+		if name == oneOption || lo.ContainsBy(request, func(f resolution.Field) bool {
+			return f.Name == name
+		}) {
+			c.report(diagnostics.Errorf(
+				filterDef(where),
+				"filter %s: @request %s takes the name of another retrieve option",
+				where.Name,
+				expr.Name,
+			))
+			return nil, false
+		}
+		request = append(request, defaultField(
+			name,
+			resolution.TypeRef{Name: "bool"},
+			expr.Values[0].StringValue,
+			resolution.ExpressionValue{Kind: resolution.ValueKindBool},
+		))
+	}
+	return request, true
 }
 
 // checkRetrieveOptions reports whether no line of where shares a name with a request
@@ -740,6 +783,16 @@ func orderingTypes(
 	if !found {
 		return nil, false, true
 	}
+	if lo.ContainsBy(sorts, func(s resolution.Sort) bool { return s.Name == "key" }) {
+		c.report(diagnostics.Errorf(
+			def,
+			"filter %s: %s sorts by key, which the cursor holds as its key; drop "+
+				"@index sorted, since the key already orders ties",
+			where.Name,
+			target.Name,
+		))
+		return nil, false, false
+	}
 	singular := strings.ReplaceAll(casing.TypeSnake(target.Name), "_", " ")
 	if noun, ok := resolution.RetrieveNoun(target); ok {
 		singular = noun
@@ -834,7 +887,7 @@ func orderTypes(
 			requiredField(
 				"field",
 				resolution.TypeRef{Name: c.namespace + ".OrderField"},
-				"is the field to sort by. Records with equal values sort by key.",
+				"is the field to sort by. Records with equal values sort in storage order.",
 			),
 			defaultField(
 				"descending",
@@ -896,15 +949,42 @@ func retrieveResponse(
 	domains = atRequestOutput(layDomains(domains, where.Domains, "omit"), where)
 	return resolution.Type{
 		Name: "RetrieveResponse",
-		Form: resolution.StructForm{Fields: []resolution.Field{requiredField(
-			plural,
-			arrayOf(elem),
-			fmt.Sprintf("are the %s the request selects.", words),
-		)}},
+		Form: resolution.StructForm{Fields: []resolution.Field{
+			requiredField(
+				plural,
+				arrayOf(elem),
+				fmt.Sprintf("are the %s the request selects.", words),
+			),
+			seqField(),
+		}},
 		Domains: withDoc(domains, fmt.Sprintf(
 			"holds the %s a RetrieveRequest selects.", words,
 		)),
 	}, withVariantFields(target, fields, c.table), true
+}
+
+// seqField returns the field of a retrieve response that holds the number of the last
+// commit that the retrieve reads. TypeScript reads it as a number, which holds every
+// commit number that a Core reaches. A response with no seq holds none.
+func seqField() resolution.Field {
+	f := defaultField(
+		"seq",
+		resolution.TypeRef{Name: "uint64"},
+		"is the number of the last commit that the retrieve reads. The response "+
+			"holds each action batch with a seq at or below it.",
+		resolution.ExpressionValue{Kind: resolution.ValueKindInt},
+	)
+	f.Domains["ts"] = resolution.Domain{
+		Name: "ts",
+		Expressions: resolution.Expressions{{
+			Name: "type",
+			Values: []resolution.ExpressionValue{{
+				Kind:        resolution.ValueKindString,
+				StringValue: "number",
+			}},
+		}},
+	}
+	return f
 }
 
 // recordRef returns a reference to the records of target. A generic target's table

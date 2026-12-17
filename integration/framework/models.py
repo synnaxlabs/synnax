@@ -53,7 +53,7 @@ class SYMBOLS(Enum):
 
 @dataclass(frozen=True)
 class SynnaxConnection:
-    """Data class representing the Synnax connection parameters."""
+    """The Synnax connection parameters."""
 
     server_address: str = "localhost"
     port: int = 9090
@@ -68,7 +68,7 @@ class SynnaxConnection:
             port=self.port,
             username=self.username,
             password=self.password,
-            secure=self.secure,
+            insecure=not self.secure,
             ca_cert=self.ca_cert,
         )
 
@@ -89,6 +89,8 @@ class RunOptions:
     """Starts a Core of a test's own, such as one the test restarts."""
     driver_binary: Path | None = None
     """Starts a standalone Driver, which outlives a restart of its Core."""
+    release_driver_binary: Path | None = None
+    """A Driver stamped with a release minor, which a Core on another minor refuses."""
 
 
 DEFAULT_OPTIONS = RunOptions()
@@ -97,7 +99,7 @@ DEFAULT_OPTIONS = RunOptions()
 
 @dataclass
 class Test:
-    """Data class to store test execution results."""
+    """The result of one test."""
 
     test_name: str
     status: STATUS
@@ -106,8 +108,7 @@ class Test:
     error_traceback: str | None = None
     skip_reason: str | None = None
     range: sy.Range | None = None
-    # Unix-timestamp seconds bounding the test's wall-clock execution. Populated
-    # by ExecutionClient; used by summary.json and by per-test server-log slicing.
+    # Unix-timestamp seconds bounding the test's wall-clock execution.
     started_at: float | None = None
     ended_at: float | None = None
     # Absolute path to this test's bundle subdirectory under the run dir.

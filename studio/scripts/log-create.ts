@@ -20,7 +20,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   try {
     const { page } = session;
     const [channel] = fixture.channels;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.clearPanel(session);
     await session.moveTo({ x: 800, y: 450 });
 

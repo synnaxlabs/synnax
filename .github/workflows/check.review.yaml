@@ -11,22 +11,21 @@
 # finished Sedosaur review of the head with a 5/5 score, and for review/human an
 # approval. The job itself always succeeds: a pull request that still waits gets a
 # pending status, not a failed run and its email. Relay - Pull request and Relay -
-# Review dispatch this on each change to a pull request, and the check_run trigger
-# re-reports the gate when the Sedosaur review lands after the push. The status trigger
-# re-reports it when CLA Assistant reports on a fork. Check - Review queue reports the
-# gate of a merge group. Runs for one pull request queue behind each
-# other instead of cancelling, so a run never posts a verdict older than one already
-# posted. Every trigger runs a workflow from a branch of the repository, never from the
-# pull request, and the gate script comes from main, so a pull request cannot edit the
-# gate it is judged by, and a release branch gets the gate of main; no pull request code
-# runs here.
+# Review dispatch this on each change to a pull request, and Review - Sedosaur and
+# Dismiss - Sedosaur dispatch it after they write a Sedosaur check run. CI and CodeQL
+# dispatch it when their required check passes. The status trigger re-reports it when
+# CLA Assistant reports on a fork or on a Dependabot push, which Relay - Pull request
+# skips. Check - Review queue reports the gate of a merge group. Runs for one pull
+# request queue behind each other instead of cancelling, so a run never posts a verdict
+# older than one already posted. When the gate passes, a second job requests a review of
+# a review/human pull request that a bot opened, once it is ready, since no author will.
+# Every trigger runs a workflow from a branch of the repository, never from the pull
+# request, and the scripts come from main, so a pull request cannot edit the gate it is
+# judged by, and a release branch gets the gate of main; no pull request code runs here.
 
 name: Check - Review
 
 on:
-  check_run:
-    types:
-      - completed
   status:
   workflow_dispatch:
     inputs:
@@ -43,25 +42,29 @@ permissions:
 # A run that will skip gets its own group, so it never displaces a pending real one.
 concurrency:
   group:
-    ${{ github.workflow }}-${{ (github.event_name == 'check_run' &&
-    github.event.check_run.name != 'Sedosaur Review') && github.run_id ||
-    (github.event_name == 'status' && github.event.context != 'license/cla') &&
-    github.run_id || github.event.check_run.pull_requests[0].number || inputs.pr ||
-    github.event.sha }}
+    ${{ github.workflow }}-${{ (github.event_name == 'status' && (github.event.context
+    != 'license/cla' || github.event.branches[0] &&
+    !startsWith(github.event.branches[0].name, 'dependabot/'))) && github.run_id ||
+    inputs.pr || github.event.sha }}
   cancel-in-progress: false
 
 jobs:
   gate:
     # The ruleset matches check runs by name too, so a skipped job named Review gate
-    # would block the merge.
+    # would block the merge. CLA Assistant reports on every pull request, but only a
+    # fork, on no branch of the repository, and Dependabot, which Relay - Pull request
+    # skips, need the status to start the gate.
     name: Report review gate
     if:
-      github.event_name == 'workflow_dispatch' || (github.event_name == 'check_run' &&
-      github.event.check_run.name == 'Sedosaur Review' &&
-      github.event.check_run.pull_requests[0]) || (github.event_name == 'status' &&
-      github.event.context == 'license/cla')
-    runs-on: ubuntu-latest
+      github.event_name == 'workflow_dispatch' || (github.event.context == 'license/cla'
+      && (!github.event.branches[0] || startsWith(github.event.branches[0].name,
+      'dependabot/')))
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
+    outputs:
+      pr: ${{ steps.pull.outputs.number }}
+      sha: ${{ steps.report.outputs.sha }}
+      state: ${{ steps.report.outputs.state }}
     steps:
       # A release branch keeps the scripts it was cut with, so they judge nothing.
       - name: Checkout the main scripts
@@ -75,7 +78,7 @@ jobs:
         id: pull
         env:
           GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.check_run.pull_requests[0].number || inputs.pr }}
+          NUMBER: ${{ inputs.pr }}
           STATUS_SHA: ${{ github.event.sha }}
         # A status names only a commit, so the step finds the pull request it heads.
         run: |
@@ -94,25 +97,32 @@ jobs:
             echo "not a pull request number: $NUMBER" >&2
             exit 1
           fi
-          .github/scripts/gh_api.sh "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}" \
-            --jq '"number=\(.number)", "sha=\(.head.sha)"' \
-            >> "$GITHUB_OUTPUT"
+          echo "number=$NUMBER" >> "$GITHUB_OUTPUT"
 
       - name: Report the review gate status
+        id: report
         if: steps.pull.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.pull.outputs.number }}
-          SHA: ${{ steps.pull.outputs.sha }}
         run: |
-          IFS=$'\t' read -r state description \
+          IFS=$'\t' read -r state description SHA \
             < <(.github/scripts/check_review.sh "$PR")
           echo "$state: $description"
+          {
+            echo "state=$state"
+            echo "sha=$SHA"
+          } >> "$GITHUB_OUTPUT"
           # GitHub keeps 1000 statuses per commit and context, and the sweep repeats.
-          current=$(.github/scripts/gh_api.sh \
-            "repos/${GITHUB_REPOSITORY}/commits/${SHA}/status?per_page=100" \
-            --jq '.statuses[] | select(.context == "Review gate")
-              | "\(.state)\t\(.description)"')
+          # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
+          query='query($owner: String!, $name: String!, $oid: GitObjectID!) {
+            repository(owner: $owner, name: $name) { object(oid: $oid) {
+              ... on Commit { status { context(name: "Review gate") {
+                state description } } } } } }'
+          current=$(.github/scripts/gh_api.sh graphql -f query="$query" \
+            -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
+            -f oid="$SHA" --jq '.data.repository.object.status.context // empty
+              | "\(.state | ascii_downcase)\t\(.description)"')
           if [ "$current" = "$state"$'\t'"$description" ]; then
             exit 0
           fi
@@ -128,3 +138,33 @@ jobs:
             --jq '.statuses[] | select(.context == "Review gate") | .state')
           echo "posted status after the error: ${posted:-none}"
           [ "$posted" = "$state" ]
+
+  # The gate passes once the tier and Sedosaur hold, which can be hours before CI ends,
+  # so the script checks the rest of a ready pull request before it asks anyone.
+  request:
+    name: Request a review
+    needs: gate
+    if: needs.gate.outputs.state == 'success'
+    runs-on: [self-hosted, control]
+    permissions:
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: write
+      statuses: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the main scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Request a review of a ready bot pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.gate.outputs.pr }}
+          REVIEWER: ${{ vars.AGENT_REVIEWER || 'pjdotson' }}
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: python3 .github/scripts/request_review.py "$PR" "$SHA"

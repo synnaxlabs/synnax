@@ -7,15 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { singleton } from "@/singleton";
 
 const ERROR_DISCRIMINATOR = "sy_x_error";
 
 /**
- * @returns general function that returns true if an error matches a set of
- * abstracted criteria
+ * @returns general function that returns true if an error matches a set of abstracted
+ * criteria
  */
 export type Matcher = (e: unknown) => boolean;
 
@@ -72,15 +72,15 @@ export interface TypedClass extends Matchable {
    * creates a new subclass of the error that extends its type. So if the type of this
    * class is `dog` and subType is `labrador`, the type of the new class will be
    * `dog.labrador`.
-   * @returns a new TypedErrorClass.
+   * @returns a new TypedClass.
    */
   sub: (subType: string) => TypedClass;
 }
 
 /**
  * @param type - the error type to match
- * @returns a function that matches errors of the given type. Returns true if
- * the provided instance of Error or a string message contains the provided error type.
+ * @returns a function that matches errors of the given type. Returns true if the
+ * provided instance of Error or a string message contains the provided error type.
  */
 const createTypeMatcher =
   (type: string): Matcher =>
@@ -107,12 +107,12 @@ const createExactMatcher =
     e.type === type;
 
 /**
- * Creates a new class definition that implements the TypedErrorClass interface.
+ * Creates a new class definition that implements the TypedClass interface.
  * @param type - the type of the error.
- * @returns a new TypedErrorClass.
+ * @returns a new TypedClass.
  * @example
  * ```ts
- * class MyError extends createTypedError("my_error") {}
+ * class MyError extends createTyped("my_error") {}
  * ```
  */
 export const createTyped = (type: string): TypedClass =>
@@ -224,6 +224,12 @@ class Registry {
   private readonly providers: Provider[] = [];
 
   register(provider: Provider): void {
+    if (
+      this.providers.some(
+        (p) => p.encode === provider.encode && p.decode === provider.decode,
+      )
+    )
+      return;
     this.providers.push(provider);
   }
 
@@ -258,7 +264,10 @@ class Registry {
 
 const getRegistry = singleton.define("synnax-error-registry", () => new Registry());
 
-/** Registers an encode/decode pair so its error type survives the wire. */
+/**
+ * Registers an encode/decode pair so its error type survives the wire. A second call
+ * with the same pair does nothing.
+ */
 export const register = ({ encode, decode }: Provider): void =>
   getRegistry().register({ encode, decode });
 

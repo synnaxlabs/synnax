@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var errRefused = errors.New("refused")
@@ -47,7 +46,7 @@ func stored(db kv.DB, key string) bool {
 
 var _ = Describe("DB", func() {
 	var db *hookkv.DB
-	BeforeEach(func() { db = hookkv.Wrap(DeferClose(memkv.New())) })
+	BeforeEach(func() { db = DeferClose(hookkv.New()) })
 
 	It("Should commit a transaction that no hook intercepts", func(ctx SpecContext) {
 		Expect(set(ctx, db, "a")).To(Succeed())
@@ -82,6 +81,43 @@ var _ = Describe("DB", func() {
 				To(MatchError(errRefused))
 			Expect(keyed).To(BeFalse())
 		},
+	)
+
+	DescribeTable(
+		"Should fail an operation on a marked key until remove",
+		func(ctx SpecContext, op hookkv.Op, run func(kv.Tx, []byte) error) {
+			Expect(set(ctx, db, "x-mark-x")).To(Succeed())
+			remove := db.FailOp(op, []byte("mark"), errRefused)
+			tx := db.OpenTx()
+			Expect(run(tx, []byte("x-mark-x"))).To(MatchError(errRefused))
+			Expect(run(tx, []byte("other"))).To(Succeed())
+			remove()
+			Expect(run(tx, []byte("x-mark-x"))).To(Succeed())
+			Expect(tx.Close()).To(Succeed())
+		},
+		Entry("a get", hookkv.OpGet, func(tx kv.Tx, key []byte) error {
+			_, closer, err := tx.Get(key)
+			if errors.Is(err, query.ErrNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			return closer.Close()
+		}),
+		Entry("an iterator", hookkv.OpIterate, func(tx kv.Tx, key []byte) error {
+			it, err := tx.OpenIterator(kv.IteratorOptions{LowerBound: key})
+			if err != nil {
+				return err
+			}
+			return it.Close()
+		}),
+		Entry("a set", hookkv.OpSet, func(tx kv.Tx, key []byte) error {
+			return tx.Set(context.Background(), key, []byte("value"))
+		}),
+		Entry("a delete", hookkv.OpDelete, func(tx kv.Tx, key []byte) error {
+			return tx.Delete(context.Background(), key)
+		}),
 	)
 
 	Describe("Hold", func() {

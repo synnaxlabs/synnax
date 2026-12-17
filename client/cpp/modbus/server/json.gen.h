@@ -23,7 +23,8 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::modbus::server {
 
@@ -150,6 +151,7 @@ inline x::json::json BaseLocation::to_json() const {
 
 inline Read Read::parse(x::json::Parser parser) {
     return Read{
+        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .location = parse_location(parser.child("location")),
         .index = parser.required_field<::synnax::channel::Key>("index"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
@@ -158,6 +160,7 @@ inline Read Read::parse(x::json::Parser parser) {
 
 inline x::json::json Read::to_json() const {
     x::json::json j = x::json::json::object();
+    j["key"] = this->key;
     j["location"] = ::synnax::modbus::server::to_json(this->location);
     j["index"] = this->index;
     j["channel"] = this->channel;
@@ -166,6 +169,7 @@ inline x::json::json Read::to_json() const {
 
 inline Write Write::parse(x::json::Parser parser) {
     return Write{
+        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .location = parse_write_location(parser.child("location")),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
@@ -173,6 +177,7 @@ inline Write Write::parse(x::json::Parser parser) {
 
 inline x::json::json Write::to_json() const {
     x::json::json j = x::json::json::object();
+    j["key"] = this->key;
     j["location"] = ::synnax::modbus::server::to_json(this->location);
     j["channel"] = this->channel;
     return j;
@@ -244,6 +249,14 @@ inline Server Server::parse(x::json::Parser parser) {
             result.reads,
             [](const auto &item) { return item.channel; }
         );
+    if (!parser.field_has_err("reads"))
+        x::json::check_unique(
+            parser,
+            "reads",
+            "key",
+            result.reads,
+            [](const auto &item) { return item.key; }
+        );
     if (!parser.field_has_err("writes"))
         x::json::check_unique(
             parser,
@@ -251,6 +264,14 @@ inline Server Server::parse(x::json::Parser parser) {
             "channel",
             result.writes,
             [](const auto &item) { return item.channel; }
+        );
+    if (!parser.field_has_err("writes"))
+        x::json::check_unique(
+            parser,
+            "writes",
+            "key",
+            result.writes,
+            [](const auto &item) { return item.key; }
         );
     return result;
 }
@@ -345,12 +366,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .servers = parser.field<std::vector<Server>>("servers", std::vector<Server>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["servers"] = x::json::to_array(this->servers);
+    j["seq"] = this->seq;
     return j;
 }
 
@@ -377,7 +400,7 @@ inline RtuConnection RtuConnection::parse(x::json::Parser parser) {
     RtuConnection result;
     static_cast<BaseConnection &>(result) = BaseConnection::parse(parser);
     result.serial_port = parser.required_field<std::string>("serial_port");
-    result.baud_rate = parser.field<BaudRate>("baud_rate", BaudRate::B19200);
+    result.baud_rate = parser.field<BaudRate>("baud_rate", BaudRate::B19200_);
     result.parity = parser.field<std::string>("parity", "even");
     result.stop_bits = parser.field<StopBits>("stop_bits", StopBits::One);
     result.unit_id = parser.field<std::uint8_t>("unit_id", 1);

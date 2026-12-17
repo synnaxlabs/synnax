@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -39,7 +40,7 @@ var _ = Describe("Codec", func() {
 				Key:          v3.Key(2),
 				Name:         "test_2",
 				Embedded:     true,
-				Integrations: []string{"test_4"},
+				Integrations: []v3.Integration{v3.Integration("arc")},
 				Version:      new(string("test_5")),
 				Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 				Role:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
@@ -48,7 +49,7 @@ var _ = Describe("Codec", func() {
 				Key:          v3.Key(0),
 				Name:         "",
 				Embedded:     false,
-				Integrations: []string{},
+				Integrations: []v3.Integration{},
 				Version:      nil,
 				Group:        nil,
 				Role:         uuid.Nil(),
@@ -57,12 +58,16 @@ var _ = Describe("Codec", func() {
 				Key:          v3.Key(2),
 				Name:         "test_2",
 				Embedded:     true,
-				Integrations: []string{},
+				Integrations: []v3.Integration{},
 				Version:      new(string("test_5")),
 				Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 				Role:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.Rack]()).To(Equal("Rack"))
+			Expect(types.Name[*v3.Rack]()).To(Equal("Rack"))
+		})
 	})
 })
 
@@ -71,7 +76,7 @@ func BenchmarkEncodeDecodeRack(b *testing.B) {
 		Key:          v3.Key(2),
 		Name:         "test_2",
 		Embedded:     true,
-		Integrations: []string{"test_4"},
+		Integrations: []v3.Integration{v3.Integration("arc")},
 		Version:      new(string("test_5")),
 		Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 		Role:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
@@ -97,7 +102,7 @@ func FuzzDecodeRack(f *testing.F) {
 			Key:          v3.Key(2),
 			Name:         "test_2",
 			Embedded:     true,
-			Integrations: []string{"test_4"},
+			Integrations: []v3.Integration{v3.Integration("arc")},
 			Version:      new(string("test_5")),
 			Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 			Role:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
@@ -113,7 +118,7 @@ func FuzzDecodeRack(f *testing.F) {
 			Key:          v3.Key(0),
 			Name:         "",
 			Embedded:     false,
-			Integrations: []string{},
+			Integrations: []v3.Integration{},
 			Version:      nil,
 			Group:        nil,
 			Role:         uuid.Nil(),
@@ -129,7 +134,7 @@ func FuzzDecodeRack(f *testing.F) {
 			Key:          v3.Key(2),
 			Name:         "test_2",
 			Embedded:     true,
-			Integrations: []string{},
+			Integrations: []v3.Integration{},
 			Version:      new(string("test_5")),
 			Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 			Role:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),

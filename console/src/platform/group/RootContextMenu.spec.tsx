@@ -14,7 +14,7 @@ import {
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
@@ -54,7 +54,7 @@ describe("Group.RootContextMenu", () => {
     expect(await screen.findByText("New group")).toBeTruthy();
   });
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should withhold the new group item from a %s",
     async (role) => {
       await renderMenus(await roles.get(role));

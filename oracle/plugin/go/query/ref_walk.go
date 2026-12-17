@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
+	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
@@ -25,7 +26,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// stepKind is the kind of one step from an entry to a @ref field it holds.
+// stepKind is the kind of one step from an entry to a @ref or @search field it holds.
 type stepKind uint8
 
 const (
@@ -37,12 +38,11 @@ const (
 	stepMap
 	// stepVariant switches a union to one of its variants.
 	stepVariant
-	// stepLeaf reads the @ref field itself, or the value it reaches when field is
-	// empty.
+	// stepLeaf reads the field itself, or the value it reaches when field is empty.
 	stepLeaf
 )
 
-// refStep is one step from an entry to a @ref field it holds.
+// refStep is one step from an entry to a @ref or @search field it holds.
 type refStep struct {
 	kind stepKind
 	// field is the Go name of the field a field or leaf step reads.
@@ -58,6 +58,9 @@ type refStep struct {
 	// union and variant name the union type and the variant a variant step switches to.
 	union   resolution.Type
 	variant string
+	// reset is the empty variant that the field holding the union of a variant step
+	// defaults to, when that is another variant. A detach resets the union to it.
+	reset string
 }
 
 func (s refStep) id() string {
@@ -184,7 +187,7 @@ func (w *refWalker) walk(typ resolution.Type) ([]*walkedRef, error) {
 	case resolution.StructForm:
 		err = w.walkStruct(typ, nil, nil)
 	case resolution.UnionForm:
-		err = w.walkUnion(typ, form, nil, nil)
+		err = w.walkUnion(typ, form, nil, nil, "")
 	default:
 		err = errors.Newf(
 			"%s: @retrieve references needs a struct or a union",
@@ -203,7 +206,7 @@ func (w *refWalker) walkStruct(
 	path []string,
 ) error {
 	if w.onPath.Contains(typ.QualifiedName) {
-		if w.holdsRef(typ, make(set.Set[string])) {
+		if holds(typ, w.table, refdomain.Declares) {
 			return errors.Newf(
 				"%s: @ref fields inside the recursive type %s are not supported",
 				typ.QualifiedName,
@@ -335,9 +338,26 @@ func (w *refWalker) walkBelow(
 		}
 		return w.walkStruct(resolved, next, path)
 	case resolution.UnionForm:
-		return w.walkUnion(resolved, form, next, path)
+		reset := ""
+		if !isSlice && !isMap && !f.Optional {
+			reset = w.emptyDefault(f, form)
+		}
+		return w.walkUnion(resolved, form, next, path, reset)
 	}
 	return nil
+}
+
+// emptyDefault returns the variant of form that f defaults to when that variant has no
+// fields, or nothing.
+func (w *refWalker) emptyDefault(f resolution.Field, form resolution.UnionForm) string {
+	if f.Default == nil || f.Default.Kind != resolution.ValueKindIdent {
+		return ""
+	}
+	uv, ok := validation.ResolveUnionVariant(f.Default.IdentValue, f.Type, w.table)
+	if !ok || len(resolver.VariantFields(form, uv.Variant, "go", w.table)) > 0 {
+		return ""
+	}
+	return uv.Variant.Name
 }
 
 func (w *refWalker) walkUnion(
@@ -345,9 +365,10 @@ func (w *refWalker) walkUnion(
 	form resolution.UnionForm,
 	steps []refStep,
 	path []string,
+	reset string,
 ) error {
 	if w.onPath.Contains(union.QualifiedName) {
-		if w.holdsRef(union, make(set.Set[string])) {
+		if holds(union, w.table, refdomain.Declares) {
 			return errors.Newf(
 				"%s: @ref fields inside the recursive type %s are not supported",
 				union.QualifiedName,
@@ -364,6 +385,9 @@ func (w *refWalker) walkUnion(
 			union:   union,
 			variant: v.Name,
 		})
+		if v.Name != reset {
+			next[len(next)-1].reset = reset
+		}
 		for _, of := range resolver.VariantFields(form, v, "go", w.table) {
 			if err := w.walkField(of.Owner, of.Field, next, path); err != nil {
 				return err
@@ -373,41 +397,56 @@ func (w *refWalker) walkUnion(
 	return nil
 }
 
-// holdsRef reports whether typ holds a @ref field anywhere in its fields.
-func (w *refWalker) holdsRef(typ resolution.Type, seen set.Set[string]) bool {
-	if seen.Contains(typ.QualifiedName) {
-		return false
-	}
-	seen.Add(typ.QualifiedName)
-	var fields []resolution.Field
-	switch form := typ.Form.(type) {
-	case resolution.StructForm:
-		fields = resolution.UnifiedFields(typ, w.table)
-	case resolution.UnionForm:
-		for _, v := range form.Variants {
-			for _, of := range resolver.VariantFields(form, v, "go", w.table) {
-				fields = append(fields, of.Field)
+// holds reports whether typ holds a field that declares reports true for, anywhere in
+// its fields and in the structs and unions below them.
+func holds(
+	typ resolution.Type,
+	table *resolution.Table,
+	declares func(resolution.Field) bool,
+) bool {
+	seen := make(set.Set[string])
+	var visit func(typ resolution.Type) bool
+	visit = func(typ resolution.Type) bool {
+		if seen.Contains(typ.QualifiedName) {
+			return false
+		}
+		seen.Add(typ.QualifiedName)
+		var fields []resolution.Field
+		switch form := typ.Form.(type) {
+		case resolution.StructForm:
+			fields = resolution.UnifiedFields(typ, table)
+		case resolution.UnionForm:
+			for _, v := range form.Variants {
+				for _, of := range resolver.VariantFields(form, v, "go", table) {
+					fields = append(fields, of.Field)
+				}
 			}
 		}
+		return slices.ContainsFunc(fields, func(f resolution.Field) bool {
+			if declares(f) {
+				return true
+			}
+			t, ok := heldType(f, table)
+			return ok && visit(t)
+		})
 	}
-	for _, f := range fields {
-		if refdomain.Declares(f) {
-			return true
-		}
-		elem := f.Type
-		if elem.Name == "Array" && len(elem.TypeArgs) == 1 {
-			elem = elem.TypeArgs[0]
-		} else if isMapType(elem) {
-			elem = elem.TypeArgs[1]
-		}
-		if t, _, ok := resolution.Dealias(elem, w.table); ok && w.holdsRef(t, seen) {
-			return true
-		}
-	}
-	return false
+	return visit(typ)
 }
 
-// siteCount returns the number of sites the walk has found.
+// heldType returns the type whose fields f holds: the type of f, of its elements, or of
+// its values.
+func heldType(f resolution.Field, table *resolution.Table) (resolution.Type, bool) {
+	elem := f.Type
+	switch {
+	case elem.Name == "Array" && len(elem.TypeArgs) == 1:
+		elem = elem.TypeArgs[0]
+	case isMapType(elem):
+		elem = elem.TypeArgs[1]
+	}
+	typ, _, ok := resolution.Dealias(elem, table)
+	return typ, ok
+}
+
 func (w *refWalker) siteCount() int {
 	n := 0
 	for _, r := range w.refs {
@@ -453,7 +492,6 @@ func declarer(typ resolution.Type, name string, table *resolution.Table) string 
 	return typ.QualifiedName
 }
 
-// isMapType reports whether ref is a map.
 func isMapType(ref resolution.TypeRef) bool {
 	return ref.Name == "Map" && len(ref.TypeArgs) == 2
 }
@@ -475,14 +513,18 @@ func leafModeOf(f resolution.Field, isSlice bool) leafMode {
 // Detach, and Retarget functions.
 type nestedRef struct {
 	refInfo
-	// KeyType and EntryType are the Go types of the key and of the holding entry.
-	KeyType   string
-	EntryType string
+	// KeyType is the Go type of the key of the holding entry.
+	KeyType string
+	// entryForm is the form of the holding entry.
+	entryForm
 	// TargetsBody is the body of the reference's Targets function.
 	TargetsBody string
-	// DetachBody is the body of the reference's Detach function, empty when the
-	// reference cannot drop a target.
+	// DetachBody is the body of the reference's Detach function, empty when a site of
+	// the reference can neither drop a target nor reset the union that holds it.
 	DetachBody string
+	// DropBody is the body of the reference's Drop function, empty when a site of the
+	// reference holds its field outside every array and map.
+	DropBody string
 	// InlineBody is the body of the reference's Inline function, empty unless OnDelete
 	// is "Inline".
 	InlineBody string
@@ -495,7 +537,8 @@ type nestedRef struct {
 	usesStrconv, usesFmt bool
 }
 
-// renderer writes the Go code that walks the sites of one reference.
+// renderer writes the Go code that walks the sites of one reference, or the sites of
+// the @search fields below the top-level fields of a type.
 type renderer struct {
 	r                    *resolver.Resolver
 	ctx                  *resolver.Context
@@ -520,7 +563,7 @@ func (rd *renderer) target(expr string) string {
 	return fmt.Sprintf("gorp.Target{Table: string(%s.Type), Key: %s.Key}", expr, expr)
 }
 
-// stepNode is a node of the tree that the sites of one reference form.
+// stepNode is a node of the tree that the steps of a set of sites form.
 type stepNode struct {
 	step     refStep
 	children []*stepNode
@@ -844,11 +887,106 @@ func (rd *renderer) locateLeaf(
 	}
 }
 
-// detachBody returns the code that removes the target t from e, or nothing when the
-// sites of ref hold no array or map to remove a required field's element or entry from.
+// detachBody returns the code that removes the target t from e or resets the union
+// that holds it to its empty default. It returns nothing when a site of ref can do
+// neither.
 func (rd *renderer) detachBody(ref *walkedRef) string {
+	if mode := ref.sites[0].mode; mode != leafRequired {
+		return rd.detachLeafBody(ref, mode)
+	}
+	var resets []refSite
+	drops := &walkedRef{path: ref.path}
+	for _, s := range ref.sites {
+		if resetAt(s.steps) >= 0 {
+			resets = append(resets, s)
+		} else {
+			drops.sites = append(drops.sites, s)
+		}
+	}
+	var b strings.Builder
+	if len(drops.sites) > 0 {
+		drop := rd.dropBody(drops)
+		if drop == "" {
+			return ""
+		}
+		b.WriteString(drop)
+	}
+	rd.resetBody(&b, resets)
+	return b.String()
+}
+
+// resetAt returns the index of the variant step whose union a detach resets to its
+// default in place of dropping an element: the one nearest the leaf, when no array or
+// map sits between them. It returns -1 when there is none.
+func resetAt(steps []refStep) int {
+	for i, st := range slices.Backward(steps) {
+		switch {
+		case st.kind == stepArray || st.kind == stepMap:
+			return -1
+		case st.kind == stepVariant && st.reset != "":
+			return i
+		}
+	}
+	return -1
+}
+
+// resetBody writes to b the code that resets each union of sites whose variant holds
+// the target t to the empty variant its field defaults to.
+func (rd *renderer) resetBody(b *strings.Builder, sites []refSite) {
+	var groups []elemGroup
+	for _, s := range sites {
+		at := resetAt(s.steps)
+		head := append(slices.Clone(s.steps[:at]), refStep{kind: stepLeaf})
+		i := slices.IndexFunc(groups, func(g elemGroup) bool {
+			return slices.EqualFunc(g.prefix, head, func(a, b refStep) bool {
+				return a.id() == b.id()
+			})
+		})
+		if i < 0 {
+			groups = append(groups, elemGroup{prefix: head})
+			i = len(groups) - 1
+		}
+		groups[i].suffixes = append(groups[i].suffixes, s.steps[at:])
+	}
+	for _, g := range groups {
+		variant := g.suffixes[0][0]
+		reset := variant
+		reset.variant = variant.reset
+		rd.walk(
+			b,
+			buildTree([][]refStep{g.prefix}),
+			"e",
+			walkWrite,
+			nil,
+			func(b *strings.Builder, union string, _ []string) {
+				rd.walk(
+					b,
+					buildTree(g.suffixes),
+					union,
+					walkRead,
+					nil,
+					func(b *strings.Builder, expr string, _ []string) {
+						fmt.Fprintf(
+							b,
+							"if %s == t {\n%s.Variant = %s{}\n}\n",
+							rd.operand(expr),
+							union,
+							rd.variantGoType(reset),
+						)
+					},
+				)
+			},
+		)
+	}
+}
+
+// dropBody returns the code that removes from e each array element or map entry that
+// holds the target t: the key itself for an array or map of keys, or else the nearest
+// element or entry above the field. It returns nothing when a site of ref holds its
+// field outside every array and map.
+func (rd *renderer) dropBody(ref *walkedRef) string {
 	mode := ref.sites[0].mode
-	if mode != leafRequired {
+	if mode == leafSlice || mode == leafMap {
 		return rd.detachLeafBody(ref, mode)
 	}
 	groups, ok := elemGroups(ref)
@@ -857,7 +995,7 @@ func (rd *renderer) detachBody(ref *walkedRef) string {
 	}
 	var b strings.Builder
 	for _, g := range groups {
-		rd.detachElemBody(&b, g)
+		rd.detachElemBody(&b, g, mode)
 	}
 	return b.String()
 }
@@ -878,7 +1016,7 @@ func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 				fmt.Fprintf(
 					b,
 					"if %s == t {\n%s = %s\n}\n",
-					rd.target(expr),
+					rd.operand(expr),
 					expr,
 					rd.info.Zero,
 				)
@@ -887,7 +1025,7 @@ func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 					b,
 					"if %s != nil && %s == t {\n%s = nil\n}\n",
 					expr,
-					rd.target("*"+expr),
+					rd.operand("*"+expr),
 					expr,
 				)
 			case leafSlice:
@@ -963,9 +1101,9 @@ func elemGroups(ref *walkedRef) ([]elemGroup, bool) {
 	return groups, true
 }
 
-// detachElemBody writes to b the code that removes each element that holds the target
-// t from the array or map of g.
-func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup) {
+// detachElemBody writes to b the code that removes each element that holds the target t
+// from the array or map of g, whose field holds targets in mode.
+func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup, mode leafMode) {
 	container := g.prefix[len(g.prefix)-1]
 	elem := rd.r.ResolveTypeRef(container.elem, rd.ctx)
 	holder := g.prefix[len(g.prefix)-2]
@@ -1009,7 +1147,16 @@ func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup) {
 				walkRead,
 				nil,
 				func(b *strings.Builder, expr string, _ []string) {
-					fmt.Fprintf(b, "if %s == t {\nreturn true\n}\n", rd.target(expr))
+					if mode == leafOptional {
+						fmt.Fprintf(
+							b,
+							"if %s != nil && %s == t {\nreturn true\n}\n",
+							expr,
+							rd.operand("*"+expr),
+						)
+						return
+					}
+					fmt.Fprintf(b, "if %s == t {\nreturn true\n}\n", rd.operand(expr))
 				},
 			)
 			b.WriteString("return false\n})\n")
@@ -1192,9 +1339,10 @@ func (rd *renderer) inlineBody(ref *walkedRef) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(
 		&b,
-		"var target %s\nif err := gorp.NewRetrieve[%s, %s]().\n"+
-			"Where(gorp.MatchKeys[%s, %s](t)).\nEntry(&target).\n"+
-			"Exec(ctx, tx); err != nil {\nreturn err\n}\n",
+		"var target %s\nif err := gorp.BindValue(\n"+
+			"gorp.NewRetrieve[%s, *%s]().\n"+
+			"Where(gorp.MatchKeys[%s, *%s](t)),\n"+
+			"&target,\n).Exec(ctx, tx); err != nil {\nreturn err\n}\n",
 		rd.info.TargetGoType,
 		rd.info.ElemGoType,
 		rd.info.TargetGoType,
@@ -1275,11 +1423,12 @@ func sameReference(a, b refInfo) bool {
 }
 
 // renderNestedRefs renders the references that walked found on typ, whose entries have
-// the Go type entryType and keys of the Go type keyType.
+// the form entry and keys of the Go type keyType.
 func renderNestedRefs(
 	typ resolution.Type,
 	walked []*walkedRef,
-	ownTable, keyType, entryType string,
+	ownTable, keyType string,
+	entry entryForm,
 	rt resourceTypes,
 	table *resolution.Table,
 	r *resolver.Resolver,
@@ -1294,7 +1443,7 @@ func renderNestedRefs(
 		}
 		if split {
 			parts, err := renderNestedRefs(
-				typ, ref.byVariant(), ownTable, keyType, entryType, rt, table, r, ctx,
+				typ, ref.byVariant(), ownTable, keyType, entry, rt, table, r, ctx,
 			)
 			if err != nil {
 				return nil, err
@@ -1311,7 +1460,7 @@ func renderNestedRefs(
 		nr := nestedRef{
 			refInfo:     info,
 			KeyType:     keyType,
-			EntryType:   entryType,
+			entryForm:   entry,
 			TargetsBody: rd.targetsBody(ref),
 		}
 		switch info.OnDelete {
@@ -1328,6 +1477,9 @@ func renderNestedRefs(
 		}
 		nr.RetargetBody = rd.retargetBody(ref.tree(), mode)
 		nr.LocateBody = rd.locateBody(ref)
+		if info.Drops() {
+			nr.DropBody = rd.dropBody(ref)
+		}
 		nr.usesSlices, nr.usesMaps = rd.usesSlices, rd.usesMaps
 		nr.usesStrconv, nr.usesFmt = rd.usesStrconv, rd.usesFmt
 		out = append(out, nr)
@@ -1359,7 +1511,7 @@ func walkedRefInfo(
 	}
 	inElem := mode == leafMap || mode == leafRequired && !slices.ContainsFunc(
 		ref.sites,
-		func(s refSite) bool { return !s.inElem() },
+		func(s refSite) bool { return !s.inElem() && resetAt(s.steps) < 0 },
 	)
 	extract := func(s refSite) (refInfo, error) {
 		named := s.field
@@ -1399,6 +1551,7 @@ type referencesInfo struct {
 	GoName  string
 	KeyType string
 	Refs    []nestedRef
+	entryForm
 }
 
 // FuncName returns the name of the unexported function that returns the references.
@@ -1466,13 +1619,19 @@ func extractReferencesInfo(
 		)
 	}
 	goName := naming.GetGoName(typ)
+	entry := entryForm{name: goName}
 	keyType := r.ResolveTypeRef(keyField.Type, ctx)
 	ownTable := plugindomain.GetStringFromType(typ, resourceDomain, "type")
 	refs, err := renderNestedRefs(
-		typ, walked, ownTable, keyType, goName, rt, table, r, ctx,
+		typ, walked, ownTable, keyType, entry, rt, table, r, ctx,
 	)
 	if err != nil {
 		return referencesInfo{}, err
 	}
-	return referencesInfo{GoName: goName, KeyType: keyType, Refs: refs}, nil
+	return referencesInfo{
+		GoName:    goName,
+		KeyType:   keyType,
+		Refs:      refs,
+		entryForm: entry,
+	}, nil
 }

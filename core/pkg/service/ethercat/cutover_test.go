@@ -10,10 +10,12 @@
 package ethercat_test
 
 import (
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -21,13 +23,18 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // variant returns v as a T, and fails the spec when v is not one.
@@ -45,6 +52,7 @@ var _ = Describe("Cutover", func() {
 		statuses *status.Service
 		devices  *device.Service
 		channels *channel.Service
+		groups   *group.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cdb = DeferClose(gorp.Wrap(memkv.New()))
@@ -59,17 +67,19 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
+		groups = channeltestutil.OpenGroups(ctx, cdb)
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      cdb,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 		}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
-			Rack:   racks,
 		}))
 	})
 
@@ -78,7 +88,6 @@ var _ = Describe("Cutover", func() {
 		return MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
-			Device: devices,
 			Legacy: devices,
 		}))
 	}
@@ -95,7 +104,7 @@ var _ = Describe("Cutover", func() {
 			Properties: props,
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -117,11 +126,11 @@ var _ = Describe("Cutover", func() {
 		return ms
 	}
 
-	quarantined := func(d device.Device) {
+	dropped := func(ctx SpecContext, d device.Device) {
 		GinkgoHelper()
-		b, closer := MustSucceed2(cdb.Get([]byte("sy_device_quarantine/" + d.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(d.Key))
+		Expect(devices.NewRetrieve().
+			Where(gorp.MatchKeys[device.Key, *device.Device](d.Key)).
+			Exists(ctx, cdb)).To(BeFalse())
 	}
 
 	It("Should move the slaves of a network under one master in bus order", func(
@@ -154,12 +163,80 @@ var _ = Describe("Cutover", func() {
 		s := slaveOf(ctx, svc, first)
 		Expect(s.Master).To(Equal(ms[0].Key))
 		Expect(s.Name).To(Equal("EL3104"))
-		Expect(s.Serial).To(Equal(uint32(7)))
+		Expect(s.Serial).To(Equal(uint64(7)))
 		Expect(s.VendorID).To(Equal(uint32(2)))
 		Expect(s.ProductCode).To(Equal(uint32(3)))
 		Expect(s.Revision).To(Equal(uint32(4)))
 		Expect(devices.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
+
+	setGroups := func(ctx SpecContext, devs ...device.Device) []group.Key {
+		GinkgoHelper()
+		keys := make([]group.Key, len(devs))
+		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+			for i, d := range devs {
+				g := group.Group{
+					Name:   "Pumps " + strconv.Itoa(i),
+					Parent: new(racks.EmbeddedKey.ResourceID()),
+				}
+				if err := groups.NewWriter(tx).Create(ctx, &g); err != nil {
+					return err
+				}
+				keys[i] = g.Key
+				d.Group = &g.Key
+				if err := gorp.WrapWriter[device.Key, *device.Device](tx).
+					Set(ctx, &d); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		return keys
+	}
+
+	It("Should put a master in the group that all of its slaves share", func(
+		ctx SpecContext,
+	) {
+		first := create(ctx, "ethercat", map[string]any{"network": "eth0"})
+		second := create(ctx, "ethercat", map[string]any{
+			"network":  "eth0",
+			"position": 1,
+		})
+		g := setGroups(ctx, first)[0]
+		second.Group = &g
+		Expect(gorp.WrapWriter[device.Key, *device.Device](cdb).Set(ctx, &second)).
+			To(Succeed())
+		svc := open(ctx)
+		Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", Equal(&g))))
+	})
+
+	It(
+		"Should leave a master out of a group when its slaves sit in different ones",
+		func(
+			ctx SpecContext,
+		) {
+			first := create(ctx, "ethercat", map[string]any{"network": "eth0"})
+			second := create(ctx, "ethercat", map[string]any{
+				"network":  "eth0",
+				"position": 1,
+			})
+			setGroups(ctx, first, second)
+			core, logs := observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
+				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+				DB:              cdb,
+				Status:          statuses,
+				Legacy:          devices,
+			}))
+			Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", BeNil())))
+			left := logs.FilterMessage("an EtherCAT slave left its group because the " +
+				"slaves of its network sit in different groups").All()
+			Expect(left).To(HaveLen(2))
+		},
+	)
 
 	It("Should name a master by its interface without a network name", func(
 		ctx SpecContext,
@@ -196,6 +273,99 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Identifier).To(Equal("pump_1"))
 	})
 
+	It("Should move the catalog settings of a slave", func(ctx SpecContext) {
+		d := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"settings": map[string]any{
+				"device": []any{},
+				"channels": []any{map[string]any{
+					"entries": []any{map[string]any{
+						"index":     0x6000,
+						"sub_index": 2,
+						"calibration": map[string]any{
+							"data_type":        "int32",
+							"index":            0x8040,
+							"gain_sub_index":   0x15,
+							"offset_sub_index": 0x14,
+							"divisor":          1,
+						},
+					}},
+					"settings": []any{},
+					"requires": []any{},
+				}},
+				"mode": map[string]any{
+					"index":     0x8000,
+					"sub_index": 7,
+					"value":     1,
+					"shared":    true,
+					"bus":       2,
+					"switch": []any{map[string]any{
+						"index":     0x8000,
+						"sub_index": 7,
+						"data_type": "uint16",
+						"value":     0,
+					}},
+				},
+			},
+		})
+		s := slaveOf(ctx, open(ctx), d)
+		Expect(s.Settings).ToNot(BeNil())
+		Expect(s.Settings.Channels).To(HaveLen(1))
+		entry := s.Settings.Channels[0].Entries[0]
+		Expect(entry.Index).To(Equal(uint16(0x6000)))
+		Expect(entry.Calibration).ToNot(BeNil())
+		Expect(entry.Calibration.GainSubIndex).To(Equal(uint8(0x15)))
+		Expect(s.Settings.Mode).ToNot(BeNil())
+		Expect(s.Settings.Mode.Shared).To(BeTrue())
+		Expect(s.Settings.Mode.Bus).To(Equal(new(uint8(2))))
+		Expect(s.Settings.Mode.Switch).To(HaveLen(1))
+	})
+
+	It("Should move catalog settings whose op mode holds zero cycles", func(
+		ctx SpecContext,
+	) {
+		d := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"settings": map[string]any{
+				"device":   []any{},
+				"channels": []any{},
+				"mode": map[string]any{
+					"index":     0x8000,
+					"sub_index": 7,
+					"value":     1,
+					"switch":    []any{},
+					"op_mode": map[string]any{
+						"index":           1,
+						"assign_activate": 0x300,
+						"sync0_cycle":     0,
+						"sync1_cycle":     0,
+					},
+				},
+			},
+		})
+		s := slaveOf(ctx, open(ctx), d)
+		Expect(s.Settings).ToNot(BeNil())
+		Expect(s.Settings.Mode.OpMode).ToNot(BeNil())
+		Expect(s.Settings.Mode.OpMode.AssignActivate).To(Equal(uint16(0x300)))
+		Expect(s.Settings.Mode.OpMode.Sync0Cycle).To(BeNil())
+		Expect(s.Settings.Mode.OpMode.Sync1Cycle).To(BeNil())
+	})
+
+	It("Should drop catalog settings that are invalid", func(ctx SpecContext) {
+		bad := create(ctx, "ethercat", map[string]any{
+			"network":  "eth0",
+			"settings": map[string]any{"mode": map[string]any{"bus": 3}},
+		})
+		garbled := create(ctx, "ethercat", map[string]any{
+			"network":  "eth0",
+			"position": 1,
+			"settings": "not settings",
+		})
+		svc := open(ctx)
+		Expect(slaveOf(ctx, svc, bad).Settings).To(BeNil())
+		Expect(slaveOf(ctx, svc, garbled).Settings).To(BeNil())
+	})
+
 	It("Should drop each entry outside the PDO range of its direction", func(
 		ctx SpecContext,
 	) {
@@ -224,14 +394,28 @@ var _ = Describe("Cutover", func() {
 		Expect(s.PDOs.Outputs[0].PDOName).To(BeNil())
 	})
 
-	It("Should clear a serial number that does not fit in 32 bits", func(
-		ctx SpecContext,
-	) {
+	It("Should keep a serial number wider than 32 bits", func(ctx SpecContext) {
 		d := create(ctx, "ethercat", map[string]any{
 			"network": "eth0",
 			"serial":  1 << 40,
 		})
-		Expect(slaveOf(ctx, open(ctx), d).Serial).To(BeZero())
+		Expect(slaveOf(ctx, open(ctx), d).Serial).To(Equal(uint64(1 << 40)))
+	})
+
+	It("Should clear a serial number that the slave table cannot hold", func(
+		ctx SpecContext,
+	) {
+		negative := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"serial":  -1,
+		})
+		wide := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"serial":  1 << 53,
+		})
+		svc := open(ctx)
+		Expect(slaveOf(ctx, svc, negative).Serial).To(BeZero())
+		Expect(slaveOf(ctx, svc, wide).Serial).To(BeZero())
 	})
 
 	It("Should order slaves with one position by key", func(ctx SpecContext) {
@@ -246,7 +430,7 @@ var _ = Describe("Cutover", func() {
 
 	It("Should carry the status of a slave", func(ctx SpecContext) {
 		d := create(ctx, "ethercat", map[string]any{"network": "eth0"})
-		prev := device.Status{
+		prev := legacydevicev2.Status{
 			Owner:   new(d.ResourceID()),
 			Name:    d.Name,
 			Time:    telem.TimeStamp(42),
@@ -254,7 +438,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Connected",
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return statuses.NewWriter(tx).Set(ctx, &prev)
+			return statuses.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 		})).To(Succeed())
 		open(ctx)
 		var got slave.Status
@@ -268,27 +452,27 @@ var _ = Describe("Cutover", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
-	It("Should quarantine a slave whose properties do not decode", func(
+	It("Should drop a slave whose properties do not decode", func(
 		ctx SpecContext,
 	) {
 		d := create(ctx, "ethercat", map[string]any{"serial": "7"})
 		svc := open(ctx)
-		quarantined(d)
+		dropped(ctx, d)
 		Expect(svc.Slaves.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 		Expect(devices.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
 
-	It("Should quarantine each slave of an invalid master", func(ctx SpecContext) {
+	It("Should drop each slave of an invalid master", func(ctx SpecContext) {
 		a := create(ctx, "ethercat", map[string]any{"network": "not an interface"})
 		b := create(ctx, "ethercat", map[string]any{"network": ""})
 		svc := open(ctx)
-		quarantined(a)
-		quarantined(b)
+		dropped(ctx, a)
+		dropped(ctx, b)
 		Expect(masters(ctx, svc)).To(BeEmpty())
 		Expect(svc.Slaves.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
 
-	It("Should quarantine an invalid slave and leave it out of its master", func(
+	It("Should drop an invalid slave and leave it out of its master", func(
 		ctx SpecContext,
 	) {
 		good := create(ctx, "ethercat", map[string]any{"network": "eth0"})
@@ -303,7 +487,7 @@ var _ = Describe("Cutover", func() {
 			}}},
 		})
 		svc := open(ctx)
-		quarantined(bad)
+		dropped(ctx, bad)
 		ms := masters(ctx, svc)
 		Expect(ms).To(HaveLen(1))
 		Expect(ms[0].Slaves).To(Equal([]uuid.UUID{device.TypedKey(good.Key)}))
@@ -313,7 +497,7 @@ var _ = Describe("Cutover", func() {
 		other := create(ctx, "NI", map[string]any{})
 		open(ctx)
 		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys(other.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](other.Key)).
 			Exists(ctx, cdb)).To(BeTrue())
 	})
 

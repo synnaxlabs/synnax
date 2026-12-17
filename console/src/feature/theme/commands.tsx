@@ -13,7 +13,7 @@ import { useModal } from "@/feature/theme/Modal";
 import { Command } from "@/platform/command";
 
 export const SelectCommand = Command.create({
-  key: "select_color_theme",
+  key: "theme_select",
   name: "Change color theme",
   useOnSelect: () => useModal(),
   icon: <Icon.DarkMode />,

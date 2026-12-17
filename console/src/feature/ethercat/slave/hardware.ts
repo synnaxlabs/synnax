@@ -9,8 +9,11 @@
 
 import { ethercat } from "@synnaxlabs/client";
 
-import { HARDWARE as LEGACY_HARDWARE } from "@/feature/ethercat/device/hardware";
-import { formatLocation, suggestIdentifiers } from "@/feature/ethercat/device/location";
+import {
+  formatLocation,
+  type Slot,
+  suggestIdentifiers,
+} from "@/feature/ethercat/device/location";
 import { MAKE } from "@/feature/ethercat/device/types";
 import { useSuspended as useMaster } from "@/feature/ethercat/master/queries";
 import {
@@ -18,15 +21,23 @@ import {
   useSave,
   useSuspended,
 } from "@/feature/ethercat/slave/queries";
-import { Device } from "@/platform/device";
+import type { Device } from "@/platform/device";
+
+/** @returns the bus slot of the slave on the master, or null if the bus lacks it. */
+export const slotOf = (
+  { networkName, interface: iface, slaves }: ethercat.master.Master,
+  key: ethercat.slave.Key,
+): Slot | null => {
+  const index = slaves.indexOf(key);
+  // The Driver lists the slaves in bus order and numbers their slots from 1.
+  return index === -1
+    ? null
+    : { networkName: networkName || iface, position: index + 1 };
+};
 
 const useConfigurable = (key: ethercat.slave.Key): Device.Configurable => {
   const { name, identifier, master } = useSuspended({ key });
-  const { networkName, interface: iface, slaves } = useMaster({ key: master });
-  const index = slaves.indexOf(key);
-  // The Driver lists the slaves in bus order and numbers their slots from 1.
-  const slot =
-    index === -1 ? null : { networkName: networkName || iface, position: index + 1 };
+  const slot = slotOf(useMaster({ key: master }), key);
   return {
     key,
     name,
@@ -44,10 +55,4 @@ export const ADAPTER: Device.Adapter = {
   use: useConfigurable,
   useSave,
   useChangeIdentifier,
-};
-
-/** The hardware integration whose configure form writes the typed slave table. */
-export const HARDWARE: Device.Hardware = {
-  ...LEGACY_HARDWARE,
-  Configure: Device.createConfigure({ icon: LEGACY_HARDWARE.icon, adapter: ADAPTER }),
 };

@@ -70,10 +70,10 @@ func (f *file) Read(p []byte) (int, error) {
 	if err := f.check("read", f.readable, 0); err != nil {
 		return 0, err
 	}
-	if f.rpos >= int64(len(f.n.data)) {
+	if f.rpos >= f.n.data.size {
 		return 0, io.EOF
 	}
-	n := copy(p, f.n.data[f.rpos:])
+	n := f.n.data.readAt(p, f.rpos)
 	f.d.spoil(p[:n], f.n, f.rpos)
 	f.rpos += int64(n)
 	return n, nil
@@ -86,10 +86,10 @@ func (f *file) ReadAt(p []byte, off int64) (int, error) {
 	if err := f.check("read", f.readable, off); err != nil {
 		return 0, err
 	}
-	if off >= int64(len(f.n.data)) {
+	if off >= f.n.data.size {
 		return 0, io.EOF
 	}
-	n := copy(p, f.n.data[off:])
+	n := f.n.data.readAt(p, off)
 	f.d.spoil(p[:n], f.n, off)
 	if n < len(p) {
 		return n, io.EOF
@@ -105,7 +105,7 @@ func (f *file) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	if f.appending {
-		f.wpos = int64(len(f.n.data))
+		f.wpos = f.n.data.size
 	}
 	n, err := f.d.write(f.n, p, f.wpos, f.path)
 	f.wpos += int64(n)
@@ -175,10 +175,11 @@ func (d *disk) write(n *node, p []byte, off int64, path string) (int, error) {
 	if fit <= off {
 		return 0, pathError("write", path, syscall.ENOSPC)
 	}
-	if fit > int64(len(n.data)) {
+	if fit > n.data.size {
 		d.resize(n, fit)
 	}
-	written := copy(n.data[off:fit], p)
+	written := int(fit - off)
+	n.data.writeAt(p[:written], off)
 	n.dirty.mark(off, fit)
 	n.wrote(Span{From: off, To: fit})
 	d.touch(n)
@@ -191,10 +192,17 @@ func (d *disk) write(n *node, p []byte, off int64, path string) (int, error) {
 // fit returns size, or the longest length under size that the disk has space to give
 // the file n.
 func (d *disk) fit(n *node, size int64) int64 {
-	if !d.capped || size <= int64(len(n.data)) {
+	if size <= n.data.size {
 		return size
 	}
-	return min(size, int64(len(n.data))+max(d.capacity-d.used(), 0))
+	grow := size - n.data.size
+	if d.cfg.Capacity > 0 {
+		grow = min(grow, max(d.cfg.Capacity-d.used(), 0))
+	}
+	if d.filled {
+		grow = min(grow, d.room)
+	}
+	return n.data.size + grow
 }
 
 // used returns the bytes that the disk holds: each file under the root, and each
@@ -215,7 +223,7 @@ func (d *disk) usedUnder(n *node, seen set.Set[*node]) int64 {
 		return 0
 	}
 	seen.Add(n)
-	total := int64(len(n.data))
+	total := n.data.size
 	for _, child := range n.entries {
 		total += d.usedUnder(child, seen)
 	}
@@ -265,8 +273,11 @@ func (d *disk) corrupt(p []byte, at place, nth uint64, forced bool) bool {
 
 // resize sets the length of the file n to size, and fills new bytes with zeros.
 func (d *disk) resize(n *node, size int64) {
-	old := int64(len(n.data))
-	n.data = resized(n.data, size)
+	old := n.data.size
+	if d.filled && size > old {
+		d.room -= size - old
+	}
+	n.data.resize(size)
 	n.dirty.mark(min(old, size), max(old, size))
 	n.wrote(Span{From: min(old, size), To: max(old, size)})
 	d.touch(n)

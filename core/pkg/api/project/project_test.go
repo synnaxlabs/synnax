@@ -10,6 +10,8 @@
 package project_test
 
 import (
+	"context"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,11 +19,13 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -29,6 +33,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -122,7 +128,7 @@ func newBundle(name string) apiproject.ImportRequest {
 
 func importCtx(ctx SpecContext, u user.User) freighter.Context {
 	fctx := AuthedCtx(ctx, u)
-	fctx.Set("params", `{"file_name":"Imported.zip"}`)
+	fctx.Set("params", `{"filename":"Imported.zip"}`)
 	return fctx
 }
 
@@ -170,6 +176,16 @@ var _ = Describe("Import", func() {
 		res := MustSucceed(importBundle(importCtx(ctx, u), files))
 		Expect(res.Project.Name).To(Equal("Foldered"))
 	})
+	It("Should name an unnamed project from the legacy file_name param", func(
+		ctx SpecContext,
+	) {
+		u := createUser(ctx)
+		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType, logType)
+		fctx := AuthedCtx(ctx, u)
+		fctx.Set("params", `{"file_name":"Legacy.zip"}`)
+		res := MustSucceed(importBundle(fctx, newBundle("")))
+		Expect(res.Project.Name).To(Equal("Legacy"))
+	})
 	It("Should reject a request with no params", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType, logType)
@@ -197,7 +213,7 @@ var _ = Describe("Import", func() {
 		}()
 		Eventually(errs).Should(Receive(MatchError(validate.ErrValidation)))
 	})
-	It("Should migrate each member before it waits for the write lock", func(
+	It("Should migrate each member once an open transaction ends", func(
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
@@ -205,20 +221,85 @@ var _ = Describe("Import", func() {
 		files["Metrics.json"] = []byte(
 			`{"version":99,"type":"log","name":"Metrics","channels":[]}`,
 		)
-		DeferCleanup(db.OpenTx().Close)
+		writing := DeferClose(db.OpenTx())
 		errs := make(chan error, 1)
 		go func() {
 			_, err := importBundle(importCtx(ctx, u), files)
 			errs <- err
 		}()
+		Consistently(errs).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+		Expect(writing.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("newer than this Core supports")),
 		)))
 	})
+	It("Should not resolve a path to a channel the importer cannot retrieve", func(
+		ctx SpecContext,
+	) {
+		ch := channel.Channel{
+			Name:     "hidden_" + uuid.New().String()[:8],
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		u := createUser(ctx)
+		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType, logType)
+		files := newBundle("Hidden")
+		files["Metrics.json"] = []byte(`{"version":2,"type":"log","name":"Metrics",` +
+			`"channels":[{"channel":"` + ch.Name + `"}]}`)
+		Expect(importBundle(importCtx(ctx, u), files)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("no channel is at %q", ch.Name)),
+			Not(MatchError(access.ErrDenied)),
+		))
+	})
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType)
+			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, projectType)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apiproject.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apiproject.CreateRequest{
+				Projects: []project.Project{{Name: name}},
+			})
+		}
+
+		It("Should return the same project for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Projects).To(HaveLen(1))
+			Expect(second.Projects[0].Key).To(Equal(first.Projects[0].Key))
+			Expect(second.Projects[0].Name).To(Equal(key))
+		})
+
+		It("Should return a not found error for a deleted project", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return projectSvc.NewWriter(tx).Delete(ctx, first.Projects[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It("Should refuse the create without create on the project", func(
 		ctx SpecContext,
 	) {
@@ -226,7 +307,7 @@ var _ = Describe("Create", func() {
 		p := project.Project{Key: uuid.New(), Name: "Denied"}
 		Expect(create(AuthedCtx(ctx, u), apiproject.CreateRequest{
 			Projects: []project.Project{p},
-		})).Error().To(denied(u, access.ActionCreate, p.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, p.ResourceID()))
 		Expect(projectExists(ctx, p.Key)).To(BeFalse())
 	})
 	It(
@@ -272,7 +353,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
 			Key:     p.Key,
 			Actions: setGroup(g.Key),
-		})).Error().To(denied(u, access.ActionUpdate, p.ResourceID()))
+		})).Error().To(Denied(u, access.ActionUpdate, p.ResourceID()))
 		Expect(retrieveProject(ctx, p.Key).Group).To(BeNil())
 	})
 	It("Should refuse a group change without update on the group", func(
@@ -285,7 +366,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
 			Key:     p.Key,
 			Actions: setGroup(g.Key),
-		})).Error().To(denied(u, access.ActionUpdate, g.ResourceID()))
+		})).Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
 		Expect(retrieveProject(ctx, p.Key).Group).To(BeNil())
 	})
 	It("Should apply the actions with update on the project and the group", func(
@@ -330,15 +411,16 @@ var _ = Describe("Delete", func() {
 	) {
 		grantOn(ctx, u.ResourceID(), access.ActionDelete, l.ResourceID())
 		Expect(deleteAs(ctx)).Error().
-			To(denied(u, access.ActionDelete, p.ResourceID()))
+			To(Denied(u, access.ActionDelete, p.ResourceID()))
 		Expect(projectExists(ctx, p.Key)).To(BeTrue())
 	})
 	It("Should refuse the delete without delete on a log it cascades to", func(
 		ctx SpecContext,
 	) {
 		grantOn(ctx, u.ResourceID(), access.ActionDelete, p.ResourceID())
+		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, l.ResourceID())
 		Expect(deleteAs(ctx)).Error().
-			To(denied(u, access.ActionDelete, l.ResourceID()))
+			To(Denied(u, access.ActionDelete, l.ResourceID()))
 		Expect(projectExists(ctx, p.Key)).To(BeTrue())
 	})
 	It(
@@ -359,19 +441,6 @@ var _ = Describe("Delete", func() {
 		},
 	)
 })
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 // deniedOnType matches an error that denies u the action on a record of type t.
 func deniedOnType(

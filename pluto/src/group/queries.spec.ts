@@ -12,27 +12,18 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { Flux } from "@/flux";
 import { Group } from "@/group";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 describe("Group queries", () => {
-  let controller: AbortController;
   const client = createTestClient();
   let wrapper: FC<PropsWithChildren>;
 
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
-  });
-
-  beforeEach(() => {
-    controller = new AbortController();
-  });
-
-  afterEach(() => {
-    controller.abort();
   });
 
   describe("list", () => {

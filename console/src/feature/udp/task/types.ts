@@ -7,12 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { udp } from "@synnaxlabs/client";
+import { rack, udp } from "@synnaxlabs/client";
 
 import { Bus } from "@/platform/bus";
 
-export const PREFIX = "udp";
+export const PREFIX = rack.integrationZ.enum.udp;
 
 export const READ_TYPE = `${PREFIX}_read`;
 
-export const READ_SCHEMAS = Bus.createReadSchemas(READ_TYPE, udp.readConfigZ);
+export const READ_SCHEMAS = Bus.createSchemas(READ_TYPE, udp.readConfigZ);
+
+export const WRITE_TYPE = `${PREFIX}_write`;
+
+export const WRITE_SCHEMAS = Bus.createSchemas(WRITE_TYPE, udp.writeConfigZ);

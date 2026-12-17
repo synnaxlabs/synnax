@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { Stream, StreamClient, UnaryClient } from "@synnaxlabs/freighter";
-import { array, deep, type destructor, filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, deep, type destructor, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { createOf, encode, isUndoable, kindOf, reduceAll } from "@/arc/actions";
@@ -64,10 +64,7 @@ const cachedRequestZ = retrieveRequestZ.omit({
   includeChanges: true,
 });
 export type RetrieveMultipleParams = z.infer<typeof cachedRequestZ>;
-const retrieveMultiParamsZ = filter.requestInputZ(
-  cachedRequestZ,
-  retrieveInputZ(cachedRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(cachedRequestZ, retrieveInputZ);
 const createReqZ = z.object({ dispatchKey: z.string(), arcs: arcZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
@@ -104,20 +101,26 @@ const singleQueryZ = z.union([
 
 const updateTaskReqZ = z.object({
   key: keyZ,
-  rack: rack.keyZ.optional(),
+  rack: rack.keyZ.min(1).optional(),
+  unbind: z.boolean().optional(),
   performance: arcTask.performanceZ.optional(),
+  autoStart: z.boolean().optional(),
 });
 const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
 
 /** The fields of an Arc's task to change. A field left out stays as it is. */
 export interface UpdateTaskParams {
-  /**
-   * Binds the Arc to the rack, creating its task or moving the existing one. A zero
-   * rack unbinds the Arc, deleting its task.
-   */
+  /** Binds the Arc to the rack, creating its task or moving the existing one. */
   rack?: rack.Key;
+  /**
+   * Removes the Arc from its rack, deleting its task. Leave the other fields out
+   * when you set it.
+   */
+  unbind?: boolean;
   /** Sets how closely the task's runtime holds timer deadlines. */
   performance?: arcTask.Performance;
+  /** Sets whether the task starts when its Driver starts. */
+  autoStart?: boolean;
 }
 
 export interface ClientConfig {
@@ -158,10 +161,9 @@ export class Client extends query.Retriever<
     });
     const dispatcher = new actions.Controller<Key, Arc, Action>({
       store,
-      listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      listed: (action) =>
+        action.type === "set_directory" || actions.changesField(action, LIST_FIELDS),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/arc/dispatch", dispatchReqZ, dispatchResZ),
       encode,
@@ -186,8 +188,10 @@ export class Client extends query.Retriever<
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) =>
-          (await this.execRetrieve(req)).map((a) => this.hydrate(a)),
+        fetch: async (req) => {
+          const { records, seq } = await this.execRetrieve(req);
+          return { records: records.map((a) => this.hydrate(a, seq)), seq };
+        },
         matches: (a, req) => matches(LINES, a, req.where),
         serverComputed: (req) => serverComputed(LINES, req.where),
       },
@@ -203,7 +207,7 @@ export class Client extends query.Retriever<
     this.store = store;
     this.dispatcher = dispatcher;
     const composedTasks = cache.derive<task.Key, Omit<task.Task, "status">, task.Task>({
-      name: "arc.task.composed",
+      name: "Arc tasks",
       source: this.cfg.tasks.store,
       compose: (record) => this.composeTask(record),
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -245,9 +249,11 @@ export class Client extends query.Retriever<
     opts: query.WriteOptions<Arc[]> = {},
   ): Promise<Arc | Arc[]> {
     const isMany = Array.isArray(arcs);
+    // The Core sets reads and writes at each compile and refuses them at a create. A
+    // restore creates an Arc from its retrieved record, which holds them.
     const optimistic = array
       .toArray(arcs)
-      .map((a) => zod.parse(arcZ, a, { label: "Arc" }));
+      .map((a) => ({ ...zod.parse(arcZ, a, { label: "Arc" }), reads: [], writes: [] }));
     for (const a of optimistic) if (a.type === "module") validateIdentifier(a.name);
     const res = await query.optimistic({
       rollbacks: [this.store.set(optimistic)],
@@ -270,19 +276,24 @@ export class Client extends query.Retriever<
 
   /**
    * Changes the Arc's task. Returns the task, or null after an unbind.
-   * @throws {ValidationError} when unbinding while the task is running, or when
-   * setting the performance of an Arc with no rack.
+   * @throws {ValidationError} when unbinding while the task is running, when
+   * unbinding and setting another field, or when setting a task setting of an Arc
+   * with no rack.
    */
   async updateTask(key: Key, params: UpdateTaskParams): Promise<task.Task | null> {
     // Drops an unbound task from the cache so it is not served until the delete
     // signal lands.
-    const unbound = params.rack === 0 ? await this.retrieveTask(key) : null;
-    const res = await this.cfg.unary.send(
-      "/arc/update-task",
-      { key, ...params },
-      updateTaskReqZ,
-      updateTaskResZ,
-    );
+    const unbound = params.unbind === true ? await this.retrieveTask(key) : null;
+    const res = await query.optimistic({
+      rollbacks: this.setCachedSettings(key, params),
+      commit: async () =>
+        await this.cfg.unary.send(
+          "/arc/update-task",
+          { key, ...params },
+          updateTaskReqZ,
+          updateTaskResZ,
+        ),
+    });
     if (res.task == null) {
       if (unbound != null) this.cfg.tasks.dropCached(unbound.key);
       return null;
@@ -290,6 +301,37 @@ export class Client extends query.Retriever<
     const tsk = this.cfg.tasks.sugar(res.task);
     this.cfg.tasks.store.set(tsk);
     return tsk;
+  }
+
+  // Shows new task settings in the cache before the Core answers. A rack change waits
+  // for the Core, which gives the task a new key. The rollback puts back only the
+  // settings that still show this update's values, so it keeps any later write.
+  private setCachedSettings(
+    key: Key,
+    { rack, autoStart, performance }: UpdateTaskParams,
+  ): destructor.Destructor[] {
+    if (rack != null || (autoStart == null && performance == null)) return [];
+    const { store } = this.cfg.tasks;
+    const [cached] = store.get((t) => arcTask.arcKeyOf(t) === key);
+    if (cached == null) return [];
+    const withConfig = (t: task.Task, config: task.Task["config"]): task.Task =>
+      this.cfg.tasks.sugar({ ...t.payload, config });
+    const config = { ...cached.config };
+    if (autoStart != null) config.autoStart = autoStart;
+    if (performance != null) config.performance = performance;
+    store.set(withConfig(cached, config));
+    const rollback = () => {
+      store.set(cached.key, (current) => {
+        if (current == null) return undefined;
+        const restored = { ...current.config };
+        if (autoStart != null && restored.autoStart === autoStart)
+          restored.autoStart = cached.config.autoStart;
+        if (performance != null && restored.performance === performance)
+          restored.performance = cached.config.performance;
+        return withConfig(current, restored);
+      });
+    };
+    return [rollback];
   }
 
   async rename(key: Key, name: string): Promise<void> {
@@ -336,9 +378,7 @@ export class Client extends query.Retriever<
 
   /** Subscribes to every Arc delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   async openLSP(): Promise<Stream<typeof lspMessageZ, typeof lspMessageZ>> {
@@ -347,7 +387,8 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached Arc and sends them to the server, recording an
-   * undoable entry. Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
    * @throws {NotCachedError} if the Arc isn't cached, before any change.
    */
   async dispatch(
@@ -407,7 +448,7 @@ export class Client extends query.Retriever<
    */
   async retrieveChanges(key: Key): Promise<Change[]> {
     const where = { key: { eq: key } };
-    const arcs = await this.execRetrieve({ where, includeChanges: true });
+    const { records: arcs } = await this.execRetrieve({ where, includeChanges: true });
     util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
     const a = arcs[0];
     return a.type === "automation" ? a.changes : [];
@@ -415,14 +456,14 @@ export class Client extends query.Retriever<
 
   private async execRetrieve(
     params: SingleRetrieveParams | RetrieveRequest,
-  ): Promise<Arc[]> {
+  ): Promise<query.Answer<Arc>> {
     const res = await this.cfg.unary.send(
       "/arc/retrieve",
       params,
       retrieveParamsZ,
       retrieveResponseZ,
     );
-    return res.arcs;
+    return { records: res.arcs, seq: res.seq };
   }
 
   // Dispatch mutates documents server-side (including materialized text), so a cached
@@ -430,24 +471,23 @@ export class Client extends query.Retriever<
   // server materializes text.
   private async fetchSingle(q: SingleRetrieveParams): Promise<Arc> {
     const { where } = singleRetrieveParamsZ.parse(q);
-    const arcs = await this.execRetrieve({ where });
+    const { records: arcs, seq } = await this.execRetrieve({ where });
     util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
-    return this.hydrate(arcs[0]);
+    return this.hydrate(arcs[0], seq);
   }
 
   // Answers reuse the identical store doc so selector references stay stable; a fresher
   // network doc replaces it and answers. While a locally replayed dispatch awaits its
   // echo the replayed doc stays, but the network doc answers: it carries the
   // server-materialized text.
-  private hydrate(a: Arc): Arc {
+  private hydrate(a: Arc, seq?: number): Arc {
     if (this.dispatcher.hasPending(a.key)) {
-      this.store.ingest(a);
+      this.store.ingest(a, { seq });
       return a;
     }
     const prev = this.store.get(a.key);
-    if (prev != null && deep.equal(prev, a)) return prev;
-    this.store.ingest(a, { mode: "set" });
-    return a;
+    this.store.ingest(a, { mode: "set", seq });
+    return prev != null && deep.equal(prev, a) ? prev : a;
   }
 
   // The status is parsed because the status table holds every domain's statuses

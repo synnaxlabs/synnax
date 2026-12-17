@@ -18,14 +18,13 @@ T4       | DAC0 to AIN0
 
 import synnax as sy
 from framework import resources
+from framework.utils import create_indexed_pair
 from tests.driver.ni_task import retrieve_present_device
-from tests.driver.task import DriverTask, create_channel, create_index
-from tests.hitl.arc_loop_case import ArcLoopCase
+from tests.driver.task import DriverTask
+from tests.hitl import ni_usb6000
+from tests.hitl.arc_loop_case import SAMPLE_RATE, STREAM_RATE, ArcLoopCase
 from tests.hitl.ethercat import START_TIMEOUT
-from tests.hitl.labjack import retrieve_t4
-
-_USB6000_LOCATION = "Dev1"
-"""The NI MAX alias of the real USB-6000. The alias USB-6000 is a simulated device."""
+from tests.hitl.labjack import T4_SERIAL, retrieve_labjack
 
 USB6000_SOURCE = """
 func flip() {x u8} u8 {
@@ -87,11 +86,7 @@ class USB6000ArcLoop(_EmbeddedArcLoop):
     threshold = 0.5
 
     def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
-        device = retrieve_present_device(self.client, _USB6000_LOCATION).key
-        return [
-            _read_line_1(self, device, "hitl_usb6000_loop_in"),
-            _write_line_0(self, device, "hitl_usb6000_loop"),
-        ]
+        return create_usb6000_loop_tasks(self.client, self.arc_name_prefix)
 
 
 class MixedArcLoop(_EmbeddedArcLoop):
@@ -115,22 +110,19 @@ class MixedArcLoop(_EmbeddedArcLoop):
     max_round_trip = 70 * sy.TimeSpan.MILLISECOND
 
     def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
-        t4 = retrieve_t4(self.client).key
-        usb6000 = retrieve_present_device(self.client, _USB6000_LOCATION).key
+        t4 = retrieve_labjack(self.client, T4_SERIAL).key
+        usb6000 = retrieve_present_device(self.client, ni_usb6000.LOCATION).key
         read = sy.labjack.ReadTask(
             name=f"HITL {self.arc_name_prefix} AIN0 Read",
             device=t4,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
+            sample_rate=SAMPLE_RATE,
+            stream_rate=STREAM_RATE,
             channels=[
                 sy.labjack.AnalogReadChannel(
                     port="AIN0",
-                    channel=create_channel(
-                        self.client,
-                        name="hitl_mixed_loop_in",
-                        data_type=sy.DataType.FLOAT32,
-                        index=create_index(self.client, "hitl_mixed_loop_in_time").key,
-                    ),
+                    channel=create_indexed_pair(
+                        self.client, "hitl_mixed_loop_in", data_type=sy.DataType.FLOAT32
+                    ).key,
                     range=10.0,
                 )
             ],
@@ -141,80 +133,83 @@ class MixedArcLoop(_EmbeddedArcLoop):
             channels=[
                 sy.labjack.AnalogWriteChannel(
                     port="DAC0",
-                    cmd_channel=create_channel(
+                    cmd_channel=create_indexed_pair(
                         self.client,
-                        name="hitl_mixed_loop_dac_cmd",
+                        "hitl_mixed_loop_dac_cmd",
                         data_type=sy.DataType.FLOAT64,
-                        index=create_index(
-                            self.client, "hitl_mixed_loop_dac_cmd_time"
-                        ).key,
-                    ),
-                    state_channel=create_channel(
+                    ).key,
+                    state_channel=create_indexed_pair(
                         self.client,
-                        name="hitl_mixed_loop_dac_state",
+                        "hitl_mixed_loop_dac_state",
                         data_type=sy.DataType.FLOAT64,
-                        index=create_index(
-                            self.client, "hitl_mixed_loop_dac_state_time"
-                        ).key,
-                    ),
+                    ).key,
                 )
             ],
         )
         return [
             read,
             write,
-            _read_line_1(self, usb6000, "hitl_mixed_loop_di"),
-            _write_line_0(self, usb6000, "hitl_mixed_loop_do"),
+            _read_line_1(
+                self.client, usb6000, self.arc_name_prefix, "hitl_mixed_loop_di"
+            ),
+            _write_line_0(
+                self.client, usb6000, self.arc_name_prefix, "hitl_mixed_loop_do"
+            ),
         ]
 
 
+def create_usb6000_loop_tasks(
+    client: sy.Synnax, prefix: str
+) -> list[DriverTask[sy.task.StartConfig]]:
+    """Returns a task that reads P0.1 of the USB-6000 into hitl_usb6000_loop_in, and a
+    task that writes P0.0, which connects to it, from hitl_usb6000_loop_cmd. The task
+    names start with prefix."""
+    device = retrieve_present_device(client, ni_usb6000.LOCATION).key
+    return [
+        _read_line_1(client, device, prefix, "hitl_usb6000_loop_in"),
+        _write_line_0(client, device, prefix, "hitl_usb6000_loop"),
+    ]
+
+
 # DAQmx refuses a task name with a period, so the task names hold no P0.0 or P0.1.
-def _read_line_1(case: ArcLoopCase, device: str, name: str) -> sy.ni.DigitalReadTask:
+def _read_line_1(
+    client: sy.Synnax, device: sy.ni.device.Key, prefix: str, name: str
+) -> sy.ni.DigitalReadTask:
     """Returns a task that reads P0.1 of the USB-6000 into the channel name."""
     return sy.ni.DigitalReadTask(
-        name=f"HITL {case.arc_name_prefix} Line 1 Read",
-        device=device,
-        sample_rate=case.SAMPLE_RATE,
-        stream_rate=case.STREAM_RATE,
+        name=f"HITL {prefix} Line 1 Read",
+        sample_rate=SAMPLE_RATE,
+        stream_rate=STREAM_RATE,
         channels=[
             sy.ni.DIChannel(
+                device=device,
                 port=0,
                 line=1,
-                channel=create_channel(
-                    case.client,
-                    name=name,
-                    data_type=sy.DataType.UINT8,
-                    index=create_index(case.client, f"{name}_time").key,
-                ),
+                channel=create_indexed_pair(
+                    client, name, data_type=sy.DataType.UINT8
+                ).key,
             )
         ],
     )
 
 
 def _write_line_0(
-    case: ArcLoopCase, device: str, prefix: str
+    client: sy.Synnax, device: sy.ni.device.Key, prefix: str, name: str
 ) -> sy.ni.DigitalWriteTask:
-    """Returns a task that writes P0.0 of the USB-6000 from the channel prefix_cmd."""
-    client = case.client
+    """Returns a task that writes P0.0 of the USB-6000 from the channel name_cmd."""
     return sy.ni.DigitalWriteTask(
-        name=f"HITL {case.arc_name_prefix} Line 0 Write",
-        device=device,
+        name=f"HITL {prefix} Line 0 Write",
         channels=[
             sy.ni.DOChannel(
+                device=device,
                 port=0,
                 line=0,
-                cmd_channel=create_channel(
-                    client,
-                    name=f"{prefix}_cmd",
-                    data_type=sy.DataType.UINT8,
-                    index=create_index(client, f"{prefix}_cmd_time").key,
-                ),
-                state_channel=create_channel(
-                    client,
-                    name=f"{prefix}_state",
-                    data_type=sy.DataType.UINT8,
-                    index=create_index(client, f"{prefix}_state_time").key,
-                ),
+                cmd_channel=create_indexed_pair(
+                    client, f"{name}_cmd", data_type=sy.DataType.UINT8
+                ).key,
+                state_channel=create_indexed_pair(
+                    client, f"{name}_state", data_type=sy.DataType.UINT8
+                ).key,
             )
         ],
     )

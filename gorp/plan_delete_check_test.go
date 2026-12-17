@@ -44,16 +44,16 @@ var _ = Describe("PlanDelete checks", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		channels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, pdChannel]{
+		channels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *pdChannel]{
 			DB:     db,
 			Name:   "channel",
 			Issued: func(uint32) bool { return true },
 		}))
-		copies := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdCopy]{
+		copies := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *pdCopy]{
 			DB:   db,
 			Name: "copy",
-			References: []gorp.Reference[string, pdCopy]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, pdCopy, uint32]{
+			References: []gorp.Reference[string, *pdCopy]{
+				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *pdCopy, uint32]{
 					Name:     "channel",
 					Table:    "channel",
 					OnDelete: gorp.Inline,
@@ -72,7 +72,9 @@ var _ = Describe("PlanDelete checks", func() {
 		}))
 		Expect(channels.NewCreate().Entry(&pdChannel{Key: 1}).Exec(ctx, db)).
 			To(Succeed())
-		Expect(copies.NewCreate().Entry(&pdCopy{Key: "c", Channel: 1}).Exec(ctx, db)).
+		Expect(
+			copies.NewCreate().Entry(&pdCopy{Key: "c", Channel: 1}).Exec(ctx, db),
+		).
 			To(Succeed())
 		effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1}))
 		Expect(effects.Detaches).To(Equal([]gorp.DeleteEffect{{
@@ -91,21 +93,22 @@ var _ = Describe("PlanDelete checks", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		channels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, pdChannel]{
+		channels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *pdChannel]{
 			DB:     db,
 			Name:   "channel",
 			Issued: func(uint32) bool { return true },
 		}))
-		mirrors := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdMirror]{
+		mirrors := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *pdMirror]{
 			DB:   db,
 			Name: "mirror",
-			References: []gorp.Reference[string, pdMirror]{
+			References: []gorp.Reference[string, *pdMirror]{
 				pdChannelRef("output", gorp.Cascade, func(m *pdMirror) []uint32 {
 					return []uint32{m.Output}
 				}, 0),
-				pdChannelRef("plotted", gorp.Detach, func(m *pdMirror) []uint32 {
-					return m.Plotted
-				}, 0),
+				pdDetachRef(
+					"plotted",
+					func(m *pdMirror) *[]uint32 { return &m.Plotted },
+				),
 				pdChannelRef("symbol", gorp.Weak, func(m *pdMirror) []uint32 {
 					return []uint32{m.Symbol}
 				}, 0),

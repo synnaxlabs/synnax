@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { alamos } from "@synnaxlabs/alamos";
+import type { alamos } from "@synnaxlabs/alamos";
 import {
   math,
   MultiSeries,
@@ -90,7 +90,8 @@ const shouldCompact = (buffer: Series): boolean => {
  * from the series written, so it needs no channel metadata.
  */
 export class Dynamic {
-  private readonly props: Required<Omit<Props, "now">>;
+  private readonly props: Required<Omit<Props, "now" | "instrumentation">> &
+    Pick<Props, "instrumentation">;
 
   private counter = 0;
   private curr: Series | null = null;
@@ -108,7 +109,7 @@ export class Dynamic {
   constructor(props: Props) {
     const {
       dynamicBufferSize,
-      instrumentation = alamos.NOOP,
+      instrumentation,
       now = () => TimeStamp.now(),
       compactionDisabled = false,
       maxBufferSize = DEFAULT_MAX_SIZE,
@@ -173,7 +174,6 @@ export class Dynamic {
       capacity: dataType.isVariable ? capacity * VARIABLE_DT_MULTIPLIER : capacity,
       dataType,
       timeRange: start.range(TimeStamp.MAX),
-      glBufferUsage: "dynamic",
       alignment,
       clock: source.clock,
       key: `dynamic-${this.counter}`,
@@ -253,9 +253,8 @@ export class Dynamic {
       )
         this.flushCurr(res);
       else if (series.alignment < this.curr.alignment) {
-        // The alignment counter rewound (e.g. the Core restarted and reset its
-        // in-memory counter).
-        ins.L.warn("alignment regressed, resetting buffer", {
+        // A lower alignment starts a new stretch, such as after a stream-only handoff.
+        ins?.L.debug("alignment below the buffer, starting a new buffer", {
           buffer: this.curr.alignment.toString(),
           incoming: series.alignment.toString(),
         });

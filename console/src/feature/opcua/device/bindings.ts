@@ -7,12 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, opcua, rack, Synnax } from "@synnaxlabs/client";
-import { caseconv } from "@synnaxlabs/x";
+import type { channel, opcua, Synnax } from "@synnaxlabs/client";
 
-import { type Properties, SCHEMAS } from "@/feature/opcua/device/types";
-import { FLAGS } from "@/flags";
-import { Device as PlatformDevice } from "@/platform/device";
+import type { ScanTarget } from "@/feature/opcua/device/scanCommand";
+import { readNodeTimeout } from "@/feature/opcua/server/command";
+import { use as useServer } from "@/feature/opcua/server/queries";
 
 /** A channel bound to a node, or to a member of the node's structure value. */
 export interface ReadBinding {
@@ -37,70 +36,10 @@ export interface Bindings {
 }
 
 /** An OPC UA server that a task configures, with the channels bound to its nodes. */
-export interface Target {
-  key: string;
-  name: string;
-  rack: rack.Key;
+export interface Target extends ScanTarget {
+  configured: boolean;
   bindings: Bindings;
 }
-
-/** @returns the bindings that the properties of a generic device hold. */
-export const fromProperties = ({ read, write }: Properties): Bindings => ({
-  indexes: read.indexes,
-  reads: [
-    ...Object.entries(read.channels).map(([node, channel]) => ({
-      node,
-      field: "",
-      channel,
-    })),
-    ...read.fields.map(({ nodeId, field, channel }) => ({
-      node: nodeId,
-      field,
-      channel,
-    })),
-  ],
-  writes: Object.entries(write.channels).map(([node, channel]) => ({ node, channel })),
-});
-
-const toProperties = ({
-  indexes,
-  reads,
-  writes,
-}: Bindings): Pick<Properties, "read" | "write"> => ({
-  read: {
-    indexes,
-    channels: Object.fromEntries(
-      reads.filter(({ field }) => field === "").map((b) => [b.node, b.channel]),
-    ),
-    fields: reads
-      .filter(({ field }) => field !== "")
-      .map(({ node, field, channel }) => ({ nodeId: node, field, channel })),
-  },
-  write: { channels: Object.fromEntries(writes.map((b) => [b.node, b.channel])) },
-});
-
-const retrieveGeneric = async (client: Synnax, key: string): Promise<Target> => {
-  const { name, rack, properties } = await client.devices.retrieve({
-    key,
-    schemas: SCHEMAS,
-  });
-  return { key, name, rack, bindings: fromProperties(properties) };
-};
-
-const writeGeneric = async (
-  client: Synnax,
-  key: string,
-  before: Bindings,
-  after: Bindings,
-): Promise<void> => {
-  const { properties } = await client.devices.retrieve({ key, schemas: SCHEMAS });
-  await PlatformDevice.setProperties(
-    client,
-    { key, properties: { ...properties, ...toProperties(after) } },
-    { ...properties, ...toProperties(before) },
-    SCHEMAS,
-  );
-};
 
 const toBindings = ({ reads, writes, unresolved }: opcua.server.Server): Bindings => {
   const allReads = [
@@ -117,10 +56,21 @@ const toBindings = ({ reads, writes, unresolved }: opcua.server.Server): Binding
   };
 };
 
-const retrieveTyped = async (client: Synnax, key: string): Promise<Target> => {
-  const server = await client.opcua.servers.retrieve({ key });
-  return { key, name: server.name, rack: server.rack, bindings: toBindings(server) };
-};
+const fromServer = (server: opcua.server.Server): Target => ({
+  key: server.key,
+  name: server.name,
+  rack: server.rack,
+  configured: true,
+  bindings: toBindings(server),
+  readNodeTimeout: readNodeTimeout(server.connection),
+});
+
+/**
+ * Retrieves the server that a task configures.
+ * @throws {NotFoundError} if the server does not exist.
+ */
+export const retrieveTarget = async (client: Synnax, key: string): Promise<Target> =>
+  fromServer(await client.opcua.servers.retrieve({ key }));
 
 interface Changes<B extends WriteBinding> {
   /** The bindings of the channels that after binds and before does not. */
@@ -157,7 +107,14 @@ const insert = (
   insert: { path: [list], value, guards: [] },
 });
 
-const writeTyped = async (
+/**
+ * Writes the bindings that changed from before to after. A binding compares by its
+ * channel, a write keeps the bindings that another write stored since before, and a
+ * binding whose node ID names its namespace by index waits in the unresolved list for
+ * the scan task.
+ * @throws {NotFoundError} if the server does not exist.
+ */
+export const writeBindings = async (
   client: Synnax,
   key: string,
   before: Bindings,
@@ -174,17 +131,27 @@ const writeTyped = async (
   const actions = [
     ...reads.unbound.flatMap((ch) => [remove("reads", ch), remove("unresolved", ch)]),
     ...writes.unbound.flatMap((ch) => [remove("writes", ch), remove("unresolved", ch)]),
-    ...reads.bound.map((b) => {
+    // A bound channel goes first, as a binding that another write stored since before
+    // can hold it.
+    ...reads.bound.flatMap((b) => {
       const read = { ...b, key: String(b.channel), index: indexes.get(b.channel) ?? 0 };
-      return isUnresolved(read)
-        ? insert("unresolved", { ...read, kind: "read" })
-        : insert("reads", read);
+      return [
+        remove("reads", b.channel),
+        remove("unresolved", b.channel),
+        isUnresolved(read)
+          ? insert("unresolved", { ...read, kind: "read" })
+          : insert("reads", read),
+      ];
     }),
-    ...writes.bound.map(({ node, channel }) => {
+    ...writes.bound.flatMap(({ node, channel }) => {
       const write = { key: String(channel), node, channel };
-      return isUnresolved(write)
-        ? insert("unresolved", { ...write, kind: "write" })
-        : insert("writes", write);
+      return [
+        remove("writes", channel),
+        remove("unresolved", channel),
+        isUnresolved(write)
+          ? insert("unresolved", { ...write, kind: "write" })
+          : insert("writes", write),
+      ];
     }),
   ];
   if (actions.length > 0) await client.opcua.servers.dispatch(key, actions);
@@ -219,11 +186,8 @@ const normalizeNode = (id: string): string => {
   return normalizeIdentifier(id);
 };
 
-// A generic device stores its node IDs as record keys, which the Core camel-cases.
-const isNode = FLAGS.typedOPCUAServers
-  ? (stored: string, id: string): boolean => normalizeNode(stored) === normalizeNode(id)
-  : (stored: string, id: string): boolean =>
-      stored === id || stored === caseconv.snakeToCamel(id);
+const isNode = (stored: string, id: string): boolean =>
+  normalizeNode(stored) === normalizeNode(id);
 
 /** A task channel that reads a node, or a member of the node's structure value. */
 export interface ReadSource {
@@ -304,18 +268,6 @@ export const bindCommand = (
   bindings.writes.push({ node: source.nodeId, channel: key });
 };
 
-/**
- * Retrieves the server that a task configures. Reads the typed server table when
- * `typedOPCUAServers` is on.
- * @throws {NotFoundError} if the server does not exist.
- */
-export const retrieveTarget = FLAGS.typedOPCUAServers ? retrieveTyped : retrieveGeneric;
-
-/**
- * Writes the bindings that changed from before to after. Writes the typed server table
- * when `typedOPCUAServers` is on. There, a binding compares by its channel, a write
- * keeps the bindings that another write stored since before, and a binding whose node
- * ID names its namespace by index waits in the unresolved list for the scan task.
- * @throws {NotFoundError} if the server does not exist.
- */
-export const writeBindings = FLAGS.typedOPCUAServers ? writeTyped : writeGeneric;
+/** The server with the key. Suspends until it resolves. */
+export const useTarget = ({ key }: { key: string }): Target =>
+  fromServer(useServer({ key }));

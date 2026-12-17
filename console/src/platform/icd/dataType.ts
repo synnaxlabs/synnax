@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, icd } from "@synnaxlabs/client";
+import type { icd } from "@synnaxlabs/client";
 import { DataType, payload } from "@synnaxlabs/x";
 
 import type { Field } from "@/platform/icd/read";
@@ -99,28 +99,6 @@ export const encodes = (field: Field, dataType: string): boolean => {
   if (from == null || (isScaled(field) && from !== "float")) return false;
   const kind = valueKind(field);
   return from === kind || (NUMERIC.has(from) && NUMERIC.has(kind));
-};
-
-/**
- * @returns bindings, with each channel that takes refuses for its field unbound. A
- * binding with no channel, or whose field or channel is not found, stays.
- */
-export const unbind = <
-  B extends { field: icd.FieldKey; channel?: channel.Key },
-  F extends Field,
->(
-  bindings: B[],
-  fields: F[],
-  channels: channel.Channel[],
-  takes: (field: F, dataType: string) => boolean,
-): B[] => {
-  const dataTypes = new Map(channels.map((c) => [c.key, c.dataType.toString()]));
-  return bindings.map((b) => {
-    const field = fields.find(({ key }) => key === b.field);
-    const dataType = b.channel == null ? undefined : dataTypes.get(b.channel);
-    if (field == null || dataType == null || takes(field, dataType)) return b;
-    return { ...b, channel: 0 };
-  });
 };
 
 /**

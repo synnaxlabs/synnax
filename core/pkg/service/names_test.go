@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
+	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -29,15 +30,18 @@ import (
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -83,10 +87,7 @@ func storeV062(
 		"v63_channel_name_rule",
 	)
 	// The chain of the group table holds no step of the upgrade.
-	markApplied(ctx, n.DB, "Group", lo.Map(
-		groupversions.Migrations,
-		func(m gorp.Migration, _ int) string { return m.Key() },
-	)...)
+	markChainApplied(ctx, n.DB, "Group", groupversions.Migrations)
 	alloc := make([]distchannel.Channel, len(names))
 	for i, name := range names {
 		alloc[i] = distchannel.Channel{
@@ -107,9 +108,13 @@ func storeV062(
 		}
 	}
 	edit(stored)
-	Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-		Set(ctx, stored...)).To(Succeed())
-	Expect(gorp.WrapWriter[groupv1.Key, groupv1.Group](n.DB).Set(ctx, folders...)).
+	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+		Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
+	Expect(
+		gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+			n.DB,
+		).Set(ctx, lo.ToSlicePtr(folders)...),
+	).
 		To(Succeed())
 	return stored
 }
@@ -134,9 +139,8 @@ func storeArcs(
 		return d.Parent == nil, nil
 	}
 	var root directory.Directory
-	Expect(gorp.NewRetrieve[directory.Key, directory.Directory]().
-		Where(gorp.Match(isRoot)).
-		Entry(&root).
+	Expect(gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+		Where(gorp.Match(isRoot)), &root).
 		Exec(ctx, n.DB)).To(Succeed())
 	arcs := make([]svcarc.Arc, 0, len(texts)+len(bodies))
 	for _, raw := range texts {
@@ -159,7 +163,9 @@ func storeArcs(
 			}}},
 		}}})
 	}
-	Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).Set(ctx, arcs...)).
+	Expect(
+		gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, lo.ToSlicePtr(arcs)...),
+	).
 		To(Succeed())
 	keys := make([]svcarc.Key, len(arcs))
 	for i, a := range arcs {
@@ -168,13 +174,28 @@ func storeArcs(
 	return keys
 }
 
+// storeModule opens the Arc table of n once, as v0.62 did, and stores a module with
+// the text raw in its root directory. It returns the key of the module.
+func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
+	GinkgoHelper()
+	keys := storeArcs(ctx, n, []string{raw}, nil)
+	var a svcarc.Arc
+	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](keys[0])), &a).
+		Exec(ctx, n.DB)).To(Succeed())
+	b := a.Base()
+	b.Name = "m"
+	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).
+		Set(ctx, &svcarc.Arc{Variant: svcarc.ModuleArc{Base: b}})).To(Succeed())
+	return b.Key
+}
+
 // sourceOf returns the text of the Arc with key, or the body of its graph function.
 func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 	GinkgoHelper()
 	var a svcarc.Arc
-	Expect(gorp.NewRetrieve[svcarc.Key, svcarc.Arc]().
-		Where(gorp.MatchKeys[svcarc.Key, svcarc.Arc](key)).
-		Entry(&a).
+	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 		Exec(ctx, n.DB)).To(Succeed())
 	switch src := a.Base().Source.Variant.(type) {
 	case svcarc.TextSource:
@@ -186,13 +207,16 @@ func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 	return ""
 }
 
-// expressionOf returns the expression of the stored channel with key.
+// expressionOf returns the expression of the stored calculation that writes the channel
+// with key.
 func expressionOf(ctx context.Context, n testutil.Node, key channel.Key) string {
 	GinkgoHelper()
-	var c channel.Channel
-	Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-		Where(gorp.MatchKeys[channel.Key, channel.Channel](key)).
-		Entry(&c).
+	var c calculation.Calculation
+	Expect(gorp.BindValue(gorp.NewRetrieve[calculation.Key, *calculation.Calculation]().
+		Where(gorp.Match(func(_ gorp.Context, rec *calculation.Calculation) (bool, error) {
+			return rec.Output == key, nil
+		})),
+		&c).
 		Exec(ctx, n.DB)).To(Succeed())
 	return c.Expression
 }
@@ -201,9 +225,8 @@ func expressionOf(ctx context.Context, n testutil.Node, key channel.Key) string 
 func folderName(ctx context.Context, n testutil.Node, key group.Key) string {
 	GinkgoHelper()
 	var f group.Group
-	Expect(gorp.NewRetrieve[group.Key, group.Group]().
-		Where(gorp.MatchKeys[group.Key, group.Group](key)).
-		Entry(&f).
+	Expect(gorp.BindValue(gorp.NewRetrieve[group.Key, *group.Group]().
+		Where(gorp.MatchKeys[group.Key, *group.Group](key)), &f).
 		Exec(ctx, n.DB)).To(Succeed())
 	return f.Name
 }
@@ -220,9 +243,8 @@ func namesOf(
 		keys[i] = c.Key()
 	}
 	var chs []channel.Channel
-	Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-		Where(gorp.MatchKeys[channel.Key, channel.Channel](keys...)).
-		Entries(&chs).
+	Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel]().
+		Where(gorp.MatchKeys[channel.Key, *channel.Channel](keys...)), &chs).
 		Exec(ctx, n.DB)).To(Succeed())
 	names := make(map[channel.Key]string, len(chs))
 	for _, c := range chs {
@@ -242,9 +264,8 @@ func renameStatuses(
 			s.Message == "Kept an old channel name in text", nil
 	}
 	var statuses []status.Status[any]
-	Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-		Where(gorp.Match(isRename)).
-		Entries(&statuses).
+	Expect(gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+		Where(gorp.Match(isRename)), &statuses).
 		Exec(ctx, n.DB)).To(Succeed())
 	byName := make(map[string]status.Status[any], len(statuses))
 	for _, s := range statuses {
@@ -271,7 +292,7 @@ var _ = Describe("Name upgrade", func() {
 				cs[5].Group = &rigs.Key
 			}, rigs, rigs2, xy)
 
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 
 			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): "pt-01",
@@ -283,13 +304,12 @@ var _ = Describe("Name upgrade", func() {
 				stored[6].Key(): "pt�",
 			}))
 			var folders []group.Group
-			Expect(gorp.NewRetrieve[group.Key, group.Group]().
-				Where(gorp.MatchKeys[group.Key, group.Group](
+			Expect(gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
+				Where(gorp.MatchKeys[group.Key, *group.Group](
 					rigs.Key,
 					rigs2.Key,
 					xy.Key,
-				)).
-				Entries(&folders).
+				)), &folders).
 				Exec(ctx, n.DB)).To(Succeed())
 			Expect(folders).To(ConsistOf(
 				HaveField("Name", "Rigs"),
@@ -316,8 +336,10 @@ var _ = Describe("Name upgrade", func() {
 			))
 			Expect(statuses["pressure_2"].Description).To(Equal(
 				`The upgrade renamed channel "pressure" to "pressure_2", because ` +
-					"another channel in the same folder held the same name. Update each " +
-					"reference to the old name outside Synnax.",
+					"another channel in the same folder held the same name. Of those " +
+					"channels, the one with the highest key kept the name, and text in " +
+					"Synnax reads it. An older Core read any one of them by the name, in " +
+					"no fixed order. Update each reference to the old name outside Synnax.",
 			))
 			Expect(statuses["pt�"].Description).To(ContainSubstring(
 				"because the old name held bytes that are not valid text.",
@@ -328,7 +350,8 @@ var _ = Describe("Name upgrade", func() {
 			Expect(MustSucceed(channelv1.StagedRenames(n.DB))).To(BeEmpty())
 		})
 
-	It("Should leave a repeated name on the channel that a v0.62 Core bound it to",
+	It("Should leave a repeated name on the channel with the highest key, and report "+
+		"the rename of the other",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(
@@ -337,24 +360,18 @@ var _ = Describe("Name upgrade", func() {
 				[]string{"pt", "pt", "calc", "out"},
 				func(cs []channelv1.Channel) { cs[2].Expression = "return pt" },
 			)
-			// A v0.62 Core binds a repeated name to its last channel in key order.
 			bound, other := stored[1].Key(), stored[0].Key()
 			Expect(bound).To(BeNumerically(">", other))
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			names := namesOf(ctx, n, stored)
 			Expect(names[bound]).To(Equal("pt"))
 			Expect(names[other]).To(Equal("pt_2"))
-			var calc channel.Channel
-			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-				Where(gorp.MatchKeys[channel.Key, channel.Channel](stored[2].Key())).
-				Entry(&calc).
-				Exec(ctx, n.DB)).To(Succeed())
-			Expect(l.Channel.CalculationInputs(ctx, n.DB, []channel.Channel{calc})).
+			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{stored[2].Key()})).
 				To(ConsistOf(bound))
 			prog := MustSucceed(arc.CompileText(
 				ctx,
 				arc.Text{Raw: "pt -> out"},
-				arc.NewRoot(l.Channel.NewArcSymbolResolver(n.DB)),
+				symboltestutil.NewRoot(resolver.New(l.Channel, n.DB)),
 			))
 			deps := MustSucceed(runtime.NewDependencies(ctx, n.DB, l.Channel, prog))
 			Expect(deps.Reads.Contains(bound)).To(BeTrue())
@@ -372,7 +389,7 @@ var _ = Describe("Name upgrade", func() {
 				func([]channelv1.Channel) {},
 				rigs,
 			)
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Rigs"))
 			Expect(folderName(ctx, n, rigs.Key)).To(Equal("Rigs_2"))
 			Expect(renameStatuses(ctx, n)["Rigs_2"].Description).To(Equal(
@@ -410,7 +427,7 @@ var _ = Describe("Name upgrade", func() {
 					"old name outside Synnax.",
 			))
 		}
-		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+		first := MustSucceed(layer.Open(ctx, n))
 		firstOpen := true
 		DeferCleanup(func(ctx SpecContext) {
 			if firstOpen {
@@ -420,9 +437,58 @@ var _ = Describe("Name upgrade", func() {
 		check()
 		firstOpen = false
 		Expect(first.Close(ctx)).To(Succeed())
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		check()
 	})
+
+	It("Should index the text that the upgrade rewrites, so a delete plan notes it",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{channelv1.MetricsFolder},
+				func([]channelv1.Channel) {},
+				folder(channelv1.MetricsFolder),
+			)
+			arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, nil)
+			l := MustOpenContext(layer.Open(ctx, n))
+			StartRun(l.Arc.Run)
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
+			key := stored[0].Key()
+			// The bare name keeps the channel through the lists of a compile that read
+			// it at the top.
+			Eventually(func(g Gomega) []channel.Key {
+				var a svcarc.Arc
+				g.Expect(l.Arc.NewRetrieve().
+					Where(svcarc.MatchKeys(arcs[0])).
+					Entry(&a).
+					Exec(ctx, n.DB)).To(Succeed())
+				return a.Base().Reads
+			}).Should(Equal([]channel.Key{key}))
+			// A folder whose name holds a space makes the bare name rebind.
+			rig := group.Group{
+				Name:  "rig " + uuid.New().String(),
+				Scope: resource.TypeChannel,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := l.Group.NewWriter(tx).Create(ctx, &rig); err != nil {
+					return err
+				}
+				return l.Channel.NewWriter(tx).SetGroup(ctx, &rig.Key, key)
+			})).To(Succeed())
+			planned := MustSucceed(l.Impact.Plan(
+				ctx,
+				n.DB,
+				[]resource.ID{channel.ResourceID(key)},
+				impact.PlanOptions{},
+			))
+			Expect(planned.Entries).To(ContainElement(impact.Entry{
+				Record: svcarc.ResourceID(arcs[0]),
+				Effect: impact.EffectKeep,
+				Notes:  []impact.Note{impact.NoteBareRebind},
+			}))
+		})
 
 	It("Should fail on a staged rename of a resource that is not a channel or a folder",
 		func(ctx SpecContext) {
@@ -440,7 +506,7 @@ var _ = Describe("Name upgrade", func() {
 			).
 				To(Succeed())
 			Expect(
-				svctestutil.OpenLayer(ctx, n),
+				layer.Open(ctx, n),
 			).Error().
 				To(MatchError(ContainSubstring(
 					"staged rename of task:1 is not of a channel or a folder",
@@ -463,7 +529,7 @@ var _ = Describe("Name upgrade", func() {
 			).
 				To(Succeed())
 			Expect(
-				svctestutil.OpenLayer(ctx, n),
+				layer.Open(ctx, n),
 			).Error().
 				To(MatchError(ContainSubstring(
 					"staged rename of channel:99999 names no record",

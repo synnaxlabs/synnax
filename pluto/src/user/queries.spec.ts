@@ -17,7 +17,7 @@ import {
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { afterEach, assert, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeAll, describe, expect, it } from "vitest";
 
 import {
   createAsyncSynnaxWrapper,
@@ -29,7 +29,6 @@ import { User } from "@/user";
 const path = User.formPath;
 
 describe("User queries", () => {
-  let controller: AbortController;
   const client = createTestClient();
   let wrapper: FC<PropsWithChildren>;
   let role: access.role.Role;
@@ -37,14 +36,6 @@ describe("User queries", () => {
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
     role = await createEmptyRole(client);
-  });
-
-  beforeEach(() => {
-    controller = new AbortController();
-  });
-
-  afterEach(() => {
-    controller.abort();
   });
 
   describe("useDelete", () => {

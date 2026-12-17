@@ -15,7 +15,6 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
@@ -26,7 +25,7 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/spatial/json.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 
 namespace synnax::ni::device {
 
@@ -131,6 +130,8 @@ inline Where Where::parse(x::json::Parser parser) {
         .rack = parser.field<std::optional<::x::filter::Set<::synnax::rack::Key>>>(
             "rack"
         ),
+        .chassis = parser.field<
+            std::optional<::x::filter::Set<::synnax::ni::chassis::Key>>>("chassis"),
     };
 }
 
@@ -147,20 +148,7 @@ inline x::json::json Where::to_json() const {
     if (this->alias.has_value()) j["alias"] = this->alias->to_json();
     if (this->model.has_value()) j["model"] = this->model->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
-    return j;
-}
-
-inline CommandStatePair CommandStatePair::parse(x::json::Parser parser) {
-    return CommandStatePair{
-        .command = parser.field<std::optional<::synnax::channel::Key>>("command"),
-        .state = parser.field<std::optional<::synnax::channel::Key>>("state"),
-    };
-}
-
-inline x::json::json CommandStatePair::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (this->command.has_value()) j["command"] = *this->command;
-    if (this->state.has_value()) j["state"] = *this->state;
+    if (this->chassis.has_value()) j["chassis"] = this->chassis->to_json();
     return j;
 }
 
@@ -250,9 +238,10 @@ inline DigitalOutputChannels DigitalOutputChannels::parse(x::json::Parser parser
         .state_index = parser.field<std::optional<::synnax::channel::Key>>(
             "state_index"
         ),
-        .lines = parser.field<std::unordered_map<std::uint8_t, CommandStatePair>>(
+        .lines = parser.field<
+            std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair>>(
             "lines",
-            std::unordered_map<std::uint8_t, CommandStatePair>{}
+            std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair>{}
         ),
     };
 }
@@ -621,54 +610,15 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .devices = parser.field<std::vector<Device>>("devices", std::vector<Device>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["devices"] = x::json::to_array(this->devices);
+    j["seq"] = this->seq;
     return j;
-}
-
-inline IdentityUpdate IdentityUpdate::parse(x::json::Parser parser) {
-    IdentityUpdate result;
-    static_cast<Identity &>(result) = Identity::parse(parser);
-    result.group = parser.field<std::string>("group");
-    return result;
-}
-
-inline x::json::json IdentityUpdate::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = Identity::to_json(); parent.is_object()) j.update(parent);
-    j["group"] = this->group;
-    return j;
-}
-
-inline ConfigurationUpdate ConfigurationUpdate::parse(x::json::Parser parser) {
-    ConfigurationUpdate result;
-    static_cast<Configuration &>(result) = Configuration::parse(parser);
-    result.group = parser.field<std::string>("group");
-    return result;
-}
-
-inline x::json::json ConfigurationUpdate::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = Configuration::to_json(); parent.is_object())
-        j.update(parent);
-    j["group"] = this->group;
-    return j;
-}
-
-inline Update parse_update(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("group");
-    if (discriminator == "identity") return IdentityUpdate::parse(parser);
-    if (discriminator == "configuration") return ConfigurationUpdate::parse(parser);
-    parser.field_err("group", "unknown Update group: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Update &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
 }

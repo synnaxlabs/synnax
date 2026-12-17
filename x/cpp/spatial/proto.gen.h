@@ -44,7 +44,13 @@ x_location_from_pb(::x::spatial::pb::XLocation pb) {
         case ::x::spatial::pb::X_LOCATION_RIGHT:
             return {X_LOCATION_RIGHT, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized XLocation protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized XLocation protobuf value"
+                )
+            };
     }
 }
 

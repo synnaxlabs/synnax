@@ -7,20 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, labjack } from "@synnaxlabs/client";
-import { Device, Flux } from "@synnaxlabs/pluto";
+import { labjack } from "@synnaxlabs/client";
+import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
-
-import { type Device as GenericDevice, SCHEMAS } from "@/feature/labjack/device/types";
-
-const generic = Device.createRetrieve(SCHEMAS);
-
-export const { use } = generic;
-
-/** The device with the key from the generic device table, or undefined until it
- * resolves or on failure. */
-export const useByKey = (key: device.Key): GenericDevice | undefined =>
-  generic.useResult({ key }).data;
 
 const RESOURCE_NAME = "LabJack device";
 
@@ -39,6 +28,21 @@ export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve
   onChange: ({ client, query }, handler) =>
     client.labjack.devices.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.labjack.devices.watch(query).getCached(),
+});
+
+/** The LabJack devices that the request selects, with their statuses. */
+export const { use: useMultiple, useResult: useRetrieveMultiple } = Flux.createRetrieve<
+  labjack.device.RetrieveRequest,
+  labjack.device.Device[]
+>({
+  name: "LabJack devices",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.labjack.devices.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.labjack.devices.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.labjack.devices.watch(query).getCached()?.records,
 });
 
 export interface RenameParams extends Pick<labjack.device.Device, "key" | "name"> {}

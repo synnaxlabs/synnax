@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -177,7 +178,7 @@ struct Security {
     /// certificate.
     bool first_certificate_trusted = false;
     /// @brief returns the time to check the server certificate's validity against.
-    x::telem::NowFunc now = x::telem::TimeStamp::now;
+    x::telem::NowFunc now = x::telem::Timestamp::now;
 };
 
 /// @brief resolves the client identity for the configuration: the identity that
@@ -387,6 +388,9 @@ public:
         std::chrono::milliseconds min_cooldown = MIN_COOLDOWN;
         /// @brief the longest pause. Each pause in a row doubles up to it.
         std::chrono::milliseconds max_cooldown = MAX_COOLDOWN;
+        /// @brief the clock that times the pauses.
+        std::function<std::chrono::steady_clock::time_point()>
+            now = std::chrono::steady_clock::now;
     };
 
     /// @param store the source of the Driver certificate for secured connections.
@@ -400,8 +404,7 @@ public:
 
     /// @brief returns a connection to the server. It reuses an idle connection with the
     /// same configuration and client identity, and connects a lost one again in place,
-    /// so the server keeps one Session for it. A new connection with no server
-    /// certificate in its Config trusts the first one that the server presents.
+    /// so the server keeps one Session for it.
     ///
     /// The Pool makes one connection attempt to a server at a time. After three
     /// failures in a row, it refuses attempts for a cooldown that starts at
@@ -410,13 +413,21 @@ public:
     ///
     /// Does not start to connect once deadline passes, and keeps a connection that
     /// opens after it. A deadline does not count as a failure.
-    /// @returns errors::DEADLINE_EXCEEDED when deadline stops the attempt.
+    /// @returns errors::DEADLINE_EXCEEDED when deadline stops the attempt, or
+    /// errors::SERVER_CERTIFICATE_UNPINNED, without an attempt, when the secured
+    /// configuration validates the server certificate and pins none.
     std::pair<Connection, x::errors::Error> acquire(
         const Config &cfg,
         const std::string &log_prefix,
         std::chrono::steady_clock::time_point deadline =
             std::chrono::steady_clock::time_point::max()
     );
+
+    /// @brief returns a connection as acquire does, except that a configuration with no
+    /// server certificate trusts the first one that the server presents. Only the
+    /// health check that pins that certificate calls it.
+    std::pair<Connection, x::errors::Error>
+    acquire_for_pin(const Config &cfg, const std::string &log_prefix);
 
     /// @brief connects again when the configuration now resolves to another client
     /// certificate than conn uses, such as after the Driver certificate changes. The
@@ -428,7 +439,7 @@ public:
 
     /// @returns the time of the last reply from the server on a connection with the
     /// configuration, or a zero timestamp if none replied.
-    x::telem::TimeStamp last_reply(const Config &cfg) const;
+    x::telem::Timestamp last_reply(const Config &cfg) const;
 
     size_t size() const;
     size_t available_count(const std::string &endpoint) const;
@@ -469,7 +480,7 @@ private:
         /// @returns the error for an acquire that the open breaker refuses. A
         /// security error repeats, since waiting does not fix it.
         [[nodiscard]] x::errors::Error open_error() const;
-        [[nodiscard]] bool open() const;
+        [[nodiscard]] bool open(const Timing &timing) const;
         void failed(
             const x::errors::Error &err,
             const Timing &timing,
@@ -491,9 +502,17 @@ private:
     /// @brief the key of the client certificate that each group of settings uses now.
     std::unordered_map<std::string, std::string> current_keys;
     /// @brief the time of the last reply from each server, by pool key.
-    std::unordered_map<std::string, x::telem::TimeStamp> replies;
+    std::unordered_map<std::string, x::telem::Timestamp> replies;
 
     void release(const std::string &key, const std::shared_ptr<UA_Client> &client);
+
+    /// @brief acquire, where first_certificate_trusted is as in Security.
+    std::pair<Connection, x::errors::Error> connect_pooled(
+        const Config &cfg,
+        const std::string &log_prefix,
+        std::chrono::steady_clock::time_point deadline,
+        bool first_certificate_trusted
+    );
 
     /// @brief records a reply from the server of key. Requires mu not held.
     void replied(const std::string &key);

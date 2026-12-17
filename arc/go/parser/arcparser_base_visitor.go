@@ -84,19 +84,19 @@ func (v *BaseArcParserVisitor) VisitSequenceDeclaration(ctx *SequenceDeclaration
 	return v.VisitChildren(ctx)
 }
 
-func (v *BaseArcParserVisitor) VisitSequenceItem(ctx *SequenceItemContext) interface{} {
-	return v.VisitChildren(ctx)
-}
-
 func (v *BaseArcParserVisitor) VisitStageDeclaration(ctx *StageDeclarationContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 
-func (v *BaseArcParserVisitor) VisitStageBody(ctx *StageBodyContext) interface{} {
+func (v *BaseArcParserVisitor) VisitBody(ctx *BodyContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 
-func (v *BaseArcParserVisitor) VisitStageItem(ctx *StageItemContext) interface{} {
+func (v *BaseArcParserVisitor) VisitBodyItem(ctx *BodyItemContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
+func (v *BaseArcParserVisitor) VisitInlineBody(ctx *InlineBodyContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 
@@ -133,6 +133,10 @@ func (v *BaseArcParserVisitor) VisitIdentifier(ctx *IdentifierContext) interface
 }
 
 func (v *BaseArcParserVisitor) VisitFunction(ctx *FunctionContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
+func (v *BaseArcParserVisitor) VisitMemberPath(ctx *MemberPathContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 
@@ -173,6 +177,10 @@ func (v *BaseArcParserVisitor) VisitVariableDeclaration(ctx *VariableDeclaration
 }
 
 func (v *BaseArcParserVisitor) VisitLocalVariable(ctx *LocalVariableContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
+func (v *BaseArcParserVisitor) VisitVariableBody(ctx *VariableBodyContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 

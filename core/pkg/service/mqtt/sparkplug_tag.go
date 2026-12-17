@@ -71,7 +71,7 @@ func (t tagID) validate() error {
 	}
 	// A tag name is not a topic level, so it can hold a slash.
 	if t.name == "" {
-		return errors.Wrap(validate.ErrValidation, "tag: required")
+		return validate.Errorf("the tag name is empty")
 	}
 	return nil
 }
@@ -213,14 +213,14 @@ func (commandTarget) reset() {}
 // publication returns the command for sample i of series. Sparkplug B sends every
 // command at quality of service 0 and not retained.
 func (t commandTarget) publication(series telem.Series, i int) (publication, error) {
+	v, err := sparkplug.ValueAt(series, i)
+	if err != nil {
+		return publication{}, err
+	}
 	pub, err := sparkplug.EncodeCommand(
 		t.node,
 		t.device,
-		sparkplug.Metric{
-			Name:     t.name,
-			DataType: t.sparkplugType,
-			Value:    sparkplug.ValueAt(series, i),
-		},
+		sparkplug.Metric{Name: t.name, DataType: t.sparkplugType, Value: v},
 		telem.Now(),
 	)
 	if err != nil {

@@ -101,6 +101,20 @@ def create_certificates(client: sy.Synnax) -> tuple[UUID, UUID]:
     return SERVER_CERTIFICATE_KEY, client_key
 
 
+def secured(client: sy.Synnax) -> opcua.server.SignAndEncryptSecurity:
+    """Saves the certificates of the simulator in the Core.
+
+    :returns: The security of a connection that presents the client certificate and
+        trusts only the server certificate.
+    """
+    server_certificate, client_certificate = create_certificates(client)
+    return opcua.server.SignAndEncryptSecurity(
+        policy=opcua.server.SECURITY_POLICY_BASIC256_SHA256,
+        client_certificate=client_certificate,
+        server_trust=opcua.server.PinnedTrust(certificate=server_certificate),
+    )
+
+
 async def write_array_dimensions(node: Node, size: int) -> None:
     """Write a one-dimensional ArrayDimensions attribute. asyncua annotates
     Node.write_array_dimensions as int, but the attribute is an array."""
@@ -464,14 +478,14 @@ class OPCUASim(DeviceSim):
             max_sessions=self.max_sessions,
         )
 
-    @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> opcua.Device:
-        return opcua.Device(
-            endpoint=OPCUASim.endpoint,
+    def create_server(client: sy.Synnax, rack_key: int) -> opcua.server.Server:
+        """Returns the server of the sim on a rack. The client sets any secrets and
+        certificates that the server uses."""
+        return opcua.server.Server(
             name=OPCUASim.device_name,
-            location=OPCUASim.endpoint,
             rack=rack_key,
+            connection=opcua.server.Connection(endpoint=OPCUASim.endpoint),
         )
 
 
@@ -502,24 +516,20 @@ class OPCUATLSSim(OPCUASim):
 
     @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> opcua.Device:
-        server_certificate, client_certificate = create_certificates(client)
-        return opcua.Device(
-            endpoint=OPCUATLSSim.endpoint,
+    def create_server(client: sy.Synnax, rack_key: int) -> opcua.server.Server:
+        return opcua.server.Server(
             name=OPCUATLSSim.device_name,
-            location=OPCUATLSSim.endpoint,
             rack=rack_key,
-            security_mode="SignAndEncrypt",
-            security_policy="Basic256Sha256",
-            server_certificate=server_certificate,
-            client_certificate=client_certificate,
+            connection=opcua.server.Connection(
+                endpoint=OPCUATLSSim.endpoint, security=secured(client)
+            ),
         )
 
 
 class OPCUATLSDriverCertificateSim(OPCUATLSSim):
     """TLS-encrypted OPC UA simulator on port 4844 that the Driver reaches with its own
     certificate. The server checks the certificate's extensions and URI, but trusts any
-    issuer. Its device trusts no server certificate, so the Driver pins the first one it
+    issuer. Its server trusts no server certificate, so the Driver pins the first one it
     sees."""
 
     description = "TLS OPC UA simulator for the Driver certificate on port 4844"
@@ -530,14 +540,16 @@ class OPCUATLSDriverCertificateSim(OPCUATLSSim):
 
     @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> opcua.Device:
-        return opcua.Device(
-            endpoint=OPCUATLSDriverCertificateSim.endpoint,
+    def create_server(client: sy.Synnax, rack_key: int) -> opcua.server.Server:
+        return opcua.server.Server(
             name=OPCUATLSDriverCertificateSim.device_name,
-            location=OPCUATLSDriverCertificateSim.endpoint,
             rack=rack_key,
-            security_mode="SignAndEncrypt",
-            security_policy="Basic256Sha256",
+            connection=opcua.server.Connection(
+                endpoint=OPCUATLSDriverCertificateSim.endpoint,
+                security=opcua.server.SignAndEncryptSecurity(
+                    policy=opcua.server.SECURITY_POLICY_BASIC256_SHA256
+                ),
+            ),
         )
 
 
@@ -575,8 +587,7 @@ class OPCUATLSAuthSim(OPCUASim):
 
     @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> opcua.Device:
-        server_certificate, client_certificate = create_certificates(client)
+    def create_server(client: sy.Synnax, rack_key: int) -> opcua.server.Server:
         if not client.secrets.retrieve(keys=[TLS_AUTH_PASSWORD_KEY]):
             client.secrets.create(
                 secret.NewStored(
@@ -585,15 +596,14 @@ class OPCUATLSAuthSim(OPCUASim):
                     value=TLS_AUTH_PASSWORD,
                 )
             )
-        return opcua.Device(
-            endpoint=OPCUATLSAuthSim.endpoint,
+        return opcua.server.Server(
             name=OPCUATLSAuthSim.device_name,
-            location=OPCUATLSAuthSim.endpoint,
             rack=rack_key,
-            security_mode="SignAndEncrypt",
-            security_policy="Basic256Sha256",
-            server_certificate=server_certificate,
-            client_certificate=client_certificate,
-            username=TLS_AUTH_USERNAME,
-            password=TLS_AUTH_PASSWORD_KEY,
+            connection=opcua.server.Connection(
+                endpoint=OPCUATLSAuthSim.endpoint,
+                auth=opcua.server.UsernameAuth(
+                    username=TLS_AUTH_USERNAME, password=TLS_AUTH_PASSWORD_KEY
+                ),
+                security=secured(client),
+            ),
         )

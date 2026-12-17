@@ -11,9 +11,10 @@ import { NotFoundError, resource, type Synnax as Client } from "@synnaxlabs/clie
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
+import { useCombinedRefs, useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as Base } from "@synnaxlabs/lyra/tree";
@@ -24,15 +25,23 @@ import {
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 
 import { Clipboard } from "@/platform/clipboard";
+import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import type { Source } from "@/platform/tree/children";
-import { useContextMenus, useItems } from "@/platform/tree/context";
+import {
+  type MenuCommands,
+  MenuCommandsContext,
+  useContextMenus,
+  useItems,
+} from "@/platform/tree/context";
 import { LIMIT } from "@/platform/tree/createSearch";
 import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
 import { DefaultItem, type Item } from "@/platform/tree/item";
@@ -64,12 +73,16 @@ interface InternalProps extends Pick<List.ScrollProps, "ref" | "onKeyDown"> {
 
 interface ContextValue extends DragAndDrop {
   store: Store.Store;
+  root: resource.ID;
 }
 
 const [Context, useContext] = context.create<ContextValue>({
   displayName: "Tree.Context",
   providerName: "Tree.Tree",
 });
+
+/** Returns the root of the tree that shows the calling item or menu. */
+export const useRoot = (): resource.ID => useContext("Tree.useRoot").root;
 
 // Loads the next page of its folder on a click, or on Enter, which double-clicks it.
 const MoreItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
@@ -100,6 +113,7 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   const treeResource = List.useItem<string, Resource>(itemKey);
   const Item = useItems()[id.type] ?? DefaultItem;
   const { store, onDrop, onDragStart, onDragEnd } = useContext("Tree.itemRenderProp");
+  const drop = Item.useDrop();
   const loading = useSyncExternalStore(
     (handler) => store.subscribeKey(handler, itemKey),
     () => store.isLoading(itemKey),
@@ -123,7 +137,7 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
         id: Base.filterHaulItems(entities).map(({ key }) => resource.idZ.parse(key)),
       });
     },
-    onDrop: (props) => onDrop(itemKey, props),
+    onDrop: (props) => onDrop(itemKey, props, drop),
     onDragOver: () => setDraggingOver(true),
   });
 
@@ -154,6 +168,61 @@ const TreeItem = (props: Base.ItemProps<string>) =>
   );
 
 const itemRenderProp = Component.renderProp(TreeItem);
+
+const MENU_COMMANDS: MenuCommands = {
+  copy: Shortcut.COPY_COMMAND,
+  rename: ContextMenu.RENAME_COMMAND,
+};
+
+interface RenameCommandProps {
+  /** Renames the selected item. Without it, the command renames nothing. */
+  onRename?: () => void;
+}
+
+// A press inside a name that is being edited renames nothing.
+const RenameCommand = ({ onRename }: RenameCommandProps): null => {
+  Shortcut.useCommand(ContextMenu.RENAME_COMMAND, () => {
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLElement && activeElement.isContentEditable) return;
+    onRename?.();
+  });
+  return null;
+};
+
+interface RenameKeysProps extends RenameCommandProps {
+  treeRef: RefObject<HTMLDivElement | null>;
+}
+
+// Provides the rename command while the tree has the focus, even with nothing to
+// rename, so that the key never renames the focused tab from inside the tree.
+const RenameKeys = ({ treeRef, onRename }: RenameKeysProps): ReactElement => (
+  <Shortcut.Area active focus={treeRef}>
+    <RenameCommand onRename={onRename} />
+  </Shortcut.Area>
+);
+
+interface SelectedRenameKeysProps extends Pick<RenameKeysProps, "treeRef"> {
+  id: resource.ID;
+  store: Store.Store;
+  onRename: (resource: Resource) => void;
+}
+
+// Renames the one selected item when the user may rename it.
+const SelectedRenameKeys = ({
+  id,
+  store,
+  treeRef,
+  onRename,
+}: SelectedRenameKeysProps): ReactElement => {
+  const canRename = Access.useUpdateGranted(id);
+  const handleRename = () => {
+    const renamed = store.get(resource.idToString(id));
+    if (renamed != null) onRename(renamed);
+  };
+  return (
+    <RenameKeys treeRef={treeRef} onRename={canRename ? handleRename : undefined} />
+  );
+};
 
 interface CreateStoreParams extends Pick<
   InternalProps,
@@ -261,6 +330,8 @@ const Internal = ({
     shape,
     getChildren: (key) => store.getChildren(key),
     getParent: (key) => store.getParent(key),
+    getAncestors: (key) =>
+      store.getAncestors(key).flatMap((id) => store.get(resource.idToString(id)) ?? []),
     addDraft: (draft) => store.addDraft(draft),
     getResource,
     subscribeResource: store.subscribeKey,
@@ -296,10 +367,33 @@ const Internal = ({
     const resources = getItem(selectedRef.current);
     return resources.length === 0 ? null : content(resources);
   });
+  const treeRef = useRef<HTMLDivElement>(null);
+  const combinedRef = useCombinedRefs(ref, treeRef);
+  const renameID =
+    selected.length === 1 && !Store.isMoreKey(selected[0])
+      ? resource.parseID(selected[0])
+      : null;
+  const RenameItem = renameID == null ? null : resolveItem(renameID.type);
 
   return (
-    <Context value={{ store, ...dragAndDrop }}>
-      <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+    <Context value={{ store, root, ...dragAndDrop }}>
+      <MenuCommandsContext value={MENU_COMMANDS}>
+        <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      </MenuCommandsContext>
+      {renameID != null && RenameItem?.renamable === true ? (
+        <RenameItem.OnRename>
+          {(onRename) => (
+            <SelectedRenameKeys
+              id={renameID}
+              store={store}
+              treeRef={treeRef}
+              onRename={onRename}
+            />
+          )}
+        </RenameItem.OnRename>
+      ) : (
+        <RenameKeys treeRef={treeRef} />
+      )}
       <Base.Tree<string, Resource>
         {...treeProps}
         showRules
@@ -317,7 +411,7 @@ const Internal = ({
         pinned={shape.keys.filter(store.isDraft)}
         onContextMenu={menuProps.open}
         {...copyProps}
-        ref={ref}
+        ref={combinedRef}
         onKeyDown={onKeyDown}
       >
         {itemRenderProp}
@@ -333,7 +427,7 @@ interface NoMatchesProps {
 
 const NoMatches = ({ noun, term }: NoMatchesProps): ReactElement => (
   <Text.Text level="small" color={9} className={CSS.BE("tree-search", "message")}>
-    No {noun} match “{term}”
+    No {noun} match{term === "" ? "" : ` “${term}”`}
   </Text.Text>
 );
 
@@ -344,6 +438,7 @@ interface AnswerProps extends Pick<
   client: Client;
   root: resource.ID;
   answer: SearchAnswer;
+  emptyMatches?: ReactNode;
 }
 
 const Answer = ({
@@ -354,6 +449,7 @@ const Answer = ({
   answer,
   fieldRef,
   resultsRef,
+  emptyMatches,
 }: AnswerProps): ReactElement => {
   // A second Escape, in the field, closes the search.
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -379,11 +475,16 @@ const Answer = ({
         results={answer.results}
         ref={resultsRef}
         onKeyDown={handleKeyDown}
-        emptyContent={<NoMatches noun={noun} term={answer.match.term} />}
+        emptyContent={
+          emptyMatches ?? <NoMatches noun={noun} term={answer.match.term} />
+        }
       />
       {answer.more && (
         <Text.Text level="small" color={9} className={CSS.BE("tree-search", "more")}>
-          Showing the first {LIMIT} matches. Type more to narrow the search.
+          Showing the first {LIMIT} matches.{" "}
+          {answer.match.term === ""
+            ? "Search or add a filter to narrow them, or use the list to see them all."
+            : "Type more to narrow the search."}
         </Text.Text>
       )}
     </MatchProvider>
@@ -402,6 +503,8 @@ export interface TreeProps {
   rootContextMenu?: FC<RootContextMenuProps>;
   /** Shows the search answer in place of the tree while the search has one. */
   search?: Search;
+  /** Shows when the search finds nothing. Defaults to a line that names the term. */
+  emptyMatches?: ReactNode;
 }
 
 export const Tree = ({
@@ -410,6 +513,7 @@ export const Tree = ({
   emptyContent,
   rootContextMenu,
   search,
+  emptyMatches,
 }: TreeProps): ReactElement | null => {
   const client = Synnax.use();
   if (root == null || client == null) return null;
@@ -427,6 +531,7 @@ export const Tree = ({
           answer={search.answer}
           fieldRef={search.fieldRef}
           resultsRef={search.resultsRef}
+          emptyMatches={emptyMatches}
         />
       )}
       <Internal

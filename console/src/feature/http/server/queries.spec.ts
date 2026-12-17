@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { http } from "@synnaxlabs/client";
+import { http } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -36,7 +36,22 @@ describe("HTTP server queries", async () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.data?.name).toBe(server.name));
-      expect(result.current.data?.status).toBeDefined();
+      expect(result.current.data?.status?.owner).toEqual(
+        http.server.resourceID(server.key),
+      );
+    });
+  });
+
+  describe("useRename", () => {
+    it("should rename the server", async () => {
+      const server = await createServer();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(() => HTTP.Server.useRename(), { wrapper });
+      const name = uniqueName("renamed");
+      await act(async () => {
+        await result.current.updateAsync({ key: server.key, name });
+      });
+      expect((await client.http.servers.retrieve({ key: server.key })).name).toBe(name);
     });
   });
 
@@ -83,6 +98,36 @@ describe("HTTP server queries", async () => {
         where: { name: { eq: name } },
       });
       expect(servers.map((s) => s.key)).toEqual([key]);
+    });
+
+    it("should not save an expected response with an empty pointer", async () => {
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const name = uniqueName("http_server");
+      const { result } = renderHook(
+        () =>
+          HTTP.Server.useForm({
+            query: null,
+            initialValues: {
+              ...HTTP.Server.INITIAL_VALUES,
+              name,
+              rack: rack.key,
+              address: { host: "api.example.com" },
+              healthCheck: {
+                ...HTTP.Server.INITIAL_VALUES.healthCheck,
+                response: {
+                  pointer: "",
+                  expectedValueType: "string",
+                  expectedValue: "",
+                },
+              },
+            },
+          }),
+        { wrapper },
+      );
+      expect(await act(async () => await result.current.saveAsync())).toBe(false);
+      await expect(
+        client.http.servers.retrieve({ where: { name: { eq: name } } }),
+      ).resolves.toEqual([]);
     });
 
     it("should update a server whose create committed before a lost reply", async () => {

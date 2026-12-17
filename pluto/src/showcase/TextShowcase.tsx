@@ -9,10 +9,12 @@
 
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 
 import { SubcategorySection } from "@/showcase/SubcategorySection";
+
+const DISPLAY_BINDING = Shortcut.parse("Mod+Shift+Enter");
 
 export const TextShowcase = () => (
   <Flex.Box y pack empty rounded>
@@ -120,12 +122,12 @@ export const TextShowcase = () => (
           </Flex.Box>
           <Flex.Box y gap="small">
             <Text.Text level="small" weight={500}>
-              Trigger Display
+              Shortcut Display
             </Text.Text>
-            <Triggers.Text level="h4" trigger={["Control", "Enter", "T"]} />
-            <Triggers.Text level="h5" trigger={["Control", "Enter", "T"]} />
-            <Triggers.Text level="p" trigger={["Control", "Enter", "T"]} />
-            <Triggers.Text level="small" trigger={["Control", "Enter", "T"]} />
+            <Shortcut.Text level="h4" binding={DISPLAY_BINDING} />
+            <Shortcut.Text level="h5" binding={DISPLAY_BINDING} />
+            <Shortcut.Text level="p" binding={DISPLAY_BINDING} />
+            <Shortcut.Text level="small" binding={DISPLAY_BINDING} />
           </Flex.Box>
         </Flex.Box>
       </SubcategorySection>

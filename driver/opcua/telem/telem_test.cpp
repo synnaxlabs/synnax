@@ -112,8 +112,8 @@ TEST(TelemTest, ToSampleDateTime) {
     UA_Variant_setScalar(&v, &t, &UA_TYPES[UA_TYPES_DATETIME]);
     const auto sample = ASSERT_NIL_P(to_sample(v, x::telem::TIMESTAMP_T));
     EXPECT_EQ(
-        std::get<x::telem::TimeStamp>(sample),
-        x::telem::TimeStamp(15 * x::telem::SECOND)
+        std::get<x::telem::Timestamp>(sample),
+        x::telem::Timestamp(15 * x::telem::SECOND)
     );
 }
 
@@ -191,7 +191,7 @@ TEST(TelemTest, StringSeriesToVariant) {
 
 /// @brief it should write a timestamp sample as an OPC UA DateTime.
 TEST(TelemTest, TimestampSeriesToVariant) {
-    x::telem::Series series(x::telem::TimeStamp(15 * x::telem::SECOND));
+    x::telem::Series series(x::telem::Timestamp(15 * x::telem::SECOND));
     auto variant = ASSERT_NIL_P(to_variant(series, nullptr));
     ASSERT_TRUE(UA_Variant_hasScalarType(&variant, &UA_TYPES[UA_TYPES_DATETIME]));
     EXPECT_EQ(

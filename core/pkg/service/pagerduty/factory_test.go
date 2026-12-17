@@ -193,7 +193,9 @@ var _ = Describe("Factory", func() {
 						Config: cfg,
 					})
 					Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
-						To(MatchError(ContainSubstring("routing_key: required")))
+						To(MatchError(ContainSubstring(
+							"routing_key: the task has no routing key",
+						)))
 				},
 			)
 
@@ -249,7 +251,7 @@ var _ = Describe("Factory", func() {
 					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 						Entry(&stat).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-					Expect(tsk.Stop()).To(Succeed())
+					Expect(tsk.Stop(ctx)).To(Succeed())
 				},
 				Entry("driven by a start command", "cmd-1"),
 				Entry("at boot", driver.NoCommand),
@@ -271,7 +273,7 @@ var _ = Describe("Factory", func() {
 				Expect(stat.Variant).To(BeEquivalentTo("success"))
 				Expect(stat.Message).To(Equal("Started task"))
 				Expect(stat.Details.Running).To(BeTrue())
-				Expect(tsk.Stop()).To(Succeed())
+				Expect(tsk.Stop(ctx)).To(Succeed())
 			})
 
 			It("Should leave the start to the start command of a deploy",
@@ -287,7 +289,7 @@ var _ = Describe("Factory", func() {
 						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 						Entry(&task.Status{}).
 						Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-					Expect(tsk.Stop()).To(Succeed())
+					Expect(tsk.Stop(ctx)).To(Succeed())
 				},
 			)
 
@@ -351,7 +353,10 @@ var _ = Describe("Factory", func() {
 						Entry(&stat).Exec(ctx, db)).To(Succeed())
 					Expect(stat.Variant).To(BeEquivalentTo("error"))
 					Expect(stat.Message).To(Equal("Failed to configure task"))
-					Expect(stat.Description).To(ContainSubstring("routing_key"))
+					Expect(stat.Description).To(Equal(
+						"The task has no routing key. Change the config, then deploy " +
+							"the task.",
+					))
 				},
 			)
 
@@ -372,7 +377,7 @@ var _ = Describe("Factory", func() {
 					Expect(stat.Variant).To(BeEquivalentTo("success"))
 					Expect(stat.Message).To(Equal("Started task"))
 					Expect(stat.Details.Running).To(BeTrue())
-					Expect(tsk.Stop()).To(Succeed())
+					Expect(tsk.Stop(ctx)).To(Succeed())
 				},
 			)
 		})

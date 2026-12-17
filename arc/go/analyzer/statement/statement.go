@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // AnalyzeBlock validates a block of statements in a new scope.
@@ -75,9 +74,168 @@ func Analyze(ctx context.Context[parser.IStatementContext]) {
 func AnalyzeVariableDeclaration(
 	ctx context.Context[parser.IVariableDeclarationContext],
 ) {
-	analyzeVariableDeclaration(ctx)
-	inferVarKind(ctx)
+	if !declareBodyCopy(ctx) {
+		analyzeVariableDeclaration(ctx)
+		inferVarKind(ctx)
+	}
 	reportShadowers(ctx)
+}
+
+// declareBodyCopy declares the variable of ctx if it names a copy of a body.
+func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bool {
+	local := ctx.AST.LocalVariable()
+	if local == nil || local.Type_() != nil {
+		return false
+	}
+	if local.VariableBody() != nil {
+		declareBodyVariable(ctx, local)
+		return true
+	}
+	body := flow.AnalyzeBodyCopy(ctx.Child(local.Expression()))
+	origin, member := copyOrigin(ctx, local.Expression(), body)
+	if body == nil && origin == nil {
+		called, name, call := calledCopy(ctx, local.Expression())
+		if called == nil {
+			return false
+		}
+		ctx.Diagnostics.Add(flow.NotCallable(call, called, name.String()))
+		origin = called
+	}
+	if member != "" {
+		name := parser.ExpressionName(local.Expression()).String()
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			local,
+			"'%s' cannot name the member '%s'",
+			local.IDENTIFIER().GetText(),
+			name,
+		).WithNote(
+			"a variable names a whole stage or sequence. Use " + name + " in the line",
+		))
+	}
+	// CollectBodyCopies declares a variable at the top level.
+	if ctx.Scope != ctx.Scope.Root() {
+		addBodyCopy(ctx, local, body, origin)
+	}
+	return true
+}
+
+// declareBodyVariable declares the variable of declared, which names the body in it.
+func declareBodyVariable(
+	ctx context.Context[parser.IVariableDeclarationContext],
+	declared parser.ILocalVariableContext,
+) {
+	decl := parser.VariableBody(ctx.AST)
+	if decl.IDENTIFIER() != nil {
+		return
+	}
+	body, err := ctx.Scope.GetChildByParserRule(decl)
+	// CollectBodyCopies declares a variable at the top level.
+	if err == nil && ctx.Scope != ctx.Scope.Root() {
+		addBodyCopy(ctx, declared, body, nil)
+	}
+}
+
+// CollectBodyCopies declares each top-level variable that names a copy of a body.
+func CollectBodyCopies(ctx context.Context[parser.IProgramContext]) {
+	var locals []parser.ILocalVariableContext
+	for _, item := range ctx.AST.AllTopLevelItem() {
+		decl := item.VariableDeclaration()
+		if decl == nil {
+			continue
+		}
+		if body := parser.VariableBody(decl); body != nil {
+			if scope, err := ctx.Scope.GetChildByParserRule(body); err == nil {
+				addBodyCopy(ctx, decl.LocalVariable(), scope, nil)
+			}
+			continue
+		}
+		if local := decl.LocalVariable(); local != nil && local.Type_() == nil {
+			locals = append(locals, local)
+		}
+	}
+	// A variable can name the copy of a variable below it, so a pass can find more.
+	for declared := true; declared; {
+		declared = false
+		locals = slices.DeleteFunc(
+			locals,
+			func(local parser.ILocalVariableContext) bool {
+				body, _, _ := flow.CopiedBody(ctx, local.Expression())
+				origin, _ := copyOrigin(ctx, local.Expression(), body)
+				if body == nil && origin == nil {
+					origin, _, _ = calledCopy(ctx, local.Expression())
+				}
+				if body == nil && origin == nil {
+					return false
+				}
+				addBodyCopy(ctx, local, body, origin)
+				declared = true
+				return true
+			},
+		)
+	}
+}
+
+// addBodyCopy declares the variable of local, which names body or the copy of origin.
+func addBodyCopy[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	local parser.ILocalVariableContext,
+	body, origin *symbol.Symbol,
+) {
+	if origin != nil {
+		body = origin.Target
+	}
+	if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
+		Name:   local.IDENTIFIER().GetText(),
+		Kind:   symbol.KindVariable,
+		Type:   body.Type,
+		AST:    local,
+		Target: body,
+		Origin: origin,
+	}); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, local))
+	}
+}
+
+// calledCopy returns the variable of a copy of a body that expr calls, and the call.
+func calledCopy[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	expr parser.IExpressionContext,
+) (*symbol.Symbol, parser.Name, parser.IFunctionCallSuffixContext) {
+	name, call := parser.ExpressionCall(expr)
+	if call == nil {
+		return nil, name, nil
+	}
+	name.Callee = false
+	variable, member, err := ctx.Scope.CopyVariable(ctx, name)
+	if err != nil || member != "" {
+		return nil, name, nil
+	}
+	return variable, name, call
+}
+
+// copyOrigin returns the variable of a copy of a body that starts expr, and the rest.
+func copyOrigin[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	expr parser.IExpressionContext,
+	body *symbol.Symbol,
+) (*symbol.Symbol, string) {
+	name := parser.ExpressionName(expr)
+	if body != nil || name.Head == "" {
+		return nil, ""
+	}
+	variable, member, err := ctx.Scope.CopyVariable(ctx, name)
+	if err != nil {
+		return nil, ""
+	}
+	if member == "" {
+		return variable, ""
+	}
+	// A rest that is no stage or sequence of the body can be a channel path.
+	sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil || (sym.Kind != symbol.KindStage && sym.Kind != symbol.KindSequence) {
+		return nil, ""
+	}
+	return variable, member
 }
 
 // reportShadowers reports each nested declaration that reuses the name ctx declares.
@@ -154,7 +312,7 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 			sym.Type = types.ReadChan(sym.Type)
 			return
 		}
-		if !ref.IsValueVariable() {
+		if !ref.IsValueVariable() && !ref.IsSequenceInput() {
 			return
 		}
 	}
@@ -307,6 +465,12 @@ func AnalyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 func analyzeVariableDeclaration(
 	ctx context.Context[parser.IVariableDeclarationContext],
 ) {
+	if parser.VariableBody(ctx.AST) != nil {
+		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
+			ctx.AST, "a function cannot declare a stage or sequence",
+		))
+		return
+	}
 	if local := ctx.AST.LocalVariable(); local != nil {
 		analyzeLocalVariable(ctx.Child(local))
 		return
@@ -447,7 +611,7 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 	}
 	if types.WriteConverts(castType.Unit, t.Unit) {
 		parsed, err = literal.Convert(
-			telem.CastNumeric[float64](parsed.Value), castType.Unit, t,
+			parsed.Value, castType.Unit, t,
 		)
 		if err != nil {
 			return nil
@@ -459,6 +623,7 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 	name := ctx.AST.IDENTIFIER().GetText()
 	expr := ctx.AST.Expression()
+	rejectParameterAlias(ctx, expr)
 
 	if expr != nil && ctx.AST.Type_() == nil {
 		childCtx := ctx.Child(expr)
@@ -525,6 +690,26 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 	}
 }
 
+// rejectParameterAlias reports a declaration that aliases a channel parameter.
+func rejectParameterAlias(
+	ctx context.Context[parser.ILocalVariableContext],
+	expr parser.IExpressionContext,
+) {
+	if expr == nil {
+		return
+	}
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
+		return
+	}
+	ref, err := ctx.Scope.ResolveName(ctx, n)
+	if err != nil || !ref.IsSequenceInput() || ref.Type.Kind != types.KindChan {
+		return
+	}
+	ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(ctx.AST,
+		"a channel parameter cannot have an alias, use '%s' directly", ref.Name))
+}
+
 // getChannelSymbol checks if an expression is a simple identifier referencing
 // a global channel symbol (KindChannel). Returns the symbol if so, nil otherwise.
 func getChannelSymbol(ctx context.Context[parser.IExpressionContext]) *symbol.Symbol {
@@ -532,7 +717,7 @@ func getChannelSymbol(ctx context.Context[parser.IExpressionContext]) *symbol.Sy
 	if n.Head == "" {
 		return nil
 	}
-	sym, err := ctx.Scope.ResolveName(ctx, n)
+	sym, err := ctx.ResolveName(n)
 	if err != nil {
 		return nil
 	}
@@ -821,6 +1006,9 @@ func analyzeForRange(
 	name string,
 	funcCall parser.IFunctionCallSuffixContext,
 ) {
+	if expression.RejectNamedArguments(ctx, funcCall, "range") {
+		return
+	}
 	args := funcCall.ArgumentList()
 	if args == nil {
 		ctx.Diagnostics.Add(codes.FuncArgMissing.Atf(
@@ -1132,6 +1320,9 @@ func analyzeChannelAssignment(
 	ctx context.Context[parser.IAssignmentContext],
 	channelSym *symbol.Symbol,
 ) {
+	if !atypes.CheckChannel(ctx, channelSym) {
+		return
+	}
 	// Validate we're in a function context (channel writes only allowed in imperative
 	// context)
 	fn, fnErr := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
@@ -1405,11 +1596,11 @@ func analyzeSeriesCompoundAssignment(
 		return
 	}
 
-	if exprType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
-		valueType := exprType
-		if exprType.Kind == types.KindSeries {
-			valueType = *exprType.Elem
-		}
+	valueType := exprType
+	if exprType.Kind == types.KindSeries {
+		valueType = *exprType.Elem
+	}
+	if valueType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
 		if err := atypes.Check(ctx.Constraints, elemType, valueType, ctx.AST,
 			"series compound assignment type compatibility"); err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
@@ -1585,6 +1776,13 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	varScope, err := ctx.ResolveName(target)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return
+	}
+
+	if target.Tail != "" && varScope.Kind != symbol.KindChannel {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			ctx.AST, "cannot assign to module member '%s'", name,
+		))
 		return
 	}
 
@@ -1875,6 +2073,8 @@ func defaultLiteralType(t types.Type) types.Type {
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Constraint.Kind.String())
 	}
 	return t
 }
@@ -2001,6 +2201,8 @@ func getTypeBits(t types.Type) int {
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
 		types.KindBool:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	return 0
 }
@@ -2026,6 +2228,8 @@ func resolveTypeVariableWithContext(
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + tv.Constraint.Kind.String())
 	}
 	return tv
 }

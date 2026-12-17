@@ -16,11 +16,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
@@ -82,7 +84,7 @@ var _ = Describe("MigrateReadConfig", func() {
 		func(ctx SpecContext) {
 			old := storedConfig()
 			cfg := MustSucceed(v5.MigrateReadConfig(ctx, old))
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(HaveValue(Equal(device.TypedKey(old.Device))))
 			Expect(cfg.Rate).To(Equal(old.Rate))
 			Expect(cfg.Endpoints).To(HaveLen(2))
 			ep := cfg.Endpoints[0]
@@ -104,6 +106,17 @@ var _ = Describe("MigrateReadConfig", func() {
 	It("Should stage nothing for a config with no endpoints", func(ctx SpecContext) {
 		cfg := MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{Key: uuid.New()}))
 		Expect(cfg.Inline).To(BeNil())
+	})
+
+	It("Should leave the server of a config with no device absent", func(
+		ctx SpecContext,
+	) {
+		read := MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{Key: uuid.New()}))
+		Expect(read.Device).To(BeNil())
+		write := MustSucceed(
+			v5.MigrateWriteConfig(ctx, v4.WriteConfig{Key: uuid.New()}),
+		)
+		Expect(write.Device).To(BeNil())
 	})
 
 	DescribeTable("Should keep the NaN fill of v4",
@@ -168,7 +181,11 @@ var _ = Describe("ReadMigration", func() {
 
 	migrate := func(ctx SpecContext, olds ...v4.ReadConfig) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, v4.ReadConfig](db).Set(ctx, olds...)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *v4.ReadConfig](
+				db,
+			).Set(ctx, lo.ToSlicePtr(olds)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -179,9 +196,8 @@ var _ = Describe("ReadMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v5.ReadConfig {
 		GinkgoHelper()
 		var cfg v5.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v5.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v5.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v5.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v5.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -233,7 +249,8 @@ var _ = Describe("ReadMigration", func() {
 	It("Should stage nothing for a config without endpoints", func(ctx SpecContext) {
 		old := v4.ReadConfig{Key: uuid.New(), Device: "dev"}
 		migrate(ctx, old)
-		Expect(read(ctx, old.Key).Device).To(Equal("dev"))
+		Expect(read(ctx, old.Key).Device).
+			To(HaveValue(Equal(device.TypedKey("dev"))))
 		Expect(db.Get(v5.StagedFieldsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 	})
@@ -312,7 +329,7 @@ var _ = Describe("MigrateWriteConfig", func() {
 		func(ctx SpecContext) {
 			old := storedWriteConfig()
 			cfg := MustSucceed(v5.MigrateWriteConfig(ctx, old))
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(HaveValue(Equal(device.TypedKey(old.Device))))
 			Expect(cfg.Endpoints).To(HaveLen(2))
 			ep := cfg.Endpoints[0]
 			Expect(ep.Method).To(Equal(http.MethodPut))
@@ -398,7 +415,11 @@ var _ = Describe("WriteMigration", func() {
 	}
 	migrate := func(ctx SpecContext, olds ...v4.WriteConfig) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, v4.WriteConfig](db).Set(ctx, olds...)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *v4.WriteConfig](
+				db,
+			).Set(ctx, lo.ToSlicePtr(olds)...),
+		).
 			To(Succeed())
 		run(ctx)
 	}
@@ -413,9 +434,8 @@ var _ = Describe("WriteMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v5.WriteConfig {
 		GinkgoHelper()
 		var cfg v5.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v5.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v5.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v5.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v5.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -474,7 +494,7 @@ var _ = Describe("WriteMigration", func() {
 					TimeFormat:     new(v2.TimeFormatUnixMs),
 				}}},
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v2.WriteConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v2.WriteConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			run(ctx)
 			Expect(read(ctx, old.Key).Endpoints[0].Path).To(Equal("/mode"))
@@ -502,7 +522,8 @@ var _ = Describe("WriteMigration", func() {
 	It("Should stage nothing for a config without endpoints", func(ctx SpecContext) {
 		old := v4.WriteConfig{Key: uuid.New(), Device: "dev"}
 		migrate(ctx, old)
-		Expect(read(ctx, old.Key).Device).To(Equal("dev"))
+		Expect(read(ctx, old.Key).Device).
+			To(HaveValue(Equal(device.TypedKey("dev"))))
 		Expect(db.Get(v5.StagedWriteFieldsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 	})

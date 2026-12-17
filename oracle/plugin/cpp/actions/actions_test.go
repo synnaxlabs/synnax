@@ -100,6 +100,31 @@ var _ = Describe("C++ Actions Plugin", func() {
 			`),
 		)
 
+		Context("two types with actions in one output", func() {
+			It("Should return an error", func() {
+				source := `
+					@cpp output "client/cpp/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+					}
+
+					Gauge struct {
+						key uuid
+
+						action Clear {}
+					}
+				`
+				req := MustGenerateRequest(source, "counter", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"client/cpp/counter: only one type with actions is allowed per " +
+						"output, found counter.Counter and counter.Gauge",
+				)))
+			})
+		})
+
 		It("Should emit payload structs with a codec and a type", func() {
 			resp := MustGenerate(`
 				@cpp output "client/cpp/counter"

@@ -53,11 +53,9 @@ struct InputChan {
     /// @brief the member of the node's structure value to read, or empty to read the
     /// whole value.
     structure::Path field;
-    /// @brief the corresponding channel key to write the variable for the node
-    /// from.
+    /// @brief the channel that the value of the node goes to.
     const synnax::channel::Key synnax_key;
-    /// @brief the channel fetched from the Synnax server. This does not need to
-    /// be provided via the JSON configuration.
+    /// @brief the channel of synnax_key, which the task retrieves from the Core.
     synnax::channel::Channel ch;
 
     InputChan(const ::synnax::opcua::ReadChannel &parsed, x::json::Parser &parser):
@@ -70,31 +68,27 @@ struct InputChan {
         this->field = std::move(field);
     }
 
-    // Move constructor - needed because NodeId is move-only
+    // NodeId is move-only.
     InputChan(InputChan &&other) noexcept:
         node(std::move(other.node)),
         field(std::move(other.field)),
         synnax_key(other.synnax_key),
         ch(std::move(other.ch)) {}
 
-    // Delete copy constructor - NodeId is move-only
     InputChan(const InputChan &) = delete;
     InputChan &operator=(const InputChan &) = delete;
     InputChan &operator=(InputChan &&) = delete;
-
-    // No manual destructor needed - types::NodeId handles cleanup automatically
 };
 
 struct ReadTaskConfig : common::BaseReadTaskConfig {
-    /// @brief the device representing the OPC UA server to read from.
+    /// @brief the key of the OPC UA server to read from.
     const std::string device_key;
     /// @brief how the task samples each node.
     const ::synnax::opcua::Sampling sampling;
     /// @brief whether a bad value of a float channel writes NaN. Otherwise, a bad value
     /// skips the read for every channel on the same index.
     const bool nan_fill_enabled;
-    /// @brief keys of the index channels for the input channels.
-    /// Dynamically populated by querying the Core.
+    /// @brief the index channels of the input channels, retrieved from the Core.
     std::set<synnax::channel::Key> index_keys;
     /// @brief the enabled channels to read from the server.
     std::vector<std::unique_ptr<InputChan>> channels;
@@ -104,7 +98,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// its own index.
     std::vector<synnax::channel::Key> indexes;
 
-    /// @brief Move constructor to allow transfer of ownership
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         common::BaseReadTaskConfig(std::move(other)),
         device_key(other.device_key),
@@ -115,8 +108,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         samples_per_chan(other.samples_per_chan),
         indexes(std::move(other.indexes)) {}
 
-    /// @brief delete copy constructor and copy assignment to prevent accidental
-    /// copies.
     ReadTaskConfig(const ReadTaskConfig &) = delete;
 
     const ReadTaskConfig &operator=(const ReadTaskConfig &) = delete;
@@ -153,7 +144,7 @@ private:
         sampling(std::move(sampling)),
         nan_fill_enabled(parser.field<bool>("nan_fill_enabled", false)),
         // Array sampling never uses samples_per_chan and its stream rate may be zero.
-        samples_per_chan(this->array() ? 0 : this->sample_rate / this->stream_rate) {
+        samples_per_chan(this->array() ? 0 : this->chan_samples_per_read()) {
         std::set<synnax::channel::Key> claimed;
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::ReadChannel::parse(cp);
@@ -170,6 +161,7 @@ private:
             parser.field_err("channels", "task must have at least one enabled channel");
             return;
         }
+        check_read_size(parser, this->samples_per_chan, this->channels.size());
         if (const auto err = device::retrieve_connection(*client, this->device_key)
                                  .second) {
             parser.field_err("device", common::config_err_description(err));
@@ -297,7 +289,7 @@ protected:
     /// channel.
     std::optional<std::size_t> namespace_position;
     /// @brief when read_types last ran.
-    x::telem::TimeStamp types_read;
+    x::telem::Timestamp types_read;
 
     /// @brief reads the channels on conn from now on, with the namespace indexes of its
     /// server.
@@ -363,7 +355,7 @@ protected:
     /// @returns only an error that loses the connection. Each field channel reports any
     /// other error when it reads.
     x::errors::Error read_types() {
-        this->types_read = x::telem::TimeStamp::now();
+        this->types_read = x::telem::Timestamp::now();
         this->types = structure::Types();
         this->fields.assign(this->cfg.channels.size(), {});
         const auto &namespaces = this->connection.server().namespaces;
@@ -424,7 +416,7 @@ protected:
             return static_cast<bool>(field.second);
         });
         if (!failing ||
-            x::telem::TimeStamp::now() - this->types_read < connection::RETRY_INTERVAL)
+            x::telem::Timestamp::now() - this->types_read < connection::RETRY_INTERVAL)
             return x::errors::NIL;
         return this->read_types();
     }
@@ -531,7 +523,7 @@ public:
         return this->cfg.writer_config();
     }
 
-    /// @brief retrieves the device again, so a changed trusted server certificate takes
+    /// @brief retrieves the server again, so a changed trusted server certificate takes
     /// effect on restart. A server that is off or refuses Sessions does not stop the
     /// start, since the reads connect again.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
@@ -558,7 +550,7 @@ class ArrayReadTaskSource final : public BaseReadTaskSource {
     x::loop::Timer timer;
     /// @brief where the next block may start at the earliest: the end of the previous
     /// block, or the start of the run.
-    x::telem::TimeStamp prev_end = x::telem::TimeStamp(0);
+    x::telem::Timestamp prev_end = x::telem::Timestamp(0);
 
 public:
     ArrayReadTaskSource(
@@ -581,7 +573,7 @@ public:
     x::errors::Error
     start(const std::string &cmd_key, x::breaker::Breaker &cancel) override {
         this->timer = x::loop::Timer(this->cfg.sample_rate / this->array_size);
-        this->prev_end = x::telem::TimeStamp::now();
+        this->prev_end = x::telem::Timestamp::now();
         return BaseReadTaskSource::start(cmd_key, cancel);
     }
 
@@ -594,7 +586,7 @@ public:
         common::ReadResult res;
         this->timer.wait(breaker);
         auto [ua_res, read_err] = this->read_values();
-        const auto end = x::telem::TimeStamp::now();
+        const auto end = x::telem::Timestamp::now();
         if (res.error = read_err; res.error) return res;
         fr.clear();
         Quality quality;
@@ -660,11 +652,11 @@ class UnaryReadTaskSource final : public BaseReadTaskSource {
     /// @brief the samples of each channel in the current read.
     std::vector<std::vector<x::telem::SampleValue>> samples;
     /// @brief the stamps of each generated index in the current read.
-    std::map<synnax::channel::Key, std::vector<x::telem::TimeStamp>> stamps;
+    std::map<synnax::channel::Key, std::vector<x::telem::Timestamp>> stamps;
 
     /// @brief adds the value of each channel at ts, skipping every channel on the index
     /// of a channel with a bad value.
-    void collect(const UA_ReadResponse &res, const x::telem::TimeStamp ts, Quality &q) {
+    void collect(const UA_ReadResponse &res, const x::telem::Timestamp ts, Quality &q) {
         std::vector<std::optional<x::telem::SampleValue>> values;
         values.reserve(this->cfg.channels.size());
         std::set<synnax::channel::Key> skipped;
@@ -733,11 +725,11 @@ public:
             s.clear();
         Quality quality;
         for (std::size_t i = 0; i < this->cfg.samples_per_chan; i++) {
-            const auto start = ::x::telem::TimeStamp::now();
+            const auto start = ::x::telem::Timestamp::now();
             auto [ua_res, read_err] = this->read_values();
             if (res.error = read_err; res.error) return res;
-            const auto end = ::x::telem::TimeStamp::now();
-            this->collect(ua_res, ::x::telem::TimeStamp::midpoint(start, end), quality);
+            const auto end = ::x::telem::Timestamp::now();
+            this->collect(ua_res, ::x::telem::Timestamp::midpoint(start, end), quality);
             this->timer.wait(breaker);
         }
         fr.clear();
