@@ -636,7 +636,7 @@ var _ = Describe("Service", func() {
 		),
 	)
 
-	DescribeTable("Should refuse a saved rate above 1 GHz and lower an imported one",
+	DescribeTable("Should bound an imported rate above 1 GHz by its version",
 		func(
 			ctx SpecContext,
 			store func() config.Store,
@@ -645,19 +645,19 @@ var _ = Describe("Service", func() {
 		) {
 			s := store()
 			in := msgpack.EncodedJSON{field: 1e10}
-			By("Refusing a save")
-			_, err := s.Prepare(ctx, db, uuid.New(), "", in)
-			Expect(err).To(MatchError(ContainSubstring(
+			By("Refusing an import at the current version as a save refuses it")
+			_, saveErr := s.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(saveErr).To(MatchError(ContainSubstring(
 				field + ": must be less than or equal to 1e+09",
 			)))
-			By("Lowering an import at the current version to 1 GHz")
 			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Version(), in)).
 				Normalize(ctx, db))
-			Expect(current[field]).To(BeNumerically("==", 1e9))
+			_, importErr := s.Prepare(ctx, db, uuid.New(), "", current)
+			Expect(importErr).To(MatchError(saveErr.Error()))
 			if !inOlder {
 				return
 			}
-			By("Lowering an import at an older version to 1 GHz")
+			By("Lowering the rate of an older import to 1 GHz")
 			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Version()-1, in)).
 				Normalize(ctx, db))
 			Expect(older[field]).To(BeNumerically("==", 1e9))

@@ -32,6 +32,7 @@ var _ = Describe("Rates", func() {
 	})
 	openService := func(
 		ctx SpecContext,
+		upgrade func(*kafka.ScanConfig),
 	) *config.Service[kafka.ScanConfig, *kafka.ScanConfig] {
 		GinkgoHelper()
 		return MustOpen(config.OpenService(
@@ -43,6 +44,7 @@ var _ = Describe("Rates", func() {
 				SetEntryKey:   (*kafka.ScanConfig).SetKey,
 				PatchEntry:    (*kafka.ScanConfig).Patch,
 				HashEntry:     (*kafka.ScanConfig).HashContent,
+				UpgradeEntry:  upgrade,
 				ValidateEntry: (*kafka.ScanConfig).Validate,
 				Rates: func(c *kafka.ScanConfig) []*telem.Rate {
 					return []*telem.Rate{&c.Rate}
@@ -60,7 +62,7 @@ var _ = Describe("Rates", func() {
 		valid.Key, valid.Rate = uuid.New(), 5
 		Expect(gorp.WrapWriter[uuid.UUID, *kafka.ScanConfig](rateDB).
 			Set(ctx, high, valid)).To(Succeed())
-		openService(ctx)
+		openService(ctx, nil)
 		var stored []*kafka.ScanConfig
 		Expect(gorp.NewRetrieve[uuid.UUID, *kafka.ScanConfig]().
 			Entries(&stored).
@@ -75,24 +77,37 @@ var _ = Describe("Rates", func() {
 		}))
 	})
 
-	It("Should refuse a saved rate above 1 GHz and lower an imported one", func(
+	It("Should refuse a current import above 1 GHz and lower an older one", func(
 		ctx SpecContext,
 	) {
-		svc := openService(ctx)
+		svc := openService(ctx, nil)
 		in := msgpack.EncodedJSON{"rate": 1e10}
-		By("Refusing a save")
-		_, err := svc.Prepare(ctx, rateDB, uuid.New(), "", in)
-		Expect(err).To(MatchError(ContainSubstring(
+		By("Refusing an import at the current version as a save refuses it")
+		_, saveErr := svc.Prepare(ctx, rateDB, uuid.New(), "", in)
+		Expect(saveErr).To(MatchError(ContainSubstring(
 			"rate: must be less than or equal to 1e+09",
 		)))
-		By("Lowering an import at the current version to 1 GHz")
 		current := MustSucceed(MustSucceed(svc.Decode(ctx, svc.Version(), in)).
 			Normalize(ctx, rateDB))
-		Expect(current["rate"]).To(BeNumerically("==", 1e9))
-		MustSucceed(svc.Prepare(ctx, rateDB, uuid.New(), "", current))
-		By("Lowering an import at an older version to 1 GHz")
+		Expect(current["rate"]).To(BeNumerically("==", 1e10))
+		_, importErr := svc.Prepare(ctx, rateDB, uuid.New(), "", current)
+		Expect(importErr).To(MatchError(saveErr.Error()))
+		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(svc.Decode(ctx, svc.Version()-1, in)).
 			Normalize(ctx, rateDB))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+	})
+
+	It("Should lower an older rate before the service upgrades the entry", func(
+		ctx SpecContext,
+	) {
+		var upgraded telem.Rate
+		svc := openService(ctx, func(c *kafka.ScanConfig) { upgraded = c.Rate })
+		MustSucceed(svc.Decode(
+			ctx,
+			svc.Version()-1,
+			msgpack.EncodedJSON{"rate": 1e10},
+		))
+		Expect(upgraded).To(Equal(telem.MaxRate))
 	})
 })

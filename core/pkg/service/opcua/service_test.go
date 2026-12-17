@@ -270,21 +270,21 @@ var _ = Describe("Service", func() {
 		})).Error().ToNot(HaveOccurred())
 	})
 
-	It("Should refuse a saved scan rate above 1 GHz and lower an imported one", func(
+	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
 		in := msgpack.EncodedJSON{"rate": 1e10}
-		By("Refusing a save")
-		_, err := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
-		Expect(err).To(MatchError(ContainSubstring(
+		By("Refusing an import at the current version as a save refuses it")
+		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
+		Expect(saveErr).To(MatchError(ContainSubstring(
 			"rate: must be less than or equal to 1e+09",
 		)))
-		By("Lowering an import at the current version to 1 GHz")
 		current := MustSucceed(MustSucceed(svc.Scan.Decode(
 			ctx, svc.Scan.Version(), in,
 		)).Normalize(ctx, db))
-		Expect(current["rate"]).To(BeNumerically("==", 1e9))
-		By("Lowering an import at an older version to 1 GHz")
+		_, importErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", current)
+		Expect(importErr).To(MatchError(saveErr.Error()))
+		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(svc.Scan.Decode(
 			ctx, svc.Scan.Version()-1, in,
 		)).Normalize(ctx, db))
