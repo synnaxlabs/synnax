@@ -406,6 +406,40 @@ describe("lineplot reducer", () => {
     });
   });
 
+  describe("kindOf", () => {
+    it.each([
+      ["label", (k: lineplot.AxisKey) => lineplot.setAxisLabel({ key: k, label: "a" })],
+      [
+        "label direction",
+        (k: lineplot.AxisKey) =>
+          lineplot.setAxisLabelDirection({ key: k, labelDirection: "y" }),
+      ],
+      [
+        "label level",
+        (k: lineplot.AxisKey) =>
+          lineplot.setAxisLabelLevel({ key: k, labelLevel: "h2" }),
+      ],
+      [
+        "bounds",
+        (k: lineplot.AxisKey) =>
+          lineplot.setAxisBounds({
+            key: k,
+            bounds: { lower: 0, upper: 1 },
+            manualBounds: { lower: true, upper: true },
+          }),
+      ],
+      [
+        "tick spacing",
+        (k: lineplot.AxisKey) =>
+          lineplot.setAxisTickSpacing({ key: k, tickSpacing: 9 }),
+      ],
+    ])("should coalesce %s edits to one axis, and not across axes", (_, edit) => {
+      const kind = (k: lineplot.AxisKey): string => lineplot.kindOf([edit(k)]);
+      expect(kind("x1")).toEqual("axis:x1");
+      expect(kind("y1")).toEqual("axis:y1");
+    });
+  });
+
   describe("setChannels", () => {
     it("should replace the whole channel set on the named y-axis", () => {
       const state = createEmpty({
