@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
@@ -37,6 +38,7 @@
 #include "x/cpp/uuid/uuid.h"
 #include "x/cpp/x509/testutil/testutil.h"
 
+#include "driver/bus/testutil/configure.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/secret/secret.h"
 #include "driver/task/status_cache.h"
@@ -84,19 +86,16 @@ secret::Reader rack_reader(synnax::Synnax &client, const synnax::secret::Key &se
 
 /// @brief WebSocketConfigure configures WebSocket tasks on a WebSocket server of a live
 /// Core, and reads the secrets of the server as its rack.
-class WebSocketConfigure : public ::testing::Test {
+class WebSocketConfigure : public bus::testutil::ConfigureFixture<
+                               synnax::websocket::ReadConfig,
+                               synnax::websocket::WriteConfig> {
 protected:
-    x::breaker::Breaker cancel;
-    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
-        new_test_client()
-    );
-    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
-        this->client
-    );
     std::shared_ptr<secret::Reader> reader;
-    std::unique_ptr<task::Factory> factory;
     synnax::websocket::server::Server server;
     testutil::Server peer;
+
+    WebSocketConfigure():
+        ConfigureFixture("websocket", READ_TASK_TYPE, WRITE_TASK_TYPE) {}
 
     void SetUp() override {
         const auto rack = ASSERT_NIL_P(
@@ -118,47 +117,7 @@ protected:
         this->factory = create_factory(this->reader);
     }
 
-    /// @returns the task of a commanded configure of a read task named name with entry,
-    /// or nullptr when the configure fails.
-    std::unique_ptr<task::Task> configure_task(
-        const synnax::bus::ReadEntry &entry,
-        const std::string &name = "websocket read"
-    ) {
-        synnax::websocket::ReadConfig cfg;
-        cfg.device = this->server.key;
-        cfg.entries = {entry};
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = name,
-                .type = READ_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
-
-    /// @returns the task of a commanded configure of a write task with target, or
-    /// nullptr when the configure fails.
-    std::unique_ptr<task::Task>
-    configure_write_task(const synnax::bus::WriteTarget &target) {
-        synnax::websocket::WriteConfig cfg;
-        cfg.device = this->server.key;
-        cfg.targets = {target};
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = "websocket write",
-                .type = WRITE_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
+    [[nodiscard]] x::uuid::UUID device() const override { return this->server.key; }
 
     /// @brief starts the peer, which reads each message on its route /feed until the
     /// connection closes, and creates the WebSocket server again with its address.
@@ -175,25 +134,6 @@ protected:
         this->server.address.port = this->peer.port();
         this->server.path = "/feed";
         ASSERT_NIL(this->client->websocket.servers.create(this->server));
-    }
-
-    /// @returns the status of a commanded configure of a read task with entry that
-    /// fails.
-    synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
-        EXPECT_EQ(this->configure_task(entry), nullptr);
-        EXPECT_FALSE(this->ctx->snapshot().empty());
-        return this->ctx->last_status();
-    }
-
-    /// @returns a virtual float64 channel that it creates.
-    synnax::channel::Channel channel() {
-        synnax::channel::Channel ch{
-            .name = make_unique_channel_name("websocket_value"),
-            .data_type = x::telem::FLOAT64_T,
-            .is_virtual = true,
-        };
-        EXPECT_NIL(this->client->channels.create(ch));
-        return ch;
     }
 
     /// @returns the last status that the tasks set on the WebSocket server.
@@ -309,7 +249,10 @@ TEST_F(WebSocketConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
     EXPECT_FALSE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to reach device");
-    EXPECT_FALSE(status.description.empty());
+    EXPECT_THAT(
+        status.description,
+        ::testing::StartsWith("failed to connect to ws://127.0.0.1:1/: ")
+    );
 }
 
 /// @brief it should refuse a second read task on a WebSocket server and name the first,

@@ -286,7 +286,7 @@ func (m *earlyModel) end(ctx context.Context) {
 	s := m.cur
 	switch {
 	case m.rng.IntN(3) == 0:
-		Expect(m.clock.Close()).To(Succeed())
+		Expect(m.clock.Close(ctx)).To(Succeed())
 		m.clock = nil
 		if m.last != nil {
 			m.last, m.kept = nil, m.last
@@ -384,10 +384,8 @@ func (m *earlyModel) write(ctx context.Context, w *earlyWriter) {
 func (m *earlyModel) commit(ctx context.Context, w *earlyWriter) {
 	GinkgoHelper()
 	skipped := -1
-	// Only the second channel skips. The state refuses a commit of both channels after
-	// a commit that skipped the first one and a frame over two stretches of the clock.
-	if m.rng.IntN(4) == 0 && m.rng.IntN(2) == 1 {
-		skipped = 1
+	if m.rng.IntN(4) == 0 {
+		skipped = m.rng.IntN(2)
 	}
 	_, _, err := w.w.Commit(ctx, func(key cesium.ChannelKey) bool {
 		return skipped >= 0 && key == w.keys[skipped]
@@ -430,7 +428,7 @@ func (m *earlyModel) backfill(ctx context.Context) {
 			ctx, telem.UnaryFrame(m.idx, telem.NewSeriesSecondsTSV(stamps...)), nil,
 		))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		m.later = append(m.later, s)
 		m.kept = s
 		sayf("the clock holds %v", s.seconds)
@@ -516,7 +514,7 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 	m.mu.Lock()
 	m.reports = nil
 	m.mu.Unlock()
-	err := w.w.Close()
+	err := w.w.Close(ctx)
 	sayf("writer %d closes, asked %v: %v", w.base/earlyValues, w.asked, err)
 	stored := m.stored(ctx, m.db, w)
 	if w.broken {
@@ -626,7 +624,7 @@ var _ = Describe("Check: writers of data that write before their clock does", fu
 				return db, func() {
 					GinkgoHelper()
 					stop()
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 				}
 			}
 			db, closeDB := open()
@@ -648,7 +646,7 @@ var _ = Describe("Check: writers of data that write before their clock does", fu
 				m.close(ctx, m.rng.IntN(len(m.writers)))
 			}
 			if m.clock != nil {
-				Expect(m.clock.Close()).To(Succeed())
+				Expect(m.clock.Close(ctx)).To(Succeed())
 			}
 			read := func(db *cesium.DB) [][2][]int {
 				out := make([][2][]int, 0, len(m.closed))

@@ -21,10 +21,12 @@ import {
   type RenderOptions,
   type RenderResult,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { Provider } from "react-redux";
+import { expect } from "vitest";
 
 import { Analytics } from "@/platform/analytics";
 import { Command } from "@/platform/command";
@@ -133,9 +135,10 @@ export const renderModalHook = <T,>(
  * press, which the browser sends from wherever the focus is.
  */
 export const pressEscape = async (): Promise<void> => {
-  // jsdom specs import this file too, and vitest/browser loads only in a browser.
-  const { userEvent } = await import("vitest/browser");
   await act(async () => {
+    // jsdom specs import this file too, and vitest/browser loads only in a browser.
+    // The import yields to timers, so it runs inside the act scope.
+    const { userEvent } = await import("vitest/browser");
     await userEvent.keyboard("{Escape}");
   });
 };
@@ -326,6 +329,14 @@ export const findLastButton = (text: string): HTMLButtonElement => {
   if (btn == null) throw new Error(`button with text ${text} not found`);
   return btn;
 };
+
+/** Waits until the last button with the text takes a click, then returns it. */
+export const findLastEnabledButton = async (text: string): Promise<HTMLButtonElement> =>
+  await waitFor(() => {
+    const btn = findLastButton(text);
+    expect(btn.getAttribute("aria-disabled")).toBeNull();
+    return btn;
+  });
 
 /**
  * Finds the surface of the open modal: the box inside its native dialog that holds the

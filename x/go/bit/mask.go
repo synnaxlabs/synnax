@@ -9,6 +9,8 @@
 
 package bit
 
+import "math/bits"
+
 // Mask128 is a bitmask with 128 values.
 type Mask128 [16]byte
 
@@ -19,10 +21,7 @@ func (m Mask128) Cap() int { return 128 }
 func (m Mask128) TrueCount() int {
 	count := 0
 	for _, b := range m {
-		for b != 0 {
-			count += int(b & 1)
-			b >>= 1
-		}
+		count += bits.OnesCount8(b)
 	}
 	return count
 }

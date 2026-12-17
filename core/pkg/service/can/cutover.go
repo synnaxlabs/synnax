@@ -61,24 +61,23 @@ func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 		"v63_can_typed_buses",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := cfg.Legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, deviceMake), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				cfg.Legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, deviceMake), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
-			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err := moveDevice(ctx, tx, ins, cfg, buses, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}

@@ -60,7 +60,7 @@ var _ = Describe("ReadMigration", func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		MustOpen(
-			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v2.ReadConfig]{DB: db}),
+			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v2.ReadConfig]{DB: db}),
 		)
 		field := uuid.New()
 		old := v2.ReadConfig{
@@ -73,15 +73,15 @@ var _ = Describe("ReadMigration", func() {
 				}},
 			}}},
 		}
-		Expect(gorp.NewCreate[uuid.UUID, v2.ReadConfig]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[uuid.UUID, *v2.ReadConfig]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v3.ReadConfig]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v3.ReadConfig]{
 			DB: db, Migrations: []gorp.Migration{v3.ReadMigration},
 		}))
 		var got v3.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.ReadConfig](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.ReadConfig](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		plain, ok := got.Entries[0].Variant.(v3.PlainReadEntry)
 		Expect(ok).To(BeTrue())
 		Expect(plain.Messages[0].Bindings).To(Equal([]icd.ReadBinding{

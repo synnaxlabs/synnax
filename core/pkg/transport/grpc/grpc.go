@@ -28,7 +28,6 @@ import (
 	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
-	apidevice "github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
@@ -160,6 +159,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apioidc.RedeemInviteRequest,
 		apisession.CreateResponse,
 	]{}
+	t.AuthOIDCInviteRedeemWithPassword = noop.UnaryServer[
+		apioidc.RedeemInviteWithPasswordRequest,
+		apisession.CreateResponse,
+	]{}
 	t.AuthPasswordCreate = noop.UnaryServer[apipassword.CreateRequest, struct{}]{}
 	t.AuthPasswordRetrieve = noop.UnaryServer[
 		apipassword.RetrieveRequest,
@@ -182,6 +185,8 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// IMPACT
 	t.ImpactPlan = noop.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]{}
 	t.ImpactApply = noop.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]{}
+	t.ImpactImportPlan = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
+	t.ImpactImportApply = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
 
 	// CHANNEL
 	t.ChannelCountLimited = noop.UnaryServer[
@@ -231,20 +236,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		httpserver.DispatchResponse,
 	]{}
 	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
-	// DEVICE
-	t.DeviceCreate = noop.UnaryServer[
-		apidevice.CreateRequest,
-		apidevice.CreateResponse,
-	]{}
-	t.DeviceRetrieve = noop.UnaryServer[
-		apidevice.RetrieveRequest,
-		apidevice.RetrieveResponse,
-	]{}
-	t.DeviceDelete = noop.UnaryServer[apidevice.DeleteRequest, struct{}]{}
-	t.DeviceDispatch = noop.UnaryServer[
-		apidevice.DispatchRequest,
-		apidevice.DispatchResponse,
-	]{}
 	// KAFKA CLUSTER
 	t.KafkaClusterCreate = noop.UnaryServer[
 		kafkacluster.CreateRequest,

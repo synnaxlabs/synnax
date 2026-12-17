@@ -13,6 +13,7 @@
 
 #include "asio/io_context.hpp"
 #include "asio/ip/tcp.hpp"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
@@ -32,6 +33,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/testutil/configure.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/task/status_cache.h"
 #include "driver/task/task.h"
@@ -44,17 +46,14 @@ using bus::testutil::create_lines;
 using bus::testutil::create_setpoints;
 
 /// @brief TCPConfigure configures TCP tasks on a TCP server of a live Core.
-class TCPConfigure : public ::testing::Test {
+class TCPConfigure
+    : public bus::testutil::
+          ConfigureFixture<synnax::tcp::ReadConfig, synnax::tcp::WriteConfig> {
 protected:
-    x::breaker::Breaker cancel;
-    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
-        new_test_client()
-    );
-    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
-        this->client
-    );
-    std::unique_ptr<task::Factory> factory = create_factory();
     synnax::tcp::server::Server server;
+
+    TCPConfigure():
+        ConfigureFixture("tcp", READ_TASK_TYPE, WRITE_TASK_TYPE, create_factory()) {}
 
     void SetUp() override {
         const auto rack = ASSERT_NIL_P(this->client->racks.create("tcp_configure"));
@@ -66,72 +65,13 @@ protected:
         ASSERT_NIL(this->client->tcp.servers.create(this->server));
     }
 
-    /// @returns the task of a commanded configure of a read task named name with entry,
-    /// or nullptr when the configure fails.
-    std::unique_ptr<task::Task> configure_task(
-        const synnax::bus::ReadEntry &entry,
-        const std::string &name = "tcp read"
-    ) {
-        synnax::tcp::ReadConfig cfg;
-        cfg.device = this->server.key;
-        cfg.entries = {entry};
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = name,
-                .type = READ_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
-
-    /// @returns the task of a commanded configure of a write task with target, or
-    /// nullptr when the configure fails.
-    std::unique_ptr<task::Task>
-    configure_write_task(const synnax::bus::WriteTarget &target) {
-        synnax::tcp::WriteConfig cfg;
-        cfg.device = this->server.key;
-        cfg.targets = {target};
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = "tcp write",
-                .type = WRITE_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
+    [[nodiscard]] x::uuid::UUID device() const override { return this->server.key; }
 
     /// @brief creates the TCP server again with the address of acceptor.
     void serve(const asio::ip::tcp::acceptor &acceptor) {
         this->server.key = x::uuid::UUID{};
         this->server.address.port = acceptor.local_endpoint().port();
         ASSERT_NIL(this->client->tcp.servers.create(this->server));
-    }
-
-    /// @returns the status of a commanded configure of a read task with entry that
-    /// fails.
-    synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
-        EXPECT_EQ(this->configure_task(entry), nullptr);
-        EXPECT_FALSE(this->ctx->snapshot().empty());
-        return this->ctx->last_status();
-    }
-
-    /// @returns a virtual float64 channel that it creates.
-    synnax::channel::Channel channel() {
-        synnax::channel::Channel ch{
-            .name = make_unique_channel_name("tcp_value"),
-            .data_type = x::telem::FLOAT64_T,
-            .is_virtual = true,
-        };
-        EXPECT_NIL(this->client->channels.create(ch));
-        return ch;
     }
 
     /// @returns the last status that the tasks set on the TCP server.
@@ -213,7 +153,10 @@ TEST_F(TCPConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
     EXPECT_FALSE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to reach device");
-    EXPECT_FALSE(status.description.empty());
+    EXPECT_THAT(
+        status.description,
+        ::testing::StartsWith("failed to connect to 127.0.0.1:1: ")
+    );
 }
 
 /// @brief it should refuse a second read task on a TCP server and name the first, and

@@ -509,19 +509,19 @@ var _ = Describe("Migrated states", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 	})
 	create := func(ctx SpecContext, ic v0.ICD) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&ic).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&ic).Exec(ctx, db)).
 			To(Succeed())
 	}
 	retrieve := func(ctx SpecContext, key v1.Key) v1.ICD {
 		GinkgoHelper()
 		var ic v1.ICD
-		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-			Where(gorp.MatchKeys[v1.Key, v1.ICD](key)).
-			Entry(&ic).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, *v1.ICD](key)),
+			&ic).Exec(ctx, db)).To(Succeed())
 		return ic
 	}
 	field := func(ic v1.ICD, name string) v1.JSONField {

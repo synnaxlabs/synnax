@@ -31,6 +31,11 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
    */
   oidc: synnaxParamsZ.shape.oidc,
   /**
+   * The token of a session a browser redeemed for a Core that does not serve the page,
+   * so no cookie can hold it. It never reaches the disk.
+   */
+  token: synnaxParamsZ.shape.token,
+  /**
    * When a person last logged in to the Core on this machine. Each window connects
    * again, and on desktop reads the keychain again, when it changes.
    */
@@ -59,14 +64,15 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
 export interface Core extends z.infer<typeof coreZ> {}
 
 // Records saved before 0.63 hold secure, and a record with neither never used TLS.
-const fillInsecure = (raw: unknown): unknown => {
-  if (typeof raw !== "object" || raw === null || "insecure" in raw) return raw;
+// Releases before 0.61 saved the password, which no longer logs in.
+const fromStored = (raw: unknown): unknown => {
+  if (typeof raw !== "object" || raw === null) return raw;
   const secure = "secure" in raw && raw.secure === true;
-  return { ...raw, insecure: !secure };
+  return { insecure: !secure, ...raw, password: "" };
 };
 
 /** A {@link Core} as the store holds it, which may come from an older release. */
-export const storedCoreZ = z.preprocess(fillInsecure, coreZ);
+export const storedCoreZ = z.preprocess(fromStored, coreZ);
 
 /** The local Core a desktop session starts with. */
 const LOCAL_KEY = "LOCAL";
@@ -276,10 +282,9 @@ const purgeSecrets = <S extends StoreState>(state: S): S => ({
   [SLICE_NAME]: {
     ...state[SLICE_NAME],
     cores: Object.fromEntries(
-      Object.entries(state[SLICE_NAME].cores).map(([key, { oidc: _, ...core }]) => [
-        key,
-        { ...core, password: "" },
-      ]),
+      Object.entries(state[SLICE_NAME].cores).map(
+        ([key, { oidc: _, token: __, ...core }]) => [key, { ...core, password: "" }],
+      ),
     ),
   },
 });
@@ -299,8 +304,9 @@ const writeSecure = <S extends StoreState>(state: S): S => ({
 });
 
 /**
- * Keeps every password and OpenID Connect code out of the stored state; a session
- * resumes from its token. Writes secure next to insecure for older releases.
+ * Keeps every password, OpenID Connect code, and redeemed session token out of the
+ * stored state; a session resumes from its keychain token or cookie. Writes secure next
+ * to insecure for older releases.
  */
 export const PERSIST_EXCLUDE = [purgeSecrets, writeSecure];
 

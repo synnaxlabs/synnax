@@ -430,9 +430,11 @@ func (p *Plugin) processEnum(e resolution.Type, data *templateData) enumData {
 		})
 	}
 	dropsUnknown := resolution.DropsUnknown(e)
+	var sizes []enumSizeData
 	if dropsUnknown {
-		data.AddSystem("set")
-		data.AddSystem("string")
+		data.AddSystem("array")
+		data.AddSystem("string_view")
+		sizes = groupBySize(values)
 	}
 	return enumData{
 		Name:         e.Name,
@@ -440,7 +442,26 @@ func (p *Plugin) processEnum(e resolution.Type, data *templateData) enumData {
 		IsIntEnum:    form.IsIntEnum,
 		Base:         "std::" + form.IntBase() + "_t",
 		DropsUnknown: dropsUnknown,
+		Sizes:        sizes,
 	}
+}
+
+// groupBySize groups the values of a string enum by their length in bytes, shortest
+// first, so the member check compares a string only with values of its length.
+func groupBySize(values []enumValueData) []enumSizeData {
+	var sizes []enumSizeData
+	for _, v := range values {
+		i := slices.IndexFunc(sizes, func(s enumSizeData) bool {
+			return s.Size == len(v.Value)
+		})
+		if i < 0 {
+			sizes = append(sizes, enumSizeData{Size: len(v.Value)})
+			i = len(sizes) - 1
+		}
+		sizes[i].Values = append(sizes[i].Values, v)
+	}
+	slices.SortFunc(sizes, func(a, b enumSizeData) int { return a.Size - b.Size })
+	return sizes
 }
 
 func (p *Plugin) processTypeDef(td resolution.Type, data *templateData) typeDefData {
@@ -1454,8 +1475,15 @@ type enumData struct {
 	// Base is the underlying type of an integer enum class.
 	Base string
 	// DropsUnknown is true when readers drop a value that no member has, so the enum
-	// also gets a set of its member values.
+	// also gets an array of its member values and a member check.
 	DropsUnknown bool
+	// Sizes groups the values of an enum that drops unknown values by length.
+	Sizes []enumSizeData
+}
+
+type enumSizeData struct {
+	Size   int
+	Values []enumValueData
 }
 
 type enumValueData struct {
@@ -1553,6 +1581,7 @@ var templateFuncs = template.FuncMap{
 	"toUpper":      strings.ToUpper,
 	"enumConstant": cppnaming.EnumConstant,
 	"enumValues":   cppnaming.EnumValues,
+	"enumIs":       cppnaming.EnumIs,
 	"toSnakeCase":  casing.FieldSnake,
 	"formatDoc":    doc.FormatCpp,
 }
@@ -1593,13 +1622,25 @@ enum class {{$enum.Name}} : {{$enum.Base}} {
 constexpr const char* {{enumConstant $enum.Name .Name}} = "{{.Value}}";
 {{- end}}
 {{- if $enum.DropsUnknown}}
-/// @brief {{enumValues $enum.Name}} holds the value of each {{$enum.Name}} member. A
-/// reader drops a value that the set does not hold.
-inline const std::set<std::string> {{enumValues $enum.Name}} = {
+/// @brief {{enumValues $enum.Name}} holds the value of each {{$enum.Name}} member.
+inline constexpr std::array<std::string_view, {{len $enum.Values}}> {{enumValues $enum.Name}} = {
 {{- range $enum.Values}}
     {{enumConstant $enum.Name .Name}},
 {{- end}}
 };
+
+/// @brief {{enumIs $enum.Name}} returns true when v is the value of one of the
+/// {{$enum.Name}} members. A reader drops a value for which it returns false.
+constexpr bool {{enumIs $enum.Name}}(const std::string_view v) {
+    switch (v.size()) {
+{{- range $enum.Sizes}}
+        case {{.Size}}:
+            return {{range $j, $v := .Values}}{{if $j}} || {{end}}v == {{enumConstant $enum.Name $v.Name}}{{end}};
+{{- end}}
+        default:
+            return false;
+    }
+}
 {{- end}}
 {{- end}}
 {{- end}}
@@ -1619,6 +1660,7 @@ struct {{$td.Name}} : private std::array<{{$td.ElementType}}, {{$td.ArraySize}}>
     // Inherit constructors
     using Base::Base;
     {{$td.Name}}() = default;
+    {{$td.Name}}(const Base& init) : Base(init) {}
 
     // Container interface
     using Base::value_type;

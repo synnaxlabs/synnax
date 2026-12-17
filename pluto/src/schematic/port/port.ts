@@ -21,6 +21,9 @@ const EPS = 0.01;
 
 const ENDS = ["source", "target"] as const;
 
+/** samePoint reports whether two handles on one node share a port. */
+export const samePoint = (a: xy.XY, b: xy.XY): boolean => xy.equals(a, b, EPS);
+
 /**
  * keysAt returns the keys of the handles in ports that meet pipes at the point of the
  * handle param, param included. They are one port. ports are the handles of one node.
@@ -28,7 +31,7 @@ const ENDS = ["source", "target"] as const;
 export const keysAt = (ports: Diagram.Port[], param: string): string[] => {
   const at = ports.find((p) => p.param === param)?.position;
   if (at == null) return [param];
-  return ports.filter((p) => xy.equals(p.position, at, EPS)).map((p) => p.param);
+  return ports.filter((p) => samePoint(p.position, at)).map((p) => p.param);
 };
 
 /**
@@ -49,6 +52,10 @@ export const endsAt = <P extends Pipe>(
   });
 };
 
+/** unoccupied reports whether no pipe other than the one being dragged holds a port. */
+export const unoccupied = (ends: { pipe: Pipe }[], moving?: string): boolean =>
+  ends.every(({ pipe }) => pipe.key === moving);
+
 /**
  * free returns true when a pipe from the symbol source may end on handle. ports are the
  * handles of the node of handle. A pipe never joins a symbol to itself, and a port
@@ -61,5 +68,4 @@ export const free = (
   ports: Diagram.Port[],
   moving?: string,
 ): boolean =>
-  handle.node !== source &&
-  endsAt(pipes, handle, ports).every(({ pipe }) => pipe.key === moving);
+  handle.node !== source && unoccupied(endsAt(pipes, handle, ports), moving);

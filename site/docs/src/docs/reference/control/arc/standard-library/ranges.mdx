@@ -83,14 +83,13 @@ The key of the range to end.
 - Output -> the key of the range, as a `str`.
 - Function form -> `ranges.end(key) str`.
 
-In a flow, `key` is a literal, a variable, or an expression, never a channel. A channel
-gives the error `input value for 'key' cannot be a channel`. To end a range that the
+In a flow, `key` is a literal, a variable, or an expression. To end a range that the
 automation created, keep its key in a variable:
 
 ```arc channels="start_cmd, stop_cmd" bodies="test, run"
 import ranges
 
-sequence test {
+sequence test() {
     key := ranges.create("Hotfire", "", "#3bc454")
     stage run {
         stop_cmd == 1 => next
@@ -98,5 +97,5 @@ sequence test {
     ranges.end(key=key)
 }
 
-start_cmd == 1 => test
+start_cmd == 1 => test()
 ```

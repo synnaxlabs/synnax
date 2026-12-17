@@ -126,10 +126,25 @@ var _ = Describe("Update", func() {
 			if runtime.GOOS == "windows" {
 				Skip("Windows has no permission bits for other users")
 			}
-			createBackup(dir, "0000000001-0.59.0", "kv/MANIFEST")
+			createBackup(dir, "0000000001-0.59.0", "kv/MANIFEST-000001")
 			MustSucceed(run("undo"))
-			info := MustSucceed(os.Stat(filepath.Join(dir, "kv", "MANIFEST")))
+			info := MustSucceed(os.Stat(filepath.Join(dir, "kv", "MANIFEST-000001")))
 			Expect(info.Mode().Perm() & 0o007).To(BeZero())
+		})
+
+		It("Should put back only the key-value store of a backup that holds other "+
+			"files of its disk", func() {
+			createBackup(
+				dir,
+				"0000000001-0.59.0",
+				"kv/MANIFEST-000001",
+				"kv/notes.txt",
+				"kv/cesium/1/0.domain",
+			)
+			MustSucceed(run("undo"))
+			restored := MustSucceed(os.ReadDir(filepath.Join(dir, "kv")))
+			Expect(restored).To(HaveLen(1))
+			Expect(restored[0].Name()).To(Equal("MANIFEST-000001"))
 		})
 
 		It("Should restore the named backup", func() {
@@ -146,7 +161,7 @@ var _ = Describe("Update", func() {
 			Expect(os.MkdirAll(filepath.Join(dir, "cesium", "7"), 0o700)).To(Succeed())
 			Expect(MustSucceed(run("undo"))).To(ContainSubstring(
 				"Moved the telemetry of channels created after the backup to " +
-					filepath.Join(dir, "backups", "orphaned-"),
+					filepath.Join(dir, "cesium", "orphaned-"),
 			))
 		})
 

@@ -9,7 +9,10 @@
 
 package set
 
-import "slices"
+import (
+	"slices"
+	"sort"
+)
 
 // integer is any integer type. It repeats types.Integer, which set cannot import
 // because types depends on set.
@@ -18,78 +21,47 @@ type integer interface {
 		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
 }
 
-// intRange is a set that includes every integer between start and end (start inclusive,
-// end exclusive).
+// intRange is a set that includes every integer from start to last, both inclusive.
+// last is inclusive so that a range can hold the largest value of T.
 type intRange[T integer] struct {
 	// start is the first integer in intRange.
 	start T
-	// end is the integer after the last integer in intRange.
-	end T
+	// last is the last integer in intRange.
+	last T
 }
 
-// size returns how many integers intRange contains.
-func (r intRange[T]) size() T {
-	return r.end - r.start
-}
+func (r intRange[T]) size() T { return r.last - r.start + 1 }
+
+// follows reports whether b == a+1, without overflow when a is the largest value of T.
+func follows[T integer](a, b T) bool { return b > a && b-a == 1 }
 
 // Integer is a set of integers that is memory-optimized to limit the space required for
 // consecutive number of integers.
 type Integer[T integer] []intRange[T]
 
-// Insert inserts the integers nums into the set s.
-func (s *Integer[T]) Insert(nums ...T) {
+// eachRun calls f with each run of consecutive ascending integers in nums.
+func eachRun[T integer](nums []T, f func(intRange[T])) {
 	if len(nums) == 0 {
 		return
 	}
-	r := intRange[T]{
-		start: nums[0],
-		end:   nums[0],
-	}
-	for _, n := range nums {
-		if r.end == n {
-			r.end++
-		} else {
-			s.insert(r)
-			r.start = n
-			r.end = n + 1
+	r := intRange[T]{start: nums[0], last: nums[0]}
+	for _, n := range nums[1:] {
+		if follows(r.last, n) {
+			r.last = n
+			continue
 		}
+		f(r)
+		r = intRange[T]{start: n, last: n}
 	}
-	s.insert(r)
+	f(r)
 }
+
+// Insert inserts the integers nums into the set s.
+func (s *Integer[T]) Insert(nums ...T) { eachRun(nums, s.insert) }
 
 // Remove removes all integers in nums from s. Integers in nums that s does not hold are
 // ignored.
-func (s *Integer[T]) Remove(nums ...T) {
-	if len(nums) == 0 {
-		return
-	}
-
-	toRemove := make([]T, 0, len(nums))
-	for _, num := range nums {
-		if s.Contains(num) {
-			toRemove = append(toRemove, num)
-		}
-	}
-	if len(toRemove) == 0 {
-		return
-	}
-
-	r := intRange[T]{
-		start: toRemove[0],
-		end:   toRemove[0],
-	}
-
-	for _, num := range toRemove {
-		if r.end == num {
-			r.end++
-		} else {
-			s.remove(r)
-			r.start = num
-			r.end = num + 1
-		}
-	}
-	s.remove(r)
-}
+func (s *Integer[T]) Remove(nums ...T) { eachRun(nums, s.remove) }
 
 // Size returns the total unique numbers in Integer s.
 func (s Integer[T]) Size() T {
@@ -102,142 +74,40 @@ func (s Integer[T]) Size() T {
 
 // Contains return true if num is in s and false otherwise.
 func (s Integer[T]) Contains(num T) bool {
-	i, _ := slices.BinarySearchFunc(s, num, func(a intRange[T], b T) int {
-		if a.start > b {
-			return 1
-		}
-		return -1
-	})
-
-	if i == 0 || s[i-1].end <= num {
-		return false
-	}
-	return true
-}
-
-// delete removes the element s[i] from s.
-func (s *Integer[T]) delete(i int) {
-	*s = slices.Delete(*s, i, i+1)
+	i := sort.Search(len(s), func(i int) bool { return s[i].last >= num })
+	return i < len(s) && s[i].start <= num
 }
 
 func (s *Integer[T]) insert(r intRange[T]) {
-	if r.size() == 0 {
-		return
-	}
-	if len(*s) == 0 {
-		*s = Integer[T]{r}
-		return
-	}
-
-	// s[i] is the first intRange in s whose start is later than r.start.
-	i, _ := slices.BinarySearchFunc(*s, r, func(a, b intRange[T]) int {
-		if a.start > b.start {
-			return 1
-		}
-		return -1
+	c := *s
+	// c[lo:hi] are the ranges that overlap r or touch it, which merge with r.
+	lo := sort.Search(len(c), func(i int) bool {
+		return c[i].last >= r.start || follows(c[i].last, r.start)
 	})
-
-	// Remove the overlap with the intRange to the left from r, then insert r again.
-	if i != 0 {
-		endOfBefore := (*s)[i-1].end
-		if endOfBefore > r.start {
-			r.start = endOfBefore
-			if r.start >= r.end {
-				return
-			}
-			s.insert(r)
-			return
-		}
+	hi := sort.Search(len(c), func(i int) bool {
+		return c[i].start > r.last && !follows(r.last, c[i].start)
+	})
+	if lo < hi {
+		r.start = min(r.start, c[lo].start)
+		r.last = max(r.last, c[hi-1].last)
 	}
-
-	// Remove the overlap with the intRange to the right from r, then insert r again.
-	if i != len(*s) {
-		startOfNext := (*s)[i].start
-		if r.end > startOfNext {
-			s.insert(intRange[T]{
-				start: startOfNext,
-				end:   r.end,
-			})
-			r.end = startOfNext
-			if r.end <= r.start {
-				return
-			}
-			s.insert(r)
-			return
-		}
-	}
-
-	// At this point, r does not overlap at all with any of the intRanges in c.
-
-	if i != 0 && (*s)[i-1].end == r.start {
-		// Compress on the left.
-		(*s)[i-1].end = r.end
-		// Compress on the right, if needed.
-		if i != len(*s) && r.end == (*s)[i].start {
-			(*s)[i-1].end = (*s)[i].end
-			s.delete(i)
-		}
-		return
-	} else if i != len(*s) && r.end == (*s)[i].start {
-		// Compress on the right.
-		(*s)[i].start = r.start
-		return
-	}
-
-	*s = slices.Insert(*s, i, r)
+	*s = slices.Replace(c, lo, hi, r)
 }
 
 func (s *Integer[T]) remove(r intRange[T]) {
-	if len(*s) == 0 || r.size() == 0 {
+	c := *s
+	// c[lo:hi] are the ranges that overlap r.
+	lo := sort.Search(len(c), func(i int) bool { return c[i].last >= r.start })
+	hi := sort.Search(len(c), func(i int) bool { return c[i].start > r.last })
+	if lo >= hi {
 		return
 	}
-	// s[i] is the first intRange that partially intersects with r or is completely to
-	// the right of r.
-	i, _ := slices.BinarySearchFunc(*s, r, func(a, b intRange[T]) int {
-		if a.end > b.start {
-			return 1
-		}
-		return -1
-	})
-
-	// r is not in the set s.
-	if i == len(*s) || r.end <= (*s)[i].start {
-		return
+	rest := make([]intRange[T], 0, 2)
+	if c[lo].start < r.start {
+		rest = append(rest, intRange[T]{start: c[lo].start, last: r.start - 1})
 	}
-
-	if r.start < (*s)[i].start {
-		r.start = (*s)[i].start
+	if c[hi-1].last > r.last {
+		rest = append(rest, intRange[T]{start: r.last + 1, last: c[hi-1].last})
 	}
-
-	if r.end > (*s)[i].end {
-		s.remove(intRange[T]{
-			start: (*s)[i].end,
-			end:   r.end,
-		})
-		r.end = (*s)[i].end
-	}
-
-	// r is fully in s[i].
-
-	if r.start == (*s)[i].start {
-		if r.end == (*s)[i].end {
-			s.delete(i)
-			return
-		}
-		(*s)[i].start = r.end
-		return
-	}
-	if r.end == (*s)[i].end {
-		(*s)[i].end = r.start
-		return
-	}
-
-	// r is in the middle of s, so split s: s[i] goes to the left of r, and newRange to
-	// the right.
-	newRange := intRange[T]{
-		start: r.end,
-		end:   (*s)[i].end,
-	}
-	(*s)[i].end = r.start
-	s.insert(newRange)
+	*s = slices.Replace(c, lo, hi, rest...)
 }

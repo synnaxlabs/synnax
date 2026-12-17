@@ -9,7 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { type record, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, it, type Mock, vi } from "vitest";
+import { describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import {
@@ -1966,20 +1966,23 @@ describe("delete rollback", () => {
   });
 
   it("should report a failed fetch of the restored entries", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const onError = vi.fn();
     const table = newTable(async () => {
       throw new Error("boom");
     }, onError);
     table.set("k1", doc("a"));
     table.delete("k1")();
-    await expect
-      .poll(() => onError.mock.calls[0]?.[0])
-      .toEqual(
-        expect.objectContaining({
-          message: "Failed to refresh cached data",
-          cause: expect.objectContaining({ message: "boom" }),
-        }),
-      );
+    await vi.advanceTimersByTimeAsync(TimeSpan.seconds(8).milliseconds);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        message: "Failed to refresh cached data",
+        cause: expect.objectContaining({ message: "boom" }),
+      }),
+    );
   });
 
   it.each([
@@ -2729,6 +2732,162 @@ describe("a fetch against a write during it", () => {
       expect(skipped).not.toHaveBeenCalled();
     });
   });
+  describe("to a key the table did not hold", () => {
+    const newHeld = () => {
+      const answers: Array<(answer: query.Answer<Doc>) => void> = [];
+      const fetch = vi.fn(
+        async (_: string[]) =>
+          await new Promise<query.Answer<Doc>>((resolve) => answers.push(resolve)),
+      );
+      const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+      return { table, answers, fetch };
+    };
+    // A frame that the table cannot apply without the record, such as a partial update.
+    const frame = (table: query.Table<string, Doc>, seq?: number) =>
+      table.mirrorSet("k1", (prev) => (prev == null ? undefined : doc("frame")), seq);
+
+    it.each([{ seq: 5 }, { seq: undefined }])(
+      "should fetch the key again when the read predates a frame at seq $seq",
+      async ({ seq }) => {
+        const { table, answers } = newHeld();
+        const read = table.retrieve(["k1"]);
+        await expect.poll(() => answers.length).toBe(1);
+        frame(table, seq);
+        answers[0]({ records: [doc("read")], seq: 4 });
+        expect(await read).toEqual([doc("read")]);
+        await expect.poll(() => answers.length).toBe(2);
+        answers[1]({ records: [doc("frame")], seq: 5 });
+        await expect.poll(() => table.get("k1")).toEqual(doc("frame"));
+      },
+    );
+
+    it("should not fetch the key again when the read holds the frame", async () => {
+      const { table, answers, fetch } = newHeld();
+      const read = table.retrieve(["k1"]);
+      await expect.poll(() => answers.length).toBe(1);
+      frame(table, 5);
+      answers[0]({ records: [doc("read")], seq: 5 });
+      await read;
+      // A fetch again of "k1" would join this batch.
+      const next = table.retrieve(["k2"]);
+      await expect.poll(() => answers.length).toBe(2);
+      answers[1]({ records: [], seq: 6 });
+      await next;
+      expect(fetch.mock.calls.map(([keys]) => keys)).toEqual([["k1"], ["k2"]]);
+    });
+
+    it("should fetch the key again when a frame lands before the answer of the refetch", async () => {
+      const { table, answers } = newHeld();
+      const read = table.retrieve(["k1"]);
+      await expect.poll(() => answers.length).toBe(1);
+      frame(table, 5);
+      answers[0]({ records: [doc("read")], seq: 4 });
+      await read;
+      await expect.poll(() => answers.length).toBe(2);
+      table.mirrorSet("k1", (prev) => prev && doc(`${prev.name}+6`), 6);
+      answers[1]({ records: [doc("five")], seq: 5 });
+      await expect.poll(() => answers.length).toBe(3);
+      expect(table.get("k1")).toEqual(doc("read+6"));
+      answers[2]({ records: [doc("six")], seq: 6 });
+      await expect.poll(() => table.get("k1")).toEqual(doc("six"));
+    });
+
+    it("should keep the entry from a read that predates a frame and a reopen until a later read", async () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      await table.track(async (since) => {
+        frame(table, 5);
+        table.ingest([doc("read")], { since, seq: 4 });
+        table.streamOpened();
+        table.ingest([doc("stale")], { since, seq: 5 });
+      });
+      expect(table.get("k1")).toEqual(doc("read"));
+      await table.track(async (since) => {
+        table.ingest([doc("later")], { since, seq: 1 });
+      });
+      expect(table.get("k1")).toEqual(doc("later"));
+    });
+
+    it("should not store the record of a read that predates its delete", async () => {
+      const { table, answers } = newHeld();
+      const read = table.retrieve(["k1"]);
+      await expect.poll(() => answers.length).toBe(1);
+      table.mirrorDelete(["k1"]);
+      answers[0]({ records: [doc("read")], seq: 4 });
+      expect(await read).toEqual([]);
+      expect(table.status("k1")).toBe("unknown");
+    });
+
+    it("should not fetch the key again for a frame before the read", async () => {
+      const { table, answers, fetch } = newHeld();
+      frame(table, 5);
+      const read = table.retrieve(["k1"]);
+      await expect.poll(() => answers.length).toBe(1);
+      answers[0]({ records: [doc("read")], seq: 5 });
+      await read;
+      const next = table.retrieve(["k2"]);
+      await expect.poll(() => answers.length).toBe(2);
+      answers[1]({ records: [], seq: 6 });
+      await next;
+      expect(fetch.mock.calls.map(([keys]) => keys)).toEqual([["k1"], ["k2"]]);
+    });
+  });
+});
+
+describe("a set of values since a stamp", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (key: string, name: string): Doc => ({ key, name });
+
+  it("should skip a key that a frame wrote after the stamp", async () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("k1", "a"), doc("k2", "a")], { seq: 3 });
+    await table.track(async (since) => {
+      table.mirrorSet("k1", doc("k1", "frame"), 5);
+      table.set([doc("k1", "set"), doc("k2", "set")], { since });
+    });
+    expect(table.get("k1")).toEqual(doc("k1", "frame"));
+    expect(table.get("k2")).toEqual(doc("k2", "set"));
+  });
+
+  it("should skip a key that this client set after the stamp", async () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("k1", "a")]);
+    await table.track(async (since) => {
+      table.set("k1", doc("k1", "local"));
+      table.set([doc("k1", "set")], { since });
+    });
+    expect(table.get("k1")).toEqual(doc("k1", "local"));
+  });
+
+  it("should skip every key when the table was reset after the stamp", async () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("k1", "a")]);
+    await table.track(async (since) => {
+      table.reset();
+      table.ingest([doc("k1", "b")]);
+      table.set([doc("k1", "set")], { since });
+    });
+    expect(table.get("k1")).toEqual(doc("k1", "b"));
+  });
+
+  it("should write a key with the local origin, and keep it from an older fetch", async () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("k1", "a")]);
+    const listener = vi.fn();
+    table.subscribe(listener);
+    await table.track(async (older) => {
+      await table.track(async (since) => {
+        table.set([doc("k1", "set")], { since });
+      });
+      table.ingest([doc("k1", "old")], { since: older, mode: "set" });
+    });
+    expect(table.get("k1")).toEqual(doc("k1", "set"));
+    expect(setEvents(listener)).toEqual([
+      [expect.objectContaining({ key: "k1", origin: "local" })],
+    ]);
+  });
 });
 
 describe("refetch", () => {
@@ -2835,6 +2994,151 @@ describe("refetch", () => {
     await expect.poll(() => table.get("k2")).toEqual({ key: "k2", name: "b" });
     expect(table.get("k1")).toEqual(doc("frame"));
     expect(skipped).not.toHaveBeenCalled();
+  });
+
+  describe("failure", () => {
+    const useFakeTimers = (): void => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+    };
+    const failing = (failures: number, name = "b") => {
+      let calls = 0;
+      return vi.fn(async (): Promise<Doc[]> => {
+        if (++calls <= failures) throw new Error("internal");
+        return [doc(name)];
+      });
+    };
+    // The waits of the three retries, and the fetch debounce before each fetch.
+    const retryWaits = TimeSpan.seconds(1 + 2 + 4 + 1).milliseconds;
+
+    it("should fetch the keys again after a failure until a fetch succeeds", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const fetch = failing(2);
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(table.get("k1")).toEqual(doc("b"));
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should report the failure once the retries run out", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const fetch = failing(Infinity);
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(onError).toHaveBeenCalledOnce();
+      expect(table.get("k1")).toEqual(doc("a"));
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledTimes(4);
+    });
+
+    it("should not retry a fetch that the Core could not answer", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const fetch = vi.fn(async (): Promise<Doc[]> => {
+        throw new Unreachable();
+      });
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should not retry after the table closes", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const fetch = failing(Infinity);
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(100).milliseconds);
+      expect(fetch).toHaveBeenCalledOnce();
+      table.close();
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should not retry after the table resets", async () => {
+      useFakeTimers();
+      const fetch = failing(Infinity);
+      const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(100).milliseconds);
+      table.reset();
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(table.has("k1")).toBe(false);
+    });
+
+    it("should not retry when the table resets during the first fetch", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const failed = Promise.withResolvers<Doc[]>();
+      const fetch = vi.fn(async (): Promise<Doc[]> => [doc("b")]);
+      fetch.mockImplementationOnce(async () => await failed.promise);
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(100).milliseconds);
+      expect(fetch).toHaveBeenCalledOnce();
+      table.reset();
+      failed.reject(new Error("internal"));
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(table.has("k1")).toBe(false);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should keep a stream write that lands during a retry", async () => {
+      useFakeTimers();
+      let land: (docs: Doc[]) => void = () => {};
+      const fetch = failing(1);
+      const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(100).milliseconds);
+      fetch.mockImplementationOnce(
+        async () =>
+          await new Promise<Doc[]>((resolve) => {
+            land = resolve;
+          }),
+      );
+      await vi.advanceTimersByTimeAsync(TimeSpan.seconds(1).milliseconds);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      table.mirrorSet("k1", doc("frame"));
+      land([doc("old")]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(table.get("k1")).toEqual(doc("frame"));
+    });
+
+    it("should tombstone a key that the Core no longer holds on a retry", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const fetch = vi.fn(async (): Promise<Doc[]> => {
+        if (fetch.mock.calls.length === 1) throw new Error("internal");
+        throw new NotFoundError("gone");
+      });
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(table.status("k1")).toBe("tombstoned");
+      expect(onError).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -3231,6 +3535,58 @@ describe("mirror", () => {
     const table = newTable();
     table.delete("k1");
     table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
+  it("should not let an older fetch restore a key the stream deleted while absent", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      table.mirrorDelete(["k1"]);
+      table.ingest([{ key: "k1", name: "a" }], { since });
+    });
+    expect(table.status("k1")).toBe("unknown");
+  });
+
+  it("should not let an older fetch restore a key deleted locally while absent", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      table.delete("k1");
+      table.ingest("k1", { key: "k1", name: "a" }, { since });
+    });
+    expect(table.status("k1")).toBe("unknown");
+  });
+
+  it("should let a fetch ingest a key whose delete while absent rolled back", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      const rollback = table.delete("k1");
+      rollback();
+      table.ingest([{ key: "k1", name: "a" }], { since });
+    });
+    expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
+  it("should fetch again a key whose delete while absent rolled back", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      const rollback = table.delete("k1");
+      table.ingest([{ key: "k1", name: "a" }], { since });
+      rollback();
+    });
+    await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
+  it("should ingest a key deleted while absent in a fetch that starts after", async () => {
+    const table = newTable();
+    let ingested = false;
+    await table.track(async () => {
+      table.mirrorDelete(["k1"]);
+      await table.track(async (since) => {
+        table.ingest([{ key: "k1", name: "a" }], { since });
+        ingested = true;
+      });
+    });
+    expect(ingested).toBe(true);
     expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
   });
 

@@ -21,7 +21,7 @@ use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,7 +39,7 @@ use hyper_util::rt::TokioIo;
 use rustls::ClientConfig;
 use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::{CryptoProvider, aws_lc_rs};
-use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls_platform_verifier::Verifier;
 use tokio::net::{TcpListener, TcpStream};
@@ -51,6 +51,15 @@ type Body = BoxBody<Bytes, hyper::Error>;
 
 /// The name of the global that holds the base URL of the proxy in each webview.
 pub const GLOBAL: &str = "__SYNNAX_TLS_PROXY__";
+
+/// The name of the global that holds why the proxy did not start, in each webview. Its
+/// value is an object, so the page can style the path and the variable:
+///
+/// - `kind`: `"missing"`, `"unreadable"`, or `"no_certificate"` for a bad CA file, else
+///   `"other"`.
+/// - `path`, `variable`: the CA file and the variable that names it. A bad CA file only.
+/// - `error`: the text of the cause. Absent for `"no_certificate"`.
+pub const ERROR_GLOBAL: &str = "__SYNNAX_TLS_PROXY_ERROR__";
 
 /// The buffer of each direction of a WebSocket, sized to carry a frame of telemetry in
 /// few reads.
@@ -104,14 +113,98 @@ pub fn start(dev: Option<String>, ca: Option<&OsStr>) -> io::Result<(Proxy, Stri
 pub fn config(ca: Option<&OsStr>) -> io::Result<ClientConfig> {
     let provider = Arc::new(provider());
     let roots = match ca_path(ca).as_deref() {
-        Some(path) => CertificateDer::pem_file_iter(path)
-            .and_then(|certs| certs.collect::<Result<Vec<_>, _>>())
-            .map_err(|e| io::Error::other(format!("cannot read {}: {e}", path.display())))?,
+        Some(path) => ca_roots(path)?,
         None => Vec::new(),
     };
     let verifier =
         Verifier::new_with_extra_roots(roots, provider.clone()).map_err(io::Error::other)?;
     config_with(provider, Arc::new(verifier)).map_err(io::Error::other)
+}
+
+/// What is wrong with the CA file that [`CA_CERT_VAR`] names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaErrorKind {
+    Missing,
+    Unreadable,
+    NoCertificate,
+}
+
+/// Why the proxy cannot trust the CA file that [`CA_CERT_VAR`] names.
+#[derive(Debug)]
+pub struct CaError {
+    pub kind: CaErrorKind,
+    pub path: PathBuf,
+    /// The text of the cause. None for [`CaErrorKind::NoCertificate`].
+    pub cause: Option<String>,
+}
+
+impl std::fmt::Display for CaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let path = self.path.display();
+        match &self.cause {
+            Some(cause) => write!(f, "cannot read {path}, which {CA_CERT_VAR} names: {cause}"),
+            None => write!(
+                f,
+                "{path}, which {CA_CERT_VAR} names, holds no PEM certificate"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CaError {}
+
+/// Returns the certificates in the PEM file at path. A file with no certificate is an
+/// error, so a wrong file never leaves the user's CA out with no word.
+fn ca_roots(path: &Path) -> io::Result<Vec<CertificateDer<'static>>> {
+    let fail = |io_kind: io::ErrorKind, kind: CaErrorKind, cause: Option<String>| {
+        io::Error::new(
+            io_kind,
+            CaError {
+                kind,
+                path: path.to_path_buf(),
+                cause,
+            },
+        )
+    };
+    let certs = CertificateDer::pem_file_iter(path)
+        .and_then(|certs| certs.collect::<Result<Vec<_>, _>>())
+        .map_err(|e| match e {
+            pem::Error::Io(e) if e.kind() == io::ErrorKind::NotFound => {
+                fail(e.kind(), CaErrorKind::Missing, Some(e.to_string()))
+            }
+            e => fail(
+                io::ErrorKind::Other,
+                CaErrorKind::Unreadable,
+                Some(e.to_string()),
+            ),
+        })?;
+    if certs.is_empty() {
+        return Err(fail(
+            io::ErrorKind::InvalidData,
+            CaErrorKind::NoCertificate,
+            None,
+        ));
+    }
+    Ok(certs)
+}
+
+/// Returns the value of [`ERROR_GLOBAL`] for an error from [`start`].
+fn error_value(error: &io::Error) -> serde_json::Value {
+    match error.get_ref().and_then(|e| e.downcast_ref::<CaError>()) {
+        Some(ca) => {
+            let mut value = serde_json::json!({
+                "kind": ca.kind,
+                "path": ca.path.display().to_string(),
+                "variable": CA_CERT_VAR,
+            });
+            if let Some(cause) = &ca.cause {
+                value["error"] = cause.as_str().into();
+            }
+            value
+        }
+        None => serde_json::json!({ "kind": "other", "error": error.to_string() }),
+    }
 }
 
 fn config_with(
@@ -140,17 +233,23 @@ pub fn origins(dev: Option<String>) -> Vec<String> {
     origins
 }
 
-/// Returns a plugin that sets the global [`GLOBAL`] to url in each page of each
-/// webview.
-pub fn plugin<R: tauri::Runtime>(url: &str) -> tauri::plugin::TauriPlugin<R> {
+/// Returns a plugin that tells each page of each webview how the proxy started: it sets
+/// the global [`GLOBAL`] to the base URL of a running proxy, or [`ERROR_GLOBAL`] to the
+/// error that stopped it.
+pub fn plugin<R: tauri::Runtime>(
+    started: &io::Result<(Proxy, String)>,
+) -> tauri::plugin::TauriPlugin<R> {
+    let script = match started {
+        Ok((_, url)) => script(GLOBAL, url.as_str().into()),
+        Err(e) => script(ERROR_GLOBAL, error_value(e)),
+    };
     tauri::plugin::Builder::new("tls-proxy")
-        .js_init_script(script(url))
+        .js_init_script(script)
         .build()
 }
 
-fn script(url: &str) -> String {
-    let value = serde_json::Value::from(url);
-    format!("Object.defineProperty(window, \"{GLOBAL}\", {{ value: {value} }});")
+fn script(global: &str, value: serde_json::Value) -> String {
+    format!("Object.defineProperty(window, \"{global}\", {{ value: {value} }});")
 }
 
 /// A loopback listener, bound and ready to serve.
@@ -490,6 +589,9 @@ mod tests {
     const CERT: &[u8] = include_bytes!("../testdata/test_cert.pem");
     const KEY: &[u8] = include_bytes!("../testdata/test_key.pem");
     const CONSOLE: &str = "tauri://localhost";
+    /// The address of each test Core. "localhost" also resolves to ::1, where another
+    /// process can listen on the same port and take the connection.
+    const CORE_HOST: &str = "127.0.0.1";
 
     /// A test Core: HTTP/1.1 over TLS. It answers with the body it received and the TLS
     /// parameters of the connection, and echoes five bytes after an upgrade. It refuses
@@ -659,7 +761,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/localhost/{}/api/v1/auth/login?a=1", core.port);
+        let path = format!("/{CORE_HOST}/{}/api/v1/auth/session/create?a=1", core.port);
         let res = sender
             .send_request(request(&base, &path, Some(CONSOLE), "hello"))
             .await
@@ -668,8 +770,8 @@ mod tests {
         let header = |name: &str| res.headers()[name].to_str().unwrap().to_string();
         assert_eq!(header("x-group"), "MLKEM1024");
         assert_eq!(header("x-suite"), "TLS13_AES_256_GCM_SHA384");
-        assert_eq!(header("x-host"), format!("localhost:{}", core.port));
-        assert_eq!(header("x-path"), "/api/v1/auth/login?a=1");
+        assert_eq!(header("x-host"), format!("{CORE_HOST}:{}", core.port));
+        assert_eq!(header("x-path"), "/api/v1/auth/session/create?a=1");
         assert_eq!(text(res).await, "hello");
     }
 
@@ -678,7 +780,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         for body in ["one", "two", "three"] {
             let res = sender
                 .send_request(request(&base, &path, Some(CONSOLE), body))
@@ -695,7 +797,7 @@ mod tests {
         let (base, shared) = start_proxy_with(CA, None);
         let mut closed = shared.closed.subscribe();
         let mut sender = connect(&base).await;
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         for (n, body) in ["one", "two"].into_iter().enumerate() {
             let res = sender
                 .send_request(request(&base, &path, Some(CONSOLE), body))
@@ -718,13 +820,13 @@ mod tests {
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
         for core in [&first, &second, &first] {
-            let path = format!("/localhost/{}/a", core.port);
+            let path = format!("/{CORE_HOST}/{}/a", core.port);
             let res = sender
                 .send_request(request(&base, &path, Some(CONSOLE), ""))
                 .await
                 .unwrap();
             let host = res.headers()["x-host"].to_str().unwrap().to_string();
-            assert_eq!(host, format!("localhost:{}", core.port));
+            assert_eq!(host, format!("{CORE_HOST}:{}", core.port));
         }
         assert_eq!(first.connections.load(Ordering::SeqCst), 2);
         assert_eq!(second.connections.load(Ordering::SeqCst), 1);
@@ -735,7 +837,7 @@ mod tests {
         let core = start_core(provider()).await;
         let dev = "http://localhost:1420";
         let (base, _) = start_proxy_with(CA, Some(dev));
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         for origin in [dev, CONSOLE] {
             let mut sender = connect(&base).await;
             let res = sender
@@ -751,7 +853,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/localhost/{}/api/v1/frame/stream", core.port);
+        let path = format!("/{CORE_HOST}/{}/api/v1/frame/stream", core.port);
         let mut req = request(&base, &path, Some(CONSOLE), "");
         *req.method_mut() = hyper::Method::GET;
         req.headers_mut()
@@ -767,7 +869,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/localhost/{}/api/v1/frame/stream", core.port);
+        let path = format!("/{CORE_HOST}/{}/api/v1/frame/stream", core.port);
         let mut req = request(&base, &path, Some(CONSOLE), "");
         *req.method_mut() = hyper::Method::GET;
         req.headers_mut()
@@ -788,7 +890,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let req = Request::post(format!("/wrong/localhost/{}/a", core.port))
+        let req = Request::post(format!("/wrong/{CORE_HOST}/{}/a", core.port))
             .header(ORIGIN, CONSOLE)
             .body(String::new())
             .unwrap();
@@ -801,7 +903,7 @@ mod tests {
     async fn refuses_a_request_from_another_origin_or_none() {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         for origin in [Some("https://example.com"), None] {
             let mut sender = connect(&base).await;
             let res = sender
@@ -830,7 +932,7 @@ mod tests {
         };
         let core = start_core(classical).await;
         let base = start_proxy(CA);
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         assert!(closes_without_answer(&base, &path).await);
     }
 
@@ -839,7 +941,7 @@ mod tests {
         let core = start_core(provider()).await;
         // The leaf is no CA, so no chain ends at it.
         let base = start_proxy(CERT);
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         assert!(closes_without_answer(&base, &path).await);
         assert_eq!(core.connections.load(Ordering::SeqCst), 0);
     }
@@ -850,7 +952,7 @@ mod tests {
         let port = free.local_addr().unwrap().port();
         drop(free);
         let base = start_proxy(CA);
-        assert!(closes_without_answer(&base, &format!("/localhost/{port}/a")).await);
+        assert!(closes_without_answer(&base, &format!("/{CORE_HOST}/{port}/a")).await);
     }
 
     #[test]
@@ -946,7 +1048,10 @@ mod tests {
             .tls_backend_preconfigured(config)
             .build()
             .unwrap();
-        let url = format!("https://localhost:{}/console/update/latest.json", core.port);
+        let url = format!(
+            "https://{CORE_HOST}:{}/console/update/latest.json",
+            core.port
+        );
         let res = client.get(url).send().await.unwrap();
         assert_eq!(res.headers()["x-group"], "MLKEM1024");
         assert_eq!(res.headers()["x-suite"], "TLS13_AES_256_GCM_SHA384");
@@ -961,24 +1066,118 @@ mod tests {
         assert!(config(None).is_ok());
         let err = config(Some(dir.path().join("missing.pem").as_os_str())).unwrap_err();
         assert!(err.to_string().contains("missing.pem"), "{err}");
+        assert!(err.to_string().contains(CA_CERT_VAR), "{err}");
+    }
+
+    #[test]
+    fn fails_on_a_ca_file_with_no_certificate() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n";
+        let files: [(&str, &[u8]); 3] = [
+            ("empty.pem", b""),
+            ("key.pem", key.as_bytes()),
+            ("ca.der", &[0x30, 0x82, 0x01, 0x0a, 0x02, 0x82]),
+        ];
+        for (name, contents) in files {
+            let ca = dir.path().join(name);
+            std::fs::write(&ca, contents).unwrap();
+            let err = config(Some(ca.as_os_str())).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{name}: {err}");
+            assert_eq!(
+                err.to_string(),
+                format!(
+                    "{}, which {CA_CERT_VAR} names, holds no PEM certificate",
+                    ca.display()
+                )
+            );
+            assert_eq!(
+                error_value(&err),
+                serde_json::json!({
+                    "kind": "no_certificate",
+                    "path": ca.display().to_string(),
+                    "variable": CA_CERT_VAR,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn describes_a_missing_ca_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = dir.path().join("missing.pem");
+        let err = config(Some(ca.as_os_str())).unwrap_err();
+        let value = error_value(&err);
+        assert_eq!(value["kind"], "missing");
+        assert_eq!(value["path"], ca.display().to_string());
+        assert_eq!(value["variable"], CA_CERT_VAR);
+        assert!(!value["error"].as_str().unwrap().is_empty(), "{value}");
+    }
+
+    #[test]
+    fn describes_a_damaged_ca_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = dir.path().join("damaged.pem");
+        std::fs::write(&ca, "-----BEGIN CERTIFICATE-----\n!!!!\n").unwrap();
+        let err = config(Some(ca.as_os_str())).unwrap_err();
+        let value = error_value(&err);
+        assert_eq!(value["kind"], "unreadable", "{value}");
+        assert_eq!(value["path"], ca.display().to_string());
+        assert!(value["error"].is_string(), "{value}");
+    }
+
+    #[test]
+    fn describes_another_start_error() {
+        let err = io::Error::other("address in use");
+        assert_eq!(
+            error_value(&err),
+            serde_json::json!({ "kind": "other", "error": "address in use" })
+        );
+    }
+
+    #[test]
+    fn fails_to_start_with_a_ca_file_with_no_certificate() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = dir.path().join("empty.pem");
+        std::fs::write(&ca, "").unwrap();
+        let err = start(None, Some(ca.as_os_str())).err().unwrap();
+        assert!(
+            err.to_string().contains("holds no PEM certificate"),
+            "{err}"
+        );
     }
 
     #[test]
     fn sets_a_read_only_global_to_the_url() {
         assert_eq!(
-            script("http://127.0.0.1:1/a\"b"),
+            script(GLOBAL, "http://127.0.0.1:1/a\"b".into()),
             "Object.defineProperty(window, \"__SYNNAX_TLS_PROXY__\", \
              { value: \"http://127.0.0.1:1/a\\\"b\" });"
         );
     }
 
     #[test]
+    fn sets_a_read_only_global_to_the_start_error() {
+        assert_eq!(
+            script(
+                ERROR_GLOBAL,
+                serde_json::json!({ "kind": "other", "error": "a\"b" })
+            ),
+            "Object.defineProperty(window, \"__SYNNAX_TLS_PROXY_ERROR__\", \
+             { value: {\"error\":\"a\\\"b\",\"kind\":\"other\"} });"
+        );
+    }
+
+    #[test]
     fn builds_an_app_with_the_plugin() {
         use tauri::test::{mock_builder, mock_context, noop_assets};
-        let app = mock_builder()
-            .plugin(plugin("http://127.0.0.1:1/s"))
-            .build(mock_context(noop_assets()));
-        assert!(app.is_ok());
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.pem");
+        for started in [start(None, None), start(None, Some(missing.as_os_str()))] {
+            let app = mock_builder()
+                .plugin(plugin(&started))
+                .build(mock_context(noop_assets()));
+            assert!(app.is_ok());
+        }
     }
 
     #[test]

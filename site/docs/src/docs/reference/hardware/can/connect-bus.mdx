@@ -89,23 +89,23 @@ const bus = await client.can.buses.create({
 </Client.Tabs>
 
 The Driver opens the interface when the first task on the bus starts, and closes it when
-the last one stops. All tasks on the bus share it. Two buses cannot use one interface.
+the last one stops. All tasks on the bus share it, so many tasks can run on one bus. Two
+buses cannot use one interface. When the interface is down or fails, the tasks keep
+running, and the Driver tries again to open the interface.
 
 <Divider.Divider x />
 
 ## Bus settings
 
-| Console label | Client field        | Default     | Notes                                                    |
-| ------------- | ------------------- | ----------- | -------------------------------------------------------- |
-| Interface     | `adapter.interface` |             |                                                          |
-| Backend       | `adapter.backend`   | `socketcan` | Only SocketCAN.                                          |
-| Connect from  | `rack`              |             |                                                          |
-| Bitrate       | `bitrate`           | `500000`    | The nominal bitrate, in bits per second.                 |
-| CAN FD        | `fd`                | Off         |                                                          |
-| Data bitrate  | `fd.data_bitrate`   | `2000000`   | The bitrate of the CAN FD data phase.                    |
-| Listen only   | `listen_only`       | Off         | The Driver never sends a frame. Only read tasks can run. |
-
-TypeScript uses camel case, such as `listenOnly` and `fd.dataBitrate`.
+| Field               | Default       | Notes                                                    |
+| ------------------- | ------------- | -------------------------------------------------------- |
+| `adapter.interface` |               |                                                          |
+| `adapter.backend`   | `"socketcan"` | Only SocketCAN.                                          |
+| `rack`              |               | **Connect from** in the Console.                         |
+| `bitrate`           | `500000`      | The nominal bitrate, in bits per second.                 |
+| `fd`                |               | Unset means classic CAN.                                 |
+| `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                    |
+| `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks can run. |
 
 The settings must match the interface. If they do not, a task fails to start, and its
 message gives the `ip link` command that fixes the interface. On a virtual `vcan`
@@ -154,9 +154,8 @@ either one for the details.
 | Adapter not ready | The interface is down, or its settings do not match the bus.                |
 | Bus not connected | No task on the bus runs.                                                    |
 
-In a client, pass `include_status=True` in Python or `includeStatus: true` in
-TypeScript. The status details also count the error frames on the bus, the frames that
-the computer dropped, and the frames that the adapter lost.
+In a client, pass `include_status=True`. The status details also count the error frames
+on the bus, the frames that the computer dropped, and the frames that the adapter lost.
 
 **After a bus-off**, the Driver restarts the controller by itself: it takes the
 interface down and up, first after 100 ms, then up to 5 s apart. Other programs that use
@@ -237,6 +236,40 @@ The kernel has no CAN modules loaded.
 <Problem.Fix>
 
 Run `sudo modprobe can_raw`, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "Another task has the CAN bus '<bus>' open with other settings. Stop the tasks on the bus, then start them again."
+  }
+>
+<Problem.Cause>
+
+You changed the bus while a task on it ran.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop each task on the bus, then start them again so that they use the new settings.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "The CAN bus '<bus>' has interface <interface> open. Two buses cannot share one interface. Change the interface of one of them."
+  }
+>
+<Problem.Cause>
+
+Two buses on the same Driver have the same interface, and a task on the other bus runs.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the interface of one of the buses, or delete the bus that you do not use.
 
 </Problem.Fix>
 </Problem.Item>

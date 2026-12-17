@@ -33,8 +33,7 @@ type Entry[K Key] interface {
 	GorpKey() K
 }
 
-// Entries is a query option used to bind entities from a retrieve query or
-// write values to a create query.
+// Entries is the binding of a retrieve query: the entry or the slice that it fills.
 type Entries[K Key, E Entry[K]] struct {
 	// entry is set when the client binds a single entry. Mutually
 	// exclusive with entries.
@@ -170,6 +169,14 @@ func (e *Entries[K, E]) ensureCap(n int) {
 	}
 }
 
+// mustBePointer panics when E is not a pointer type. All tables of pointer types share
+// one compiled copy of the Gorp code, so a value type is a programming fault.
+func mustBePointer[E any]() {
+	if t := reflect.TypeFor[E](); t.Kind() != reflect.Pointer {
+		panic("[gorp] - entry type " + t.String() + " is not a pointer")
+	}
+}
+
 // errNilEntries is the error that Exec returns for a query that Entries bound to a nil
 // slice.
 func errNilEntries[E any]() error {
@@ -180,26 +187,15 @@ func errNilEntries[E any]() error {
 	)
 }
 
-// isPointer reports whether E is a pointer type.
-func isPointer[E any]() bool { return reflect.TypeFor[E]().Kind() == reflect.Pointer }
-
-// isNil reports whether e, of a pointer type E, is nil.
+// isNil reports whether e is nil.
 func isNil[E any](e E) bool {
 	var zero E
 	return any(e) == any(zero)
 }
 
-// decode decodes data into e. For a pointer E, it decodes into a new value and points e
-// at it, so the result of an earlier decode does not change.
+// decode decodes data into a new value and points e at it, so the result of an earlier
+// decode does not change.
 func decode[E any](d encoding.Decoder, data []byte, e *E) error {
-	if !isPointer[E]() {
-		return d.Decode(data, e)
-	}
-	return decodePointer(d, data, e)
-}
-
-// decodePointer is decode for a pointer E.
-func decodePointer[E any](d encoding.Decoder, data []byte, e *E) error {
 	v := reflect.New(reflect.TypeFor[E]().Elem())
 	if err := d.Decode(data, v.Interface()); err != nil {
 		return err

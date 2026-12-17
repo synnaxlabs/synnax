@@ -91,6 +91,9 @@ type clockMember struct {
 	// lost samples that the session wrote. Its next commit, sync, or close returns it
 	// once.
 	lost atomic.Pointer[error]
+	// closed is true once the own writer of the session in the entry's own closed. Its
+	// close sets it under the entry's lock to read.
+	closed bool
 }
 
 // lose records err as the loss of the samples that m wrote before the writer moved
@@ -123,7 +126,10 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 	}
 	if leader == nil {
 		if e.w != nil && !e.member(e.owner) {
-			e.warn(e.w.Close(), "failed to close the writer of a clock with no leader")
+			e.warn(
+				e.w.Close(ctx),
+				"failed to close the writer of a clock with no leader",
+			)
 			e.w, e.owner = nil, nil
 		}
 		return
@@ -187,7 +193,7 @@ func (e *clockEntry) settle(ctx context.Context) {
 func (e *clockEntry) release(ctx context.Context) error {
 	if e.w != nil {
 		e.settle(ctx)
-		err := e.w.Close()
+		err := e.w.Close(ctx)
 		if err != nil {
 			e.loseMarked(nil, err)
 		}
@@ -211,12 +217,44 @@ func (e *clockEntry) syncOwn(ctx context.Context) error {
 	return err
 }
 
-// handTo hands the writer of e to leader through a writer of cfg. A handoff that closes
-// the writer syncs it, so it clears the marks of every member as sync does, and a close
-// that fails records its error as the loss of each marked member. A handoff that fails
-// drops the samples of an owner that left with uncommitted samples, and logs a warning.
-// When the handoff refused the writer, leader then opens a writer of its own.
-// Otherwise, leader keeps the error of the handoff. The caller holds e.mu.
+// syncLeft syncs each writer of own that left e.own since, as syncOwn does. The
+// caller holds e.mu.
+func (e *clockEntry) syncLeft(
+	ctx context.Context,
+	own map[*clockMember]*cesium.Writer,
+) error {
+	var err error
+	for m, w := range own {
+		if _, ok := e.own[m]; !ok {
+			err = errors.Join(err, errors.Skip(w.Sync(ctx), cesium.ErrWriterClosed))
+		}
+	}
+	return err
+}
+
+// closedOwn returns the own writers of the clock of e that closed and did not leave
+// e.own yet, or nil when there are none. The caller holds e.mu.
+func (e *clockEntry) closedOwn() map[*clockMember]*cesium.Writer {
+	var closed map[*clockMember]*cesium.Writer
+	for m, w := range e.own {
+		if m.closed {
+			if closed == nil {
+				closed = make(map[*clockMember]*cesium.Writer)
+			}
+			closed[m] = w
+		}
+	}
+	return closed
+}
+
+// handTo opens an inheriting writer of cfg for leader, and a handoff gives it every key
+// of the writer of e, with its open segments and the records that the old writer did
+// not log. The old writer then closes with nothing to sync, so the marks of the members
+// stay until the next sync of the new writer. On a failure, each writer closes, and the
+// close of the old writer counts as a sync: a close that fails records its error as the
+// loss of each marked member. The samples of an owner that left with uncommitted
+// samples drop. After a refusal, leader opens a writer of its own, and after any other
+// failure, leader keeps the errors of the handoff and the close. The caller holds e.mu.
 func (e *clockEntry) handTo(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -224,26 +262,49 @@ func (e *clockEntry) handTo(
 	cfg cesium.WriterConfig,
 ) {
 	owner, old := e.owner, e.w
-	w, err := ts.Handoff(ctx, e.w, cfg)
-	if w != old {
-		// The handoff closed the old writer, and a second Close returns the error of
-		// that close, which the error of the handoff does not tell apart.
-		if closeErr := old.Close(); closeErr != nil {
-			e.loseMarked(nil, closeErr)
+	inheriting := cfg
+	inheriting.Inheriting = true
+	w, err := ts.OpenWriter(ctx, inheriting)
+	if err == nil {
+		if err = ts.Handoff(ctx, old, w); err != nil {
+			err = errors.Join(err, w.Close(ctx))
+			w = nil
 		}
-		e.syncs.Add(1)
 	}
+	closeErr := old.Close(ctx)
 	e.w, e.owner = w, leader
 	if err == nil {
+		e.warn(closeErr, "failed to close the writer of a clock after its handoff")
 		return
 	}
-	msg := "failed to hand the writer of a clock to its next holder"
-	if owner.pending {
-		msg = "dropped the uncommitted samples of a session that left a clock"
+	if closeErr != nil {
+		e.loseMarked(nil, closeErr)
+		err = errors.Join(err, closeErr)
 	}
+	e.syncs.Add(1)
+	refused, dropped := errors.Is(err, cesium.ErrHandoffRefused), owner.pending
 	owner.pending = false
-	e.ins.L.Warn(msg, zap.Uint32("clock", e.clock), zap.Error(err))
-	if !errors.Is(err, cesium.ErrHandoffRefused) {
+	switch {
+	case dropped:
+		e.ins.L.Warn(
+			"dropped the uncommitted samples of a session that left a clock",
+			zap.Uint32("clock", e.clock),
+			zap.Error(err),
+		)
+	case refused:
+		e.ins.L.Debug(
+			"refused to hand the writer of a clock to its next holder",
+			zap.Uint32("clock", e.clock),
+			zap.Error(err),
+		)
+	default:
+		e.ins.L.Warn(
+			"failed to hand the writer of a clock to its next holder",
+			zap.Uint32("clock", e.clock),
+			zap.Error(err),
+		)
+	}
+	if !refused {
 		leader.err = err
 		return
 	}
@@ -361,6 +422,9 @@ type clockWriter struct {
 	deferred *cesium.Channel
 	// took is true once the session took the clock at its first frame that held it.
 	took bool
+	// joined holds the own writers of the clock that had closed and were still in the
+	// entry when a session with gates joined it, until the session takes the clock.
+	joined map[*clockMember]*cesium.Writer
 }
 
 // held returns the writer that the session may use, or nil when another session holds
@@ -528,11 +592,15 @@ func (c *clockWriter) takeClock(
 	var err error
 	switch mode {
 	case ModePersistStream:
-		err = e.release(ctx)
+		if err = e.syncLeft(ctx, c.joined); err == nil {
+			err = e.release(ctx)
+		}
 	case ModePersistOnly:
 		err = e.syncAll(ctx)
 	case ModeStreamOnly:
 		// An unstored writer claims nothing, so the stored clock stays with its writer.
+	default:
+		panic(errors.Newf("unknown writer mode %d", mode))
 	}
 	if err != nil {
 		return fr, false, err
@@ -541,7 +609,7 @@ func (c *clockWriter) takeClock(
 	if err != nil {
 		// A failed write can keep the claim of the clock, which the next leader needs
 		// at the close of the session.
-		err = errors.Join(err, c.own.Close())
+		err = errors.Join(err, c.own.Close(ctx))
 		c.own = nil
 		return written, skipped, err
 	}
@@ -552,7 +620,7 @@ func (c *clockWriter) takeClock(
 			c.clock,
 		)
 	}
-	c.deferred, c.took = nil, true
+	c.deferred, c.joined, c.took = nil, nil, true
 	switch mode {
 	case ModePersistStream:
 		e.members[c.member.subject.Key] = c.member
@@ -564,6 +632,8 @@ func (c *clockWriter) takeClock(
 		c.synced = true
 	case ModeStreamOnly:
 		// The unstored writer stays the own writer of the session.
+	default:
+		panic(errors.Newf("unknown writer mode %d", mode))
 	}
 	return written, skipped, nil
 }
@@ -604,7 +674,6 @@ func holdsSamples(fr cesium.Frame, key cesium.ChannelKey) bool {
 	return false
 }
 
-// holdsAll reports whether fr holds a series of each of keys.
 func holdsAll(fr cesium.Frame, keys []cesium.ChannelKey) bool {
 	for _, k := range keys {
 		if !holds(fr, []cesium.ChannelKey{k}) {

@@ -19,15 +19,17 @@ import (
 )
 
 var _ = Describe("NewMigrations", func() {
-	It("Should end the chain with the root, name, compile key, and inline migrations",
+	It("Should end the chain with the root, name, compile key, and text migrations",
 		func() {
 			chain := versions.NewMigrations(uuid.New(), parser.Config{})
 			Expect(chain[0].Key()).To(Equal("normalize_keys"))
-			Expect(chain[len(chain)-5].Key()).To(Equal("v61_arcs_root_directory"))
-			Expect(chain[len(chain)-4].Key()).To(Equal("v62_require_name"))
-			Expect(chain[len(chain)-3].Key()).To(Equal("v63_require_name"))
-			Expect(chain[len(chain)-2].Key()).To(Equal("v63_arc_compile_keys"))
-			Expect(chain[len(chain)-1].Key()).To(Equal("v63_inline_bodies"))
+			Expect(chain[len(chain)-7].Key()).To(Equal("v61_arcs_root_directory"))
+			Expect(chain[len(chain)-6].Key()).To(Equal("v62_require_name"))
+			Expect(chain[len(chain)-5].Key()).To(Equal("v63_require_name"))
+			Expect(chain[len(chain)-4].Key()).To(Equal("v63_arc_compile_keys"))
+			Expect(chain[len(chain)-3].Key()).To(Equal("v63_inline_bodies"))
+			Expect(chain[len(chain)-2].Key()).To(Equal("v63_touch_parens"))
+			Expect(chain[len(chain)-1].Key()).To(Equal("v63_body_variables"))
 		})
 })
 

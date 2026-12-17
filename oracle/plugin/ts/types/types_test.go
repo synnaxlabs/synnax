@@ -137,13 +137,13 @@ var _ = Describe("TS Types Plugin", func() {
 				resp := MustGenerate(source, "thing", loader, typesPlugin)
 				ExpectContent(resp, "thing/types.gen.ts").
 					ToContain(
-						"export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);",
+						"const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);",
 						"export interface Order extends z.infer<typeof orderZ> {}",
-						"export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {",
+						"const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {",
 						"order: orderZ.optional(),",
 						"after: cursorZ.optional(),",
 						"export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;",
-						"export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({",
+						"const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({",
 						"export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}",
 					).
 					ToNotContain("limit:", "seq:", "descending:", "where: whereZ")
@@ -179,7 +179,7 @@ var _ = Describe("TS Types Plugin", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, typesPlugin)
 			ExpectContent(resp, "thing/types.gen.ts").
-				ToContain("export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(").
+				ToContain("const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(").
 				ToNotContain("thingZ = z.strictObject", "retrieveResponseZ = z.strictObject")
 		})
 
@@ -187,8 +187,8 @@ var _ = Describe("TS Types Plugin", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, typesPlugin)
 			ExpectContent(resp, "filter/types.gen.ts").ToContain(
-				"export const stringZ = z.strictObject({",
-				"export const boolZ = z.strictObject({",
+				"const stringZSchema = z.strictObject({",
+				"const boolZSchema = z.strictObject({",
 				"export const setZ = <T extends z.ZodType>(t: T) =>\n  z.strictObject({",
 				"export const orderedZ = <T extends z.ZodType>(t: T) =>\n  z.strictObject({",
 				"export const containsZ = <T extends z.ZodType>(t: T) =>\n  z.strictObject({",
@@ -277,7 +277,7 @@ var _ = Describe("TS Types Plugin", func() {
 						)
 					},
 				).
-					ToContain("export const retrieveRequestZ = z.strictObject({").
+					ToContain("const retrieveRequestZSchema = z.strictObject({").
 					ToNotContain("filter.retrieveRequestZ(")
 			})
 
@@ -288,7 +288,7 @@ var _ = Describe("TS Types Plugin", func() {
 						field(form, "limit").Type = resolution.TypeRef{Name: "uint16"}
 					},
 				).
-					ToContain("export const retrieveRequestZ = z.strictObject({").
+					ToContain("const retrieveRequestZSchema = z.strictObject({").
 					ToNotContain("filter.retrieveRequestZ(")
 			})
 
@@ -303,7 +303,7 @@ var _ = Describe("TS Types Plugin", func() {
 					},
 				).
 					ToContain(
-						"export const retrieveResponseZ = z.object({",
+						"const retrieveResponseZSchema = z.object({",
 						"seq: z.int().nonnegative().default(1),",
 					).
 					ToNotContain("filter.retrieveResponseZ(")
@@ -319,7 +319,7 @@ var _ = Describe("TS Types Plugin", func() {
 						}
 					}).
 						ToContain(
-							"export const orderZ = z.object({",
+							"const orderZSchema = z.object({",
 							"descending: z.boolean().default(true),",
 						).
 						ToNotContain("filter.orderZ(")
@@ -393,7 +393,7 @@ var _ = Describe("TS Types Plugin", func() {
 				ExpectContent(resp, "types.gen.ts").
 					ToContain(
 						`import * as z from "zod"`,
-						`export const userZ = z.object(`,
+						`const userZSchema = z.object(`,
 						`key: z.uuid()`,
 						`name: z.string()`,
 						`age: z.int32()`,
@@ -447,7 +447,7 @@ var _ = Describe("TS Types Plugin", func() {
 			`
 				resp := MustGenerate(source, "user", loader, typesPlugin)
 				ExpectContent(resp, "types.gen.ts").
-					ToContain(`export const childZ = z.object(`, `name: z.string()`)
+					ToContain(`const childZSchema = z.object(`, `name: z.string()`)
 			},
 		)
 
@@ -505,7 +505,7 @@ var _ = Describe("TS Types Plugin", func() {
 				)
 				ExpectContent(resp, "types.gen.ts").
 					ToContain(
-						`export const shapeZ = z.object({`,
+						`const shapeZSchema = z.object({`,
 						`key: z.uint32()`,
 						`name: z.string()`,
 						`secret: z.string()`,
@@ -519,7 +519,7 @@ var _ = Describe("TS Types Plugin", func() {
 					schema("@ts omit", "-secret"), "user", loader, typesPlugin,
 				)
 				ExpectContent(resp, "types.gen.ts").
-					ToContain(`export const shapeZ = z.object({`, `name: z.string()`).
+					ToContain(`const shapeZSchema = z.object({`, `name: z.string()`).
 					ToNotContain(`secret`, `recordZ`)
 			})
 
@@ -528,7 +528,7 @@ var _ = Describe("TS Types Plugin", func() {
 					schema("", "-secret"), "user", loader, typesPlugin,
 				)
 				ExpectContent(resp, "types.gen.ts").
-					ToContain(`export const shapeZ = recordZ`, `.omit({ secret: true })`)
+					ToContain(`const shapeZSchema = recordZ`, `.omit({ secret: true })`)
 			})
 		})
 
@@ -634,19 +634,42 @@ var _ = Describe("TS Types Plugin", func() {
 				source := `
 				@ts output "out"
 
-				Rate float64 {
+				Gain float64 {
 					@ts hand
-					@ts include "out/rate"
+					@ts include "out/gain"
 					@validate max 100
 				}
 
 				Config struct {
-					rate Rate
+					gain Gain
 				}
 			`
 				resp := MustGenerate(source, "config", loader, typesPlugin)
 				ExpectContent(resp, "types.gen.ts").
-					ToContain("rate: rateZ.check(z.lte(100))")
+					ToContain("gain: gainZ.check(z.lte(100))")
+			},
+		)
+
+		It(
+			"Should join the gt and max rules of a hand-written type in one check",
+			func() {
+				source := `
+				@ts output "out"
+
+				Gain float64 {
+					@ts hand
+					@ts include "out/gain"
+					@validate gt 0
+					@validate max 100
+				}
+
+				Config struct {
+					gain Gain
+				}
+			`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain("gain: gainZ.check(z.gt(0), z.lte(100))")
 			},
 		)
 
@@ -856,7 +879,7 @@ var _ = Describe("TS Types Plugin", func() {
 			).To(ContainSubstring(`export const DATA_TYPES = ["float32", "float64", "int32"] as const`))
 			Expect(
 				content,
-			).To(ContainSubstring(`export const dataTypeZ = z.enum(DATA_TYPES)`))
+			).To(ContainSubstring(`const dataTypeZSchema = z.enum(DATA_TYPES)`))
 		})
 
 		It(
@@ -877,7 +900,7 @@ var _ = Describe("TS Types Plugin", func() {
 				).To(ContainSubstring(`export const UNITS = ["Volts", "Amps"] as const`))
 				Expect(
 					content,
-				).To(ContainSubstring(`export const unitsZ = z.enum(UNITS)`))
+				).To(ContainSubstring(`const unitsZSchema = z.enum(UNITS)`))
 				Expect(content).ToNot(ContainSubstring(`UNITSS`))
 			},
 		)
@@ -912,7 +935,7 @@ var _ = Describe("TS Types Plugin", func() {
 				).To(ContainSubstring(`export const AXIS_KEYS = ["x1", "x2", "y1", "y2"] as const`))
 				Expect(
 					content,
-				).To(ContainSubstring(`export const axisKeyZ = z.enum(AXIS_KEYS)`))
+				).To(ContainSubstring(`const axisKeyZSchema = z.enum(AXIS_KEYS)`))
 			},
 		)
 
@@ -970,7 +993,7 @@ var _ = Describe("TS Types Plugin", func() {
 					`export const REGISTER_TYPES = ["int16", "float64"] as const`,
 				))
 				Expect(content).To(ContainSubstring(
-					`export const registerTypeZ = z.enum(REGISTER_TYPES)`,
+					`const registerTypeZSchema = z.enum(REGISTER_TYPES)`,
 				))
 				Expect(content).ToNot(ContainSubstring(`json`))
 			},
@@ -1108,7 +1131,7 @@ var _ = Describe("TS Types Plugin", func() {
 			`
 				resp := MustGenerate(source, "user", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
-				Expect(content).To(ContainSubstring(`export const newZ = z.object({`))
+				Expect(content).To(ContainSubstring(`const newZSchema = z.object({`))
 				Expect(content).To(ContainSubstring(`key: z.uuid().optional()`))
 				Expect(content).To(ContainSubstring(`username: z.string()`))
 				Expect(
@@ -1625,6 +1648,60 @@ var _ = Describe("TS Types Plugin", func() {
 			},
 		)
 
+		Context("named schema types", func() {
+			source := `
+				@ts output "out"
+
+				Shade enum {
+					light = "light"
+					dark = "dark"
+				}
+
+				Node struct {
+					name string
+					shade Shade
+					children Node[]?
+				}
+
+				Point struct {
+					label string
+					shade Shade
+
+					@doc value "is a labeled point."
+				}
+			`
+
+			generate := func() *plugin.Response {
+				return MustGenerate(source, "tree", loader, typesPlugin)
+			}
+
+			It("Should give an object schema an interface type", func() {
+				ExpectContent(generate(), "types.gen.ts").
+					ToContain(
+						"const pointZSchema = z.object({",
+						"type PointZSchema = typeof pointZSchema;\n"+
+							"export interface PointZ extends PointZSchema {}\n"+
+							"/** Point is a labeled point. */\n"+
+							"export const pointZ: PointZ = pointZSchema;",
+					)
+			})
+
+			It("Should give an enum schema an interface type", func() {
+				ExpectContent(generate(), "types.gen.ts").
+					ToContain(
+						"const shadeZSchema = z.enum(SHADES);",
+						"export interface ShadeZ extends ShadeZSchema {}",
+						"export const shadeZ: ShadeZ = shadeZSchema;",
+					)
+			})
+
+			It("Should not name a schema that holds a getter", func() {
+				ExpectContent(generate(), "types.gen.ts").
+					ToContain("export const nodeZ").
+					ToNotContain("nodeZSchema", "NodeZ")
+			})
+		})
+
 		It(
 			"Should keep recursive union variant payloads extendable",
 			func() {
@@ -1741,7 +1818,7 @@ var _ = Describe("TS Types Plugin", func() {
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
-				).To(ContainSubstring(`export const simpleZ = z.object({`))
+				).To(ContainSubstring(`const simpleZSchema = z.object({`))
 				Expect(content).To(ContainSubstring(`key: z.uuid()`))
 				Expect(content).To(ContainSubstring(`name: z.string()`))
 				Expect(
@@ -1807,13 +1884,13 @@ var _ = Describe("TS Types Plugin", func() {
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
-				).To(ContainSubstring(`export const clientXYZ = z.object({`))
+				).To(ContainSubstring(`const clientXYZSchema = z.object({`))
 				Expect(
 					content,
-				).To(ContainSubstring(`export const stickyXYZ = z.object({`))
+				).To(ContainSubstring(`const stickyXYZSchema = z.object({`))
 				Expect(
 					content,
-				).To(ContainSubstring(`export const entityIDZ = z.object({`))
+				).To(ContainSubstring(`const entityIDZSchema = z.object({`))
 				Expect(content).To(ContainSubstring(`typeof clientXYZ`))
 				Expect(content).To(ContainSubstring(`typeof stickyXYZ`))
 				Expect(content).NotTo(ContainSubstring(`clientXyZ`))
@@ -2027,12 +2104,12 @@ var _ = Describe("TS Types Plugin", func() {
 				// Parent should be a regular z.object
 				Expect(
 					content,
-				).To(ContainSubstring(`export const parentZ = z.object({`))
+				).To(ContainSubstring(`const parentZSchema = z.object({`))
 				Expect(content).To(ContainSubstring(`name: z.string()`))
 				Expect(content).To(ContainSubstring(`age: z.int32()`))
 
 				// Child should use .extend()
-				Expect(content).To(ContainSubstring(`export const childZ = parentZ`))
+				Expect(content).To(ContainSubstring(`const childZSchema = parentZ`))
 				Expect(content).To(ContainSubstring(`.extend({`))
 				Expect(content).To(ContainSubstring(`email: z.string()`))
 			},
@@ -2056,7 +2133,7 @@ var _ = Describe("TS Types Plugin", func() {
 			resp := MustGenerate(source, "test", loader, typesPlugin)
 			content := string(resp.Files[0].Content)
 			// Child should use .omit() then .extend()
-			Expect(content).To(ContainSubstring(`export const childZ = parentZ`))
+			Expect(content).To(ContainSubstring(`const childZSchema = parentZ`))
 			Expect(content).To(ContainSubstring(`.omit({ age: true })`))
 			Expect(content).To(ContainSubstring(`.extend({`))
 			Expect(content).To(ContainSubstring(`email: z.string()`))
@@ -2091,7 +2168,7 @@ var _ = Describe("TS Types Plugin", func() {
 				resp := MustSucceed(typesPlugin.Generate(req))
 
 				content := string(resp.Files[0].Content)
-				Expect(content).To(ContainSubstring(`export const childZ = parentZ`))
+				Expect(content).To(ContainSubstring(`const childZSchema = parentZ`))
 				Expect(content).To(ContainSubstring(`.omit({`))
 				Expect(content).To(ContainSubstring(`a: true`))
 				Expect(content).To(ContainSubstring(`c: true`))
@@ -2124,7 +2201,7 @@ var _ = Describe("TS Types Plugin", func() {
 
 				content := string(resp.Files[0].Content)
 				// Child uses .partial() to make the field optional (not .extend())
-				Expect(content).To(ContainSubstring(`export const childZ = parentZ`))
+				Expect(content).To(ContainSubstring(`const childZSchema = parentZ`))
 				Expect(content).To(ContainSubstring(`.partial({ name: true })`))
 				// Should NOT redefine the field in extend
 				Expect(content).NotTo(ContainSubstring(`name: z.string().optional()`))
@@ -2198,7 +2275,7 @@ var _ = Describe("TS Types Plugin", func() {
 				resp := MustSucceed(typesPlugin.Generate(req))
 
 				content := string(resp.Files[0].Content)
-				Expect(content).To(ContainSubstring(`export const childZ = parentZ`))
+				Expect(content).To(ContainSubstring(`const childZSchema = parentZ`))
 				Expect(content).To(ContainSubstring(`.omit({ b: true })`))
 			},
 		)
@@ -2234,7 +2311,7 @@ var _ = Describe("TS Types Plugin", func() {
 				// C should use .extend().shape to combine both parents
 				Expect(
 					content,
-				).To(ContainSubstring(`export const cZ = aZ.extend(bZ.shape)`))
+				).To(ContainSubstring(`const cZSchema = aZ.extend(bZ.shape)`))
 				Expect(content).To(ContainSubstring(`.extend({`))
 				Expect(content).To(ContainSubstring(`c: z.boolean()`))
 			},
@@ -2746,7 +2823,7 @@ var _ = Describe("TS Types Plugin", func() {
 					ExpectContent(resp, "types.gen.ts").
 						ToContain(
 							`import { colorZ } from "@/color/color"`,
-							"export const namedZ = colorZ\n",
+							"const namedZSchema = colorZ\n",
 						)
 				})
 
@@ -2863,8 +2940,8 @@ var _ = Describe("TS Types Plugin", func() {
 				`)
 				resp := MustGenerateMulti(loader, typesPlugin)
 				ExpectContent(resp, "client/ts/src/thing/types.gen.ts").ToContain(
-					"export const shadeZ = z.enum(SHADES);",
-					"export const modeZ = z.enum(MODES);",
+					"const shadeZSchema = z.enum(SHADES);",
+					"const modeZSchema = z.enum(MODES);",
 				)
 			})
 
@@ -3394,6 +3471,125 @@ var _ = Describe("TS Types Plugin", func() {
 			)
 		})
 
+		Context("optional fields that a path action can clear", func() {
+			const source = `
+				import "schemas/x/patch"
+
+				@ts output "out"
+
+				Bind struct {
+					host string?
+					port uint16?
+				}
+
+				TLS struct {
+					cert string?
+				}
+
+				Transport union on type {
+					plain {}
+					tls extends TLS {}
+				}
+
+				Doc struct {
+					bind      Bind {
+						@patch
+					}
+					binds     Bind[] {
+						@patch
+					}
+					transport Transport {
+						@patch
+					}
+					group     string? {
+						@patch
+					}
+					note      string?
+
+					action Set = patch.Set
+				}
+
+				RetrieveRequest struct {
+					search string?
+				}
+			`
+
+			BeforeEach(func() {
+				loader.Add("schemas/x/patch", "Set struct {\n\tpath string[]\n}")
+			})
+
+			It("Should parse null as absent in each type that a @patch field holds",
+				func() {
+					resp := MustGenerate(source, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"host: zod.nullToUndefined(z.string()),",
+						"port: zod.nullToUndefined(zod.uint16),",
+						"cert: zod.nullToUndefined(z.string()),",
+					)
+				},
+			)
+
+			It("Should parse null as absent in an optional @patch field of a document",
+				func() {
+					resp := MustGenerate(source, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"group: zod.nullToUndefined(z.string()),",
+					)
+				},
+			)
+
+			It("Should find a document whose Set action extends patch.Set", func() {
+				resp := MustGenerate(`
+					import "schemas/x/patch"
+
+					@ts output "out"
+
+					Doc struct {
+						group string? {
+							@patch
+						}
+
+						action Set extends patch.Set {}
+					}
+				`, "doc", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").ToContain(
+					"group: zod.nullToUndefined(z.string()),",
+				)
+			})
+
+			It("Should parse null as absent in a struct with @patch on the type",
+				func() {
+					resp := MustGenerate(`
+						@ts output "out"
+
+						BaseConfig struct {
+							device string?
+						}
+
+						ReadConfig struct extends BaseConfig {
+							index string?
+
+							@patch
+						}
+					`, "config", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"device: zod.nullToUndefined(z.string()),",
+						"index: zod.nullToUndefined(z.string()),",
+					)
+				},
+			)
+
+			It("Should refuse null in an optional field that no path action edits",
+				func() {
+					resp := MustGenerate(source, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"note: z.string().optional(),",
+						"search: z.string().optional(),",
+					)
+				},
+			)
+		})
+
 		Context("struct with map field", func() {
 			It("Should generate record type for map field", func() {
 				source := `
@@ -3456,7 +3652,7 @@ var _ = Describe("TS Types Plugin", func() {
 				Panel struct extends Box<string> {
 					count int32
 				}
-			`, "export const panelZ = boxZ(z.string())\n"),
+			`, "const panelZSchema = boxZ(z.string())\n"),
 			Entry("a renamed type parameter", `
 				Crate struct<U> extends Box<U> {
 					count int32
@@ -3486,7 +3682,7 @@ var _ = Describe("TS Types Plugin", func() {
 				Panel struct extends Labeled, Box<string> {
 					count int32
 				}
-			`, "export const panelZ = labeledZ.extend(boxZ(z.string()).shape)\n"),
+			`, "const panelZSchema = labeledZ.extend(boxZ(z.string()).shape)\n"),
 		)
 
 		Context("multiple files from different namespaces", func() {
@@ -3766,6 +3962,34 @@ var _ = Describe("TS Types Plugin", func() {
 						ToContain(`sampleRate: z.number().default(10)`)
 				},
 			)
+
+			It("Should compare the value of a telem instance with its bounds", func() {
+				source := `
+					import "schemas/telem"
+
+					@ts output "out"
+
+					Config struct {
+						period telem.TimeSpan? {
+							@validate gt 0
+						}
+						rate   telem.Rate {
+							@validate min 1
+							@validate max 10
+						}
+					}
+				`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain(
+						`period: telem.timeSpanZ.refine((v) => v.valueOf() > 0, `+
+							`"must be greater than 0").optional()`,
+						`rate: telem.rateZ.refine((v) => v.valueOf() >= 1, `+
+							`"must be at least 1").refine((v) => v.valueOf() <= 10, `+
+							`"must be at most 10")`,
+					).
+					ToNotContain("z.gt(", "z.gte(", "z.lte(")
+			})
 		})
 
 		Context("enum variant defaults", func() {
@@ -3918,11 +4142,11 @@ var _ = Describe("TS Union Generation", func() {
 			resp := MustGenerate(source, "ni", loader, typesPlugin)
 			ExpectContent(resp, "types.gen.ts").
 				ToContain(
-					`export const linearScaleZ = linearParamsZ.extend({`,
+					`const linearScaleZSchema = linearParamsZ.extend({`,
 					`type: z.literal("linear"),`,
-					`export const noneScaleZ = noneParamsZ.extend({`,
+					`const noneScaleZSchema = noneParamsZ.extend({`,
 					`type: z.literal("none"),`,
-					`export const scaleZ = z.discriminatedUnion("type", [`,
+					`const scaleZSchema = z.discriminatedUnion("type", [`,
 					`linearScaleZ,`,
 					`noneScaleZ,`,
 					`export type Scale = LinearScale | NoneScale;`,
@@ -3996,7 +4220,7 @@ var _ = Describe("TS Union Generation", func() {
 				resp := MustGenerate(unionSource(16), "ni", loader, typesPlugin)
 				ExpectContent(resp, "types.gen.ts").
 					ToContain(
-						`export const shapeZ = z.discriminatedUnion("variant", [`,
+						`const shapeZSchema = z.discriminatedUnion("variant", [`,
 						`z.lazy(() => v0ShapeZ),`,
 						`z.lazy(() => v15ShapeZ),`,
 						`v0: v0ShapeZ,`,
@@ -4037,13 +4261,13 @@ var _ = Describe("TS Union Generation", func() {
 			resp := MustGenerate(source, "panel", loader, typesPlugin)
 			content := ExpectContent(resp, "types.gen.ts")
 			content.ToContain(
-				`export const resourceTabZ = tabBaseZ.extend({`,
+				`const resourceTabZSchema = tabBaseZ.extend({`,
 				`variant: z.literal("resource"),`,
 				`resource: z.string(),`,
-				`export const viewTabZ = tabBaseZ.extend(labeledZ.shape).extend({`,
+				`const viewTabZSchema = tabBaseZ.extend(labeledZ.shape).extend({`,
 				`variant: z.literal("view"),`,
 				`type: z.string(),`,
-				`export const emptyTabZ = tabBaseZ.extend({`,
+				`const emptyTabZSchema = tabBaseZ.extend({`,
 				`variant: z.literal("empty"),`,
 			)
 			content.ToNotContain("ViewTabPayload", "viewTabPayloadZ")
@@ -4095,9 +4319,9 @@ var _ = Describe("TS Union Generation", func() {
 		`
 		resp := MustGenerate(source, "schematic", loader, typesPlugin)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`export const boxElementConfigZ = z.object({`,
+			`const boxElementConfigZSchema = z.object({`,
 			`width: z.number(),`,
-			`export const pipeElementConfigZ = z.object({`,
+			`const pipeElementConfigZSchema = z.object({`,
 			`length: z.number(),`,
 			`export type ElementConfig = BoxElementConfig | PipeElementConfig;`,
 		)
@@ -4115,7 +4339,7 @@ var _ = Describe("TS Union Generation", func() {
 		`
 			resp := MustGenerate(source, "panel", loader, typesPlugin)
 			ExpectContent(resp, "types.gen.ts").ToContain(
-				`export const emptyTabZ = z.object({`,
+				`const emptyTabZSchema = z.object({`,
 				`variant: z.literal("empty"),`,
 			)
 		},
@@ -4168,7 +4392,7 @@ var _ = Describe("TS Union Generation", func() {
 			ExpectContent(resp, "types.gen.ts").
 				ToContain(
 					`valueType: z.literal("boolean"),`,
-					`export const sourceZ = z.discriminatedUnion("valueType", [`,
+					`const sourceZSchema = z.discriminatedUnion("valueType", [`,
 				).
 				ToNotContain(`value_type`)
 		},
@@ -4196,7 +4420,7 @@ var _ = Describe("TS Union Generation", func() {
 			resp := MustGenerate(source, "schematic", loader, typesPlugin)
 			ExpectContent(resp, "types.gen.ts").
 				ToContain(
-					`export const elementConfigZ = z.discriminatedUnion("variant", [`,
+					`const elementConfigZSchema = z.discriminatedUnion("variant", [`,
 					`tankElementConfigZ,`,
 					`pipeElementConfigZ,`,
 					`export const ELEMENT_CONFIG_TYPES = ["tank", "pipe"] as const;`,
@@ -4244,7 +4468,7 @@ var _ = Describe("TS Union Generation", func() {
 			ExpectContent(resp, "types.gen.ts").
 				ToContain(
 					`export const SCALE_TYPES = ["linear", "none"] as const;`,
-					`export const scaleTypeZ = z.enum(SCALE_TYPES);`,
+					`const scaleTypeZSchema = z.enum(SCALE_TYPES);`,
 					`export type ScaleType = z.infer<typeof scaleTypeZ>;`,
 					`export interface LinearScale extends z.infer<typeof linearScaleZ> {}`,
 				)
@@ -4304,12 +4528,12 @@ var _ = Describe("TS Union Generation", func() {
 			resp := MustGenerate(source, "ni", loader, typesPlugin)
 			content := MustContentOf(resp, "types.gen.ts")
 			Expect(content).To(ContainSubstring(
-				"export const aiTempBuiltinChannelZ = baseAIChanZ" +
+				"const aiTempBuiltinChannelZSchema = baseAIChanZ" +
 					".omit({ port: true })" +
 					".extend(rangeZ.omit({ maxVal: true }).shape)",
 			))
 			Expect(content).To(ContainSubstring(
-				"export const aiVoltageChannelZ = baseAIChanZ.extend(rangeZ.shape)",
+				"const aiVoltageChannelZSchema = baseAIChanZ.extend(rangeZ.shape)",
 			))
 		},
 	)
@@ -4361,7 +4585,7 @@ var _ = Describe("TS Union Generation", func() {
 			// discriminator; the shared fields live on baseAIChanZ / voltageFieldsZ.
 			Expect(
 				content,
-			).To(ContainSubstring("export const aiVoltageChannelZ = baseAIChanZ.extend(voltageFieldsZ.shape).extend({\n  type: z.literal(\"ai_voltage\"),\n});"))
+			).To(ContainSubstring("const aiVoltageChannelZSchema = baseAIChanZ.extend(voltageFieldsZ.shape).extend({\n  type: z.literal(\"ai_voltage\"),\n});"))
 			Expect(content).To(ContainSubstring(`port: z.int32(),`))
 			Expect(content).To(ContainSubstring(`minVal: z.number(),`))
 		},
@@ -4393,7 +4617,7 @@ var _ = Describe("TS Union Generation", func() {
 			content := MustContentOf(resp, "ni/types.gen.ts")
 			Expect(content).To(ContainSubstring(`import { common } from "@/common"`))
 			Expect(content).To(ContainSubstring(
-				"export const aiVoltageChannelZ = common.baseAIChanZ" +
+				"const aiVoltageChannelZSchema = common.baseAIChanZ" +
 					".extend(voltageFieldsZ.shape).extend({\n" +
 					"  type: z.literal(\"ai_voltage\"),\n});",
 			))
@@ -4445,7 +4669,7 @@ var _ = Describe("TS Union Generation", func() {
 		resp := MustGenerate(source, "ni", loader, typesPlugin)
 		ExpectContent(resp, "types.gen.ts").
 			ToContain(
-				`export const aiVoltageChannelZ = voltageFieldsZ.extend({`,
+				`const aiVoltageChannelZSchema = voltageFieldsZ.extend({`,
 				`customScale: scaleZ,`,
 			)
 	})
@@ -4513,7 +4737,7 @@ var _ = Describe("TS Union Field & Variant Coverage", func() {
 			content := MustContentOf(resp, "types.gen.ts")
 			Expect(
 				content,
-			).To(ContainSubstring("/** Scale determines how raw values are transformed. */\nexport const scaleZ = z.discriminatedUnion("))
+			).To(ContainSubstring("/** Scale determines how raw values are transformed. */\nexport const scaleZ: ScaleZ = scaleZSchema;"))
 			Expect(
 				content,
 			).ToNot(ContainSubstring("/** Scale determines how raw values are transformed. */\nexport const linearScaleZ"))
@@ -4531,7 +4755,7 @@ var _ = Describe("TS Union Field & Variant Coverage", func() {
 			)
 			ExpectContent(resp, "types.gen.ts").
 				ToContain(
-					"/** LinearScale a linear scale. */\nexport const linearScaleZ = linearParamsZ.extend({",
+					"/** LinearScale a linear scale. */\nexport const linearScaleZ: LinearScaleZ = linearScaleZSchema;",
 					`export interface LinearScale extends z.infer<typeof linearScaleZ> {}`,
 				)
 		},

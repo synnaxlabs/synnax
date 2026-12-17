@@ -14,6 +14,12 @@ name: Test - TLS
 on:
   workflow_call:
     inputs:
+      artifact:
+        description:
+          The prefix of the build.core.cross.yaml artifact names, followed by
+          GOOS-GOARCH
+        required: true
+        type: string
       full:
         description: Whether to test on every OS
         required: false
@@ -29,19 +35,8 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build
-    # A fork's run gets no license for the Core, so the merge queue runs these jobs.
-    if:
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
-    uses: ./.github/workflows/build.core.cross.yaml
-    with:
-      linux_only: ${{ !inputs.full }}
-
   test:
     name: Test (${{ matrix.os }})
-    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -66,7 +61,7 @@ jobs:
             host="localhost",
             port=int(os.environ.get("PORT", "9090")),
             username="synnax",
-            password="seldon",
+            password="synnax-test-password",
             insecure=None if insecure is None else insecure == "true",
             ca_cert=os.environ.get("CA_CERT"),
         )
@@ -84,11 +79,11 @@ jobs:
       - name: Name the paths
         run: |
           exe=""
-          goos=linux
-          if [ "$RUNNER_OS" = macOS ]; then goos=darwin; fi
-          if [ "$RUNNER_OS" = Windows ]; then goos=windows exe=.exe; fi
+          platform=linux-amd64
+          if [ "$RUNNER_OS" = macOS ]; then platform=darwin-arm64; fi
+          if [ "$RUNNER_OS" = Windows ]; then platform=windows-amd64 exe=.exe; fi
           {
-            echo "GOOS=$goos"
+            echo "PLATFORM=$platform"
             echo "CORE=$RUNNER_TEMP/synnax$exe"
             echo "CERTS=$RUNNER_TEMP/certs"
             echo "CA=$RUNNER_TEMP/certs/ca.crt"
@@ -100,7 +95,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: ${{ needs.build.outputs.artifact }}${{ env.GOOS }}
+          name: ${{ inputs.artifact }}${{ env.PLATFORM }}
           path: ${{ runner.temp }}
 
       - name: Set up Go
@@ -125,6 +120,7 @@ jobs:
         if: runner.os != 'Windows'
         env:
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          SYNNAX_PASSWORD: synnax-test-password
         run: |
           nohup "$CORE" start --mem --no-driver --auto-cert --certs-dir "$CERTS" \
             --listen localhost:9090 > "$RUNNER_TEMP/core.log" 2>&1 &
@@ -137,6 +133,7 @@ jobs:
         shell: pwsh
         env:
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          SYNNAX_PASSWORD: synnax-test-password
         run: |
           $core = $env:CORE -replace '/', '\'
           $certs = $env:CERTS -replace '/', '\'

@@ -60,6 +60,12 @@ review, and Sedosaur reviews only a head that a maintainer approved, so each pus
 a new approval and a new dispatch. The gate passes a fork once the author signs the CLA,
 a maintainer approves the head, and Sedosaur scores the head 5/5.
 
+A branch that `Agent - Issue` pushes, `agent/issue-*`, waits by the same rule: CI,
+`Check - Classify`, and `Preview` each fail their first job, and so run none of its
+code, until a maintainer approves the head. Then rerun the failed jobs of each run. Each
+push needs a new approval. The agent's change cannot touch `.github/workflows/`,
+`.github/agents/`, `.github/scripts/`, or `.github/actions/`.
+
 A self-hosted runner keeps its disk between jobs, so a fork's pull request runs no job
 on one. It skips the C++ tests, the C++ lint, and the C++ benchmarks. The merge queue
 runs the Ubuntu C++ tests and, for a Driver change, the Windows Driver tests, so a
@@ -76,7 +82,8 @@ you approve a run.
 The author picks the tier. `Label - Classify` raises a PR to `review/human` when a
 report that `Check - Classify` compares changes or fails, and lowers it again when a
 later run passes. A reviewer can raise it by swapping the label, and the classifier
-never lowers a tier that a person set. To keep a tier the classifier raised, remove
+never lowers a tier that a person set. It also raises each PR that an agent opened for
+an issue with the `agent/start` label. To keep a tier the classifier raised, remove
 `review/human` and add it again.
 
 | Label          | Review                          | Covers                                                                                                                                                                                                                                                                                                                                 |
@@ -88,9 +95,10 @@ A `review/human` reviewer reads the changed interface and its tests, approves or
 requests changes, and confirms a stored shape change carries a migration. A change to
 the mode, owner, or location of a file or directory that a deployment manages, such as
 the Driver state directory, is breaking. The generated release notes show only PR
-titles, so the change also goes in the breaking changes of its minor's page in
-`site/docs/src/releases/`, on each branch that serves release notes, before the release
-(see `site/docs/README.md`).
+titles, so the PR also adds a breaking note file to `site/docs/src/releases/next/`. A
+change that ships in a patch of a minor whose page exists goes in the breaking changes
+of that page instead, on each branch that serves release notes, before the release (see
+`site/docs/README.md`).
 
 Two statuses gate a merge into `main` or a `release/**` branch. `Review gate` stays
 pending until the PR has one tier label and a finished Sedosaur review of the head. A
@@ -166,6 +174,15 @@ failure to avoid is a branch that grows for days and lands as one PR nobody can 
   cannot land alone, but most pieces can.
 - Mechanical changes (renames, formatting, lint, regenerated code) ship alone as
   `review/bot` PRs. A fix and the refactor it needed are two PRs; the refactor first.
+
+## Agents on GitHub issues
+
+Add the `agent/start` label to a GitHub issue to start an agent on it. Only a person
+with write access can start one. Read the issue first, since anyone can file one, and
+the label gives its text to an agent. The agent cannot write to GitHub: a second job
+opens its `review/human` PR, or comments with what stops a fix. Other agents leave that
+PR alone until you read it and add `agent/autofix`. To start another agent, remove the
+label and add it again.
 
 ## Issue priority
 

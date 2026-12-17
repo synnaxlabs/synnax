@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
@@ -120,6 +121,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Namer *apichannel.Namer
+	// Task finds the task of each command that a writer sends on the task command
+	// channel.
+	//
+	// [REQUIRED]
+	Task *task.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -139,12 +145,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Password = override.Nil(c.Password, other.Password)
 	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Namer = override.Nil(c.Namer, other.Namer)
+	c.Task = override.Nil(c.Task, other.Task)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.framer")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("channel", c.Channel)
@@ -156,6 +163,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("password", c.Password)
 	v.NotNil("rack", c.Rack)
 	v.NotNil("namer", c.Namer)
+	v.NotNil("task", c.Task)
 	return v.Error()
 }
 
@@ -172,6 +180,9 @@ type Service struct {
 	password    *password.Service
 	rack        *rack.Service
 	namer       *apichannel.Namer
+	task        *task.Service
+	// commandChannel is the key of the task command channel.
+	commandChannel channel.Key
 	alamos.Instrumentation
 }
 
@@ -194,6 +205,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		password:        cfg.Password,
 		rack:            cfg.Rack,
 		namer:           cfg.Namer,
+		task:            cfg.Task,
+		commandChannel:  cfg.Task.CommandChannelKey(),
 	}, nil
 }
 
@@ -348,8 +361,9 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			bounds telem.TimeRange,
 			untimed channel.Keys,
 		) (*framer.Iterator, error) {
+			read := keys.Lookup(len(readUntimed))
 			for _, key := range readUntimed {
-				if keys.Contains(key) {
+				if read.Contains(key) {
 					untimed = append(untimed, key)
 				}
 			}
@@ -376,8 +390,9 @@ func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 			"a read cannot take both latest and earliest",
 		)
 	}
+	read := req.Keys.Lookup(len(req.UntimedKeys))
 	for _, key := range req.UntimedKeys {
-		if !req.Keys.Contains(key) {
+		if !read.Contains(key) {
 			return nil, errors.Wrapf(
 				validate.ErrValidation,
 				"untimed_keys: channel %d is not requested",
@@ -480,11 +495,14 @@ func (s *Service) untimed(
 	if err != nil {
 		return nil, err
 	}
+	var (
+		read   = channel.KeysFromChannels(channels).Lookup(len(channels))
+		marked = untimed.Lookup(len(channels))
+	)
 	untimed = slices.Clone(untimed)
-	keys := channel.KeysFromChannels(channels)
 	for _, ch := range channels {
 		index := ch.Index()
-		if index == 0 || keys.Contains(index) || untimed.Contains(ch.Key()) {
+		if index == 0 || read.Contains(index) || marked.Contains(ch.Key()) {
 			continue
 		}
 		if !allowed(framer.ResourceIDs(channel.Keys{index})[0]) {
@@ -507,13 +525,17 @@ func writableClocks(
 	if err != nil {
 		return nil, err
 	}
-	keys := channel.KeysFromChannels(channels)
-	var clocks channel.Keys
+	var (
+		keys    = set.New(channel.KeysFromChannels(channels)...)
+		checked = set.New[channel.Key]()
+		clocks  channel.Keys
+	)
 	for _, ch := range channels {
 		index := ch.Index()
-		if index == 0 || keys.Contains(index) || clocks.Contains(index) {
+		if index == 0 || keys.Contains(index) || checked.Contains(index) {
 			continue
 		}
+		checked.Add(index)
 		if allowed(framer.ResourceIDs(channel.Keys{index})[0]) {
 			clocks = append(clocks, index)
 		}
@@ -529,14 +551,15 @@ func unopenedIndexes(channels []channel.Channel) channel.Keys {
 		dist[i] = ch.Distribution()
 	}
 	var (
-		keys    = channel.KeysFromChannels(channels)
+		keys    = set.New(channel.KeysFromChannels(channels)...)
 		stored  = distchannel.ToStorage(dist)
 		stamped = distchannel.StampedIndexes(stored)
 		indexes channel.Keys
 	)
 	for _, ch := range stored {
 		index, ok := stamped[ch.Key]
-		if k := channel.Key(index); ok && !keys.Contains(k) && !indexes.Contains(k) {
+		if k := channel.Key(index); ok && !keys.Contains(k) {
+			keys.Add(k)
 			indexes = append(indexes, k)
 		}
 	}
@@ -620,7 +643,7 @@ func (s *Service) enforceInputs(
 	subject resource.ID,
 	keys channel.Keys,
 ) error {
-	inputs, err := s.calculation.Inputs(ctx, snap, keys, nil)
+	inputs, err := s.calculation.Inputs(ctx, snap, keys)
 	if err != nil {
 		return err
 	}
@@ -907,8 +930,9 @@ type WriterConfig struct {
 	//
 	// [REQUIRED]
 	Keys channel.Keys `json:"keys"`
-	// Start marks the start of the writer's control region. When Start is zero, the
-	// region starts at the time the writer opens. If telemetry occupying a non-zero
+	// Start marks the start of the time range that the writer claims, which keeps late
+	// data and deletes of other callers out. When Start is zero, the writer claims no
+	// time until its first write, in every mode. If telemetry occupying a non-zero
 	// Start already exists for the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
@@ -1001,8 +1025,16 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 	}
 
 	receiver := &freightfluence.TransformReceiver[framer.WriterRequest, WriterRequest]{
-		Receiver:  stream,
-		Transform: translateWriterRequest,
+		Receiver: stream,
+		Transform: func(
+			ctx context.Context,
+			req WriterRequest,
+		) (framer.WriterRequest, bool, error) {
+			if err := s.checkCommands(ctx, subject, req.Frame); err != nil {
+				return framer.WriterRequest{}, false, err
+			}
+			return translateWriterRequest(ctx, req)
+		},
 	}
 	sender := &freightfluence.TransformSender[framer.WriterResponse, WriterResponse]{
 		Sender: freighter.SenderNopCloser[WriterResponse]{StreamSender: stream},
@@ -1074,6 +1106,13 @@ func (s *Service) openWriter(
 	req, err := stream.Receive()
 	if err != nil {
 		return nil, err
+	}
+	if req.Command != WriterCommandOpen {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"the first writer request must be an open command, not %s",
+			req.Command,
+		)
 	}
 
 	var clocks channel.Keys

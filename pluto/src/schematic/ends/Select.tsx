@@ -36,6 +36,8 @@ export interface SelectProps extends Omit<
   /** inherits adds an option that takes the schematic's ends, which reads as an
    * absent value. */
   inherits?: boolean;
+  /** inherited names the option that inherits, after what it takes the ends from. */
+  inherited?: string;
   /** mixed is whether the ends differ across the items, so no option is marked and the
    * field shows Mixed. */
   mixed?: boolean;
@@ -46,6 +48,7 @@ export const Select = ({
   value,
   onChange,
   inherits = false,
+  inherited = "Schematic default",
   mixed = false,
   triggerProps,
   ...rest
@@ -57,7 +60,7 @@ export const Select = ({
     onChange={(key: Key) => onChange(key === DEFAULT ? undefined : key)}
     triggerProps={mixed ? { ...triggerProps, placeholder: "Mixed" } : triggerProps}
   >
-    {inherits && <Base.Item itemKey={DEFAULT}>Schematic default</Base.Item>}
+    {inherits && <Base.Item itemKey={DEFAULT}>{inherited}</Base.Item>}
     {(Object.keys(NAMES) as schematic.Ends[]).map((key) => (
       <Base.Item key={key} itemKey={key}>
         {NAMES[key]}

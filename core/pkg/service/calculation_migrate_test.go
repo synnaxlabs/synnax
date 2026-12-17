@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Calculation grants upgrade", func() {
@@ -58,8 +59,8 @@ var _ = Describe("Calculation grants upgrade", func() {
 			Virtual:     true,
 			Expression:  "return 2",
 		}
-		channels := gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB)
-		Expect(channels.Set(ctx, doubled)).To(Succeed())
+		channels := gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB)
+		Expect(channels.Set(ctx, &doubled)).To(Succeed())
 		// v0.62 stores role and policy records, and their chains have run.
 		roles := MustSucceed(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
 		policies := MustSucceed(policy.OpenService(ctx, policy.ServiceConfig{
@@ -86,8 +87,8 @@ var _ = Describe("Calculation grants upgrade", func() {
 			Actions: []access.Action{access.ActionUpdate},
 			Role:    r.Key,
 		}
-		stored := gorp.WrapWriter[policy.Key, policy.Policy](n.DB)
-		Expect(stored.Set(ctx, byType, byKey)).To(Succeed())
+		stored := gorp.WrapWriter[policy.Key, *policy.Policy](n.DB)
+		Expect(stored.Set(ctx, &byType, &byKey)).To(Succeed())
 
 		l := MustOpenContext(layer.Open(ctx, n))
 
@@ -114,7 +115,8 @@ var _ = Describe("Calculation grants upgrade", func() {
 })
 
 var _ = Describe("Calculated channels of a channel-only subject after upgrade", func() {
-	It("Should let the subject create, retrieve, and edit through both APIs", func(
+	It("Should let the subject create and edit through the calculation API and "+
+		"retrieve through both APIs", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
@@ -129,8 +131,8 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			Virtual:     true,
 			Expression:  "return 2",
 		}
-		channels := gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB)
-		Expect(channels.Set(ctx, doubled)).To(Succeed())
+		channels := gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB)
+		Expect(channels.Set(ctx, &doubled)).To(Succeed())
 		roles := MustSucceed(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
 		policies := MustSucceed(policy.OpenService(ctx, policy.ServiceConfig{
 			DB:   n.DB,
@@ -142,8 +144,8 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		})).To(Succeed())
 		Expect(policies.Close()).To(Succeed())
 		Expect(roles.Close()).To(Succeed())
-		stored := gorp.WrapWriter[policy.Key, policy.Policy](n.DB)
-		Expect(stored.Set(ctx, policy.Policy{
+		stored := gorp.WrapWriter[policy.Key, *policy.Policy](n.DB)
+		Expect(stored.Set(ctx, &policy.Policy{
 			Key:     uuid.New(),
 			Name:    "every channel",
 			Objects: []resource.ID{{Type: resource.TypeChannel}},
@@ -169,7 +171,6 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			DB:          n.DB,
 			RBAC:        l.RBAC,
 			Channel:     l.Channel,
-			Status:      l.Status,
 			Calculation: l.Calculation,
 			Holders:     l.TaskHolders,
 			Impact:      l.Impact,
@@ -191,28 +192,33 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		}))
 		authed := AuthedCtx(ctx, u)
 
-		created := MustSucceed(bind.WriteRetrievable(binder, apiChannels.Create)(
+		created := MustSucceed(bind.WriteRetrievable(binder, apiCalculations.Create)(
 			authed,
-			apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Name:       "tripled",
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: "return 3",
+			apicalculation.CreateRequest{Calculations: []apicalculation.Input{{
+				Calculation: calculation.Calculation{Expression: "return 3"},
+				Name:        "tripled",
 			}}},
-		)).Channels[0]
+		)).Calculations[0]
 		listed := MustSucceed(bind.Read(binder, apiChannels.Retrieve)(
 			authed,
 			apichannel.RetrieveRequest{Where: &channel.Where{
 				Key: &filter.Set[channel.Key]{
-					In: channel.Keys{doubled.Key(), created.Key},
+					In: channel.Keys{doubled.Key(), created.Output},
 				},
 			}},
 		)).Channels
-		expressions := make([]string, len(listed))
-		for i, ch := range listed {
-			expressions[i] = ch.Expression
-		}
-		Expect(expressions).To(ConsistOf("return 2", "return 3"))
+		Expect(listed).To(ConsistOf(
+			SatisfyAll(
+				HaveField("Key", doubled.Key()),
+				HaveField("Calculation", HaveValue(Equal(
+					calculationOf(ctx, n, l.Calculation, doubled.Key()).Key,
+				))),
+			),
+			SatisfyAll(
+				HaveField("Key", created.Output),
+				HaveField("Calculation", HaveValue(Equal(created.Key))),
+			),
+		))
 		retrieved := MustSucceed(bind.Read(binder, apiCalculations.Retrieve)(
 			authed,
 			apicalculation.RetrieveRequest{},
@@ -221,9 +227,9 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		for i, c := range retrieved {
 			outputs[i] = c.Output
 		}
-		Expect(outputs).To(ContainElements(doubled.Key(), created.Key))
+		Expect(outputs).To(ContainElements(doubled.Key(), created.Output))
 
-		Expect(bind.WriteRetrievable(binder, apiChannels.Dispatch)(
+		Expect(bind.Write(binder, apiChannels.Dispatch)(
 			authed,
 			apichannel.DispatchRequest{
 				Key: doubled.Key(),
@@ -232,12 +238,15 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 					Value: "return 4",
 				})},
 			},
-		)).Error().To(Succeed())
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("expression")),
+		))
 		Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
-			To(Equal("return 4"))
-		set := calculation.NewSetAction(
-			calculation.SetPayload{Path: []string{"expression"}, Value: "return 5"},
-		)
+			To(Equal("return 2"))
+		set := calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+			Expression: "return 5",
+		})
 		Expect(bind.WriteRetrievable(binder, apiCalculations.Dispatch)(
 			authed,
 			apicalculation.DispatchRequest{
@@ -314,8 +323,8 @@ var _ = Describe("Calculation records upgrade", func() {
 				Window: calculation.Window{Reset: new(plain.Key())},
 			}},
 		}))
-		Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-			Where(gorp.MatchKeys[status.Key, status.Status[any]](v062StatusKey)).
+		Expect(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+			Where(gorp.MatchKeys[status.Key, *status.Status[any]](v062StatusKey)).
 			Exists(ctx, n.DB)).To(BeFalse())
 	})
 
@@ -357,8 +366,8 @@ var _ = Describe("Calculation records upgrade", func() {
 					{Type: channelv1.OperationTypeMax},
 				},
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, untyped)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &untyped)).To(Succeed())
 		})
 
 		l := MustOpenContext(layer.Open(ctx, n))
@@ -493,9 +502,8 @@ var _ = Describe("Calculation primaries upgrade", func() {
 			_, err := l.Calculation.NewWriter(tx).Apply(
 				ctx,
 				c.Key,
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: "return plain * 3",
+				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+					Expression: "return plain * 3",
 				}),
 			)
 			return err
@@ -531,8 +539,8 @@ var _ = Describe("Calculation primaries upgrade", func() {
 				LocalIndex:  keys[0].LocalKey,
 				DataType:    telem.Float32T,
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, index, ghost)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &index, &ghost)).To(Succeed())
 			reader = createV062Channel(ctx, n, channelv1.Channel{
 				Name:       "reader",
 				DataType:   telem.Float32T,
@@ -579,7 +587,7 @@ func createV062Channel(
 	ch.Virtual = true
 	ch.LocalKey = keys[0].LocalKey
 	ch.LocalIndex = keys[0].LocalIndex
-	Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).Set(ctx, ch)).
+	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).Set(ctx, &ch)).
 		To(Succeed())
 	return ch
 }
@@ -621,8 +629,8 @@ func createV062Store(
 		{Type: channelv1.OperationTypeAvg, Duration: telem.Second},
 		{Type: channelv1.OperationTypeMax, ResetChannel: plain.Key()},
 	}
-	Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-		Set(ctx, *plain, *doubled, *windowed)).To(Succeed())
+	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+		Set(ctx, plain, doubled, windowed)).To(Succeed())
 	// v0.62 stores status v2 records, and its status chain has run, so opening the
 	// status service once applies the chain before the record is written.
 	Expect(MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: n.DB})).
@@ -634,6 +642,6 @@ func createV062Store(
 		Message: "Failed to compile calculation",
 		Owner:   new(channel.ResourceID(doubled.Key())),
 	}
-	Expect(gorp.WrapWriter[status.Key, status.Status[any]](n.DB).Set(ctx, owned)).
+	Expect(gorp.WrapWriter[status.Key, *status.Status[any]](n.DB).Set(ctx, &owned)).
 		To(Succeed())
 }

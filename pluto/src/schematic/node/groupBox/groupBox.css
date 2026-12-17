@@ -10,6 +10,7 @@
  */
 
 .pluto-group-box {
+    position: relative;
     border-radius: 6px;
 }
 
@@ -40,4 +41,40 @@
     .react-flow__node.selected .pluto-group-box__lock {
         display: flex;
     }
+
+    /* A press on a container's name takes the container, as one on a label takes its
+       symbol. */
+    .pluto-group-box__name {
+        pointer-events: auto;
+    }
+}
+
+/* A container draws its wall in an svg the size of its box. Hinges and the strokes of
+   a custom outline may reach past the box, so the svg does not clip. */
+.pluto-group-box__wall {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    pointer-events: none;
+}
+
+/* In a diagram, the canvas fills a wall's shapes under the levels of its members, so
+   the wall draws only their strokes. */
+.pluto-group-box__backed {
+    /* stylelint-disable-next-line declaration-no-important -- outranks the fill that a
+       look of a custom outline sets inline */
+    fill: none !important;
+}
+
+/* A container's name sits above its wall from its left edge, as far out as a symbol's
+   label sits from its symbol. It takes presses only while a person edits. */
+.pluto-group-box__name {
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    margin-bottom: calc(2rem / 3);
+    white-space: nowrap;
+    pointer-events: none;
+    -webkit-user-select: none;
+    user-select: none;
 }

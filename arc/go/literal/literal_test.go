@@ -207,18 +207,31 @@ var _ = Describe("Literal Parser", func() {
 
 	Describe("Unit literals", func() {
 		Context("With no target type", func() {
-			DescribeTable("Should keep the number as written",
-				func(text string, expected any, kind types.Kind) {
+			DescribeTable(
+				"Should keep the number as written",
+				func(text string, expected any, kind types.Kind, unit string) {
 					parsed := MustSucceed(literal.Parse(getLiteral(text), types.Type{}))
 					Expect(parsed.Value).To(Equal(expected))
 					Expect(parsed.Type.Kind).To(Equal(kind))
-					Expect(parsed.Type.Unit).ToNot(BeNil())
+					Expect(parsed.Type.Unit).To(HaveValue(HaveField("Name", unit)))
 				},
-				Entry("an integer duration", "10s", telem.TimeSpan(10), types.KindI64),
-				Entry("an integer mass", "100kg", int64(100), types.KindI64),
-				Entry("an integer pressure", "100psi", int64(100), types.KindI64),
-				Entry("a float length", "5.0km", 5.0, types.KindF64),
-				Entry("a float mass", "100.5kg", 100.5, types.KindF64),
+				Entry(
+					"an integer duration",
+					"10s",
+					telem.TimeSpan(10),
+					types.KindI64,
+					"s",
+				),
+				Entry("an integer mass", "100kg", int64(100), types.KindI64, "kg"),
+				Entry(
+					"an integer pressure",
+					"100psi",
+					int64(100),
+					types.KindI64,
+					"psi",
+				),
+				Entry("a float length", "5.0km", 5.0, types.KindF64, "km"),
+				Entry("a float mass", "100.5kg", 100.5, types.KindF64, "kg"),
 			)
 		})
 

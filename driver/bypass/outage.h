@@ -30,10 +30,9 @@ struct OutageConfig {
     /// Driver together. When it is full, new frames go to the spool. Without a spool,
     /// a write waits while the Core is reachable, and drops its frame while the Core is
     /// not. While the spool refuses frames, a write also waits while the Core is
-    /// reachable. A write also waits, for a few ms at most,
-    /// while the Core still sends the frames queued since it was last reached. A write
-    /// to a reachable Core does not count the frames that wait out an outage, so those
-    /// can hold this size again.
+    /// reachable. A write also waits, for a few ms at most, while the Core still sends
+    /// the frames queued since it was last reached. A write to a reachable Core does
+    /// not count the frames that wait out an outage, so those can hold this size again.
     size_t queue_size = size_t{256} * 1024 * 1024;
     /// @brief the longest time that a stopping task sends the frames that wait for the
     /// Core. It drops the rest.
@@ -107,6 +106,7 @@ class Budget {
     const size_t cap;
     std::atomic<size_t> held = 0;
     std::atomic<size_t> stranded = 0;
+    std::atomic<size_t> sent = 0;
     std::atomic<size_t> waiters = 0;
     /// @brief the smallest bytes that a caller of wait needs. Changed only under mu.
     std::atomic<size_t> smallest = std::numeric_limits<size_t>::max();
@@ -192,10 +192,29 @@ public:
         this->cv.notify_all();
     }
 
+    /// @brief counts bytes that a queue sent to the Core and holds outside the budget
+    /// until the Core confirms them.
+    void hold_sent(const size_t bytes) {
+        this->sent.fetch_add(bytes, std::memory_order_relaxed);
+    }
+
+    /// @brief stops counting bytes that hold_sent counted.
+    void release_sent(const size_t bytes) {
+        this->sent.fetch_sub(bytes, std::memory_order_relaxed);
+    }
+
+    /// @returns the bytes that hold_sent counts for all queues.
+    [[nodiscard]] size_t held_sent() const {
+        return this->sent.load(std::memory_order_relaxed);
+    }
+
     /// @returns the bytes that all reservations hold.
     [[nodiscard]] size_t used() const {
         return this->held.load(std::memory_order_relaxed);
     }
+
+    /// @returns the callers that block in wait.
+    [[nodiscard]] size_t waiting() const { return this->waiters.load(); }
 
     /// @returns the bytes that the budget holds at most, except for forced
     /// reservations.

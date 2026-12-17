@@ -15,9 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apienvironment "github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -60,7 +58,7 @@ var _ = Describe("Service", func() {
 				Variant: environment.PlaintextTransport{},
 			},
 			Address: net.Address{Host: "plc.example.com"},
-			APIKey:  apiKey,
+			APIKey:  &apiKey,
 		}
 		for _, override := range overrides {
 			override(&s)
@@ -391,24 +389,11 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should fail a replay of a record that no longer exists", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			Expect(apiSvc.Replay().Retrieve(
-				ctx,
-				tx,
-				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
-			)).Error().To(MatchError(query.ErrNotFound))
-		})
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
-				idemKey := uuid.New().String()
-				keyed := func(ctx SpecContext) freighter.Context {
-					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
-				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
 				e := newEnvironment()
@@ -418,11 +403,8 @@ var _ = Describe("Service", func() {
 						Environments: []environment.Environment{e},
 					}
 				}
-				res := MustSucceed(create(keyed(ctx), req()))
-				again := MustSucceed(create(keyed(ctx), req()))
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Environments[0].Key).To(Equal(res.Environments[0].Key))
-				Expect(create(keyed(ctx), apienvironment.CreateRequest{})).Error().
-					To(MatchError(idempotency.ErrMismatch))
 				key := res.Environments[0].Key
 				Expect(key).ToNot(Equal(uuid.Nil()))
 				Expect(

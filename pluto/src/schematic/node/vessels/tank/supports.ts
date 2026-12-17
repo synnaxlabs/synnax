@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location, xy } from "@synnaxlabs/x";
 
+import { Sketch } from "@/schematic/node/common/sketch";
 import { type Corners, depth } from "@/schematic/node/vessels/tank/wall";
 
 /** FLOOR is how far below a vessel's box its legs or its skirt stand, in pixels. */
@@ -21,7 +22,6 @@ const WIRE = 2;
 /** FAR reaches past any support, so a cut from a nozzle crosses all of them. */
 const FAR = 1e5;
 
-/** OFFERED holds the supports that a vessel of each shape stands or hangs on. */
 const OFFERED: Record<schematic.VesselShape, schematic.VesselSupports[]> = {
   vertical: ["legs", "skirt", "lugs"],
   horizontal: ["saddles"],
@@ -80,9 +80,12 @@ export interface Pipe {
   at: xy.XY;
   /** width is the line's full width, in pixels, absent for a line with no tube. */
   width?: number;
+  /** length is how far the line runs out of the wall, in pixels, absent for a line
+   * that runs on, such as a pipe. A blind nozzle's stub ends. */
+  length?: number;
 }
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n } = Sketch;
 
 /** rounded returns a rectangle centered on cx, cy with corners of radius r. */
 const rounded = (cx: number, cy: number, w: number, h: number, r: number): string => {
@@ -322,18 +325,20 @@ export const stand = ({
 
 /**
  * cuts returns the bands where pipes leave the vessel, as SVG path data: each runs out
- * of the wall from where its pipe meets it, as wide as the pipe. A support gives way
- * in them, so each pipe passes in front of what the vessel stands on.
+ * of the wall from where its pipe meets it, as wide as the pipe, to the pipe's end or
+ * on, with half a pixel to spare. A support gives way in them, so each pipe and each
+ * blind stub passes in front of what the vessel stands on.
  */
 export const cuts = (pipes: Pipe[]): string =>
   pipes
-    .map(({ side, at, width = WIRE }) => {
+    .map(({ side, at, width = WIRE, length = FAR }) => {
       const half = width / 2 + 0.5;
+      const reach = length + 0.5;
       const [x0, x1, y0, y1] = {
-        top: [at.x - half, at.x + half, -FAR, at.y],
-        bottom: [at.x - half, at.x + half, at.y, FAR],
-        left: [-FAR, at.x, at.y - half, at.y + half],
-        right: [at.x, FAR, at.y - half, at.y + half],
+        top: [at.x - half, at.x + half, at.y - reach, at.y],
+        bottom: [at.x - half, at.x + half, at.y, at.y + reach],
+        left: [at.x - reach, at.x, at.y - half, at.y + half],
+        right: [at.x, at.x + reach, at.y - half, at.y + half],
       }[side];
       return `M${n(x0)},${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`;
     })

@@ -71,7 +71,6 @@ var _ = Describe("HTTP/2", func() {
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		anchors = certPool(MustSucceed(l.TrustAnchorsPEM()))
 		router := MustSucceed(fhttp.NewRouter(
-			ctx,
 			fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 		))
 		router.NewUnaryServer[int, int]("/api/basic").BindHandler(
@@ -340,7 +339,40 @@ var _ = Describe("A TLS client on an insecure Core", func() {
 		Expect(http2.FrameType(recordErr.RecordHeader[3])).
 			To(Equal(http2.FrameSettings))
 	})
+
+	It("Should close with a FIN after the answer, not a reset", func() {
+		srv := MustSucceed(server.Serve(server.Config{
+			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches:  []server.Branch{&server.GRPCBranch{}},
+		}))
+		DeferCleanup(srv.Close)
+		conn := MustSucceed(net.Dial("tcp", srv.Addresses()[0].String()))
+		DeferCleanup(conn.Close)
+		Expect(conn.SetDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
+		MustSucceed(conn.Write(clientHello()))
+		// An OS resets a connection that closes with unread data, and the Core reads
+		// only the start of the handshake before it answers.
+		answer := MustSucceed(io.ReadAll(conn))
+		Expect(http2.FrameType(answer[3])).To(Equal(http2.FrameSettings))
+	})
 })
+
+// clientHello returns the first flight of a TLS client.
+func clientHello() []byte {
+	GinkgoHelper()
+	client, peer := net.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- tls.Client(client, &tls.Config{ServerName: "localhost"}).Handshake()
+	}()
+	b := make([]byte, 16<<10)
+	n := MustSucceed(peer.Read(b))
+	Expect(peer.Close()).To(Succeed())
+	Eventually(done).Should(Receive(MatchError(io.EOF)))
+	Expect(client.Close()).To(Succeed())
+	return b[:n]
+}
 
 // serveSecure serves branches on a Core over TLS and returns its address and the trust
 // anchors of its certificate.

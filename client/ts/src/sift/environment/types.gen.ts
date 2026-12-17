@@ -20,37 +20,54 @@ import { status } from "@/status";
 import { tls } from "@/tls";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of environments. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** PlaintextTransport connects over plain TCP. */
-export const plaintextTransportZ = z.object({
+const plaintextTransportZSchema = z.object({
   type: z.literal("plaintext"),
 });
+type PlaintextTransportZSchema = typeof plaintextTransportZSchema;
+export interface PlaintextTransportZ extends PlaintextTransportZSchema {}
+/** PlaintextTransport connects over plain TCP. */
+export const plaintextTransportZ: PlaintextTransportZ = plaintextTransportZSchema;
 export interface PlaintextTransport extends z.infer<typeof plaintextTransportZ> {}
 
-/** TLSTransport connects over TLS. */
-export const tlsTransportZ = tls.tlsZ.extend({
+const tlsTransportZSchema = tls.tlsZ.extend({
   type: z.literal("tls"),
 });
+type TLSTransportZSchema = typeof tlsTransportZSchema;
+export interface TLSTransportZ extends TLSTransportZSchema {}
+/** TLSTransport connects over TLS. */
+export const tlsTransportZ: TLSTransportZ = tlsTransportZSchema;
 export interface TLSTransport extends z.infer<typeof tlsTransportZ> {}
 
 export const TRANSPORT_TYPES = ["plaintext", "tls"] as const;
-export const transportTypeZ = z.enum(TRANSPORT_TYPES);
+const transportTypeZSchema = z.enum(TRANSPORT_TYPES);
+type TransportTypeZSchema = typeof transportTypeZSchema;
+export interface TransportTypeZ extends TransportTypeZSchema {}
+export const transportTypeZ: TransportTypeZ = transportTypeZSchema;
 export type TransportType = z.infer<typeof transportTypeZ>;
 
-/** Transport is the transport that the Core connects to the Sift API over. */
-export const transportZ = z.discriminatedUnion("type", [
+const transportZSchema = z.discriminatedUnion("type", [
   plaintextTransportZ,
   tlsTransportZ,
 ]);
+type TransportZSchema = typeof transportZSchema;
+export interface TransportZ extends TransportZSchema {}
+/** Transport is the transport that the Core connects to the Sift API over. */
+export const transportZ: TransportZ = transportZSchema;
 export type Transport = PlaintextTransport | TLSTransport;
 
 export const TRANSPORT_SCHEMAS: {
@@ -59,9 +76,7 @@ export const TRANSPORT_SCHEMAS: {
   plaintext: plaintextTransportZ,
   tls: tlsTransportZ,
 };
-
-/** StatusDetails identifies the environment and rack that a status pertains to. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the environment belongs to. */
   rack: rack.keyZ,
   /** environment is the key of the environment. */
@@ -69,6 +84,10 @@ export const statusDetailsZ = z.object({
   /** connected is true when the Core is connected to the environment. */
   connected: z.boolean().default(false),
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails identifies the environment and rack that a status pertains to. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
 /** Where is a filter that selects Sift environments. */
@@ -97,12 +116,7 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of environments: the sort value and the key of a
- * environment.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the environment at the position. */
   key: keyZ,
   /**
@@ -110,13 +124,18 @@ export const cursorZ = z.object({
    */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of environments: the sort value and the key of a
+ * environment.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve environments. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the environments that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the environments. An absent order returns them in no set order. */
@@ -126,10 +145,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve environments. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** Environment is a Sift environment that a rack sends data to. */
-export const environmentZ = z.object({
+const environmentZSchema = z.object({
   /** key uniquely identifies the environment. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack that connects to the environment. */
@@ -140,23 +161,27 @@ export const environmentZ = z.object({
   address: net.addressZ,
   /** transport is the transport that the Core connects to the Sift API over. */
   transport: transportZ.prefault({ type: "tls" }),
-  /** apiKey is the secret that holds the Sift API key. */
-  apiKey: secret.keyZ
-    .min(1, "API key is required")
-    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "API key is required"),
+  /** apiKey is the secret that holds the Sift API key, if any. */
+  apiKey: zod.nullToUndefined(secret.keyZ),
   /** status is the current connection status of the environment. */
   status: statusZ.optional(),
   /** group is the group the environment sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
+type EnvironmentZSchema = typeof environmentZSchema;
+export interface EnvironmentZ extends EnvironmentZSchema {}
+/** Environment is a Sift environment that a rack sends data to. */
+export const environmentZ: EnvironmentZ = environmentZSchema;
 export interface Environment extends z.infer<typeof environmentZ> {}
 export interface New extends z.input<typeof environmentZ> {}
-
-/** RetrieveResponse holds the environments a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** environments are the environments the request selects. */
   environments: environmentZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the environments a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("sift_environment");

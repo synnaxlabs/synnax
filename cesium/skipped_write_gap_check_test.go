@@ -33,7 +33,9 @@ var _ = Describe(
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = openDBOnFS(ctx, fs)
-					DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+					DeferCleanup(
+						func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
+					)
 					idx, data = GenerateChannelKey(), GenerateChannelKey()
 					createWithIndex(ctx, db, idx, data, telem.Int64T)
 				})
@@ -79,9 +81,9 @@ var _ = Describe(
 						}
 						write(12, nil)
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						expectStored(ctx)
-						Expect(db.Close()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
 						db = openDBOnFS(ctx, fs)
 						expectStored(ctx)
 					},

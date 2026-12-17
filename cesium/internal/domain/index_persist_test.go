@@ -11,14 +11,18 @@ package domain_test
 
 import (
 	"context"
+	"encoding/binary"
+	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/testutil"
@@ -1026,4 +1030,234 @@ var _ = Describe("Index replace", func() {
 			Expect(hooked.FS.Stat("index.domain")).To(HaveField("Size()", int64(78)))
 		},
 	)
+
+	Describe("A data file that does not exist", func() {
+		const (
+			second = "data file 2.domain does not exist, with the samples of " +
+				"[1970-01-01T00:00:20Z - :21 (1s)]"
+			third = "data file 3.domain does not exist, with the samples of " +
+				"[1970-01-01T00:00:30Z - :31 (1s)]"
+		)
+		// Each domain fills a data file of its own.
+		var (
+			fs   *FaultyFS
+			errs []error
+		)
+		// beMissing matches the report of the lost files, with text for each of them.
+		beMissing := func(text ...string) types.GomegaMatcher {
+			return SatisfyAll(
+				Satisfy(func(err error) bool {
+					return errors.Is(err, domain.ErrFileMissing)
+				}),
+				HaveField("Error()", Equal(strings.Join(text, "\n"))),
+			)
+		}
+		openFull := func() *domain.DB {
+			GinkgoHelper()
+			return MustSucceed(domain.Open(domain.Config{
+				FS:              fs,
+				FileSize:        telem.Byte,
+				Instrumentation: PanicLogger(),
+				ErrorHandler:    func(err error) { errs = append(errs, err) },
+			}))
+		}
+		BeforeEach(func(ctx SpecContext) {
+			fs, errs = WrapFaultyFS(xfs.NewMem()), nil
+			db := openFull()
+			for _, start := range []telem.TimeStamp{10, 20, 30} {
+				write(ctx, db, start*telem.SecondTS)
+			}
+			Expect(db.Close()).To(Succeed())
+			Expect(errs).To(BeEmpty())
+		})
+
+		It("Should not stop the writes of the whole index, and report it once", func(
+			ctx SpecContext,
+		) {
+			Expect(fs.Remove("2.domain")).To(Succeed())
+			db := openFull()
+			write(ctx, db, 15*telem.SecondTS)
+			write(ctx, db, 25*telem.SecondTS)
+			write(ctx, db, 40*telem.SecondTS)
+			Expect(errs).To(ConsistOf(beMissing(second)))
+			Expect(db.Close()).To(Succeed())
+
+			db = DeferClose(openFull())
+			Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				15 * telem.SecondTS,
+				20 * telem.SecondTS,
+				25 * telem.SecondTS,
+				30 * telem.SecondTS,
+				40 * telem.SecondTS,
+			}))
+		})
+
+		It(
+			"Should report the lost files again when they change",
+			func(ctx SpecContext) {
+				db := DeferClose(openFull())
+				Expect(fs.Remove("2.domain")).To(Succeed())
+				write(ctx, db, 15*telem.SecondTS)
+				Expect(fs.Remove("3.domain")).To(Succeed())
+				write(ctx, db, 16*telem.SecondTS)
+				write(ctx, db, 17*telem.SecondTS)
+				for _, start := range []telem.TimeStamp{20, 30} {
+					MustSucceed(db.Delete(
+						ctx,
+						(start * telem.SecondTS).SpanRange(telem.Second),
+						fixedOffset(0),
+						fixedOffset(0),
+					))
+				}
+				write(ctx, db, 18*telem.SecondTS)
+				Expect(errs).To(HaveExactElements(
+					beMissing(second),
+					beMissing(second, third),
+					beMissing(third),
+				))
+			},
+		)
+
+		// stored is an entry of the index file: a range in seconds and its data file.
+		type stored struct {
+			start, end telem.TimeStamp
+			file       uint16
+		}
+		// writeIndex writes entries as the whole index file.
+		writeIndex := func(entries ...stored) {
+			GinkgoHelper()
+			b := make([]byte, 26*len(entries))
+			for i, e := range entries {
+				ptr := b[26*i:]
+				binary.LittleEndian.PutUint64(ptr, uint64(e.start*telem.SecondTS))
+				binary.LittleEndian.PutUint64(ptr[8:], uint64(e.end*telem.SecondTS))
+				binary.LittleEndian.PutUint16(ptr[16:], e.file)
+				binary.LittleEndian.PutUint32(ptr[18:], uint32(i))
+				binary.LittleEndian.PutUint32(ptr[22:], 1)
+			}
+			Expect(xfs.WriteFile(fs, "index.domain", b)).To(Succeed())
+		}
+		DescribeTable("Should name the ranges of the lost file",
+			func(ctx SpecContext, ranges string, entries ...stored) {
+				writeIndex(entries...)
+				Expect(fs.Remove("2.domain")).To(Succeed())
+				db := DeferClose(openFull())
+				write(ctx, db, 50*telem.SecondTS)
+				Expect(errs).To(ConsistOf(beMissing(
+					"data file 2.domain does not exist, with the samples of " + ranges,
+				)))
+			},
+			Entry("as one over the gaps between its domains",
+				"[1970-01-01T00:00:10Z - :31 (21s)]",
+				stored{10, 11, 2}, stored{20, 21, 2}, stored{30, 31, 2},
+				stored{59, 60, 1},
+			),
+			Entry("apart from a domain of another file",
+				"[1970-01-01T00:00:10Z - :11 (1s) 1970-01-01T00:00:30Z - :31 (1s)]",
+				stored{10, 11, 2}, stored{20, 21, 1}, stored{30, 31, 2},
+				stored{59, 60, 1},
+			),
+			Entry("apart from a domain that is out of reads",
+				"[1970-01-01T00:00:10Z - :11 (1s) 1970-01-01T00:00:30Z - :31 (1s)]",
+				stored{10, 11, 2}, stored{0, 21, 2}, stored{30, 31, 2},
+				stored{59, 60, 1},
+			),
+			Entry("and the number of the ranges after the eighth",
+				"["+strings.Join([]string{
+					"1970-01-01T00:00:01Z - :02 (1s)",
+					"1970-01-01T00:00:05Z - :06 (1s)",
+					"1970-01-01T00:00:09Z - :10 (1s)",
+					"1970-01-01T00:00:13Z - :14 (1s)",
+					"1970-01-01T00:00:17Z - :18 (1s)",
+					"1970-01-01T00:00:21Z - :22 (1s)",
+					"1970-01-01T00:00:25Z - :26 (1s)",
+					"1970-01-01T00:00:29Z - :30 (1s)",
+				}, " ")+"] and 2 more",
+				stored{1, 2, 2}, stored{3, 4, 1}, stored{5, 6, 2}, stored{7, 8, 1},
+				stored{9, 10, 2}, stored{11, 12, 1}, stored{13, 14, 2},
+				stored{15, 16, 1}, stored{17, 18, 2}, stored{19, 20, 1},
+				stored{21, 22, 2}, stored{23, 24, 1}, stored{25, 26, 2},
+				stored{27, 28, 1}, stored{29, 30, 2}, stored{31, 32, 1},
+				stored{33, 34, 2}, stored{35, 36, 1}, stored{37, 38, 2},
+				stored{59, 60, 1},
+			),
+		)
+
+		It("Should name each lost file once, in the order of the index, among many "+
+			"files", func(ctx SpecContext) {
+			const many = 70
+			var (
+				entries = make([]stored, 0, many+3)
+				ranges  = make([][]telem.TimeRange, many)
+			)
+			add := func(i int, start telem.TimeStamp) {
+				entries = append(entries, stored{start, start + 1, uint16(20 + i)})
+				ranges[i] = append(ranges[i], (start * telem.SecondTS).
+					SpanRange(telem.Second))
+			}
+			for i := range many {
+				add(i, telem.TimeStamp(100+2*i))
+			}
+			add(0, 300)
+			add(many-1, 302)
+			writeIndex(append(entries, stored{400, 401, 1})...)
+			lines := make([]string, 0, many)
+			for i, r := range ranges {
+				lines = append(lines, fmt.Sprintf(
+					"data file %d.domain does not exist, with the samples of %v",
+					20+i,
+					r,
+				))
+			}
+			db := DeferClose(openFull())
+			write(ctx, db, 50*telem.SecondTS)
+			Expect(errs).To(ConsistOf(beMissing(lines...)))
+		})
+
+		It("Should name the range of a lost file whose domain starts at 0", func(
+			ctx SpecContext,
+		) {
+			db := DeferClose(openFull())
+			write(ctx, db, 0)
+			Expect(errs).To(BeEmpty())
+			Expect(fs.Remove("4.domain")).To(Succeed())
+			MustSucceed(db.Delete(
+				ctx,
+				(20 * telem.SecondTS).SpanRange(telem.Second),
+				fixedOffset(0),
+				fixedOffset(0),
+			))
+			Expect(errs).To(ConsistOf(beMissing(
+				"data file 4.domain does not exist, with the samples of " +
+					"[1970-01-01T00:00:00Z - :01 (1s)]",
+			)))
+		})
+
+		It("Should not need a handler", func(ctx SpecContext) {
+			Expect(fs.Remove("2.domain")).To(Succeed())
+			db := DeferClose(MustSucceed(domain.Open(domain.Config{
+				FS:              fs,
+				FileSize:        telem.Byte,
+				Instrumentation: PanicLogger(),
+			})))
+			write(ctx, db, 15*telem.SecondTS)
+			Expect(starts(ctx, db)).To(HaveLen(4))
+		})
+
+		It("Should still fail the write when a data file that exists fails", func(
+			ctx SpecContext,
+		) {
+			db := DeferClose(openFull())
+			fs.SetOptions(WithFailOpen("2.domain"))
+			Expect(testutil.WriteDomain(
+				ctx,
+				db,
+				(15 * telem.SecondTS).SpanRange(telem.Second),
+				[]byte{1},
+			)).To(MatchError(ErrFault))
+			Expect(errs).To(BeEmpty())
+			fs.SetOptions()
+		})
+	})
 })

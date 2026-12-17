@@ -114,9 +114,11 @@ func (r *ReadConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.GreaterThan("sample_rate", r.SampleRate, 0)
+	v.LessThanEq("sample_rate", r.SampleRate, 1000000000)
 	v.GreaterThanEq("stream_rate", r.StreamRate, 0)
+	v.LessThanEq("stream_rate", r.StreamRate, 1000000000)
 	return v.Error()
 }
 
@@ -144,8 +146,9 @@ func (s *ScanConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScanConfig) Validate() error {
-	v := validate.New("ScanConfig")
+	v := validate.New()
 	v.GreaterThan("rate", s.Rate, 0)
+	v.LessThanEq("rate", s.Rate, 1000000000)
 	return v.Error()
 }
 
@@ -391,7 +394,7 @@ func (u Scale) Type() ScaleType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Scale) Validate() error {
-	v := validate.New("Scale")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }

@@ -155,8 +155,8 @@ const receivePreloadedStateAndListen = async <
 
 /**
  * configureStore replaces the standard Redux Toolkit configureStore function with one
- * that enables Drift to synchronize state between windows. The API is identical to the
- * standard configureStore function, except for two important differences.
+ * that enables Drift to synchronize state between windows. It takes a runtime, and it
+ * returns a promise of the store.
  * @param options.runtime - The main runtime of the application. This should be chosen
  * based on the platform you are running on (Tauri, etc.).
  * @param options.debug - If true, Drift will log debug information to the console.

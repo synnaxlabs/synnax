@@ -969,7 +969,6 @@ interface BoundMessage extends ICD.BoundMessage<ReadRecord> {
   topic: ReadTopic;
 }
 
-/** @returns the key of the stored channels of a message. */
 const storedKeyOf = ({ topic, source, read }: BoundMessage): string =>
   ICD.Stored.key(
     sourceKey(topic.name, source.recordKey),
@@ -1049,7 +1048,6 @@ const Content = ({
 }: PlatformDevice.TaskFormContentProps<kafka.cluster.Cluster>) => {
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
-  // At open, the tree selects the first record. With no records, it selects nothing.
   const [selected, setSelected] = useState<string[]>(() =>
     records.length === 0 ? [] : [records[0].key],
   );

@@ -44,7 +44,7 @@ var _ = Describe("Observe", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			nameIdx = gorp.NewLookupIndex(
-				"name", func(e **indexedEntry) string { return (*e).Name },
+				"name", func(e *indexedEntry) string { return e.Name },
 			)
 			table = DeferClose(openIndexedTable(ctx, db, nameIdx))
 			found = nil
@@ -85,7 +85,7 @@ var _ = Describe("Observe", func() {
 		func(ctx SpecContext) {
 			tx := db.OpenTx()
 			Expect(gorp.NewCreate[int32, *entry]().
-				Entry(new(&entry{ID: 42, Data: "data"})).
+				Entry(&entry{ID: 42, Data: "data"}).
 				Exec(ctx, tx)).To(Succeed())
 			called := false
 			entryTable.Observe().
@@ -106,7 +106,7 @@ var _ = Describe("Observe", func() {
 		func(ctx SpecContext) {
 			tx := db.OpenTx()
 			Expect(
-				gorp.NewCreate[int32, *entry]().Entry(new(&entry{ID: 42, Data: "data"})).
+				gorp.NewCreate[int32, *entry]().Entry(&entry{ID: 42, Data: "data"}).
 					Exec(ctx, tx),
 			).To(Succeed())
 			called := false
@@ -124,15 +124,15 @@ var _ = Describe("Observe", func() {
 		func(ctx SpecContext) {
 			tx := db.OpenTx()
 			Expect(
-				gorp.NewCreate[int32, *entry]().Entry(new(&entry{ID: 1, Data: "one"})).
+				gorp.NewCreate[int32, *entry]().Entry(&entry{ID: 1, Data: "one"}).
 					Exec(ctx, tx),
 			).To(Succeed())
 			Expect(
-				gorp.NewCreate[int32, *entry]().Entry(new(&entry{ID: 2, Data: "two"})).
+				gorp.NewCreate[int32, *entry]().Entry(&entry{ID: 2, Data: "two"}).
 					Exec(ctx, tx),
 			).To(Succeed())
 			Expect(
-				gorp.NewCreate[int32, *grape]().Entry(new(&grape{ID: 100, Data: "hundred"})).
+				gorp.NewCreate[int32, *grape]().Entry(&grape{ID: 100, Data: "hundred"}).
 					Exec(ctx, tx),
 			).To(Succeed())
 
@@ -169,7 +169,7 @@ var _ = Describe("Observe", func() {
 		"Should correctly decode the key on delete notifications",
 		func(ctx SpecContext) {
 			Expect(gorp.NewCreate[int32, *entry]().
-				Entry(new(&entry{ID: 42, Data: "data"})).
+				Entry(&entry{ID: 42, Data: "data"}).
 				Exec(ctx, db)).To(Succeed())
 
 			tx := db.OpenTx()
@@ -217,16 +217,16 @@ var _ = Describe("Changes", func() {
 		"Should decode the sets and deletes of the table in the order of the commit",
 		func(ctx SpecContext) {
 			Expect(entryTable.NewCreate().
-				Entry(new(&entry{ID: 1, Data: "one"})).
+				Entry(&entry{ID: 1, Data: "one"}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := entryTable.NewCreate().
-					Entry(new(&entry{ID: 2, Data: "two"})).
+					Entry(&entry{ID: 2, Data: "two"}).
 					Exec(ctx, tx); err != nil {
 					return err
 				}
 				if err := gorp.NewCreate[int32, *grape]().
-					Entry(new(&grape{ID: 3, Data: "three"})).
+					Entry(&grape{ID: 3, Data: "three"}).
 					Exec(ctx, tx); err != nil {
 					return err
 				}
@@ -250,7 +250,7 @@ var _ = Describe("Changes", func() {
 
 	It("Should mark a change to an existing entry as an update", func(ctx SpecContext) {
 		Expect(entryTable.NewCreate().
-			Entry(new(&entry{ID: 1, Data: "one"})).
+			Entry(&entry{ID: 1, Data: "one"}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(entryTable.NewUpdate().
 			Where(gorp.MatchKeys[int32, *entry](1)).
@@ -282,7 +282,7 @@ var _ = Describe("Changes", func() {
 			References: newDeviceRefs().all(),
 		}))
 		Expect(
-			racks.NewCreate().Entry(new(&refRack{Key: 1})).Exec(ctx, db),
+			racks.NewCreate().Entry(&refRack{Key: 1}).Exec(ctx, db),
 		).To(Succeed())
 		Expect(devices.NewCreate().Entries(&[]*refDevice{
 			{Key: "a", Rack: 1},
@@ -304,7 +304,7 @@ var _ = Describe("Changes", func() {
 
 	It("Should return no changes for a commit to another table", func(ctx SpecContext) {
 		Expect(gorp.NewCreate[int32, *grape]().
-			Entry(new(&grape{ID: 3, Data: "three"})).
+			Entry(&grape{ID: 3, Data: "three"}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(commits).To(HaveLen(1))
 		Expect(slices.Collect(entryTable.Changes(commits[0]))).To(BeEmpty())

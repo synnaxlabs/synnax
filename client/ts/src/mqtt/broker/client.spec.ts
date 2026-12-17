@@ -15,7 +15,13 @@ import { NotFoundError, ValidationError } from "@/index";
 import { mqtt } from "@/mqtt";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  CERTIFICATE,
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -145,6 +151,85 @@ describe("MQTT broker", async () => {
   });
 
   describe("dispatch", () => {
+    it("should set and clear the port of the address in both sessions", async () => {
+      const b = await create();
+      await other.mqtt.brokers.retrieve({ key: b.key });
+      await waitForStreamLive(other.connection);
+      const local = client.mqtt.brokers.watch(b.key);
+      const remote = other.mqtt.brokers.watch(b.key);
+      const setPort = async (port: number | null | undefined): Promise<void> => {
+        await client.mqtt.brokers.dispatch(
+          b.key,
+          mqtt.broker.set({ path: ["address", "port"], value: port }),
+        );
+        const expected = { host: b.address.host, port: port ?? undefined };
+        expect(expectLive(local.getCached()).address).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).address)
+          .toEqual(expected);
+      };
+      await setPort(8883);
+      await setPort(undefined);
+      await setPort(1884);
+      await setPort(null);
+    });
+
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const b = await create();
+        const live = client.mqtt.brokers.watch(b.key);
+        const sent = client.mqtt.brokers.dispatch(
+          b.key,
+          mqtt.broker.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(b.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(b.address);
+      },
+    );
+
+    it("should set and clear the client certificate in both sessions", async () => {
+      const b = await create();
+      const certificate = await client.certificates.create({
+        name: "Client",
+        source: "stored",
+        ...CERTIFICATE,
+      });
+      await client.mqtt.brokers.dispatch(
+        b.key,
+        mqtt.broker.set({
+          path: ["transport"],
+          value: { type: "tls", server_trust: { type: "system_roots" } },
+        }),
+      );
+      await other.mqtt.brokers.retrieve({ key: b.key });
+      await waitForStreamLive(other.connection);
+      const local = client.mqtt.brokers.watch(b.key);
+      const remote = other.mqtt.brokers.watch(b.key);
+      const setCertificate = async (
+        value: string | null | undefined,
+      ): Promise<void> => {
+        await client.mqtt.brokers.dispatch(
+          b.key,
+          mqtt.broker.set({ path: ["transport", "client_certificate"], value }),
+        );
+        const expected = {
+          type: "tls",
+          serverTrust: { type: "system_roots" },
+          clientCertificate: value ?? undefined,
+        };
+        expect(expectLive(local.getCached()).transport).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).transport)
+          .toEqual(expected);
+      };
+      await setCertificate(certificate.key);
+      await setCertificate(undefined);
+      await setCertificate(certificate.key);
+      await setCertificate(null);
+    });
+
     it("should keep edits to different fields from separate dispatches", async () => {
       const b = await create();
       await client.mqtt.brokers.dispatch(
@@ -162,6 +247,64 @@ describe("MQTT broker", async () => {
       expect(retrieved.name).toBe("Renamed");
       expect(retrieved.transport).toMatchObject({ type: "tls" });
       expect(retrieved.address).toEqual(b.address);
+    });
+
+    it("should set and clear the client ID in both sessions", async () => {
+      const b = await create();
+      await other.mqtt.brokers.retrieve({ key: b.key });
+      await waitForStreamLive(other.connection);
+      const local = client.mqtt.brokers.watch(b.key);
+      const remote = other.mqtt.brokers.watch(b.key);
+      const setID = async (value: string | null | undefined): Promise<void> => {
+        await client.mqtt.brokers.dispatch(
+          b.key,
+          mqtt.broker.set({ path: ["client_id"], value }),
+        );
+        const expected = value ?? undefined;
+        expect(expectLive(local.getCached()).clientId).toBe(expected);
+        await expect.poll(() => expectLive(remote.getCached()).clientId).toBe(expected);
+      };
+      await setID("broker-reader");
+      await setID(undefined);
+      await setID("broker-writer");
+      await setID(null);
+    });
+
+    it("should set and clear the password in both sessions", async () => {
+      const b = await create();
+      const password = await client.secrets.create({
+        name: "MQTT password",
+        source: "stored",
+        value: "broker-password",
+      });
+      await client.mqtt.brokers.dispatch(
+        b.key,
+        mqtt.broker.set({
+          path: ["auth"],
+          value: { type: "username", username: "reader" },
+        }),
+      );
+      await other.mqtt.brokers.retrieve({ key: b.key });
+      await waitForStreamLive(other.connection);
+      const local = client.mqtt.brokers.watch(b.key);
+      const remote = other.mqtt.brokers.watch(b.key);
+      const setPassword = async (value: string | null | undefined): Promise<void> => {
+        await client.mqtt.brokers.dispatch(
+          b.key,
+          mqtt.broker.set({ path: ["auth", "password"], value }),
+        );
+        const expected = {
+          type: "username",
+          username: "reader",
+          password: value ?? undefined,
+        };
+        expect(expectLive(local.getCached()).auth).toEqual(expected);
+        await expect.poll(() => expectLive(remote.getCached()).auth).toEqual(expected);
+      };
+      await setPassword(password.key);
+      await setPassword(undefined);
+      await setPassword(password.key);
+      await setPassword(null);
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
@@ -269,9 +412,7 @@ describe("MQTT broker", async () => {
       const name = token();
       const b = await create(name);
       const types: resource.Type[] = ["mqtt_broker"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       await client.mqtt.brokers.dispatch(
         b.key,
         mqtt.broker.set({ path: ["name"], value: `${name} renamed` }),

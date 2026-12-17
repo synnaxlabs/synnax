@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-let timeOut: NodeJS.Timeout;
+const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>();
 
 export const addCodeButtonListeners = (): void => {
   const handleCopy = (button: Element) => {
@@ -16,21 +16,23 @@ export const addCodeButtonListeners = (): void => {
     navigator.clipboard
       .writeText(code.innerText)
       .then(() => {
-        const copy = button.querySelector(".copy") as HTMLElement;
-        const check = button.querySelector(".check") as HTMLElement;
+        const copy = button.querySelector<HTMLElement>(".copy");
+        const check = button.querySelector<HTMLElement>(".check");
         if (copy == null || check == null) return;
         copy.style.display = "none";
         check.style.display = "block";
-        clearTimeout(timeOut);
-        timeOut = setTimeout(() => {
-          copy.style.display = "block";
-          check.style.display = "none";
-        }, 1000);
+        clearTimeout(timers.get(button));
+        timers.set(
+          button,
+          setTimeout(() => {
+            copy.style.display = "block";
+            check.style.display = "none";
+          }, 1000),
+        );
       })
       .catch(console.error);
   };
 
-  // Use event delegation - one listener handles all code buttons
   document.addEventListener("click", (e) => {
     const button = (e.target as Element).closest(".astro-code-wrapper button");
     if (button) handleCopy(button);

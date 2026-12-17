@@ -31,8 +31,8 @@ from pydantic import BaseModel, Field, JsonValue, ValidationError
 
 from framework.models import STATUS, Test
 
-# Maximum entries to render per section. Beyond this an agent gets diminishing
-# returns and the markdown becomes noisy.
+# Maximum entries to render per section. Beyond this an agent gets diminishing returns
+# and the markdown becomes noisy.
 _MAX_ACTIONS = 12
 _MAX_CONSOLE_ERRORS = 10
 _MAX_NETWORK_FAILURES = 10
@@ -465,12 +465,8 @@ def _truncate(text: str, limit: int) -> str:
 
 
 def safe_render(run_dir: Path, *, tests: list[Test]) -> Path | None:
-    """Render the report, swallowing any unexpected error.
-
-    Failure-report generation must never break the run's exit path. On any
-    unexpected exception the conductor logs the failure but the bundle is still
-    valid.
-    """
+    """Render the report. On an unexpected error, write the traceback to
+    ``all-failures.error.txt`` and return None, so the run still exits."""
     try:
         return _render_failure_report(run_dir, tests)
     except Exception:

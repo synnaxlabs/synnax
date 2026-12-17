@@ -273,7 +273,7 @@ func (c Context[AST]) warnIfNamesake(name string, sym *symbol.Symbol) {
 			"'%s' reads the channel that is not in a folder, not %q",
 			name,
 			path,
-		).WithNote(c.Scope.PathHint(path) + ", then write the path to read it"))
+		).WithNote(c.Scope.PathHint(c, path) + ", then write the path to read it"))
 	}
 }
 
