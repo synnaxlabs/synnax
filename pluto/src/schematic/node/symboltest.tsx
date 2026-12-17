@@ -16,6 +16,7 @@ import { vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { resolveBuiltin } from "@/schematic/node/symbol/resolve";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -83,11 +84,13 @@ export const MEDIUM = color.construct("#2bc46b");
 interface DrawnProps {
   name: string;
   values: Map<string, number>;
+  tubes?: Map<string, number>;
+  scale?: number;
 }
 
 /** Drawn draws the built-in device with each state at its value, as a node does. */
-const Drawn = ({ name, values }: DrawnProps): ReactElement => {
-  const spec = Node.BUILTINS.get(name);
+const Drawn = ({ name, values, tubes, scale }: DrawnProps): ReactElement => {
+  const { spec } = resolveBuiltin(name, tubes, scale);
   if (spec == null) throw new Error(`${name} is not a built-in`);
   const paints = Node.Custom.usePaints(spec, values, {
     builtin: true,
@@ -105,14 +108,19 @@ const Drawn = ({ name, values }: DrawnProps): ReactElement => {
   );
 };
 
-/** Draws the built-in with each state at its value, and returns the container. */
+/**
+ * Draws the built-in with each state at its value, for the pipes tubes at scale, and
+ * returns the container.
+ */
 export const draw = async (
   name: string,
   values: Map<string, number>,
+  tubes?: Map<string, number>,
+  scale?: number,
 ): Promise<Element> => {
   const { container } = await renderThemed(
     <SynnaxWrapper>
-      <Drawn name={name} values={values} />
+      <Drawn name={name} values={values} tubes={tubes} scale={scale} />
     </SynnaxWrapper>,
   );
   return container;

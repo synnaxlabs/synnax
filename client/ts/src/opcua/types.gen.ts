@@ -103,13 +103,25 @@ export interface WriteChannel extends z.infer<typeof writeChannelZ> {}
 const readConfigZSchema = task.readConfigZ
   .omit({ sampleRate: true, streamRate: true })
   .extend({
-    sampleRate: z.number().gt(0).default(50),
-    streamRate: z.number().min(0).default(25),
+    sampleRate: z.number().gt(0).max(1000000000).default(50),
+    streamRate: z.number().min(0).max(1000000000).default(25),
     device: zod.nullToUndefined(opcuaServer.keyZ),
     sampling: samplingZ.prefault({ type: "unary" }),
     channels: readChannelZ.array().default(() => []),
     nanFillEnabled: z.boolean().default(false),
-  });
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      message:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;

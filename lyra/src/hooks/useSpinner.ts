@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import { useClock } from "@/hooks/clock";
 
@@ -23,7 +23,9 @@ const MIN_SHOWN = TimeSpan.milliseconds(300);
 export const useSpinner = (loading: boolean): boolean => {
   const clock = useClock();
   const [shownAt, setShownAt] = useState<TimeStamp | null>(null);
-  useEffect(() => {
+  // A layout effect clears the delay in the commit that ends the load, so the delay
+  // cannot fire after it and show a spinner for a load that already ended.
+  useLayoutEffect(() => {
     if (loading && shownAt == null) {
       const t = setTimeout(() => setShownAt(clock()), DELAY.milliseconds);
       return () => clearTimeout(t);

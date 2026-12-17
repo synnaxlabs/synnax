@@ -73,6 +73,8 @@ export class Client extends statused.Client<
   readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
     (key, acts) => this.dispatchRequest(key, acts),
   );
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
@@ -93,5 +95,6 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 }

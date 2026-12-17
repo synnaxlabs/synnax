@@ -25,3 +25,31 @@ describe("readConfigZ", () => {
     expect(sampleRateIssues(1)).toHaveLength(0);
   });
 });
+
+describe("readConfigZ samples per read", () => {
+  const MESSAGE =
+    "must be at most 100,000,000 times the stream rate, divided by the number of " +
+    "channels that are not disabled, or by 1 when there are none";
+  const config = (streamRate: number) => ({
+    sampleRate: 1e9,
+    streamRate,
+    channels: [
+      { key: "a", nodeId: "ns=2;i=1" },
+      { key: "b", nodeId: "ns=2;i=2", disabled: true },
+    ],
+  });
+
+  it("should refuse a read that holds more than 100,000,000 samples", () => {
+    expect(opcua.readConfigZ.safeParse(config(9.9)).error?.issues).toEqual([
+      expect.objectContaining({ path: ["sampleRate"], message: MESSAGE }),
+    ]);
+  });
+
+  it("should count only the enabled channels", () => {
+    expect(opcua.readConfigZ.safeParse(config(10)).success).toBe(true);
+  });
+
+  it("should not bound a read with a stream rate of 0", () => {
+    expect(opcua.readConfigZ.safeParse(config(0)).success).toBe(true);
+  });
+});

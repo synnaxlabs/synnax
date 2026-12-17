@@ -98,10 +98,14 @@ do not reach Core streamers. A Core error on either writer closes both.
   `sy.validation.held` at a commit. The backlog waits for at most `held_wait`, 5 min by
   default, with the task status "Waiting for another writer", then drops and counts its
   frames.
-- **Order across tasks**: When another running task spooled earlier frames of a channel,
-  the backlog writer waits for them, with the task status "Waiting for frames from
-  another task". The live writer never waits. The backlog writer does not wait for the
-  drainer, as the Core refuses the drainer while the live writer holds the channels.
+- **Order across tasks**: When another task, running or stopped, spooled earlier frames
+  of a channel, the backlog writer commits, closes, and waits for them, with the task
+  status "Waiting for frames from another task". It then opens again at its next frame,
+  so its claim and the stored data leave the gap free for those frames. When the drainer
+  keeps its earliest mark on the channels for `held_wait`, as when it cannot send a
+  segment, the backlog stops waiting for the drainer and sends past its marks until the
+  backlog ends. The Core can then refuse the frames of the drainer, which it counts. The
+  live writer never waits.
 - **Restart claim**: Before its first Core open, a forwarder holds the shared segments
   of the same cluster, task, and channels that no reader has open, such as those of a
   run before a Driver restart, and sends them through its backlog writer.
@@ -258,10 +262,12 @@ the writer, and opens the writer of the other segment. A spill segment has a sma
 than the outage segment of its run but newer frames, so the drainer sends the older
 segment first, and a task that claims its run during the drain gets only the newer one.
 The drainer also stops before the frames that are later than the earliest mark of a
-running forwarder on the same channels. Only the drainer waits: a forwarder does not
-wait for the drainer. Between two forwarders, each one waits only for an earlier mark,
-and when two wait for each other, the one with the earlier frame goes first, so crossed
-marks cannot stop them all.
+running forwarder on the same channels, and a backlog writer stops before a frame that
+is later than a mark of the drainer. Each one waits only for an earlier mark, and when
+two forwarders wait for each other, the one with the earlier frame goes first, so
+crossed marks cannot stop them all. At open, the spool gives the drainer a mark on each
+segment at its next frame, and a restart claim gives the marks of its segments to the
+forwarder.
 
 - **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim, and
   the Core refuses with `sy.control.unauthorized.held`. The drainer retries with
@@ -452,10 +458,10 @@ outage and offline data is dropped with a count; phase 7 keeps it.
 Dependencies on other RFCs: the phase table names only phases of this RFC, so the issues
 of these phases take their blockers from this table too.
 
-| Phase    | Waits for                                                                                                                                                                     |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 7        | RFC 0121 Phase 6, whose commit with auto commit off returns only once it persists; it takes item 2 of RFC 0120 §4.9, Amendments to RFC 0113, and RFC 0120 Phase 31 follows it |
-| 10 to 11 | RFC 0120 Phase 55, the C++ join of rack calculations                                                                                                                          |
+| Phase    | Waits for                                                                                                                           |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 7        | Nothing: it is built, except item 2 of RFC 0120 §4.9, Amendments to RFC 0113, which is still to build. RFC 0120 Phase 31 follows it |
+| 10 to 11 | RFC 0120 Phase 55, the C++ join of rack calculations                                                                                |
 
 | Phase | Scope                                                      | Touches                                                                                                                      | Depends on         |
 | ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------ |
