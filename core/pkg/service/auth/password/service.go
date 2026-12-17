@@ -413,7 +413,8 @@ func (s *Service) rehash(
 }
 
 // Unapproved returns the user name of each stored password whose hash FIPS mode
-// refuses: every hash that is not PBKDF2.
+// refuses: every hash that is not PBKDF2. It skips each password that it cannot
+// decrypt, and returns their errors joined.
 func (s *Service) Unapproved(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -422,15 +423,19 @@ func (s *Service) Unapproved(
 	if err := s.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	var names []string
+	var (
+		names []string
+		errs  []error
+	)
 	for _, p := range stored {
 		hash, err := s.open(p)
 		if err != nil {
-			return nil, err
+			errs = append(errs, err)
+			continue
 		}
 		if !owaspPBKDF2SHA512.made(hash) && !owaspPBKDF2SHA256.made(hash) {
 			names = append(names, p.Username)
 		}
 	}
-	return names, nil
+	return names, errors.Join(errs...)
 }

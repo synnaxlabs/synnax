@@ -21,22 +21,22 @@ import (
 	"slices"
 )
 
-// MinRSABits is the smallest RSA key that the next release accepts in both modes.
-const MinRSABits = 2048
+// minRSABits is the smallest RSA key that the next release accepts in both modes.
+const minRSABits = 2048
 
 // fipsCurves are the ECDSA curves that the Go Cryptographic Module accepts in FIPS
 // mode.
 var fipsCurves = []elliptic.Curve{elliptic.P256(), elliptic.P384(), elliptic.P521()}
 
 // CertificateRefusal returns why the next release refuses c, or "" when it accepts c.
-// Both modes refuse an RSA key under MinRSABits. With fips, it also refuses an ECDSA
+// Both modes refuse an RSA key under minRSABits. With fips, it also refuses an ECDSA
 // key on a curve other than P-256, P-384, or P-521, and a key that is not RSA, ECDSA,
 // Ed25519, or ML-DSA.
 func CertificateRefusal(c *x509.Certificate, fips bool) string {
 	switch k := c.PublicKey.(type) {
 	case *rsa.PublicKey:
-		if bits := k.N.BitLen(); bits < MinRSABits {
-			return fmt.Sprintf("its RSA key has %d bits, under %d", bits, MinRSABits)
+		if bits := k.N.BitLen(); bits < minRSABits {
+			return fmt.Sprintf("its RSA key has %d bits, under %d", bits, minRSABits)
 		}
 	case *ecdsa.PublicKey:
 		if fips && !slices.Contains(fipsCurves, k.Curve) {

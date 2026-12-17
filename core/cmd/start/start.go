@@ -66,7 +66,9 @@ type CoreConfig struct {
 	Version  string
 	insecure *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
-	fips                 *bool
+	fips *bool
+	// systemFIPS reports whether the operating system runs in FIPS mode.
+	systemFIPS           func() (bool, error)
 	weakPasswordHashes   *bool
 	debug                *bool
 	autoCert             *bool
@@ -105,6 +107,7 @@ func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
 		Version:            version.Get(),
 		certFactoryConfig:  cert.DefaultFactoryConfig(),
+		systemFIPS:         security.SystemFIPS,
 		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
@@ -220,6 +223,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
+		systemFIPS:      override.Nil(c.systemFIPS, other.systemFIPS),
 		debug:           override.Nil(c.debug, other.debug),
 		autoCert:        override.Nil(c.autoCert, other.autoCert),
 		licenseKey:      override.String(c.licenseKey, other.licenseKey),
@@ -669,7 +673,7 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 // operating system, that includes what FIPS mode refuses. It logs each error, so the
 // Core starts in every case.
 func (b *boot) warnRefusals(ctx context.Context) {
-	system, err := security.SystemFIPS()
+	system, err := b.cfg.systemFIPS()
 	if err != nil {
 		b.cfg.L.Warn(
 			"failed to read the FIPS mode of the operating system",

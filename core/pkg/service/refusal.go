@@ -32,14 +32,15 @@ type Refusal struct {
 // password hash other than PBKDF2, a license key bound with Argon2id fingerprints, each
 // certificate that FIPS mode refuses, and each OPC UA server with the Basic256 or
 // Basic128Rsa15 policy. Without fips, it is each certificate with an RSA key under 2048
-// bits. Refusals returns what it read before the first error.
+// bits. A check that fails does not stop the others: Refusals returns all it found and
+// the errors joined.
 func (l *Layer) Refusals(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	fips bool,
 ) ([]Refusal, error) {
 	var refusals []Refusal
-	certs, err := l.Certificate.Refused(ctx, snap, fips)
+	certs, certErr := l.Certificate.Refused(ctx, snap, fips)
 	for _, c := range certs {
 		refusals = append(refusals, Refusal{
 			Kind:   "certificate",
@@ -47,13 +48,10 @@ func (l *Layer) Refusals(
 			Reason: c.Reason,
 		})
 	}
-	if !fips || err != nil {
-		return refusals, err
+	if !fips {
+		return refusals, certErr
 	}
-	users, err := l.Password.Unapproved(ctx, snap)
-	if err != nil {
-		return refusals, err
-	}
+	users, userErr := l.Password.Unapproved(ctx, snap)
 	for _, u := range users {
 		refusals = append(refusals, Refusal{
 			Kind: "user",
@@ -71,10 +69,9 @@ func (l *Layer) Refusals(
 		})
 	}
 	var servers []server.Server
-	if err = l.OPCUA.Servers.NewRetrieve().
-		Entries(&servers).
-		Exec(ctx, snap); err != nil {
-		return refusals, errors.Wrap(err, "read the OPC UA servers")
+	serverErr := l.OPCUA.Servers.NewRetrieve().Entries(&servers).Exec(ctx, snap)
+	if serverErr != nil {
+		serverErr = errors.Wrap(serverErr, "read the OPC UA servers")
 	}
 	for _, s := range servers {
 		if policy, refused := server.FIPSRefusedPolicy(s); refused {
@@ -85,5 +82,5 @@ func (l *Layer) Refusals(
 			})
 		}
 	}
-	return refusals, nil
+	return refusals, errors.Join(certErr, userErr, serverErr)
 }

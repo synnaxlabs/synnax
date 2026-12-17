@@ -9,19 +9,5 @@
 
 package security
 
-import (
-	"bytes"
-	"io/fs"
-	"os"
-
-	"github.com/synnaxlabs/x/errors"
-)
-
 // SystemFIPS reports whether the operating system runs in FIPS mode.
-func SystemFIPS() (bool, error) {
-	b, err := os.ReadFile("/proc/sys/crypto/fips_enabled")
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	return bytes.Equal(bytes.TrimSpace(b), []byte("1")), err
-}
+func SystemFIPS() (bool, error) { return readFIPSFile("/proc/sys/crypto/fips_enabled") }
