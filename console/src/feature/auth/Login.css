@@ -10,8 +10,10 @@
  */
 
 /* The form sets the height, from the Shell's usual height up to the window less 8rem
-   for the islands above and 8rem below. */
+   for the islands above and 8rem below. The interpolated size keeps the height
+   transition where the browser supports it. */
 .console-login.console--step-login .console-shell__card {
+    interpolate-size: allow-keywords;
     height: auto;
     max-height: calc(100vh - 16rem);
     min-height: min(var(--console-shell-card-height), calc(100vh - 16rem));
