@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Input } from "@/input";
+import { preloadMath } from "@/testutil";
 
 // The drag button ignores movement inside its threshold, then scales what is left, so a
 // drag to x carries a value of (x - THRESHOLD) at a unit scale.
@@ -49,14 +50,15 @@ const release = (el: HTMLElement, x: number): void => {
   fireEvent.pointerUp(el, pointer(x));
 };
 
-// Loads mathjs and lets every evaluation that started settle.
+// Lets every evaluation that started settle.
 const settle = async (): Promise<void> =>
   await act(async () => {
-    await import("mathjs");
     await scheduler.nextTask();
   });
 
 describe("Input.Numeric", () => {
+  preloadMath();
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   });
