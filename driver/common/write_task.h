@@ -768,8 +768,8 @@ class WriteTask final : public driver::task::Task {
     static std::unordered_map<synnax::channel::Key, std::string>
     command_names(const Sink &sink) {
         std::unordered_map<synnax::channel::Key, std::string> names;
-        for (const auto &[key, ch]: sink.commands.channels)
-            if (!ch.name.empty()) names[key] = ch.name;
+        for (const auto &out: sink.outputs)
+            if (!out.name.empty()) names.emplace(out.command, out.name);
         return names;
     }
 
