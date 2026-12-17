@@ -188,7 +188,7 @@ describe("log/Controls search", () => {
     expect(screen.queryByLabelText("Search text")).toBeNull();
   });
 
-  it("should show a stored search when the controls mount", async () => {
+  it("should show a stored search without taking the focus", async () => {
     await renderLog(Content, {
       additionalRegistry: REGISTRY,
       preloadedState: (key) => ({
@@ -205,7 +205,14 @@ describe("log/Controls search", () => {
         },
       }),
     });
-    expect(await screen.findByDisplayValue("err")).toBeDefined();
+    const input = await screen.findByDisplayValue("err");
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("should focus the search text when the toggle opens the search", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    fireEvent.click(await searchToggle());
+    expect(document.activeElement).toBe(screen.getByLabelText("Search text"));
   });
 
   it("should keep a copy in the search box from reaching the log", async () => {
