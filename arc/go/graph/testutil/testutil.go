@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/set"
 )
 
 // Diff returns how the programs of a and b differ, or "" when they are the same. It
@@ -60,17 +61,14 @@ func active(root *symbol.Symbol, p ir.IR) ir.IR {
 	}
 	p = mergeSources(p)
 	p.Edges = triggers(p)
-	joined := make(map[string]bool)
+	joined := make(set.Set[string])
 	for _, e := range p.Edges {
-		joined[e.Source.Node], joined[e.Target.Node] = true, true
+		joined.Add(e.Source.Node, e.Target.Node)
 	}
-	inert := func(n ir.Node) bool { return !joined[n.Key] && graph.Inert(n.Type) }
-	p.Nodes = slices.DeleteFunc(p.Nodes, inert)
-	keep := make(map[string]bool, len(p.Nodes))
-	for _, n := range p.Nodes {
-		keep[n.Key] = true
-	}
-	p.Root = prune(p.Root, keep)
+	p.Nodes = slices.DeleteFunc(p.Nodes, func(n ir.Node) bool {
+		return !joined.Contains(n.Key) && graph.Inert(n.Type)
+	})
+	p.Root = prune(p.Root, keys(p.Nodes))
 	return p
 }
 
@@ -95,14 +93,14 @@ func triggers(p ir.IR) ir.Edges {
 // mergeSources merges the nodes that read one channel or hold one constant, and that
 // no edge enters, into the first of them. Each emits the same values at the same time.
 func mergeSources(p ir.IR) ir.IR {
-	fed := make(map[string]bool)
+	fed := make(set.Set[string])
 	for _, e := range p.Edges {
-		fed[e.Target.Node] = true
+		fed.Add(e.Target.Node)
 	}
 	first := make(map[string]string)
 	merged := make(map[string]string)
 	for _, n := range p.Nodes {
-		if fed[n.Key] || (n.Type != "on" && n.Type != "constant") {
+		if fed.Contains(n.Key) || (n.Type != "on" && n.Type != "constant") {
 			continue
 		}
 		l := node(n)
@@ -125,19 +123,23 @@ func mergeSources(p ir.IR) ir.IR {
 			p.Edges[i].Source.Node = key
 		}
 	}
-	keep := make(map[string]bool, len(p.Nodes))
-	for _, n := range p.Nodes {
-		keep[n.Key] = true
-	}
-	p.Root = prune(p.Root, keep)
+	p.Root = prune(p.Root, keys(p.Nodes))
 	return p
 }
 
-func prune(s ir.Scope, keep map[string]bool) ir.Scope {
+func keys(nodes ir.Nodes) set.Set[string] {
+	out := make(set.Set[string], len(nodes))
+	for _, n := range nodes {
+		out.Add(n.Key)
+	}
+	return out
+}
+
+func prune(s ir.Scope, keep set.Set[string]) ir.Scope {
 	filter := func(ms ir.Members) ir.Members {
 		var out ir.Members
 		for _, m := range ms {
-			if m.NodeKey != nil && !keep[*m.NodeKey] {
+			if m.NodeKey != nil && !keep.Contains(*m.NodeKey) {
 				continue
 			}
 			if m.Scope != nil {
@@ -322,11 +324,11 @@ func functions(p ir.IR) []string {
 // scope returns one line for each stratum, step, transition, and activation of s,
 // with node keys replaced by labels.
 func scope(s ir.Scope, l map[string]string) []string {
-	out := []string{fmt.Sprintf("scope %s %s %s", s.Key, s.Mode, s.Liveness)}
+	out := make([]string, 0, 1+len(s.Transitions)+len(s.Activations))
+	out = append(out, fmt.Sprintf("scope %s %s %s", s.Key, s.Mode, s.Liveness))
 	for i, stratum := range s.Strata {
-		out = append(
-			out,
-			members(fmt.Sprintf("%s stratum %d", s.Key, i), stratum, l)...)
+		prefix := fmt.Sprintf("%s stratum %d", s.Key, i)
+		out = append(out, members(prefix, stratum, l)...)
 	}
 	out = append(out, members(s.Key+" steps", s.Steps, l)...)
 	for _, t := range s.Transitions {

@@ -16,12 +16,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -31,7 +33,8 @@ var ErrNoText = errors.New("graph has no text form")
 // ToText returns Arc text that compiles against root to the program that g compiles
 // to against root. root must resolve the channels that the nodes of g name. The text
 // leaves out each node with no edges that is Inert. ToText returns an error that wraps
-// ErrNoText and names each node and function with no text form.
+// ErrNoText and names each node and function with no text form. It returns a lookup
+// error of root that is not about a missing symbol as it is.
 func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
 	w := textWriter{
 		ctx:     ctx,
@@ -45,6 +48,9 @@ func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
 	w.checkEdges()
 	if len(w.problems) == 0 {
 		w.writeFlows()
+	}
+	if w.err != nil {
+		return "", w.err
 	}
 	if len(w.problems) > 0 {
 		return "", errors.Wrap(ErrNoText, strings.Join(w.problems, "; "))
@@ -96,6 +102,8 @@ type textWriter struct {
 	functions []string
 	flows     []string
 	problems  []string
+	// err is the first lookup error that is not about a missing symbol.
+	err error
 }
 
 // resolve returns the function that a node of type typ instantiates. A function of the
@@ -113,8 +121,23 @@ func (w *textWriter) resolve(typ string) (*symbol.Symbol, error) {
 	return resolveQualified(w.ctx, w.root, typ)
 }
 
-func (w *textWriter) fail(format string, args ...any) {
+func (w *textWriter) failf(format string, args ...any) {
 	w.problems = append(w.problems, fmt.Sprintf(format, args...))
+}
+
+// lookupFailed records err, from a lookup for the node key, as a problem when the
+// symbol is missing, and as the error of ToText otherwise.
+func (w *textWriter) lookupFailed(err error, key string) {
+	if missing(err) {
+		w.failf("node %s: %v", key, err)
+	} else if w.err == nil {
+		w.err = err
+	}
+}
+
+func missing(err error) bool {
+	_, undefined := errors.AsType[*symbol.UndefinedSymbolError](err)
+	return undefined || errors.Is(err, query.ErrNotFound)
 }
 
 func (w *textWriter) resolveNodes() {
@@ -122,12 +145,12 @@ func (w *textWriter) resolveNodes() {
 		inputs := w.g.Inputs[n.Key]
 		typ, _ := inputs["type"].(string)
 		if typ == "" {
-			w.fail("node %s has no function type", n.Key)
+			w.failf("node %s has no function type", n.Key)
 			continue
 		}
 		sym, err := w.resolve(typ)
 		if err != nil {
-			w.fail("node %s: %v", n.Key, err)
+			w.lookupFailed(err, n.Key)
 			continue
 		}
 		if sym.Deprecated != nil {
@@ -143,7 +166,7 @@ func (w *textWriter) resolveNodes() {
 	for _, e := range w.g.Edges {
 		src, tgt := w.nodes[e.Source.Node], w.nodes[e.Target.Node]
 		if src == nil || tgt == nil {
-			w.fail("edge %s joins a node that does not exist", e.Key)
+			w.failf("edge %s joins a node that does not exist", e.Key)
 			continue
 		}
 		src.out = append(src.out, e)
@@ -162,7 +185,7 @@ func (w *textWriter) resolveFunctions() {
 		if p := slices.IndexFunc(fn.Inputs, func(p types.Param) bool {
 			return keys.Contains(p.Name)
 		}); p >= 0 {
-			w.fail(
+			w.failf(
 				"param %s of function %s has the name of a function",
 				fn.Inputs[p].Name,
 				fn.Key,
@@ -179,13 +202,13 @@ func (w *textWriter) resolveFunctions() {
 		}
 		split := len(fn.Inputs)
 		if len(fed) > 1 {
-			w.fail("edges feed more than one param of function %s", fn.Key)
+			w.failf("edges feed more than one param of function %s", fn.Key)
 			continue
 		}
 		for p := range fed {
 			split = fn.Inputs.GetIndex(p)
 			if split < 0 {
-				w.fail(
+				w.failf(
 					"an edge feeds param %s that function %s does not have",
 					p,
 					fn.Key,
@@ -250,7 +273,7 @@ func (w *textWriter) params(
 		}
 		v, ok := literal(p.Value, p.Type)
 		if !ok {
-			w.fail("function %s param %s has a default with no text form", fn, p.Name)
+			w.failf("function %s param %s has a default with no text form", fn, p.Name)
 			return "", false
 		}
 		parts[i] += " = " + v
@@ -280,12 +303,12 @@ func (w *textWriter) checkEdges() {
 	for _, key := range w.order() {
 		n := w.nodes[key]
 		if len(n.in) > 1 {
-			w.fail("edges feed %d params of node %s (%s)", len(n.in), n.key, n.name)
+			w.failf("edges feed %d params of node %s (%s)", len(n.in), n.key, n.name)
 			continue
 		}
 		if len(n.in) == 1 && n.sym.Trigger.Target != "" &&
 			n.in[0].Target.Param != n.sym.Trigger.Target {
-			w.fail(
+			w.failf(
 				"an edge feeds param %s of node %s (%s), not its trigger",
 				n.in[0].Target.Param, n.key, n.name,
 			)
@@ -313,7 +336,7 @@ func (w *textWriter) writeFlows() {
 		}
 		if len(n.out) == 0 {
 			if !Inert(n.name) {
-				w.fail("node %s (%s) has no edges", n.key, n.name)
+				w.failf("node %s (%s) has no edges", n.key, n.name)
 			}
 			written.Add(key)
 			continue
@@ -327,19 +350,19 @@ func (w *textWriter) writeFlows() {
 		// leaves one starts a flow of its own.
 		if Inert(n.name) && len(n.out) > 1 {
 			for _, e := range n.out {
-				if tail, ok := w.edge(e, written); ok {
+				if tail, ok := w.edge(e, written, false); ok {
 					w.flows = append(w.flows, head+tail)
 				}
 			}
 			continue
 		}
-		if tail, ok := w.downstream(n, written); ok {
+		if tail, ok := w.downstream(n, written, false); ok {
 			w.flows = append(w.flows, head+tail)
 		}
 	}
 	for _, key := range w.order() {
 		if !written.Contains(key) && len(w.problems) == 0 {
-			w.fail("node %s (%s) is in a cycle", key, w.nodes[key].name)
+			w.failf("node %s (%s) is in a cycle", key, w.nodes[key].name)
 		}
 	}
 }
@@ -352,7 +375,7 @@ func (w *textWriter) source(n *textNode) (string, bool) {
 	case "constant":
 		v, ok := literal(n.inputs["value"], types.Type{})
 		if !ok {
-			w.fail("node %s (constant) has a value with no text form", n.key)
+			w.failf("node %s (constant) has a value with no text form", n.key)
 		}
 		return v, ok
 	}
@@ -360,13 +383,17 @@ func (w *textWriter) source(n *textNode) (string, bool) {
 }
 
 // downstream returns the text of the edges that leave n, and adds each node it writes
-// to written.
-func (w *textWriter) downstream(n *textNode, written set.Set[string]) (string, bool) {
+// to written. A routing table cannot hold one, so n in a table entry needs a chain.
+func (w *textWriter) downstream(
+	n *textNode,
+	written set.Set[string],
+	inTable bool,
+) (string, bool) {
 	if len(n.out) == 0 {
 		return "", true
 	}
 	if n.name == "write" {
-		w.fail("node %s (write) has edges that leave it", n.key)
+		w.failf("node %s (write) has edges that leave it", n.key)
 		return "", false
 	}
 	first := ir.DefaultOutputParam
@@ -374,11 +401,15 @@ func (w *textWriter) downstream(n *textNode, written set.Set[string]) (string, b
 		first = outputs[0].Name
 	}
 	if len(n.out) == 1 && n.out[0].Source.Param == first {
-		return w.edge(n.out[0], written)
+		return w.edge(n.out[0], written, inTable)
+	}
+	if inTable {
+		w.failf("node %s (%s) needs a routing table in a routing table", n.key, n.name)
+		return "", false
 	}
 	entries := make([]string, len(n.out))
 	for i, e := range n.out {
-		target, ok := w.target(e, written)
+		target, ok := w.target(e, written, true)
 		if !ok {
 			return "", false
 		}
@@ -387,17 +418,25 @@ func (w *textWriter) downstream(n *textNode, written set.Set[string]) (string, b
 	return " -> { " + strings.Join(entries, ", ") + " }", true
 }
 
-func (w *textWriter) edge(e Edge, written set.Set[string]) (string, bool) {
-	target, ok := w.target(e, written)
+func (w *textWriter) edge(
+	e Edge,
+	written set.Set[string],
+	inTable bool,
+) (string, bool) {
+	target, ok := w.target(e, written, inTable)
 	return " -> " + target, ok
 }
 
 // target returns the text of the node that e enters and of the edges after it. In
 // text, => starts a stage, so a conditional edge has no text form.
-func (w *textWriter) target(e Edge, written set.Set[string]) (string, bool) {
+func (w *textWriter) target(
+	e Edge,
+	written set.Set[string],
+	inTable bool,
+) (string, bool) {
 	n := w.nodes[e.Target.Node]
 	if e.Kind == ir.EdgeKindConditional {
-		w.fail("a conditional edge enters node %s (%s)", n.key, n.name)
+		w.failf("a conditional edge enters node %s (%s)", n.key, n.name)
 		return "", false
 	}
 	written.Add(n.key)
@@ -408,12 +447,12 @@ func (w *textWriter) target(e Edge, written set.Set[string]) (string, bool) {
 	switch n.name {
 	case "write":
 		if len(n.out) > 0 {
-			w.fail("node %s (write) has edges that leave it", n.key)
+			w.failf("node %s (write) has edges that leave it", n.key)
 			return "", false
 		}
 		head, ok = w.channel(n, "channel")
 	case "on", "constant":
-		w.fail("an edge enters node %s (%s)", n.key, n.name)
+		w.failf("an edge enters node %s (%s)", n.key, n.name)
 		return "", false
 	default:
 		head, ok = w.call(n)
@@ -421,7 +460,7 @@ func (w *textWriter) target(e Edge, written set.Set[string]) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	tail, ok := w.downstream(n, written)
+	tail, ok := w.downstream(n, written, inTable)
 	return head + tail, ok
 }
 
@@ -429,7 +468,7 @@ func (w *textWriter) target(e Edge, written set.Set[string]) (string, bool) {
 // that no edge feeds.
 func (w *textWriter) call(n *textNode) (string, bool) {
 	if !callable(n.name) {
-		w.fail("node %s (%s) names a function that text cannot call", n.key, n.name)
+		w.failf("node %s (%s) names a function that text cannot call", n.key, n.name)
 		return "", false
 	}
 	var args []string
@@ -447,7 +486,7 @@ func (w *textWriter) call(n *textNode) (string, bool) {
 		if p.Type.Kind == types.KindChan {
 			text, ok = w.channel(n, p.Name)
 		} else if text, ok = literal(v, p.Type); !ok {
-			w.fail("param %s of node %s (%s) has no text form", p.Name, n.key, n.name)
+			w.failf("param %s of node %s (%s) has no text form", p.Name, n.key, n.name)
 		}
 		if !ok {
 			return "", false
@@ -461,36 +500,69 @@ func (w *textWriter) call(n *textNode) (string, bool) {
 // keyword such as not.
 func callable(name string) bool {
 	head, _, _ := strings.Cut(name, ".")
-	lexer := parser.NewLexer(head, parser.Config{})
+	t := token(head)
+	return t == parser.ArcLexerIDENTIFIER || t == parser.ArcLexerAUTHORITY
+}
+
+// token returns the type of the one token that s lexes to, or -1 when s is not one
+// token.
+func token(s string) int {
+	lexer := parser.NewLexer(s, parser.Config{})
 	lexer.RemoveErrorListeners()
 	tokens := lexer.GetAllTokens()
 	if len(tokens) != 1 {
-		return false
+		return -1
 	}
-	t := tokens[0].GetTokenType()
-	return t == parser.ArcLexerIDENTIFIER || t == parser.ArcLexerAUTHORITY
+	return tokens[0].GetTokenType()
 }
 
 // channel returns the name of the channel in param of n.
 func (w *textWriter) channel(n *textNode, param string) (string, bool) {
 	k, ok := ChannelKey(n.inputs[param])
 	if !ok {
-		w.fail("param %s of node %s (%s) is not a channel key", param, n.key, n.name)
+		w.failf("param %s of node %s (%s) is not a channel key", param, n.key, n.name)
 		return "", false
 	}
 	ch, err := w.root.ResolveChannelKey(w.ctx, k)
 	if err != nil {
-		w.fail("param %s of node %s (%s): %v", param, n.key, n.name, err)
+		w.lookupFailed(err, n.key)
+		return "", false
+	}
+	if !w.names(ch.Name, k) {
+		w.failf(
+			"the name %s of the channel of node %s (%s) does not resolve to it",
+			ch.Name, n.key, n.name,
+		)
 		return "", false
 	}
 	return ch.Name, true
+}
+
+// names reports whether name, in text, resolves to the channel key. A name in a
+// folder resolves only to a top-level channel, and a module or function can capture
+// it.
+func (w *textWriter) names(name string, key uint32) bool {
+	if token(name) != parser.ArcLexerIDENTIFIER || w.imports.Contains(name) ||
+		slices.ContainsFunc(w.g.Functions, func(fn ir.Function) bool {
+			return fn.Key == name
+		}) {
+		return false
+	}
+	sym, err := w.root.Resolve(w.ctx, name)
+	if err != nil {
+		if !missing(err) && w.err == nil {
+			w.err = err
+		}
+		return false
+	}
+	return sym.Kind == symbol.KindChannel && uint32(sym.ID) == key
 }
 
 // literal returns the Arc literal of the value v of a param of type t.
 func literal(v any, t types.Type) (string, bool) {
 	switch x := types.DecodeValue(v, t).(type) {
 	case string:
-		return strconv.Quote(x), true
+		return quote(x)
 	case bool:
 		return strconv.FormatBool(x), true
 	case float64:
@@ -510,4 +582,39 @@ func number(f float64) (string, bool) {
 		return "", false
 	}
 	return strconv.FormatFloat(f, 'f', -1, 64), true
+}
+
+// quote returns s as an Arc string literal, with only the escapes that Arc decodes.
+func quote(s string) (string, bool) {
+	if !utf8.ValidString(s) {
+		return "", false
+	}
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			if r < 0x20 || r == 0x7f {
+				fmt.Fprintf(&b, `\u%04x`, r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String(), true
 }
