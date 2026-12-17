@@ -649,11 +649,14 @@ go_bench:
   - cesium/go.mod
   - cesium/go.sum
   - core/**/retrieve.gen.go
+  - core/go.mod
+  - core/go.sum
   - core/pkg/api/channel/**/!(*_test).go
   - core/pkg/api/channel/*bench_test.go
   - core/pkg/distribution/channel/**/!(*_test).go
   - core/pkg/distribution/framer/**/!(*_test).go
   - core/pkg/distribution/framer/codec/codec_test.go
+  - core/pkg/distribution/node/**/!(*_test).go
   - core/pkg/service/access/rbac/**/!(*_test).go
   - core/pkg/service/access/rbac/*bench_test.go
   - core/pkg/service/auth/**/!(*_test).go
