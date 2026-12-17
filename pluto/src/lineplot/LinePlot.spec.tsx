@@ -1680,6 +1680,19 @@ describe("LinePlot", () => {
         expect(dragOver(yAxes[0])).toBe(true);
       });
 
+      it("should mark no target when the plot is not editable", async () => {
+        const { viewport, xAxis, container } = await renderPlot(
+          [Ranger.createHaulItem(rng.payload)],
+          false,
+        );
+        await startDrag();
+        expect(droppable(viewport)).toBe(false);
+        expect(droppable(xAxis)).toBe(false);
+        container
+          .querySelectorAll(".pluto-y-axis")
+          .forEach((yAxis) => expect(droppable(yAxis)).toBe(false));
+      });
+
       it("should mark only the target under the cursor as dragged over", async () => {
         const [first] = channels;
         const { viewport, xAxis, yAxis } = await renderPlot([
@@ -1817,7 +1830,7 @@ describe("LinePlot", () => {
           false,
         );
         await drop();
-        expect(lastDropped()).toEqual([]);
+        expect(lastDropped()).toBeUndefined();
         await expect(
           waitFor(() => expect(getByTestId("ranges").textContent).not.toBe(""), {
             timeout: 300,
@@ -1862,7 +1875,7 @@ describe("LinePlot", () => {
           false,
         );
         await drop(xAxis);
-        expect(lastDropped()).toEqual([]);
+        expect(lastDropped()).toBeUndefined();
         expect(getByTestId("x1").textContent).toBe("0");
       });
 
@@ -1902,7 +1915,7 @@ describe("LinePlot", () => {
           false,
         );
         await drop();
-        expect(lastDropped()).toEqual([]);
+        expect(lastDropped()).toBeUndefined();
         await expect(
           waitFor(() => expect(getByTestId("y1").textContent).not.toBe(""), {
             timeout: 300,

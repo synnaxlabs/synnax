@@ -191,10 +191,11 @@ const useChannelDrop = (): ChannelDrop => {
   return { filter, canDrop: ({ items }) => filter(items).length > 0 };
 };
 
+// A plot that cannot be edited takes no drop, so the drag falls through to the tab.
 const orRange =
-  (canDrop: Haul.CanDrop): Haul.CanDrop =>
+  (canDrop: Haul.CanDrop, editable: boolean): Haul.CanDrop =>
   (state) =>
-    canDrop(state) || Ranger.canDropHaulItem(state);
+    editable && (canDrop(state) || Ranger.canDropHaulItem(state));
 
 /** @returns whether an x axis draws each range from its zero. */
 export const isRelative = ({ type, timeMode }: lineplot.Axis): boolean =>
@@ -634,7 +635,7 @@ const XAxis = ({
 }: XAxisProps): ReactElement => {
   const edit = useEdit(key, editable);
   const channelDrop = useChannelDrop();
-  const canDrop = orRange(channelDrop.canDrop);
+  const canDrop = orRange(channelDrop.canDrop, editable);
   const plotRanges = useRanges({ key });
   const dropProps = Haul.useDropTarget({
     type: "lineplot_x_axis",
@@ -712,7 +713,7 @@ const useYAxisDrop = ({
   const { channels: existing } = useYAxis({ key, axisKey });
   const plotRanges = useRanges({ key });
   const channelDrop = useChannelDrop();
-  const canDrop = orRange(channelDrop.canDrop);
+  const canDrop = orRange(channelDrop.canDrop, editable);
   return Haul.useDropTarget({
     type,
     canDrop,
