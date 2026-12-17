@@ -1611,8 +1611,8 @@ func (w *logWriter) checkClockFree(
 	skip func(ChannelKey) bool,
 ) error {
 	// The check of the frame refuses a bad series.
-	if w.unstored || w.clockKey.ch.ValidateSeries(s) != nil || s.Len() == 0 ||
-		(skip != nil && skip(w.clock)) {
+	valid := w.clockKey.ch.ValidateSeries(s) == nil
+	if w.unstored || !valid || s.Len() == 0 || (skip != nil && skip(w.clock)) {
 		return nil
 	}
 	held, err := w.st.ClockHeld(s.ValueAt[telem.TimeStamp](0))
