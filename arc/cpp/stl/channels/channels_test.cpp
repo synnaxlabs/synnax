@@ -2591,6 +2591,7 @@ void write_flow(
     const std::vector<int64_t> &stamps
 ) {
     std::vector<x::telem::Timestamp> times;
+    times.reserve(stamps.size());
     for (const auto s: stamps)
         times.emplace_back(s);
     ASSERT_NIL(state.write_value(
@@ -2684,5 +2685,35 @@ TEST(SharedIndexFlows, KeepsTheTimeWrittenWithABodyWrite) {
     EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
     EXPECT_EQ(out.at<double>(1, 0), 1.0);
     EXPECT_EQ(out.at<double>(3, 0), 2.0);
+}
+/// @brief it should append the times of a flow with more samples than the others.
+TEST(SharedIndexFlows, AppendsTheTimesOfALongerFlow) {
+    auto s = two_on_index();
+    write_flow(s, 1, {1.0}, {SUPPLIED});
+    write_flow(s, 3, {2.0, 3.0}, {SUPPLIED + 1, LATER});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 2).size(), 2);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 1);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER);
+}
+
+/// @brief it should give the index one time for each sample when a flow writes the
+/// index, before or after a flow into a channel on it.
+TEST(SharedIndexFlows, FlowIntoTheIndexInEitherOrder) {
+    for (const bool index_first: {true, false}) {
+        auto s = on_index(x::telem::FLOAT64_T);
+        const auto stamp = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<x::telem::Timestamp>{x::telem::Timestamp(LATER)}
+        );
+        if (index_first) ASSERT_NIL(s.write_value(2, stamp, stamp));
+        write_flow(s, 1, {1.0}, {LATER});
+        if (!index_first) ASSERT_NIL(s.write_value(2, stamp, stamp));
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 2).size(), 1);
+        EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+        EXPECT_EQ(out.at<double>(1, 0), 1.0);
+    }
 }
 }

@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -42,9 +43,10 @@ func (b buffer) first() uint64 { return b.ingested - uint64(len(b.Series)) }
 // ProgramState manages channel I/O buffers and index mapping.
 type ProgramState struct {
 	reads map[uint32]buffer
-	// writes holds this cycle's samples, except body writes to indexed channels.
+	// writes holds this cycle's samples, except the writes that unstamped holds.
 	writes map[uint32]telem.Series
-	// unstamped holds body writes to indexed channels until Flush stamps them.
+	// unstamped holds body writes to indexed channels, and every write to an index,
+	// until Flush stamps them.
 	unstamped map[uint32]telem.Series
 	// positions records where body writes fall among each channel's timestamped writes.
 	positions       map[uint32][]position
@@ -135,7 +137,7 @@ func (ps *ProgramState) Flush(
 // channel takes them, they replace the timestamps of the index's other writes, when
 // they are as many, or else follow them.
 func (ps *ProgramState) stampNamed() {
-	var taken map[uint32]bool
+	var taken set.Set[uint32]
 	for _, key := range ps.activeWriteKeys {
 		idx := ps.indexOf(key)
 		if idx == 0 {
@@ -150,18 +152,20 @@ func (ps *ProgramState) stampNamed() {
 		body.Data = body.Data[:0]
 		ps.unstamped[key] = body
 		if taken == nil {
-			taken = make(map[uint32]bool)
+			taken = make(set.Set[uint32])
 		}
-		taken[idx] = true
+		taken.Add(idx)
 	}
 	for _, key := range ps.activeWriteKeys {
 		named := ps.unstamped[key]
 		if ps.indexes[key] != key || len(named.Data) == 0 {
 			continue
 		}
-		if stamps := ps.writes[key]; !taken[key] && stamps.Len() == named.Len() {
+		switch stamps := ps.writes[key]; {
+		case taken.Contains(key):
+		case stamps.Len() == named.Len():
 			copy(stamps.Data, named.Data)
-		} else if !taken[key] {
+		default:
 			ps.appendWriteSeries(ps.writes, key, named)
 		}
 		named.Data = named.Data[:0]
@@ -514,7 +518,8 @@ func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error 
 	}
 	idx := ps.indexOf(key)
 	if idx == 0 {
-		ps.appendWriteSeries(ps.writes, key, data)
+		// A flow into an index counts as a timestamp that the program wrote to it.
+		ps.appendWriteSeries(ps.bodyWrites(key), key, data)
 		return nil
 	}
 	ps.markPosition(key, idx)

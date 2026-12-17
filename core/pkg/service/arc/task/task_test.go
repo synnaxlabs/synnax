@@ -1438,7 +1438,7 @@ var _ = Describe("Task", func() {
 				}, 100*time.Millisecond).Should(Equal(values))
 			},
 			func() []TableEntry {
-				var entries []TableEntry
+				entries := make([]TableEntry, 0, 6)
 				for _, clock := range []struct {
 					name   string
 					offset telem.TimeSpan

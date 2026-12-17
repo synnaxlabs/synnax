@@ -145,7 +145,8 @@ x::errors::Error State::write_value(
     if (err) return err;
     const auto idx = this->index_of(key);
     if (idx == 0) {
-        this->append_write(this->writes, key, converted);
+        // A flow into an index counts as a timestamp that the program wrote to it.
+        this->append_write(this->body_writes(key), key, converted);
         return x::errors::NIL;
     }
     this->mark_position(key, idx);

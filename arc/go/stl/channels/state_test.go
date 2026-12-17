@@ -1313,6 +1313,35 @@ var _ = Describe("Flows into channels that share an index", func() {
 		)
 	})
 
+	It("Should append the times of a flow with more samples than the others", func() {
+		writeChannel(s, a, telem.NewSeriesV(1.0), telem.NewSeriesV(early))
+		writeChannel(s, b, telem.NewSeriesV(2.0, 3.0), telem.NewSeriesV(early+1, late))
+		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+		Expect(fr.Get(idx).Series[0]).To(
+			MatchSeries(telem.NewSeriesV(early+1, late)),
+		)
+	})
+
+	DescribeTable("Should give the index one timestamp for each sample when a flow "+
+		"writes the index",
+		func(indexFirst bool) {
+			stamp := telem.NewSeriesV(late)
+			if indexFirst {
+				writeChannel(s, idx, stamp, stamp)
+			}
+			writeChannel(s, a, telem.NewSeriesV(1.0), stamp)
+			if !indexFirst {
+				writeChannel(s, idx, stamp, stamp)
+			}
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(a).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0)))
+			Expect(fr.Get(idx).Series).To(HaveLen(1))
+			Expect(fr.Get(idx).Series[0]).To(MatchSeries(stamp))
+		},
+		Entry("index flow first", true),
+		Entry("index flow last", false),
+	)
+
 	It("Should keep the counts apart when the flows differ in samples", func() {
 		writeChannel(s, a, telem.NewSeriesV(1.0, 2.0), telem.NewSeriesV(early, late))
 		writeChannel(s, b, telem.NewSeriesV(3.0), telem.NewSeriesV(early))

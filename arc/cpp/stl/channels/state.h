@@ -70,9 +70,10 @@ class State {
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     std::unordered_map<types::ChannelKey, std::string> names;
     std::unordered_map<types::ChannelKey, Buffer> reads;
-    /// @brief holds this cycle's samples, except body writes to indexed channels.
+    /// @brief holds this cycle's samples, except the writes that unstamped holds.
     std::unordered_map<types::ChannelKey, Series> writes;
-    /// @brief holds body writes to indexed channels until flush_into stamps them.
+    /// @brief holds body writes to indexed channels, and every write to an index,
+    /// until flush_into stamps them.
     std::unordered_map<types::ChannelKey, Series> unstamped;
     /// @brief records where body writes fall among each channel's timestamped writes.
     std::unordered_map<types::ChannelKey, std::vector<Position>> positions;
