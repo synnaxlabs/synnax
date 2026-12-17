@@ -285,8 +285,9 @@ func rootFiles(fs xfs.FS) (heads, logs, parts set.Set[uint64], err error) {
 	return heads, logs, parts, nil
 }
 
-// cleanHeads returns all part IDs and those named by the last usable predecessor. A nil
-// second set means any part may belong to a retained head.
+// cleanHeads returns nil parts only if the root listing fails. Even on a later error,
+// parts contains all listed IDs for the caller to reserve. The named set holds the IDs
+// in the last usable predecessor. If named is nil, a retained head may name any part.
 func cleanHeads(fs xfs.FS, live uint64) (parts, named set.Set[uint64], err error) {
 	heads, logs, parts, err := rootFiles(fs)
 	if err != nil {
