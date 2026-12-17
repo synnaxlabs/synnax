@@ -11,7 +11,9 @@ package release_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/mldsa"
+	"crypto/rand"
 	"crypto/sha512"
 	"encoding/base64"
 	"os"
@@ -152,6 +154,63 @@ var _ = Describe("Run", func() {
 				"-version", "0.63.0",
 				path+"-missing",
 			)).To(MatchError(os.ErrNotExist))
+		})
+
+		Describe("Ed25519", func() {
+			var pub ed25519.PublicKey
+			BeforeEach(func() {
+				var key ed25519.PrivateKey
+				pub, key = MustSucceed2(ed25519.GenerateKey(rand.Reader))
+				seed = base64.StdEncoding.EncodeToString(key.Seed())
+			})
+
+			It("Should sign a file with the Ed25519 seed of the environment", func() {
+				env["RELEASE_ED25519_KEY"] = seed
+				env["RELEASE_ML_DSA_KEY"] = "not a seed"
+				Expect(run(
+					"-alg", "Ed25519",
+					"-kid", "1",
+					"-version", "0.63.0",
+					path,
+				)).To(Succeed())
+				rawURL := base64.RawURLEncoding
+				parts := strings.Split(strings.TrimSpace(stdout.String()), ".")
+				Expect(parts).To(HaveLen(3))
+				Expect(rawURL.DecodeString(parts[0])).To(BeEquivalentTo(
+					`{"alg":"Ed25519","kid":"1","typ":"synnax-release"}`,
+				))
+				Expect(ed25519.Verify(
+					pub,
+					[]byte(parts[0]+"."+parts[1]),
+					MustSucceed(rawURL.DecodeString(parts[2])),
+				)).To(BeTrue())
+				Expect(stdout.String() + stderr.String()).
+					ToNot(ContainSubstring(seed))
+			})
+
+			It("Should fail with no Ed25519 seed", func() {
+				env["RELEASE_ML_DSA_KEY"] = seed
+				Expect(run(
+					"-alg", "Ed25519",
+					"-kid", "1",
+					"-version", "0.63.0",
+					path,
+				)).To(MatchError(ContainSubstring("set RELEASE_ED25519_KEY")))
+			})
+		})
+
+		It("Should reject an unknown algorithm", func() {
+			env["RELEASE_ML_DSA_KEY"] = seed
+			Expect(run(
+				"-alg", "RSA",
+				"-kid", "1",
+				"-version", "0.63.0",
+				path,
+			)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("-alg must be")),
+			))
+			Expect(stdout.String()).To(BeEmpty())
 		})
 
 		DescribeTable(
