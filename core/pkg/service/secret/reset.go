@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	secretDataKeyKey = "sy_secret_data_key"
-	resetPendingKey  = "sy_secrets_key_reset_pending"
+	dataKeyName     = "sy_secret_data_key"
+	resetPendingKey = "sy_secrets_key_reset_pending"
 )
 
 // ResetEncryptionKey starts a reset when k cannot decrypt a data key that db stores for
@@ -39,7 +39,7 @@ func ResetEncryptionKey(
 	if err != nil {
 		return err
 	}
-	keys := append([]string{secretDataKeyKey}, dataKeyKeys...)
+	keys := append([]string{dataKeyName}, dataKeyKeys...)
 	mismatch := false
 	for _, key := range keys {
 		ok, err := opens(db, outer, []byte(key))

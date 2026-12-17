@@ -148,7 +148,7 @@ func openSecretCipher(
 	db *gorp.DB,
 	k EncryptionKey,
 ) (cipher.AEAD, error) {
-	return OpenCipher(ctx, db, k, secretDataKeyKey)
+	return OpenCipher(ctx, db, k, dataKeyName)
 }
 
 // OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
