@@ -10,14 +10,8 @@
 import {
   FreighterError,
   HTTPStatusError,
-  KeyExchangeRefused,
   type Middleware,
-  NoTLS,
   RequestTooLarge,
-  RequiresTLS,
-  Timeout,
-  Unreachable,
-  UntrustedCertificate,
 } from "@synnaxlabs/freighter";
 import { errors, id, runtime, TimeSpan, url, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
@@ -36,6 +30,7 @@ import {
   InvalidLicenseError,
   InvalidTokenError,
   isConnectionError,
+  KeyExchangeRefused,
   LicenseError,
   LicenseFingerprintError,
   LicenseLimitError,
@@ -43,15 +38,21 @@ import {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  NoTLS,
   PasswordExistsError,
   PathError,
   ProviderLinkedError,
   QueryError,
   RepeatedUsernameError,
+  RequiresTLS,
   RouteError,
+  Timeout,
   UnauthorizedError,
   UnexpectedError,
+  Unreachable,
   UnsupportedRuntimeError,
+  UntrustedCertificate,
+  UploadRejectedError,
   ValidationError,
 } from "@/index";
 import { status } from "@/status";
@@ -72,6 +73,7 @@ const NOT_SENT = new Set([
   HTTPStatusError.TYPE,
   RequestTooLarge.TYPE,
   UnsupportedRuntimeError.TYPE,
+  UploadRejectedError.TYPE,
 ]);
 
 // The Core sends sy.internal for a panic. InternalError holds the client's own failure
@@ -174,6 +176,18 @@ describe("error", () => {
       const payload = errors.encode(new NotFoundError("nope"));
       expect(payload.type).toBe(NotFoundError.TYPE);
       expect(payload.data).toBe("nope");
+    });
+
+    test("round trips a refused Sift upload with its heading and reason", () => {
+      const err = new UploadRejectedError("Failed to upload to Sift", "no channels");
+      expect(err.message).toBe("Failed to upload to Sift: no channels");
+      const decoded = errors.decode(errors.encode(err));
+      expect(decoded).toBeInstanceOf(UploadRejectedError);
+      expect(decoded?.message).toBe(err.message);
+      expect((decoded as UploadRejectedError).toStatus()).toEqual({
+        message: "Failed to upload to Sift",
+        description: "no channels",
+      });
     });
 
     test("round trips a synnax error through the registry", () => {
@@ -379,6 +393,34 @@ describe("TLS mismatch", () => {
       ),
     );
   });
+
+  test.each([
+    ["expired", /^The certificate of the Core at .+ has expired\. Renew it/],
+    ["not_yet_valid", /^The certificate of the Core at .+ is not valid yet\. Correct/],
+    ["hostname", /^The certificate of the Core at .+ is not valid for .+\. Connect to/],
+  ] as const)("should name a certificate problem: %s", async (problem, message) => {
+    const cause = new UntrustedCertificate("bad certificate", { problem });
+    const err = await failWith(cause);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty("message", expect.stringMatching(message));
+    expect(err).toHaveProperty("message", expect.not.stringContaining("caCert"));
+    expect(err).toMatchObject({ problem, cause });
+  });
+
+  test.runIf(node)(
+    "should name an expired certificate of a Core with TLS for a client without it",
+    async () => {
+      const cause = new UntrustedCertificate("expired", { problem: "expired" });
+      const err = await failWith(new RequiresTLS("uses TLS", { cause }));
+      expect(RequiresTLS.matches(err)).toBe(true);
+      expect(err).toHaveProperty(
+        "message",
+        expect.stringMatching(
+          /SYNNAX_CLIENT_INSECURE=false\. Its certificate has expired\. Renew it/,
+        ),
+      );
+    },
+  );
 
   test("should name a Core without TLS", async () => {
     const err = await failWith(new NoTLS("no TLS"));

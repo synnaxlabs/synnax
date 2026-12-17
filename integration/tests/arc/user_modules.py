@@ -110,11 +110,11 @@ import ($library $reactive $chain $watcher)
 authority 200
 
 um_start_cmd -> $library.seven() -> um_fn_out
-um_start_cmd => $library.seq
-um_start_cmd => $library.stg
+um_start_cmd => $library.seq()
+um_start_cmd => $library.stg()
 $reactive.describe() -> um_text_out
 um_start_cmd -> $chain_name.value() -> um_chain_out
-um_start_cmd => $chain_name.relay
+um_start_cmd => $chain_name.relay()
 um_start_cmd => $library.plain_copy
 um_start_cmd => $library.scaled_copy
 um_copy_skip_cmd => $library.plain_copy.second

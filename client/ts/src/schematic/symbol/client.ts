@@ -12,6 +12,7 @@ import { array } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import { sizeChecked } from "@/errors";
 import { group } from "@/group";
 import { imex } from "@/imex";
 import { query } from "@/query";
@@ -73,6 +74,7 @@ const emptyZ = z.object({});
 const exportGroupReqZ = z.object({ key: group.keyZ, encoding: imex.encodingZ });
 const importGroupResZ = z.object({ group: group.groupZ });
 const deleteGroupReqZ = z.object({ key: group.keyZ });
+const retrieveLinesResZ = z.object({ lines: builtinZ.array() });
 const retrieveBuiltinsResZ = z.object({ builtins: builtinZ.array() });
 
 /** A symbol to create. Its group places it; with no group it sits in none. */
@@ -102,6 +104,8 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Symbol, Action>;
   /** Builds requests that move symbols between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -157,6 +161,7 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/schematic/symbol/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   async create(options: CreateParams): Promise<Symbol>;
@@ -242,15 +247,21 @@ export class Client extends query.Retriever<
    * group and imports every member in a single transaction, so a failure leaves nothing
    * behind.
    * @returns the created group.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
+   * because of its size.
    * @throws {ValidationError} if the manifest is missing, malformed, or of another
    * bundle kind, if two member names collide, or if a member is not a symbol.
    */
   async importGroup(data: UploadBody): Promise<group.Group> {
-    const res = await this.cfg.file.upload(
-      "/schematic/symbol/group/import",
-      data,
-      { encoding: "ZIP" },
-      importGroupResZ,
+    const res = await sizeChecked(
+      async () =>
+        await this.cfg.file.upload(
+          "/schematic/symbol/group/import",
+          data,
+          { encoding: "ZIP" },
+          importGroupResZ,
+        ),
+      "file",
     );
     this.cfg.groupStore.set(res.group);
     return res.group;
@@ -299,5 +310,16 @@ export class Client extends query.Retriever<
       retrieveBuiltinsResZ,
     );
     return res.builtins;
+  }
+
+  /** Returns the schematic line kinds that the Core ships and the states they read. */
+  async retrieveLines(): Promise<Builtin[]> {
+    const res = await this.cfg.unary.send(
+      "/schematic/symbol/retrieve-builtins",
+      {},
+      emptyZ,
+      retrieveLinesResZ,
+    );
+    return res.lines;
   }
 }

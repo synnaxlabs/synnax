@@ -38,6 +38,9 @@ class StatusCache {
         synnax::task::Status status;
         /// @brief true once the task has left this Driver. Guarded by mu.
         bool dropped = false;
+        /// @brief the statuses that a cancel cut since the Core last took one, in
+        /// order. Guarded by mu.
+        std::vector<synnax::task::Status> cut;
     };
 
     const synnax::status::Client client;
@@ -72,6 +75,12 @@ public:
     /// @returns the first error of the writes. An error does not stop the writes of the
     /// other tasks, and leaves the cache stale.
     [[nodiscard]] x::errors::Error resend();
+
+    /// @brief writes with client the statuses whose writes ended with
+    /// x::errors::CANCELLED, as they were, so a stop that cancels the calls of the
+    /// first client still reports how each task ended. Gives up at the first error
+    /// that is not a refusal of one status.
+    void send_cut(const synnax::status::Client &client);
 
     /// @brief returns true when a write failed, a re-send included, and no re-send has
     /// started since.

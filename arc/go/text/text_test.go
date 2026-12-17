@@ -5205,13 +5205,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				sensor_chan -> controller(sensor_chan, 100.0)`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					node := findNodeByKey(inter.Nodes, "controller_0")
 					Expect(node.Inputs).To(HaveLen(2))
@@ -5244,13 +5238,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				sensor -> filter() -> transform()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					Expect(inter.Nodes).To(HaveLen(3))
 					Expect(inter.Edges).To(HaveLen(2))
@@ -5326,13 +5314,7 @@ time.wait(duration=500ms) -> output`
 				func display() {value f64} {}
 
 				temp -> display()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
 				channelNode := findNodeByKey(inter.Nodes, "on_temp_0")
 				Expect(channelNode.Outputs).To(HaveLen(1))
@@ -5400,13 +5382,7 @@ time.wait(duration=500ms) -> output`
 				    high: alarm(),
 				    low: logger()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					Expect(inter.Nodes).To(HaveLen(4))
 					Expect(inter.Edges).To(HaveLen(3))
@@ -5501,13 +5477,7 @@ time.wait(duration=500ms) -> output`
 				signal > 1.0 -> select() -> {
 				    true: 1.0 -> scale(k=one()): b
 				} -> mix()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 					k := MustBeOk(findNodeByKey(inter.Nodes, "scale_0").Inputs.Get("k"))
 					Expect(k.Type.Kind).To(Equal(types.KindVarRef))
 					constKey := findNodeByType(inter.Nodes, "constant").Key
@@ -5551,13 +5521,7 @@ time.wait(duration=500ms) -> output`
 				signal -> demux(threshold=100.0) -> {
 				    high: doubler(): nosuch
 				} -> mix()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeFalse())
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
 					Expect(diagnostics.String()).To(
 						ContainSubstring("does not have parameter 'nosuch'"),
 					)
@@ -5591,13 +5555,7 @@ time.wait(duration=500ms) -> output`
 				signal -> demux(threshold=100.0) -> {
 				    high: amplify() -> display()
 				}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
 				Expect(inter.Nodes).To(HaveLen(4))
 				Expect(inter.Edges).To(HaveLen(3))
@@ -5644,13 +5602,7 @@ time.wait(duration=500ms) -> output`
 				signal -> demux(threshold=100.0) -> {
 				    high: amplify() => display()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// The routed output feeds the first node continuously...
 					Expect(findEdgeBySourceParam(inter.Edges, "high").Kind).
@@ -5695,13 +5647,7 @@ time.wait(duration=500ms) -> output`
 				signal -> demux(threshold=100.0) -> {
 				    high: filter() -> amplify() => sink()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					edgeFrom := func(node string) ir.Edge {
 						for _, e := range inter.Edges {
@@ -5757,13 +5703,7 @@ time.wait(duration=500ms) -> output`
 				signal -> demux(threshold=100.0) -> {
 				    high: stage { mark(ch=counter) }
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					outputSet := make(set.Set[ir.Handle])
 					for _, n := range inter.Nodes {
@@ -5819,13 +5759,7 @@ time.wait(duration=500ms) -> output`
 				flag -> select() -> {
 				    false: vlv_cmd
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					selectNode := findNodeByType(inter.Nodes, "select")
 					falseEdge := findEdgeBySourceParam(inter.Edges, "false")
@@ -5856,13 +5790,7 @@ time.wait(duration=500ms) -> output`
 				flag -> select() -> {
 				    true: alarm()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					selectNode := findNodeByType(inter.Nodes, "select")
 					alarm := findTopLevelScope(inter, "alarm")
@@ -5893,13 +5821,7 @@ time.wait(duration=500ms) -> output`
 				flag -> select() -> {
 				    true: true => alarm()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					selectNode := findNodeByType(inter.Nodes, "select")
 					trueEdge := findEdgeBySourceParam(inter.Edges, "true")
@@ -6050,13 +5972,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				sensor -> filter() => transform()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
 				Expect(inter.Root.Strata).To(HaveLen(3))
 				Expect(inter.Root.Strata[0][0].Key()).To(Equal("on_sensor_0"))
@@ -6092,13 +6008,7 @@ time.wait(duration=500ms) -> output`
 				    high: alarm(),
 				    low: logger()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					Expect(inter.Root.Strata).To(HaveLen(3))
 					Expect(inter.Root.Strata[0][0].Key()).To(Equal("on_signal_0"))
@@ -6138,13 +6048,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				input_chan -> double() -> output_chan`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					Expect(inter.Nodes).To(HaveLen(3))
 
@@ -6179,13 +6083,7 @@ time.wait(duration=500ms) -> output`
 					},
 				}
 				source := `chan1 -> chan2`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
 				Expect(inter.Nodes).To(HaveLen(2))
 				Expect(inter.Nodes[0].Type).To(Equal("on"))
@@ -6228,13 +6126,7 @@ time.wait(duration=500ms) -> output`
 				    high: high_chan,
 				    low: low_chan
 				}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
 				Expect(inter.Nodes).To(HaveLen(4))
 
@@ -6286,13 +6178,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				trigger => main()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// The channel read is the only node; the scope activation is
 					// stamped directly on main's Scope (no synthesized entry
@@ -6338,13 +6224,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				trigger => main()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// Only the trigger read exists; stages are Scope members,
 					// not IR nodes.
@@ -6374,13 +6254,7 @@ time.wait(duration=500ms) -> output`
 				sequence empty() {}
 
 				trigger => empty()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeFalse())
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
 					Expect(diagnostics.String()).To(ContainSubstring("no steps"))
 				},
 			)
@@ -6430,13 +6304,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					hold := findMember(main, "hold").Scope
@@ -6492,13 +6360,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					hold := findMember(main, "hold").Scope
@@ -6551,13 +6413,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					hold := findMember(main, "hold").Scope
@@ -6608,13 +6464,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					hold := findMember(main, "hold").Scope
@@ -6660,13 +6510,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Mode).To(Equal(ir.ScopeModeParallel))
@@ -6714,13 +6558,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					perHandle := map[ir.Handle]int{}
@@ -6771,13 +6609,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					for _, t := range main.Transitions {
@@ -6823,13 +6655,7 @@ time.wait(duration=500ms) -> output`
 				        false: stage { "false_branch" -> log_str }
 				    }
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Activations).To(HaveLen(1),
@@ -6866,13 +6692,7 @@ time.wait(duration=500ms) -> output`
 				    1 -> ch_a
 				    "fired" -> log
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					var synth *ir.Scope
 					for _, stratum := range inter.Root.Strata {
@@ -6922,13 +6742,7 @@ time.wait(duration=500ms) -> output`
 				    1 -> ch_a
 				    2 -> ch_b
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					var synth *ir.Scope
 					for _, stratum := range inter.Root.Strata {
@@ -6978,13 +6792,7 @@ time.wait(duration=500ms) -> output`
 					source := `
 				trigger => stage { 1 -> yes_ch }
 				other => stage { 1 -> no_ch }`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					var synths []*ir.Scope
 					for _, stratum := range inter.Root.Strata {
@@ -7033,13 +6841,7 @@ time.wait(duration=500ms) -> output`
 					source := `
 				trigger => stage { "yes_anonymous" -> log }
 				trigger -> sink`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					var synths []*ir.Scope
 					for _, stratum := range inter.Root.Strata {
@@ -7087,13 +6889,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Mode).To(Equal(ir.ScopeModeParallel))
@@ -7131,13 +6927,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					perHandle := map[ir.Handle]int{}
@@ -7186,13 +6976,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(BeEmpty(),
@@ -7230,13 +7014,7 @@ time.wait(duration=500ms) -> output`
 				stage main() {
 				    flag => stage { "true_branch" -> log_str }
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Activations).To(HaveLen(1),
@@ -7266,13 +7044,7 @@ time.wait(duration=500ms) -> output`
 				trigger => stage {
 				    1 => stage { 1 -> inner_ch }
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					outer := findMember(inter.Root, "__inline_0").Scope
 					inner := findMember(*outer, "__inline_1").Scope
@@ -7308,13 +7080,7 @@ time.wait(duration=500ms) -> output`
 				        1 -> second_out
 				    }
 				}` + runMain
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(BeEmpty())
@@ -7377,13 +7143,7 @@ time.wait(duration=500ms) -> output`
 				    high: alarm(),
 				    low: high_chan
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// on node for signal + demux node + write node for the `low`
 					// branch. The `high` branch is an activation of alarm.
@@ -7458,13 +7218,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// The `=> second` edge becomes a Transition on main whose
 					// on-handle fires from the comparison node.
@@ -7549,13 +7303,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// The transition must live on `main` (the frame whose
 					// memberKeys contain `second`), not on the anonymous nested
@@ -7613,13 +7361,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    outer()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// The jump must land on `inner` (innermost sibling that
 					// owns `target`), not on `outer`. outer carries only the
@@ -7724,13 +7466,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// Count transitions across main's frame and the inner anon
 					// sequence's frame — the total must be 1.
@@ -7766,13 +7502,7 @@ time.wait(duration=500ms) -> output`
 				stage {
 				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(1),

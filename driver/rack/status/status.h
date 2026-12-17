@@ -121,17 +121,22 @@ with_alerts(const Health &health, const std::vector<std::shared_ptr<Alert>> &ale
 }
 
 /// @brief returns the health that the first raised notice of notices raised when health
-/// is a success. An error health gets the description of each raised notice, so the
-/// error cannot hide it. Other healths are returned unchanged.
+/// is a success. That health, or an error health, gets the description of each other
+/// raised notice, so it cannot hide them. Other healths are returned unchanged.
 inline Health
 with_notices(const Health &health, const std::vector<std::shared_ptr<Alert>> &notices) {
-    if (health.variant == ::synnax::status::VARIANT_SUCCESS)
-        return with_alerts(health, notices);
-    if (health.variant != ::synnax::status::VARIANT_ERROR) return health;
+    if (health.variant != ::synnax::status::VARIANT_SUCCESS &&
+        health.variant != ::synnax::status::VARIANT_ERROR)
+        return health;
     auto out = health;
-    for (const auto &notice: notices)
-        if (const auto raised = notice->get())
+    for (const auto &notice: notices) {
+        const auto raised = notice->get();
+        if (!raised) continue;
+        if (out.variant == ::synnax::status::VARIANT_SUCCESS)
+            out = *raised;
+        else
             out.description += " " + raised->description;
+    }
     return out;
 }
 
@@ -223,6 +228,8 @@ public:
                 .owner = synnax::rack::resource_id(this->rack_key),
             };
             if (const auto err = this->hold.client->statuses.set(status); err) {
+                // The Driver stops, and the stop of this task comes next.
+                if (err.matches(x::errors::CANCELLED)) continue;
                 LOG(ERROR) << "[rack_status] error updating status: " << err;
                 // Task status writes also fail while the Core is out of reach.
                 resend_pending = true;

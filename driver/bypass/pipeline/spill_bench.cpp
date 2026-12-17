@@ -274,6 +274,36 @@ void claim(benchmark::State &state) {
     std::filesystem::remove_all(dir);
 }
 
+/// @brief the time to open a spool that holds state.range(0) segments of one frame,
+/// as a Driver does at its start.
+void open(benchmark::State &state) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("open_" + x::uuid::create().to_string());
+    {
+        auto [sp, err] = spool::Spool::open({.dir = dir});
+        if (err) throw std::runtime_error(err.message());
+        const auto fr = make_frame(1, 1);
+        const spool::Header header{
+            .cluster = x::uuid::create(),
+            .channels = {1},
+            .indexes = {0},
+            .data_types = {x::telem::FLOAT32_T},
+            .task = x::uuid::create(),
+        };
+        for (std::int64_t i = 0; i < state.range(0); i++) {
+            auto [writer, w_err] = sp->open_writer(header);
+            static_cast<void>(writer->write(fr));
+            static_cast<void>(writer->close());
+        }
+    }
+    for (auto _: state) {
+        auto [sp, err] = spool::Spool::open({.dir = dir});
+        if (err) throw std::runtime_error(err.message());
+        benchmark::DoNotOptimize(sp);
+    }
+    std::filesystem::remove_all(dir);
+}
+
 /// @brief a Core writer that records the time from each write() of the forwarder to
 /// its arrival.
 class LatencyFactory final : public ::driver::pipeline::WriterFactory {
@@ -531,6 +561,7 @@ BENCHMARK(first_live)
     ->UseManualTime()
     ->Iterations(3);
 BENCHMARK(claim)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMillisecond);
+BENCHMARK(open)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMillisecond);
 BENCHMARK(offset_commit)->Unit(benchmark::kMillisecond)->Iterations(200);
 BENCHMARK(spool_codec)
     ->Args({10, 1, 0})

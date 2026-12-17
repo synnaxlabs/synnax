@@ -34,6 +34,19 @@ export const newIndexedPair = async (
   return [index, data];
 };
 
+/**
+ * @returns the output channel of a new calculation that runs expression. The output
+ * takes name when given.
+ */
+export const newCalculatedChannel = async (
+  client: Synnax,
+  expression: string,
+  name: string = id.create(),
+): Promise<channel.Channel> => {
+  const { output } = await client.calculations.create({ name, expression });
+  return await client.channels.retrieve(output);
+};
+
 /** @returns a new virtual channel, in folder when given, or at the top. */
 export const newVirtualChannel = async (
   client: Synnax,
@@ -116,3 +129,18 @@ export const retrievesOf = (count: RequestCount, keys: channel.Key[]): unknown[]
     const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
     return named == null || named.some((key) => keys.includes(key));
   });
+
+/** Counts the writes to the key, echoes that leave its record as it was included. */
+export const countWrites = (
+  store: channel.Client["store"],
+  key: channel.Key,
+): { count: () => number; release: () => void } => {
+  let count = 0;
+  const release = store.hold({
+    held: () => [key],
+    written: (keys) => {
+      if (keys.includes(key)) count++;
+    },
+  });
+  return { count: () => count, release };
+};

@@ -88,7 +88,7 @@ type Service struct {
 	// checks holds the check of each action batch that a transaction attaches.
 	checks *gorp.Attachment[batchCheck[Key]]
 	// outputChecks holds the check of each channel action batch that announces the
-	// calculation fields of an output.
+	// calculation key of an output.
 	outputChecks *gorp.Attachment[batchCheck[channel.Key]]
 	// repicks holds each Repick that a transaction attaches.
 	repicks *gorp.Attachment[Repick]

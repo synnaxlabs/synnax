@@ -14,6 +14,7 @@ import { type RefObject, useEffect } from "react";
 
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
+import { Gesture } from "@/schematic/gesture";
 import { Node } from "@/schematic/node";
 import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
@@ -76,8 +77,6 @@ export const useSplice = (
     let frame = 0;
     const nodes = () => store.nodesStore.getState().nodeLookup;
     const dom = () => store.optionsStore.getState().domNode;
-    const inside = (e: Event): boolean =>
-      e.target instanceof globalThis.Node && dom()?.contains(e.target) === true;
 
     const tube = Edge.Lines.tubeWidth(Edge.REGISTRY.pipe.defaultConfig().strokeWidth);
 
@@ -261,7 +260,8 @@ export const useSplice = (
     const onPointerDown = (e: PointerEvent): void => {
       drop();
       release();
-      if (e.button !== 0 || !inside(e) || !(e.target instanceof Element)) return;
+      if (e.button !== 0 || !Gesture.inside(dom(), e) || !(e.target instanceof Element))
+        return;
       if (e.target.closest(".react-flow__handle") != null) return;
       const id = e.target.closest(".react-flow__node")?.getAttribute("data-id");
       const node = id == null ? undefined : nodes().get(id);
@@ -287,7 +287,7 @@ export const useSplice = (
     };
 
     const onDrop = (e: DragEvent): void => {
-      if (!inside(e)) return;
+      if (!Gesture.inside(dom(), e)) return;
       watch({
         key: null,
         from: null,

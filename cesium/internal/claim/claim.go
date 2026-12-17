@@ -10,13 +10,15 @@
 // Package claim tracks the time ranges that the writers of one channel hold. An open
 // that is not bounded joins the region its time range reaches, and shares the region's
 // resource. A claim holds no authority: every holder may use the resource. A hold keeps
-// every writer off a time range until it releases.
+// every writer off a time range until it releases. An idle claim holds no time until
+// MoveStart or Start gives it a start, and Idle makes a claim idle again.
 package claim
 
 import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -91,10 +93,18 @@ type Config[R any] struct {
 	//
 	// [REQUIRED]
 	Open func() (R, error)
-	// TimeRange is the time range of the claim.
+	// TimeRange is the time range of the claim. For an idle claim, Start does not
+	// apply.
 	//
 	// [REQUIRED]
 	TimeRange telem.TimeRange
+	// Idle makes the claim hold no time until MoveStart or Start gives it a start. An
+	// idle claim opens beside every hold and claim. Unless it is bounded, it joins the
+	// region that
+	// ends where TimeRange ends, and later opens with that end join it.
+	//
+	// [OPTIONAL] Defaults to false.
+	Idle bool
 	// Holder names the holder of the claim in a HeldError. The Set stores it and copies
 	// it into HeldError, and never reads, compares, or orders by it.
 	//
@@ -119,6 +129,9 @@ type Set[R any] struct {
 type Claim[R any] struct {
 	region *region[R]
 	holder any
+	// started is true once the claim has a start of its own, from its open or from
+	// Start. The region is then not idle. Guarded by region.set.mu.
+	started bool
 }
 
 type region[R any] struct {
@@ -130,14 +143,38 @@ type region[R any] struct {
 	pending   chan struct{}
 	timeRange telem.TimeRange
 	bounded   bool
+	// idle is true until a claim gives the region a start. Until then, the region holds
+	// no time, and only the end of timeRange applies.
+	idle bool
+	// moved is true once MoveStart ran since the region was last idle, so the resource
+	// can hold data.
+	moved bool
 	// use serializes the holders of the region in Use.
 	use sync.Mutex
+	// later holds the functions of UseLater that wait for use, and waiting is their
+	// count. laterMu guards later.
+	laterMu sync.Mutex
+	later   []func(R)
+	waiting atomic.Int64
 }
 
 type hold struct {
 	timeRange telem.TimeRange
 	// released closes when the hold releases.
 	released chan struct{}
+}
+
+// reachedBy returns true when an open of cfg meets r. The caller must hold r.set.mu.
+func (r *region[R]) reachedBy(cfg Config[R]) bool {
+	if r.idle || cfg.Idle {
+		return !r.bounded && !cfg.Bounded && r.timeRange.End == cfg.TimeRange.End
+	}
+	return (!r.bounded || cfg.Bounded) && r.timeRange.OverlapsWith(cfg.TimeRange)
+}
+
+// holds returns true when r holds time in tr. The caller must hold r.set.mu.
+func (r *region[R]) holds(tr telem.TimeRange) bool {
+	return !r.idle && r.timeRange.OverlapsWith(tr)
 }
 
 // Open opens a claim on cfg.TimeRange. It joins the region the time range reaches, or
@@ -174,12 +211,12 @@ func (s *Set[R]) joinOrCreate(cfg Config[R]) (
 ) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if h := s.holdAt(cfg.TimeRange); h != nil {
+	if h := s.holdAt(cfg.TimeRange); h != nil && !cfg.Idle {
 		return nil, nil, h.released, nil
 	}
 	var joined *region[R]
 	for _, r := range s.regions {
-		if (r.bounded && !cfg.Bounded) || !r.timeRange.OverlapsWith(cfg.TimeRange) {
+		if !r.reachedBy(cfg) {
 			continue
 		}
 		if r.pending != nil {
@@ -225,6 +262,7 @@ func (s *Set[R]) insertOpening(cfg Config[R]) *region[R] {
 		claims:    set.New[*Claim[R]](),
 		timeRange: cfg.TimeRange,
 		bounded:   cfg.Bounded,
+		idle:      cfg.Idle,
 		pending:   make(chan struct{}),
 	}
 	s.regions = append(s.regions, r)
@@ -243,8 +281,14 @@ func (r *region[R]) wake() {
 
 // add adds a claim of cfg to r. The caller must hold r.set.mu.
 func (r *region[R]) add(cfg Config[R]) *Claim[R] {
-	c := &Claim[R]{region: r, holder: cfg.Holder}
-	r.timeRange = r.timeRange.Union(cfg.TimeRange)
+	c := &Claim[R]{region: r, holder: cfg.Holder, started: !cfg.Idle}
+	switch {
+	case cfg.Idle:
+	case r.idle:
+		r.timeRange, r.idle = cfg.TimeRange, false
+	default:
+		r.timeRange = r.timeRange.Union(cfg.TimeRange)
+	}
 	r.claims.Add(c)
 	return c
 }
@@ -273,7 +317,7 @@ func (s *Set[R]) hold(
 		return nil, h.released, nil
 	}
 	for _, r := range s.regions {
-		if !r.timeRange.OverlapsWith(tr) {
+		if !r.holds(tr) {
 			continue
 		}
 		if r.pending != nil {
@@ -327,7 +371,7 @@ func (s *Set[R]) resourceAt(
 		wait = h.released
 	}
 	for _, r := range s.regions {
-		if !r.timeRange.OverlapsWith(tr) {
+		if !r.holds(tr) {
 			continue
 		}
 		if r.pending != nil {
@@ -349,37 +393,149 @@ func (c *Claim[R]) Resource() R { return c.region.resource }
 // are serialized across the claims of the region. f must not call Use on a claim of the
 // same region.
 func (c *Claim[R]) Use(f func(R) error) error {
+	defer c.region.runLater()
 	c.region.use.Lock()
 	defer c.region.use.Unlock()
 	return f(c.region.resource)
 }
 
+// UseLater calls f as Use does, and never waits for another holder. While one is in
+// Use, that holder calls f at the end of its Use, which can be after c releases.
+func (c *Claim[R]) UseLater(f func(R)) {
+	r := c.region
+	r.laterMu.Lock()
+	r.later = append(r.later, f)
+	r.waiting.Add(1)
+	r.laterMu.Unlock()
+	r.runLater()
+}
+
+// runLater runs the functions that wait for r.use, unless a holder has it, which then
+// runs them. The caller must not hold r.use.
+func (r *region[R]) runLater() {
+	for r.waiting.Load() > 0 && r.use.TryLock() {
+		r.laterMu.Lock()
+		later := r.later
+		r.later = nil
+		r.waiting.Add(-int64(len(later)))
+		r.laterMu.Unlock()
+		for _, f := range later {
+			f(r.resource)
+		}
+		r.use.Unlock()
+	}
+}
+
 // MoveStart moves the start of the claim's region to start, which frees any time before
 // it. It returns an error that wraps ErrHeld and validate.ErrValidation when the region
 // would reach another region or a hold. A bounded region only moves back, and a start
-// at or after the end of the region does nothing.
+// at or after the end of the region does nothing. An idle region takes start as its
+// first start, after it waits for each hold that it would reach, so the caller must not
+// hold a lock that the holder needs. A bounded one then covers one nanosecond.
 func (c *Claim[R]) MoveStart(start telem.TimeStamp) error {
+	for {
+		wait, err := c.moveStart(start)
+		if wait == nil {
+			return err
+		}
+		<-wait
+	}
+}
+
+func (c *Claim[R]) moveStart(start telem.TimeStamp) (wait <-chan struct{}, err error) {
 	s := c.region.set
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := c.region
+	if r.idle {
+		if wait, err = r.begin(start); wait == nil && err == nil {
+			r.moved = true
+		}
+		return wait, err
+	}
+	r.moved = true
 	if start.Before(r.timeRange.Start) {
-		return s.resize(r, start.Range(r.timeRange.End))
+		return nil, s.resize(r, start.Range(r.timeRange.End))
 	}
 	if !r.bounded && start.Before(r.timeRange.End) {
 		r.timeRange.Start = start
 	}
-	return nil
+	return nil, nil
+}
+
+// begin gives r, which is idle, its first start, or returns the released channel of a
+// hold that r would reach. The caller must hold r.set.mu.
+func (r *region[R]) begin(start telem.TimeStamp) (wait <-chan struct{}, err error) {
+	first := start.Range(r.timeRange.End)
+	if r.bounded {
+		first = start.SpanRange(telem.Nanosecond)
+	}
+	if h := r.set.holdAt(first); h != nil {
+		return h.released, nil
+	}
+	if err = r.set.resize(r, first); err == nil {
+		r.idle = false
+	}
+	return nil, err
+}
+
+// Start gives the claim a start of its own, as an open that is not idle does. An idle
+// region takes start as MoveStart does. Any other region keeps its time range, and
+// stays claimed until the claim releases or calls Idle.
+func (c *Claim[R]) Start(start telem.TimeStamp) error {
+	for {
+		wait, err := c.start(start)
+		if wait == nil {
+			return err
+		}
+		<-wait
+	}
+}
+
+func (c *Claim[R]) start(start telem.TimeStamp) (wait <-chan struct{}, err error) {
+	r := c.region
+	r.set.mu.Lock()
+	defer r.set.mu.Unlock()
+	if r.idle {
+		if wait, err = r.begin(start); wait != nil || err != nil {
+			return wait, err
+		}
+	}
+	c.started = true
+	return nil, nil
+}
+
+// Idle makes the claim and its region hold no time again, as before MoveStart or Start
+// gave the region its first start. It returns false, and changes nothing, when another
+// claim of the region has a start of its own. Call it only in Use or UseLater, and only
+// while the resource holds no data that the region must protect.
+func (c *Claim[R]) Idle() bool {
+	r := c.region
+	r.set.mu.Lock()
+	defer r.set.mu.Unlock()
+	return r.makeIdle(c)
+}
+
+// makeIdle makes c and r idle, and returns false when another claim of r has a start of
+// its own. The caller must hold r.set.mu.
+func (r *region[R]) makeIdle(c *Claim[R]) bool {
+	for o := range r.claims {
+		if o != c && o.started {
+			return false
+		}
+	}
+	c.started, r.idle, r.moved = false, true, false
+	return true
 }
 
 // Reach moves the end of the claim's region forward to end. It does nothing when the
-// region already reaches end. It returns an error that wraps ErrHeld and
+// region already reaches end or is idle. It returns an error that wraps ErrHeld and
 // validate.ErrValidation when the region would reach another region or a hold.
 func (c *Claim[R]) Reach(end telem.TimeStamp) error {
 	s := c.region.set
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !end.After(c.region.timeRange.End) {
+	if c.region.idle || !end.After(c.region.timeRange.End) {
 		return nil
 	}
 	return s.resize(c.region, c.region.timeRange.Start.Range(end))
@@ -394,7 +550,7 @@ func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 		if o == r || (o.bounded && !r.bounded) {
 			continue
 		}
-		if o.timeRange.OverlapsWith(grown) {
+		if o.holds(grown) {
 			return heldBy(o, grown, true)
 		}
 	}
@@ -405,16 +561,20 @@ func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 // Release releases the claim, which the caller must do once. When the claim is the last
 // of its region, Release calls closeLast with the resource of the region and returns
 // its error: a Set closes no resource itself. closeLast runs with no lock held, and may
-// grow the region with Reach on the claim. Until closeLast returns, opens, holds, and
-// ResourceAt on the time range of the region wait, as they wait for a region that is
-// opening.
+// grow the region with Reach on the claim. When other claims stay, none of them has a
+// start of its own, and no claim called MoveStart, the region is idle again. Until
+// closeLast returns, opens, holds, and ResourceAt on the time range of the region wait,
+// as they wait for a region that is opening.
 func (c *Claim[R]) Release(closeLast func(R) error) error {
 	r := c.region
 	r.set.mu.Lock()
 	r.claims.Remove(c)
 	last := len(r.claims) == 0
-	if last {
+	switch {
+	case last:
 		r.pending = make(chan struct{})
+	case !r.moved:
+		r.makeIdle(c)
 	}
 	r.set.mu.Unlock()
 	if !last {

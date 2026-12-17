@@ -11,6 +11,7 @@ package checkpoint
 
 import (
 	"context"
+	"math"
 	"sync"
 	"time"
 
@@ -54,8 +55,8 @@ type Config struct {
 	// failed step: the write of the head and its parts, or the removal of the heads,
 	// logs, and parts that the head no longer needs, which ErrCleanFailed marks. After
 	// a failed removal the head stands, and the next switch tries the removal again.
-	// The clean against Live reports here too. It runs on the step of the owner or as
-	// Run returns, and must return at once.
+	// The clean against Live reports here too. It runs on the step of the owner, and
+	// must return at once.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
@@ -86,13 +87,18 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	PartSize int
-	// Live is the generation of the head that recovery opened. Before its first switch,
-	// the owner cleans the root against it, as each switch does, so a part that a crash
-	// left is gone before a switch writes a part of its identity. Zero means no such
-	// clean.
+	// Live is the generation of the head that recovery opened. Before the first switch,
+	// the owner removes unused parts and reserves the IDs that retained heads may name.
+	// Zero skips this step.
 	//
 	// [OPTIONAL]
 	Live uint64
+	// After closes once the owner may stop. After the context of Run is done, the
+	// owner runs the work that comes until After closes, then stops. A nil After stops
+	// the owner as soon as the context is done.
+	//
+	// [OPTIONAL]
+	After <-chan struct{}
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -119,7 +125,6 @@ func (c Config) validate() error {
 type Owner struct {
 	cfg  Config
 	wake chan struct{}
-	exit chan struct{}
 	mu   struct {
 		sync.Mutex
 		prepare []uint64
@@ -131,8 +136,8 @@ type Owner struct {
 	stepped chan bool
 	// index holds the parts that the last head names. Only a step touches it.
 	index *Index
-	// cleaned is true once the clean against the head of recovery ran.
-	cleaned bool
+	// listed is true once the first switch can allocate part IDs.
+	listed bool
 }
 
 // New returns an owner of cfg.
@@ -143,15 +148,20 @@ func New(cfg Config) (*Owner, error) {
 	o := &Owner{
 		cfg:     cfg,
 		wake:    make(chan struct{}, 1),
-		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
 		index:   cfg.Parts,
+		listed:  cfg.Live == 0,
 	}
 	if o.index == nil {
 		o.index = &Index{}
 	}
 	if o.cfg.PartSize == 0 {
 		o.cfg.PartSize = defaultPartSize
+	}
+	if o.cfg.After == nil {
+		after := make(chan struct{})
+		close(after)
+		o.cfg.After = after
 	}
 	if o.cfg.Live != 0 {
 		// The first step cleans the root against the head of recovery.
@@ -217,45 +227,31 @@ func (o *Owner) disarm() {
 	}
 }
 
-// Run runs one step of the owner each time work is queued, until Close or until ctx is
-// done. While it runs, it calls Switch once SwitchInterval passes from its start or
-// from the last Head. It returns the error of ctx, or nil at Close. When ctx ends, Run
-// reports each queued log file to OnPrepared and each queued head to OnFailed, with the
-// error of ctx.
-func (o *Owner) Run(ctx context.Context) error {
-	defer close(o.exit)
+// Run runs one step of the owner each time work is queued. Once ctx is done, it goes on
+// until After closes, then runs the queued work and returns. While it runs, it calls
+// Switch once SwitchInterval passes from its start or from the last Head.
+func (o *Owner) Run(ctx context.Context) {
 	o.mu.Lock()
 	o.armLocked()
 	o.mu.Unlock()
 	defer o.disarm()
+	var after <-chan struct{}
+	done := ctx.Done()
 	for {
-		if err := ctx.Err(); err != nil {
-			o.drop(err)
-			return err
-		}
 		select {
-		case <-ctx.Done():
+		case <-done:
+			done, after = nil, o.cfg.After
 			continue
+		case <-after:
+			o.mu.Lock()
+			o.mu.closed = true
+			o.mu.Unlock()
 		case <-o.wake:
 		}
 		o.cfg.Executor(o.run)
 		if <-o.stepped {
-			return nil
+			return
 		}
-	}
-}
-
-// drop takes the queued work out of o and reports each item to its hook with err.
-func (o *Owner) drop(err error) {
-	o.mu.Lock()
-	prepare, heads := o.mu.prepare, o.mu.heads
-	o.mu.prepare, o.mu.heads = nil, nil
-	o.mu.Unlock()
-	for _, next := range prepare {
-		o.cfg.OnPrepared(next, err)
-	}
-	for _, h := range heads {
-		o.cfg.OnFailed(h.generation, errors.Wrapf(err, writeFailed, h.generation))
 	}
 }
 
@@ -265,12 +261,9 @@ func (o *Owner) run() {
 	prepare, heads, closed := o.mu.prepare, o.mu.heads, o.mu.closed
 	o.mu.prepare, o.mu.heads = nil, nil
 	o.mu.Unlock()
-	if !o.cleaned {
-		o.cleaned = true
-		if o.cfg.Live != 0 {
-			if err := clean(o.cfg.FS, o.cfg.Live, o.index.ids()); err != nil {
-				o.cfg.OnFailed(o.cfg.Live, cleanFailed(err, o.cfg.Live))
-			}
+	if !o.listed {
+		if err := o.clean(o.cfg.Live); err != nil {
+			o.cfg.OnFailed(o.cfg.Live, cleanFailed(err, o.cfg.Live))
 		}
 	}
 	for _, next := range prepare {
@@ -296,12 +289,49 @@ func cleanFailed(err error, generation uint64) error {
 	), ErrCleanFailed)
 }
 
+func (o *Owner) clean(live uint64) error {
+	parts, kept, err := cleanHeads(o.cfg.FS, live)
+	if parts == nil {
+		return err
+	}
+	if kept != nil {
+		kept.Add(o.index.ids().Slice()...)
+		if err = removeParts(o.cfg.FS, parts, kept); err == nil {
+			parts = kept
+		}
+	}
+	if o.listed {
+		return err
+	}
+	o.listed = true
+	// A skipped head or a failed clean can leave IDs above the recovered limit.
+	for id := range parts {
+		if id == math.MaxUint64 {
+			o.index.limit = id
+			break
+		}
+		o.index.limit = max(o.index.limit, id+1)
+	}
+	return err
+}
+
 // write writes the parts that the switch of h needs, then the head, then cleans the
 // root. Its error names the step that failed. When a failed write leaves no head of the
 // attempt, write removes the parts of the attempt and syncs the root. A failed write
 // keeps the index of the last head.
 func (o *Owner) write(h head) error {
-	pl := o.plan(h.snapshot)
+	if !o.listed {
+		if err := o.clean(o.cfg.Live); err != nil {
+			if !o.listed {
+				return errors.Wrapf(err, writeFailed, h.generation)
+			}
+			o.cfg.OnFailed(o.cfg.Live, cleanFailed(err, o.cfg.Live))
+		}
+	}
+	pl, err := o.plan(h.snapshot)
+	if err != nil {
+		return errors.Wrapf(err, writeFailed, h.generation)
+	}
 	// The identities of a failed attempt stay used: its parts may stay on disk.
 	defer func() { o.index.limit = max(o.index.limit, pl.index.limit) }()
 	var written []uint64
@@ -328,7 +358,7 @@ func (o *Owner) write(h head) error {
 		return errors.Wrapf(err, writeFailed, h.generation)
 	}
 	o.index = pl.index
-	if err := clean(o.cfg.FS, h.generation, o.index.ids()); err != nil {
+	if err := o.clean(h.generation); err != nil {
 		return cleanFailed(err, h.generation)
 	}
 	return nil
@@ -368,13 +398,4 @@ func countLogs(fs xfs.FS, below uint64) (int, error) {
 		}
 	}
 	return n, nil
-}
-
-// Close stops the owner after its queued work and waits for Run to return.
-func (o *Owner) Close() {
-	o.mu.Lock()
-	o.mu.closed = true
-	o.mu.Unlock()
-	o.signal()
-	<-o.exit
 }

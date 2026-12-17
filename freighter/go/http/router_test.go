@@ -76,7 +76,7 @@ var _ = Describe("Router", func() {
 		Describe("StreamMessageSizeLimit", func() {
 			It("should return the configured limit", func() {
 				router := MustSucceed(
-					fhttp.NewRouter(GinkgoT().Context(), fhttp.RouterConfig{
+					fhttp.NewRouter(fhttp.RouterConfig{
 						Errors:                 errorCodec(),
 						StreamMessageSizeLimit: 64,
 					}),
@@ -87,7 +87,6 @@ var _ = Describe("Router", func() {
 			It("should default to 256 MiB", func() {
 				router := MustSucceed(
 					fhttp.NewRouter(
-						GinkgoT().Context(),
 						fhttp.RouterConfig{Errors: errorCodec()},
 					),
 				)
@@ -193,7 +192,6 @@ var _ = Describe("Router", func() {
 		It("should construct a router with only an error codec", func() {
 			r := MustSucceed(
 				fhttp.NewRouter(
-					GinkgoT().Context(),
 					fhttp.RouterConfig{Errors: errorCodec()},
 				),
 			)
@@ -201,7 +199,7 @@ var _ = Describe("Router", func() {
 		})
 
 		It("should accept an explicit RouterConfig", func() {
-			Expect(fhttp.NewRouter(GinkgoT().Context(), fhttp.RouterConfig{
+			Expect(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: 25 * time.Millisecond,
 			})).ToNot(BeNil())
@@ -209,7 +207,6 @@ var _ = Describe("Router", func() {
 
 		It("should accept multiple RouterConfigs", func() {
 			Expect(fhttp.NewRouter(
-				GinkgoT().Context(),
 				fhttp.RouterConfig{
 					Errors:              errorCodec(),
 					StreamWriteDeadline: 5 * time.Millisecond,
@@ -219,23 +216,8 @@ var _ = Describe("Router", func() {
 		})
 	})
 
-	Describe("Context", func() {
-		It("should end the context only after the router stops", func() {
-			router := MustSucceed(
-				fhttp.NewRouter(
-					GinkgoT().Context(),
-					fhttp.RouterConfig{Errors: errorCodec()},
-				),
-			)
-			ctx := router.Context()
-			Expect(ctx.Err()).To(Succeed())
-			router.Stop()
-			Expect(ctx.Done()).To(BeClosed())
-		})
-	})
-
 	It("should report the method and path of each route", func(ctx SpecContext) {
-		r := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}))
+		r := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}))
 		r.NewUnaryServer[testutil.Request, testutil.Response]("/unary")
 		r.NewStreamServer[testutil.Request, testutil.Response]("/stream")
 		Expect(r.Report()).To(HaveKeyWithValue(
@@ -248,7 +230,6 @@ var _ = Describe("Router", func() {
 		DescribeTable("should read the request body",
 			func(body io.Reader, length int64, status int) {
 				router := MustSucceed(fhttp.NewRouter(
-					GinkgoT().Context(),
 					fhttp.RouterConfig{Errors: errorCodec(), RequestSizeLimit: 64},
 				))
 				router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
@@ -291,7 +272,6 @@ var _ = Describe("Router", func() {
 		DescribeTable("should read a body of at most 4 MiB by default",
 			func(size int, declared bool, status int) {
 				router := MustSucceed(fhttp.NewRouter(
-					GinkgoT().Context(),
 					fhttp.RouterConfig{Errors: errorCodec()},
 				))
 				router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
@@ -358,7 +338,7 @@ var _ = Describe("Router", func() {
 				return res
 			}
 			BeforeEach(func(ctx SpecContext) {
-				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 					Errors:           errorCodec(),
 					RequestSizeLimit: 64,
 				}))
@@ -472,7 +452,6 @@ var _ = Describe("Router", func() {
 
 		It("should read a declared body larger than the first buffer", func() {
 			router := MustSucceed(fhttp.NewRouter(
-				GinkgoT().Context(),
 				fhttp.RouterConfig{Errors: errorCodec(), RequestSizeLimit: 1 << 20},
 			))
 			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
@@ -498,7 +477,6 @@ var _ = Describe("Router", func() {
 
 		It("should declare the length of a small response", func() {
 			router := MustSucceed(fhttp.NewRouter(
-				GinkgoT().Context(),
 				fhttp.RouterConfig{Errors: errorCodec()},
 			))
 			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
@@ -525,7 +503,6 @@ var _ = Describe("Router", func() {
 
 		It("should answer a call whose error encodes as no error", func() {
 			router := MustSucceed(fhttp.NewRouter(
-				GinkgoT().Context(),
 				fhttp.RouterConfig{Errors: errorCodec()},
 			))
 			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
@@ -559,7 +536,6 @@ var _ = Describe("Router", func() {
 			func(specCtx SpecContext, path string) {
 				router := MustSucceed(
 					fhttp.NewRouter(
-						GinkgoT().Context(),
 						fhttp.RouterConfig{Errors: errorCodec()},
 					),
 				)
@@ -589,7 +565,6 @@ var _ = Describe("Router", func() {
 		It("should write one header line for each string of a slice param", func() {
 			router := MustSucceed(
 				fhttp.NewRouter(
-					GinkgoT().Context(),
 					fhttp.RouterConfig{Errors: errorCodec()},
 				),
 			)
@@ -623,7 +598,7 @@ var _ = Describe("Router", func() {
 		})
 
 		It("should report the TLS state of the connection", func(ctx SpecContext) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors: errorCodec(),
 			}))
 			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/tls")
@@ -638,7 +613,6 @@ var _ = Describe("Router", func() {
 			})
 			srv := httptest.NewTLSServer(router)
 			DeferCleanup(srv.Close)
-			DeferCleanup(router.Stop)
 			req := MustSucceed(http.NewRequestWithContext(
 				ctx, http.MethodPost, srv.URL+"/tls",
 				bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
@@ -656,7 +630,7 @@ var _ = Describe("Router", func() {
 		DescribeTable(
 			"should refuse a request that no route takes",
 			func(ctx SpecContext, method, path string, body []byte, status int) {
-				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 					Errors:           errorCodec(),
 					RequestSizeLimit: 16,
 				}))
@@ -715,7 +689,6 @@ var _ = Describe("Router", func() {
 			func(specCtx SpecContext) {
 				router := MustSucceed(
 					fhttp.NewRouter(
-						GinkgoT().Context(),
 						fhttp.RouterConfig{Errors: errorCodec()},
 					),
 				)
@@ -759,7 +732,6 @@ var _ = Describe("Router", func() {
 			func(specCtx SpecContext) {
 				router := MustSucceed(
 					fhttp.NewRouter(
-						GinkgoT().Context(),
 						fhttp.RouterConfig{Errors: errorCodec()},
 					),
 				)
@@ -799,7 +771,6 @@ var _ = Describe("Router", func() {
 			func(specCtx SpecContext) {
 				router := MustSucceed(
 					fhttp.NewRouter(
-						GinkgoT().Context(),
 						fhttp.RouterConfig{Errors: errorCodec()},
 					),
 				)
@@ -839,7 +810,6 @@ var _ = Describe("Router", func() {
 			func(specCtx SpecContext) {
 				router := MustSucceed(
 					fhttp.NewRouter(
-						GinkgoT().Context(),
 						fhttp.RouterConfig{Errors: errorCodec()},
 					),
 				)
@@ -882,7 +852,6 @@ var _ = Describe("Router", func() {
 			func(specCtx SpecContext) {
 				router := MustSucceed(
 					fhttp.NewRouter(
-						GinkgoT().Context(),
 						fhttp.RouterConfig{Errors: errorCodec()},
 					),
 				)
@@ -957,7 +926,7 @@ var _ = Describe("ConnContext", func() {
 			DeferCleanup(client.CloseIdleConnections)
 
 			router := MustSucceed(
-				fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
+				fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}),
 			)
 			secure := make(chan bool, 1)
 			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/")
@@ -1032,11 +1001,8 @@ var _ = Describe("ConnContext", func() {
 var _ = Describe("Router.Run", func() {
 	// newEchoRouter returns a router with an echo stream server at /stream, whose
 	// handler sends each ctx it runs on to handled.
-	newEchoRouter := func(
-		ctx context.Context,
-		handled chan<- context.Context,
-	) *fhttp.Router {
-		router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+	newEchoRouter := func(handled chan<- context.Context) *fhttp.Router {
+		router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 			Errors:              errorCodec(),
 			StreamWriteDeadline: testutil.WriteDeadline,
 		}))
@@ -1089,7 +1055,7 @@ var _ = Describe("Router.Run", func() {
 
 	It("should run a stream that opens before Run starts", func(ctx SpecContext) {
 		handled := make(chan context.Context, 1)
-		router := newEchoRouter(ctx, handled)
+		router := newEchoRouter(handled)
 		_, addr := serve(router, true)
 		opened := make(
 			chan freighter.ClientStream[testutil.Request, testutil.Response],
@@ -1111,7 +1077,7 @@ var _ = Describe("Router.Run", func() {
 
 	It("should fail a stream that opens after Run ends", func(ctx SpecContext) {
 		handled := make(chan context.Context, 1)
-		router := newEchoRouter(ctx, handled)
+		router := newEchoRouter(handled)
 		StartRun(router.Run)()
 		_, addr := serve(router, true)
 		Expect((&plainStreamClient{}).Stream(ctx, addr+"/stream")).Error().
@@ -1123,7 +1089,7 @@ var _ = Describe("Router.Run", func() {
 		ctx SpecContext,
 	) {
 		handled := make(chan context.Context, 1)
-		router := newEchoRouter(ctx, handled)
+		router := newEchoRouter(handled)
 		end := make(chan struct{})
 		addr := endableRequests(router, end)
 		errs := make(chan error, 1)
@@ -1140,7 +1106,7 @@ var _ = Describe("Router.Run", func() {
 
 	It("should end a stream when its request ends", func(ctx SpecContext) {
 		handled := make(chan context.Context, 1)
-		router := newEchoRouter(ctx, handled)
+		router := newEchoRouter(handled)
 		StartRun(router.Run)
 		end := make(chan struct{})
 		addr := endableRequests(router, end)
@@ -1158,7 +1124,7 @@ var _ = Describe("Router.Run", func() {
 	It("should end an open stream when its ctx ends and wait for its handler", func(
 		ctx SpecContext,
 	) {
-		router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+		router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 			Errors:              errorCodec(),
 			StreamWriteDeadline: testutil.WriteDeadline,
 		}))
@@ -1196,18 +1162,9 @@ var _ = Describe("Router.Run", func() {
 		Expect(stream.Receive()).Error().To(MatchError(context.Canceled))
 	})
 
-	It("should fail a Run after the router stops", func(ctx SpecContext) {
-		router := MustSucceed(
-			fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
-		)
-		router.Stop()
-		Expect(router.Run(ctx)).
-			To(MatchError(ContainSubstring("run called after the router stopped")))
-	})
-
 	It("should fail a second Run", func(ctx SpecContext) {
 		router := MustSucceed(
-			fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
+			fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}),
 		)
 		StartRun(router.Run)
 		Expect(router.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
@@ -1218,7 +1175,7 @@ var _ = Describe("Router.Run", func() {
 	) {
 		ShouldNotLeakGoroutines()
 		handled := make(chan context.Context, 3)
-		router := newEchoRouter(ctx, handled)
+		router := newEchoRouter(handled)
 		stop := StartRun(router.Run)
 		_, addr := serve(router, true)
 		streams := make(

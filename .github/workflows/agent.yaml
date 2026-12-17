@@ -126,6 +126,11 @@ on:
         description:
           "For output report, the agent's report.md, or else its final message"
         value: ${{ jobs.run.outputs.report }}
+      held:
+        description:
+          "When the agent changed .github/workflows, which no agent pushes, the note
+          that names the files and the command that pushes them"
+        value: ${{ jobs.run.outputs.held }}
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY:
         required: false
@@ -153,6 +158,7 @@ jobs:
     outputs:
       pr-url: ${{ steps.agent.outputs.pr-url }}
       report: ${{ steps.agent.outputs.report }}
+      held: ${{ steps.agent.outputs.held }}
     env:
       AGENT: ${{ inputs.agent || vars.AGENT_DEFAULT || 'claude' }}
     steps:
@@ -196,9 +202,25 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # A PR branch can predate the wrapper, so the job runs this revision's copy.
+      # The jobs of a seat share its disk, and a job that fills it loses its work. The
+      # Go build cache entries used in the last 5 hours stay, since a go command of
+      # another job can still read them. A cold Core build takes about 25 GB. The trim
+      # aims 2 GB above the floor, since the other jobs write while it runs.
+      - name: Free the disk
+        run: |
+          scripts/runners/go-cache-floor.sh 32 300
+          free=$(df -Pk . | awk 'NR == 2 {print int($4 / 1048576)}')
+          if [ "$free" -lt 30 ]; then
+            echo "::error::The disk has $free GB free, under the floor of 30 GB."
+            exit 1
+          fi
+
+      # A PR branch can predate the wrapper or the submodule script, so the job runs
+      # this revision's copies.
       - name: Keep the wrapper
-        run: cp -R scripts/agent "$RUNNER_TEMP/agent"
+        run: |
+          cp -R scripts/agent "$RUNNER_TEMP/agent"
+          cp .github/scripts/update_submodules.sh "$RUNNER_TEMP/update_submodules.sh"
 
       # The sandbox and the setup of a task install apt packages. This step comes before
       # the PR checkout, so a PR from before this step also waits.
@@ -211,7 +233,7 @@ jobs:
       - name: Install the agent CLIs
         run: |
           cp -R .github/agents/cli "$RUNNER_TEMP/cli"
-          npm ci --prefix "$RUNNER_TEMP/cli"
+          pnpm install --frozen-lockfile --dir "$RUNNER_TEMP/cli"
           echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
 
       # "PR shape" in AGENTS.md links a stacked PR with `gh stack`, a gh extension.
@@ -274,6 +296,15 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           PR: ${{ inputs.pr }}
         run: gh pr checkout "$PR"
+
+      # The seats keep the checkout between jobs, and actions/checkout cleans only the
+      # superproject. This puts each submodule that an earlier job set up on the commit
+      # that the head records, so the wrapper finds a clean tree.
+      - name: Reset the submodules
+        run: |
+          "$RUNNER_TEMP/update_submodules.sh" --initialized
+          git submodule foreach --recursive --quiet \
+            'git reset --quiet --hard && git clean -ffdxq'
 
       # The caller's concurrency group holds the job by now, so no other run of the
       # same progress changes it before this run saves its own. The agent can change
@@ -353,6 +384,11 @@ jobs:
           TRANSCRIPT_KEY:
             ${{ inputs.transcript != '' && inputs.recipient == '' &&
             vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
+          CHECK_RUN_ID: ${{ job.check_run_id }}
+          # Encrypts the change the wrapper saves, since the artifacts are public.
+          PATCH_KEY:
+            ${{ inputs.recipient == '' && inputs.handoff == '' &&
+            vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
           PRIVATE: ${{ inputs.private || inputs.posthog != '' }}
           SANDBOX: ${{ inputs.sandbox || inputs.posthog != '' }}
         run: |
@@ -388,6 +424,11 @@ jobs:
           else
             args+=(--app "$APP_CLIENT_ID" --app-key-fd 3)
           fi
+          if [ -n "$PATCH_KEY" ] && [ "$OUTPUT" != report ]; then
+            printf '%s\n' "$PATCH_KEY" > "$RUNNER_TEMP/patch-key.asc"
+            args+=(--patch "$RUNNER_TEMP/change")
+            args+=(--patch-key "$RUNNER_TEMP/patch-key.asc")
+          fi
           # The repository is public, so its artifacts are too.
           if [ -n "$TRANSCRIPT_KEY" ]; then
             printf '%s\n' "$TRANSCRIPT_KEY" > "$RUNNER_TEMP/transcript-key.asc"
@@ -397,6 +438,17 @@ jobs:
           # The wrapper mints a token every 45 minutes, since one lives an hour. The
           # key reaches it on a descriptor, so no process environment holds it.
           exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
+
+      # The wrapper saves the change, encrypted, when it holds back a workflow file. A
+      # failed push loses no work either. scripts/agent/apply_patch.py reads it.
+      - name: Upload the change
+        if: always() && (steps.agent.outputs.held != '' || failure())
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agent-change-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/change
+          if-no-files-found: ignore
+          retention-days: 7
 
       # An agent that reaches its time limit can have finished its work before.
       - name: Pack the change

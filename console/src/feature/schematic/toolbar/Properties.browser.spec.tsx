@@ -989,6 +989,82 @@ describe("Schematic toolbar Properties", () => {
       },
     );
 
+    it("lets a fitted coil change its winding while the tank sets its scale", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["assembly", "tank", "coil"],
+        parents: { tank: "assembly", coil: "assembly" },
+        sessionState: { selected: ["coil"] },
+        createConfig: (key) => {
+          if (key === "assembly") return { variant: "group_box", assembly: true };
+          if (key === "tank")
+            return { ...createTankConfig(), dimensions: { width: 125, height: 160 } };
+          return createCoilConfig();
+        },
+      });
+      await openTab("Style");
+      await screen.findByText("Coil depth");
+      expect(screen.queryByText("Scale")).toBeNull();
+      expect(screen.getByText(/enlarge the tank/)).toBeDefined();
+      const input = getInputByItemLabel(result.container, "Coil depth");
+      fireEvent.change(input, { target: { value: "75" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => await retrieveConfig(key, "coil"))
+        .toMatchObject({
+          coilDepth: 75,
+          scale: 1,
+        });
+    });
+
+    it("scales the ordinary group's coil without rescaling a fitted coil", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["assembly", "tank", "fitted", "group", "loose"],
+        parents: { tank: "assembly", fitted: "assembly", loose: "group" },
+        sessionState: { selected: ["fitted", "loose"] },
+        createConfig: (key) => {
+          if (key === "assembly" || key === "group")
+            return { variant: "group_box", assembly: key === "assembly" };
+          if (key === "tank")
+            return { ...createTankConfig(), dimensions: { width: 125, height: 160 } };
+          return { ...createCoilConfig(), scale: key === "loose" ? 2 : 1 };
+        },
+      });
+      await openTab("Style");
+      await screen.findByText("Scale");
+      const input = getInputByItemLabel(result.container, "Scale");
+      expect(input.value).toBe("200");
+      fireEvent.change(input, { target: { value: "150" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "loose")).scale)
+        .toBe(1.5);
+      expect((await retrieveConfig(key, "fitted")).scale).toBe(1);
+    });
+
+    it("excludes pipe fittings from both scale limits and edits", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["coil", "vent"],
+        createConfig: (k) =>
+          k === "coil"
+            ? createCoilConfig()
+            : schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                spec: { type: "builtin", name: "vent" },
+                scale: 2,
+              }),
+      });
+      await openTab("Style");
+      await screen.findByText("Scale");
+      const input = getInputByItemLabel(result.container, "Scale");
+      expect(input.value).toBe("100");
+      fireEvent.change(input, { target: { value: "5" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "coil")).scale)
+        .toBe(0.28);
+      expect((await retrieveConfig(key, "vent")).scale).toBe(2);
+    });
+
     it("limits only the coil when scaling a mixed selection in one edit", async () => {
       const nodeKeys = ["coil", "valve", "tank"];
       const { key, result } = await renderProperties({
@@ -1048,10 +1124,10 @@ describe("Schematic toolbar Properties", () => {
         await Promise.all(
           ["a", "b", "v"].map(async (k) => (await retrieveConfig(key, k)).shaftLength),
         );
-      const { release } = dragHandle(input, 15 + 40);
+      const { release } = dragHandle(input, 15 + 41);
       release();
       await expect.poll(shafts).toEqual([60, 55, undefined]);
-      fireEvent.change(input, { target: { value: "80" } });
+      fireEvent.change(input, { target: { value: "79.5" } });
       fireEvent.blur(input);
       await expect.poll(shafts).toEqual([80, 40, undefined]);
       await waitFor(() => expect(input.value).toBe("80"));
@@ -1643,6 +1719,127 @@ describe("Schematic toolbar Properties", () => {
       await screen.findByText("Line style");
       await openTab("Label");
       await screen.findByText("Line label");
+    });
+
+    it("starts local contents at liquid and restores a previous choice", async () => {
+      const { key } = await renderLines({ selected: ["e1"] });
+      await openTab("Style");
+      fireEvent.click(await screen.findByText("Pipe"));
+      fireEvent.click(await screen.findByText("Capillary"));
+      await expect
+        .poll(async () => (await retrieveConfig(key, "e1")).variant)
+        .toBe("capillary");
+      await openTab("Telemetry");
+      fireEvent.click(await screen.findByText("Local"));
+      fireEvent.click(await screen.findByText("Liquid"));
+      fireEvent.click(await screen.findByText("Gas"));
+      fireEvent.click(screen.getByText("Channel"));
+      fireEvent.click(screen.getByText("Local"));
+      await expect
+        .poll(async () => (await retrieveConfig(key, "e1")).states)
+        .toEqual([{ key: "contents", source: { type: "local", value: 1 } }]);
+    });
+
+    it("keeps a bound rate and removes only unsupported states when the type changes", async () => {
+      const rate = schematic.stateBindingZ.parse({
+        key: "rate",
+        source: { type: "local", value: -8 },
+      });
+      const { key } = await renderLines({
+        selected: ["e1"],
+        e1: {
+          states: [
+            rate,
+            schematic.stateBindingZ.parse({
+              key: "contents",
+              source: { type: "local", value: 2 },
+            }),
+          ],
+        },
+      });
+      await openTab("Style");
+      fireEvent.click(await screen.findByText("Pipe"));
+      fireEvent.click(await screen.findByText("Vacuum"));
+      await expect
+        .poll(async () => await retrieveConfig(key, "e1"))
+        .toMatchObject({
+          variant: "vacuum",
+          states: [rate],
+        });
+      expect(screen.queryByText("Color")).toBeNull();
+      await openTab("Telemetry");
+      await screen.findByText("Nominal");
+      expect(screen.queryByText("Contents")).toBeNull();
+    });
+
+    it("sets a mixed nominal rate without replacing either source", async () => {
+      const source = { type: "local" as const, value: -5 };
+      const { key, result } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: {
+          states: [
+            schematic.stateBindingZ.parse({
+              key: "rate",
+              source,
+              bounds: { lower: 0, upper: 10 },
+            }),
+          ],
+        },
+      });
+      await openTab("Telemetry");
+      await screen.findByText("Nominal");
+      const input = getInputByItemLabel(result.container, "Nominal");
+      expect(input.placeholder).toBe("Mixed");
+      fireEvent.change(input, { target: { value: "20" } });
+      fireEvent.blur(input);
+      const bounds = { lower: 0, upper: 20 };
+      await expect
+        .poll(async () => await linesOf(key, "states"))
+        .toEqual([[{ key: "rate", source, bounds }], [{ key: "rate", bounds }]]);
+    });
+
+    it("saves a zero nominal rate on a pump and pipe together", async () => {
+      const { key, result } = await renderLines({
+        selected: ["n1", "e1"],
+        createConfig: () =>
+          schematic.symbolNodeConfigZ.parse({
+            variant: "symbol",
+            spec: { type: "builtin", name: "pump" },
+          }),
+      });
+      await openTab("Telemetry");
+      await screen.findByText("Nominal");
+      const input = getInputByItemLabel(result.container, "Nominal");
+      fireEvent.change(input, { target: { value: "0" } });
+      fireEvent.blur(input);
+      const stopped = [{ key: "rate", bounds: { upper: 0 } }];
+      await expect
+        .poll(async () =>
+          client.schematics.configsOf(await client.schematics.retrieve(key)),
+        )
+        .toMatchObject({
+          n1: { states: stopped },
+          e1: { states: stopped },
+          e2: { states: [] },
+        });
+    });
+
+    it("sets the glow and staleness timeout of all selected lines", async () => {
+      const { key, result } = await renderLines({ selected: ["e1", "e2"] });
+      await openTab("Style");
+      fireEvent.click(await screen.findByText("While changing"));
+      fireEvent.click(await screen.findByText("While flowing"));
+      await expect
+        .poll(async () => await linesOf(key, "glow"))
+        .toEqual(["flowing", "flowing"]);
+      await openTab("Telemetry");
+      await screen.findByText("Timeout");
+      const input = getInputByItemLabel(result.container, "Timeout");
+      fireEvent.change(input, { target: { value: "7s" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => await linesOf(key, "stalenessTimeout"))
+        .toEqual([7e9, 7e9]);
     });
 
     it("sets the type of every selected line and keeps its other fields", async () => {
