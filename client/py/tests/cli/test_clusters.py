@@ -224,7 +224,7 @@ class TestClustersConfig:
         assert keyring.values == {("synnax", "default"): "p"}
         got = clusters.get()
         assert got is not None
-        assert got.options == opts
+        assert got.options == Options(host="h", port=1)
 
     @pytest.mark.parametrize("insecure", [True, False])
     def test_set_saves_both_tls_fields(
@@ -247,15 +247,15 @@ class TestClustersConfig:
         assert got is not None
         assert got.options == opts
 
-    def test_get_legacy_password(
+    def test_get_ignores_legacy_password(
         self, clusters: Clusters, keyring: MemoryKeyring
     ) -> None:
-        """Should read a password an older CLI saved."""
+        """Should read no credentials from a password that a CLI before 0.61 saved."""
         opts = Options(host="h", port=1, username="u", password="p")
         save_legacy_password(clusters, keyring, opts)
         got = clusters.get()
         assert got is not None
-        assert got.options == opts
+        assert got.options == Options(host="h", port=1)
 
 
 def delete_new_keys(client: sy.Synnax, before: set[UUID]) -> None:
@@ -578,7 +578,7 @@ class TestLogin:
         scripted = Scripted(host, port, username, password, "y")
         assert connect.log_in(scripted.prompt, clusters)
         assert scripted.err.getvalue().startswith(
-            "Saved the API key, but cannot delete the old password: locked"
+            "Saved the API key, but cannot delete the old login: locked"
         )
         saved = clusters.get()
         assert saved is not None
