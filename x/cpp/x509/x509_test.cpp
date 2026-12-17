@@ -160,6 +160,18 @@ TEST(CertificateTest, NonTextValuesMatchCore) {
     );
 }
 
+/// @brief it should leave out a string value that is not UTF-8, also for an attribute
+/// type that Go does not name.
+TEST(CertificateTest, UnnamedValueNotUtf8LeftOut) {
+    auto der = ASSERT_NIL_P(Certificate::parse(CERT_VALUES)).der();
+    for (auto at = der.find("ia5"); at != std::string::npos; at = der.find("ia5", at))
+        der[at + 2] = static_cast<char>(0xFF);
+    ASSERT_EQ(
+        ASSERT_NIL_P(Certificate::parse(der)).subject(),
+        "CN=values,1.2.3.5=#1c0400000041,1.2.3.4=#03020780"
+    );
+}
+
 /// @brief it should read a certificate whose names Go refuses as the Core reads it:
 /// a value keeps its bytes when they are UTF-8, and is left out when they are not.
 TEST(CertificateTest, NamesGoRefuses) {
