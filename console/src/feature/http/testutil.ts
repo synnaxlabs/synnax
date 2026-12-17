@@ -9,6 +9,7 @@
 
 import type { http, rack, Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent } from "@testing-library/react";
 
 export interface CreateHTTPServerOptions {
   rack?: rack.Key;
@@ -28,4 +29,13 @@ export const createHTTPServer = async (
     address: address ?? { host: "api.example.com" },
     reads,
     writes,
+  });
+
+/**
+ * Pastes text into target, as a paste from the clipboard does.
+ * @returns false when a handler stopped the text from going into target.
+ */
+export const pasteText = (target: Element, text: string): boolean =>
+  fireEvent.paste(target, {
+    clipboardData: { getData: (type: string) => (type === "text/plain" ? text : "") },
   });

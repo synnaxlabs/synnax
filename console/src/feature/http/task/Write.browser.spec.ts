@@ -12,13 +12,15 @@ import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
-import { createHTTPServer } from "@/feature/http/testutil";
+import { createHTTPServer, pasteText } from "@/feature/http/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
@@ -708,5 +710,108 @@ describe("Write", () => {
       storedWrite(keys[0], "/setpoint", value.key),
       storedWrite(keys[1], "/setpoint", open.key),
     ]);
+  });
+});
+
+describe("cURL", () => {
+  /** Renders a new write task on a new server, and captures its statuses. */
+  const renderCapturing = async (endpoints: HTTP.Task.WriteEndpoint[] = []) => {
+    const httpServer = await createHTTPServer(client);
+    const draft = await createDraft(client, {
+      ...HTTP.Task.WRITE_SCHEMAS.config.parse({}),
+      device: httpServer.key,
+      endpoints,
+    });
+    const statuses: Status.NotificationSpec[] = [];
+    await renderTaskFormTab(HTTP.Task.FORMS[HTTP.Task.WRITE_TYPE], {
+      client,
+      taskKey: draft.key,
+      onStatuses: (next) => {
+        statuses.length = 0;
+        statuses.push(...next);
+      },
+    });
+    return { draft, statuses };
+  };
+
+  it("should fill in an endpoint from a cURL command pasted into its path", async () => {
+    const { draft, statuses } = await renderCapturing();
+    await addEndpoint();
+    pasteText(
+      screen.getByLabelText(/^Path/),
+      "curl -X PUT 'https://api.example.com/valve?id=3' -H 'X-Unit: 1'",
+    );
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0]).toMatchObject({
+        method: "PUT",
+        path: "/valve",
+        queryParams: [{ parameter: "id", value: "3" }],
+        headers: [{ name: "X-Unit", value: "1" }],
+      }),
+    );
+    await screen.findByRole("treeitem", { name: /PUT \/valve/ });
+    expect(statuses).toEqual([]);
+  });
+
+  it("should leave the body of a cURL command to the message", async () => {
+    const { draft, statuses } = await renderCapturing();
+    await addEndpoint();
+    pasteText(
+      screen.getByLabelText(/^Path/),
+      `curl -X PATCH https://api.example.com/speed -d '{"rpm":10}'`,
+    );
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "warning",
+          message: "Left out body of cURL command",
+        }),
+      ),
+    );
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0]).toMatchObject({
+        method: "PATCH",
+        path: "/speed",
+      }),
+    );
+  });
+
+  it("should refuse a cURL command whose method a write endpoint cannot send", async () => {
+    const { draft, statuses } = await renderCapturing();
+    await addEndpoint();
+    pasteText(screen.getByLabelText(/^Path/), "curl https://api.example.com/status");
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          message: "Failed to import cURL command",
+          description:
+            "A write endpoint sends POST, PUT, or PATCH, and the command sends GET.",
+        }),
+      ),
+    );
+    expect((await retrieveEndpoints(draft.key))[0]).toMatchObject({
+      method: "POST",
+      path: "",
+    });
+  });
+
+  it("should copy an endpoint as a cURL command", async () => {
+    const writeText = stubClipboardWriteText();
+    const value = createField("value", "float");
+    const { ic, message } = await createFormat([value]);
+    await renderCapturing([
+      {
+        ...createEndpoint("ep1", "/setpoint", ic, message, [value]),
+        headers: [{ name: "X-Unit", value: "1" }],
+      },
+    ]);
+    fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy as cURL" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        "curl -X PUT https://api.example.com/setpoint \\\n  -H 'X-Unit: 1'",
+      ),
+    );
   });
 });
