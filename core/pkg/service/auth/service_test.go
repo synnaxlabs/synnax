@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -84,6 +85,7 @@ var _ = Describe("ServiceConfig", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		pw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -174,6 +176,7 @@ var _ = Describe("Service", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		pw = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -348,6 +351,7 @@ var _ = Describe("Service", func() {
 			u := user.User{Key: uuid.New(), Name: "subject"}
 			Expect(otherUsers.NewCreate().Entry(&u).Exec(ctx, other)).To(Succeed())
 			otherPw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				Cipher:     secrettestutil.NewCipher(),
 				DB:         other,
 				WeakHashes: new(true),
 			}))
