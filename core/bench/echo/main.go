@@ -78,7 +78,7 @@ func run(
 	certFile string,
 	insecure bool,
 ) (err error) {
-	listenAddr, err := xnet.Parse(string(addr))
+	listenAddr, err := xnet.Parse(addr)
 	if err != nil {
 		return err
 	}
