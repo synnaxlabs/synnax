@@ -216,7 +216,10 @@ not meet. To stop sending the start request, clear **Start request**.
 A write task on the same server can send its message before the start request after the
 connection opens again.
 
-In Python, set `start_request=b'{"op":"subscribe","topic":"temps"}'` on the entry.
+In Python, set `start_request=b'{"op":"subscribe","topic":"temps"}'` on the entry. In
+TypeScript, set
+`startRequest: new TextEncoder().encode('{"op":"subscribe","topic":"temps"}')` on the
+entry.
 
 <Divider.Divider x />
 
@@ -241,7 +244,8 @@ the delimiter, which the task adds. With a **Fixed length** framing, the query h
 exactly **Length** bytes. With a **Sync and length** framing, the query starts with room
 for the header, which the task fills in, and has no checksum, which the task adds.
 
-In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
+In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry. In
+TypeScript, set `poll: { query: new TextEncoder().encode("P"), rate: 2 }` on the entry.
 
 <Divider.Divider x />
 
