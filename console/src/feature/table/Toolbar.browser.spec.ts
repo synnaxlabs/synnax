@@ -57,6 +57,20 @@ const createUncoloredGrid = (): ReturnType<typeof createCellGrid> =>
 const hexOf = (ref?: clientColor.Ref | null): string | undefined =>
   ref?.type === "fixed" ? color.hex(ref.value) : undefined;
 
+const createBand = (key: string, threshold: number) => ({
+  key,
+  threshold,
+  color: color.construct("#ff0000"),
+  flashing: false,
+});
+
+const bandInputs = (container: HTMLElement): HTMLInputElement[] =>
+  Array.from(
+    container.querySelectorAll<HTMLInputElement>(
+      ".pluto-redline-form__bands .lyra-list__item input",
+    ),
+  );
+
 const renderToolbar = async ({
   tableState,
   withCells = true,
@@ -382,6 +396,91 @@ describe("table/Toolbar", () => {
         }),
       ).toEqual(["#0000ff", "#0000ff"]);
     });
+  });
+
+  it("shows the redline that every selected cell holds", async () => {
+    const { result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "value", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "value", redline: { bands: [createBand("y", 10)] } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    await screen.findByText("Redline");
+    expect(bandInputs(result.container).map((i) => i.value)).toEqual(["10"]);
+    expect(screen.queryByText("Mixed")).toBeNull();
+  });
+
+  it("shows Mixed when the selected redlines differ", async () => {
+    const { result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "value", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "value", redline: { bands: [createBand("y", 20)] } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    await screen.findByText("Redline");
+    expect(screen.getByText("Mixed")).toBeDefined();
+    expect(bandInputs(result.container)).toHaveLength(0);
+  });
+
+  it("sets the redline of every selected cell in one dispatch", async () => {
+    const { key, result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "value", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "value", redline: { bands: [createBand("y", 20)] } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    await screen.findByText("Mixed");
+    const send = spyOnSend(client);
+    fireEvent.click(screen.getByText("Add band"));
+    await waitFor(() => expect(bandInputs(result.container)).toHaveLength(1));
+    expect(screen.queryByText("Mixed")).toBeNull();
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const thresholds = ["a", "b"].map((k) => {
+        const c = configOf(t, k);
+        return c?.variant === "value" ? c.redline.bands.map((b) => b.threshold) : [];
+      });
+      expect(thresholds).toEqual([[0], [0]]);
+    });
+    expect(dispatchesTo(send, "/table/dispatch", key)).toMatchObject([
+      {
+        actions: ["a", "b"].map((key) => ({
+          type: "set",
+          set: { path: ["rows", ROW_KEY, "cells", key, "config", "redline"] },
+        })),
+      },
+    ]);
+  });
+
+  it("hides the redline when a selected cell is not a value cell", async () => {
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "text", value: "Cell A" },
+          b: { variant: "value" },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    await screen.findByText("Number format");
+    expect(screen.queryByText("Redline")).toBeNull();
   });
 
   it("hides the value groups when only text cells are selected", async () => {

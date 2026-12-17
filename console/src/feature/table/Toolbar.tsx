@@ -20,13 +20,15 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   Access,
+  Color,
   Panel as PPanel,
   type Properties,
   Staleness,
   Table,
+  Value,
 } from "@synnaxlabs/pluto";
-import { deep, type text } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type color, deep, type text } from "@synnaxlabs/x";
+import { type ReactElement, useEffect } from "react";
 import type { z } from "zod";
 
 import { Core } from "@/platform/core";
@@ -289,6 +291,71 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
           onPrecisionChange={(v) => selection.set("precision", v)}
         />
       )}
+      {selection.every("redline") && <RedlineSections selection={selection} />}
     </Form.Sections>
+  );
+};
+
+interface RedlineValues {
+  redline: color.Scale;
+  units: string;
+}
+
+const redlinePath = deep.path<RedlineValues>();
+
+const EMPTY_REDLINE: color.Scale = { bands: [], smooth: false };
+
+const SYNC = { notifyOnChange: false, markTouched: false };
+
+// A band's key only names its list row, so redlines with the same bands are equal.
+const bandsOf = ({ bands, smooth }: color.Scale) => ({
+  smooth,
+  bands: bands.map((b) => ({
+    threshold: b.threshold,
+    color: b.color,
+    flashing: b.flashing,
+  })),
+});
+
+interface RedlineSectionsProps {
+  selection: MultiEdit.Selection<Table.Cell.Config>;
+}
+
+// Shows the redline that every cell holds, or an empty one marked Mixed. An edit sets
+// the whole redline on every cell.
+const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
+  const resolve = Color.useResolve();
+  const redlines = selection.values("redline").map((r) => r ?? EMPTY_REDLINE);
+  const mixed = MultiEdit.common(redlines.map(bandsOf)) == null;
+  const redline = mixed ? EMPTY_REDLINE : redlines[0];
+  const units = MultiEdit.common(selection.values("units")) ?? "";
+  const fill = MultiEdit.common(selection.values("fillColor"));
+  const form = Form.use<z.ZodType<RedlineValues>>({
+    values: { redline, units },
+    onChange: ({ values }) => selection.set("redline", values.redline),
+  });
+  useEffect(() => {
+    form.batch(() => {
+      if (!deep.equal(form.get(redlinePath.redline).value, redline))
+        form.set(redlinePath.redline, redline, SYNC);
+      if (form.get(redlinePath.units).value !== units)
+        form.set(redlinePath.units, units, SYNC);
+    });
+  });
+  return (
+    <Form.Form<z.ZodType<RedlineValues>> {...form}>
+      <Value.RedlineSections
+        path={redlinePath.redline}
+        background={resolve(fill)}
+        titles={{ bands: "Redline", options: "Redline options" }}
+        actions={
+          mixed && (
+            <Text.Text level="small" color={9}>
+              Mixed
+            </Text.Text>
+          )
+        }
+      />
+    </Form.Form>
   );
 };
