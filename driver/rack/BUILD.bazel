@@ -204,6 +204,7 @@ cc_test(
         "//client/cpp/connection",
         "//client/cpp/status",
         "//core/pkg/transport/grpc:api_grpc",
+        "//driver/bypass",
         "//driver/journal",
         "//driver/outbox",
         "//driver/spool",

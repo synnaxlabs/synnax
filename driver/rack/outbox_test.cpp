@@ -564,4 +564,63 @@ TEST_F(OpenOutboxClusterTest, ClosesDuringACheckOfASilentCore) {
     ASSERT_EQ(sets->sent().size(), 1);
     EXPECT_EQ(sets->sent().front().message(), "held");
 }
+
+class OpenClocksTest : public ::testing::Test {
+protected:
+    Config cfg;
+
+    void SetUp() override {
+        this->cfg.state_dir = std::filesystem::temp_directory_path() /
+                              ("rack_clocks_" + x::uuid::create().to_string());
+        this->cfg.remote_info.cluster_key = x::uuid::create();
+        std::filesystem::create_directories(this->cfg.state_dir / DATA_DIR);
+    }
+
+    void TearDown() override {
+        std::error_code ec;
+        std::filesystem::remove_all(this->cfg.state_dir, ec);
+    }
+
+    [[nodiscard]] std::filesystem::path path() const {
+        return this->cfg.state_dir / DATA_DIR / bypass::CLOCKS_FILE;
+    }
+};
+
+/// @brief it should keep the clocks of the cluster in the data directory across opens.
+TEST_F(OpenClocksTest, KeepsClocksAcrossOpens) {
+    {
+        const auto clocks = open_clocks(this->cfg);
+        ASSERT_NE(clocks, nullptr);
+        synnax::channel::Channel ch;
+        ch.key = 2;
+        ch.index = 1;
+        ASSERT_NIL(clocks->set({ch}));
+    }
+    const auto clocks = open_clocks(this->cfg);
+    ASSERT_NE(clocks, nullptr);
+    ASSERT_EQ(clocks->get({2}).at(2), 1);
+}
+
+/// @brief it should open empty clocks when the file is damaged.
+TEST_F(OpenClocksTest, OpensEmptyWhenDamaged) {
+    {
+        std::ofstream out(this->path(), std::ios::binary);
+        out << std::string(64, 'x');
+    }
+    const auto clocks = open_clocks(this->cfg);
+    ASSERT_NE(clocks, nullptr);
+    ASSERT_TRUE(clocks->get({2}).empty());
+}
+
+/// @brief it should return no clocks when the data directory does not exist.
+TEST_F(OpenClocksTest, NoDataDirectory) {
+    std::filesystem::remove_all(this->cfg.state_dir);
+    ASSERT_EQ(open_clocks(this->cfg), nullptr);
+}
+
+/// @brief it should return no clocks when the file is not a regular file.
+TEST_F(OpenClocksTest, NotARegularFile) {
+    std::filesystem::create_directories(this->path());
+    ASSERT_EQ(open_clocks(this->cfg), nullptr);
+}
 }

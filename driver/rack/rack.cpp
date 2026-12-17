@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <tuple>
 
 #include "absl/log/log.h"
 
@@ -350,6 +351,36 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     return std::move(outbox);
 }
 
+std::shared_ptr<bypass::Clocks> open_clocks(const Config &cfg) {
+    const auto data = cfg.state_dir / DATA_DIR;
+    const auto path = data / bypass::CLOCKS_FILE;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(data, ec)) {
+        LOG(WARNING) << "[rack] failed to open the channel clocks: " << data
+                     << " is not a directory";
+        return nullptr;
+    }
+    auto [hook, err] = state::owner_hook(data);
+    std::shared_ptr<bypass::Clocks> clocks;
+    if (!err)
+        std::tie(clocks, err) = bypass::Clocks::open(
+            path,
+            cfg.remote_info.cluster_key.to_string(),
+            bypass::DEFAULT_MAX_CLOCKS,
+            std::move(hook)
+        );
+    if (clocks == nullptr) {
+        LOG(WARNING) << "[rack] failed to open the channel clocks in " << path << ": "
+                     << err;
+        return nullptr;
+    }
+    if (err)
+        LOG(WARNING) << "[rack] dropped the damaged channel clocks in " << path << ": "
+                     << err;
+    if (const auto t_err = clocks->remove_temps()) LOG(WARNING) << "[rack] " << t_err;
+    return clocks;
+}
+
 bool Rack::should_exit(
     const x::errors::Error &err,
     const std::function<void()> &on_shutdown,
@@ -448,6 +479,8 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     cfg.hold.client = cfg.new_client({}, closing->auth);
     const auto client = cfg.new_client({gate}, closing->auth);
     auto outbox = open_outbox(cfg, closing);
+    // Only the Driver that holds the outbox saves the clocks.
+    auto clocks = outbox != nullptr ? open_clocks(cfg) : nullptr;
     // A Driver that logs in with a password has no key to renew.
     std::shared_ptr<key::Renewer> renewer;
     if (!cfg.connection.api_key.empty()) {
@@ -511,7 +544,8 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                 .cluster = cfg.remote_info.cluster_key,
                 .rack = cfg.rack.key,
                 .version = driver::version::get(),
-            }
+            },
+            std::move(clocks)
         );
     }
     this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);
