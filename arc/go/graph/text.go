@@ -36,9 +36,9 @@ var ErrNoText = errors.New("graph has no text form")
 // text leaves out each node with no edges that is Inert. A constant that an edge
 // carries into a param other than the trigger becomes a value of that param, and a not
 // becomes a call of a function that the text declares, so the programs then differ.
-// ToText returns an error that wraps
-// ErrNoText and names each node and function with no text form. It returns a lookup
-// error of root that is not about a missing symbol as it is.
+// ToText returns an error that wraps ErrNoText and names each node and function with no
+// text form. It returns a lookup error of root that is not about a missing symbol as it
+// is.
 func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
 	w := textWriter{
 		ctx:     ctx,
