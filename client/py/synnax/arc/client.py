@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from typing import Any, Literal, overload
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import rack as rack_, task as task_
@@ -56,7 +56,8 @@ class _CreateResponse(BaseModel):
 
 class _UpdateTaskRequest(BaseModel):
     key: Key
-    rack: rack_.Key | None = None
+    rack: rack_.Key | None = Field(default=None, ge=1)
+    unbind: bool = False
     performance: Performance | None = None
     auto_start: bool | None = None
 
@@ -388,6 +389,7 @@ class Client:
         key: Key,
         *,
         rack: rack_.Key | None = None,
+        unbind: bool = False,
         performance: Performance | None = None,
         auto_start: bool | None = None,
     ) -> task_.Task | None:
@@ -396,17 +398,24 @@ class Client:
 
         :param key: The key of the automation.
         :param rack: Binds the automation to the rack, creating its task or moving the
-            existing one. A rack of 0 unbinds it and deletes its task.
+            existing one.
+        :param unbind: Removes the automation from its rack and deletes its task. Leave
+            the other fields as None when you set it.
         :param performance: Sets how closely the task's runtime holds timer deadlines.
         :param auto_start: Sets whether the task starts when its Driver starts.
         :returns: The task, or None after an unbind.
-        :raises ValidationError: When unbinding while the task is running, or when
-            setting a task setting of an automation with no rack.
+        :raises ValidationError: When unbinding while the task is running, when
+            unbinding and setting another field, or when setting a task setting of an
+            automation with no rack.
         """
         res = self._client.send(
             "/arc/update-task",
             _UpdateTaskRequest(
-                key=key, rack=rack, performance=performance, auto_start=auto_start
+                key=key,
+                rack=rack,
+                unbind=unbind,
+                performance=performance,
+                auto_start=auto_start,
             ),
             _UpdateTaskResponse,
         )

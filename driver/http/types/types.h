@@ -122,6 +122,8 @@ constexpr std::int64_t DEFAULT_MAX_RESPONSE_SIZE = std::int64_t{16} * 1024 * 102
 struct Request {
     /// @brief fully resolved URL (base + path + query params).
     std::string url;
+    /// @brief url without the query parameters that carry the credentials.
+    std::string public_url;
     /// @brief device base URL, the key for the processor's in-flight cap.
     std::string base_url;
     /// @brief cap on in-flight requests sharing base_url.
@@ -139,6 +141,11 @@ struct Request {
     std::vector<std::string> headers;
     /// @brief request body.
     std::string body;
+
+    /// @returns the method and public URL of the request, to name it in a status.
+    [[nodiscard]] std::string describe() const {
+        return std::string(to_string(this->method)) + " " + this->public_url;
+    }
 };
 
 /// @brief the most bytes of text that excerpt keeps.

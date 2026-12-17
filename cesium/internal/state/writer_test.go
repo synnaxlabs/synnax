@@ -46,8 +46,9 @@ func clockWriter(start int64, bounded bool, keys ...uint32) state.WriterConfig {
 
 var _ = Describe("Writer", func() {
 	var (
-		a *appended
-		s *state.State
+		a    *appended
+		s    *state.State
+		stop func()
 	)
 
 	start := func(h *state.Snapshot, opts ...func(*state.Config)) {
@@ -59,7 +60,7 @@ var _ = Describe("Writer", func() {
 		}
 		s = MustSucceed(state.Open(cfg, h))
 		a.s, a.seq = s, h.Sequence
-		run(s)
+		stop = run(s)
 	}
 
 	// durable hands the state records as durable at the next sequence, as the log owner
@@ -1133,7 +1134,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			_, _, claimed := deleting(ctx)
-			Expect(s.Close()).To(Succeed())
+			stop()
 			Eventually(claimed).
 				Should(Receive(MatchError(ContainSubstring("state is closed"))))
 		})

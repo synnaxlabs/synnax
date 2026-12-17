@@ -192,17 +192,13 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
 
         if (req_err) {
             failed++;
-            warnings.push_back(
-                std::string(to_string(req.method)) + " " + req.url +
-                " failed: " + req_err.data()
-            );
+            warnings.push_back(req.describe() + " failed: " + req_err.data());
             continue;
         }
 
         if (auto status_err = errors::from_status(resp.status_code); status_err) {
             rejected++;
-            auto msg = std::string(to_string(req.method)) + " " + req.url +
-                       " returned " + std::to_string(resp.status_code);
+            auto msg = req.describe() + " returned " + std::to_string(resp.status_code);
             if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
             warnings.push_back(msg);
             continue;

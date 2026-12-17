@@ -12,6 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
 from synnax.ethercat.master.actions_gen import Action
 from synnax.ethercat.master.types_gen import (
     Cursor,
@@ -22,6 +23,7 @@ from synnax.ethercat.master.types_gen import (
     RetrieveResponse,
     Where,
 )
+from synnax.group import member as group_member
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
@@ -169,3 +171,13 @@ class Client:
         """
         req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ethercat/master/delete", req, Empty)
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves EtherCAT masters into a group, or out of their group when group is
+        None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the EtherCAT masters into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/ethercat/master/dispatch", keys, group)

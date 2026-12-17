@@ -14,7 +14,12 @@ import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 import { udp } from "@/udp";
 
 const client = createTestClient();
@@ -294,6 +299,33 @@ describe("UDP socket", async () => {
       await setRemote(null);
     });
 
+    it("should set and clear the local host and port in both sessions", async () => {
+      const s = await create();
+      await other.udp.sockets.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const local = client.udp.sockets.watch(s.key);
+      const remote = other.udp.sockets.watch(s.key);
+      const setLocal = async (
+        field: "host" | "port",
+        value: string | number | null | undefined,
+      ): Promise<void> => {
+        const before = expectLive(local.getCached()).local;
+        await client.udp.sockets.dispatch(
+          s.key,
+          udp.socket.set({ path: ["local", field], value }),
+        );
+        const expected = { ...before, [field]: value ?? undefined };
+        expect(expectLive(local.getCached()).local).toEqual(expected);
+        await expect.poll(() => expectLive(remote.getCached()).local).toEqual(expected);
+      };
+      await setLocal("host", undefined);
+      await setLocal("host", "127.0.0.1");
+      await setLocal("host", null);
+      await setLocal("port", undefined);
+      await setLocal("port", 6000);
+      await setLocal("port", null);
+    });
+
     it("should remove the remote endpoint", async () => {
       const s = await create();
       await client.udp.sockets.dispatch(
@@ -367,9 +399,7 @@ describe("UDP socket", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["udp_socket" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.udp.sockets.dispatch(
         s.key,
         udp.socket.set({ path: ["name"], value: `${token} renamed` }),

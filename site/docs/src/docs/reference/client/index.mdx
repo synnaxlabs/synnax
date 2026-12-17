@@ -125,13 +125,13 @@ in the Core, a [calculated channel](/reference/channels/calculated) needs no cod
 
 ## Operations
 
-| Operation                                           | Python                                 | TypeScript                           | Use it to                           |
-| --------------------------------------------------- | -------------------------------------- | ------------------------------------ | ----------------------------------- |
-| [Write](/reference/client/write-data)               | `open_writer`, `write`                 | `openWriter`, `write`                | Store samples and stream them live. |
-| [Read](/reference/client/read-data)                 | `read`, `read_latest`, `open_iterator` | `read`, `readLatest`, `openIterator` | Get samples that the Core stored.   |
-| [Stream](/reference/client/stream-data)             | `open_streamer`, `open_async_streamer` | `openStreamer`                       | Get samples as they arrive.         |
-| [Delete](/reference/client/delete-data)             | `delete`                               | `delete`                             | Remove the samples in a time range. |
-| [Export](/reference/client/read-data#export-to-csv) | `read_csv`, `read_tdms`                | `readCSV`, `readTDMS`                | Save samples to a CSV or TDMS file. |
+| Operation                                           | Python                                                        | TypeScript                           | Use it to                           |
+| --------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------ | ----------------------------------- |
+| [Write](/reference/client/write-data)               | `open_writer`, `open_async_writer`, `write`                   | `openWriter`, `write`                | Store samples and stream them live. |
+| [Read](/reference/client/read-data)                 | `read`, `read_latest`, `open_iterator`, `open_async_iterator` | `read`, `readLatest`, `openIterator` | Get samples that the Core stored.   |
+| [Stream](/reference/client/stream-data)             | `open_streamer`, `open_async_streamer`                        | `openStreamer`                       | Get samples as they arrive.         |
+| [Delete](/reference/client/delete-data)             | `delete`                                                      | `delete`                             | Remove the samples in a time range. |
+| [Export](/reference/client/read-data#export-to-csv) | `read_csv`, `read_tdms`                                       | `readCSV`, `readTDMS`                | Save samples to a CSV or TDMS file. |
 
 Each operation is a method on the client.
 
@@ -235,6 +235,13 @@ The TypeScript client supports:
   or find Synnax Desktop. `caCert` in a renderer throws a `ValidationError`. To trust a
   CA certificate of your own, connect from the main process.
 
+The client has best-effort support in React Native apps built with Expo 58 or later. No
+test runs on a phone, and we fix problems that users report. Install
+`react-native-get-random-values`, and import it before you create the client. Without
+it, the constructor throws `UnsupportedRuntimeError`. Do not set
+`EXPO_PUBLIC_USE_RN_FETCH`: the client reads stored data through the `fetch` of Expo,
+which Expo installs by default.
+
 We test the client on these platforms. Each pull request that changes the client or the
 Core runs the tests in the second column. A nightly run also runs the tests in the third
 column. The last column shows which of these tests connect to a Core. We do not test the
@@ -269,4 +276,5 @@ The TypeScript client does not support:
 - **Cloudflare Workers and the Vercel Edge runtime** -> the client starts a connection
   check loop and opens a stream that stays open. These runtimes stop the work of a
   request when it ends. The constructor throws `UnsupportedRuntimeError` in them.
-- **React Native** -> it does not have the stream APIs that file downloads use.
+- **React Native without Expo** -> its `fetch` cannot stream a response, so reads of
+  stored data and file downloads fail.
