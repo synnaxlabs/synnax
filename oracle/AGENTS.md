@@ -331,6 +331,17 @@ and C++ in `parse`. Tag a language only when its clients may refuse a stored val
 breaks the rule. The analyzer rejects it on a type, in a struct with a type parameter
 that has no default, and on fields it cannot compare.
 
+`@validate max_samples_per_read <max> <sample rate> <stream rate> <items> [if|unless <flag>]`
+on a struct bounds the samples in one read of a read task config. One read holds
+floor(sample rate / stream rate) samples of each counted item of the `T[]` field
+`items`, and of one item when none counts. The total must be at most `max`. `if <flag>`
+counts an item whose bool field `flag` is true, and `unless <flag>` one whose `flag` is
+false. With no flag, every item counts. The rule holds no bound while the stream rate is
+not positive, and its error is on the sample rate field. Go, Zod, Pydantic, and C++
+check it. The analyzer requires two required number fields, a required `T[]` field, and,
+when a flag is named, a required bool field of that name in each struct item or in each
+variant of a union item.
+
 `@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
 optional field only when present. Go, Zod, Pydantic, and C++ check it, and Zod with the
 `u` flag. The analyzer allows only syntax that RE2, JavaScript in `u` mode, the Rust

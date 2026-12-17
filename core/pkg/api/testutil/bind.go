@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -72,6 +73,26 @@ func KeyedCtx(ctx freighter.Context, key string) freighter.Context {
 	params[idempotency.Header] = `"` + key + `"`
 	ctx.Params = params
 	return ctx
+}
+
+// ReplayCreate sends the request that req builds through create twice as u, under one
+// idempotency key, and returns both responses. It expects an empty request under the
+// same key to fail with idempotency.ErrMismatch.
+func ReplayCreate[RQ, RS freighter.Payload](
+	ctx context.Context,
+	u user.User,
+	create freighter.UnaryHandler[RQ, RS],
+	req func() RQ,
+) (first, replayed RS) {
+	ginkgo.GinkgoHelper()
+	idemKey := uuid.New().String()
+	keyed := func() freighter.Context { return KeyedCtx(AuthedCtx(ctx, u), idemKey) }
+	first = testutil.MustSucceed(create(keyed(), req()))
+	replayed = testutil.MustSucceed(create(keyed(), req()))
+	var empty RQ
+	gomega.Expect(create(keyed(), empty)).Error().
+		To(gomega.MatchError(idempotency.ErrMismatch))
+	return first, replayed
 }
 
 // ItFailsMissingReplay adds the spec that a replay of a record whose entries no longer

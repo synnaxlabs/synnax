@@ -36,15 +36,14 @@ inline WriterOptions new_writer_options() {
     return {synnax_writer_options_new(), &synnax_writer_options_free};
 }
 
-/// @brief allocates options for the Core of the test config, logging in as the default
-/// user.
+/// @brief allocates options for the Core and the credentials of the test config.
 inline Options new_test_options() {
     auto options = new_options();
     const auto cfg = test_client_config();
     synnax_options_set_host(options.get(), cfg.host.c_str(), nullptr);
     synnax_options_set_port(options.get(), cfg.port, nullptr);
-    synnax_options_set_username(options.get(), "synnax", nullptr);
-    synnax_options_set_password(options.get(), "seldon", nullptr);
+    synnax_options_set_username(options.get(), cfg.username.c_str(), nullptr);
+    synnax_options_set_password(options.get(), cfg.password.c_str(), nullptr);
     synnax_options_set_insecure(options.get(), cfg.insecure.value_or(false), nullptr);
     return options;
 }

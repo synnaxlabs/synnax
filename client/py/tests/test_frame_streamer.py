@@ -365,7 +365,7 @@ class TestStreamer:
 
     @pytest.mark.multi_node
     def test_multi_node_stream_case_1(self) -> None:
-        client = sy.Synnax()
+        client = _connect_to_node(9090)
         _assert_streams_across_nodes(reader=client, writer=client)
 
     @pytest.mark.multi_node
@@ -380,7 +380,7 @@ def _connect_to_node(port: int) -> sy.Synnax:
         host="localhost",
         port=port,
         username="synnax",
-        password="seldon",
+        password="synnax-test-password",
         insecure=True,
     )
 

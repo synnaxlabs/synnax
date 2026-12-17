@@ -122,6 +122,27 @@ describe("analog read task", () => {
       ).toEqual(true);
     });
 
+    it("should reject a deploy that reads too many samples at once", () => {
+      const result = NI.Task.deployAnalogReadConfigZ.safeParse({
+        ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+        device: DEVICE,
+        streamRate: 1,
+        sampleRate: 1000000,
+        channels: Array.from({ length: 101 }, (_, i) => ({
+          ...NI.Task.createAIChannel(),
+          key: `${i}`,
+          port: i,
+          device: DEVICE,
+        })),
+      });
+      expect(result.error?.issues).toContainEqual(
+        expect.objectContaining({
+          path: ["sampleRate"],
+          message: expect.stringContaining("times the stream rate"),
+        }),
+      );
+    });
+
     it("should reject sample rate exceeding 1 MHz", () => {
       expect(
         z.validate(NI.Task.deployAnalogReadConfigZ, {

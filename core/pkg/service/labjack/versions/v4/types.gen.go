@@ -381,6 +381,15 @@ func (r ReadConfig) Validate() error {
 	if r.LjmScanBacklogWarnOnCount != nil {
 		v.GreaterThanEq("ljm_scan_backlog_warn_on_count", *r.LjmScanBacklogWarnOnCount, 1)
 	}
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(r.SampleRate),
+		float64(r.StreamRate),
+		len(r.Channels),
+		func(i int) bool { return !r.Channels[i].Base().Disabled },
+		100000000,
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)
 	v.Exec(r.ReadConfig.Validate)
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })

@@ -152,6 +152,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v3.ReadMigration,
 				v4.ReadMigration,
 				gorp.DanglingMigration(danglingSlaves),
+				readSamplesMigration,
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
 			PatchEntry:  (*ReadConfig).Patch,
@@ -164,19 +165,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			) (func(context.Context, gorp.Tx) error, error) {
 				return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
 			},
+			UpgradeEntry: fitRead,
 			ValidateEntry: func(c *ReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-				config.ValidateReadSize(
-					v,
-					c.SampleRate,
-					c.StreamRate,
-					lo.CountBy(
-						c.Channels,
-						func(ch ReadChannel) bool { return !ch.Base().Disabled },
-					),
-				)
 				return v.Error()
 			},
 		},
