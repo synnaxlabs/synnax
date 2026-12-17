@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, type patch } from "@synnaxlabs/x";
+import { deep, type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
+import * as z from "zod";
 
 import { actions } from "@/actions";
+import { group } from "@/group";
 import {
   type Action,
   addChannel,
@@ -54,15 +56,23 @@ import {
 import { reconcileLines } from "@/lineplot/line";
 import {
   type LinePlot,
-  linePlotZ,
   type TimeMode,
   X_AXIS_KEYS,
   type XAxisKey,
 } from "@/lineplot/types.gen";
+import { project } from "@/project";
 import type { ranger } from "@/ranger";
 
+// The fields that path actions edit, as the Core's document holds them. The Core
+// sends a cleared group or project as null.
+const documentZ = z.object({
+  name: z.string(),
+  group: zod.nullToUndefined(group.keyZ),
+  project: zod.nullToUndefined(project.keyZ),
+});
+
 const applyPath = (state: Draft<LinePlot>, action: patch.Action): HandlerResult =>
-  actions.applyPath(state, action, linePlotZ);
+  actions.applyField(state, action, documentZ);
 
 // Handlers report the narrowest resource each action touches as its target,
 // type-prefixed to keep the key spaces (numeric channels, "y1" axes, uuid lines/rules)
@@ -191,9 +201,9 @@ const handlers: Handlers = {
     };
   },
 
-  // addChannel appends the y-channel and reconciles the line set, materializing
-  // a line for every (x-axis, range) combination it now participates in.
-  // removeChannel is its inverse and tears those lines back down.
+  // addChannel appends the y-channel and reconciles the line set, which adds one
+  // line for the channel, plotted against the x1 channel. removeChannel is its
+  // inverse and removes that line.
   addChannel: (state, payload) => {
     const axis = payload.axisKey;
     const slice = state.channels[axis];
@@ -318,15 +328,36 @@ const handlers: Handlers = {
     if (removed.length === 0 && added.length === 0) return actions.NO_OP_RESULT;
     state.ranges = next;
     const absolute = absoluteWithoutZero(state);
+    // Undo removes the added references before it restores the removed ones. When no
+    // reference left between the two has a zero, that sends each relative x axis to
+    // absolute time, so undo then restores the axis.
+    const restored = prev.some((p) => hasZero(p) && !removed.includes(p))
+      ? []
+      : X_AXIS_KEYS.filter((k) => state.axes[k].timeMode === "relative");
+    const restore = restored.flatMap((key) => {
+      const axis = state.axes[key];
+      return [
+        setAxisTimeMode({ key, timeMode: "relative" }),
+        setAxisBounds({
+          key,
+          bounds: actions.snapshotDraft(axis.bounds),
+          manualBounds: actions.snapshotDraft(axis.manualBounds),
+        }),
+      ];
+    });
     return {
       inverse: [
         ...added.map((range) => removeRange({ range })),
         ...removed.map((range) => addRange({ range })),
         ...absolute.inverse,
+        ...restore,
       ],
       targets: [
-        ...new Set([...removed, ...added].map(rangeTarget)),
-        ...absolute.targets,
+        ...new Set([
+          ...[...removed, ...added].map(rangeTarget),
+          ...absolute.targets,
+          ...restored.map((k) => `axis:${k}`),
+        ]),
       ],
     };
   },
@@ -575,8 +606,6 @@ const handlers: Handlers = {
 
 export const reduceAll = createReduceAll(handlers);
 
-// createOf hands the dispatch controller the document carried by a create
-// action so frames for never-cached documents ingest instead of drop.
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.linePlot : undefined;
 

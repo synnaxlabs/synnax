@@ -32,7 +32,7 @@ import { getIconButton } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(NI.Task.FORMS);
+await preloadForms(NI.Task.FORMS);
 
 interface CreateChannelOverrides extends Partial<NI.Task.DIChannel> {}
 
@@ -70,10 +70,10 @@ const renderDigitalRead = async (
   return { ...rendered, draft };
 };
 
-const createConfig = (channels: NI.Task.DIChannel[], device = "") => ({
+// Channels without a device of their own take the given one.
+const createConfig = (channels: NI.Task.DIChannel[], device?: string) => ({
   ...NI.Task.DIGITAL_READ_SCHEMAS.config.parse({}),
-  device,
-  channels,
+  channels: channels.map((c) => ({ ...c, device: c.device ?? device })),
 });
 
 describe("DigitalRead", () => {
@@ -110,19 +110,20 @@ describe("DigitalRead", () => {
     expect(c0.channel).not.toBe(0);
     expect(c1.channel).not.toBe(0);
 
-    const identifier = dev.properties.identifier;
+    const identifier = dev.identifier;
     const defaultNamed = await client.channels.retrieve(c0.channel);
     expect(defaultNamed.name).toBe(`${identifier}_di_0_0`);
     const named = await client.channels.retrieve(c1.channel);
     expect(named.name).toBe(namedChannel);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.digitalInput.channels["0l0"]).toBe(c0.channel);
-    expect(updated.properties.digitalInput.channels["0l1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.properties.digitalInput.index);
+    const [updated] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "digitalInput",
+    );
+    expect(updated.channels.channels["0l0"]).toBe(c0.channel);
+    expect(updated.channels.channels["0l1"]).toBe(c1.channel);
+    const index = await client.channels.retrieve(updated.channels.index);
     expect(index.name).toBe(`${identifier}_di_time`);
     expect(index.isIndex).toBe(true);
   });
@@ -183,10 +184,88 @@ describe("DigitalRead", () => {
   });
 });
 
+describe("DigitalRead devices", () => {
+  it("should show the device of each channel in its row", async () => {
+    const dev = await createNIDevice(client);
+    await renderDigitalRead(createConfig([createChannel(0, 0)], dev.key));
+    expect(await screen.findByText(dev.name)).toBeTruthy();
+  });
+
+  const addAndRead = async (draft: task.Key) => {
+    fireEvent.click(screen.getByRole("button", { name: "Add channel" }));
+    let devices: (string | undefined)[] = [];
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft,
+        schemas: NI.Task.DIGITAL_READ_SCHEMAS,
+      });
+      expect(saved.config.channels).toHaveLength(3);
+      devices = saved.config.channels.map(({ device }) => device);
+    });
+    return devices;
+  };
+
+  it("should give a new channel the device of the last channel", async () => {
+    const a = await createNIDevice(client);
+    const b = await createNIDevice(client, { rack: a.rack });
+    const { draft } = await renderDigitalRead(
+      createConfig([
+        createChannel(0, 0, { device: a.key }),
+        createChannel(0, 0, { device: b.key }),
+      ]),
+    );
+    await screen.findByText(b.name);
+    expect(await addAndRead(draft.key)).toEqual([a.key, b.key, b.key]);
+  });
+
+  it("should give a new channel the device of the selected channel", async () => {
+    const a = await createNIDevice(client);
+    const b = await createNIDevice(client, { rack: a.rack });
+    const { draft } = await renderDigitalRead(
+      createConfig([
+        createChannel(0, 0, { device: a.key }),
+        createChannel(0, 0, { device: b.key }),
+      ]),
+    );
+    const row = await findChannelListItem(`${a.identifier}_di_0_0`);
+    fireEvent.click(within(row).getByRole("checkbox", { name: "Select" }));
+    await waitFor(() => expect(row.getAttribute("aria-selected")).toBe("true"));
+    expect(await addAndRead(draft.key)).toEqual([a.key, b.key, a.key]);
+  });
+
+  it("should create the channels of each device on deploy", async () => {
+    const a = await createNIDevice(client);
+    const b = await createNIDevice(client, { rack: a.rack });
+    const rendered = await renderDigitalRead(
+      createConfig([
+        createChannel(0, 0, { device: a.key }),
+        createChannel(0, 0, { device: b.key }),
+      ]),
+    );
+    const { config } = await deployAndAwaitTask(
+      client,
+      rendered.container,
+      rendered.draft.key,
+      NI.Task.DIGITAL_READ_SCHEMAS,
+    );
+    const [onA, onB] = config.channels;
+    expect(onA.channel).not.toBe(onB.channel);
+    const targets = await NI.Device.retrieveTargets(
+      client,
+      [a.key, b.key],
+      "digitalInput",
+    );
+    const mapped = (key: string) =>
+      targets.find((t) => t.key === key)?.channels.channels["0l0"];
+    expect(mapped(a.key)).toBe(onA.channel);
+    expect(mapped(b.key)).toBe(onB.channel);
+  });
+});
+
 describe("DigitalRead ports", () => {
   it("should add a channel on a free line from the port map", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     const { draft } = await renderDigitalRead(
       createConfig([createChannel(0, 0)], dev.key),
@@ -207,7 +286,7 @@ describe("DigitalRead ports", () => {
 
   it("should add a channel on the next port once each line of a port holds one", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     const { container, draft } = await renderDigitalRead(
       createConfig(
@@ -232,22 +311,54 @@ describe("DigitalRead ports", () => {
     });
   });
 
+  it("should add a channel on the device whose line map is clicked", async () => {
+    const a = await createNIDevice(client, {
+      hardware: createHardware(),
+    });
+    const b = await createNIDevice(client, {
+      rack: a.rack,
+      hardware: createHardware(),
+    });
+    const { draft } = await renderDigitalRead(
+      createConfig([
+        createChannel(0, 0, { device: a.key }),
+        createChannel(0, 0, { device: b.key }),
+      ]),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole("group", { name: "port0 lines" })).toHaveLength(2),
+    );
+    const [, grid] = screen.getAllByRole("group", { name: "port0 lines" });
+    fireEvent.click(within(grid).getByRole("button", { name: "port0/line3" }));
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.DIGITAL_READ_SCHEMAS,
+      });
+      expect(
+        saved.config.channels.map(({ device, port, line }) => [device, port, line]),
+      ).toEqual([
+        [a.key, 0, 0],
+        [b.key, 0, 0],
+        [b.key, 0, 3],
+      ]);
+    });
+  });
+
   it("should show the device's location apart from its line count", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderDigitalRead(createConfig([createChannel(0, 0)], dev.key));
     expect(await screen.findByText("1 of 16 lines used")).toBeTruthy();
-    expect(screen.getByText(dev.location)).toBeTruthy();
+    expect(screen.getByText(dev.alias)).toBeTruthy();
   });
 
   it("should wrap a port's lines eight to a row", async () => {
     const dev = await createNIDevice(client, {
-      properties: {
-        hardware: {
-          ...createHardware(),
-          digitalPorts: [{ port: 0, lines: 32, input: true, output: true }],
-        },
+      hardware: {
+        ...createHardware(),
+        digitalPorts: [{ port: 0, lines: 32, input: true, output: true }],
       },
     });
     await renderDigitalRead(createConfig([createChannel(0, 0)], dev.key));
@@ -258,7 +369,7 @@ describe("DigitalRead ports", () => {
 
   it("should mark a line that two channels share", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderDigitalRead(
       createConfig([createChannel(0, 2), createChannel(0, 2)], dev.key),
@@ -272,7 +383,7 @@ describe("DigitalRead ports", () => {
 describe("DigitalRead conflicts", () => {
   it("should mark a line two channels share", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderDigitalRead(
       createConfig([createChannel(0, 2), createChannel(0, 2)], dev.key),
@@ -287,7 +398,7 @@ describe("DigitalRead conflicts", () => {
 describe("DigitalRead disabled channels", () => {
   it("should show no conflict for a line a disabled channel shares, and redeploy", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     const first = await renderDigitalRead(
       createConfig(
@@ -313,7 +424,7 @@ describe("DigitalRead disabled channels", () => {
 
   it("should show a line a disabled channel holds as disabled", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderDigitalRead(
       createConfig(
@@ -331,7 +442,7 @@ describe("DigitalRead channel names", () => {
   it("should show the name deploying gives each channel in the list", async () => {
     const dev = await createNIDevice(client);
     await renderDigitalRead(createConfig([createChannel(0, 2)], dev.key));
-    const item = await findChannelListItem(`${dev.properties.identifier}_di_0_2`);
+    const item = await findChannelListItem(`${dev.identifier}_di_0_2`);
     expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
   });
 

@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { HARDWARE } from "@/feature/labjack/device/hardware";
-import { MAKE } from "@/feature/labjack/device/types";
+import {
+  TYPED_NONE_SELECTED_SOURCE,
+  TYPED_SOURCE,
+} from "@/feature/labjack/device/SelectTyped";
 import { Device } from "@/platform/device";
 
 const EMPTY_CONTENT = "No LabJack devices connected";
@@ -19,9 +22,9 @@ const useConnect = (): Device.SelectConnect => {
 };
 
 export const useNoneSelected = (): Device.NoneSelectedParams => ({
-  make: MAKE,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
+  source: TYPED_NONE_SELECTED_SOURCE,
 });
 
 export const Select = () => {
@@ -29,11 +32,10 @@ export const Select = () => {
   const connect = useConnect();
   return (
     <Device.Select
+      source={TYPED_SOURCE}
       onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
       emptyContent={EMPTY_CONTENT}
-      make={MAKE}
       icon={HARDWARE.icon}
-      locationFormat={HARDWARE.location}
       connect={connect}
     />
   );

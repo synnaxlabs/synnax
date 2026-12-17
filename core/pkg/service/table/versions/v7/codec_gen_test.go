@@ -28,6 +28,7 @@ import (
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -96,7 +97,7 @@ var _ = Describe("Codec", func() {
 			Entry("value variant", v7.CellConfig{Variant: v7.ValueCellConfig{
 				Channel:        channel.Key(2),
 				RollingAverage: 3,
-				Precision:      new(int32(4)),
+				Precision:      new(uint8(4)),
 				Notation:       notation.Notation("standard"),
 				Redline: xcolor.Scale{
 					Bands: []xcolor.Band{
@@ -222,6 +223,10 @@ var _ = Describe("Codec", func() {
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v7.Table]()).To(Equal("Table"))
+			Expect(types.Name[*v7.Table]()).To(Equal("Table"))
+		})
 	})
 })
 
@@ -450,7 +455,7 @@ func FuzzDecodeCellConfig(f *testing.F) {
 		seed := v7.CellConfig{Variant: v7.ValueCellConfig{
 			Channel:        channel.Key(2),
 			RollingAverage: 3,
-			Precision:      new(int32(4)),
+			Precision:      new(uint8(4)),
 			Notation:       notation.Notation("standard"),
 			Redline: xcolor.Scale{
 				Bands: []xcolor.Band{

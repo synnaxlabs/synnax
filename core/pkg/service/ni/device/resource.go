@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of NI devices.
-func (s *Service) Resources() *resource.TableProvider[Key, Device] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Device]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Device] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Device]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
@@ -30,7 +30,7 @@ func (s *Service) Resources() *resource.TableProvider[Key, Device] {
 
 // ResourceID returns the resource ID of the device under key.
 func ResourceID(key Key) resource.ID {
-	return resource.ID{Type: resource.TypeNiDevice, Key: key.String()}
+	return resource.ID{Type: resource.TypeNIDevice, Key: key.String()}
 }
 
 // KeyFromResourceID parses the key of a device resource ID. A malformed key is a

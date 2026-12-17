@@ -14,7 +14,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { DisconnectedError } from "@/errors";
 import { license } from "@/license";

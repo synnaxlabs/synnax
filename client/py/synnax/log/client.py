@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_
+from synnax.group import member as group_member
 from synnax.log import actions_gen
 from synnax.log.types_gen import (
     Key,
@@ -22,7 +23,7 @@ from synnax.log.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -33,16 +34,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     logs: list[Log]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
 
 
 class Client:
@@ -196,7 +187,9 @@ class Client:
         :raises NotFoundError: If no log has the given key.
         :raises ValidationError: If an action is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/log/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -204,4 +197,15 @@ class Client:
 
         :param keys: A single log key or a list of keys to delete.
         """
-        self._client.send("/log/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/log/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves logs into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the logs into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/log/dispatch", keys, group)

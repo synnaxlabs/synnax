@@ -11,7 +11,17 @@ import { array, deep, narrow } from "@synnaxlabs/x";
 
 import type { ContextValue } from "@/form/Context";
 
-type Writer = Pick<ContextValue, "batch" | "set" | "remove">;
+type Writer = Pick<ContextValue, "batch" | "set" | "remove" | "value">;
+
+// The path part that names the entry with the key in the list the form holds now, or
+// null when the list lacks it. A key that reads as the index of another entry names
+// its entry by index.
+const entryPart = (list: unknown, key: string): string | null => {
+  if (!Array.isArray(list)) return key;
+  const i = list.findIndex((entry) => narrow.isPlainObject(entry) && entry.key === key);
+  if (i === -1) return null;
+  return deep.get(list, key) === list[i] ? key : String(i);
+};
 
 const write = (
   ctx: Writer,
@@ -28,7 +38,11 @@ const write = (
         keys,
       )
     ) {
-      next.forEach((entry, i) => write(ctx, path[keys[i]], prev[i], entry));
+      const list = deep.get(ctx.value(), String(path));
+      next.forEach((entry, i) => {
+        const part = entryPart(list, keys[i]);
+        if (part != null) write(ctx, path[part], prev[i], entry);
+      });
       return;
     }
   }

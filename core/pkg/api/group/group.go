@@ -7,15 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package group exposes the groups of the resource tree to clients of the Core API.
 package group
 
 import (
 	"context"
+	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -25,29 +31,50 @@ import (
 
 // ServiceConfig is the configuration for the group API service.
 type ServiceConfig struct {
+	// DB holds the committed policies that a dispatch checks.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// RBAC checks the access of a dispatch before it prepares.
+	//
+	// [REQUIRED]
+	RBAC *rbac.Service
 	// Group stores and retrieves groups.
 	//
 	// [REQUIRED]
 	Group *group.Service
+	// Tree applies dispatched actions to channel folders.
+	//
+	// [REQUIRED]
+	Tree *tree.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.DB = override.Nil(c.DB, other.DB)
+	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Group = override.Nil(c.Group, other.Group)
+	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.group")
+	v := validate.New()
+	v.NotNil("db", c.DB)
+	v.NotNil("rbac", c.RBAC)
 	v.NotNil("group", c.Group)
+	v.NotNil("tree", c.Tree)
 	return v.Error()
 }
 
 type Service struct {
+	db       *gorp.DB
+	access   *rbac.Service
 	internal *group.Service
+	tree     *tree.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -56,34 +83,77 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
+		db:       cfg.DB,
+		access:   cfg.RBAC,
 		internal: cfg.Group,
+		tree:     cfg.Tree,
 	}, nil
 }
 
 type (
+	// CreateRequest holds the groups to create. A group with a zero key gets a new one.
 	CreateRequest struct {
-		Parent *resource.ID  `json:"parent" msgpack:"parent"`
-		Name   string        `json:"name"   msgpack:"name"`
-		Scope  resource.Type `json:"scope"  msgpack:"scope"`
-		Key    group.Key     `json:"key"    msgpack:"key"`
+		Groups []group.Group `json:"groups"`
 	}
 	CreateResponse struct {
-		Group group.Group `json:"group" msgpack:"group"`
+		Groups []group.Group `json:"groups"`
 	}
 )
 
-// Create creates a group. It returns an error wrapping validate.ErrValidation when a
-// group with its key exists.
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Groups, func(e group.Group, _ int) resource.ID {
+		return group.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the groups of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, group.Key] {
+	return bind.Replay[CreateResponse, group.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []group.Key {
+			return lo.Map(
+				res.Groups,
+				func(e group.Group, _ int) group.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[group.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(group.MatchKeys(rec.Keys...)).
+				Entries(&res.Groups).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
+
+// Create creates the groups, in order. It returns an error wrapping
+// validate.ErrValidation when the request holds no groups or a group with one of their
+// keys exists.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	g := group.Group{Key: req.Key, Name: req.Name, Scope: req.Scope, Parent: req.Parent}
-	if err := s.internal.NewWriter(tx).Create(ctx, &g); err != nil {
-		return CreateResponse{}, err
+	if len(req.Groups) == 0 {
+		return CreateResponse{}, validate.PathedError(validate.ErrRequired, "groups")
 	}
-	return CreateResponse{Group: g}, nil
+	w := s.internal.NewWriter(tx)
+	for i := range req.Groups {
+		if err := w.Create(ctx, &req.Groups[i]); err != nil {
+			return CreateResponse{}, err
+		}
+	}
+	return CreateResponse(req), nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single group. DispatchKey is
@@ -91,27 +161,95 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[group.Key, group.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[group.Action]
+
+// PrepareDispatch prepares the text part of a dispatch to a channel folder, outside the
+// write lock, for Dispatch. It returns nil for any other group. It returns an error
+// that wraps access.ErrDenied, and reads no group, when the subject cannot update the
+// group of req, whether or not it exists.
+func (s *Service) PrepareDispatch(
+	ctx context.Context,
+	req DispatchRequest,
+) (*tree.TextPass, error) {
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{group.ResourceID(req.Key)},
+		})
+	}); err != nil {
+		return nil, err
+	}
+	return s.tree.PrepareDispatchGroup(ctx, req.Key, req.Actions...)
+}
+
 // Dispatch applies the action sequence to the target group atomically. Subscribers to
-// the group action signals receive the sequence after the transaction commits.
+// the group action signals receive the sequence after the transaction commits. A
+// channel folder takes the actions through tree.Service.DispatchGroup.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return s.DispatchPrepared(ctx, tx, req, nil)
+}
+
+// DispatchPrepared applies the action sequence as Dispatch does, with the text part
+// that PrepareDispatch prepared, or nil.
+func (s *Service) DispatchPrepared(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+	pass *tree.TextPass,
+) (DispatchResponse, error) {
+	var g group.Group
+	if err := s.internal.NewRetrieve().
+		Where(group.MatchKeys(req.Key)).
+		Entry(&g).
+		Exec(ctx, tx); err != nil {
+		return DispatchResponse{}, err
+	}
+	if g.Scope == resource.TypeChannel {
+		return actions.NoneAdded[group.Action](s.tree.DispatchGroup(
+			ctx,
+			tx,
+			req.DispatchKey,
+			req.Key,
+			pass,
+			req.Actions...,
+		))
+	}
+	return actions.NoneAdded[group.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
 
 // Named implements bind.Named. It returns the groups that the top level of Where
-// selects by key.
+// selects by key, and the groups that ancestors_of names anywhere in Where.
 func (r RetrieveRequest) Named() []resource.ID {
 	if r.Where == nil {
 		return nil
 	}
-	return bind.Keys(r.Where.Key, group.ResourceID)
+	return append(bind.Keys(r.Where.Key, group.ResourceID), ancestorsOf(*r.Where)...)
+}
+
+// ancestorsOf returns the groups that ancestors_of names in w or any of its children.
+// A subject must be able to retrieve them, since the reply shows where they sit.
+func ancestorsOf(w group.Where) []resource.ID {
+	ids := group.ResourceIDs(w.AncestorsOf)
+	for _, c := range slices.Concat(w.And, w.Or) {
+		ids = append(ids, ancestorsOf(c)...)
+	}
+	if w.Not != nil {
+		ids = append(ids, ancestorsOf(*w.Not)...)
+	}
+	return ids
 }
 
 // Retrieve returns the groups that req selects and that the subject can retrieve.
@@ -120,7 +258,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Groups))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -131,44 +269,8 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-type (
-	RetrieveAncestorsRequest struct {
-		Keys []group.Key `json:"keys" msgpack:"keys"`
-	}
-	RetrieveAncestorsResponse struct {
-		Groups []group.Group `json:"groups" msgpack:"groups"`
-	}
-)
-
-var _ bind.Named = RetrieveAncestorsRequest{}
-
-// Named implements bind.Named.
-func (r RetrieveAncestorsRequest) Named() []resource.ID {
-	return group.ResourceIDs(r.Keys)
-}
-
-// RetrieveAncestors returns every group above the groups with the requested keys that
-// the subject can retrieve.
-func (s *Service) RetrieveAncestors(
-	ctx context.Context,
-	snap bind.Snapshot,
-	req RetrieveAncestorsRequest,
-) (RetrieveAncestorsResponse, error) {
-	if len(req.Keys) == 0 {
-		return RetrieveAncestorsResponse{}, nil
-	}
-	ancestors, err := s.internal.Ancestors(ctx, snap, req.Keys...)
-	if err != nil {
-		return RetrieveAncestorsResponse{}, err
-	}
-	return RetrieveAncestorsResponse{Groups: lo.Filter(
-		ancestors,
-		func(g group.Group, _ int) bool { return snap.Allowed(g.ResourceID()) },
-	)}, nil
-}
-
 type DeleteRequest struct {
-	Keys []group.Key `json:"keys" msgpack:"keys"`
+	Keys []group.Key `json:"keys"`
 }
 
 // Delete deletes the groups with the given keys. It returns a validation error when a

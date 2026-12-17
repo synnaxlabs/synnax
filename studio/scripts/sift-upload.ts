@@ -31,7 +31,7 @@ export default siftScript(async (session) => {
   const toolbar = page.locator(".console-nav__drawer.lyra--location-left").first();
   const run = toolbar.getByText(RUN, { exact: true }).first();
   await session.waitFor(run);
-  await session.moveTo({ x: 26, y: 600 });
+  await session.moveTo(capture.NAV_PARK);
   await session.settleWall(1500);
   await session.settle(600);
 

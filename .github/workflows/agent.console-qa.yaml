@@ -88,15 +88,41 @@ jobs:
     if: ${{ !cancelled() && !inputs.dry-run }}
     runs-on: ubuntu-latest
     permissions:
+      actions: read
+      checks: read
+      contents: read
       issues: read
     env:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
     timeout-minutes: 10
     steps:
-      - name: Post the issue link
-        if: env.SLACK_WEBHOOK_URL != ''
+      - name: Checkout the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # Agent - Requeue runs a stopped agent job again, and this job with it, so only
+      # the last attempt posts. A failed check posts.
+      - name: Check for a later attempt
+        id: last
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(.github/scripts/last_attempt.sh) || last=true
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+
+      # Agent - Requeue looks for this step, and runs this job again when it runs
+      # no job of the run again.
+      - name: Hold the report for a later attempt
+        if: steps.last.outputs.last == 'false'
+        run: echo "A job of this run can run again."
+
+      - name: Post the issue link
+        if: env.SLACK_WEBHOOK_URL != '' && steps.last.outputs.last == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.agent.result }}
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
@@ -106,6 +132,11 @@ jobs:
             --jq "(map(select(.body | contains(\"$RUN_URL\")))[0] // empty)
               | \"<\(.url)|\(.title)>\"")
           text="Console QA: ${issue:-the run filed no issue. <$RUN_URL|Run>}"
+          if [ "$RESULT" != success ]; then
+            jobs=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || true
+            text="Console QA: the run failed${issue:+ after it filed $issue}."
+            text+=" <$RUN_URL|Run>"$'\n'"$jobs"
+          fi
           jq -n --arg text "$text" '{text: $text}' | curl --fail --silent \
             --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
 

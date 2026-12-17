@@ -33,12 +33,15 @@ type Link struct {
 	Issuer string `json:"issuer" msgpack:"issuer"`
 	// Account is the provider's permanent ID for the account, its `sub` claim.
 	Account string `json:"account" msgpack:"account"`
+	// Label names the account for people: its `email`, `name`, or `preferred_username`
+	// claim when the account linked. It is empty when the provider sent none.
+	Label string `json:"label" msgpack:"label"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Link) Validate() error {
-	v := validate.New("Link")
+	v := validate.New()
 	v.NotEmptyString("issuer", l.Issuer)
 	v.NotEmptyString("account", l.Account)
 	return v.Error()

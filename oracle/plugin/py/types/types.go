@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package types is the Oracle plugin that generates Python Pydantic models and enums
+// from schemas.
 package types
 
 import (
@@ -46,10 +48,10 @@ var primitiveMapper = pyprimitives.Mapper()
 
 type Plugin struct{ Options Options }
 
-type Options struct{ FileNamePattern string }
+type Options struct{ FilenamePattern string }
 
 func DefaultOptions() Options {
-	return Options{FileNamePattern: "types_gen.py"}
+	return Options{FilenamePattern: "types_gen.py"}
 }
 
 func New(opts Options) *Plugin { return &Plugin{Options: opts} }
@@ -64,8 +66,8 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	req = req.OmitFields("py")
 	gen := &framework.Generator{
 		Domain:          "py",
-		FilePattern:     p.Options.FileNamePattern,
-		FileGenerator:   &pyFileGenerator{fileNamePattern: p.Options.FileNamePattern},
+		FilePattern:     p.Options.FilenamePattern,
+		FileGenerator:   &pyFileGenerator{filenamePattern: p.Options.FilenamePattern},
 		MergeByName:     true,
 		CollectTypeDefs: true,
 		CollectEnums:    true,
@@ -75,13 +77,13 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 }
 
 // pyFileGenerator implements framework.FileGenerator for Python code generation.
-type pyFileGenerator struct{ fileNamePattern string }
+type pyFileGenerator struct{ filenamePattern string }
 
 func (g *pyFileGenerator) GenerateFile(ctx *framework.GenerateContext) (string, error) {
 	content, err := generatePyFile(
 		ctx.Namespace,
 		ctx.OutputPath,
-		g.fileNamePattern,
+		g.filenamePattern,
 		ctx.Structs,
 		ctx.Enums,
 		ctx.TypeDefs,
@@ -97,7 +99,7 @@ func (g *pyFileGenerator) GenerateFile(ctx *framework.GenerateContext) (string, 
 func generatePyFile(
 	namespace string,
 	outputPath string,
-	fileNamePattern string,
+	filenamePattern string,
 	structs []resolution.Type,
 	enums []resolution.Type,
 	typeDefs []resolution.Type,
@@ -108,7 +110,7 @@ func generatePyFile(
 		Namespace:       namespace,
 		OutputPath:      outputPath,
 		table:           table,
-		GeneratedModule: strings.TrimSuffix(fileNamePattern, ".py"),
+		GeneratedModule: strings.TrimSuffix(filenamePattern, ".py"),
 		Structs:         make([]structData, 0, len(structs)),
 		Enums:           make([]enumData, 0, len(enums)),
 		TypeDefs:        make([]typeDefData, 0, len(typeDefs)),
@@ -135,7 +137,7 @@ func generatePyFile(
 	// union. Aliases that only reference primitives or imported (cross-namespace)
 	// types have no same-file forward-reference hazard and keep their existing
 	// position: distinct primitive aliases (e.g. Key = uuid) up-front, other
-	// aliases (e.g. Status = status.Status[...]) topologically sorted with structs.
+	// aliases topologically sorted with structs.
 	aliasTypeDefs, trailingTypeDefs, err := partitionTypeDefs(typeDefs, table, data)
 	if err != nil {
 		return nil, err
@@ -331,6 +333,9 @@ func processStructDecl(
 	if err = addFilterInput(typ, &sd, table, data); err != nil {
 		return structData{}, err
 	}
+	if !sd.Skip && !sd.IsAlias {
+		addLessThanValidators(typ, &sd, table, data)
+	}
 	// The alias keeps a field named override from shadowing the decorator in the
 	// class body.
 	if sd.KeyField != "" && !sd.Skip && !sd.IsAlias {
@@ -384,7 +389,7 @@ func extractResource(
 func processEnum(typ resolution.Type, data *templateData) enumData {
 	form, ok := typ.Form.(resolution.EnumForm)
 	if !ok {
-		return enumData{Name: typ.Name}
+		return enumData{Name: getPyName(typ)}
 	}
 	values := make([]enumValueData, 0, len(form.Values))
 	var literalValues []string
@@ -405,7 +410,7 @@ func processEnum(typ resolution.Type, data *templateData) enumData {
 		data.imports.addTyping("Literal")
 	}
 	return enumData{
-		Name:          typ.Name,
+		Name:          getPyName(typ),
 		Values:        values,
 		IsIntEnum:     form.IsIntEnum,
 		LiteralValues: strings.Join(literalValues, ", "),
@@ -414,10 +419,11 @@ func processEnum(typ resolution.Type, data *templateData) enumData {
 
 // typeDefRefsSameNamespaceType reports whether a type alias's target references a
 // type declared in the same namespace (and therefore the same generated file).
-// Array and map wrappers are followed to their element/value types. Only these
-// aliases carry a same-file forward-reference hazard: an eagerly-evaluated
-// list[...] / dict[...] assignment names a class that may be defined later in the
-// file. References to primitives or to imported (cross-namespace) types are safe.
+// Array and map wrappers and the type arguments of a reference are followed. Only
+// these aliases carry a same-file forward-reference hazard: an eagerly-evaluated
+// list[...] / dict[...] / Base[...] assignment names a class that may be defined
+// later in the file. References to primitives or to imported (cross-namespace) types
+// are safe.
 func typeDefRefsSameNamespaceType(td resolution.Type, table *resolution.Table) bool {
 	var refs func(ref resolution.TypeRef) bool
 	refs = func(ref resolution.TypeRef) bool {
@@ -431,7 +437,10 @@ func typeDefRefsSameNamespaceType(td resolution.Type, table *resolution.Table) b
 		if !ok {
 			resolved, ok = table.Lookup(td.Namespace, ref.Name)
 		}
-		return ok && outputOf(resolved, table) == outputOf(td, table)
+		if ok && outputOf(resolved, table) == outputOf(td, table) {
+			return true
+		}
+		return slices.ContainsFunc(ref.TypeArgs, refs)
 	}
 	switch form := td.Form.(type) {
 	case resolution.AliasForm:
@@ -468,6 +477,9 @@ func structHasForwardRef(
 		if !ok {
 			resolved, ok = table.Lookup(typ.Namespace, ref.Name)
 		}
+		if slices.ContainsFunc(ref.TypeArgs, refs) {
+			return true
+		}
 		if !ok || outputOf(resolved, table) != outputOf(typ, table) {
 			return false
 		}
@@ -501,8 +513,8 @@ func processTypeDef(
 	case resolution.DistinctForm:
 		data.imports.addTyping("TypeAlias")
 		return typeDefData{
-			Name:       typ.Name,
-			BaseType:   typeDefBaseToPython(form.Base, table, data),
+			Name:       getPyName(typ),
+			BaseType:   typeToPython(form.Base, table, data),
 			IsDistinct: false,
 		}, nil
 	case resolution.AliasForm:
@@ -511,20 +523,24 @@ func processTypeDef(
 		// status.Status[StatusDetails])
 		data.imports.addTyping("TypeAlias")
 		if err := declareTypeVars(
-			typ.Name,
+			getPyName(typ),
 			processTypeParams(form.TypeParams, table, data),
 			data,
 		); err != nil {
 			return typeDefData{}, err
 		}
 		return typeDefData{
-			Name:       typ.Name,
+			Name:       getPyName(typ),
 			BaseType:   typeRefToPythonAlias(form.Target, table, data),
 			IsDistinct: false,
 		}, nil
 	default:
 		data.imports.addTyping("TypeAlias")
-		return typeDefData{Name: typ.Name, BaseType: "Any", IsDistinct: false}, nil
+		return typeDefData{
+			Name:       getPyName(typ),
+			BaseType:   "Any",
+			IsDistinct: false,
+		}, nil
 	}
 }
 
@@ -614,7 +630,6 @@ func constraintToPython(
 		data.imports.addTyping("Any")
 		return "Any"
 	}
-	// Handle enums
 	if _, isEnum := resolved.Form.(resolution.EnumForm); isEnum {
 		if !data.declares(resolved) {
 			outputPath := enum.FindOutputPath(resolved, table, "py")
@@ -622,11 +637,15 @@ func constraintToPython(
 				outputPath = resolved.Namespace
 			}
 			modulePath := toPythonModulePath(outputPath)
-			return addCrossNamespaceImport(resolved, modulePath, resolved.Name, data)
+			return addCrossNamespaceImport(
+				resolved,
+				modulePath,
+				getPyName(resolved),
+				data,
+			)
 		}
-		return resolved.Name
+		return getPyName(resolved)
 	}
-	// Handle structs
 	if _, isStruct := resolved.Form.(resolution.StructForm); isStruct {
 		if !data.declares(resolved) {
 			outputPath := output.GetPath(resolved, "py")
@@ -634,44 +653,14 @@ func constraintToPython(
 				outputPath = resolved.Namespace
 			}
 			modulePath := toPythonModulePath(outputPath)
-			return addCrossNamespaceImport(resolved, modulePath, resolved.Name, data)
+			return addCrossNamespaceImport(
+				resolved,
+				modulePath,
+				getPyName(resolved),
+				data,
+			)
 		}
-		return resolved.Name
-	}
-	data.imports.addTyping("Any")
-	return "Any"
-}
-
-func typeDefBaseToPython(
-	typeRef resolution.TypeRef,
-	table *resolution.Table,
-	data *templateData,
-) string {
-	if resolution.IsPrimitive(typeRef.Name) {
-		return primitiveToPython(typeRef.Name, data)
-	}
-	if pyType, ok := collectionToPython(typeRef, table, data); ok {
-		return pyType
-	}
-	// Try to resolve another typedef
-	resolved, ok := typeRef.Resolve(table)
-	if !ok {
-		data.imports.addTyping("Any")
-		return "Any"
-	}
-	switch resolved.Form.(type) {
-	case resolution.DistinctForm, resolution.AliasForm:
-		if !data.declares(resolved) {
-			ns := resolved.Namespace
-			outputPath := output.GetPath(resolved, "py")
-			if outputPath == "" {
-				outputPath = ns
-			}
-			modulePath := toPythonModulePath(outputPath)
-			data.imports.addNamespace(ns, modulePath)
-			return fmt.Sprintf("%s.%s", ns, resolved.Name)
-		}
-		return resolved.Name
+		return getPyName(resolved)
 	}
 	data.imports.addTyping("Any")
 	return "Any"
@@ -683,6 +672,38 @@ func typeDefBaseToPython(
 // only a required key yields a __hash__.
 func hashableKey(field resolution.Field) bool {
 	return key.HasKey(field) && !field.Optional
+}
+
+// addLessThanValidators appends to sd a Pydantic validator for each `@py validate lt`
+// rule on the fields of typ, inherited fields included.
+func addLessThanValidators(
+	typ resolution.Type,
+	sd *structData,
+	table *resolution.Table,
+	data *templateData,
+) {
+	fields, _ := resolution.RecordFields(typ, table)
+	for _, f := range fields {
+		lt := validation.LessThan(f.Domains, "py")
+		if lt == nil {
+			continue
+		}
+		message := lt.Message
+		if message == "" {
+			message = "must be less than " + lt.Field
+		}
+		name, other := fieldName(f.Name), fieldName(lt.Field)
+		data.imports.addPydantic("model_validator")
+		data.imports.addTyping("Self")
+		if sd.Validators != "" {
+			sd.Validators += "\n\n"
+		}
+		sd.Validators += fmt.Sprintf(`    @model_validator(mode="after")
+    def _check_%s_lt(self) -> Self:
+        if not self.%s < self.%s:
+            raise ValueError(%s)
+        return self`, name, name, other, strconv.Quote(f.Name+": "+message))
+	}
 }
 
 func processStruct(
@@ -702,24 +723,20 @@ func processStruct(
 		return sd, nil
 	}
 
-	// Check for py domain omit or hand-written implementation
 	if domain.HasExprFromType(entry, "py", "omit") ||
 		domain.HasExprFromType(entry, "py", "hand") {
 		sd.Skip = true
 		return sd, nil
 	}
-	// Check for py domain name override
 	if name := domain.GetStringFromType(entry, "py", "name"); name != "" {
 		sd.PyName = name
 	}
 
-	// Process type parameters for generic structs
 	if len(form.TypeParams) > 0 {
 		sd.IsGeneric = true
 		sd.TypeParams = processTypeParams(form.TypeParams, table, data)
 	}
 
-	// Handle struct aliases (AliasForm)
 	if aliasForm, isAlias := entry.Form.(resolution.AliasForm); isAlias {
 		sd.IsAlias = true
 		if err := declareTypeVars(entry.Name, sd.TypeParams, data); err != nil {
@@ -873,12 +890,11 @@ func inlineParentFields(
 	sd.Fields = make([]fieldData, 0, len(parentFields)+len(form.Fields))
 	addedFields := make(set.Set[string])
 	for _, pf := range parentFields {
-		field := pf
-		if childField, ok := childFieldsByName[pf.Name]; ok {
-			field = childField
-		}
-		sd.addField(field, table, data, form.OmittedFields)
 		addedFields.Add(pf.Name)
+		if childField, ok := childFieldsByName[pf.Name]; ok {
+			pf = resolution.MergeOverrideField(pf, childField)
+		}
+		sd.addField(pf, table, data, form.OmittedFields)
 	}
 	for _, field := range form.Fields {
 		if !addedFields.Contains(field.Name) {
@@ -903,6 +919,12 @@ func inheritParentFields(
 	redefinedFields := make(set.Set[string])
 	for _, field := range form.Fields {
 		redefinedFields.Add(field.Name)
+		// The subclass field replaces the parent's, so it restates the parent's rules.
+		if pf, ok := lo.Find(parentFields, func(pf resolution.Field) bool {
+			return pf.Name == field.Name
+		}); ok {
+			field = resolution.MergeOverrideField(pf, field)
+		}
 		sd.addField(field, table, data, form.OmittedFields)
 	}
 	for _, pf := range parentFields {
@@ -978,7 +1000,6 @@ func buildExtendsExpr(
 		return baseName
 	}
 
-	// Build type arguments for the active params
 	var typeArgs []string
 	for _, idx := range activeParamIndices {
 		if idx < len(extendsRef.TypeArgs) {
@@ -1011,52 +1032,22 @@ func processField(
 	}
 
 	// The Core mints a key, so a client sends its zero value on create. An optional
-	// field is never required.
+	// field is never required, but a non_nil rule checks it when present.
 	_, isKey := field.Domains["key"]
 	rules := validation.FieldRules(field, table)
-	timeSpan := telem.IsTimeSpan(field.Type, table, "py")
-	nonNilUUID := rules.Required && !isKey && !field.Optional &&
+	nonNilUUID := (rules.NonNil || (rules.Required && !isKey && !field.Optional)) &&
 		resolution.PrimitiveBase(field.Type, table) == "uuid"
-	fd.PyType = annotateChecks(
-		typeToPython(field.Type, table, data),
-		rules,
-		timeSpan,
-		nonNilUUID,
-		data,
-	)
-	// Pydantic's multiple_of divides a TimeSpan by a plain int, which TimeSpan refuses,
-	// so annotateChecks checks a TimeSpan step instead.
-	if timeSpan && rules.MultipleOf != nil {
-		withoutStep := *rules
-		withoutStep.MultipleOf = nil
-		rules = &withoutStep
-	}
-	fieldConstraints := collectValidation(
+	var fieldConstraints []string
+	fd.PyType, fieldConstraints = checkedType(
+		field.Type,
 		rules,
 		field.Default,
-		field.Type,
 		!isKey && !field.Optional,
+		nonNilUUID,
 		table,
 		data,
 	)
 
-	if bounds, ok := sizedIntBounds(field.Type, table); ok {
-		hasLower := lo.ContainsBy(fieldConstraints, func(c string) bool {
-			return strings.HasPrefix(c, "ge=") || strings.HasPrefix(c, "gt=")
-		})
-		hasLe := lo.ContainsBy(fieldConstraints, func(c string) bool {
-			return strings.HasPrefix(c, "le=")
-		})
-		if !hasLower {
-			fieldConstraints = append(fieldConstraints, "ge="+bounds.min)
-		}
-		if !hasLe {
-			fieldConstraints = append(fieldConstraints, "le="+bounds.max)
-		}
-	}
-	orderBounds(fieldConstraints)
-
-	// Check if this field should be excluded from serialization (Pydantic v2)
 	isExcluded := lo.Contains(excludedFields, field.Name)
 	if isExcluded {
 		fieldConstraints = append(fieldConstraints, "exclude=True")
@@ -1086,6 +1077,65 @@ func processField(
 	return fd
 }
 
+// checkedType returns the Python type of typeRef and the Field constraints that check
+// rules, including the range of a sized integer.
+func checkedType(
+	typeRef resolution.TypeRef,
+	rules *validation.Rules,
+	defaultVal *resolution.ExpressionValue,
+	refusesZero bool,
+	nonNilUUID bool,
+	table *resolution.Table,
+	data *templateData,
+) (string, []string) {
+	timeSpan := telem.IsTimeSpan(typeRef, table, "py")
+	pyType := annotateChecks(
+		typeToPython(typeRef, table, data),
+		rules,
+		timeSpan,
+		nonNilUUID,
+		data,
+	)
+	if _, drops := resolution.DropUnknownElem(typeRef, table); drops {
+		pyType = dropUnknown(
+			pyType,
+			typeToPython(typeRef.TypeArgs[0], table, data),
+			data,
+		)
+	}
+	// Pydantic's multiple_of divides a TimeSpan by a plain int, which TimeSpan refuses,
+	// so annotateChecks checks a TimeSpan step instead.
+	if timeSpan && rules.MultipleOf != nil {
+		withoutStep := *rules
+		withoutStep.MultipleOf = nil
+		rules = &withoutStep
+	}
+	constraints := collectValidation(
+		rules,
+		defaultVal,
+		typeRef,
+		refusesZero,
+		table,
+		data,
+	)
+	if bounds, ok := sizedIntBounds(typeRef, table); ok {
+		hasLower := lo.ContainsBy(constraints, func(c string) bool {
+			return strings.HasPrefix(c, "ge=") || strings.HasPrefix(c, "gt=")
+		})
+		hasLe := lo.ContainsBy(constraints, func(c string) bool {
+			return strings.HasPrefix(c, "le=")
+		})
+		if !hasLower {
+			constraints = append(constraints, "ge="+bounds.min)
+		}
+		if !hasLe {
+			constraints = append(constraints, "le="+bounds.max)
+		}
+	}
+	orderBounds(constraints)
+	return pyType, constraints
+}
+
 // annotateChecks wraps pyType in Annotated with an AfterValidator for each rule that
 // pydantic's own Field constraints cannot state. timeSpan reports whether the field is
 // a telem.TimeSpan, whose step pydantic cannot check. nonNilUUID refuses the nil UUID.
@@ -1106,8 +1156,18 @@ func annotateChecks(
 	if rules.MaxBytes != nil {
 		checks = append(checks, fmt.Sprintf("max_bytes(%d)", *rules.MaxBytes))
 	}
-	if rules.Unique != nil {
-		checks = append(checks, fmt.Sprintf("unique(%q)", fieldName(*rules.Unique)))
+	for _, key := range rules.Unique {
+		checks = append(checks, fmt.Sprintf("unique(%q)", fieldName(key)))
+	}
+	switch {
+	case rules.Increasing == nil:
+	case *rules.Increasing == "":
+		checks = append(checks, "increasing()")
+	default:
+		checks = append(
+			checks,
+			fmt.Sprintf("increasing(%q)", fieldName(*rules.Increasing)),
+		)
 	}
 	if len(checks) == 0 {
 		return pyType
@@ -1119,6 +1179,18 @@ func annotateChecks(
 		return "AfterValidator(" + module + "." + c + ")"
 	})
 	return fmt.Sprintf("Annotated[%s, %s]", pyType, strings.Join(validators, ", "))
+}
+
+// dropUnknown wraps the list type pyType in Annotated with a BeforeValidator that drops
+// each item that is not a member of the Literal enum.
+func dropUnknown(pyType, enum string, data *templateData) string {
+	data.imports.addTyping("Annotated")
+	data.imports.addPydantic("BeforeValidator")
+	module := data.imports.addModuleImport("x", "validate")
+	return fmt.Sprintf(
+		"Annotated[%s, BeforeValidator(%s.drop_unknown(%s))]",
+		pyType, module, enum,
+	)
 }
 
 // requiredInPython reports whether a Python model must be given field: it is not
@@ -1197,8 +1269,7 @@ func buildDefault(
 	data *templateData,
 	optional bool,
 ) string {
-	// When field is optional, filter out any default= constraints from validation
-	// since we'll be using default=None for the optional field
+	// An optional field has default=None, so remove its default= constraints.
 	if optional {
 		constraints = lo.Filter(constraints, func(c string, _ int) bool {
 			return !strings.HasPrefix(c, "default=")
@@ -1252,7 +1323,7 @@ func collectValidation(
 	}
 	required := rules.Required && refusesZero
 	var constraints []string
-	primitive := key.ResolvePrimitive(typeRef, table)
+	primitive := resolution.PrimitiveBase(typeRef, table)
 	isString := resolution.IsStringPrimitive(primitive)
 	// A required string, aliased or not, is nonempty. A UUID has no length.
 	requiredString := required && resolution.PrimitiveBase(typeRef, table) == "string"
@@ -1263,11 +1334,22 @@ func collectValidation(
 	if isString || primitive == "bytes" {
 		constraints = appendLengthConstraints(constraints, rules, requiredString)
 	}
+	if isString && rules.Pattern != nil {
+		constraints = append(constraints, fmt.Sprintf("pattern=%q", *rules.Pattern))
+	}
 	if resolution.IsNumberPrimitive(primitive) {
 		constraints = appendNumberConstraints(constraints, rules, primitive, required)
 	}
-	if required && validation.IsList(typeRef) {
-		constraints = append(constraints, "min_length=1")
+	if validation.IsList(typeRef) {
+		switch {
+		case rules.MinLength != nil:
+			constraints = append(
+				constraints,
+				fmt.Sprintf("min_length=%d", *rules.MinLength),
+			)
+		case required:
+			constraints = append(constraints, "min_length=1")
+		}
 	}
 	if defaultVal != nil {
 		constraints = appendDefault(
@@ -1385,6 +1467,12 @@ func appendDefault(
 			),
 		)
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
+			return append(
+				constraints,
+				distinctDefault("%s", `b""`, typeRef, table, data),
+			)
+		}
 		return append(
 			constraints,
 			distinctDefault("%q", defaultVal.StringValue, typeRef, table, data),
@@ -1410,8 +1498,9 @@ func appendDefault(
 			return append(constraints, "default_factory=dict")
 		}
 		return append(constraints, defaultFactory(typeRef, defaultVal, table, data))
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", defaultVal.Kind))
 	}
-	return constraints
 }
 
 // distinctDefault returns a default= constraint for v in format verb, wrapped in the
@@ -1524,6 +1613,9 @@ func pyDefaultLiteral(
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
+			return `b""`
+		}
 		return fmt.Sprintf("%q", val.StringValue)
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(val.IntValue, 10)
@@ -1538,9 +1630,21 @@ func pyDefaultLiteral(
 		if ev, ok := validation.ResolveEnumVariant(val.IdentValue, typeRef, table); ok {
 			return enumVariantToPython(ev, table, data)
 		}
+		if uv, ok := validation.ResolveUnionVariant(
+			val.IdentValue,
+			typeRef,
+			table,
+		); ok {
+			return fmt.Sprintf(
+				"%s(%s=%q)",
+				unionVariantToPython(uv, table, data),
+				fieldName(uv.Union.Discriminator),
+				uv.Variant.Name,
+			)
+		}
 		return val.IdentValue
 	case resolution.ValueKindArray:
-		elem := pyArrayElementType(typeRef)
+		elem := pyArrayElementType(typeRef, table)
 		parts := make([]string, 0, len(val.Elements))
 		for _, el := range val.Elements {
 			parts = append(parts, pyDefaultLiteral(elem, el, table, data))
@@ -1561,8 +1665,9 @@ func pyDefaultLiteral(
 			return pyRecordLiteral(val, table, data)
 		}
 		return pyStructLiteral(typeRef, val, table, data)
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
-	return ""
 }
 
 // pyRecordLiteral renders a record default as a Python dict literal. Record
@@ -1698,9 +1803,12 @@ func pyConstructorCall(
 
 // pyArrayElementType returns the element type of an array type reference, or the
 // reference itself when it is not an array.
-func pyArrayElementType(typeRef resolution.TypeRef) resolution.TypeRef {
-	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
-		return typeRef.TypeArgs[0]
+func pyArrayElementType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	if elem, ok := resolution.ArrayElement(typeRef, table); ok {
+		return elem
 	}
 	return typeRef
 }
@@ -1802,25 +1910,28 @@ func sizedIntBounds(
 }
 
 // boundedArgToPython returns the Python type of a map key, map value, or list element.
-// A sized integer carries its range in its type, since field bounds do not reach into a
-// collection.
+// It carries the rules of its type chain and the range of a sized integer, since field
+// bounds do not reach into a collection.
 func boundedArgToPython(
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 	data *templateData,
 ) string {
-	pyType := typeToPython(typeRef, table, data)
-	bounds, ok := sizedIntBounds(typeRef, table)
-	if !ok {
+	rules := validation.TypeRules(validation.TypeChain(typeRef, table))
+	nonNilUUID := (rules.Required || rules.NonNil) &&
+		resolution.PrimitiveBase(typeRef, table) == "uuid"
+	pyType, constraints := checkedType(
+		typeRef, rules, nil, true, nonNilUUID, table, data,
+	)
+	if len(constraints) == 0 {
 		return pyType
 	}
 	data.imports.addTyping("Annotated")
-	data.imports.addPydantic("Field")
 	return fmt.Sprintf(
-		"Annotated[%s, Field(ge=%s, le=%s)]",
+		"Annotated[%s, %s(%s)]",
 		pyType,
-		bounds.min,
-		bounds.max,
+		data.imports.addField(),
+		strings.Join(constraints, ", "),
 	)
 }
 
@@ -1910,11 +2021,9 @@ func typeToPython(
 		if tp.HasDefault() && tp.Default != nil {
 			return typeToPython(*tp.Default, table, data)
 		}
-		// Return the type parameter name (e.g., "V", "Details")
 		return tp.Name
 	}
 
-	// Handle primitives directly
 	if resolution.IsPrimitive(typeRef.Name) {
 		return primitiveToPython(typeRef.Name, data)
 	}
@@ -1923,7 +2032,6 @@ func typeToPython(
 		return pyType
 	}
 
-	// Try to resolve the type
 	resolved, ok := typeRef.Resolve(table)
 	if !ok {
 		data.imports.addTyping("Any")
@@ -2002,8 +2110,7 @@ func typeRefToPythonAlias(
 		return typeToPython(typeRef, table, data)
 	}
 
-	// Get the base type name with proper import handling
-	// Use getPyName to respect @py name directives (e.g., GoStatus -> Status)
+	// getPyName applies the @py name directive, for example GoStatus to Status.
 	pyName := getPyName(resolved)
 	pyName = importLocalHand(resolved, pyName, data)
 	var baseName string
@@ -2018,7 +2125,6 @@ func typeRefToPythonAlias(
 		baseName = pyName
 	}
 
-	// If no type arguments, just return the base name
 	args := trimNilTypeArgs(typeRef.TypeArgs)
 	if len(args) == 0 {
 		return baseName
@@ -2122,8 +2228,6 @@ type importManager struct {
 	resource []string
 	// codec holds imports from x.codec.
 	codec []string
-	// namespaces maps alias to path.
-	namespaces []namespaceImportData
 	// modules holds module imports (for "from parent import module").
 	modules []moduleImportData
 }
@@ -2188,18 +2292,6 @@ func (m *importManager) addResource(name string) {
 	}
 }
 
-func (m *importManager) addNamespace(alias, path string) {
-	if !lo.ContainsBy(
-		m.namespaces,
-		func(n namespaceImportData) bool { return n.Alias == alias },
-	) {
-		m.namespaces = append(
-			m.namespaces,
-			namespaceImportData{Alias: alias, Path: path},
-		)
-	}
-}
-
 // generatedImportNames holds every name the generator itself imports from typing,
 // pydantic, uuid, enum, the resource ID and x.codec. A module import never binds one of
 // them, because the generator may add that import later in the same file.
@@ -2223,9 +2315,6 @@ func (m *importManager) bound(name string) bool {
 	return lo.ContainsBy(
 		m.modules,
 		func(mod moduleImportData) bool { return mod.Alias == name },
-	) || lo.ContainsBy(
-		m.namespaces,
-		func(ns namespaceImportData) bool { return ns.Alias == name },
 	)
 }
 
@@ -2354,8 +2443,6 @@ func (d *templateData) SynnaxImports() []string   { return d.imports.synnax }
 func (d *templateData) ResourceImports() []string { return d.imports.resource }
 func (d *templateData) CodecImports() []string    { return d.imports.codec }
 
-func (d *templateData) NamespaceImports() []namespaceImportData { return d.imports.namespaces }
-
 func (d *templateData) ModuleImports() []moduleImportData { return d.imports.modules }
 
 type typeParamData struct {
@@ -2437,11 +2524,6 @@ type enumValueData struct {
 	Value     string
 	IntValue  int64
 	IsIntEnum bool
-}
-
-type namespaceImportData struct {
-	Alias string
-	Path  string
 }
 
 type moduleImportData struct {
@@ -2651,6 +2733,8 @@ class {{ .PyName }}{{ typeParamList .TypeParams }}(BaseModel):
 {{- else if .IsUnion }}
 {{- with .Union }}
 {{- $disc := .DiscName }}
+{{- $discAlias := .DiscAlias }}
+{{- $field := .Field }}
 {{- range .Variants }}
 
 
@@ -2658,7 +2742,10 @@ class {{ .ClassName }}({{ range $i, $p := .Parents }}{{ if $i }}, {{ end }}{{ $p
 {{- if .Doc }}
 {{ formatVariantDocstring . }}
 {{- end }}
-    {{ $disc }}: Literal["{{ .Value }}"] = "{{ .Value }}"
+{{- if .ModelConfig }}
+    model_config = {{ .ModelConfig }}
+{{ end }}
+    {{ $disc }}: Literal["{{ .Value }}"] = {{ if $discAlias }}{{ $field }}(default="{{ .Value }}", alias="{{ $discAlias }}"){{ else }}"{{ .Value }}"{{ end }}
 {{- range .Fields }}
     {{ .Name }}: {{ .PyType }}{{ .Default }}
 {{- end }}
@@ -2710,9 +2797,6 @@ from synnax.resource import {{ join .ResourceImports ", " }}
 {{- end }}
 {{- if .CodecImports }}
 from x.codec import {{ join .CodecImports ", " }}
-{{- end }}
-{{- range .NamespaceImports }}
-from {{ .Path }} import {{ .Alias }}
 {{- end }}
 {{- range .ModuleImports }}
 {{- if eq .Module .Alias }}

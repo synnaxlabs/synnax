@@ -15,7 +15,8 @@ import (
 	"regexp"
 	"strconv"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
@@ -25,18 +26,12 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^[^,:/]*$")
+
+var validatePattern1 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an NI device.
 type Key = v1.Key
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair struct {
-	// Command is the channel that commands the port.
-	Command *channel.Key `json:"command,omitzero" msgpack:"command,omitempty"`
-	// State is the channel that holds the state of the port.
-	State *channel.Key `json:"state,omitzero" msgpack:"state,omitempty"`
-}
 
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts struct {
@@ -79,7 +74,19 @@ type DigitalOutputChannels struct {
 	// StateIndex is the index channel of the state channels.
 	StateIndex *channel.Key `json:"state_index,omitzero" msgpack:"state_index,omitempty"`
 	// Lines maps a line number to the channels that write to it.
-	Lines map[uint8]CommandStatePair `json:"lines" msgpack:"lines"`
+	Lines map[uint8]channel.CommandStatePair `json:"lines" msgpack:"lines"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (d DigitalOutputChannels) Validate() error {
+	v := validate.New()
+	for key, value := range d.Lines {
+		v.Exec(func() error {
+			return validate.PathedError(value.Validate(), "lines", strconv.FormatUint(uint64(key), 10))
+		})
+	}
+	return v.Error()
 }
 
 // StatusDetails identifies the device and rack that a status pertains to.
@@ -88,6 +95,8 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Device is the key of the device.
 	Device Key `json:"device" msgpack:"device"`
+	// Connected is true when the latest Driver scan found the device.
+	Connected bool `json:"connected" msgpack:"connected"`
 }
 
 // Status is the operational status of a device.
@@ -124,43 +133,43 @@ func (t TerminalConfig) IsValid() bool {
 type AIChannelType string
 
 const (
-	AIChannelTypeAiVoltage                   AIChannelType = "ai_voltage"
-	AIChannelTypeAiAccel                     AIChannelType = "ai_accel"
-	AIChannelTypeAiBridge                    AIChannelType = "ai_bridge"
-	AIChannelTypeAiCurrent                   AIChannelType = "ai_current"
-	AIChannelTypeAiForceBridgeTable          AIChannelType = "ai_force_bridge_table"
-	AIChannelTypeAiForceBridgeTwoPointLin    AIChannelType = "ai_force_bridge_two_point_lin"
-	AIChannelTypeAiForceIepe                 AIChannelType = "ai_force_iepe"
-	AIChannelTypeAiMicrophone                AIChannelType = "ai_microphone"
-	AIChannelTypeAiPressureBridgeTable       AIChannelType = "ai_pressure_bridge_table"
-	AIChannelTypeAiPressureBridgeTwoPointLin AIChannelType = "ai_pressure_bridge_two_point_lin"
-	AIChannelTypeAiResistance                AIChannelType = "ai_resistance"
-	AIChannelTypeAiRtd                       AIChannelType = "ai_rtd"
-	AIChannelTypeAiStrainGauge               AIChannelType = "ai_strain_gauge"
-	AIChannelTypeAiTempBuiltin               AIChannelType = "ai_temp_builtin"
-	AIChannelTypeAiThermocouple              AIChannelType = "ai_thermocouple"
-	AIChannelTypeAiTorqueBridgeTable         AIChannelType = "ai_torque_bridge_table"
-	AIChannelTypeAiTorqueBridgeTwoPointLin   AIChannelType = "ai_torque_bridge_two_point_lin"
-	AIChannelTypeAiVelocityIepe              AIChannelType = "ai_velocity_iepe"
-	AIChannelTypeAiAccel4WireDcVoltage       AIChannelType = "ai_accel_4_wire_dc_voltage"
-	AIChannelTypeAiAccelCharge               AIChannelType = "ai_accel_charge"
-	AIChannelTypeAiCharge                    AIChannelType = "ai_charge"
-	AIChannelTypeAiCurrentRms                AIChannelType = "ai_current_rms"
-	AIChannelTypeAiForceBridgePolynomial     AIChannelType = "ai_force_bridge_polynomial"
-	AIChannelTypeAiFreqVoltage               AIChannelType = "ai_freq_voltage"
-	AIChannelTypeAiPressureBridgePolynomial  AIChannelType = "ai_pressure_bridge_polynomial"
-	AIChannelTypeAiThermistorIex             AIChannelType = "ai_thermistor_iex"
-	AIChannelTypeAiThermistorVex             AIChannelType = "ai_thermistor_vex"
-	AIChannelTypeAiTorqueBridgePolynomial    AIChannelType = "ai_torque_bridge_polynomial"
-	AIChannelTypeAiVoltageRms                AIChannelType = "ai_voltage_rms"
-	AIChannelTypeAiVoltageWithExcit          AIChannelType = "ai_voltage_with_excit"
+	AIChannelTypeAIVoltage                   AIChannelType = "ai_voltage"
+	AIChannelTypeAIAccel                     AIChannelType = "ai_accel"
+	AIChannelTypeAIBridge                    AIChannelType = "ai_bridge"
+	AIChannelTypeAICurrent                   AIChannelType = "ai_current"
+	AIChannelTypeAIForceBridgeTable          AIChannelType = "ai_force_bridge_table"
+	AIChannelTypeAIForceBridgeTwoPointLin    AIChannelType = "ai_force_bridge_two_point_lin"
+	AIChannelTypeAIForceIEPE                 AIChannelType = "ai_force_iepe"
+	AIChannelTypeAIMicrophone                AIChannelType = "ai_microphone"
+	AIChannelTypeAIPressureBridgeTable       AIChannelType = "ai_pressure_bridge_table"
+	AIChannelTypeAIPressureBridgeTwoPointLin AIChannelType = "ai_pressure_bridge_two_point_lin"
+	AIChannelTypeAIResistance                AIChannelType = "ai_resistance"
+	AIChannelTypeAIRTD                       AIChannelType = "ai_rtd"
+	AIChannelTypeAIStrainGauge               AIChannelType = "ai_strain_gauge"
+	AIChannelTypeAITempBuiltin               AIChannelType = "ai_temp_builtin"
+	AIChannelTypeAIThermocouple              AIChannelType = "ai_thermocouple"
+	AIChannelTypeAITorqueBridgeTable         AIChannelType = "ai_torque_bridge_table"
+	AIChannelTypeAITorqueBridgeTwoPointLin   AIChannelType = "ai_torque_bridge_two_point_lin"
+	AIChannelTypeAIVelocityIEPE              AIChannelType = "ai_velocity_iepe"
+	AIChannelTypeAIAccel4WireDCVoltage       AIChannelType = "ai_accel_4_wire_dc_voltage"
+	AIChannelTypeAIAccelCharge               AIChannelType = "ai_accel_charge"
+	AIChannelTypeAICharge                    AIChannelType = "ai_charge"
+	AIChannelTypeAICurrentRMS                AIChannelType = "ai_current_rms"
+	AIChannelTypeAIForceBridgePolynomial     AIChannelType = "ai_force_bridge_polynomial"
+	AIChannelTypeAIFreqVoltage               AIChannelType = "ai_freq_voltage"
+	AIChannelTypeAIPressureBridgePolynomial  AIChannelType = "ai_pressure_bridge_polynomial"
+	AIChannelTypeAIThermistorIEx             AIChannelType = "ai_thermistor_iex"
+	AIChannelTypeAIThermistorVEx             AIChannelType = "ai_thermistor_vex"
+	AIChannelTypeAITorqueBridgePolynomial    AIChannelType = "ai_torque_bridge_polynomial"
+	AIChannelTypeAIVoltageRMS                AIChannelType = "ai_voltage_rms"
+	AIChannelTypeAIVoltageWithExcit          AIChannelType = "ai_voltage_with_excit"
 )
 
 // IsValid reports whether a is one of the defined AIChannelType
 // values.
 func (a AIChannelType) IsValid() bool {
 	switch a {
-	case AIChannelTypeAiVoltage, AIChannelTypeAiAccel, AIChannelTypeAiBridge, AIChannelTypeAiCurrent, AIChannelTypeAiForceBridgeTable, AIChannelTypeAiForceBridgeTwoPointLin, AIChannelTypeAiForceIepe, AIChannelTypeAiMicrophone, AIChannelTypeAiPressureBridgeTable, AIChannelTypeAiPressureBridgeTwoPointLin, AIChannelTypeAiResistance, AIChannelTypeAiRtd, AIChannelTypeAiStrainGauge, AIChannelTypeAiTempBuiltin, AIChannelTypeAiThermocouple, AIChannelTypeAiTorqueBridgeTable, AIChannelTypeAiTorqueBridgeTwoPointLin, AIChannelTypeAiVelocityIepe, AIChannelTypeAiAccel4WireDcVoltage, AIChannelTypeAiAccelCharge, AIChannelTypeAiCharge, AIChannelTypeAiCurrentRms, AIChannelTypeAiForceBridgePolynomial, AIChannelTypeAiFreqVoltage, AIChannelTypeAiPressureBridgePolynomial, AIChannelTypeAiThermistorIex, AIChannelTypeAiThermistorVex, AIChannelTypeAiTorqueBridgePolynomial, AIChannelTypeAiVoltageRms, AIChannelTypeAiVoltageWithExcit:
+	case AIChannelTypeAIVoltage, AIChannelTypeAIAccel, AIChannelTypeAIBridge, AIChannelTypeAICurrent, AIChannelTypeAIForceBridgeTable, AIChannelTypeAIForceBridgeTwoPointLin, AIChannelTypeAIForceIEPE, AIChannelTypeAIMicrophone, AIChannelTypeAIPressureBridgeTable, AIChannelTypeAIPressureBridgeTwoPointLin, AIChannelTypeAIResistance, AIChannelTypeAIRTD, AIChannelTypeAIStrainGauge, AIChannelTypeAITempBuiltin, AIChannelTypeAIThermocouple, AIChannelTypeAITorqueBridgeTable, AIChannelTypeAITorqueBridgeTwoPointLin, AIChannelTypeAIVelocityIEPE, AIChannelTypeAIAccel4WireDCVoltage, AIChannelTypeAIAccelCharge, AIChannelTypeAICharge, AIChannelTypeAICurrentRMS, AIChannelTypeAIForceBridgePolynomial, AIChannelTypeAIFreqVoltage, AIChannelTypeAIPressureBridgePolynomial, AIChannelTypeAIThermistorIEx, AIChannelTypeAIThermistorVEx, AIChannelTypeAITorqueBridgePolynomial, AIChannelTypeAIVoltageRMS, AIChannelTypeAIVoltageWithExcit:
 		return true
 	default:
 		return false
@@ -171,16 +180,16 @@ func (a AIChannelType) IsValid() bool {
 type AOChannelType string
 
 const (
-	AOChannelTypeAoCurrent AOChannelType = "ao_current"
-	AOChannelTypeAoFuncGen AOChannelType = "ao_func_gen"
-	AOChannelTypeAoVoltage AOChannelType = "ao_voltage"
+	AOChannelTypeAOCurrent AOChannelType = "ao_current"
+	AOChannelTypeAOFuncGen AOChannelType = "ao_func_gen"
+	AOChannelTypeAOVoltage AOChannelType = "ao_voltage"
 )
 
 // IsValid reports whether a is one of the defined AOChannelType
 // values.
 func (a AOChannelType) IsValid() bool {
 	switch a {
-	case AOChannelTypeAoCurrent, AOChannelTypeAoFuncGen, AOChannelTypeAoVoltage:
+	case AOChannelTypeAOCurrent, AOChannelTypeAOFuncGen, AOChannelTypeAOVoltage:
 		return true
 	default:
 		return false
@@ -191,24 +200,24 @@ func (a AOChannelType) IsValid() bool {
 type CIChannelType string
 
 const (
-	CIChannelTypeCiFrequency       CIChannelType = "ci_frequency"
-	CIChannelTypeCiEdgeCount       CIChannelType = "ci_edge_count"
-	CIChannelTypeCiPeriod          CIChannelType = "ci_period"
-	CIChannelTypeCiPulseWidth      CIChannelType = "ci_pulse_width"
-	CIChannelTypeCiSemiPeriod      CIChannelType = "ci_semi_period"
-	CIChannelTypeCiTwoEdgeSep      CIChannelType = "ci_two_edge_sep"
-	CIChannelTypeCiVelocityLinear  CIChannelType = "ci_velocity_linear"
-	CIChannelTypeCiVelocityAngular CIChannelType = "ci_velocity_angular"
-	CIChannelTypeCiPositionLinear  CIChannelType = "ci_position_linear"
-	CIChannelTypeCiPositionAngular CIChannelType = "ci_position_angular"
-	CIChannelTypeCiDutyCycle       CIChannelType = "ci_duty_cycle"
+	CIChannelTypeCIFrequency       CIChannelType = "ci_frequency"
+	CIChannelTypeCIEdgeCount       CIChannelType = "ci_edge_count"
+	CIChannelTypeCIPeriod          CIChannelType = "ci_period"
+	CIChannelTypeCIPulseWidth      CIChannelType = "ci_pulse_width"
+	CIChannelTypeCISemiPeriod      CIChannelType = "ci_semi_period"
+	CIChannelTypeCITwoEdgeSep      CIChannelType = "ci_two_edge_sep"
+	CIChannelTypeCIVelocityLinear  CIChannelType = "ci_velocity_linear"
+	CIChannelTypeCIVelocityAngular CIChannelType = "ci_velocity_angular"
+	CIChannelTypeCIPositionLinear  CIChannelType = "ci_position_linear"
+	CIChannelTypeCIPositionAngular CIChannelType = "ci_position_angular"
+	CIChannelTypeCIDutyCycle       CIChannelType = "ci_duty_cycle"
 )
 
 // IsValid reports whether c is one of the defined CIChannelType
 // values.
 func (c CIChannelType) IsValid() bool {
 	switch c {
-	case CIChannelTypeCiFrequency, CIChannelTypeCiEdgeCount, CIChannelTypeCiPeriod, CIChannelTypeCiPulseWidth, CIChannelTypeCiSemiPeriod, CIChannelTypeCiTwoEdgeSep, CIChannelTypeCiVelocityLinear, CIChannelTypeCiVelocityAngular, CIChannelTypeCiPositionLinear, CIChannelTypeCiPositionAngular, CIChannelTypeCiDutyCycle:
+	case CIChannelTypeCIFrequency, CIChannelTypeCIEdgeCount, CIChannelTypeCIPeriod, CIChannelTypeCIPulseWidth, CIChannelTypeCISemiPeriod, CIChannelTypeCITwoEdgeSep, CIChannelTypeCIVelocityLinear, CIChannelTypeCIVelocityAngular, CIChannelTypeCIPositionLinear, CIChannelTypeCIPositionAngular, CIChannelTypeCIDutyCycle:
 		return true
 	default:
 		return false
@@ -228,13 +237,13 @@ type AnalogInputPort struct {
 	Types []AIChannelType `json:"types" msgpack:"types"`
 	// Negative is the port that a differential channel on this port uses as its
 	// negative input. Absent when the port has no pair.
-	Negative *uint32 `json:"negative,omitzero" msgpack:"negative,omitempty"`
+	Negative *uint16 `json:"negative,omitzero" msgpack:"negative,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AnalogInputPort) Validate() error {
-	v := validate.New("AnalogInputPort")
+	v := validate.New()
 	if a.DefaultTerminalConfig != nil {
 		v.Ternaryf("default_terminal_config", !a.DefaultTerminalConfig.IsValid(), "invalid default_terminal_config: %v", *a.DefaultTerminalConfig)
 	}
@@ -274,7 +283,7 @@ type DigitalPort struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DigitalPort) Validate() error {
-	v := validate.New("DigitalPort")
+	v := validate.New()
 	v.LessThanEq("lines", d.Lines, 32)
 	return v.Error()
 }
@@ -294,45 +303,48 @@ type Hardware struct {
 	DigitalPorts []DigitalPort `json:"digital_ports" msgpack:"digital_ports"`
 	// Terminals are the terminals of the device, such as PFI0, without the device name.
 	Terminals []string `json:"terminals" msgpack:"terminals"`
-	// AiMinRate is the lowest analog input sample rate. 0 means that the device has no
+	// AIMinRate is the lowest analog input sample rate. Absent when the device has no
 	// minimum.
-	AiMinRate telem.Rate `json:"ai_min_rate" msgpack:"ai_min_rate"`
-	// AiMaxSingleChannelRate is the highest analog input sample rate of one channel.
+	AIMinRate *telem.Rate `json:"ai_min_rate,omitzero" msgpack:"ai_min_rate,omitempty"`
+	// AIMaxSingleChannelRate is the highest analog input sample rate of one channel.
 	// Absent when the device does not support the attribute.
-	AiMaxSingleChannelRate *telem.Rate `json:"ai_max_single_channel_rate,omitzero" msgpack:"ai_max_single_channel_rate,omitempty"`
-	// AiMaxMultiChannelRate is the highest analog input sample rate of the device. A
+	AIMaxSingleChannelRate *telem.Rate `json:"ai_max_single_channel_rate,omitzero" msgpack:"ai_max_single_channel_rate,omitempty"`
+	// AIMaxMultiChannelRate is the highest analog input sample rate of the device. A
 	// task with several channels divides it by the channel count. Absent when the
 	// device does not support the attribute.
-	AiMaxMultiChannelRate *telem.Rate `json:"ai_max_multi_channel_rate,omitzero" msgpack:"ai_max_multi_channel_rate,omitempty"`
-	// AoMaxRate is the highest analog output sample rate. Absent when the device does
+	AIMaxMultiChannelRate *telem.Rate `json:"ai_max_multi_channel_rate,omitzero" msgpack:"ai_max_multi_channel_rate,omitempty"`
+	// AOMaxRate is the highest analog output sample rate. Absent when the device does
 	// not support the attribute.
-	AoMaxRate *telem.Rate `json:"ao_max_rate,omitzero" msgpack:"ao_max_rate,omitempty"`
-	// AiVoltageRanges are the analog input voltage ranges of the device.
-	AiVoltageRanges []spatial.ClosedBounds `json:"ai_voltage_ranges" msgpack:"ai_voltage_ranges"`
-	// AiCurrentRanges are the analog input current ranges of the device.
-	AiCurrentRanges []spatial.ClosedBounds `json:"ai_current_ranges" msgpack:"ai_current_ranges"`
-	// AoVoltageRanges are the analog output voltage ranges of the device.
-	AoVoltageRanges []spatial.ClosedBounds `json:"ao_voltage_ranges" msgpack:"ao_voltage_ranges"`
-	// AoCurrentRanges are the analog output current ranges of the device.
-	AoCurrentRanges []spatial.ClosedBounds `json:"ao_current_ranges" msgpack:"ao_current_ranges"`
+	AOMaxRate *telem.Rate `json:"ao_max_rate,omitzero" msgpack:"ao_max_rate,omitempty"`
+	// AIVoltageRanges are the analog input voltage ranges of the device.
+	AIVoltageRanges []spatial.ClosedBounds `json:"ai_voltage_ranges" msgpack:"ai_voltage_ranges"`
+	// AICurrentRanges are the analog input current ranges of the device.
+	AICurrentRanges []spatial.ClosedBounds `json:"ai_current_ranges" msgpack:"ai_current_ranges"`
+	// AOVoltageRanges are the analog output voltage ranges of the device.
+	AOVoltageRanges []spatial.ClosedBounds `json:"ao_voltage_ranges" msgpack:"ao_voltage_ranges"`
+	// AOCurrentRanges are the analog output current ranges of the device.
+	AOCurrentRanges []spatial.ClosedBounds `json:"ao_current_ranges" msgpack:"ao_current_ranges"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h Hardware) Validate() error {
-	v := validate.New("Hardware")
-	v.GreaterThanEq("ai_min_rate", h.AiMinRate, 0)
-	if h.AiMaxSingleChannelRate != nil {
-		v.GreaterThan("ai_max_single_channel_rate", *h.AiMaxSingleChannelRate, 0)
-		v.Finite("ai_max_single_channel_rate", *h.AiMaxSingleChannelRate)
+	v := validate.New()
+	if h.AIMinRate != nil {
+		v.GreaterThan("ai_min_rate", *h.AIMinRate, 0)
+		v.Finite("ai_min_rate", *h.AIMinRate)
 	}
-	if h.AiMaxMultiChannelRate != nil {
-		v.GreaterThan("ai_max_multi_channel_rate", *h.AiMaxMultiChannelRate, 0)
-		v.Finite("ai_max_multi_channel_rate", *h.AiMaxMultiChannelRate)
+	if h.AIMaxSingleChannelRate != nil {
+		v.GreaterThan("ai_max_single_channel_rate", *h.AIMaxSingleChannelRate, 0)
+		v.Finite("ai_max_single_channel_rate", *h.AIMaxSingleChannelRate)
 	}
-	if h.AoMaxRate != nil {
-		v.GreaterThan("ao_max_rate", *h.AoMaxRate, 0)
-		v.Finite("ao_max_rate", *h.AoMaxRate)
+	if h.AIMaxMultiChannelRate != nil {
+		v.GreaterThan("ai_max_multi_channel_rate", *h.AIMaxMultiChannelRate, 0)
+		v.Finite("ai_max_multi_channel_rate", *h.AIMaxMultiChannelRate)
+	}
+	if h.AOMaxRate != nil {
+		v.GreaterThan("ao_max_rate", *h.AOMaxRate, 0)
+		v.Finite("ao_max_rate", *h.AOMaxRate)
 	}
 	for i := range h.AnalogInputs {
 		v.Exec(func() error {
@@ -344,24 +356,24 @@ func (h Hardware) Validate() error {
 			return validate.PathedError(h.DigitalPorts[i].Validate(), "digital_ports", strconv.Itoa(i))
 		})
 	}
-	for i := range h.AiVoltageRanges {
+	for i := range h.AIVoltageRanges {
 		v.Exec(func() error {
-			return validate.PathedError(h.AiVoltageRanges[i].Validate(), "ai_voltage_ranges", strconv.Itoa(i))
+			return validate.PathedError(h.AIVoltageRanges[i].Validate(), "ai_voltage_ranges", strconv.Itoa(i))
 		})
 	}
-	for i := range h.AiCurrentRanges {
+	for i := range h.AICurrentRanges {
 		v.Exec(func() error {
-			return validate.PathedError(h.AiCurrentRanges[i].Validate(), "ai_current_ranges", strconv.Itoa(i))
+			return validate.PathedError(h.AICurrentRanges[i].Validate(), "ai_current_ranges", strconv.Itoa(i))
 		})
 	}
-	for i := range h.AoVoltageRanges {
+	for i := range h.AOVoltageRanges {
 		v.Exec(func() error {
-			return validate.PathedError(h.AoVoltageRanges[i].Validate(), "ao_voltage_ranges", strconv.Itoa(i))
+			return validate.PathedError(h.AOVoltageRanges[i].Validate(), "ao_voltage_ranges", strconv.Itoa(i))
 		})
 	}
-	for i := range h.AoCurrentRanges {
+	for i := range h.AOCurrentRanges {
 		v.Exec(func() error {
-			return validate.PathedError(h.AoCurrentRanges[i].Validate(), "ao_current_ranges", strconv.Itoa(i))
+			return validate.PathedError(h.AOCurrentRanges[i].Validate(), "ao_current_ranges", strconv.Itoa(i))
 		})
 	}
 	return v.Error()
@@ -375,11 +387,14 @@ type Device struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the device.
 	Name string `json:"name" msgpack:"name"`
-	// Serial is the serial number of the device. Empty on simulated hardware.
-	Serial string `json:"serial" msgpack:"serial"`
+	// Serial is the serial number of the device. Absent on simulated hardware.
+	Serial *string `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	// Alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it
+	// on every scan, so it follows a rename.
+	Alias string `json:"alias" msgpack:"alias"`
 	// Model is the product name of the device.
 	Model string `json:"model" msgpack:"model"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.
@@ -387,9 +402,9 @@ type Device struct {
 	// Hardware is what the Driver read from DAQmx about the device. Absent until the
 	// Driver reads it.
 	Hardware *Hardware `json:"hardware,omitzero" msgpack:"hardware,omitempty"`
-	// Identifier is the prefix of the device's channel names. The device is
-	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	// Identifier is the prefix of the device's channel names. Absent while the device
+	// is unconfigured.
+	Identifier *string `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
 	// AnalogInput are the channels of the analog input ports.
 	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
 	// AnalogOutput maps an analog output port number to its channels.
@@ -402,18 +417,31 @@ type Device struct {
 	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output" msgpack:"digital_output"`
 	// Status is the current operational status of the device.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the device sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d Device) Validate() error {
-	v := validate.New("Device")
+	v := validate.New()
 	v.NotEmptyString("name", d.Name)
+	if d.Serial != nil {
+		v.NotEmptyString("serial", *d.Serial)
+	}
 	v.NotEmptyString("resource_name", d.ResourceName)
+	v.Ternary("alias", !validatePattern0.MatchString(string(d.Alias)), "Alias must not contain a comma, a colon, or a slash")
 	v.NotEmptyString("model", d.Model)
-	v.Ternary("identifier", !validatePattern0.MatchString(string(d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	if d.Identifier != nil {
+		v.Ternary("identifier", !validatePattern1.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	}
 	if d.Hardware != nil {
 		v.Exec(func() error { return validate.PathedError(d.Hardware.Validate(), "hardware") })
+	}
+	for key, value := range d.DigitalOutput {
+		v.Exec(func() error {
+			return validate.PathedError(value.Validate(), "digital_output", strconv.FormatUint(uint64(key), 10))
+		})
 	}
 	return v.Error()
 }

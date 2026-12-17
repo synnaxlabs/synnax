@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { DataType } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,6 +32,14 @@ const openDownloadModal = async (
   params: Framer.DownloadCSVModalParams,
   options: Parameters<typeof renderModalOpener>[2] = {},
 ) => await renderModalOpener(() => Framer.useDownloadCSVModal(), [params], options);
+
+// Waits for the Download button to enable, and returns it.
+const findEnabledDownload = async (): Promise<HTMLElement> =>
+  await waitFor(() => {
+    const btn = findButton("Download");
+    expect(btn.className).not.toContain("lyra--disabled");
+    return btn;
+  });
 
 describe("useDownloadCSVModal", () => {
   describe("form step (no client)", () => {
@@ -58,7 +67,7 @@ describe("useDownloadCSVModal", () => {
 
     it("shows a range that still runs as ending now", async () => {
       await openDownloadModal({
-        timeRanges: [new TimeRange(TimeStamp.seconds(0), TimeStamp.MAX).numeric],
+        timeRanges: [new TimeRange(TimeStamp.seconds(0), TimeStamp.MAX)],
         channels: [],
         name: "My Plot",
       });
@@ -67,7 +76,7 @@ describe("useDownloadCSVModal", () => {
 
     it("shows a range that has not started as starting now", async () => {
       await openDownloadModal({
-        timeRanges: [new TimeRange(TimeStamp.MAX, TimeStamp.MAX).numeric],
+        timeRanges: [new TimeRange(TimeStamp.MAX, TimeStamp.MAX)],
         channels: [],
         name: "My Plot",
       });
@@ -115,11 +124,7 @@ describe("useDownloadCSVModal", () => {
         channels: [1, 2],
         name: "My Plot",
       });
-      const button = await waitFor(() => {
-        const btn = findButton("Download");
-        expect(btn.className).not.toContain("lyra--disabled");
-        return btn;
-      });
+      const button = await findEnabledDownload();
       await act(async () => {
         fireEvent.click(button);
       });
@@ -128,15 +133,8 @@ describe("useDownloadCSVModal", () => {
   });
 
   describe("with test client", () => {
-    let downloads: CapturedDownloads;
-    beforeEach(() => {
-      downloads = captureBrowserDownloads();
-    });
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    it("reads the selected channels, downloads their data as CSV, and closes", async () => {
+    // Creates a float64 channel on a new index channel.
+    const createChannels = async () => {
       const client = createTestClient();
       const suffix = id.create().replace(/-/g, "_");
       const indexCh = await client.channels.create({
@@ -149,6 +147,19 @@ describe("useDownloadCSVModal", () => {
         dataType: DataType.FLOAT64,
         index: indexCh.key,
       });
+      return { client, indexCh, dataCh };
+    };
+
+    let downloads: CapturedDownloads;
+    beforeEach(() => {
+      downloads = captureBrowserDownloads();
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("reads the selected channels, downloads their data as CSV, and closes", async () => {
+      const { client, indexCh, dataCh } = await createChannels();
       const timestamps = Array.from({ length: 5 }, (_, i) => TimeStamp.seconds(i + 1));
       await client.write(TimeStamp.seconds(1), {
         [indexCh.key]: timestamps,
@@ -163,11 +174,7 @@ describe("useDownloadCSVModal", () => {
         },
         { client },
       );
-      const downloadButton = await waitFor(() => {
-        const btn = findButton("Download");
-        expect(btn.className).not.toContain("lyra--disabled");
-        return btn;
-      });
+      const downloadButton = await findEnabledDownload();
       await act(async () => {
         fireEvent.click(downloadButton);
       });
@@ -189,18 +196,7 @@ describe("useDownloadCSVModal", () => {
     });
 
     it("reads only the samples inside each of several time ranges", async () => {
-      const client = createTestClient();
-      const suffix = id.create().replace(/-/g, "_");
-      const indexCh = await client.channels.create({
-        name: `csv_dl_time_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const dataCh = await client.channels.create({
-        name: `csv_dl_data_${suffix}`,
-        dataType: DataType.FLOAT64,
-        index: indexCh.key,
-      });
+      const { client, indexCh, dataCh } = await createChannels();
       const timestamps = Array.from({ length: 8 }, (_, i) => TimeStamp.seconds(i + 1));
       await client.write(TimeStamp.seconds(1), {
         [indexCh.key]: timestamps,
@@ -217,35 +213,20 @@ describe("useDownloadCSVModal", () => {
         },
         { client },
       );
-      const downloadButton = await waitFor(() => {
-        const btn = findButton("Download");
-        expect(btn.className).not.toContain("lyra--disabled");
-        return btn;
-      });
+      const downloadButton = await findEnabledDownload();
       await act(async () => {
         fireEvent.click(downloadButton);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
       const rows = (await readBlob(downloads.blobs[0])).trim().split("\n");
-      expect(rows[0]).toEqual(`${indexCh.name},${dataCh.name}`);
+      expect(rows[0]).toEqual(`time,${dataCh.name}`);
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([
         1, 2, 6, 7,
       ]);
     });
 
     it("reads every sample of a range that still runs up to the download", async () => {
-      const client = createTestClient();
-      const suffix = id.create().replace(/-/g, "_");
-      const indexCh = await client.channels.create({
-        name: `csv_dl_time_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const dataCh = await client.channels.create({
-        name: `csv_dl_data_${suffix}`,
-        dataType: DataType.FLOAT64,
-        index: indexCh.key,
-      });
+      const { client, indexCh, dataCh } = await createChannels();
       // A float of this start rounds up past it.
       const start = new TimeStamp((TimeStamp.now().valueOf() / 256n) * 256n + 200n);
       await client.write(start, { [indexCh.key]: [start], [dataCh.key]: [1] });
@@ -257,11 +238,7 @@ describe("useDownloadCSVModal", () => {
         },
         { client },
       );
-      const downloadButton = await waitFor(() => {
-        const btn = findButton("Download");
-        expect(btn.className).not.toContain("lyra--disabled");
-        return btn;
-      });
+      const downloadButton = await findEnabledDownload();
       const late = TimeStamp.now().add(TimeSpan.SECOND);
       await client.write(late, { [indexCh.key]: [late], [dataCh.key]: [2] });
       await act(async () => {
@@ -270,6 +247,42 @@ describe("useDownloadCSVModal", () => {
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
       const rows = (await readBlob(downloads.blobs[0])).trim().split("\n");
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2]);
+    });
+
+    it("lists stored and calculated channels, and no other virtual channel", async () => {
+      const client = createTestClient();
+      const prefix = uniqueName("csv_dl_list");
+      const index = await client.channels.create({
+        name: `${prefix}_time`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: `${prefix}_data`,
+        dataType: DataType.FLOAT64,
+        index: index.key,
+      });
+      const plain = await client.channels.create({
+        name: `${prefix}_plain`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      });
+      const calculated = await newCalculatedChannel(
+        client,
+        `return ${data.name} * 2`,
+        `${prefix}_calc`,
+      );
+      await openDownloadModal(
+        { timeRanges: [TIME_RANGE], channels: [], name: "export" },
+        { client },
+      );
+      fireEvent.click(await screen.findByText("Select channels to download"));
+      fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
+        target: { value: prefix },
+      });
+      expect(await screen.findByText(data.name)).toBeTruthy();
+      expect(await screen.findByText(calculated.name)).toBeTruthy();
+      expect(screen.queryByText(plain.name)).toBeNull();
     });
   });
 });

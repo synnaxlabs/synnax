@@ -36,10 +36,12 @@ Concurrency enum {
 
 Subject struct {
     key   string {
-        @doc value "is a unique identifier for the subject."
+        @doc value         "is a unique identifier for the subject."
+        @validate required
     }
     name  string {
-        @doc value "is a human-readable name for the subject."
+        @doc value         "is a human-readable name for the subject."
+        @validate required
     }
     group uint32 = 0 {
         @doc value """

@@ -15,11 +15,11 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
@@ -41,6 +41,10 @@ func ChassisToPB(r chassis.Chassis) (*Chassis, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	if r.Group != nil {
+		v := r.Group.String()
+		pb.Group = &v
 	}
 	return pb, nil
 }
@@ -71,6 +75,13 @@ func ChassisFromPB(pb *Chassis) (chassis.Chassis, error) {
 			return chassis.Chassis{}, err
 		}
 		r.Status = &val
+	}
+	if pb.Group != nil {
+		v, err := uuid.Parse(*pb.Group)
+		if err != nil {
+			return chassis.Chassis{}, err
+		}
+		r.Group = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -295,6 +306,12 @@ func WhereToPB(r chassis.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Groups != nil {
+		pb.Groups = &GroupKeyList{Values: lo.Map(r.Groups, func(u group.Key, _ int) string { return uuid.UUID(u).String() })}
+	}
+	if r.Grouped != nil {
+		pb.Grouped = r.Grouped
+	}
 	return pb, nil
 }
 
@@ -366,6 +383,26 @@ func WhereFromPB(pb *Where) (chassis.Where, error) {
 			return chassis.Where{}, err
 		}
 		r.Rack = &val
+	}
+	if pb.Groups != nil {
+		vals, err := func() ([]group.Key, error) {
+			result := make([]group.Key, len(pb.Groups.Values))
+			for i, s := range pb.Groups.Values {
+				parsed, err := uuid.Parse(s)
+				if err != nil {
+					return nil, err
+				}
+				result[i] = group.Key(parsed)
+			}
+			return result, nil
+		}()
+		if err != nil {
+			return chassis.Where{}, err
+		}
+		r.Groups = xpb.ListValues(vals)
+	}
+	if pb.Grouped != nil {
+		r.Grouped = pb.Grouped
 	}
 	return r, nil
 }
@@ -494,124 +531,6 @@ func IdentitiesFromPB(pbs []*Identity) ([]chassis.Identity, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = IdentityFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ConfigurationToPB converts Configuration to Configuration.
-func ConfigurationToPB(r chassis.Configuration) (*Configuration, error) {
-	pb := &Configuration{
-		Name: r.Name,
-	}
-	return pb, nil
-}
-
-// ConfigurationFromPB converts Configuration to Configuration.
-func ConfigurationFromPB(pb *Configuration) (chassis.Configuration, error) {
-	var r chassis.Configuration
-	if pb == nil {
-		return r, nil
-	}
-	r.Name = pb.Name
-	return r, nil
-}
-
-// ConfigurationsToPB converts a slice of Configuration to Configuration.
-func ConfigurationsToPB(rs []chassis.Configuration) ([]*Configuration, error) {
-	result := make([]*Configuration, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ConfigurationToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ConfigurationsFromPB converts a slice of Configuration to Configuration.
-func ConfigurationsFromPB(pbs []*Configuration) ([]chassis.Configuration, error) {
-	result := make([]chassis.Configuration, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ConfigurationFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UpdateToPB converts Update to Update.
-func UpdateToPB(r chassis.Update) (*Update, error) {
-	if r.Variant == nil {
-		return nil, nil
-	}
-	pb := &Update{}
-	switch v := r.Variant.(type) {
-	case chassis.IdentityUpdate:
-		inner, err := IdentityToPB(v.Identity)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Update_Identity{Identity: inner}
-	case chassis.ConfigurationUpdate:
-		inner, err := ConfigurationToPB(v.Configuration)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Update_Configuration{Configuration: inner}
-	default:
-		return nil, errors.Newf("Update: unknown variant %T", r.Variant)
-	}
-	return pb, nil
-}
-
-// UpdateFromPB converts Update to Update.
-func UpdateFromPB(pb *Update) (chassis.Update, error) {
-	var r chassis.Update
-	if pb == nil {
-		return r, nil
-	}
-	switch v := pb.Variant.(type) {
-	case *Update_Identity:
-		inner, err := IdentityFromPB(v.Identity)
-		if err != nil {
-			return r, err
-		}
-		r.Variant = chassis.IdentityUpdate{Identity: inner}
-	case *Update_Configuration:
-		inner, err := ConfigurationFromPB(v.Configuration)
-		if err != nil {
-			return r, err
-		}
-		r.Variant = chassis.ConfigurationUpdate{Configuration: inner}
-	}
-	return r, nil
-}
-
-// UpdatesToPB converts a slice of Update to Update.
-func UpdatesToPB(rs []chassis.Update) ([]*Update, error) {
-	result := make([]*Update, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = UpdateToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UpdatesFromPB converts a slice of Update to Update.
-func UpdatesFromPB(pbs []*Update) ([]chassis.Update, error) {
-	result := make([]chassis.Update, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = UpdateFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

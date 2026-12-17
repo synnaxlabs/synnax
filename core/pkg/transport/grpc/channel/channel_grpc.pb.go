@@ -21,7 +21,6 @@ import (
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
-	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
 // This is a compile-time assertion to ensure that this generated file
@@ -223,106 +222,6 @@ var ChannelRetrieveService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Exec",
 			Handler:    _ChannelRetrieveService_Exec_Handler,
-		},
-	},
-	Streams:  []grpc.StreamDesc{},
-	Metadata: "core/pkg/transport/grpc/channel/channel.proto",
-}
-
-const (
-	ChannelDeleteService_Exec_FullMethodName = "/grpc.channel.ChannelDeleteService/Exec"
-)
-
-// ChannelDeleteServiceClient is the client API for ChannelDeleteService service.
-//
-// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type ChannelDeleteServiceClient interface {
-	Exec(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
-}
-
-type channelDeleteServiceClient struct {
-	cc grpc.ClientConnInterface
-}
-
-func NewChannelDeleteServiceClient(cc grpc.ClientConnInterface) ChannelDeleteServiceClient {
-	return &channelDeleteServiceClient{cc}
-}
-
-func (c *channelDeleteServiceClient) Exec(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(emptypb.Empty)
-	err := c.cc.Invoke(ctx, ChannelDeleteService_Exec_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// ChannelDeleteServiceServer is the server API for ChannelDeleteService service.
-// All implementations should embed UnimplementedChannelDeleteServiceServer
-// for forward compatibility.
-type ChannelDeleteServiceServer interface {
-	Exec(context.Context, *DeleteRequest) (*emptypb.Empty, error)
-}
-
-// UnimplementedChannelDeleteServiceServer should be embedded to have
-// forward compatible implementations.
-//
-// NOTE: this should be embedded by value instead of pointer to avoid a nil
-// pointer dereference when methods are called.
-type UnimplementedChannelDeleteServiceServer struct{}
-
-func (UnimplementedChannelDeleteServiceServer) Exec(context.Context, *DeleteRequest) (*emptypb.Empty, error) {
-	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
-}
-func (UnimplementedChannelDeleteServiceServer) testEmbeddedByValue() {}
-
-// UnsafeChannelDeleteServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to ChannelDeleteServiceServer will
-// result in compilation errors.
-type UnsafeChannelDeleteServiceServer interface {
-	mustEmbedUnimplementedChannelDeleteServiceServer()
-}
-
-func RegisterChannelDeleteServiceServer(s grpc.ServiceRegistrar, srv ChannelDeleteServiceServer) {
-	// If the following call panics, it indicates UnimplementedChannelDeleteServiceServer was
-	// embedded by pointer and is nil.  This will cause panics if an
-	// unimplemented method is ever invoked, so we test this at initialization
-	// time to prevent it from happening at runtime later due to I/O.
-	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
-		t.testEmbeddedByValue()
-	}
-	s.RegisterService(&ChannelDeleteService_ServiceDesc, srv)
-}
-
-func _ChannelDeleteService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(DeleteRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ChannelDeleteServiceServer).Exec(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ChannelDeleteService_Exec_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ChannelDeleteServiceServer).Exec(ctx, req.(*DeleteRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-// ChannelDeleteService_ServiceDesc is the grpc.ServiceDesc for ChannelDeleteService service.
-// It's only intended for direct use with grpc.RegisterService,
-// and not to be introspected or modified (even as a copy)
-var ChannelDeleteService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "grpc.channel.ChannelDeleteService",
-	HandlerType: (*ChannelDeleteServiceServer)(nil),
-	Methods: []grpc.MethodDesc{
-		{
-			MethodName: "Exec",
-			Handler:    _ChannelDeleteService_Exec_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

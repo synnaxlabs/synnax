@@ -13,6 +13,8 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_, user as user_
+from synnax.group import member as group_member
+from synnax.panel import actions_gen
 from synnax.panel.types_gen import (
     Cursor,
     Key,
@@ -23,7 +25,7 @@ from synnax.panel.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -36,28 +38,8 @@ class _CreateResponse(BaseModel):
     panels: list[Panel]
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _SetPayload(BaseModel):
-    path: list[str]
-    value: Any
-
-
-class _SetAction(BaseModel):
-    type: Literal["set"] = "set"
-    set: _SetPayload
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[_SetAction]
-
-
 class Client:
-    """Client for creating, retrieving, renaming, and deleting panels on a Synnax
+    """Client for creating, retrieving, editing, and deleting panels on a Synnax
     Core. A panel is a tree of visualization tabs owned by a project.
     """
 
@@ -105,7 +87,18 @@ class Client:
 
         :param keys: A single panel key or a list of keys to delete.
         """
-        self._client.send("/panel/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/panel/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves panels into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the panels into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/panel/dispatch", keys, group)
 
     def rename(self, key: Key, name: str) -> None:
         """Rename a panel.
@@ -113,8 +106,22 @@ class Client:
         :param key: The key of the panel to rename.
         :param name: The new name for the panel.
         """
-        req = _DispatchRequest(
-            key=key, actions=[_SetAction(set=_SetPayload(path=["name"], value=name))]
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a panel, in order, in one transaction.
+
+        :param key: The key of the panel.
+        :param actions: The actions to apply, such as ``panel.insert_tabs`` and
+            ``panel.split_tab``.
+        :raises NotFoundError: If no panel has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
         )
         self._client.send("/panel/dispatch", req, Empty)
 
@@ -208,7 +215,7 @@ class Client:
         :param owned: Keeps only drafts when True, and only shared panels when False.
         :param search_term: A fuzzy search term matched against panel names.
         :param limit: The maximum number of panels to retrieve.
-        :param order: The order of the panels. Defaults to key order.
+        :param order: The order of the panels. Defaults to no set order.
         :param after: Retrieves the panels past this position in the order: the key of
             the last panel of the page before, and its value of the order field.
         :param one: Returns one panel for any filter.

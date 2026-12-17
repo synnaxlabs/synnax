@@ -51,7 +51,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     );
     await createPhases(client, await client.ranges.retrieve(TEST));
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Review", { exact: true }).first());
     const plot = page
       .locator(".pluto-mosaic__leaf:visible")
@@ -76,7 +76,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.click(picker.getByText("Library", { exact: true }), { zoom: false });
     await session.waitFor(picker.getByLabel(NAMED, { exact: true }));
     await session.click(picker.getByLabel(NAMED, { exact: true }), { zoom: false });
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     // The plots redraw at their new size on wall time, which virtual ticks outrun.
     await session.settleWall(1500);
     await session.settle(1200);

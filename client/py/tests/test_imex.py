@@ -14,7 +14,9 @@ from pathlib import Path
 
 import pytest
 
+import freighter
 import synnax as sy
+from freighter import http as freighter_http
 
 
 def _log_envelope_json(name: str) -> str:
@@ -65,6 +67,39 @@ class TestImex:
         assert id.type == "log"
         uuid.UUID(id.key)
 
+    def test_import_at_size_limit(
+        self, client: sy.Synnax, tmp_path: Path, parent: sy.resource.ID
+    ) -> None:
+        """Should import a file of exactly the largest size the Core takes."""
+        path = tmp_path / "log.json"
+        data = _log_envelope_json(str(uuid.uuid4())).encode()
+        path.write_bytes(data.ljust(freighter.REQUEST_SIZE_LIMIT))
+        assert client.imex.import_(path, parent=parent).type == "log"
+
+    def test_import_too_large(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should report both byte counts when the client refuses the upload."""
+        path = tmp_path / "log.json"
+        path.write_bytes(b" " * (freighter.REQUEST_SIZE_LIMIT + 1))
+        message = "the file has 4,194,305 bytes, and an import takes at most 4,194,304"
+        with pytest.raises(sy.TooLargeError, match=message) as exc:
+            client.imex.import_(path)
+        assert isinstance(exc.value.__cause__, freighter.RequestTooLarge)
+        assert exc.value.__cause__.size == path.stat().st_size
+
+    def test_import_refused_by_core(
+        self, client: sy.Synnax, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should report a 413 without guessing the limit."""
+        size = freighter.REQUEST_SIZE_LIMIT + 1
+        monkeypatch.setattr(freighter_http, "REQUEST_SIZE_LIMIT", size)
+        path = tmp_path / "log.json"
+        path.write_bytes(b" " * size)
+        message = r"^the Core or a proxy on the way refused the file as too large$"
+        with pytest.raises(sy.TooLargeError, match=message) as exc:
+            client.imex.import_(path)
+        assert isinstance(exc.value.__cause__, freighter.RequestTooLarge)
+        assert exc.value.__cause__.limit is None
+
     def test_import_invalid(
         self, client: sy.Synnax, tmp_path: Path, parent: sy.resource.ID
     ) -> None:
@@ -93,7 +128,7 @@ class TestImex:
     def test_import_body_name_wins(
         self, client: sy.Synnax, tmp_path: Path, parent: sy.resource.ID
     ) -> None:
-        """A name in the envelope body takes precedence over the file name."""
+        """A name in the envelope body takes precedence over the filename."""
         name = f"imex-body-{uuid.uuid4()}"
         path = tmp_path / "Some Other Name.json"
         path.write_text(_log_envelope_json(name))

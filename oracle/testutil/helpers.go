@@ -59,7 +59,7 @@ func generateRequest(
 	}, nil
 }
 
-// MustGenerateRequest is like GenerateRequest but fails the test if analysis fails.
+// MustGenerateRequest is like generateRequest but fails the test if analysis fails.
 func MustGenerateRequest(
 	source string,
 	namespace string,
@@ -84,7 +84,7 @@ func MustGenerateMulti(
 	for path := range loader.Files {
 		files = append(files, path)
 	}
-	table, diag := analyzer.Analyze(files, loader)
+	table, diag := analyzer.Analyze(files, loader, nil)
 	if diag != nil {
 		gomega.Expect(diag.Ok()).To(gomega.BeTrue(), diag.String)
 	}
@@ -120,7 +120,7 @@ func contentOf(resp *plugin.Response, pathSuffix string) string {
 	return ""
 }
 
-// MustContentOf is like ContentOf but fails the test if no matching file is found.
+// MustContentOf is like contentOf but fails the test if no matching file is found.
 func MustContentOf(resp *plugin.Response, pathSuffix string) string {
 	ginkgo.GinkgoHelper()
 	content := contentOf(resp, pathSuffix)

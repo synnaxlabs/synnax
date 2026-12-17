@@ -64,6 +64,21 @@ export const sendScanCommand = async (
   return await scanTask.executeCommandSync({ type, timeout, args: { grant } });
 };
 
+/** A server that scan commands reach. */
+export interface ScanTarget {
+  key: string;
+  name: string;
+  rack: number;
+  /** How long a read node command may take. */
+  readNodeTimeout: TimeSpan;
+}
+
+/**
+ * @returns the arguments that name the target in a scan command. The rack reads the
+ * connection of the stored server, with its secrets and certificates.
+ */
+export const targetArgs = ({ key }: ScanTarget): record.Unknown => ({ device: key });
+
 interface ExecuteScanCommandParams<Z extends z.ZodType> extends SendScanCommandParams {
   /** The schema of the data of the reply. */
   schema: Z;

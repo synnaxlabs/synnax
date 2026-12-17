@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package policy stores access control policies. A policy permits actions on resources
+// and belongs to one role.
 package policy
 
 import (
@@ -49,7 +51,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements [config.Config].
 func (c ServiceConfig) Validate() error {
-	v := validate.New("policy")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("role", c.Role)
 	return v.Error()
@@ -58,7 +60,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Policy]
+	table   *gorp.Table[Key, *Policy]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -78,7 +80,7 @@ func OpenService(
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Policy]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Policy]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
@@ -91,7 +93,7 @@ func OpenService(
 	if cfg.Signals != nil {
 		if err = cfg.Signals.PublishTable(
 			ctx,
-			signals.TableConfig[Key, Policy]{
+			signals.TableConfig[Key, *Policy]{
 				Changes:  s.table.Changes,
 				Resource: ResourceID,
 			},

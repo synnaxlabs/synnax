@@ -13,8 +13,20 @@ package v3
 
 import "uuid"
 
+// CustomTypeName returns the name of the Gorp table that stores ReadConfig.
+func (ReadConfig) CustomTypeName() string { return "mqtt_read_config" }
+
+// GorpKey implements gorp.Entry.
+func (r ReadConfig) GorpKey() uuid.UUID { return r.Key }
+
 // CustomTypeName returns the name of the Gorp table that stores WriteConfig.
 func (WriteConfig) CustomTypeName() string { return "mqtt_write_config" }
 
 // GorpKey implements gorp.Entry.
 func (w WriteConfig) GorpKey() uuid.UUID { return w.Key }
+
+// CustomTypeName returns the name of the Gorp table that stores EdgeConfig.
+func (EdgeConfig) CustomTypeName() string { return "mqtt_sparkplug_edge_config" }
+
+// GorpKey implements gorp.Entry.
+func (e EdgeConfig) GorpKey() uuid.UUID { return e.Key }

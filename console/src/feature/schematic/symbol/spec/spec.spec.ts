@@ -102,6 +102,26 @@ describe("symbol editor spec", () => {
       );
     });
 
+    it("should return the motion of a part over a later motion of the drawing", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "a", part: "body", motion: { type: "spin", rate: 1 } },
+        { key: "b", motion: { type: "flow", rate: 2 } },
+      ];
+      const spec = { looks, states: STATES };
+      expect(Spec.effective(spec, "body", "motion", at(0))).toEqual(looks[0].motion);
+      expect(Spec.effective(spec, "seat", "motion", at(0))).toEqual(looks[1].motion);
+    });
+
+    it("should return the blink of a part over a later blink of the drawing", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "a", part: "body", when: equals(0), blink: { period: 1e9 } },
+        { key: "b", blink: { period: 2e9 } },
+      ];
+      const spec = { looks, states: STATES };
+      expect(Spec.effective(spec, "body", "blink", at(0))).toEqual(looks[0].blink);
+      expect(Spec.effective(spec, "body", "blink", at(1))).toEqual(looks[1].blink);
+    });
+
     it("should not count the looks of a part for the whole drawing", () => {
       const looks: schematic.symbol.Look[] = [
         { key: "a", part: "body", fill: fixed(RED) },
@@ -134,44 +154,13 @@ describe("symbol editor spec", () => {
     });
   });
 
-  describe("inheritedSource", () => {
-    it("should return a look of the part on another state", () => {
-      const fault: schematic.symbol.Look = {
-        key: "fault",
-        part: "body",
-        when: onFault(0),
-        fill: fixed(RED),
-      };
-      const looks: schematic.symbol.Look[] = [
-        { key: "whole", fill: fixed(BLUE) },
-        fault,
-        { key: "own", part: "body", when: equals(0), fill: fixed(GREEN) },
-      ];
-      const spec = { looks, states: STATES };
-      expect(Spec.inheritedSource(spec, "body", "fill", at(0))).toBe(fault);
-    });
-
-    it("should not return a look that the part has on the shown state", () => {
-      const looks: schematic.symbol.Look[] = [
-        { key: "own", part: "body", when: equals(0), fill: fixed(GREEN) },
-      ];
-      const spec = { looks, states: STATES };
-      expect(Spec.inheritedSource(spec, "body", "fill", at(0))).toBeUndefined();
-    });
-  });
-
-  describe("resolvePreview", () => {
+  describe("resolveState", () => {
     it("should keep a state that the symbol has", () => {
-      const fault = { state: FAULT.key, value: 2 };
-      expect(Spec.resolvePreview(STATES, fault)).toBe(fault);
+      expect(Spec.resolveState(STATES, FAULT.key)).toBe(FAULT.key);
     });
 
-    it("should move to the first enumeration state at its default", () => {
-      const tripped = { ...FAULT, default: 2 };
-      expect(Spec.resolvePreview([tripped], at(1))).toEqual({
-        state: FAULT.key,
-        value: 2,
-      });
+    it("should move to the first enumeration state", () => {
+      expect(Spec.resolveState([FAULT], STATE)).toBe(FAULT.key);
     });
 
     it("should move to STATE when the symbol has no enumeration state", () => {
@@ -181,45 +170,7 @@ describe("symbol editor spec", () => {
         name: "Level",
         bounds: { lower: 0, upper: 1 },
       };
-      const fault = { state: FAULT.key, value: 0 };
-      expect(Spec.resolvePreview([level], fault)).toEqual(at(0));
-    });
-  });
-
-  describe("own", () => {
-    it("should not count a look of the whole drawing for a part", () => {
-      const looks: schematic.symbol.Look[] = [
-        { key: "a", part: "body", fill: fixed(BLUE) },
-        { key: "b", when: equals(0), fill: fixed(RED) },
-      ];
-      expect(Spec.own({ looks, states: STATES }, "body", "fill", at(0))).toEqual(
-        fixed(BLUE),
-      );
-      expect(
-        Spec.own({ looks: looks.slice(1), states: STATES }, "body", "fill", at(0)),
-      ).toBeUndefined();
-    });
-
-    it("should not count a look of the part on another state", () => {
-      const looks: schematic.symbol.Look[] = [
-        { key: "a", part: "body", when: onFault(0), fill: fixed(RED) },
-      ];
-      const spec = { looks, states: STATES };
-      expect(Spec.effective(spec, "body", "fill", at(0))).toEqual(fixed(RED));
-      expect(Spec.own(spec, "body", "fill", at(0))).toBeUndefined();
-    });
-
-    it("should return the look of the whole drawing for the whole drawing", () => {
-      const looks: schematic.symbol.Look[] = [
-        { key: "a", part: "body", fill: fixed(BLUE) },
-        { key: "b", when: equals(0), fill: fixed(RED) },
-      ];
-      expect(Spec.own({ looks, states: STATES }, undefined, "fill", at(0))).toEqual(
-        fixed(RED),
-      );
-      expect(
-        Spec.own({ looks, states: STATES }, undefined, "fill", at(1)),
-      ).toBeUndefined();
+      expect(Spec.resolveState([level], FAULT.key)).toBe(STATE);
     });
   });
 
@@ -593,102 +544,6 @@ describe("symbol editor spec", () => {
     });
   });
 
-  describe("variesByValue", () => {
-    it("should vary only by the state of the looks on values", () => {
-      const looks: schematic.symbol.Look[] = [
-        { key: "a", part: "body", when: onFault(1), fill: fixed(RED) },
-      ];
-      expect(Spec.variesByValue({ looks }, "body", "fill", STATE)).toBe(false);
-      expect(Spec.variesByValue({ looks }, "body", "fill", FAULT.key)).toBe(true);
-    });
-  });
-
-  describe("setVariesByValue", () => {
-    it("should keep a look on another state out of the look on every value", () => {
-      const spec = createSpec({
-        states: STATES,
-        looks: [
-          { key: "base", part: "body", when: equals(0), fill: fixed(RED) },
-          { key: "fault", part: "body", when: onFault(0), fill: fixed(GREEN) },
-        ],
-      });
-      const next = Spec.setVariesByValue(spec, "body", "fill", STATE, [0, 1], false);
-      expect(Spec.own(next, "body", "fill")).toEqual(fixed(RED));
-    });
-
-    it("should put each value of another state on that state alone", () => {
-      const looks: schematic.symbol.Look[] = [
-        { key: "a", part: "body", fill: fixed(RED) },
-      ];
-      const spec = createSpec({ states: [FAULT], looks });
-      const next = Spec.setVariesByValue(spec, "body", "fill", FAULT.key, [0, 1], true);
-      expect(next.states).toEqual([FAULT]);
-      expect(next.looks).toEqual([
-        expect.objectContaining({ part: "body", when: onFault(0), fill: fixed(RED) }),
-        expect.objectContaining({ part: "body", when: onFault(1), fill: fixed(RED) }),
-      ]);
-    });
-
-    it("should move the field on every value onto each value", () => {
-      const looks: schematic.symbol.Look[] = [{ key: "a", part: "body", hidden: true }];
-      const next = Spec.setVariesByValue(
-        createSpec({ looks }),
-        "body",
-        "hidden",
-        STATE,
-        [0, 1],
-        true,
-      );
-      expect(next.looks).toEqual([
-        expect.objectContaining({ part: "body", when: equals(0), hidden: true }),
-        expect.objectContaining({ part: "body", when: equals(1), hidden: true }),
-      ]);
-      expect(Spec.variesByValue(next, "body", "hidden", STATE)).toBe(true);
-    });
-
-    it("should keep the field at the first value on every value", () => {
-      const looks: schematic.symbol.Look[] = [
-        { key: "a", part: "body", when: equals(0), fill: fixed(RED) },
-        { key: "b", part: "body", when: equals(1), fill: fixed(BLUE) },
-      ];
-      const next = Spec.setVariesByValue(
-        createSpec({ looks }),
-        "body",
-        "fill",
-        STATE,
-        [0, 1],
-        false,
-      );
-      expect(next.looks).toEqual([
-        { key: expect.any(String), part: "body", fill: fixed(RED) },
-      ]);
-      expect(Spec.variesByValue(next, "body", "fill", STATE)).toBe(false);
-    });
-
-    it("should not give the part a field of the whole drawing", () => {
-      const looks: schematic.symbol.Look[] = [
-        { key: "a", fill: fixed(RED) },
-        { key: "b", part: "body", when: equals(1), fill: fixed(BLUE) },
-      ];
-      const next = Spec.setVariesByValue(
-        createSpec({ looks }),
-        "body",
-        "fill",
-        STATE,
-        [0, 1],
-        false,
-      );
-      expect(next.looks).toEqual([looks[0]]);
-    });
-
-    it("should keep a spec with no field on every value", () => {
-      const spec = createSpec();
-      expect(Spec.setVariesByValue(spec, "body", "fill", STATE, [0, 1], true)).toBe(
-        spec,
-      );
-    });
-  });
-
   describe("levelIssues", () => {
     const LEVEL: schematic.symbol.Motion = {
       type: "level",
@@ -909,59 +764,6 @@ describe("symbol editor spec", () => {
       value: { type: "fixed", value },
     });
 
-    it("should list the whole drawing, then each part with no click", () => {
-      const spec = createSpec({
-        interactions: [{ type: "fire", key: "c", part: "body", command: "a" }],
-      });
-      expect(Spec.freeTargets(spec)).toEqual([undefined, "seat"]);
-    });
-
-    it("should add a click on the first free target with the first command", () => {
-      const spec = createSpec({
-        commands: [send("a", 1)],
-        interactions: [{ type: "fire", key: "c", command: "a" }],
-      });
-      const [next, key] = Spec.addInteraction(spec);
-      expect(next.interactions[1]).toEqual({
-        type: "fire",
-        key,
-        part: "body",
-        command: "a",
-      });
-    });
-
-    it("should throw on an add with no command", () => {
-      expect(() => Spec.addInteraction(createSpec())).toThrow(
-        "a symbol with no free target or no command takes no click",
-      );
-    });
-
-    it("should throw on an add when every target has a click", () => {
-      const spec = createSpec({
-        commands: [send("a", 1)],
-        interactions: [undefined, "body", "seat"].map((part, i) => ({
-          type: "fire" as const,
-          key: `c${i}`,
-          part,
-          command: "a",
-        })),
-      });
-      expect(Spec.freeTargets(spec)).toEqual([]);
-      expect(() => Spec.addInteraction(spec)).toThrow(
-        "a symbol with no free target or no command takes no click",
-      );
-    });
-
-    it("should remove a click and take nothing with it", () => {
-      const spec = createSpec({
-        interactions: [{ type: "fire", key: "c", command: "a" }],
-      });
-      expect(Spec.removeInteraction(spec, "c")).toEqual([
-        { ...spec, interactions: [] },
-        { looks: [], commands: [], interactions: [] },
-      ]);
-    });
-
     it("should pair a command with others on its state that send other values", () => {
       const spec = createSpec({
         commands: [
@@ -1167,32 +969,13 @@ describe("symbol editor spec", () => {
     });
   });
 
-  describe("outermost", () => {
-    const markup =
-      '<svg xmlns="http://www.w3.org/2000/svg">' +
-      '<g id="o"><g id="g"><rect id="c"/></g></g><rect id="f"/></svg>';
-
-    it.each([
-      { name: "the shape itself", selectors: ["#c"], found: "#c" },
-      { name: "a group around the shape", selectors: ["#g", "#f"], found: "#g" },
-      { name: "the outermost of two groups", selectors: ["#g", "#o"], found: "#o" },
-      { name: "no selector away from the shape", selectors: ["#f"], found: undefined },
-    ])("should return $name", ({ selectors, found }) => {
-      const spec = createSpec({
-        drawing: { type: "svg", markup },
-        parts: [{ key: "body", name: "Body", selectors }],
-      });
-      expect(Spec.outermost(spec, "body", "#c")).toBe(found);
-    });
-  });
-
-  describe("groupOwner", () => {
+  describe("holdings", () => {
     const spec = createSpec({
       drawing: {
         type: "svg",
         markup:
           '<svg xmlns="http://www.w3.org/2000/svg">' +
-          '<g id="g"><rect id="c"/></g><rect id="d"/></svg>',
+          '<g id="g"><rect id="c"/></g><rect id="d"/><rect id="e"/></svg>',
       },
       parts: [
         { key: "group", name: "Group", selectors: ["#g"] },
@@ -1200,88 +983,264 @@ describe("symbol editor spec", () => {
       ],
     });
 
-    it("should return the part that holds the group around the shape", () => {
-      expect(Spec.groupOwner(spec, "#c")?.key).toBe("group");
-    });
-
-    it("should not return the part that holds the shape itself", () => {
-      expect(Spec.groupOwner(spec, "#d")).toBeUndefined();
-      expect(Spec.groupOwner(spec, "#g")).toBeUndefined();
+    it("should return how a part holds each shape", () => {
+      const found = Spec.holdings(spec, ["#c", "#d", "#e"]);
+      expect(found.map((h) => h?.part.key)).toEqual(["group", "d", undefined]);
+      expect(found.map((h) => h?.selector)).toEqual(["#g", "#d", undefined]);
     });
   });
 
-  describe("toggleSelector", () => {
-    it("should move a selector to the part from the other parts", () => {
-      const next = Spec.toggleSelector(createSpec(), "body", "#seat");
-      expect(next).toEqual([
-        { key: "body", name: "Body", selectors: ["#body", "#seat"] },
+  // labeled has a text with a span, and Body holds both.
+  const labeled = createSpec({
+    drawing: {
+      type: "svg",
+      markup:
+        '<svg xmlns="http://www.w3.org/2000/svg">' +
+        '<text id="t"><tspan id="s">Tank</tspan></text><rect id="seat"/></svg>',
+    },
+    parts: [
+      { key: "body", name: "Body", selectors: ["#s", "#t"] },
+      { key: "seat", name: "Seat", selectors: ["#seat"] },
+    ],
+  });
+
+  // grouped holds a group around the shapes of Body and Seat.
+  const grouped = createSpec({
+    drawing: {
+      type: "svg",
+      markup:
+        '<svg xmlns="http://www.w3.org/2000/svg">' +
+        '<g id="g"><rect id="body"/><rect id="seat"/></g></svg>',
+    },
+  });
+
+  // heldGroup is grouped with Body holding the group.
+  const heldGroup = createSpec({
+    drawing: grouped.drawing,
+    parts: [
+      { key: "body", name: "Body", selectors: ["#g"] },
+      { key: "seat", name: "Seat", selectors: [] },
+    ],
+  });
+
+  // nested holds a group inside a group, and Body holds the outer group.
+  const nested = createSpec({
+    drawing: {
+      type: "svg",
+      markup:
+        '<svg xmlns="http://www.w3.org/2000/svg"><g id="o">' +
+        '<g id="g"><rect id="a"/><rect id="b"/></g><rect id="c"/></g>' +
+        '<rect id="seat"/></svg>',
+    },
+    parts: [
+      { key: "body", name: "Body", selectors: ["#o"] },
+      { key: "seat", name: "Seat", selectors: ["#seat"] },
+    ],
+  });
+
+  describe("moveInto", () => {
+    const drawing = {
+      type: "svg" as const,
+      markup:
+        '<svg xmlns="http://www.w3.org/2000/svg">' +
+        '<rect id="body"/><rect id="seat"/><rect id="stem"/></svg>',
+    };
+
+    it("should move shapes into the part from their parts", () => {
+      const spec = createSpec({ drawing });
+      const next = Spec.moveInto(spec, "body", {
+        parts: [],
+        shapes: ["#seat", "#stem"],
+      });
+      expect(next.parts).toEqual([
+        { key: "body", name: "Body", selectors: ["#body", "#seat", "#stem"] },
         { key: "seat", name: "Seat", selectors: [] },
       ]);
     });
 
-    it("should remove a selector that the part already has", () => {
-      const next = Spec.toggleSelector(createSpec(), "body", "#body");
-      expect(next[0].selectors).toEqual([]);
+    it("should merge parts into the part and drop their looks", () => {
+      const spec = createSpec({
+        drawing,
+        looks: [
+          { key: "kept", part: "body", hidden: true },
+          { key: "dropped", part: "seat", hidden: true },
+        ],
+      });
+      const next = Spec.moveInto(spec, "body", { parts: ["seat"], shapes: [] });
+      expect(next.parts).toEqual([
+        { key: "body", name: "Body", selectors: ["#body", "#seat"] },
+      ]);
+      expect(next.looks.map((l) => l.key)).toEqual(["kept"]);
     });
 
-    const labeled = createSpec({
-      drawing: {
-        type: "svg",
-        markup:
-          '<svg xmlns="http://www.w3.org/2000/svg">' +
-          '<text id="t"><tspan id="s">Tank</tspan></text><rect id="seat"/></svg>',
-      },
-      parts: [
-        { key: "body", name: "Body", selectors: ["#s", "#t"] },
-        { key: "seat", name: "Seat", selectors: ["#seat"] },
-      ],
+    it("should drop the clicks of a merged part", () => {
+      const spec = createSpec({
+        drawing,
+        commands: [],
+        interactions: [
+          { type: "fire", key: "kept", part: "body", command: "go" },
+          { type: "fire", key: "dropped", part: "seat", command: "go" },
+        ],
+      });
+      const next = Spec.moveInto(spec, "body", { parts: ["seat"], shapes: [] });
+      expect(next.interactions.map((i) => i.key)).toEqual(["kept"]);
     });
 
-    it("should take the spans of a text out with the text", () => {
-      expect(Spec.toggleSelector(labeled, "body", "#t")[0].selectors).toEqual([]);
-    });
-
-    it("should take a text out of a part that holds only its span", () => {
-      const parts = [{ key: "body", name: "Body", selectors: ["#s"] }];
-      expect(Spec.toggleSelector({ ...labeled, parts }, "body", "#t")).toEqual([
-        { key: "body", name: "Body", selectors: [] },
+    it("should merge parts and move shapes in one edit", () => {
+      const spec = createSpec({
+        drawing,
+        parts: [
+          { key: "body", name: "Body", selectors: ["#body"] },
+          { key: "seat", name: "Seat", selectors: ["#seat"] },
+          { key: "stem", name: "Stem", selectors: ["#stem"] },
+        ],
+      });
+      const next = Spec.moveInto(spec, "seat", {
+        parts: ["body"],
+        shapes: ["#stem"],
+      });
+      expect(next.parts).toEqual([
+        { key: "seat", name: "Seat", selectors: ["#seat", "#body", "#stem"] },
+        { key: "stem", name: "Stem", selectors: [] },
       ]);
     });
 
     it("should move the spans of a text with the text", () => {
-      expect(Spec.toggleSelector(labeled, "seat", "#t")).toEqual([
+      const next = Spec.moveInto(labeled, "seat", { parts: [], shapes: ["#t"] });
+      expect(next.parts).toEqual([
         { key: "body", name: "Body", selectors: [] },
         { key: "seat", name: "Seat", selectors: ["#seat", "#t"] },
       ]);
     });
 
-    const grouped = createSpec({
-      drawing: {
-        type: "svg",
-        markup:
-          '<svg xmlns="http://www.w3.org/2000/svg">' +
-          '<g id="g"><rect id="body"/><rect id="seat"/></g></svg>',
-      },
-    });
-
     it("should put a group in place of the shapes of every part inside it", () => {
-      expect(Spec.toggleSelector(grouped, "body", "#g")).toEqual([
+      const next = Spec.moveInto(grouped, "body", { parts: [], shapes: ["#g"] });
+      expect(next.parts).toEqual([
         { key: "body", name: "Body", selectors: ["#g"] },
         { key: "seat", name: "Seat", selectors: [] },
       ]);
     });
 
-    it("should take a group out of the part when a shape inside it is clicked", () => {
-      const parts = Spec.toggleSelector(grouped, "body", "#g");
-      expect(Spec.toggleSelector({ ...grouped, parts }, "body", "#seat")).toEqual([
-        { key: "body", name: "Body", selectors: [] },
+    it("should take a shape out of a group that another part holds", () => {
+      const next = Spec.moveInto(heldGroup, "seat", { parts: [], shapes: ["#seat"] });
+      expect(next.parts).toEqual([
+        { key: "body", name: "Body", selectors: ["#body"] },
+        { key: "seat", name: "Seat", selectors: ["#seat"] },
+      ]);
+    });
+
+    it("should take a shape out of two groups that another part holds", () => {
+      const next = Spec.moveInto(nested, "seat", { parts: [], shapes: ["#a"] });
+      expect(next.parts).toEqual([
+        { key: "body", name: "Body", selectors: ["#b", "#c"] },
+        { key: "seat", name: "Seat", selectors: ["#seat", "#a"] },
+      ]);
+    });
+
+    it("should give a new part a shape in a group of another part", () => {
+      const lamp = { key: "lamp", name: "Lamp", selectors: [] };
+      const spec = { ...nested, parts: [...nested.parts, lamp] };
+      const next = Spec.moveInto(spec, "lamp", { parts: [], shapes: ["#b"] });
+      expect(next.parts).toEqual([
+        { key: "body", name: "Body", selectors: ["#a", "#c"] },
+        { key: "seat", name: "Seat", selectors: ["#seat"] },
+        { ...lamp, selectors: ["#b"] },
+      ]);
+    });
+  });
+
+  describe("release", () => {
+    it("should take shapes out of their parts", () => {
+      const spec = createSpec({
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg">' +
+            '<rect id="body"/><rect id="seat"/></svg>',
+        },
+      });
+      expect(Spec.release(spec, ["#seat"]).parts).toEqual([
+        { key: "body", name: "Body", selectors: ["#body"] },
         { key: "seat", name: "Seat", selectors: [] },
       ]);
     });
 
-    it("should keep the parts when another part holds a group around the shape", () => {
-      const parts = Spec.toggleSelector(grouped, "body", "#g");
-      expect(Spec.toggleSelector({ ...grouped, parts }, "seat", "#seat")).toBe(parts);
+    it("should take the spans of a text out with the text", () => {
+      expect(Spec.release(labeled, ["#t"]).parts[0].selectors).toEqual([]);
+    });
+
+    it("should take a text out of a part that holds only its span", () => {
+      const parts = [{ key: "body", name: "Body", selectors: ["#s"] }];
+      expect(Spec.release({ ...labeled, parts }, ["#t"]).parts).toEqual([
+        { key: "body", name: "Body", selectors: [] },
+      ]);
+    });
+
+    it("should keep the other shapes of a group in its part", () => {
+      expect(Spec.release(heldGroup, ["#seat"]).parts).toEqual([
+        { key: "body", name: "Body", selectors: ["#body"] },
+        { key: "seat", name: "Seat", selectors: [] },
+      ]);
+    });
+
+    it("should keep the other shapes of two groups in their part", () => {
+      expect(Spec.release(nested, ["#a"]).parts).toEqual([
+        { key: "body", name: "Body", selectors: ["#b", "#c"] },
+        { key: "seat", name: "Seat", selectors: ["#seat"] },
+      ]);
+    });
+
+    it("should keep only the drawn shapes of a child that is no shape or group", () => {
+      const spec = createSpec({
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg"><g id="o">' +
+            '<title id="name">Tank</title><defs id="d"><rect id="clip"/></defs>' +
+            '<a id="link"><rect id="a"/><rect id="b"/></a><rect id="c"/></g></svg>',
+        },
+        parts: [{ key: "body", name: "Body", selectors: ["#o"] }],
+      });
+      expect(Spec.release(spec, ["#c"]).parts).toEqual([
+        { key: "body", name: "Body", selectors: ["#a", "#b"] },
+      ]);
+    });
+  });
+
+  describe("pasteLooks", () => {
+    it("should replace the looks of each part with copies", () => {
+      const spec = createSpec({
+        looks: [
+          { key: "body", part: "body", hidden: true },
+          { key: "seat", part: "seat", hidden: false },
+          { key: "whole", hidden: true },
+        ],
+      });
+      const next = Spec.pasteLooks(spec, [spec.looks[0]], ["seat"]);
+      const pasted = next.looks.filter((l) => l.part === "seat");
+      expect(pasted.map((l) => l.hidden)).toEqual([true]);
+      expect(pasted[0].key).not.toBe("body");
+      expect(next.looks.filter((l) => l.part !== "seat").map((l) => l.key)).toEqual([
+        "body",
+        "whole",
+      ]);
+    });
+
+    it("should drop the uses of a state that the spec lacks", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "on", part: "body", when: onFault(1), hidden: true },
+        {
+          key: "reads",
+          part: "body",
+          fill: { type: "entry", state: FAULT.key },
+          stroke: fixed(BLUE),
+        },
+        { key: "kept", part: "body", when: equals(1), fill: fixed(RED) },
+      ];
+      expect(Spec.pasteLooks(createSpec(), looks, ["seat"]).looks).toEqual([
+        { key: expect.any(String), part: "seat", stroke: fixed(BLUE) },
+        { key: expect.any(String), part: "seat", when: equals(1), fill: fixed(RED) },
+      ]);
     });
   });
 });

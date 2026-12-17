@@ -79,14 +79,14 @@ the resource type `secret`. `value` carries `@go wire omit`, `@ts omit`, and `@p
 as the session hash does (`schemas/synnax/auth.oracle:33-38`), so no endpoint or signal
 can carry it. Secrets have no exporter. The Console shows `updated` as "Set on <date>".
 
-| Endpoint              | Caller                                        | Does                                                                                                  |
-| --------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `secret/set`          | Create for a new secret, update for a replace | Saves a value or file name, or replaces it                                                            |
-| `secret/retrieve`     | Can retrieve secrets                          | Returns records without values                                                                        |
-| `secret/dispatch`     | Can update secrets                            | Applies edits as actions, such as a rename                                                            |
-| `secret/delete`       | Can delete secrets                            | Refuses while anything uses the secret                                                                |
-| `secret/grant/create` | Can create devices and retrieve the secrets   | Stores a one-time grant (§3.3)                                                                        |
-| `secret/resolve`      | A rack only                                   | Spends a grant and returns its command, or checks uses (§3.3); file values reach only the Core's rack |
+| Endpoint              | Caller                                      | Does                                                                                                  |
+| --------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `secret/create`       | Can create secrets                          | Saves a value or filename; fails when the key exists                                                  |
+| `secret/retrieve`     | Can retrieve secrets                        | Returns records without values                                                                        |
+| `secret/dispatch`     | Can update secrets                          | Applies edits as actions, such as a rename or a value replace                                         |
+| `secret/delete`       | Can delete secrets                          | Refuses while anything uses the secret                                                                |
+| `secret/grant/create` | Can create devices and retrieve the secrets | Stores a one-time grant (§3.3)                                                                        |
+| `secret/resolve`      | A rack only                                 | Spends a grant and returns its command, or checks uses (§3.3); file values reach only the Core's rack |
 
 The write binder (`core/pkg/api/bind/write.go`) makes the create, update, and delete
 checks on each record that a write changes. Owner and Engineer get every action on
@@ -215,7 +215,7 @@ certificate names the path of its certificate and the name of its key file in th
 secrets folder. A file secret names only a file in that folder. An admin sets the folder
 with `secrets_dir` in the Driver's config (`driver/rack/file.cpp`), or with
 `--secrets-dir` on the Core. With no folder set, a file secret fails at connect. The
-Core refuses a file name that is `.` or `..`, or that holds `/`, `\`, or `:` (a Windows
+Core refuses a filename that is `.` or `..`, or that holds `/`, `\`, or `:` (a Windows
 drive), so a file secret cannot reach outside its folder. The same rule holds for the
 key file of a certificate. A secret's bytes go to a server that the user picks, such as
 a Kafka broker, so a path would let the user send any file that the reader can open, the
@@ -223,10 +223,9 @@ secrets key included. TLS sends no private key, but the reader signs with it, so
 path would let the user connect as any system whose key the reader can open. A
 certificate is public, so its path can point anywhere. Each integration's Core service
 refuses a device or task that names a file item of another rack, directly or through a
-certificate. A replace keeps the source of an item, so a stored secret never becomes a
-file. A replace of an item in use keeps its rack, or fails as a delete does. So an item
-has one file and one set of details. The reader opens the file at each connect, and the
-value never enters the store.
+certificate. No edit changes the source or the rack of an item, so a stored secret never
+becomes a file, and an item has one file and one set of details. The reader opens the
+file at each connect, and the value never enters the store.
 
 A new integration, `file`, gives every rack one internal task, "File Browser", through
 `InitialTasks` (`core/pkg/service/driver/factory.go:32`) in the Core and
@@ -317,7 +316,7 @@ key". Each PEM, a Kafka CA or an OPC UA pin, becomes a stored certificate. Each 
 becomes a file certificate on the rack that reads it: the Core's rack for MQTT, and the
 device's rack for OPC UA. A key path, MQTT `key_file` or OPC UA `client_private_key`,
 becomes the key file `<certificate key>.pem`. The certificate key is unique, so two old
-keys with the same file name, such as the `own/private/private.pem` of two OPC UA PKI
+keys with the same filename, such as the `own/private/private.pem` of two OPC UA PKI
 folders, get two names. No other record keeps the old path, so the migration writes the
 warning "Private key file renamed" under `certificate:<key>`, with the old path and the
 new name in the description. Until an admin copies the key into the secrets folder under
@@ -325,8 +324,8 @@ the new name, connect fails with an error that names the folder and the file. Th
 saves details only after a connect that reads every file (§3.5), and the expiry check
 writes no status for a certificate with no details. So the warning stays until the
 certificate first gets details, and the first expiry status after that replaces it.
-Details come from the reader once the key is in place, or earlier from a replace that
-picks the certificate file in the file browser.
+Details come from the reader once the key is in place, or earlier from a new certificate
+that picks the certificate file in the file browser.
 
 An empty field makes no item and stays empty, as an empty PagerDuty routing key does
 (`core/pkg/service/pagerduty/versions/v2/migrate.go:30`). So an anonymous MQTT broker
@@ -338,8 +337,8 @@ code that reads the new field, so `main` keeps working.
 
 The TypeScript and Python clients get `secrets` and `certificates` from Oracle. The C++
 client gets `resolve`, and certificate retrieve, create, and refresh, for the Driver. A
-script makes a secret with `client.secrets.set(name=..., value=...)` and puts its key on
-the device.
+script makes a secret with `client.secrets.create(name=..., value=...)` and puts its key
+on the device.
 
 ## 4 Implementation phases
 
@@ -425,10 +424,10 @@ start at any time.
     each write updates the index.
 13. **Pins become items**: A pinned server certificate gets details and expiry warnings.
     The trade is real: one list entry per pinned server.
-14. **Set, not create**: A write carries the whole item, so one `set` creates it or
-    replaces it. A rename goes through dispatch, as edits to labels and ranges do. A
-    replace needs only update access. The trade is real: a reused key replaces an item
-    without a warning.
+14. **Create, then dispatch**: `create` fails when the key exists, so a reused key never
+    replaces an item. A rename, a value replace, and a PEM replace go through dispatch,
+    as edits to labels and ranges do, and need only update access. The trade is real: a
+    move to another source or rack needs a new item.
 15. **File secrets read from a folder that an admin sets**: Kafka Connect let a user
     name any file and sent its bytes to the user's broker (CVE-2024-31141). Its fix,
     KIP-993, lists the folders that an admin allows. Docker, Kubernetes, and Telegraf

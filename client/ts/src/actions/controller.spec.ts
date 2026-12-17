@@ -7,19 +7,38 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { observe, scheduler, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import z from "zod";
+import {
+  type destructor,
+  observe,
+  scheduler,
+  Series,
+  sleep,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { batch } from "@/batch";
+import { framer } from "@/framer";
 import {
   AccessDeniedError,
+  InternalError,
   MissingCredentialsError,
   NotCachedError,
   ValidationError,
 } from "@/index";
 import { query } from "@/query";
+import { PushStreamer } from "@/testutil";
 
 interface Doc {
   values: Record<string, number>;
@@ -82,7 +101,7 @@ const setupStore = (
     coalesceWindow: TimeSpan;
     stackCap: number;
     now: () => TimeStamp;
-    fetch: (keys: string[]) => Promise<Array<Doc & { key: string }>>;
+    fetch: (keys: string[]) => Promise<Fetched[] | query.Answer<Fetched>>;
     encode: (doc: Doc, action: Action) => Action;
     send: actions.SendDispatch<string, Action>;
     listed: (a: Action) => boolean;
@@ -90,9 +109,14 @@ const setupStore = (
 ) => {
   const errors: Error[] = [];
   const onError = (error: Error) => errors.push(error);
-  const docs = new query.Table<string, Doc>({ onError, fetch: opts.fetch });
+  const docs = new query.Table<string, Doc>({
+    name: "documents",
+    onError,
+    fetch: opts.fetch,
+  });
   const epochs = new observe.Observer<number>();
   const downs = new observe.Observer<void>();
+  const misses = new observe.Observer<void>();
   const send = vi.fn<actions.SendDispatch<string, Action>>(
     opts.send ?? (async () => []),
   );
@@ -101,6 +125,8 @@ const setupStore = (
     onError,
     onEpoch: (callback) => epochs.onChange(callback),
     onStreamDown: (callback) => downs.onChange(callback),
+    onMissed: (callback) => misses.onChange(callback),
+    applied: async () => {},
     reduce: reducer,
     send,
     encode: opts.encode,
@@ -114,10 +140,33 @@ const setupStore = (
   });
   // A live change stream, so echoes arrive.
   epochs.notify(1);
-  return { errors, docs, epochs, downs, controller, send };
+  return { errors, docs, epochs, downs, misses, controller, send };
 };
 
 const set = (key: string, value: number): Action => ({ type: "set", key, value });
+
+type Fetched = Doc & { key: string };
+
+/**
+ * A fetch that answers or fails only when the spec says, to hold a read in flight. The
+ * nth fetch resolves through calls[n] and rejects through fails[n].
+ */
+const createHeldFetch = () => {
+  const calls: Array<(answer: query.Answer<Fetched>) => void> = [];
+  const fails: Array<(error: Error) => void> = [];
+  const fetch = async (): Promise<query.Answer<Fetched>> =>
+    await new Promise((resolve, reject) => {
+      calls.push(resolve);
+      fails.push(reject);
+    });
+  return { fetch, calls, fails };
+};
+
+/** A read of doc "k" at the seq. */
+const readOf = (
+  seq: number,
+  values: Record<string, number>,
+): query.Answer<Fetched> => ({ records: [{ key: "k", values }], seq });
 
 interface HeldCall {
   actions: Action[];
@@ -147,6 +196,33 @@ const prime = (
   key: string,
   values: Record<string, number> = {},
 ) => docs.set(key, { values });
+
+/** The text that the Console shows for a reported InternalError. */
+const statusOf = (error: Error) => {
+  if (!InternalError.matchExact(error)) throw new Error("not an InternalError");
+  const { message, subject, description } = error;
+  return { message, subject, description };
+};
+
+const REFRESHES_ON_THEIR_OWN =
+  "Views of documents refresh from the Core on their own. No action is needed.";
+
+/** Records an undo entry that sets the field to value, with an inverse to previous. */
+const recordSet = (
+  controller: actions.Controller<string, Doc, Action>,
+  key: string,
+  field: string,
+  value: number,
+  previous: number,
+  kind?: string,
+): destructor.Destructor =>
+  controller.recordEntry(
+    key,
+    [{ type: "set", key: field, value }],
+    [{ type: "set", key: field, value: previous }],
+    [field],
+    kind,
+  );
 
 describe("actions.Controller", () => {
   describe("dispatch", () => {
@@ -191,6 +267,44 @@ describe("actions.Controller", () => {
       );
     });
 
+    describe("unrecorded", () => {
+      it("applies and sends the actions without an undo entry", async () => {
+        const { docs, controller, send } = setupStore();
+        prime(docs, "k", { a: 5 });
+        expect(
+          await controller.dispatch("k", [set("a", 9)], { unrecorded: true }),
+        ).toBe(true);
+        expect(docs.get("k")).toEqual({ values: { a: 9 } });
+        expect(send).toHaveBeenCalledWith("k", [set("a", 9)], expect.any(String));
+        expect(controller.hasUndo("k")).toBe(false);
+      });
+
+      it("makes an earlier entry that it touches stale, and leaves the others", async () => {
+        const { docs, controller } = setupStore();
+        prime(docs, "k", { a: 0, b: 0 });
+        await controller.dispatch("k", [set("a", 1)]);
+        await controller.dispatch("k", [set("b", 1)]);
+        await controller.dispatch("k", [set("b", 2)], { unrecorded: true });
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      });
+
+      it("takes back its stale marks when the send fails", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 0 });
+        const recorded = controller.dispatch("k", [set("a", 1)]);
+        calls[0].resolve();
+        await recorded;
+        const unrecorded = controller.dispatch("k", [set("a", 2)], {
+          unrecorded: true,
+        });
+        calls[1].reject(new Error("boom"));
+        await expect(unrecorded).rejects.toThrow("boom");
+        expect(docs.get("k")).toEqual({ values: { a: 1 } });
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      });
+    });
+
     it("removes the local apply and the undo entry when the send fails", async () => {
       const { docs, controller } = setupStore({
         send: async () => {
@@ -199,6 +313,29 @@ describe("actions.Controller", () => {
       });
       prime(docs, "k", { a: 0 });
       await expect(controller.dispatch("k", [set("a", 1)])).rejects.toThrow("boom");
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+      expect(controller.hasUndo("k")).toBe(false);
+      expect(controller.hasPending("k")).toBe(false);
+    });
+
+    it("rejects and rolls back a dispatch when the controller has no send", async () => {
+      const docs = new query.Table<string, Doc>({
+        name: "documents",
+        onError: () => {},
+      });
+      const controller = new actions.Controller<string, Doc, Action>({
+        store: docs,
+        onError: () => {},
+        onEpoch: () => () => {},
+        onStreamDown: () => () => {},
+        onMissed: () => () => {},
+        applied: async () => {},
+        reduce: reducer,
+      });
+      prime(docs, "k", { a: 0 });
+      await expect(controller.dispatch("k", [set("a", 1)])).rejects.toThrow(
+        "these documents take no dispatches",
+      );
       expect(docs.get("k")).toEqual({ values: { a: 0 } });
       expect(controller.hasUndo("k")).toBe(false);
       expect(controller.hasPending("k")).toBe(false);
@@ -259,12 +396,7 @@ describe("actions.Controller", () => {
       const kindOf = vi.fn((acts: Action[]) => acts[0].type);
       const { docs, controller } = setupStore({ kindOf });
       prime(docs, "k");
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       expect(kindOf).toHaveBeenCalledTimes(1);
     });
 
@@ -272,34 +404,18 @@ describe("actions.Controller", () => {
       const kindOf = vi.fn(() => "auto");
       const { docs, controller } = setupStore({ kindOf });
       prime(docs, "k");
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-        "manual",
-      );
+      recordSet(controller, "k", "a", 1, 0, "manual");
       expect(kindOf).not.toHaveBeenCalled();
     });
 
     it("clears the redo stack on a new entry", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       const undo = controller.prepareUndo("k");
       undo?.commit();
       expect(controller.hasRedo("k")).toBe(true);
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 2 }],
-        [{ type: "set", key: "a", value: 1 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 2, 1);
       expect(controller.hasRedo("k")).toBe(false);
     });
   });
@@ -311,14 +427,7 @@ describe("actions.Controller", () => {
       target: string,
       value: number,
       kind: string,
-    ) =>
-      controller.recordEntry(
-        key,
-        [{ type: "set", key: target, value }],
-        [{ type: "set", key: target, value: value - 1 }],
-        [target],
-        kind,
-      );
+    ) => recordSet(controller, key, target, value, value - 1, kind);
 
     it("merges entries with same kind and same targets within the window", () => {
       const { docs, controller } = setupStore({ coalesceWindow: TimeSpan.SECOND });
@@ -449,12 +558,7 @@ describe("actions.Controller", () => {
     it("returns the top entry's inverse and pushes a redo on commit", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       const r = controller.prepareUndo("k");
       expect(r?.actions).toEqual([{ type: "set", key: "a", value: 0 }]);
       r?.commit();
@@ -466,18 +570,8 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0, b: 0 });
       // Two entries, oldest first.
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "b", value: 1 }],
-        [{ type: "set", key: "b", value: 0 }],
-        ["b"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
+      recordSet(controller, "k", "b", 1, 0);
       // Mark "b" as remote-touched after its entry → top entry is stale.
       controller.markRemoteTouched("k", ["b"]);
       const r = controller.prepareUndo("k");
@@ -488,12 +582,7 @@ describe("actions.Controller", () => {
     it("returns null and drops stale entries when the entire stack is stale", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       controller.markRemoteTouched("k", ["a"]);
       expect(controller.prepareUndo("k")).toBeNull();
       expect(controller.hasUndo("k")).toBe(false);
@@ -504,12 +593,7 @@ describe("actions.Controller", () => {
       prime(docs, "k", { a: 0 });
       // Record the touch before the entry exists.
       controller.markRemoteTouched("k", ["a"]);
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       // The entry was pushed after the touch — it is not stale.
       expect(controller.prepareUndo("k")?.actions).toEqual([
         { type: "set", key: "a", value: 0 },
@@ -527,12 +611,7 @@ describe("actions.Controller", () => {
     it("returns the original forward to re-apply, and pushes back to undo on commit", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       controller.prepareUndo("k")?.commit();
       const r = controller.prepareRedo("k");
       // Redo must re-apply the original forward, not the inverse.
@@ -546,18 +625,8 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0, b: 0 });
       // Two entries pushed then undone, oldest first into redo.
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "b", value: 1 }],
-        [{ type: "set", key: "b", value: 0 }],
-        ["b"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
+      recordSet(controller, "k", "b", 1, 0);
       controller.prepareUndo("k")?.commit();
       controller.prepareUndo("k")?.commit();
       // Mark "a" as remote-touched after its entry → top of redo is stale.
@@ -570,12 +639,7 @@ describe("actions.Controller", () => {
     it("returns null and drops stale entries when the entire redo stack is stale", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       controller.prepareUndo("k")?.commit();
       controller.markRemoteTouched("k", ["a"]);
       expect(controller.prepareRedo("k")).toBeNull();
@@ -586,12 +650,7 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
       controller.markRemoteTouched("k", ["a"]);
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       controller.prepareUndo("k")?.commit();
       expect(controller.prepareRedo("k")?.actions).toEqual([
         { type: "set", key: "a", value: 1 },
@@ -935,6 +994,275 @@ describe("actions.Controller", () => {
       ]);
     });
 
+    it("joins a commit that gathers to every entry made while it was open", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0, b: 0 });
+      const tx = controller.transaction("k");
+      tx.add(set("b", 1));
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 1), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("keeps the entry before a commit that gathers apart from it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 1));
+      expect(await tx.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("takes an edit that merged into the entry before a commit that gathers back out of it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 1));
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("joins every entry made while a transaction with no actions was open", async () => {
+      const clock = createFakeClock();
+      const { docs, controller, send } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(false);
+      expect(send).toHaveBeenCalledTimes(2);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+      expect(controller.prepareRedo("k")?.actions).toEqual([set("a", 1), set("a", 2)]);
+    });
+
+    it("takes an edit that merged into the entry before a transaction with no actions back out of it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(false);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("gathers into an outer transaction the edit that an inner one took back out", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const outer = controller.transaction("k");
+      const inner = controller.transaction("k");
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await inner.commit({ gathers: true })).toBe(false);
+      outer.add(set("b", 1));
+      expect(await outer.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("leaves the stack as it was when a transaction with no actions gathers nothing", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      expect(await controller.transaction("k").commit({ gathers: true })).toBe(false);
+      expect(controller.hasUndo("k")).toBe(false);
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(await controller.transaction("k").commit({ gathers: true })).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("waits for a transaction that opened after it before it gathers", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      clock.advance(TimeSpan.seconds(1));
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("gathers without waiting for a transaction that opened before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      const before = controller.transaction("k");
+      before.add(set("b", 1));
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(await gesture.commit({ gathers: true })).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      before.abort();
+    });
+
+    it("stops waiting when the transaction it waits for aborts", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      held.abort();
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      expect(docs.get("k")).toEqual({ values: { a: 1 } });
+    });
+
+    it("ignores an abort while its gather waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      gesture.abort();
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
+    it("takes no add or second commit while its gather waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      expect(() => gesture.add(set("a", 3))).toThrow("transaction finalized");
+      expect(await gesture.commit()).toBe(false);
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
+    it("does not wait for a transaction that opens while it waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0, b: 0 });
+      const gesture = controller.transaction("k");
+      const held = controller.transaction("k");
+      held.add(set("a", 1));
+      const gathered = gesture.commit({ gathers: true });
+      const next = controller.transaction("k");
+      next.add(set("b", 1));
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      clock.advance(TimeSpan.seconds(1));
+      expect(await next.commit()).toBe(true);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
+    });
+
+    it("keeps an edit made while it was open when it undoes", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k", "move");
+      await controller.dispatch("k", [set("a", 1)]);
+      tx.add(set("a", 2));
+      expect(await tx.commit()).toBe(true);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1)]);
+    });
+
+    it("keeps an edit made between two adds when it undoes", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k", "move");
+      tx.add(set("a", 1));
+      await controller.dispatch("k", [set("a", 5)]);
+      tx.add(set("a", 2));
+      expect(await tx.commit()).toBe(true);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 5)]);
+    });
+
+    it("commits an add to a value made while it was open", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k", "move");
+      await controller.dispatch("k", [set("p", 1)]);
+      tx.add({ type: "child", key: "p", value: 2 });
+      expect(await tx.commit()).toBe(true);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(docs.get("k")).toEqual({ values: { a: 0, p: 1, "p.child": 2 } });
+    });
+
+    it("leaves a transaction that is still open out of its undo", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const first = controller.transaction("k", "first");
+      const second = controller.transaction("k", "second");
+      first.add(set("a", 1));
+      second.add(set("a", 2));
+      first.add(set("a", 3));
+      expect(await first.commit()).toBe(true);
+      expect(await second.commit()).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 3)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
+    it("releases the doc when its undo needs a value that an open transaction made", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const first = controller.transaction("k");
+      const second = controller.transaction("k");
+      second.add(set("p", 1));
+      first.add({ type: "child", key: "p", value: 2 });
+      await expect(first.commit()).rejects.toThrow("no value at p");
+      second.abort();
+      expect(send).not.toHaveBeenCalled();
+      expect(controller.hasPending("k")).toBe(false);
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+    });
+
+    it("keeps a commit apart from the entry before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 2));
+      await tx.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
+    });
+
     it("returns false from commit when no actions were added", async () => {
       const { docs, controller, send } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -942,6 +1270,16 @@ describe("actions.Controller", () => {
       expect(ok).toBe(false);
       expect(send).not.toHaveBeenCalled();
       expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("holds nothing pending after an add of no actions and a commit", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      tx.add([]);
+      expect(await tx.commit()).toBe(false);
+      expect(send).not.toHaveBeenCalled();
+      expect(controller.hasPending("k")).toBe(false);
     });
 
     it("throws when the doc is not cached", () => {
@@ -959,6 +1297,18 @@ describe("actions.Controller", () => {
       expect(await tx.commit()).toBe(false);
       expect(send).not.toHaveBeenCalled();
       expect(docs.get("k")).toBeUndefined();
+      expect(controller.hasPending("k")).toBe(false);
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("rejects the commit and sends nothing when the doc is deleted while it is open", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      tx.add(set("a", 1));
+      docs.delete("k");
+      await expect(tx.commit()).rejects.toThrow(NotCachedError);
+      expect(send).not.toHaveBeenCalled();
       expect(controller.hasPending("k")).toBe(false);
       expect(controller.hasUndo("k")).toBe(false);
     });
@@ -1211,6 +1561,15 @@ describe("actions.Controller", () => {
       expect(await done()).toBe(true);
     });
 
+    it("resolves at once while an open transaction holds no actions", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      expect(controller.hasPending("k")).toBe(false);
+      expect(await watch(controller.settled("k"))()).toBe(true);
+      tx.abort();
+    });
+
     it("resolves when the cache resets", async () => {
       const { docs, epochs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -1229,6 +1588,85 @@ describe("actions.Controller", () => {
       expect(await done()).toBe(true);
     });
 
+    it.each([
+      {
+        of: "the doc",
+        wait: async (controller: actions.Controller<string, Doc, Action>) => {
+          await controller.dispatch("k", [set("a", 1)]);
+          return { settled: controller.settled("k") };
+        },
+      },
+      {
+        of: "a transaction",
+        wait: async (controller: actions.Controller<string, Doc, Action>) => {
+          const tx = controller.transaction("k");
+          tx.add(set("a", 1));
+          await tx.commit();
+          return { settled: tx.settled() };
+        },
+      },
+    ])(
+      "resolves for $of once the frame of the echo has changed each doc",
+      async ({ wait }) => {
+        const stream = new PushStreamer();
+        const cache = new query.Cache({
+          openStreamer: async () => stream,
+          breaker: { baseInterval: TimeSpan.milliseconds(1) },
+          onError: () => {},
+        });
+        onTestFinished(async () => await cache.close());
+        const send = vi.fn<actions.SendDispatch<string, Action>>(async () => []);
+        const createController = (name: string) => {
+          const docs = cache.createTable<string, Doc>({ name });
+          const controller = new actions.Controller<string, Doc, Action>({
+            store: docs,
+            onError: () => {},
+            onEpoch: (callback) => cache.onEpoch(callback),
+            onStreamDown: (callback) => cache.onStreamDown(callback),
+            onMissed: (callback) => cache.onMissed(callback),
+            applied: async () => await cache.applied(),
+            reduce: reducer,
+            send,
+          });
+          cache.listen(controller.listener(`${name}_action_set`, frameZ));
+          return { docs, controller };
+        };
+        const formats = createController("formats");
+        // The task change of the frame applies a task later, so no count of microtasks
+        // reaches it.
+        cache.listen({
+          channel: "formats_action_set",
+          records: "documents",
+          schema: z.unknown(),
+          onChange: async () => await scheduler.nextTask(),
+        });
+        const tasks = createController("tasks");
+        await cache.ensureStreaming();
+        prime(formats.docs, "k", { a: 0 });
+        prime(tasks.docs, "j", { h: 0 });
+        const { settled } = await wait(formats.controller);
+        // The Core writes each commit as one frame, so the frame that echoes the
+        // dispatch also holds what the same commit changed in another doc.
+        stream.push(
+          new framer.Frame({
+            formats_action_set: new Series([
+              {
+                key: "k",
+                dispatchKey: send.mock.calls[0][2],
+                seq: 1,
+                actions: [set("a", 1)],
+              },
+            ]),
+            tasks_action_set: new Series([
+              { key: "j", dispatchKey: "", seq: 1, actions: [set("h", 9)] },
+            ]),
+          }),
+        );
+        await settled;
+        expect(tasks.docs.get("j")).toEqual({ values: { h: 9 } });
+      },
+    );
+
     it("resolves for an answered dispatch when the stream goes down", async () => {
       const { docs, downs, controller } = setupStore({
         send: async () => [set("h", 9)],
@@ -1240,6 +1678,57 @@ describe("actions.Controller", () => {
       downs.notify();
       expect(await done()).toBe(true);
       expect(docs.get("k")).toEqual({ values: { a: 1, h: 9 } });
+    });
+
+    describe("of a transaction", () => {
+      it("resolves at the echo of its dispatch while another transaction is open", async () => {
+        const { docs, controller, send } = setupStore();
+        prime(docs, "k", { a: 0 });
+        const open = controller.transaction("k");
+        open.add(set("b", 2));
+        const tx = controller.transaction("k");
+        tx.add(set("a", 1));
+        expect(await tx.commit()).toBe(true);
+        const done = watch(tx.settled());
+        expect(await done()).toBe(false);
+        controller.applyRemote("k", 1, send.mock.calls[0][2], [set("a", 1)]);
+        expect(await done()).toBe(true);
+        expect(await watch(controller.settled("k"))()).toBe(false);
+        open.abort();
+      });
+
+      it("resolves for an answered dispatch when the stream goes down", async () => {
+        const { docs, downs, controller } = setupStore();
+        prime(docs, "k", { a: 0 });
+        const tx = controller.transaction("k");
+        tx.add(set("a", 1));
+        expect(await tx.commit()).toBe(true);
+        const done = watch(tx.settled());
+        expect(await done()).toBe(false);
+        downs.notify();
+        expect(await done()).toBe(true);
+      });
+
+      it("resolves when a read that holds its dispatch comes before the echo", async () => {
+        const { docs, controller, send } = setupStore();
+        docs.ingest("k", { values: { a: 0 } }, { seq: 1 });
+        const tx = controller.transaction("k");
+        tx.add(set("a", 1));
+        expect(await tx.commit()).toBe(true);
+        const done = watch(tx.settled());
+        expect(await done()).toBe(false);
+        docs.ingest("k", { values: { a: 1 } }, { mode: "set", seq: 2 });
+        controller.applyRemote("k", 2, send.mock.calls[0][2], [set("a", 1)]);
+        expect(await done()).toBe(true);
+      });
+
+      it("resolves at once when the commit sent nothing", async () => {
+        const { docs, controller } = setupStore();
+        prime(docs, "k", { a: 0 });
+        const tx = controller.transaction("k");
+        expect(await tx.commit()).toBe(false);
+        expect(await watch(tx.settled())()).toBe(true);
+      });
     });
   });
 
@@ -1278,17 +1767,69 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
       // Push a local entry first so we can verify it gets marked stale.
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       controller.applyRemote("k", 1, "foreign-1", [
         { type: "set", key: "a", value: 99 },
       ]);
       expect(docs.get("k")).toEqual({ values: { a: 99 } });
       expect(controller.prepareUndo("k")).toBeNull();
+    });
+
+    it("gives a foreign change the stream origin", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      controller.applyRemote("k", 1, "foreign-1", [set("a", 1)]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "stream" }),
+      );
+    });
+
+    it("gives a foreign create the stream origin", () => {
+      const { docs, controller } = setupStore();
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      const doc = { values: { a: 0 } };
+      controller.applyRemote("k", 1, "foreign-1", [{ type: "create", doc }]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "stream" }),
+      );
+    });
+
+    it("gives a foreign change beside a dispatch the stream origin", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      controller.applyRemote("k", 1, "foreign-1", [set("b", 7)]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "stream" }),
+      );
+    });
+
+    it("gives an echo with derived fields the local origin", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      controller.applyRemote("k", 1, send.mock.calls[0][2], [set("a", 1), set("b", 9)]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "local" }),
+      );
+    });
+
+    it("gives a local dispatch the local origin", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "local" }),
+      );
     });
 
     it("is a no-op when the doc is not cached", () => {
@@ -1297,6 +1838,40 @@ describe("actions.Controller", () => {
         { type: "set", key: "a", value: 1 },
       ]);
       expect(docs.get("missing")).toBeUndefined();
+    });
+
+    describe("a frame during a retrieve of the uncached doc", () => {
+      it("fetches the doc again when the read predates the frame", async () => {
+        const { fetch, calls } = createHeldFetch();
+        const { docs, controller } = setupStore({ fetch });
+        const read = docs.retrieve(["k"]);
+        await expect.poll(() => calls.length).toBe(1);
+        controller.applyRemote("k", 5, "foreign-1", [set("a", 1)]);
+        calls[0](readOf(4, { a: 0 }));
+        await read;
+        await expect.poll(() => calls.length).toBe(2);
+        calls[1](readOf(5, { a: 1 }));
+        await expect.poll(() => docs.get("k")?.values).toEqual({ a: 1 });
+      });
+
+      it("does not fetch the doc again when the read holds the frame", async () => {
+        const held = createHeldFetch();
+        const fetch = vi.fn(async (_: string[]) => await held.fetch());
+        const { calls } = held;
+        const { docs, controller } = setupStore({ fetch });
+        const read = docs.retrieve(["k"]);
+        await expect.poll(() => calls.length).toBe(1);
+        controller.applyRemote("k", 5, "foreign-1", [set("a", 1)]);
+        calls[0](readOf(5, { a: 1 }));
+        await read;
+        // A refetch of "k" would join this batch.
+        const next = docs.retrieve(["j"]);
+        await expect.poll(() => calls.length).toBe(2);
+        calls[1]({ records: [{ key: "j", values: {} }], seq: 6 });
+        await next;
+        expect(fetch.mock.calls.map(([keys]) => keys)).toEqual([["k"], ["j"]]);
+        expect(docs.get("k")?.values).toEqual({ a: 1 });
+      });
     });
 
     describe("listed fields", () => {
@@ -1437,22 +2012,6 @@ describe("actions.Controller", () => {
       ]);
       controller.applyRemote("fresh", 2, "f-1", [{ type: "set", key: "a", value: 5 }]);
       expect(docs.get("fresh")).toEqual({ values: { a: 5 } });
-    });
-
-    it("drops echoes whose seq does not exceed the high-water mark", () => {
-      const { docs, controller } = setupStore();
-      prime(docs, "k", { a: 0 });
-      controller.applyRemote("k", 5, "f-1", [{ type: "set", key: "a", value: 1 }]);
-      expect(docs.get("k")).toEqual({ values: { a: 1 } });
-      // Same seq — a duplicate frame — must be dropped.
-      controller.applyRemote("k", 5, "f-1", [{ type: "set", key: "a", value: 99 }]);
-      expect(docs.get("k")).toEqual({ values: { a: 1 } });
-      // Older seq — a reordered or replayed frame — must also be dropped.
-      controller.applyRemote("k", 4, "f-2", [{ type: "set", key: "a", value: 99 }]);
-      expect(docs.get("k")).toEqual({ values: { a: 1 } });
-      // Fresher seq applies and advances the high-water mark.
-      controller.applyRemote("k", 6, "f-3", [{ type: "set", key: "a", value: 2 }]);
-      expect(docs.get("k")).toEqual({ values: { a: 2 } });
     });
 
     it("treats seq=0 as unstamped and always applies for legacy-server compat", () => {
@@ -1699,15 +2258,6 @@ describe("actions.Controller", () => {
       expect(docs.get("k")).toEqual({ values: { a: 1 } });
     });
 
-    it("clears the sequence high-water mark", () => {
-      const { docs, epochs, controller } = setupStore();
-      prime(docs, "k", { a: 0 });
-      controller.applyRemote("k", 5, "foreign", [set("a", 1)]);
-      epochs.notify(2);
-      controller.applyRemote("k", 1, "foreign", [set("a", 2)]);
-      expect(docs.get("k")).toEqual({ values: { a: 2 } });
-    });
-
     it("settles a dispatch the Core answers while the stream is down", async () => {
       const { send, calls } = createHeldSend();
       const { docs, downs, controller } = setupStore({ send });
@@ -1737,6 +2287,486 @@ describe("actions.Controller", () => {
       epochs.notify(0);
       expect(controller.hasUndo("k")).toBe(false);
       expect(controller.hasPending("k")).toBe(false);
+    });
+  });
+
+  describe("misses", () => {
+    it("should settle an answered dispatch when the stream misses changes", async () => {
+      const { docs, misses, controller } = setupStore({
+        send: async () => [set("h", 9)],
+      });
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      misses.notify();
+      expect(controller.hasPending("k")).toBe(false);
+      expect(docs.get("k")).toEqual({ values: { a: 1, h: 9 } });
+    });
+
+    it("should settle a dispatch sent before a miss when its send resolves", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, misses, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      misses.notify();
+      expect(controller.hasPending("k")).toBe(true);
+      const events = vi.fn();
+      docs.subscribe(events, "k");
+      calls[0].resolve();
+      await dispatched;
+      expect(controller.hasPending("k")).toBe(false);
+      // A list that the Core answered before it applied the dispatch places the doc
+      // again.
+      expect(events).toHaveBeenCalledWith(
+        expect.objectContaining({ variant: "set", key: "k" }),
+      );
+    });
+
+    it("should drop the echo of a dispatch that a miss settled", async () => {
+      const { docs, misses, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      misses.notify();
+      controller.applyRemote("k", 0, send.mock.calls[0][2], [set("a", 1)]);
+      controller.applyRemote("k", 0, "foreign", [set("b", 2)]);
+      expect(docs.get("k")).toEqual({ values: { a: 1, b: 2 } });
+    });
+
+    it("should wait for the echo of a dispatch sent after a miss", async () => {
+      const { docs, misses, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      misses.notify();
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(controller.hasPending("k")).toBe(true);
+    });
+  });
+
+  describe("a refresh during a frame", () => {
+    it("keeps the newer read when the echo of an older state arrives", async () => {
+      const held = createHeldFetch();
+      const { docs, controller, send } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 2, send.mock.calls[0][2], [set("a", 1)]);
+      held.calls[0](readOf(3, { a: 1, b: 5 }));
+      await refreshed;
+      expect(docs.get("k")?.values).toEqual({ a: 1, b: 5 });
+    });
+
+    it("keeps the newer read when a foreign frame arrives", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 2, "foreign", [set("a", 1)]);
+      held.calls[0](readOf(3, { a: 1, b: 5 }));
+      await refreshed;
+      expect(docs.get("k")?.values).toEqual({ a: 1, b: 5 });
+    });
+
+    it("keeps the newer read when a frame that an earlier read holds arrives", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0 } }, { seq: 10 });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 9, "foreign", [set("a", 0)]);
+      held.calls[0](readOf(12, { a: 3 }));
+      await refreshed;
+      expect(docs.get("k")?.values).toEqual({ a: 3 });
+    });
+
+    it("applies each batch of one commit", () => {
+      const { docs, controller } = setupStore();
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      controller.applyRemote("k", 2, "first", [set("a", 1)]);
+      controller.applyRemote("k", 2, "second", [set("b", 1)]);
+      expect(docs.get("k")).toEqual({ values: { a: 1, b: 1 } });
+    });
+
+    it("keeps a frame that a fetch from before the stream reopened predates", async () => {
+      const held = createHeldFetch();
+      const { docs, epochs, downs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 2, "foreign", [set("a", 1)]);
+      downs.notify();
+      docs.streamOpened();
+      epochs.notify(2);
+      const reconciled = docs.reconcile();
+      expect(held.calls).toHaveLength(2);
+      // The first read predates the frame before the drop.
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      await refreshed;
+      controller.applyRemote("k", 4, "foreign", [set("b", 3)]);
+      // The reconcile, and the fetch again of the read it spanned, predate the last
+      // frame.
+      held.calls[1](readOf(3, { a: 1, b: 0 }));
+      await reconciled;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(3, { a: 1, b: 0 }));
+      await sleep.sleep(TimeSpan.milliseconds(1));
+      expect(docs.get("k")?.values).toEqual({ a: 1, b: 3 });
+    });
+
+    it("fetches the doc again when an edit settles without its echo during a reconcile", async () => {
+      const held = createHeldFetch();
+      const { send, calls } = createHeldSend();
+      const { docs, misses, controller } = setupStore({ send, fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      calls[0].resolve();
+      await dispatched;
+      // After a miss, the cache starts the reconcile before it tells the controller.
+      const reconciled = docs.reconcile();
+      misses.notify();
+      expect(controller.hasPending("k")).toBe(false);
+      // The read holds the edit and a change that the stream missed.
+      held.calls[0](readOf(3, { a: 1, b: 2 }));
+      await reconciled;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      held.calls[1](readOf(3, { a: 1, b: 2 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 1, b: 2 }));
+    });
+
+    it("fetches the doc once after an edit when several reads skip it", async () => {
+      const held = createHeldFetch();
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send, fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const first = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      const second = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      held.calls[1](readOf(1, { a: 0, b: 0 }));
+      await Promise.all([first, second]);
+      // No fetch while the edit is pending.
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(2);
+      controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 1)]);
+      calls[0].resolve();
+      await dispatched;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(2, { a: 1, b: 0 }));
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(3);
+      expect(docs.get("k")?.values).toEqual({ a: 1, b: 0 });
+    });
+
+    it("fetches the doc once when a write keeps out several reads", async () => {
+      const held = createHeldFetch();
+      const { docs } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const first = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      const second = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      docs.set("k", { values: { a: 0, b: 1 } });
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      held.calls[1](readOf(1, { a: 0, b: 0 }));
+      await Promise.all([first, second]);
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(2, { a: 5, b: 1 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 }));
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(3);
+    });
+
+    it("fetches the doc once when a read that a write kept out lands after the fetch", async () => {
+      const held = createHeldFetch();
+      const { docs } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const first = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      const second = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      docs.set("k", { values: { a: 0, b: 1 } });
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      await first;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(2, { a: 5, b: 1 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 }));
+      held.calls[1](readOf(1, { a: 0, b: 0 }));
+      await second;
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(3);
+      expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 });
+    });
+
+    it("fetches the doc again when a read that a write kept out lands after a failed fetch", async () => {
+      const held = createHeldFetch();
+      const { docs, errors } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const first = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      const second = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      docs.set("k", { values: { a: 0, b: 1 } });
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      await first;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.fails[2](new Error("fetch failed"));
+      await vi.waitFor(() => expect(errors).toHaveLength(1));
+      held.calls[1](readOf(1, { a: 0, b: 0 }));
+      await second;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(4));
+      held.calls[3](readOf(2, { a: 5, b: 1 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 }));
+    });
+
+    it("fetches the doc again when a frame during a plain refresh comes over a stale write", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 1 } }, { seq: 1 });
+      // A copy from before commit 1, written with no seq.
+      docs.set("k", { values: { a: 0, b: 0 } });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 3, "foreign", [set("a", 3)]);
+      held.calls[0](readOf(2, { a: 0, b: 1 }));
+      await refreshed;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      held.calls[1](readOf(3, { a: 3, b: 1 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 3, b: 1 }));
+    });
+
+    it("fetches the doc again when a write keeps out the read of its fetch", async () => {
+      const held = createHeldFetch();
+      const { docs } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      docs.set("k", { values: { a: 0, b: 1 } });
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      await refreshed;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      docs.set("k", { values: { a: 0, b: 2 } });
+      held.calls[1](readOf(2, { a: 5, b: 1 }));
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(3, { a: 5, b: 2 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 2 }));
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(3);
+    });
+
+    it("fetches the doc again until a read after a reconcile lands", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      // The stream missed the frame at seq 2, which set b to 2.
+      const reconciled = docs.reconcile();
+      controller.applyRemote("k", 3, "foreign", [set("a", 1)]);
+      held.calls[0](readOf(2, { a: 0, b: 2 }));
+      await reconciled;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      // A frame during the fetch again keeps its read out too.
+      controller.applyRemote("k", 4, "foreign", [set("a", 2)]);
+      held.calls[1](readOf(3, { a: 1, b: 2 }));
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(4, { a: 2, b: 2 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 2, b: 2 }));
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(3);
+    });
+
+    it("fetches the doc again when a frame keeps out the read after a reconcile that a fetch spans", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      const retrieved = docs.retrieve(["k"]);
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      // The stream missed the frame at seq 6, which set b to 6.
+      docs.streamOpened();
+      await docs.reconcile();
+      held.calls[0](readOf(5, { a: 0, b: 0 }));
+      await retrieved;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      controller.applyRemote("k", 7, "foreign", [set("a", 7)]);
+      held.calls[1](readOf(6, { a: 0, b: 6 }));
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(7, { a: 7, b: 6 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 7, b: 6 }));
+    });
+
+    it("fetches nothing more when a frame keeps out the read of a refresh", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 2, b: 2 } }, { seq: 4 });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 6, "foreign", [set("b", 3)]);
+      held.calls[0](readOf(5, { a: 2, b: 2 }));
+      await refreshed;
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(1);
+      expect(docs.get("k")?.values).toEqual({ a: 2, b: 3 });
+    });
+  });
+
+  describe("a frame that the read of the doc holds", () => {
+    it("keeps the undo entry of an edit made after the read", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      controller.applyRemote("k", 1, "foreign", [set("a", 0), set("b", 0)]);
+      expect(docs.get("k")).toEqual({ values: { a: 1, b: 0 } });
+      controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 1)]);
+      calls[0].resolve();
+      await dispatched;
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("keeps the undo entry of an edit when a later read holds an older frame", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      docs.ingest("k", { values: { a: 1, b: 7 } }, { mode: "set", seq: 3 });
+      controller.applyRemote("k", 1, "foreign", [set("a", 0), set("b", 0)]);
+      controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 1)]);
+      controller.applyRemote("k", 3, "other", [set("b", 7)]);
+      calls[0].resolve();
+      await dispatched;
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("marks the undo entry of an edit as stale when a read in a new epoch holds a newer frame", async () => {
+      const { docs, epochs, controller } = setupStore();
+      docs.ingest("k", { values: { a: 0 } }, { seq: 10 });
+      await controller.dispatch("k", [set("a", 1)]);
+      docs.streamOpened();
+      epochs.notify(2);
+      docs.ingest("k", { values: { a: 2 } }, { mode: "set", seq: 3 });
+      controller.applyRemote("k", 2, "foreign", [set("a", 2)]);
+      expect(controller.prepareUndo("k")).toBeNull();
+    });
+
+    it("marks the undo entry of an edit made before the read as stale", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      docs.ingest("k", { values: { a: 0 } }, { seq: 1 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 1)]);
+      calls[0].resolve();
+      await dispatched;
+      docs.ingest("k", { values: { a: 5 } }, { mode: "set", seq: 3 });
+      controller.applyRemote("k", 3, "foreign", [set("a", 5)]);
+      expect(docs.get("k")).toEqual({ values: { a: 5 } });
+      expect(controller.prepareUndo("k")).toBeNull();
+    });
+
+    it("never shows an older value than the read", () => {
+      const { docs, controller } = setupStore();
+      docs.ingest("k", { values: { a: 5 } }, { seq: 2 });
+      const shown: number[] = [];
+      docs.subscribe(() => shown.push(docs.get("k")?.values.a ?? -1));
+      controller.applyRemote("k", 1, "foreign", [set("a", 0)]);
+      controller.applyRemote("k", 2, "foreign", [set("a", 5)]);
+      controller.applyRemote("k", 3, "foreign", [set("a", 6)]);
+      expect(shown).toEqual([5, 6]);
+    });
+
+    it("reports the frame as a stream write of a doc that a fetch found", () => {
+      const { docs, controller } = setupStore();
+      docs.ingest("k", { values: { a: 5 } }, { seq: 2 });
+      const origins: query.SetOrigin[] = [];
+      docs.subscribe((e) => {
+        if (e.variant === "set") origins.push(e.origin);
+      });
+      controller.applyRemote("k", 2, "foreign", [set("a", 5)]);
+      expect(origins).toEqual(["stream"]);
+      expect(docs.get("k")).toEqual({ values: { a: 5 } });
+    });
+
+    it("removes the pending entry that the read holds", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      docs.ingest("k", { values: { a: 0 } }, { seq: 1 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      docs.ingest("k", { values: { a: 1 } }, { mode: "set", seq: 2 });
+      controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 1)]);
+      expect(controller.hasPending("k")).toBe(false);
+      expect(docs.get("k")).toEqual({ values: { a: 1 } });
+      calls[0].resolve();
+      await dispatched;
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("never takes back an edit that settled before its echo", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, epochs, downs, controller } = setupStore({ send });
+      downs.notify();
+      docs.ingest("k", { values: { a: 5 } }, { seq: 1 });
+      const dispatched = controller.dispatch("k", [set("a", 10)]);
+      epochs.notify(2);
+      calls[0].resolve();
+      await dispatched;
+      const shown: number[] = [];
+      docs.subscribe(() => shown.push(docs.get("k")?.values.a ?? -1));
+      controller.applyRemote("k", 1, "foreign", [set("a", 5)]);
+      controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 10)]);
+      expect(docs.get("k")).toEqual({ values: { a: 10 } });
+      expect(shown).toEqual([]);
+    });
+  });
+
+  describe("an echo after its entry settled without it", () => {
+    it("drops the echo when the stream opened during the send", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, epochs, downs, controller } = setupStore({ send });
+      downs.notify();
+      prime(docs, "k", { a: 0 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      epochs.notify(2);
+      calls[0].resolve();
+      await dispatched;
+      expect(controller.hasPending("k")).toBe(false);
+      controller.applyRemote("k", 7, calls[0].dispatchKey, [set("a", 1)]);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("drops the echo when the Core answered before the stream went live", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, epochs, downs, controller } = setupStore({ send });
+      downs.notify();
+      prime(docs, "k", { a: 0 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      calls[0].resolve();
+      await dispatched;
+      epochs.notify(2);
+      controller.applyRemote("k", 7, calls[0].dispatchKey, [set("a", 1)]);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("drops the echo when the stream reconnected during the send", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, epochs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      epochs.notify(2);
+      calls[0].resolve();
+      await dispatched;
+      controller.applyRemote("k", 7, calls[0].dispatchKey, [set("a", 1)]);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("forgets the entry two epochs after it settled", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, epochs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      epochs.notify(2);
+      calls[0].resolve();
+      await dispatched;
+      epochs.notify(3);
+      epochs.notify(4);
+      controller.applyRemote("k", 1, calls[0].dispatchKey, [set("a", 5)]);
+      expect(docs.get("k")).toEqual({ values: { a: 5 } });
     });
   });
 
@@ -1846,7 +2876,11 @@ describe("actions.Controller", () => {
       });
       const errors: Error[] = [];
       const onError = (error: Error) => errors.push(error);
-      const docs = new query.Table<string, Plot>({ onError, fetch: async () => [] });
+      const docs = new query.Table<string, Plot>({
+        name: "documents",
+        onError,
+        fetch: async () => [],
+      });
       const epochs = new observe.Observer<number>();
       const color: PlotAction = { type: "color", key: "r", color: "#f00" };
       const controller = new actions.Controller<string, Plot, PlotAction>({
@@ -1854,6 +2888,8 @@ describe("actions.Controller", () => {
         onError,
         onEpoch: (callback) => epochs.onChange(callback),
         onStreamDown: () => () => {},
+        onMissed: () => () => {},
+        applied: async () => {},
         reduce,
         send: async () => [color],
       });
@@ -1880,8 +2916,12 @@ describe("actions.Controller", () => {
       const settled = controller.settled("k");
       await vi.advanceTimersByTimeAsync(10_000);
       await settled;
-      expect(errors.map(({ message }) => message)).toEqual([
-        "failed to apply a dispatch that the Core applied",
+      expect(errors.map(statusOf)).toEqual([
+        {
+          message: "Failed to apply a change",
+          subject: "Documents",
+          description: REFRESHES_ON_THEIR_OWN,
+        },
       ]);
       await vi.advanceTimersByTimeAsync(1_000);
       expect(fetch).toHaveBeenCalledExactlyOnceWith(["k"]);
@@ -1948,13 +2988,18 @@ describe("actions.Controller", () => {
         Object.assign(draft, a.plot);
         return { inverse: [], targets: [] };
       });
-      const docs = new query.Table<string, Plot>({ onError: () => {} });
+      const docs = new query.Table<string, Plot>({
+        name: "documents",
+        onError: () => {},
+      });
       const epochs = new observe.Observer<number>();
       const controller = new actions.Controller<string, Plot, PlotAction>({
         store: docs,
         onError: () => {},
         onEpoch: (callback) => epochs.onChange(callback),
         onStreamDown: () => () => {},
+        onMissed: () => () => {},
+        applied: async () => {},
         reduce,
         send: async () => [],
       });
@@ -1970,6 +3015,37 @@ describe("actions.Controller", () => {
       ]);
       expect(docs.get("k")?.name).toEqual("core");
       expect(docs.get("k")?.rules).toBe(rules);
+    });
+
+    it("keeps a doc through a reconcile that runs before the create commits", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      const created = Promise.withResolvers<string>();
+      const done = controller.create(["k"], async () => await created.promise);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      await docs.reconcile();
+      created.resolve("created");
+      await done;
+      await dispatched;
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+    });
+
+    it("keeps a doc when the create reply lands before a reconcile reply", async () => {
+      const fetched = Promise.withResolvers<Array<Doc & { key: string }>>();
+      const { docs, controller } = setupStore({
+        fetch: async () => await fetched.promise,
+      });
+      prime(docs, "k", { a: 0 });
+      const created = Promise.withResolvers<string>();
+      const done = controller.create(["k"], async () => await created.promise);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      const reconciled = docs.reconcile();
+      created.resolve("created");
+      await done;
+      fetched.resolve([]);
+      await reconciled;
+      await dispatched;
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
     });
 
     it("removes the pending create and rethrows when the send fails", async () => {
@@ -2051,16 +3127,67 @@ describe("actions.Controller", () => {
     });
   });
 
-  describe("request", () => {
-    const resZ = z.object({ actions: z.custom<Action>().array() });
-    /** A batch client whose Core answers each send with the given added actions. */
-    const createBatch = (...added: Action[][]) => {
-      const send = vi.fn();
-      added.forEach((a) => send.mockResolvedValueOnce({ responses: [{ actions: a }] }));
-      send.mockRejectedValue(new Error("boom"));
-      return new batch.Client({ send, use: vi.fn() });
-    };
+  const resZ = z.object({ actions: z.custom<Action>().array() });
+  /** A batch client whose Core answers each send with the given added actions. */
+  const createBatch = (...added: Action[][]) => {
+    const send = vi.fn();
+    added.forEach((a) => send.mockResolvedValueOnce({ responses: [{ actions: a }] }));
+    send.mockRejectedValue(new Error("boom"));
+    return new batch.Client({ send, use: vi.fn() });
+  };
 
+  describe("createRequest", () => {
+    const payload = (dispatchKey: string) => ({ dispatchKey });
+
+    it("holds the create pending until its echo arrives", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const req = controller.createRequest("/c", ["k"], payload);
+      await createBatch([]).send([req]);
+      expect(controller.hasPending("k")).toBe(true);
+      controller.applyRemote("k", 1, req.payload.dispatchKey, [
+        { type: "create", doc: { values: { a: 0 } } },
+      ]);
+      expect(controller.hasPending("k")).toBe(false);
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+    });
+
+    it("keeps a doc through a reconcile that runs before the batch commits", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      const req = controller.createRequest("/c", ["k"], payload);
+      req.apply();
+      await docs.reconcile();
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+    });
+
+    it("removes the pending create when the batch fails", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const req = controller.createRequest("/c", ["k"], payload);
+      await expect(createBatch().send([req])).rejects.toThrow("boom");
+      expect(controller.hasPending("k")).toBe(false);
+    });
+
+    it("sends a dispatch made during the batch after the batch", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const committed = Promise.withResolvers<{ responses: unknown[] }>();
+      const commit = vi.fn();
+      commit.mockReturnValueOnce(committed.promise);
+      const client = new batch.Client({ send: commit, use: vi.fn() });
+      const done = client.send([controller.createRequest("/c", ["k"], payload)]);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+      expect(send).not.toHaveBeenCalled();
+      committed.resolve({ responses: [{}] });
+      await done;
+      expect(await dispatched).toBe(true);
+      expect(send.mock.calls[0][1]).toEqual([set("a", 1)]);
+    });
+  });
+
+  describe("request", () => {
     it("does not revert a later batch when the echo of an earlier one arrives", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -2141,12 +3268,7 @@ describe("actions.Controller", () => {
       prime(docs, "k", { a: 0 });
       // Touch, then entry, with no delay between them: the entry is live.
       controller.markRemoteTouched("k", ["a"]);
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       expect(controller.prepareUndo("k")).not.toBeNull();
       // Touch again immediately after: the entry is stale.
       controller.markRemoteTouched("k", ["a"]);
@@ -2158,12 +3280,7 @@ describe("actions.Controller", () => {
     it("drops the doc and its undo state for a single key", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       docs.delete("k");
       expect(docs.get("k")).toBeUndefined();
       expect(controller.hasUndo("k")).toBe(false);
@@ -2173,18 +3290,8 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k1");
       prime(docs, "k2");
-      controller.recordEntry(
-        "k1",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
-      controller.recordEntry(
-        "k2",
-        [{ type: "set", key: "a", value: 2 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k1", "a", 1, 0);
+      recordSet(controller, "k2", "a", 2, 0);
       docs.delete(["k1", "k2"]);
       expect(docs.has("k1")).toBe(false);
       expect(docs.has("k2")).toBe(false);
@@ -2205,12 +3312,7 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "keep", { a: 0 });
       prime(docs, "drop", { a: 0 });
-      controller.recordEntry(
-        "drop",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "drop", "a", 1, 0);
       docs.delete((_v, k) => k === "drop");
       expect(docs.get("drop")).toBeUndefined();
       expect(docs.get("keep")).toBeDefined();
@@ -2224,12 +3326,7 @@ describe("actions.Controller", () => {
       prime(docs, "k", { a: 0 });
       expect(controller.hasUndo("k")).toBe(false);
       expect(controller.hasRedo("k")).toBe(false);
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       expect(controller.hasUndo("k")).toBe(true);
       expect(controller.hasRedo("k")).toBe(false);
       controller.prepareUndo("k")?.commit();
@@ -2247,12 +3344,7 @@ describe("actions.Controller", () => {
       const cb = vi.fn();
       controller.onUndoStateChange(cb, "k");
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       expect(cb).toHaveBeenCalled();
       cb.mockClear();
       docs.delete("k");
@@ -2266,18 +3358,8 @@ describe("actions.Controller", () => {
       const cb = vi.fn();
       controller.onUndoStateChange(cb, "k");
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 2 }],
-        [{ type: "set", key: "a", value: 1 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
+      recordSet(controller, "k", "a", 2, 1);
       expect(cb).toHaveBeenCalledTimes(2);
     });
 
@@ -2287,12 +3369,7 @@ describe("actions.Controller", () => {
       const off = controller.onUndoStateChange(cb, "k");
       prime(docs, "k", { a: 0 });
       off();
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       expect(cb).not.toHaveBeenCalled();
     });
   });
@@ -2314,6 +3391,26 @@ describe("actions.Controller", () => {
       expect(docs.get("k")).toEqual({ values: { a: 42 } });
     });
 
+    it("applies the frames of one change as one batch of the store", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      prime(docs, "j", { a: 0 });
+      const batches = vi.fn();
+      docs.subscribeBatch(batches);
+      const written = vi.fn();
+      docs.hold({ held: () => [], written });
+      void controller.listener("docs_dispatch", frameZ).onChange([
+        { key: "k", dispatchKey: "b-1", seq: 1, actions: [set("a", 1)] },
+        { key: "j", dispatchKey: "b-2", seq: 1, actions: [set("a", 2)] },
+      ]);
+      expect(batches).toHaveBeenCalledOnce();
+      expect(batches.mock.calls[0][0].map(({ key }: { key: string }) => key)).toEqual([
+        "k",
+        "j",
+      ]);
+      expect(written).toHaveBeenCalledExactlyOnceWith(["k", "j"]);
+    });
+
     const createFetch = () =>
       vi.fn(async (keys: string[]) => keys.map((key) => ({ key, values: { a: 7 } })));
 
@@ -2327,12 +3424,39 @@ describe("actions.Controller", () => {
         { key: "j", dispatchKey: "f-2", seq: 1, actions: [set("a", 2)] },
       ]);
       expect(docs.get("j")).toEqual({ values: { a: 2 } });
-      expect(errors.map(({ message }) => message)).toEqual([
-        "failed to apply a remote frame",
+      expect(errors.map(statusOf)).toEqual([
+        {
+          message: "Failed to apply a change from another session",
+          subject: "Documents",
+          description: REFRESHES_ON_THEIR_OWN,
+        },
       ]);
       expect((errors[0].cause as Error).message).toBe("the doc cannot hold the action");
       await expect.poll(() => docs.get("k")).toEqual({ key: "k", values: { a: 7 } });
       expect(fetch).toHaveBeenCalledExactlyOnceWith(["k"]);
+    });
+
+    it("reports a failed fetch of a doc that a frame could not change", async () => {
+      const failure = new Error("the Core failed");
+      const fetch = vi.fn(async (): Promise<Array<Doc & { key: string }>> => {
+        throw failure;
+      });
+      const { docs, controller, errors } = setupStore({ fetch });
+      prime(docs, "k", { a: 0 });
+      void controller
+        .listener("docs_dispatch", frameZ)
+        .onChange([
+          { key: "k", dispatchKey: "f-1", seq: 1, actions: [{ type: "invalid" }] },
+        ]);
+      await expect.poll(() => errors.length).toBe(2);
+      expect(statusOf(errors[1])).toEqual({
+        message: "Failed to fetch the latest version",
+        subject: "Documents",
+        description:
+          "Views of documents may be out of date until they change again. Reload the " +
+          "window to fetch them again.",
+      });
+      expect(errors[1].cause).toBe(failure);
     });
 
     it("applies a frame again after it failed to apply", () => {
@@ -2431,18 +3555,8 @@ describe("actions.Controller", () => {
       prime(docs, "k", { a: 0 });
       // Two entries with different action types — both fall under the same
       // default kind and should coalesce when targets+window match.
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 2 }],
-        [{ type: "set", key: "a", value: 1 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
+      recordSet(controller, "k", "a", 2, 1);
       // Coalesced into one entry.
       controller.prepareUndo("k")?.commit();
       expect(controller.hasUndo("k")).toBe(false);

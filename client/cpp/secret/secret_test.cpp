@@ -31,7 +31,7 @@ Key create_secret(const Synnax &client, const std::string &name) {
     auto &stored = std::get<certificate::StoredCertificate>(c);
     stored.name = name;
     stored.pem = x::x509::testutil::CERTIFICATE;
-    EXPECT_NIL(client.certificates.set(c, x::x509::testutil::KEY));
+    EXPECT_NIL(client.certificates.create(c, x::x509::testutil::KEY));
     return std::get<certificate::StoredCertificate>(c).private_key.value();
 }
 

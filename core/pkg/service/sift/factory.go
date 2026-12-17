@@ -11,28 +11,30 @@ package sift
 
 import (
 	"context"
-	"io"
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -51,18 +53,22 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Device retrieves Sift devices.
-	//
-	// [REQUIRED]
-	Device *device.Service
 	// Status writes the statuses of tasks and devices.
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Secret reads the API keys of Sift devices.
+	// Secret reads the API keys of Sift environments.
 	//
 	// [REQUIRED]
 	Secret *secret.Service
+	// Environments holds the Sift environments that tasks and uploads send to.
+	//
+	// [REQUIRED]
+	Environments *environment.Service
+	// Certificate reads the TLS certificates of typed environments.
+	//
+	// [REQUIRED]
+	Certificate *certificate.Service
 	// Ranger retrieves the ranges that uploads send and that streams make runs of.
 	//
 	// [REQUIRED]
@@ -93,6 +99,12 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 10 s.
 	CheckpointInterval telem.TimeSpan
+	// Retry sets the wait between the attempts of an upload or a stream after a
+	// temporary Sift failure. Each field it leaves zero keeps the value of
+	// ingest.DefaultConfig.
+	//
+	// [OPTIONAL]
+	Retry breaker.Config
 }
 
 var _ config.Config[FactoryConfig] = FactoryConfig{}
@@ -107,9 +119,10 @@ var DefaultFactoryConfig = FactoryConfig{
 func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Device = override.Nil(c.Device, other.Device)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
+	c.Environments = override.Nil(c.Environments, other.Environments)
+	c.Certificate = override.Nil(c.Certificate, other.Certificate)
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
@@ -120,16 +133,18 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 		c.CheckpointInterval,
 		other.CheckpointInterval,
 	)
+	c.Retry = c.Retry.Override(other.Retry)
 	return c
 }
 
 // Validate implements config.Config.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("sift.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
-	v.NotNil("device", c.Device)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
+	v.NotNil("environments", c.Environments)
+	v.NotNil("certificate", c.Certificate)
 	v.NotNil("ranger", c.Ranger)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
@@ -137,24 +152,42 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("task", c.Task)
 	v.Positive("timeout", c.Timeout)
 	v.Positive("checkpoint_interval", c.CheckpointInterval)
+	v.Exec(func() error {
+		return validate.PathedError(
+			ingest.DefaultConfig.Retry.Override(c.Retry).Validate(),
+			"retry",
+		)
+	})
 	return v.Error()
 }
 
 // Factory configures the Sift task types. It also deletes and renames the progress
 // status of each stream task as the task is deleted or renamed, whether or not the task
-// runs, and repairs the changes it missed when it opens. Safe for concurrent use.
+// runs, and repairs the changes it missed when Run starts. Run runs the uploads of each
+// rack that a scan task claims. Safe for concurrent use.
 type Factory struct {
 	cfg FactoryConfig
-	mu  sync.Mutex
-	// uploads holds the uploads of each rack.
+	// guard orders Run against Close.
+	guard   lifetime.Guard
+	mu      sync.Mutex
 	uploads map[rack.Key]*rackUploads
 	// stopping holds, for each rack whose scan task stops, a channel that closes when
 	// the task releases the rack.
 	stopping map[rack.Key]chan struct{}
+	// added holds the uploaders that claim opened and Run has not started.
+	added []*uploader
+	// ended is true once Run returns or Close is called, so that no uploader starts.
+	ended  bool
+	closed bool
+	// stop ends the ctx of a running Run.
+	stop context.CancelCauseFunc
+	// running counts the Run that Close waits for.
+	running sync.WaitGroup
 	// wake signals that a task was deleted or a stream task was set.
-	wake       chan struct{}
+	wake chan struct{}
+	// opened signals that claim added an uploader.
+	opened     chan struct{}
 	disconnect observe.Disconnect
-	shutdown   io.Closer
 }
 
 var _ driver.Factory = (*Factory)(nil)
@@ -171,25 +204,118 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 		uploads:  make(map[rack.Key]*rackUploads),
 		stopping: make(map[rack.Key]chan struct{}),
 		wake:     make(chan struct{}, 1),
+		opened:   make(chan struct{}, 1),
 	}
 	f.disconnect = cfg.Task.Observe().OnChange(f.onTaskChange)
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
-	sCtx.Go(f.followTasks, signal.RecoverWithErrOnPanic())
-	f.shutdown = signal.NewHardShutdown(sCtx, cancel)
 	return f, nil
 }
 
-// Close stops following the deletes and renames of stream tasks.
+// Run follows the deletes and renames of stream tasks, and runs the uploads of each
+// rack that a scan task claims, also of a claim made before Run starts. Run returns
+// nil when ctx ends or Close is called, after each upload ends. The uploads of a claim
+// made after that do not run, and stay pending. A second Run, or a Run after Close,
+// returns an error.
+func (f *Factory) Run(ctx context.Context) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if err := f.begin(stop); err != nil {
+		return err
+	}
+	defer f.end()
+	var wg sync.WaitGroup
+	wg.Go(func() { f.followTasks(ctx) })
+	for {
+		for _, u := range f.takeAdded() {
+			wg.Go(func() { u.run(ctx) })
+		}
+		select {
+		case <-ctx.Done():
+			f.mu.Lock()
+			f.endAddedLocked()
+			f.mu.Unlock()
+			wg.Wait()
+			return nil
+		case <-f.opened:
+		}
+	}
+}
+
+// begin marks the Factory running, and stores stop for Close to call. When it returns
+// no error, the caller must call end.
+func (f *Factory) begin(stop context.CancelCauseFunc) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return errors.New("run called after close")
+	}
+	if err := f.guard.Begin(); err != nil {
+		return err
+	}
+	f.stop = stop
+	f.running.Add(1)
+	return nil
+}
+
+func (f *Factory) end() {
+	f.guard.End()
+	f.running.Done()
+}
+
+// addLocked gives u to Run to start. f.mu must be held.
+func (f *Factory) addLocked(u *uploader) {
+	if f.ended {
+		u.abandon()
+		return
+	}
+	f.added = append(f.added, u)
+	select {
+	case f.opened <- struct{}{}:
+	default:
+	}
+}
+
+// takeAdded returns the uploaders that Run has not started.
+func (f *Factory) takeAdded() []*uploader {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	added := f.added
+	f.added = nil
+	return added
+}
+
+// endAddedLocked makes each uploader that Run has not started, and each later one,
+// never start. f.mu must be held.
+func (f *Factory) endAddedLocked() {
+	f.ended = true
+	for _, u := range f.added {
+		u.abandon()
+	}
+	f.added = nil
+}
+
+// Close ends a running Run and waits for it, and stops following the deletes and
+// renames of stream tasks. Close is safe to call concurrently with Run.
 func (f *Factory) Close() error {
-	f.disconnect()
-	return f.shutdown.Close()
+	f.mu.Lock()
+	f.closed = true
+	f.endAddedLocked()
+	if f.stop != nil {
+		f.stop(errors.New("sift factory closed"))
+	}
+	f.mu.Unlock()
+	f.running.Wait()
+	first, err := f.guard.Close()
+	if first {
+		f.disconnect()
+	}
+	return err
 }
 
 // onTaskChange runs in the commit of a task change, so it wakes followTasks and never
 // waits.
 func (f *Factory) onTaskChange(
 	_ context.Context,
-	r gorp.TxReader[task.Key, task.Task],
+	r gorp.TxReader[task.Key, *task.Task],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Value.Type == StreamTaskType {
@@ -204,12 +330,12 @@ func (f *Factory) onTaskChange(
 
 // followTasks repairs the progress statuses at once and after each wake until ctx is
 // cancelled.
-func (f *Factory) followTasks(ctx context.Context) error {
+func (f *Factory) followTasks(ctx context.Context) {
 	for {
 		f.repairProgress(ctx)
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case <-f.wake:
 		}
 	}
@@ -266,7 +392,7 @@ func (f *Factory) repairProgress(ctx context.Context) {
 }
 
 // Name implements driver.Factory.
-func (f *Factory) Name() string { return Make }
+func (f *Factory) Name() string { return environment.Integration }
 
 // InitialTasks implements driver.Factory.
 func (f *Factory) InitialTasks() []task.Task {
@@ -342,13 +468,15 @@ func (f *Factory) configureScanTask(
 	}
 	if autoStart && cmdKey == driver.NoCommand {
 		if err = st.Start(ctx, cmdKey); err != nil {
-			return nil, errors.Combine(err, f.release(t))
+			f.release(t)
+			return nil, err
 		}
 	}
-	return scanTask{
+	return &scanTask{
 		ScanTask:  st,
 		releasing: func() { f.releasing(t) },
-		release:   func() error { return f.release(t) },
+		release:   func() { f.release(t) },
+		scanned:   make(chan struct{}),
 	}, nil
 }
 
@@ -372,11 +500,9 @@ func (f *Factory) claim(ctx context.Context, t task.Task) error {
 		released := f.stopping[t.Rack]
 		switch {
 		case !held:
-			f.uploads[t.Rack] = &rackUploads{
-				task:     t.Key,
-				uploader: openUploader(f.cfg, t.Rack),
-				refs:     1,
-			}
+			u := openUploader(f.cfg, t.Rack)
+			f.uploads[t.Rack] = &rackUploads{task: t.Key, uploader: u, refs: 1}
+			f.addLocked(u)
 			f.mu.Unlock()
 			return nil
 		case u.task == t.Key && u.refs > 0:
@@ -410,30 +536,29 @@ func (f *Factory) releasing(t task.Task) {
 // release drops the reference of an instance of t to the uploads of its rack. The last
 // one closes the uploader before it releases the rack, so a waiting claim opens its
 // uploader only after the old one saves its progress.
-func (f *Factory) release(t task.Task) error {
+func (f *Factory) release(t task.Task) {
 	f.mu.Lock()
 	u, ok := f.uploads[t.Rack]
 	if !ok || u.task != t.Key {
 		f.mu.Unlock()
-		return nil
+		return
 	}
 	u.refs--
 	if u.refs > 0 {
 		f.unblock(t.Rack)
 		f.mu.Unlock()
-		return nil
+		return
 	}
 	if f.stopping[t.Rack] == nil {
 		f.stopping[t.Rack] = make(chan struct{})
 	}
 	f.mu.Unlock()
 	// Close waits for Sift to confirm each upload in flight.
-	err := u.uploader.Close()
+	u.uploader.Close()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.uploads, t.Rack)
 	f.unblock(t.Rack)
-	return err
 }
 
 // unblock wakes each claim that waits for the rack rk. f.mu must be held.
@@ -449,22 +574,33 @@ func (f *Factory) unblock(rk rack.Key) {
 type scanTask struct {
 	*driver.ScanTask
 	releasing func()
-	release   func() error
+	release   func()
+	// stops tracks the work of Stop. Run waits for it.
+	stops sync.WaitGroup
+	// scanned closes when the Run of ScanTask returns.
+	scanned chan struct{}
+}
+
+// Run implements driver.Task.
+func (t *scanTask) Run(ctx context.Context) error {
+	err := t.ScanTask.Run(ctx)
+	close(t.scanned)
+	t.stops.Wait()
+	return err
 }
 
 // Stop implements driver.Task.
-func (t scanTask) Stop(sendStatus bool) error {
+func (t *scanTask) Stop(ctx context.Context) error {
 	t.releasing()
-	return errors.Combine(t.ScanTask.Stop(sendStatus), t.release())
-}
-
-func validateScanConfig(cfg *ScanConfig) error {
-	if err := cfg.Validate(); err != nil {
+	return driver.StopIn(ctx, &t.stops, func() error {
+		err := t.ScanTask.Stop(ctx)
+		// The scan can still run when ctx ended first, and it then ends with its Run.
+		if ctx.Err() != nil {
+			<-t.scanned
+		}
+		t.release()
 		return err
-	}
-	v := validate.New("sift.scan")
-	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "%s is too high", cfg.Rate)
-	return v.Error()
+	})
 }
 
 // configureScan returns the scan task of t, and whether the factory starts it.
@@ -473,16 +609,21 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	if err := validateScanConfig(&cfg); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return nil, false, err
 	}
-	st, err := driver.NewScanTask(driver.ScanTaskConfig{
+	st, err := driver.NewScanTask(driver.ScanTaskConfig[
+		environment.Key,
+		environment.Environment,
+		*environment.Environment,
+		environment.StatusDetails,
+	]{
 		Instrumentation:    f.cfg.Child("scan"),
 		Scanner:            scanner{cfg: f.cfg, rack: t.Rack},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
-		Device:             f.cfg.Device,
-		Make:               Make,
+		Channel:            f.cfg.Channel,
+		Resources:          environmentResources(f.cfg.Environments, t.Rack),
 		ReachableMessage:   "Connected to Sift",
 		UnreachableMessage: "Failed to connect to Sift",
 		Task:               t,

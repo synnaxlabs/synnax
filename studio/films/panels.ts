@@ -10,7 +10,8 @@
 import type { Locator } from "playwright";
 
 import { capture, film, fixtures } from "@/index";
-import type { Rect } from "@/timeline";
+
+import { box, union } from "./common/rect";
 
 /**
  * An operator starts a coldflow, then moves through the project's panels while it runs:
@@ -32,27 +33,11 @@ const ORDER = [
   "Review",
 ];
 
-const box = async (locator: Locator): Promise<Rect> => {
-  const b = await locator.boundingBox();
-  if (b == null) throw new Error(`${String(locator)} is not on screen`);
-  return b;
-};
-
-/** union returns the smallest rect that holds every locator's bounding box. */
-const union = async (...locators: Locator[]): Promise<Rect> => {
-  const boxes = await Promise.all(locators.map(box));
-  const left = Math.min(...boxes.map((b) => b.x));
-  const top = Math.min(...boxes.map((b) => b.y));
-  const right = Math.max(...boxes.map((b) => b.x + b.width));
-  const bottom = Math.max(...boxes.map((b) => b.y + b.height));
-  return { x: left, y: top, width: right - left, height: bottom - top };
-};
-
 export default async (session: capture.CaptureSession): Promise<void> => {
   const world = await fixtures.testStand({ now: () => session.now() });
   try {
     const { page } = session;
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     const strip = page.locator(".console-panel-selector:visible").first();
     const pill = (name: string): Locator =>
       strip.getByText(name, { exact: true }).first();

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v9 holds the frozen version 9 format of a line plot. Migrations read it to
+// upgrade stored and imported line plots.
 package v9
 
 import (
@@ -26,11 +28,11 @@ func MigrateLinePlot(ctx context.Context, old v8.LinePlot) (LinePlot, error) {
 // RangeMigration deletes each stored v8 line plot that a range owns, and logs a warning
 // for each.
 var RangeMigration = projectv3.NewDeleteMigration(
-	projectv3.DeleteConfig[v8.Key, v8.LinePlot]{
+	projectv3.DeleteConfig[v8.Key, *v8.LinePlot]{
 		Name:   "v62_lineplot_delete_range_owned",
 		Type:   resource.TypeLineplot,
-		NameOf: func(e v8.LinePlot) string { return e.Name },
-		Reason: func(e v8.LinePlot) string {
+		NameOf: func(e *v8.LinePlot) string { return e.Name },
+		Reason: func(e *v8.LinePlot) string {
 			if e.Range != nil {
 				return "owned by a range"
 			}

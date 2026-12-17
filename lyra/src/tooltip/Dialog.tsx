@@ -121,7 +121,11 @@ export const Dialog = ({
       )}
       <Anchor
         element={children_}
-        aria-describedby={visible ? id : children_.props["aria-describedby"]}
+        aria-describedby={
+          visible
+            ? [children_.props["aria-describedby"], id].filter(Boolean).join(" ")
+            : children_.props["aria-describedby"]
+        }
         // A string tip doubles as an icon-only anchor's accessible name. An anchor with
         // visible text keeps that text as its name: aria-label would override it,
         // breaking label-in-name.

@@ -36,9 +36,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -117,9 +118,9 @@ type benchResult struct {
 }
 
 // benchProfile records one scenario's CPU and allocation profiles when
-// KAFKA_BENCH_PPROF names a directory. The allocation profile holds exact counts, so
-// compare it to its base with pprof -base, or the setup shows up in it. Exact counts
-// slow the task, so the timings of a profiled run are not comparable.
+// KAFKA_BENCH_PPROF names a directory. Run Ginkgo with --memprofilerate=1 for exact
+// allocation counts, and compare the profile to its base with pprof -base, or the setup
+// shows up in it. Exact counts slow the task, so the timings are not comparable.
 type benchProfile struct {
 	root *os.Root
 	name string
@@ -135,9 +136,6 @@ func startBenchProfile(name string) *benchProfile {
 	root := MustSucceed(os.OpenRoot(dir))
 	DeferCleanup(root.Close)
 	p := &benchProfile{root: root, name: name}
-	rate := runtime.MemProfileRate
-	DeferCleanup(func() { runtime.MemProfileRate = rate })
-	runtime.MemProfileRate = 1
 	p.writeAllocs("allocs.base")
 	p.cpu = MustSucceed(root.Create(name + ".cpu.pprof"))
 	Expect(pprof.StartCPUProfile(p.cpu)).To(Succeed())
@@ -391,7 +389,7 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	f := newFactory()
 	groups := createBenchGroups(ctx, sc)
 	brokers := benchBrokers()
-	dev := createDevice(ctx, kafka.Properties{Brokers: brokers})
+	dev := createCluster(ctx, kafka.Properties{Brokers: brokers})
 	topic := uniqueTopic()
 	producer := openBenchProducer(ctx, brokers, topic)
 	t, startTask := configureBenchTask(ctx, f, dev, topic, groups, sc)
@@ -515,20 +513,21 @@ func openBenchProducer(
 func configureBenchTask(
 	ctx context.Context,
 	f driver.Factory,
-	dev device.Device,
+	dev kcluster.Cluster,
 	topic string,
 	groups []benchGroup,
 	sc benchScenario,
 ) (task.Task, func()) {
 	GinkgoHelper()
 	cfg := kafka.ReadConfig{
-		Device:      dev.Key,
+		Device:      new(dev.Key),
 		Topics:      oneTopic(topic, benchRecords(ctx, groups, sc)),
 		StartOffset: kafka.StartOffsetEarliest,
 	}
 	t := newTask(ctx, kafka.ReadTaskType, cfg)
 	dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-	DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+	DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+	StartRun(dt.Run)
 	startTask := func() {
 		GinkgoHelper()
 		Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-2"})).
@@ -555,7 +554,7 @@ func openBenchStreamer(
 		SendOpenAck: true,
 	}))
 	sCtx, cancel := signal.Isolated()
-	requests, responses := confluence.Attach(streamer, 1000)
+	requests, responses := confluencetestutil.Attach(streamer, 1000)
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	// A streamer left open blocks the relay's close at suite teardown.
 	DeferCleanup(func() {

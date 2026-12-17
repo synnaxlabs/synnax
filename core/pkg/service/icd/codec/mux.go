@@ -29,7 +29,7 @@ type multiplexors struct {
 type multiplexor struct {
 	key       icd.FieldKey
 	name      string
-	bits      bitRange
+	bits      icd.BitRange
 	signed    bool
 	condition condition
 }
@@ -95,7 +95,7 @@ func (m *multiplexors) resolveAt(
 			validate.ErrValidation, "multiplexors form a cycle",
 		)
 	}
-	bits, err := newBitRange(b)
+	bits, err := icd.NewBitRange(b)
 	if err != nil {
 		return condition{}, errors.Wrapf(err, "multiplexor %s", b.Name)
 	}
@@ -112,7 +112,7 @@ func (m *multiplexors) resolveAt(
 		signed:    signed,
 		condition: above,
 	})
-	m.end = max(m.end, bits.end)
+	m.end = max(m.end, bits.End())
 	return c, nil
 }
 

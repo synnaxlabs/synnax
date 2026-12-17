@@ -7,17 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, QueryError, type rack } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, errors, primitive, strings, unique } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
 import { AIChannelForm } from "@/feature/ni/task/AIChannelForm";
 import { Channel } from "@/feature/ni/task/channel";
 import { analogReadHardwareZ } from "@/feature/ni/task/checks";
+import { configureRead } from "@/feature/ni/task/configureRead";
 import { DetailsTitle as Title } from "@/feature/ni/task/DetailsTitle";
 import { getAIChannelDeviceKey } from "@/feature/ni/task/getAIChannelDeviceKey";
 import { ANALOG_INPUT, holdState } from "@/feature/ni/task/ports";
@@ -33,7 +33,6 @@ import {
   deployAnalogReadConfigZ,
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
-import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<AnalogReadSchemas>>();
@@ -89,7 +88,7 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<AIChannel>) => {
   const value = PForm.useFieldValue(path);
   const channels = PForm.useFieldValue(root.config.channels);
   const device = useChannelDevice(path);
-  const hardware = device?.properties.hardware;
+  const hardware = device?.hardware;
   const Icon = AI_CHANNEL_TYPE_ICONS[value.type];
   const port = channelPort(value);
   const own = channels.filter((c) => c.device === value.device);
@@ -121,17 +120,20 @@ const detailsTitle = Component.renderProp(DetailsTitle);
 
 const deviceOf = (c: AIChannel) => c.device;
 
-const hasPortList = (devices: Device.Device[]): boolean =>
-  devices.some(({ properties }) => properties.hardware != null);
+const hasPortList = (devices: Device.View[]): boolean =>
+  devices.some(({ hardware }) => hardware != null);
 
 const Form: FC = () => {
-  const devices = Device.useByKeys(Task.useChannelDeviceKeys(root.config.channels));
+  const devices = Device.useTargets(
+    Task.useChannelDeviceKeys(root.config.channels),
+    "analogInput",
+  );
   PForm.useCheck(root.config, analogReadHardwareZ(devices ?? []));
   const resolve = (ch: AIChannel) => {
     const dev = devices?.find(({ key }) => key === ch.device);
     if (dev == null) return null;
     return {
-      channel: dev.properties.analogInput.channels[getAIChannelDeviceKey(ch)] ?? 0,
+      channel: dev.channels.channels[getAIChannelDeviceKey(ch)] ?? 0,
     };
   };
   const ports =
@@ -175,87 +177,16 @@ const Form: FC = () => {
 const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
   client,
   config,
-) => {
-  const devices = unique.unique(config.channels.map((c) => c.device));
-  let rackKey: rack.Key | undefined;
-  const allDevices = await client.devices.retrieve({
-    key: devices,
-    schemas: Device.SCHEMAS,
-  });
-  PlatformDevice.checkFound(devices, allDevices);
-  const racks = new Set(allDevices.map((d) => d.rack));
-  if (racks.size > 1) {
-    const first = allDevices[0];
-    const mismatched = allDevices.filter((d) => d.rack !== first.rack);
-    throw new Error(
-      `All devices must be on the same rack: ${first.name} and ${strings.naturalLanguageJoin(mismatched.map((d) => d.name))} are on different racks`,
-    );
-  }
-  for (const dev of allDevices) {
-    PlatformDevice.checkConfigured(dev);
-    const before = deep.copy(dev.properties);
-    rackKey = dev.rack;
-    let modified = false;
-    let shouldCreateIndex = primitive.isZero(dev.properties.analogInput.index);
-    if (!shouldCreateIndex)
-      try {
-        await client.channels.retrieve(dev.properties.analogInput.index);
-      } catch (e) {
-        if (NotFoundError.matches(e)) shouldCreateIndex = true;
-        else throw errors.fromUnknown(e);
-      }
-    const identifier = channel.escapeInvalidName(dev.properties.identifier);
-    try {
-      if (shouldCreateIndex) {
-        modified = true;
-        const aiIndex = await client.channels.create({
-          name: `${identifier}_ai_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        });
-        dev.properties.analogInput.index = aiIndex.key;
-        dev.properties.analogInput.channels = {};
-      }
-      const toCreate: AIChannel[] = [];
-      for (const channel of Task.firstPerPort(config.channels, portOf)) {
-        if (channel.device !== dev.key) continue;
-        const key = getAIChannelDeviceKey(channel);
-        const exKey = dev.properties.analogInput.channels[key];
-        if (primitive.isZero(exKey)) toCreate.push(channel);
-        else
-          try {
-            await client.channels.retrieve(exKey.toString());
-          } catch (e) {
-            if (QueryError.matches(e)) toCreate.push(channel);
-            else throw errors.fromUnknown(e);
-          }
-      }
-      if (toCreate.length > 0) {
-        modified = true;
-        const channels = await client.channels.create(
-          toCreate.map((c) => ({
-            name: ANALOG_INPUT.name(c, dev),
-            dataType: "float32",
-            index: dev.properties.analogInput.index,
-          })),
-        );
-        channels.forEach((c, i) => {
-          const key = getAIChannelDeviceKey(toCreate[i]);
-          dev.properties.analogInput.channels[key] = c.key;
-        });
-      }
-    } finally {
-      if (modified)
-        await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
-    }
-    config.channels.forEach((c) => {
-      if (c.device !== dev.key) return;
-      c.channel = dev.properties.analogInput.channels[getAIChannelDeviceKey(c)];
-    });
-  }
-  if (rackKey == null) throw new Error("No devices selected");
-  return [config, rackKey];
-};
+) => [
+  config,
+  await configureRead(client, config.channels, {
+    kind: "analogInput",
+    prefix: "ai",
+    dataType: "float32",
+    keyOf: getAIChannelDeviceKey,
+    name: ANALOG_INPUT.name,
+  }),
+];
 
 export const AnalogRead = Task.wrapForm({
   Properties,

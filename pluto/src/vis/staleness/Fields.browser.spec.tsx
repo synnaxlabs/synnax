@@ -13,7 +13,7 @@ import { deep, TimeSpan } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Staleness } from "@/vis/staleness";
 
@@ -72,5 +72,14 @@ describe("Staleness.TimeoutField", () => {
       .element(page.getByText(/^Timeout must be .* or less$/))
       .toBeInTheDocument();
     expect(value(path.stalenessTimeout)).toBe(THREE_SECONDS);
+  });
+});
+
+describe("Staleness.checkTimeout", () => {
+  it("should accept a timeout as a number of nanoseconds", () => {
+    expect(Staleness.checkTimeout(Number(TimeSpan.seconds(3).valueOf()))).toBeNull();
+    expect(Staleness.checkTimeout(Number(TimeSpan.milliseconds(10).valueOf()))).toBe(
+      "Timeout must be 1s or more",
+    );
   });
 });

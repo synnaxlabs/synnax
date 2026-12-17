@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/icd/internal/dbc"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -180,6 +181,8 @@ func newDBCFile(defs []dbc.Def) (dbcFile, error) {
 			case dbc.ObjectTypeNetworkNode,
 				dbc.ObjectTypeSignal,
 				dbc.ObjectTypeEnvironmentVariable:
+			default:
+				panic(errors.Newf("icd: invalid object type %s", d.ObjectType))
 			}
 		case *dbc.AttributeDefaultValueDef:
 			f.defaults[d.AttributeName] = d
@@ -216,6 +219,8 @@ func (f dbcFile) addAttrValue(d *dbc.AttributeValueForObjectDef) {
 	case dbc.ObjectTypeUnspecified:
 		f.networkValues[d.AttributeName] = d
 	case dbc.ObjectTypeNetworkNode, dbc.ObjectTypeEnvironmentVariable:
+	default:
+		panic(errors.Newf("icd: invalid object type %s", d.ObjectType))
 	}
 }
 
@@ -500,6 +505,8 @@ func (f dbcFile) isFloat(s dbc.SignalDef, ref signalRef) (bool, error) {
 	case dbc.SignalValueTypeFloat64:
 		bits = 64
 	case dbc.SignalValueTypeInt:
+	default:
+		panic(errors.Newf("icd: invalid signal value type %d", vt.SignalValueType))
 	}
 	if bits != 0 && s.Size != bits {
 		return false, dataErrorf(
@@ -557,22 +564,19 @@ func (f dbcFile) multiplexor(
 	return others[0], []int32{int32(s.MultiplexerSwitch)}, nil
 }
 
-// attrValue is the value of a message attribute. An ENUM attribute holds the name of
-// its value in str.
+// attrValue is the value of a message attribute.
 type attrValue struct {
 	typ dbc.AttributeValueType
-	str string
-	i   int64
-	f   float64
+	dbc.AttributeValue
 	// line is the line of the definition that gives the value.
 	line int
 }
 
 func (v attrValue) number() float64 {
 	if v.typ == dbc.AttributeValueTypeFloat {
-		return v.f
+		return v.FloatValue
 	}
-	return float64(v.i)
+	return float64(v.IntValue)
 }
 
 // attr returns the value the message gives the named attribute, or the attribute's
@@ -584,36 +588,32 @@ func (f dbcFile) attr(name dbc.Identifier, id dbc.MessageID) (attrValue, bool) {
 	}
 	if v, ok := f.values[attrRef{name: name, message: id}]; ok {
 		return attrValue{
-			typ:  def.Type,
-			str:  v.StringValue,
-			i:    v.IntValue,
-			f:    v.FloatValue,
-			line: v.Pos.Line,
+			typ:            def.Type,
+			AttributeValue: v.AttributeValue,
+			line:           v.Pos.Line,
 		}, true
 	}
 	if d, ok := f.defaults[name]; ok {
 		return attrValue{
-			typ:  def.Type,
-			str:  d.DefaultStringValue,
-			i:    d.DefaultIntValue,
-			f:    d.DefaultFloatValue,
-			line: d.Pos.Line,
+			typ:            def.Type,
+			AttributeValue: d.AttributeValue,
+			line:           d.Pos.Line,
 		}, true
 	}
 	return attrValue{}, false
 }
 
 // identifier returns the CAN identifier of the message.
-func (f dbcFile) identifier(m *dbc.MessageDef) CanIdentifier {
+func (f dbcFile) identifier(m *dbc.MessageDef) CANIdentifier {
 	format := f.frameFormat(m.MessageID)
-	id := CanIdentifier{
+	id := CANIdentifier{
 		ID:       m.MessageID.ToCAN(),
 		Extended: m.MessageID.IsExtended(),
 		Fd: strings.HasSuffix(format, formatFDSuffix) || m.Size > maxCANLength ||
 			format == "" && f.networkString(attrBusType) == busTypeFD,
 	}
 	if v, ok := f.attr(attrBRS, m.MessageID); ok && id.Fd {
-		id.BitrateSwitched = v.str == "1" ||
+		id.BitrateSwitched = v.StringValue == "1" ||
 			v.typ != dbc.AttributeValueTypeEnum && v.number() == 1
 	}
 	if mask, ok := f.groupMasks[m.MessageID]; ok {
@@ -640,9 +640,9 @@ func (f dbcFile) frameFormat(id dbc.MessageID) string {
 		return ""
 	}
 	if v.typ == dbc.AttributeValueTypeEnum {
-		return v.str
+		return v.StringValue
 	}
-	switch v.i {
+	switch v.IntValue {
 	case 0:
 		return "StandardCAN"
 	case 1:
@@ -667,7 +667,7 @@ func (f dbcFile) networkString(name dbc.Identifier) string {
 		return v.StringValue
 	}
 	if d, ok := f.defaults[name]; ok {
-		return d.DefaultStringValue
+		return d.StringValue
 	}
 	return ""
 }

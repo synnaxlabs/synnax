@@ -9,8 +9,8 @@
 
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, TimeSpan, type xy } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { measure } from "@/lineplot/measure/aether";
@@ -46,8 +46,14 @@ const texts = (recorder: canvasTest.Recorder): string[] =>
     .filter((c) => c.op === "fillText")
     .map((c) => String(c.args[0]));
 
-const mount = (relative: boolean, broken = false) => {
-  const recorder = canvasTest.record();
+const arcs = (recorder: canvasTest.Recorder): number =>
+  recorder.upper2d.calls.filter((c) => c.op === "arc").length;
+
+// HOVER is a pointer over the plot, near the first point.
+const HOVER = { x: 300, y: 150 };
+
+// create mounts a measure with two clicks, on a relative x axis when relative is true.
+const create = (relative: boolean, recorder: canvasTest.Recorder): measure.Measure => {
   const h = renderAether(Requestor, {
     state: {},
     theming: { theme: theme.themeZ.parse(theme.SYNNAX_DARK), fontURLs: [] },
@@ -59,22 +65,33 @@ const mount = (relative: boolean, broken = false) => {
         state: {
           one: { x: 300, y: 150 },
           two: { x: 100, y: 50 },
-          hover: null,
           relative,
         },
       },
     },
   });
+  return h.child<measure.Measure>(MEASURE_KEY);
+};
+
+const mount = (
+  relative: boolean,
+  broken = false,
+  pointer: xy.XY | null = null,
+  recorder: canvasTest.Recorder = canvasTest.record(),
+) => {
+  const m = create(relative, recorder);
   const one = point(
     { x: 0.75, y: 0.75 },
     { x: Number(TimeSpan.seconds(10).valueOf()), y: 0 },
   );
   const two = point({ x: 0.25, y: 0.25 }, { x: 0, y: 10 });
-  h.child<measure.Measure>(MEASURE_KEY).render({
+  canvasTest.frame(m, {
     findByXDecimal: (x) => [x > 0.5 ? one : two],
     findByXValue: (x) => [x > 0 ? one : two],
     closedBetween: () => broken,
     region: REGION,
+    canvases: ["upper2d"],
+    pointer,
   });
   const lines = recorder.upper2d.calls.filter((c) => c.op === "lineTo").length;
   return { texts: texts(recorder), lines, recorder };
@@ -89,8 +106,67 @@ describe("Measure", () => {
     expect(canvasTest.fontOf(mount(false).recorder, "-1")).toContain("Inter Tabular");
   });
 
+  it("should keep each label clear of its value whatever width the font gives", () => {
+    // Digits measure much wider than letters, as no single width a character can hold.
+    const width = (value: string, font: string): number =>
+      value.length * (font.includes("Tabular") ? 20 : 8);
+    const recorder = canvasTest.record();
+    vi.spyOn(recorder.text, "width").mockImplementation(width);
+    mount(false, false, null, recorder);
+    const rows = canvasTest.labeledValues(recorder);
+    expect(rows.map(({ label }) => label.text)).toEqual(
+      expect.arrayContaining(["ΔX", "ΔY", "Slope", "X", "Y"]),
+    );
+    rows.forEach(({ label, value }) =>
+      expect(label.x + width(label.text, label.font)).toBeLessThanOrEqual(
+        value.x - width(value.text, value.font),
+      ),
+    );
+  });
+
   it("should label a point with its time from zero on a relative axis", () => {
     expect(mount(true).texts).toContain("T+10.000 s");
+  });
+
+  describe("layout", () => {
+    it("should lay out the value nearest the pointer, and none with no pointer", () => {
+      const m = create(false, canvasTest.record());
+      const ctx = {
+        findByXDecimal: () => [point({ x: 0.75, y: 0.75 }, { x: 1, y: 0 })],
+        findByXValue: () => [],
+        closedBetween: () => false,
+        region: REGION,
+        canvases: ["upper2d" as const],
+      };
+      expect(m.layout({ ...ctx, pointer: HOVER }).hover?.key).toEqual("line");
+      expect(m.layout({ ...ctx, pointer: null }).hover).toBeNull();
+    });
+
+    it("should skip a line with no value at the pointer", () => {
+      const m = create(false, canvasTest.record());
+      // A hidden line, or one with no sample at the pointer, reports no value.
+      const missing = { ...point({ x: 0, y: 0 }, { x: NaN, y: NaN }), key: "missing" };
+      const found = point({ x: 0.75, y: 0.75 }, { x: 1, y: 0 });
+      const ctx = {
+        findByXValue: () => [],
+        closedBetween: () => false,
+        region: REGION,
+        canvases: ["upper2d" as const],
+        pointer: { x: 10, y: 190 },
+      };
+      expect(
+        m.layout({ ...ctx, findByXDecimal: () => [missing, found] }).hover?.key,
+      ).toEqual("line");
+      expect(m.layout({ ...ctx, findByXDecimal: () => [missing] }).hover).toBeNull();
+    });
+  });
+
+  describe("hover", () => {
+    it("should circle the point nearest the pointer over the plot", () => {
+      expect(arcs(mount(false, false, HOVER).recorder)).toBeGreaterThan(
+        arcs(mount(false).recorder),
+      );
+    });
   });
 
   describe("across a closed break", () => {

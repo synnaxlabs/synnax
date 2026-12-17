@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the version 3 format of a session, which is the current format. Its
+// migration stamps each stored session with the version of its credential.
 package v3
 
 import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -32,8 +35,7 @@ func NewMigration(
 		"v3_session_credential_version",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var old []v2.Session
-			if err := gorp.NewRetrieve[v2.SessionKey, v2.Session]().
-				Entries(&old).
+			if err := gorp.BindValues(gorp.NewRetrieve[v2.SessionKey, *v2.Session](), &old).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -57,11 +59,11 @@ func NewMigration(
 				s.CredentialVersion = v
 				sessions = append(sessions, s)
 			}
-			if err := gorp.WrapWriter[SessionKey, Session](tx).
-				Set(ctx, sessions...); err != nil {
+			if err := gorp.WrapWriter[SessionKey, *Session](tx).
+				Set(ctx, lo.ToSlicePtr(sessions)...); err != nil {
 				return err
 			}
-			return gorp.WrapWriter[SessionKey, Session](tx).Delete(ctx, gone...)
+			return gorp.WrapWriter[SessionKey, *Session](tx).Delete(ctx, gone...)
 		},
 	)
 }

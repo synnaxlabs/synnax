@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -22,6 +23,7 @@ import (
 
 func TestUnary(t *testing.T) {
 	RegisterFailHandler(Fail)
+	SetDefaultEventuallyTimeout(testutil.EventuallyTimeout)
 	RunSpecs(t, "Unary Suite", SuiteConfig())
 }
 
@@ -43,7 +45,7 @@ func hasDataFor(
 }
 
 func deleteRange(ctx context.Context, db *unary.DB, tr telem.TimeRange) error {
-	del, release, err := db.OpenDelete(tr)
+	del, release, err := db.OpenDelete(ctx, tr)
 	if err != nil {
 		return err
 	}

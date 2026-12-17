@@ -11,68 +11,14 @@
 
 from __future__ import annotations
 
-from typing import Literal, override as _override
+from typing import override as _override
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import device as device_, icd as icd_, task
-from x import telem
-
-METHOD_GET: Literal["GET"] = "GET"
-
-METHOD_HEAD: Literal["HEAD"] = "HEAD"
-
-METHOD_POST: Literal["POST"] = "POST"
-
-METHOD_PUT: Literal["PUT"] = "PUT"
-
-METHOD_DELETE: Literal["DELETE"] = "DELETE"
-
-METHOD_PATCH: Literal["PATCH"] = "PATCH"
-
-METHOD_OPTIONS: Literal["OPTIONS"] = "OPTIONS"
-
-METHOD_TRACE: Literal["TRACE"] = "TRACE"
-
-METHOD_CONNECT: Literal["CONNECT"] = "CONNECT"
-
-
-Method = Literal[
-    "GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT"
-]
-
-
-class Header(BaseModel):
-    """Is a single HTTP header sent with a request.
-
-    Attributes:
-        name: Is the header name, unique within a request.
-        value: Is the header value.
-    """
-
-    name: str = ""
-    value: str = ""
-
-
-class QueryParam(BaseModel):
-    """Is a single URL query parameter sent with a request.
-
-    Attributes:
-        parameter: Is the parameter name, unique within a request.
-        value: Is the parameter value.
-    """
-
-    parameter: str = ""
-    value: str = ""
-
-
-class ScanConfig(task.ScanConfig):
-    """Configures an HTTP scan task."""
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
+from synnax import icd as icd_, task
+from synnax.http import server
+from x import http, telem
 
 
 class ReadEndpoint(BaseModel):
@@ -93,10 +39,10 @@ class ReadEndpoint(BaseModel):
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
-    method: Method = "GET"
-    path: str = ""
-    headers: list[Header] = Field(default_factory=list)
-    query_params: list[QueryParam] = Field(default_factory=list)
+    method: http.Method = "GET"
+    path: http.Path = ""
+    headers: list[http.Header] = Field(default_factory=list)
+    query_params: list[http.QueryParam] = Field(default_factory=list)
     body: str = ""
     icd: icd_.Key | None = None
     messages: list[icd_.ReadMessage] = Field(default_factory=list)
@@ -124,12 +70,20 @@ class WriteEndpoint(BaseModel):
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
-    method: Method = "POST"
-    path: str = ""
-    headers: list[Header] = Field(default_factory=list)
-    query_params: list[QueryParam] = Field(default_factory=list)
+    method: http.Method = "POST"
+    path: http.Path = ""
+    headers: list[http.Header] = Field(default_factory=list)
+    query_params: list[http.QueryParam] = Field(default_factory=list)
     icd: icd_.Key | None = None
     message: icd_.WriteMessage | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class ScanConfig(task.ScanConfig):
+    """Configures an HTTP scan task."""
 
     @_override
     def __hash__(self) -> int:
@@ -141,7 +95,7 @@ class ReadConfig(task.PersistConfig):
     device and writes extracted JSON values to Synnax channels.
 
     Attributes:
-        device: Is the key of the HTTP server device to poll.
+        device: Is the key of the HTTP server the task polls, if any.
         rate: Is the polling rate applied to all endpoints, in Hertz.
         endpoints: Contains the endpoints to poll.
         nan_fill_enabled: Is true when a float field that is missing or fails to convert
@@ -149,8 +103,8 @@ class ReadConfig(task.PersistConfig):
             endpoint and index channel with it.
     """
 
-    device: device_.Key = ""
-    rate: telem.Rate = Field(default=telem.Rate(1), gt=0, allow_inf_nan=False)
+    device: server.Key | None = None
+    rate: telem.Rate = Field(default=telem.Rate(1), gt=0, le=10000, allow_inf_nan=False)
     endpoints: list[ReadEndpoint] = Field(default_factory=list)
     nan_fill_enabled: bool = False
 
@@ -164,11 +118,11 @@ class WriteConfig(task.StartConfig):
     written to an endpoint's command channel.
 
     Attributes:
-        device: Is the key of the HTTP server device to write to.
+        device: Is the key of the HTTP server the task writes to, if any.
         endpoints: Contains the endpoints to write to.
     """
 
-    device: device_.Key = ""
+    device: server.Key | None = None
     endpoints: list[WriteEndpoint] = Field(default_factory=list)
 
     @_override

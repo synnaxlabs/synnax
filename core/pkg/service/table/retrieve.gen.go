@@ -16,6 +16,7 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -29,7 +30,7 @@ const tableName = "table"
 // Retrieve is used to retrieve Table records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Table]
+	gorp    gorp.Retrieve[Key, *Table]
 	indexes indexes
 }
 
@@ -38,13 +39,14 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name                             *gorp.SortedIndex[Key, Table, string]
-	group                            *gorp.KeyReference[Key, Table, group.Key]
-	project                          *gorp.KeyReference[Key, Table, project.Key]
-	rowsCellsConfigFillColorKey      *gorp.KeyReference[Key, Table, color.Key]
-	rowsCellsConfigTextColorKey      *gorp.KeyReference[Key, Table, color.Key]
-	rowsCellsConfigStalenessColorKey *gorp.KeyReference[Key, Table, color.Key]
-	search                           *gorp.SearchIndex[Key, Table]
+	name                             *gorp.SortedIndex[Key, *Table, string]
+	group                            *gorp.KeyReference[Key, *Table, group.Key]
+	project                          *gorp.KeyReference[Key, *Table, project.Key]
+	rowsCellsConfigFillColorKey      *gorp.KeyReference[Key, *Table, color.Key]
+	rowsCellsConfigTextColorKey      *gorp.KeyReference[Key, *Table, color.Key]
+	rowsCellsConfigChannel           *gorp.KeyReference[Key, *Table, channel.Key]
+	rowsCellsConfigStalenessColorKey *gorp.KeyReference[Key, *Table, color.Key]
+	search                           *gorp.SearchIndex[Key, *Table]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -52,11 +54,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Table, string](
+		name: gorp.NewSortedIndex[Key, *Table, string](
 			"name",
 			func(e *Table) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, group.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Detach,
@@ -68,15 +70,21 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Table, _ group.Key) { e.Group = nil },
-			Retarget: func(e *Table, to map[group.Key]group.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[group.Key]group.Key,
+			) error {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
 					}
 				}
+				return nil
 			},
 		}),
-		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, project.Key]{
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, project.Key]{
 			Name:     "project",
 			Table:    "project",
 			OnDelete: gorp.Cascade,
@@ -87,15 +95,21 @@ func newIndexes() indexes {
 				}
 				return []project.Key{*e.Project}
 			},
-			Retarget: func(e *Table, to map[project.Key]project.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[project.Key]project.Key,
+			) error {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
 					}
 				}
+				return nil
 			},
 		}),
-		rowsCellsConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, color.Key]{
+		rowsCellsConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
 			Name:     "rows.cells.config.fill_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -109,6 +123,9 @@ func newIndexes() indexes {
 							if v3.FillColor != nil {
 								switch v4 := v3.FillColor.Variant.(type) {
 								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
 									targets = append(targets, v4.Key)
 								}
 							}
@@ -116,6 +133,9 @@ func newIndexes() indexes {
 							if v3.FillColor != nil {
 								switch v5 := v3.FillColor.Variant.(type) {
 								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
 									targets = append(targets, v5.Key)
 								}
 							}
@@ -173,7 +193,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Table, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
 				for i16 := range e.Rows {
 					for i17 := range e.Rows[i16].Cells {
 						switch v18 := e.Rows[i16].Cells[i17].Config.Variant.(type) {
@@ -202,6 +227,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -210,10 +236,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i6 := range e.Rows {
@@ -239,7 +266,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		rowsCellsConfigTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, color.Key]{
+		rowsCellsConfigTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
 			Name:     "rows.cells.config.text_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -253,6 +280,9 @@ func newIndexes() indexes {
 							if v3.TextColor != nil {
 								switch v4 := v3.TextColor.Variant.(type) {
 								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
 									targets = append(targets, v4.Key)
 								}
 							}
@@ -260,6 +290,9 @@ func newIndexes() indexes {
 							if v3.TextColor != nil {
 								switch v5 := v3.TextColor.Variant.(type) {
 								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
 									targets = append(targets, v5.Key)
 								}
 							}
@@ -317,7 +350,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Table, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
 				for i16 := range e.Rows {
 					for i17 := range e.Rows[i16].Cells {
 						switch v18 := e.Rows[i16].Cells[i17].Config.Variant.(type) {
@@ -346,6 +384,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -354,10 +393,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i6 := range e.Rows {
@@ -383,7 +423,76 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		rowsCellsConfigStalenessColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, color.Key]{
+		rowsCellsConfigChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, channel.Key]{
+			Name:     "rows.cells.config.channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Table) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						switch v3 := v2.Config.Variant.(type) {
+						case ValueCellConfig:
+							if v3.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.Channel)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t channel.Key) []string {
+				for i10, v11 := range e.Rows {
+					for i12, v13 := range v11.Cells {
+						switch v14 := v13.Config.Variant.(type) {
+						case ValueCellConfig:
+							if v14.Channel == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "channel"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t channel.Key) {
+				for i4 := range e.Rows {
+					for i5 := range e.Rows[i4].Cells {
+						switch v6 := e.Rows[i4].Cells[i5].Config.Variant.(type) {
+						case ValueCellConfig:
+							if v6.Channel == t {
+								v6.Channel = 0
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i7 := range e.Rows {
+					for i8 := range e.Rows[i7].Cells {
+						switch v9 := e.Rows[i7].Cells[i8].Config.Variant.(type) {
+						case ValueCellConfig:
+							if t, ok := to[v9.Channel]; ok {
+								v9.Channel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsConfigStalenessColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
 			Name:     "rows.cells.config.staleness_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -397,6 +506,9 @@ func newIndexes() indexes {
 							if v3.StalenessColor != nil {
 								switch v4 := v3.StalenessColor.Variant.(type) {
 								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
 									targets = append(targets, v4.Key)
 								}
 							}
@@ -438,7 +550,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Table, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
 				for i13 := range e.Rows {
 					for i14 := range e.Rows[i13].Cells {
 						switch v15 := e.Rows[i13].Cells[i14].Config.Variant.(type) {
@@ -456,6 +573,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -464,10 +582,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i5 := range e.Rows {
@@ -486,7 +605,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Table](
+		search: gorp.NewSearchIndex[Key, *Table](
 			"search",
 			func(e *Table) []string {
 				return []string{e.Name}
@@ -497,8 +616,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Table] {
-	return []gorp.Index[Key, Table]{
+func (i indexes) all() []gorp.Index[Key, *Table] {
+	return []gorp.Index[Key, *Table]{
 		i.name,
 		i.search,
 	}
@@ -506,12 +625,13 @@ func (i indexes) all() []gorp.Index[Key, Table] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Table] {
-	return []gorp.Reference[Key, Table]{
+func (i indexes) references() []gorp.Reference[Key, *Table] {
+	return []gorp.Reference[Key, *Table]{
 		i.group,
 		i.project,
 		i.rowsCellsConfigFillColorKey,
 		i.rowsCellsConfigTextColorKey,
+		i.rowsCellsConfigChannel,
 		i.rowsCellsConfigStalenessColorKey,
 	}
 }
@@ -519,13 +639,13 @@ func (i indexes) references() []gorp.Reference[Key, Table] {
 // MatchSearch matches the tables whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Table] {
+	return func(r Retrieve) gorp.Filter[Key, *Table] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Table]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Table]
 
 // OrderBy walks the tables in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -533,9 +653,9 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Table] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Table] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -547,7 +667,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Table] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Table] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -564,27 +684,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Table]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Table]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Table) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Table](f)
+	return gorp.MatchBound[Retrieve, Key, *Table](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Table](fs...)
+	return gorp.AndBound[Retrieve, Key, *Table](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Table](fs...)
+	return gorp.OrBound[Retrieve, Key, *Table](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Table](f)
+	return gorp.NotBound[Retrieve, Key, *Table](f)
 }
 
 // Search filters the tables to those whose text matches
@@ -602,8 +722,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Table] {
-		return gorp.MatchKeys[Key, Table](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Table] {
+		return gorp.MatchKeys[Key, *Table](keys...)
 	}
 }
 
@@ -611,7 +731,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Group matches any of the provided
 // values.
 func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Table] {
+	return func(r Retrieve) gorp.Filter[Key, *Table] {
 		return r.indexes.group.Filter(vals...)
 	}
 }
@@ -619,7 +739,7 @@ func MatchGroups(vals ...group.Key) Filter {
 // MatchHasGroup returns a filter for tables whose
 // Group holds a target when has is true, and holds none when has is false.
 func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Table] {
+	return func(r Retrieve) gorp.Filter[Key, *Table] {
 		return r.indexes.group.FilterHolding(has)
 	}
 }
@@ -627,13 +747,13 @@ func MatchHasGroup(has bool) Filter {
 // setGroup returns an update that sets the Group of the
 // tables with keys to v.
 func setGroup(
-	table *gorp.Table[Key, Table],
+	table *gorp.Table[Key, *Table],
 	v *group.Key,
 	keys ...Key,
-) gorp.Update[Key, Table] {
+) gorp.Update[Key, *Table] {
 	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Table](keys...)).
-		Change(func(_ gorp.Context, e Table) Table {
+		Where(gorp.MatchKeys[Key, *Table](keys...)).
+		Change(func(_ gorp.Context, e *Table) *Table {
 			e.Group = v
 			return e
 		})
@@ -643,7 +763,7 @@ func setGroup(
 // whose Project matches any of the provided
 // values.
 func MatchProjects(vals ...project.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Table] {
+	return func(r Retrieve) gorp.Filter[Key, *Table] {
 		return r.indexes.project.Filter(vals...)
 	}
 }
@@ -651,7 +771,7 @@ func MatchProjects(vals ...project.Key) Filter {
 // MatchHasProject returns a filter for tables whose
 // Project holds a target when has is true, and holds none when has is false.
 func MatchHasProject(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Table] {
+	return func(r Retrieve) gorp.Filter[Key, *Table] {
 		return r.indexes.project.FilterHolding(has)
 	}
 }
@@ -669,22 +789,22 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple tables match, the first one is
 // used.
 func (r Retrieve) Entry(e *Table) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of tables as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Table) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 
 // Limit sets the maximum number of tables to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

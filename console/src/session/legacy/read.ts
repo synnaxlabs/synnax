@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { LazyStore } from "@tauri-apps/plugin-store";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Runtime } from "@/session/runtime";
 
@@ -32,7 +32,7 @@ const tauriReader = (): Reader => {
   return async (key) => (await store.get(key)) ?? null;
 };
 
-// The pre-IndexedDB browser build namespaced localStorage by the store's file name.
+// The pre-IndexedDB browser build namespaced localStorage by the store's filename.
 const localStorageReader = (): Reader => {
   const read = (key: string): unknown => {
     const item = localStorage.getItem(`${STORE_PATH}:${key}`);

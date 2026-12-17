@@ -21,15 +21,17 @@
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/bench/alloc.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/codec/binary.h"
+#include "driver/codec/testutil/series.h"
 
 namespace driver::codec {
 namespace {
 namespace icd = synnax::icd;
+using testutil::series_of;
 
 /// @brief returns a little-endian field of type F named name.
 template<typename F>
@@ -77,7 +79,7 @@ icd::Identifier
 can(const std::uint32_t id,
     const bool extended = false,
     const std::optional<std::uint32_t> mask = std::nullopt) {
-    icd::CanIdentifier c;
+    icd::CANIdentifier c;
     c.id = id;
     c.extended = extended;
     c.mask = mask;
@@ -85,13 +87,13 @@ can(const std::uint32_t id,
 }
 
 /// @brief returns a message named name whose field kind, at byte 0, holds value.
-BinaryMessage tagged(const std::string &name, const std::int32_t value) {
+BinaryMessage tagged(const std::string &name, const std::uint64_t value) {
     auto m = identified(name, std::nullopt);
     const auto kind = field<icd::UnsignedBinaryField>("kind", 0, 8);
     m.payload.fields.emplace_back(kind);
     icd::FieldIdentifier id;
     id.field = kind.key;
-    id.value = value;
+    id.value = icd::UnsignedRawValue{.value = value};
     m.payload.identifier = id;
     return m;
 }
@@ -136,15 +138,6 @@ TEST(Binary, MatchWithoutAllocating) {
 }
 
 namespace {
-/// @brief returns a vector that holds each series of s.
-template<typename... S>
-std::vector<x::telem::Series> series_of(S &&...s) {
-    std::vector<x::telem::Series> out;
-    out.reserve(sizeof...(s));
-    (out.push_back(std::forward<S>(s)), ...);
-    return out;
-}
-
 /// @brief returns an empty series of dt, which takes the default of its field.
 x::telem::Series none(const x::telem::DataType &dt = x::telem::UINT8_T) {
     return x::telem::Series(dt, 0);

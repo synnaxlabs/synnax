@@ -13,5 +13,18 @@ package net
 
 import "github.com/synnaxlabs/x/net/versions"
 
+// IP is an IPv4 or IPv6 address. An IPv6 address has no brackets.
+type IP = versions.IP
+
+// Host is a hostname or an IP address. An IPv6 address has no brackets.
+type Host = versions.Host
+
 // Address is a host and an optional TCP port that a client connects to.
 type Address = versions.Address
+
+// Endpoint is a host and a port that a client connects to, for a protocol with no
+// default port.
+type Endpoint = versions.Endpoint
+
+// BindAddress is the local IP address and port that a socket binds.
+type BindAddress = versions.BindAddress

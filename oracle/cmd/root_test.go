@@ -10,7 +10,7 @@
 package cmd_test
 
 import (
-	"io"
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,40 +23,16 @@ import (
 	"github.com/synnaxlabs/oracle/cmd"
 	"github.com/synnaxlabs/oracle/paths"
 	. "github.com/synnaxlabs/oracle/testutil"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// capture returns a pipe to stand in for a standard stream and a function that
-// closes it and returns what was written to it.
-func capture() (*os.File, func() string) {
-	GinkgoHelper()
-	r, w := MustSucceed2(os.Pipe())
-	printed := make(chan []byte, 1)
-	go func() {
-		defer GinkgoRecover()
-		printed <- MustSucceed(io.ReadAll(r))
-	}()
-	return w, func() string {
-		GinkgoHelper()
-		Expect(w.Close()).To(Succeed())
-		var out []byte
-		Eventually(printed).Should(Receive(&out))
-		Expect(r.Close()).To(Succeed())
-		return string(out)
-	}
-}
 
 // run executes Oracle with args and returns what it printed to stdout and stderr and
 // its exit code.
 func run(args ...string) (string, string, int) {
-	GinkgoHelper()
-	stdout, stderr := os.Stdout, os.Stderr
-	var readStdout, readStderr func() string
-	os.Stdout, readStdout = capture()
-	os.Stderr, readStderr = capture()
-	code := cmd.Execute(args)
-	os.Stdout, os.Stderr = stdout, stderr
-	return readStdout(), readStderr(), code
+	var stdout, stderr bytes.Buffer
+	code := cmd.Execute(args, &stdout, &stderr)
+	return stdout.String(), stderr.String(), code
 }
 
 // succeed runs Oracle with args, expects exit code 0, and returns what it printed to
@@ -181,6 +157,28 @@ var _ = Describe("help", func() {
 		Entry("an extra argument",
 			`unknown command "extra" for "oracle surface"`, "surface", "extra"),
 	)
+})
+
+var errWrite = errors.New("write failed")
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errWrite }
+
+var _ = Describe("output", Ordered, func() {
+	BeforeAll(func() {
+		ShouldNotLeakGoroutines()
+		_, cleanup := setupMiniRepo(map[string]string{
+			"user.oracle": "User struct {\n    key  uuid\n    name string\n}\n",
+		})
+		DeferCleanup(cleanup)
+	})
+
+	It("Should exit with 1 and print the error when a write to stdout fails", func() {
+		var stderr bytes.Buffer
+		Expect(cmd.Execute([]string{"fmt"}, failWriter{}, &stderr)).To(Equal(1))
+		Expect(stderr.String()).To(printOnce(errWrite.Error()))
+	})
 })
 
 var _ = Describe("check command", Ordered, func() {

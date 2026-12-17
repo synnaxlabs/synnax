@@ -18,9 +18,10 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	calcruntime "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
@@ -35,7 +36,6 @@ import (
 type (
 	Frame                   = framer.Frame
 	Iterator                = iterator.Iterator
-	IteratorCommand         = iterator.Command
 	IteratorResponseVariant = iterator.ResponseVariant
 	IteratorRequest         = iterator.Request
 	IteratorResponse        = iterator.Response
@@ -54,27 +54,30 @@ type (
 	Streamer                = streamer.Streamer
 )
 
+const StreamerResponseBufferSize = streamer.ResponseBufferSize
+
 const (
-	IteratorResponseVariantAck  = iterator.ResponseVariantAck
-	IteratorResponseVariantData = iterator.ResponseVariantData
-	IteratorCommandNext         = iterator.CommandNext
-	IteratorCommandPrev         = iterator.CommandPrev
-	IteratorCommandSeekFirst    = iterator.CommandSeekFirst
-	IteratorCommandSeekLast     = iterator.CommandSeekLast
-	IteratorCommandSeekLE       = iterator.CommandSeekLE
-	IteratorCommandSeekGE       = iterator.CommandSeekGE
-	IteratorCommandValid        = iterator.CommandValid
-	IteratorCommandError        = iterator.CommandError
-	IteratorCommandSetBounds    = iterator.CommandSetBounds
-	IteratorAutoSpan            = iterator.AutoSpan
-	WriterCommandOpen           = writer.CommandOpen
-	WriterCommandWrite          = writer.CommandWrite
-	WriterCommandCommit         = writer.CommandCommit
-	WriterCommandSetAuthority   = writer.CommandSetAuthority
-	WriterCommandEndDomain      = writer.CommandEndDomain
-	WriterModePersistStream     = writer.ModePersistStream
-	WriterModePersistOnly       = writer.ModePersistOnly
-	WriterModeStreamOnly        = writer.ModeStreamOnly
+	IteratorResponseVariantAck     = iterator.ResponseVariantAck
+	IteratorResponseVariantData    = iterator.ResponseVariantData
+	IteratorCommandNext            = iterator.CommandNext
+	IteratorCommandPrev            = iterator.CommandPrev
+	IteratorCommandSeekFirst       = iterator.CommandSeekFirst
+	IteratorCommandSeekLast        = iterator.CommandSeekLast
+	IteratorCommandSeekLE          = iterator.CommandSeekLE
+	IteratorCommandSeekGE          = iterator.CommandSeekGE
+	IteratorCommandValid           = iterator.CommandValid
+	IteratorCommandError           = iterator.CommandError
+	IteratorCommandSetBounds       = iterator.CommandSetBounds
+	IteratorAutoSpan               = iterator.AutoSpan
+	WriterCommandOpen              = writer.CommandOpen
+	WriterCommandWrite             = writer.CommandWrite
+	WriterCommandCommit            = writer.CommandCommit
+	WriterCommandSetAuthority      = writer.CommandSetAuthority
+	WriterCommandEndDomain         = writer.CommandEndDomain
+	WriterModePersistStream        = writer.ModePersistStream
+	WriterModePersistOnly          = writer.ModePersistOnly
+	WriterModeStreamOnly           = writer.ModeStreamOnly
+	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 )
 
 // ServiceConfig is the configuration for opening a framer Service. All fields are
@@ -88,10 +91,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
-	// Channel is used to resolve channel metadata.
+	// Channel resolves channel metadata.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Calculation holds the calculation of each calculated channel.
+	//
+	// [REQUIRED]
+	Calculation *calculation.Service
 	// ChannelGraph reconciles calculated channel definitions and owns their statuses.
 	// The calculation service subscribes to it and reports through it.
 	//
@@ -102,6 +109,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - no channel is reserved.
 	Reserved func(channel.Key) bool
+	// PointerLogEnabled is true when the time-series engine is on its pointer log
+	// layout.
+	//
+	// [OPTIONAL] - Defaults to false.
+	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -112,10 +124,11 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("framer")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("calculation", c.Calculation)
 	v.NotNil("channel_graph", c.ChannelGraph)
 	return v.Error()
 }
@@ -126,8 +139,10 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.ChannelGraph = override.Nil(c.ChannelGraph, other.ChannelGraph)
 	c.Reserved = override.Nil(c.Reserved, other.Reserved)
+	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
 	return c
 }
 
@@ -135,11 +150,12 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // deleting telemetry. It composes the writer, iterator, streamer, and calculation
 // services behind a single handle.
 type Service struct {
-	closer   io.MultiCloser
-	streamer *streamer.Service
-	iterator *iterator.Service
-	writer   *writer.Service
-	cfg      ServiceConfig
+	closer      io.MultiCloser
+	calculation *calcruntime.Service
+	streamer    *streamer.Service
+	iterator    *iterator.Service
+	writer      *writer.Service
+	cfg         ServiceConfig
 }
 
 // OpenService opens a framer Service from the provided configuration. All fields are
@@ -153,30 +169,31 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
-		Instrumentation: cfg.Child("writer"),
-		Framer:          cfg.Framer,
-		Channel:         cfg.Channel,
-		DB:              cfg.DB,
-		Reserved:        cfg.Reserved,
+		Instrumentation:   cfg.Child("writer"),
+		Framer:            cfg.Framer,
+		Channel:           cfg.Channel,
+		DB:                cfg.DB,
+		Reserved:          cfg.Reserved,
+		PointerLogEnabled: cfg.PointerLogEnabled,
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	var calcSvc *calculation.Service
-	if calcSvc, err = calculation.OpenService(ctx, calculation.ServiceConfig{
+	if s.calculation, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
 		Channel:         cfg.Channel,
+		Calculation:     cfg.Calculation,
 		Framer:          cfg.Framer,
 		Writer:          s.writer,
 		ChannelGraph:    cfg.ChannelGraph,
-	}); !ok(err, calcSvc) {
+	}); !ok(err, s.calculation) {
 		return nil, err
 	}
 	if s.streamer, err = streamer.NewService(streamer.ServiceConfig{
 		Instrumentation: cfg.Child("streamer"),
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
-		Calculation:     calcSvc,
+		Calculation:     s.calculation,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -184,6 +201,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Instrumentation: cfg.Child("iterator"),
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
+		Calculation:     cfg.Calculation,
 		DB:              cfg.DB,
 	}); !ok(err, nil) {
 		return nil, err
@@ -248,6 +266,12 @@ func (s *Service) DeleteTimeRange(
 	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
 }
 
+// Run runs the calculations that streamers request until ctx ends. A calculation
+// requested before Run starts runs when Run starts. A second Run, or a Run after Close,
+// returns an error.
+func (s *Service) Run(ctx context.Context) error { return s.calculation.Run(ctx) }
+
 // Close releases the resources held by the Service and its underlying streaming,
-// iteration, and calculation sub-services.
+// iteration, and calculation sub-services. Call it after Run returns: while Run runs,
+// Close returns an error.
 func (s *Service) Close() error { return s.closer.Close() }

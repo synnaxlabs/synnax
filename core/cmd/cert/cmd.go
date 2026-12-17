@@ -39,7 +39,6 @@ See each sub-command's help for details on how to use them.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
 			factory, err := cert.NewFactory(BuildCertFactoryConfig(ins))
 			if err != nil {
 				return err
@@ -58,7 +57,7 @@ See each sub-command's help for details on how to use them.`,
 		RunE: func(cmd *cobra.Command, hosts []string) error {
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
+
 			cfg := BuildCertFactoryConfig(ins)
 			cfg.Hosts = make([]string, len(hosts))
 			for i, h := range hosts {
@@ -66,8 +65,8 @@ See each sub-command's help for details on how to use them.`,
 				if err != nil {
 					return err
 				}
-				if addr.Host == "" {
-					return errors.Newf("host %q is empty", h)
+				if err := addr.Validate(); err != nil {
+					return errors.Wrapf(err, "invalid host %q", h)
 				}
 				cfg.Hosts[i] = addr.Host
 			}

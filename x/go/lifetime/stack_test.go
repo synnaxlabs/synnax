@@ -103,8 +103,8 @@ var _ = Describe("Stack", func() {
 				ctx SpecContext,
 			) {
 				var r recorder
-				closeFn := func(name string) func() error {
-					return func() error {
+				closeFn := func(name string) func(context.Context) error {
+					return func(context.Context) error {
 						r.mu.Lock()
 						defer r.mu.Unlock()
 						r.stopped = append(r.stopped, name+" close")
@@ -121,12 +121,29 @@ var _ = Describe("Stack", func() {
 			},
 		)
 
+		It("passes the ctx of Stop to each closer", func(ctx SpecContext) {
+			stopCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+			defer cancel()
+			want, _ := stopCtx.Deadline()
+			var got time.Time
+			s := lifetime.NewStack()
+			s.Go(ctx, "storage", func(ctx context.Context) error {
+				<-ctx.Done()
+				return nil
+			}, func(ctx context.Context) error {
+				got, _ = ctx.Deadline()
+				return nil
+			})
+			Expect(s.Stop(stopCtx)).To(Succeed())
+			Expect(got).To(Equal(want))
+		})
+
 		It("closes a lifetime whose run failed", func(ctx SpecContext) {
 			closed := false
 			s := lifetime.NewStack()
 			s.Go(ctx, "service", func(context.Context) error {
 				return errors.New("disk full")
-			}, func() error {
+			}, func(context.Context) error {
 				closed = true
 				return nil
 			})
@@ -140,10 +157,9 @@ var _ = Describe("Stack", func() {
 		) {
 			var r recorder
 			s := lifetime.NewStack()
-			storage := s.Go(ctx, "storage", r.run("storage"), func() error {
-				return errors.New("flush failed")
-			})
-			s.Go(storage, "service", r.run("service"), func() error {
+			flush := func(context.Context) error { return errors.New("flush failed") }
+			storage := s.Go(ctx, "storage", r.run("storage"), flush)
+			s.Go(storage, "service", r.run("service"), func(context.Context) error {
 				return errors.New("table busy")
 			})
 			err := s.Stop(ctx)
@@ -168,7 +184,7 @@ var _ = Describe("Stack", func() {
 			storage := s.Go(ctx, "storage", func(ctx context.Context) error {
 				<-ctx.Done()
 				return nil
-			}, func() error {
+			}, func(context.Context) error {
 				closed = append(closed, "storage")
 				return nil
 			})
@@ -176,14 +192,14 @@ var _ = Describe("Stack", func() {
 				defer close(stuck)
 				<-release
 				return nil
-			}, func() error {
+			}, func(context.Context) error {
 				closed = append(closed, "service")
 				return nil
 			})
 			s.Go(service, "server", func(ctx context.Context) error {
 				<-ctx.Done()
 				return nil
-			}, func() error {
+			}, func(context.Context) error {
 				closed = append(closed, "server")
 				return nil
 			})
@@ -194,29 +210,40 @@ var _ = Describe("Stack", func() {
 		})
 	})
 
-	It("returns a closer panic as an error and closes the older lifetimes", func(
+	It("ends each lifetime with a cause that names it", func(ctx SpecContext) {
+		causes := make(chan error, 1)
+		s := lifetime.NewStack()
+		s.Go(ctx, "storage", func(ctx context.Context) error {
+			<-ctx.Done()
+			causes <- context.Cause(ctx)
+			return nil
+		}, nil)
+		Expect(s.Stop(ctx)).To(Succeed())
+		Expect(causes).To(Receive(MatchError("storage stopped")))
+	})
+
+	It("re-raises a closer panic with its stack and closes no older lifetime", func(
 		ctx SpecContext,
 	) {
-		storageClosed := make(chan struct{})
+		storageClosed := false
 		s := lifetime.NewStack()
 		storage := s.Go(ctx, "storage", func(ctx context.Context) error {
 			<-ctx.Done()
 			return nil
-		}, func() error {
-			close(storageClosed)
+		}, func(context.Context) error {
+			storageClosed = true
 			return nil
 		})
 		s.Go(storage, "service", func(ctx context.Context) error {
 			<-ctx.Done()
 			return nil
-		}, func() error { panic(context.Canceled) })
-		err := s.Stop(ctx)
-		Expect(
-			err,
-		).To(MatchError(ContainSubstring("service close: panic: context canceled")))
-		Expect(err).To(MatchError(ContainSubstring("lifetime/stack_test.go")))
-		Expect(err).ToNot(MatchError(context.Canceled))
-		Expect(storageClosed).To(BeClosed())
+		}, func(context.Context) error { panic("disk gone") })
+		Expect(func() { Expect(s.Stop(ctx)).To(Succeed()) }).To(PanicWith(And(
+			ContainSubstring("service close: disk gone"),
+			ContainSubstring("lifetime/stack_test.go"),
+		)))
+		Expect(storageClosed).To(BeFalse())
+		Expect(s.Closed("service")).To(BeFalse())
 	})
 
 	Describe("Close deadline", func() {
@@ -238,14 +265,14 @@ var _ = Describe("Stack", func() {
 				defer close(storageDone)
 				<-ctx.Done()
 				return nil
-			}, func() error {
+			}, func(context.Context) error {
 				storageClosed = true
 				return nil
 			})
 			s.Go(storage, "service", func(ctx context.Context) error {
 				<-ctx.Done()
 				return nil
-			}, func() error {
+			}, func(context.Context) error {
 				defer close(closerReturns)
 				<-release
 				return nil
@@ -262,6 +289,41 @@ var _ = Describe("Stack", func() {
 			Expect(storageClosed).To(BeFalse())
 			Expect(s.Closed("storage")).To(BeFalse())
 		})
+
+		It("ends the older lifetimes with the deadline error as the cause", func(
+			ctx SpecContext,
+		) {
+			var (
+				release = make(chan struct{})
+				stuck   = make(chan struct{})
+				causes  = make(chan error, 1)
+			)
+			DeferCleanup(func() {
+				close(release)
+				Eventually(stuck).Should(BeClosed())
+			})
+			s := lifetime.NewStack()
+			storage := s.Go(ctx, "storage", func(ctx context.Context) error {
+				<-ctx.Done()
+				causes <- context.Cause(ctx)
+				return nil
+			}, nil)
+			s.Go(storage, "service", func(ctx context.Context) error {
+				<-ctx.Done()
+				return nil
+			}, func(context.Context) error {
+				defer close(stuck)
+				<-release
+				return nil
+			})
+			stopCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancel()
+			Expect(s.Stop(stopCtx)).To(MatchError(context.DeadlineExceeded))
+			Eventually(causes).Should(Receive(SatisfyAll(
+				MatchError(context.DeadlineExceeded),
+				MatchError(ContainSubstring("service did not close")),
+			)))
+		})
 	})
 
 	Describe("Closed", func() {
@@ -269,19 +331,12 @@ var _ = Describe("Stack", func() {
 			<-ctx.Done()
 			return nil
 		}
+		closeNil := func(context.Context) error { return nil }
 		It("reports a lifetime whose closer returned nil", func(ctx SpecContext) {
 			s := lifetime.NewStack()
-			s.Go(ctx, "storage", run, func() error { return nil })
+			s.Go(ctx, "storage", run, closeNil)
 			Expect(s.Stop(ctx)).To(Succeed())
 			Expect(s.Closed("storage")).To(BeTrue())
-		})
-
-		It("does not report a lifetime whose closer panicked", func(ctx SpecContext) {
-			s := lifetime.NewStack()
-			s.Go(ctx, "storage", run, func() error { panic("disk gone") })
-			Expect(s.Stop(ctx)).
-				To(MatchError(ContainSubstring("storage close: panic: disk gone")))
-			Expect(s.Closed("storage")).To(BeFalse())
 		})
 
 		It(
@@ -290,8 +345,8 @@ var _ = Describe("Stack", func() {
 				ctx SpecContext,
 			) {
 				s := lifetime.NewStack()
-				storage := s.Go(ctx, "storage", run, func() error { return nil })
-				s.Go(storage, "service", run, func() error {
+				storage := s.Go(ctx, "storage", run, closeNil)
+				s.Go(storage, "service", run, func(context.Context) error {
 					return errors.Wrap(context.DeadlineExceeded, "flush")
 				})
 				Expect(s.Stop(ctx)).To(MatchError(context.DeadlineExceeded))
@@ -330,6 +385,35 @@ var _ = Describe("Stack", func() {
 			Expect(r.order()).To(BeEmpty())
 			Expect(s.Stop(ctx)).To(Succeed())
 			Expect(r.order()).To(Equal([]string{"service"}))
+		})
+	})
+
+	Describe("Await", func() {
+		It("returns true once each channel closes", func(ctx SpecContext) {
+			s := lifetime.NewStack()
+			first, second := make(chan struct{}), make(chan struct{})
+			awaited := make(chan bool, 1)
+			go func() { awaited <- s.Await(ctx, first, second) }()
+			close(first)
+			Consistently(awaited).ShouldNot(Receive())
+			close(second)
+			Eventually(awaited).Should(Receive(BeTrue()))
+		})
+
+		It("returns false when ctx ends first", func(ctx SpecContext) {
+			s := lifetime.NewStack()
+			awaitCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(s.Await(awaitCtx, make(chan struct{}))).To(BeFalse())
+		})
+
+		It("returns false when a run fails first", func(ctx SpecContext) {
+			s := lifetime.NewStack()
+			s.Go(ctx, "service", func(context.Context) error {
+				return errors.New("disk full")
+			}, nil)
+			Expect(s.Await(ctx, make(chan struct{}))).To(BeFalse())
+			Expect(s.Stop(ctx)).To(MatchError(ContainSubstring("service: disk full")))
 		})
 	})
 

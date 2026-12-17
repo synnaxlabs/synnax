@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -47,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.ni.device")
+	v := validate.New()
 	v.NotNil("device", c.Device)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -69,17 +70,59 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the devices to create or replace.
+	// CreateRequest carries the devices to create.
 	CreateRequest struct {
 		// Devices are the devices to store. A nil key mints a new one.
-		Devices []device.Device `json:"devices" msgpack:"devices"`
+		Devices []device.Device `json:"devices"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse carries the created devices with their keys.
 	CreateResponse struct {
 		// Devices are the stored devices, without their statuses.
-		Devices []device.Device `json:"devices" msgpack:"devices"`
+		Devices []device.Device `json:"devices"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Devices, func(e device.Device, _ int) resource.ID {
+		return device.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the NI devices of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, device.Key] {
+	return bind.Replay[CreateResponse, device.Key]{
+		Index: s.cfg.Device.Idempotency(),
+		Keys: func(res CreateResponse) []device.Key {
+			return lo.Map(
+				res.Devices,
+				func(e device.Device, _ int) device.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[device.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Device.NewRetrieve().
+				Where(device.MatchKeys(rec.Keys...)).
+				Entries(&res.Devices).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Devices {
+				res.Devices[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create stores the given devices.
 func (s *Service) Create(
@@ -87,14 +130,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Device.NewWriter(tx)
+	w := s.cfg.Device.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Devices {
 		req.Devices[i].Status = nil
 		if err := w.Create(ctx, &req.Devices[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Devices: req.Devices}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -114,7 +157,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.cfg.Device.NewRetrieve().Entries(&res.Devices))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -138,42 +181,33 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// UpdateRequest names a device and the one field group to write to it.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update device.Update `json:"update" msgpack:"update"`
-	// Key selects the device to update.
-	Key device.Key `json:"key" msgpack:"key"`
-}
+// DispatchRequest carries an action sequence to apply to one device. DispatchKey is a
+// client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[device.Key, device.Action]
 
-// UpdateResponse carries the device as stored after an update.
-type UpdateResponse struct {
-	// Device is the stored device, without its status.
-	Device device.Device `json:"device" msgpack:"device"`
-}
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[device.Action]
 
-// Update writes one field group to a device and keeps the other as stored. It returns
-// the stored device, or a validation error when the request carries no group.
-func (s *Service) Update(
+// Dispatch applies the action sequence to the device atomically. Subscribers to
+// sy_ni_device_action_set receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
-	req UpdateRequest,
-) (UpdateResponse, error) {
-	if err := s.cfg.Device.NewWriter(tx).Apply(ctx, req.Key, req.Update); err != nil {
-		return UpdateResponse{}, err
-	}
-	var res UpdateResponse
-	err := s.cfg.Device.NewRetrieve().
-		Where(device.MatchKeys(req.Key)).
-		Entry(&res.Device).
-		Exec(ctx, tx)
-	return res, err
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	return actions.NoneAdded[device.Action](
+		s.cfg.Device.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // DeleteRequest carries the keys of the devices to delete.
 type DeleteRequest struct {
 	// Keys selects the devices to delete.
-	Keys []device.Key `json:"keys" msgpack:"keys"`
+	Keys []device.Key `json:"keys"`
 }
 
 // Delete removes the given devices with their statuses.

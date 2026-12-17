@@ -17,6 +17,8 @@ from x import payload
 
 
 class TestFloat:
+    ADAPTER = TypeAdapter(payload.Float)
+
     @pytest.mark.parametrize(
         ("value", "expected"),
         [(1.5, 1.5), ("Infinity", math.inf), ("-Infinity", -math.inf)],
@@ -37,45 +39,40 @@ class TestFloat:
 
     def test_round_trip_non_finite_value(self) -> None:
         """Should write a non-finite value as its text and read it back."""
-        entry = payload.FloatEntry.model_validate(
-            {"label": "LOW", "value": "-Infinity"}
-        )
-        assert entry.value == -math.inf
-        dumped = entry.model_dump_json()
-        assert '"value":"-Infinity"' in dumped
-        assert payload.FloatEntry.model_validate_json(dumped).value == -math.inf
+        value = self.ADAPTER.validate_python("-Infinity")
+        assert value == -math.inf
+        dumped = self.ADAPTER.dump_json(value)
+        assert dumped == b'"-Infinity"'
+        assert self.ADAPTER.validate_json(dumped) == -math.inf
 
     def test_model_rejects_none(self) -> None:
         """Should raise a validation error for a value that is not a float."""
         with pytest.raises(ValidationError):
-            payload.FloatEntry.model_validate({"label": "a", "value": None})
+            self.ADAPTER.validate_python(None)
 
     def test_python_dump_keeps_float(self) -> None:
         """Should keep a float in a Python-mode dump."""
-        entry = payload.FloatEntry.model_validate({"label": "OFF", "value": "NaN"})
-        assert math.isnan(entry.model_dump()["value"])
+        assert math.isnan(self.ADAPTER.dump_python(self.ADAPTER.validate_python("NaN")))
 
     def test_finite_value_is_a_number(self) -> None:
         """Should write a finite value as a JSON number."""
-        entry = payload.FloatEntry(label="ON", value=payload.Float(2.5))
-        assert '"value":2.5' in entry.model_dump_json()
+        assert self.ADAPTER.dump_json(payload.Float(2.5)) == b"2.5"
 
 
 class TestInteger:
+    ADAPTER = TypeAdapter(payload.Integer)
+
     def test_round_trip(self) -> None:
         """Should write every digit of an integer as a string and read it back."""
-        entry = payload.IntegerEntry.model_validate(
-            {"label": "LOW", "value": "-9223372036854775808"}
-        )
-        assert entry.value == -(2**63)
-        dumped = entry.model_dump_json()
-        assert '"value":"-9223372036854775808"' in dumped
-        assert payload.IntegerEntry.model_validate_json(dumped).value == -(2**63)
+        value = self.ADAPTER.validate_python("-9223372036854775808")
+        assert value == -(2**63)
+        dumped = self.ADAPTER.dump_json(value)
+        assert dumped == b'"-9223372036854775808"'
+        assert self.ADAPTER.validate_json(dumped) == -(2**63)
 
     def test_python_dump_keeps_int(self) -> None:
         """Should keep an int in a Python-mode dump."""
-        entry = payload.IntegerEntry.model_validate({"label": "LOW", "value": "-12"})
-        assert entry.model_dump()["value"] == -12
+        assert self.ADAPTER.dump_python(self.ADAPTER.validate_python("-12")) == -12
 
     @pytest.mark.parametrize(
         ("value", "message"),
@@ -90,16 +87,16 @@ class TestInteger:
     def test_invalid(self, value: str | bool, message: str) -> None:
         """Should reject a value that is not a signed 64-bit integer."""
         with pytest.raises(ValidationError, match=re.escape(message)):
-            payload.IntegerEntry.model_validate({"label": "L", "value": value})
+            self.ADAPTER.validate_python(value)
 
 
 class TestUnsigned:
+    ADAPTER = TypeAdapter(payload.Unsigned)
+
     def test_round_trip(self) -> None:
         """Should write every digit of an unsigned integer as a string."""
-        entry = payload.UnsignedEntry.model_validate(
-            {"label": "MAX", "value": 2**64 - 1}
-        )
-        assert '"value":"18446744073709551615"' in entry.model_dump_json()
+        value = self.ADAPTER.validate_python(2**64 - 1)
+        assert self.ADAPTER.dump_json(value) == b'"18446744073709551615"'
 
     @pytest.mark.parametrize(
         ("value", "message"),
@@ -116,7 +113,7 @@ class TestUnsigned:
     def test_invalid(self, value: str, message: str) -> None:
         """Should reject a value that is not an unsigned 64-bit integer."""
         with pytest.raises(ValidationError, match=re.escape(message)):
-            payload.UnsignedEntry.model_validate({"label": "L", "value": value})
+            self.ADAPTER.validate_python(value)
 
 
 class TestScalar:

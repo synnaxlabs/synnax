@@ -56,7 +56,7 @@ class StatusRateLimit(OPCUAReadArray):
 
         task_key = self.tsk.key
         self.log(f"Listening for warnings on task key={task_key}")
-        last: sy.TimeStamp | None = None
+        last: sy.Timestamp | None = None
         warning_count = 0
         with self.client.open_streamer(["sy_status_set"]) as streamer:
             with self.tsk.run():

@@ -18,9 +18,9 @@
 namespace arc::runtime::testutil {
 /// @brief returns a node::Context reserve_stamps callback whose reservations start at
 /// first and never overlap, as within one scheduler cycle.
-inline std::function<x::telem::TimeStamp(size_t)>
-reserve_stamps(const x::telem::TimeStamp first = x::telem::TimeStamp(0)) {
-    auto next = std::make_shared<x::telem::TimeStamp>(first);
+inline std::function<x::telem::Timestamp(size_t)>
+reserve_stamps(const x::telem::Timestamp first = x::telem::Timestamp(0)) {
+    auto next = std::make_shared<x::telem::Timestamp>(first);
     return [next](const size_t n) {
         const auto reserved = *next;
         *next = *next + static_cast<int64_t>(n);

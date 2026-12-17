@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v14 holds the version 14 format of a schematic, which is the current format.
+// The Core stores and exports schematics in it, and its migration upgrades version 13
+// schematics to it.
 package v14
 
 import (
 	"context"
 	"fmt"
+	"uuid"
 
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
@@ -23,14 +27,37 @@ import (
 // MigrateSchematic lifts a v13 schematic to v14, which stores each stroke, fill, text,
 // level, and axis color of an edge, shape, or readout as a color reference. Each such
 // color becomes a fixed color, and an absent color stays absent. It drops the staleness
-// color. It turns a switch upright; see uprightSwitches.
+// color. It gives each repeated key a new key; see uniqueKeys. It turns a switch
+// upright; see uprightSwitches. A secondary edge becomes a pipe; see MigrateEdgeConfig.
+// A group box lock moves to its node; see MigrateNode.
 func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error) {
 	s, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
 		return Schematic{}, err
 	}
+	uniqueKeys(&s)
 	uprightSwitches(&s, old)
 	return s, nil
+}
+
+// uniqueKeys gives each node or edge of s that has the key of an earlier node or edge a
+// new key, since v14 keys are unique among the nodes and edges of a schematic. Nodes
+// come before edges, so a handle or a parent that names a repeated key keeps the first
+// node with that key.
+func uniqueKeys(s *Schematic) {
+	held := make(set.Set[string], len(s.Nodes)+len(s.Edges))
+	hold := func(key *string) {
+		if held.Contains(*key) {
+			*key = uuid.New().String()
+		}
+		held.Add(*key)
+	}
+	for i := range s.Nodes {
+		hold(&s.Nodes[i].Key)
+	}
+	for i := range s.Edges {
+		hold(&s.Edges[i].Key)
+	}
 }
 
 // upright maps each orientation that the old switch node did not draw to the one it
@@ -57,7 +84,7 @@ func uprightSwitches(s *Schematic, old v13.Schematic) {
 		}
 		cfg.Orientation = o
 		s.Nodes[i].Config.Variant = cfg
-		turned.Add(n.Key)
+		turned.Add(s.Nodes[i].Key)
 	}
 	for i := range s.Edges {
 		swapSwitchHandle(&s.Edges[i].Source, turned)
@@ -77,9 +104,17 @@ func swapSwitchHandle(h *Handle, turned set.Set[string]) {
 	}
 }
 
-// MigrateNode lifts a v13 node to v14.
+// MigrateNode lifts a v13 node to v14. The lock of a group box moves from its config
+// onto the node.
 func MigrateNode(ctx context.Context, old v13.Node) (Node, error) {
-	return autoMigrateNode(ctx, old)
+	n, err := autoMigrateNode(ctx, old)
+	if err != nil {
+		return Node{}, err
+	}
+	if box, ok := old.Config.Variant.(v13.GroupBoxNodeConfig); ok {
+		n.Locked = box.Locked
+	}
+	return n, nil
 }
 
 // MigrateEdge lifts a v13 edge to v14.
@@ -87,8 +122,25 @@ func MigrateEdge(ctx context.Context, old v13.Edge) (Edge, error) {
 	return autoMigrateEdge(ctx, old)
 }
 
-// MigrateSegmentedEdgeConfig lifts a v13 segmented edge config to v14. See
-// MigrateSchematic for colors.
+// MigrateEdgeConfig lifts a v13 edge config to v14. A secondary edge becomes a pipe one
+// stroke width thinner, down to a width of 1.
+func MigrateEdgeConfig(ctx context.Context, old v13.EdgeConfig) (EdgeConfig, error) {
+	secondary, ok := old.Variant.(v13.SecondaryEdgeConfig)
+	if !ok {
+		return autoMigrateEdgeConfig(ctx, old)
+	}
+	cfg, err := MigrateSegmentedEdgeConfig(ctx, secondary.SegmentedEdgeConfig)
+	if err != nil {
+		return EdgeConfig{}, err
+	}
+	if cfg.StrokeWidth > 1 {
+		cfg.StrokeWidth--
+	}
+	return EdgeConfig{Variant: PipeEdgeConfig{SegmentedEdgeConfig: cfg}}, nil
+}
+
+// MigrateSegmentedEdgeConfig lifts a v13 segmented edge config to v14. The edge gains
+// an empty label at the default size. See MigrateSchematic for colors.
 func MigrateSegmentedEdgeConfig(
 	ctx context.Context,
 	old v13.SegmentedEdgeConfig,
@@ -98,11 +150,12 @@ func MigrateSegmentedEdgeConfig(
 		return SegmentedEdgeConfig{}, err
 	}
 	cfg.StrokeColor = fixed(old.StrokeColor)
+	cfg.Label.SetDefaults()
 	return cfg, nil
 }
 
 // MigrateScaleIndicatorConfig lifts a v13 scale indicator config to v14. See
-// MigrateSchematic for colors. Its bounds become closed bounds; see closed.
+// MigrateSchematic for colors.
 func MigrateScaleIndicatorConfig(
 	ctx context.Context,
 	old v13.ScaleIndicatorConfig,
@@ -114,7 +167,7 @@ func MigrateScaleIndicatorConfig(
 	cfg.LevelColor = fixed(old.LevelColor)
 	cfg.AxisColor = fixed(old.AxisColor)
 	cfg.TextColor = fixed(old.TextColor)
-	cfg.Bounds = closed(old.Bounds)
+	cfg.Bounds = spatial.Endpoints(old.Bounds)
 	return cfg, nil
 }
 
@@ -128,8 +181,7 @@ func MigrateStalenessConfig(
 }
 
 // MigrateNodeConfig lifts a v13 node config to v14. An equipment node becomes a symbol
-// node; see SymbolNode. See MigrateSchematic for colors. The bounds of a gauge or tank
-// become closed bounds; see closed.
+// node; see SymbolNode. See MigrateSchematic for colors.
 func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, error) {
 	n, ok, err := SymbolNode(old)
 	if err != nil {
@@ -229,12 +281,12 @@ func migrateReadoutColors(
 		n.LevelColor = fixed(o.LevelColor)
 		n.AxisColor = fixed(o.AxisColor)
 		n.TextColor = fixed(o.TextColor)
-		n.Bounds = closed(o.Bounds)
+		n.Bounds = spatial.Endpoints(o.Bounds)
 		return n
 	case v13.GaugeNodeConfig:
 		n := as[GaugeNodeConfig](migrated)
 		n.StrokeColor = fixed(o.StrokeColor)
-		n.Bounds = closed(o.Bounds)
+		n.Bounds = spatial.Endpoints(o.Bounds)
 		return n
 	case v13.StringDisplayNodeConfig:
 		n := as[StringDisplayNodeConfig](migrated)
@@ -264,16 +316,4 @@ func fixed(c *xcolor.Color) *servicecolor.Ref {
 		return nil
 	}
 	return &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: *c}}
-}
-
-// closed returns b as closed bounds. Reversed ends swap, and equal ends take the
-// default of 0 to 100, since the Core refuses a lower that is not below the upper.
-func closed(b spatial.Bounds) spatial.ClosedBounds {
-	switch {
-	case b.Lower > b.Upper:
-		return spatial.ClosedBounds{Lower: b.Upper, Upper: b.Lower}
-	case b.Lower == b.Upper:
-		return spatial.ClosedBounds{Lower: 0, Upper: 100}
-	}
-	return spatial.ClosedBounds(b)
 }

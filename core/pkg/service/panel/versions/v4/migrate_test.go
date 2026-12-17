@@ -25,7 +25,7 @@ var _ = Describe("Migration", func() {
 	It("Should delete each range-owned Panel and lift the rest", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, v3.Panel]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, *v3.Panel]{DB: db}))
 		proj := uuid.New()
 		root := v3.Node{Variant: v3.LeafNode{}}
 		owned := v3.Panel{Key: uuid.New(), Name: "Owned", Project: &proj, Root: root}
@@ -35,8 +35,8 @@ var _ = Describe("Migration", func() {
 			Range: new(uuid.New()),
 			Root:  root,
 		}
-		Expect(gorp.NewCreate[v3.Key, v3.Panel]().
-			Entries(&[]v3.Panel{owned, ranged}).
+		Expect(gorp.NewCreate[v3.Key, *v3.Panel]().
+			Entries(&[]*v3.Panel{&owned, &ranged}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -44,8 +44,7 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v4.RangeMigration, v4.Migration},
 		})).To(Succeed())
 		var stored []v4.Panel
-		Expect(gorp.NewRetrieve[v4.Key, v4.Panel]().
-			Entries(&stored).
+		Expect(gorp.BindValues(gorp.NewRetrieve[v4.Key, *v4.Panel](), &stored).
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored).To(ConsistOf(SatisfyAll(
 			HaveField("Key", owned.Key),

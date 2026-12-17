@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package goroutineleak is a golangci-lint plugin that makes every Ginkgo suite check
+// for goroutine leaks. It requires the per-spec leak check and a leak check at the
+// start of each BeforeSuite and BeforeAll node.
 package goroutineleak
 
 import (

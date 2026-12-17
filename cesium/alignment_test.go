@@ -163,13 +163,15 @@ var _ = Describe("Alignment", func() {
 								)
 							}
 							return stamps
-						case telem.UnknownT, telem.Uint8T, telem.Uint16T,
+						case telem.Uint8T, telem.Uint16T,
 							telem.Uint32T, telem.Uint64T, telem.Int8T, telem.Int16T,
 							telem.Float32T, telem.Float64T, telem.UUIDT, telem.BytesT,
 							telem.JSONT, telem.BooleanT:
+							fallthrough
+						default:
+							Fail("unexpected data type " + string(s.DataType))
+							return nil
 						}
-						Fail("unexpected data type " + string(s.DataType))
-						return nil
 					}
 					// write commits run three samples at a time, so the file size cap
 					// forces rollovers.
@@ -181,6 +183,7 @@ var _ = Describe("Alignment", func() {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: keys,
+							Clock:    idxKey,
 							Start:    run.start,
 						}))
 						for chunk := range slices.Chunk(run.stamps(), 3) {
@@ -188,11 +191,10 @@ var _ = Describe("Alignment", func() {
 							for i, k := range keys {
 								s[i] = series(k, chunk)
 							}
-							Expect(MustSucceed(
-								w.Write(telem.MultiFrame(keys, s)),
-							)).To(BeTrue())
+							mustWrite(ctx, w, telem.MultiFrame(keys, s))
+							mustCommit(ctx, w)
 						}
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					BeforeAll(func(ctx SpecContext) {
 						ShouldNotLeakGoroutines()
@@ -209,25 +211,21 @@ var _ = Describe("Alignment", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idxKey,
-								Name:     "Amundsen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      i64Key,
-								Name:     "Scott",
 								Index:    idxKey,
 								DataType: telem.Int64T,
 							},
 							cesium.Channel{
 								Key:      i32Key,
-								Name:     "Nansen",
 								Index:    idxKey,
 								DataType: telem.Int32T,
 							},
 							cesium.Channel{
 								Key:      strKey,
-								Name:     "Peary",
 								Index:    idxKey,
 								DataType: telem.StringT,
 							},
@@ -261,7 +259,7 @@ var _ = Describe("Alignment", func() {
 					})
 					DescribeTable(
 						"Reading",
-						func(r alignmentRead) {
+						func(ctx SpecContext, r alignmentRead) {
 							i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 								Bounds: r.bounds,
 								Channels: append(
@@ -302,17 +300,17 @@ var _ = Describe("Alignment", func() {
 									}
 								}
 							}
-							if seek() {
+							if seek(ctx) {
 								if r.span == cesium.AutoSpan ||
 									r.span == telem.TimeSpanMax {
-									for step(r.span) {
+									for step(ctx, r.span) {
 										collect()
 									}
 								} else {
 									// An empty span returns false, so the read steps
 									// over all of the bounds.
 									for range (r.bounds.Span() + r.span - 1) / r.span {
-										if step(r.span) {
+										if step(ctx, r.span) {
 											collect()
 										}
 									}

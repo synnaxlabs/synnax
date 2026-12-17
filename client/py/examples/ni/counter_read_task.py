@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from x import spatial
 
 """
 This example demonstrates how to configure and start a Counter Read Task on a National
@@ -25,7 +26,7 @@ via the NI MAX software.
 # See https://docs.synnaxlabs.com/reference/client/quick-start for more information.
 client = sy.Synnax()
 
-dev = client.devices.retrieve(model="NI 9326", one=True)
+dev = client.ni.devices.retrieve(model="NI 9326", one=True)
 
 # Create an index channel that will be used to store the timestamps
 # for the counter read data.
@@ -60,8 +61,6 @@ ci_1_count = client.channels.create(
 tsk = sy.ni.CounterReadTask(
     # A name to find and monitor the task via the Synnax Console.
     name="Basic Counter Read",
-    # The key of the device to execute the task on.
-    device=dev.key,
     # The rate at which the task will sample data from the device.
     sample_rate=sy.Rate.HZ * 100,
     # The rate at which data will be streamed from the device into Synnax.
@@ -74,12 +73,12 @@ tsk = sy.ni.CounterReadTask(
         sy.ni.CIFrequencyChannel(
             # The key of the Synnax channel we're acquiring data for.
             channel=ci_0_freq.key,
+            # The key of the NI device that holds the counter.
+            device=dev.key,
             # The counter port on the device (ctr0, ctr1, etc.)
             port=0,
-            # Minimum expected frequency value in Hz
-            min_val=1,
-            # Maximum expected frequency value in Hz
-            max_val=10000,
+            # Expected frequency range in Hz
+            range=spatial.ClosedBounds(lower=1, upper=10000),
             # Units of measurement (Hz, Seconds, or Ticks)
             units="Hz",
             # Edge to count on (Rising or Falling)
@@ -94,6 +93,8 @@ tsk = sy.ni.CounterReadTask(
         sy.ni.CIEdgeCountChannel(
             # The key of the Synnax channel we're acquiring data for.
             channel=ci_1_count.key,
+            # The key of the NI device that holds the counter.
+            device=dev.key,
             # The counter port on the device
             port=1,
             # Edge to count on (Rising or Falling)

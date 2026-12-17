@@ -120,7 +120,6 @@ def _new_res_msg_t(res_t: type[RS]) -> type[Message[RS]]:
             by_alias: bool | None = None,
             by_name: bool | None = None,
         ) -> Self:
-            # Ensure the payload is validated as the correct type
             obj["payload"] = res_t.model_validate(
                 obj["payload"],
                 strict=strict,
@@ -178,14 +177,15 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
         self._recv_closed = None
 
     @override
-    async def receive(self) -> RS:
+    async def receive(self, *, timeout: float | None = None) -> RS:
         """Implements the AsyncStream protocol."""
+        end = None if timeout is None else time.monotonic() + timeout
         server_closed = self._server_closed
         if server_closed is not None:
             raise server_closed
 
         try:
-            data = await self._next()
+            data = await self._next(end)
         except ConnectionClosedOK as e:
             raise _handle_close_err(e) from e
         msg = self._encoder.decode(data, self._res_msg_t)
@@ -199,17 +199,9 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
     @override
     async def send(self, payload: RQ) -> None:
         """Implements the AsyncStream protocol."""
-        # If the server closed with an error, we raise freighter.EOF to the caller, and
-        # expect them to discover the close error by calling receive().
-        if self._server_closed is not None:
-            raise EOF()
-
-        if self._send_closed:
-            raise StreamClosed
-
-        msg = Message[RQ](type="data", payload=payload, error=None)
-        encoded = self._encoder.encode(msg)
-
+        encoded = _encode_send(
+            self._encoder, self._server_closed, self._send_closed, payload
+        )
         try:
             await self._internal.send(encoded)
         except ConnectionClosedOK as e:
@@ -218,20 +210,15 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
     async def receive_open_ack(self) -> None:
         """Waits for the server to ack the open. Closes the connection on failure."""
         try:
-            msg = await self._next()
-            decoded_msg = self._encoder.decode(msg, Message)
-            if decoded_msg.type == "open":
-                _drop_ping_timeout(self._internal, self._liveness)
-                return
-            exc = self._registry.decode(decoded_msg.error)
-            if exc is not None:
-                raise exc
-            raise RuntimeError(
-                f"expected 'open' ack from server, got message type "
-                f"{decoded_msg.type!r}"
-            )
+            msg = await self._next(None)
+            _check_open_ack(self._registry, self._encoder.decode(msg, Message))
+            _drop_ping_timeout(self._internal, self._liveness)
+        except asyncio.CancelledError:
+            # The closing handshake would hold the canceled caller on a hung server.
+            self._internal.transport.abort()
+            raise
         except BaseException:
-            await self._internal.close()
+            await self.close()
             raise
 
     @override
@@ -251,7 +238,11 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
     @override
     async def close(self) -> None:
         """Implements the AsyncStream protocol."""
-        await self._internal.close()
+        try:
+            await self._internal.close()
+        except asyncio.CancelledError:
+            self._internal.transport.abort()
+            raise
 
     async def _close_server(self, exc_pld: ExceptionPayload | None) -> Exception:
         if self._server_closed is not None:
@@ -260,34 +251,48 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
             self._server_closed = _decode_close_exception(self._registry, exc_pld)
             return self._server_closed
         finally:
-            await self._internal.close()
+            await self.close()
 
-    async def _next(self) -> bytes:
+    async def _next(self, end: float | None) -> bytes:
         while True:
             # Reading ahead only once the held messages are out keeps a slow reader
             # from holding without bound.
             if not self._held:
-                await self._read_ahead()
+                await self._read_ahead(end)
             if self._held:
                 return self._held.popleft()
             if self._recv_closed is not None:
                 raise self._recv_closed
+            remaining = self._liveness.remaining()
+            left = None if end is None else end - time.monotonic()
+            caller_first = left is not None and (remaining is None or left <= remaining)
             try:
-                data = await _recv_within(self._internal, self._liveness.remaining())
+                data = await _recv_within(
+                    self._internal, left if caller_first else remaining
+                )
             except TimeoutError:
+                if caller_first:
+                    raise
                 continue
             msg = _take(self._parts, self._liveness, data)
             if msg is not None:
                 return msg
 
-    async def _read_ahead(self) -> None:
+    async def _read_ahead(self, end: float | None) -> None:
         # Reads ahead past the deadline, holding data, until a keep-alive that the
         # server sent within the timeout shows that the link is live. A close ends the
         # read-ahead, and the held messages go out before it.
         while self._recv_closed is None and self._liveness.overdue():
+            wait = self._liveness.grace()
+            left = None if end is None else end - time.monotonic()
+            caller_first = left is not None and wait > 0 and left < wait
             try:
-                data = await _recv_within(self._internal, self._liveness.grace())
+                data = await _recv_within(
+                    self._internal, left if caller_first else wait
+                )
             except TimeoutError:
+                if caller_first:
+                    raise
                 self._held.clear()
                 self._server_closed = self._liveness.unreachable()
                 self._internal.transport.abort()
@@ -319,6 +324,34 @@ def _hold(held: deque[bytes], parts: _Parts, liveness: Liveness, data: Data) -> 
 async def _recv_within(ws: AsyncClientConnection, wait: float | None) -> Data:
     async with asyncio.timeout(wait):
         return await ws.recv()
+
+
+def _encode_send(
+    encoder: Codec, server_closed: Exception | None, send_closed: bool, payload: RQ
+) -> bytes:
+    """Encodes payload as a data message.
+
+    :raises EOF: If the server closed the stream. The caller finds the close error with
+        receive.
+    :raises StreamClosed: If the stream closed its send side.
+    """
+    if server_closed is not None:
+        raise EOF()
+    if send_closed:
+        raise StreamClosed
+    return encoder.encode(Message[RQ](type="data", payload=payload, error=None))
+
+
+def _check_open_ack(registry: Registry, msg: Message[Any]) -> None:
+    """Raises the error of msg, or a RuntimeError, when msg is not an open ack."""
+    if msg.type == "open":
+        return
+    exc = registry.decode(msg.error)
+    if exc is not None:
+        raise exc
+    raise RuntimeError(
+        f"expected 'open' ack from server, got message type {msg.type!r}"
+    )
 
 
 def _drop_ping_timeout(
@@ -395,32 +428,17 @@ class SyncWebsocketStream(Stream[RQ, RS]):
         """Waits for the server to ack the open. Closes the connection on failure."""
         try:
             msg = self._next(None)
-            decoded_msg = self._encoder.decode(msg, self._res_msg_t)
-            if decoded_msg.type == "open":
-                _drop_ping_timeout(self._internal, self._liveness)
-                return
-            exc = self._registry.decode(decoded_msg.error)
-            if exc is not None:
-                raise exc
-            raise RuntimeError(
-                f"expected 'open' ack from server, got message type "
-                f"{decoded_msg.type!r}"
-            )
+            _check_open_ack(self._registry, self._encoder.decode(msg, self._res_msg_t))
+            _drop_ping_timeout(self._internal, self._liveness)
         except BaseException:
             self._connection.close()
             raise
 
     @override
     def send(self, payload: RQ) -> None:
-        if self._server_closed is not None:
-            raise EOF()
-
-        if self._send_closed:
-            raise StreamClosed
-
-        msg = Message[RQ](type="data", payload=payload, error=None)
-        encoded = self._encoder.encode(msg)
-
+        encoded = _encode_send(
+            self._encoder, self._server_closed, self._send_closed, payload
+        )
         try:
             self._internal.send(encoded)
         except ConnectionClosedOK as e:
@@ -601,41 +619,6 @@ class _Base:
         base_url: URL,
         max_message_size: int = _DEFAULT_MAX_SIZE,
         ssl_context: ssl.SSLContext | None = None,
-        keep_alive: KeepAlive,
-        **kwargs: Any,
-    ) -> None:
-        self._keep_alive = keep_alive
-        self._encoder = encoder
-        self._registry = registry
-        self._ssl_context = ssl_context
-        self._endpoint = base_url.replace(
-            protocol="ws" if ssl_context is None else "wss"
-        )
-        self._max_message_size = max_message_size
-        self._proxy = resolve(base_url, secure=ssl_context is not None)
-        self._kwargs = kwargs
-
-    def additional_headers(self, others: MutableMapping[str, str]) -> dict[str, str]:
-        return {"Content-Type": self._encoder.content_type(), **others}
-
-    def _url(self, target: str) -> str:
-        return self._endpoint.child(target).stringify() + self._keep_alive.query()
-
-    def _liveness(self, target: str) -> Liveness:
-        return Liveness(self._keep_alive, self._endpoint.child(target).stringify())
-
-
-class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
-    """An implementation of AsyncStreamClient that is backed by a WebSocket"""
-
-    def __init__(
-        self,
-        *,
-        encoder: Codec,
-        registry: Registry,
-        base_url: URL,
-        max_message_size: int = _DEFAULT_MAX_SIZE,
-        ssl_context: ssl.SSLContext | None = None,
         keep_alive: KeepAlive = _NO_KEEP_ALIVE,
         **kwargs: Any,
     ) -> None:
@@ -654,17 +637,42 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
         The client connects through the proxy that freighter.proxy.resolve picks for
         base_url.
         """
-        AsyncMiddlewareCollector.__init__(self)
-        _Base.__init__(
-            self,
-            encoder=encoder,
-            registry=registry,
-            base_url=base_url,
-            max_message_size=max_message_size,
-            ssl_context=ssl_context,
-            keep_alive=keep_alive,
-            **kwargs,
+        # Runs the init of the middleware collector that the subclass mixes in.
+        super().__init__()
+        self._keep_alive = keep_alive
+        self._encoder = encoder
+        self._registry = registry
+        self._ssl_context = ssl_context
+        self._endpoint = base_url.replace(
+            protocol="ws" if ssl_context is None else "wss"
         )
+        self._max_message_size = max_message_size
+        self._proxy = resolve(base_url, secure=ssl_context is not None)
+        self._kwargs = kwargs
+
+    def _with_encoder(self, encoder: Codec) -> Self:
+        return type(self)(
+            encoder=encoder,
+            registry=self._registry,
+            base_url=self._endpoint,
+            max_message_size=self._max_message_size,
+            ssl_context=self._ssl_context,
+            keep_alive=self._keep_alive,
+            **self._kwargs,
+        )
+
+    def additional_headers(self, others: MutableMapping[str, str]) -> dict[str, str]:
+        return {"Content-Type": self._encoder.content_type(), **others}
+
+    def _url(self, target: str) -> str:
+        return self._endpoint.child(target).stringify() + self._keep_alive.query()
+
+    def _liveness(self, target: str) -> Liveness:
+        return Liveness(self._keep_alive, self._endpoint.child(target).stringify())
+
+
+class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
+    """An implementation of AsyncStreamClient that is backed by a WebSocket"""
 
     @override
     async def stream(
@@ -714,60 +722,12 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
         :param codec: The codec to use for the new client
         :returns: A new AsyncWebsocketClient with the specified codec
         """
-        client = AsyncWebsocketClient(
-            encoder=codec,
-            registry=self._registry,
-            base_url=self._endpoint,
-            max_message_size=self._max_message_size,
-            ssl_context=self._ssl_context,
-            keep_alive=self._keep_alive,
-            **self._kwargs,
-        )
-        # Copy middleware
-        for middleware in self._middleware:
-            client.use(middleware)
+        client = self._with_encoder(codec)
+        client.use(*self._middleware)
         return client
 
 
 class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
-    def __init__(
-        self,
-        *,
-        encoder: Codec,
-        registry: Registry,
-        base_url: URL,
-        max_message_size: int = _DEFAULT_MAX_SIZE,
-        ssl_context: ssl.SSLContext | None = None,
-        keep_alive: KeepAlive = _NO_KEEP_ALIVE,
-        **kwargs: Any,
-    ) -> None:
-        """
-        :param encoder: The encoder to use for this client.
-        :param registry: Decodes the errors that the server sends.
-        :param base_url: A base url to use as a prefix for all requests.
-        :param max_message_size: The maximum size of a message to receive.
-        :param ssl_context: The TLS context that verifies the server. The client uses
-            TLS when set and a plain connection when None.
-        :param keep_alive: Detects a stream that stalls. Defaults to no keep-alives. A
-            stream to a server that sends keep-alives ignores the ping timeout in
-            kwargs.
-        :param kwargs: Options for the websockets connect function.
-
-        The client connects through the proxy that freighter.proxy.resolve picks for
-        base_url.
-        """
-        MiddlewareCollector.__init__(self)
-        _Base.__init__(
-            self,
-            encoder=encoder,
-            registry=registry,
-            base_url=base_url,
-            max_message_size=max_message_size,
-            ssl_context=ssl_context,
-            keep_alive=keep_alive,
-            **kwargs,
-        )
-
     @override
     def stream(
         self,
@@ -816,16 +776,6 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
         :param codec: The codec to use for the new client
         :returns: A new WebsocketClient with the specified codec
         """
-        client = WebsocketClient(
-            encoder=codec,
-            registry=self._registry,
-            base_url=self._endpoint,
-            max_message_size=self._max_message_size,
-            ssl_context=self._ssl_context,
-            keep_alive=self._keep_alive,
-            **self._kwargs,
-        )
-        # Copy middleware
-        for middleware in self._middleware:
-            client.use(middleware)
+        client = self._with_encoder(codec)
+        client.use(*self._middleware)
         return client

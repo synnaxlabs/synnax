@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { labjack } from "@/labjack";
+import { createTestClient, namesInOrder } from "@/testutil";
 import { vectors } from "@/testutil/vectors";
 
 describe("whereZ", () => {
@@ -26,5 +28,46 @@ describe("whereZ", () => {
     expect(labjack.device.whereZ.safeParse({ connection: { eq: "x" } }).success).toBe(
       false,
     );
+  });
+});
+
+describe("live list order", () => {
+  const listOrder = async (
+    order: labjack.device.Order | undefined,
+  ): Promise<string[]> =>
+    await namesInOrder(
+      createTestClient(),
+      (client) => client.labjack.devices,
+      async (client, names) => {
+        const rack = await client.racks.create({ name: `where-order-${id.create()}` });
+        await client.labjack.devices.create(
+          names.map((name) => ({
+            name,
+            rack: rack.key,
+            serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+            connection: "LJM_ctUSB" as const,
+            model: "t7" as const,
+            ports: { model: "t7" as const },
+          })),
+        );
+      },
+      ["Beta", "alpha", "gamma"],
+      order,
+    );
+
+  it("should order names by lower case", async () => {
+    expect(await listOrder({ field: "name", descending: false })).toEqual([
+      "alpha",
+      "Beta",
+      "gamma",
+    ]);
+  });
+
+  it("should reverse the order when descending", async () => {
+    expect(await listOrder({ field: "name", descending: true })).toEqual([
+      "gamma",
+      "Beta",
+      "alpha",
+    ]);
   });
 });

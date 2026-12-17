@@ -15,8 +15,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apipanel "github.com/synnaxlabs/synnax/pkg/api/panel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -32,19 +32,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
-
 // createPanel persists a panel in the suite project and returns it with its key
 // populated. The write commits at once so the api enforcer can observe the new panel.
 func createPanel(ctx context.Context, name string) panel.Panel {
@@ -58,6 +45,96 @@ func createPanel(ctx context.Context, name string) panel.Panel {
 
 var _ = Describe("Service", func() {
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var (
+				u   user.User
+				key string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = newUser(ctx)
+				panels := resource.ID{Type: resource.TypePanel}
+				grant(ctx, u.ResourceID(), access.ActionCreate, panels)
+				grant(ctx, u.ResourceID(), access.ActionRetrieve, panels)
+				grant(ctx, u.ResourceID(), access.ActionUpdate, proj.ResourceID())
+				key = uuid.New().String()
+			})
+			send := func(ctx context.Context, name string) (apipanel.CreateResponse, error) {
+				return create(KeyedCtx(AuthedCtx(ctx, u), key), apipanel.CreateRequest{
+					Panels: []panel.Panel{{Name: name, Project: &proj.Key}},
+				})
+			}
+
+			It("Should return the same panel for a retry", func(ctx SpecContext) {
+				first := MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.Panels).To(HaveLen(1))
+				Expect(second.Panels[0].Key).To(Equal(first.Panels[0].Key))
+			})
+
+			It("Should replay a draft for a user with no create on panels", func(
+				ctx SpecContext,
+			) {
+				u = newUser(ctx)
+				grant(ctx, u.ResourceID(), access.ActionRetrieve, proj.ResourceID())
+				grant(ctx, u.ResourceID(), access.ActionRetrieve, u.ResourceID())
+				draft := panel.Panel{
+					Key:     uuid.New(),
+					Name:    "draft",
+					Project: &proj.Key,
+					Owner:   &u.Key,
+				}
+				req := func() apipanel.CreateRequest {
+					return apipanel.CreateRequest{Panels: []panel.Panel{draft}}
+				}
+				keyed := KeyedCtx(AuthedCtx(ctx, u), key)
+				MustSucceed(create(keyed, req()))
+				second := MustSucceed(create(keyed, req()))
+				Expect(second.Panels).To(HaveLen(1))
+				Expect(second.Panels[0].Key).To(Equal(draft.Key))
+			})
+
+			It("Should send no broadcast for a retry", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				rec := &Recorder[panel.Key, panel.Action]{}
+				DeferCleanup(panelSvc.OnAction(rec.Record))
+				MustSucceed(send(ctx, key))
+				Expect(rec.Snapshot()).To(BeEmpty())
+			})
+
+			It("Should return a not found error for a deleted panel", func(
+				ctx SpecContext,
+			) {
+				first := MustSucceed(send(ctx, key))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return panelSvc.NewWriter(tx).Delete(ctx, first.Panels[0].Key)
+				})).To(Succeed())
+				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should deny a retry without retrieve on the panel", func(
+				ctx SpecContext,
+			) {
+				u = newUser(ctx)
+				grantCreate(ctx, u.ResourceID())
+				first := MustSucceed(send(ctx, key))
+				Expect(send(ctx, key)).Error().To(
+					Denied(
+						u,
+						access.ActionRetrieve,
+						panel.ResourceID(first.Panels[0].Key),
+					),
+				)
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(
+					send(ctx, "other"),
+				).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+		})
+
 		It(
 			"Should reject the request when the subject has no create policy",
 			func(ctx SpecContext) {
@@ -77,7 +154,7 @@ var _ = Describe("Service", func() {
 			p := panel.Panel{Key: uuid.New(), Name: "denied", Project: &proj.Key}
 			Expect(create(AuthedCtx(ctx, u), apipanel.CreateRequest{
 				Panels: []panel.Panel{p},
-			})).Error().To(denied(u, access.ActionCreate, p.ResourceID()))
+			})).Error().To(Denied(u, access.ActionCreate, p.ResourceID()))
 			Expect(panelSvc.NewRetrieve().
 				Where(panel.MatchKeys(p.Key)).
 				Entry(&panel.Panel{}).
@@ -123,6 +200,7 @@ var _ = Describe("Service", func() {
 			u := newUser(ctx)
 			grantCreate(ctx, u.ResourceID())
 			grant(ctx, u.ResourceID(), access.ActionRetrieve, u.ResourceID())
+			grant(ctx, u.ResourceID(), access.ActionRetrieve, proj.ResourceID())
 			p := panel.Panel{
 				Key:     uuid.New(),
 				Name:    "draft",
@@ -406,7 +484,7 @@ var _ = Describe("Service", func() {
 				refusedOn func() resource.ID,
 			) {
 				grant(ctx, u.ResourceID(), granted, grantedOn())
-				Expect(deleteAs(ctx)).Error().To(denied(u, refused, refusedOn()))
+				Expect(deleteAs(ctx)).Error().To(Denied(u, refused, refusedOn()))
 				Expect(retrievePanel(ctx, p.Key).Key).To(Equal(p.Key))
 			},
 			Entry(
@@ -699,7 +777,7 @@ var _ = Describe("Dispatch of a move", func() {
 			before := retrievePanel(ctx, target.Key)
 			acts, granted, refused := move()
 			Expect(moveAs(ctx, acts, granted...)).Error().
-				To(denied(u, access.ActionUpdate, refused))
+				To(Denied(u, access.ActionUpdate, refused))
 			Expect(retrievePanel(ctx, target.Key)).To(Equal(before))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},

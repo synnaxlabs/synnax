@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { patch } from "@synnaxlabs/x";
+import { caseconv, patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -37,22 +37,33 @@ const CONFIG_FIELD = "config";
 
 const PARENT_FIELD = "parent";
 
+// The fields of a node or an edge that a path may name besides its config.
+const OWN_FIELDS: Record<ElementField, readonly string[]> = {
+  nodes: [PARENT_FIELD, "locked", "zIndex"],
+  edges: ["zIndex"],
+};
+
 const hasNode = (state: Draft<Schematic>, key: string): boolean =>
   state.nodes.some((n) => n.key === key);
 
 const hasEdge = (state: Draft<Schematic>, key: string): boolean =>
   state.edges.some((e) => e.key === key);
 
-// A path into a node or edge goes into its config, or names the parent of a node. An
+// A path into a node or edge goes into its config, or names one of its own fields. An
 // action on a node or edge that does not exist does nothing.
 const applyPath = (state: Draft<Schematic>, action: patch.Action): HandlerResult => {
   const path = patch.pathOf(action);
   if (!ELEMENT_FIELDS.includes(path[0]))
     return actions.applyPath(state, action, schematicZ);
-  if (path[2] !== CONFIG_FIELD && (path[0] !== "nodes" || path[2] !== PARENT_FIELD))
+  const own = OWN_FIELDS[path[0] as ElementField];
+  // The path holds the form the Core stores, and OWN_FIELDS the form of the cache.
+  const [, , field] = caseconv.snakeToCamelPath(path.slice(0, 3), {
+    schema: schematicZ,
+  }).path;
+  if (field !== CONFIG_FIELD && !own.includes(field))
     throw new Error(
       `[Schematic] - a path into ${path[0]} must go into the config of one entry or ` +
-        "name the parent of a node",
+        `name one of ${own.join(", ")}`,
     );
   return actions.applyEntryPath(state, action, [path[0]], schematicZ);
 };
@@ -186,16 +197,14 @@ export const encode = (state: Schematic, action: Action): Action => {
   }
 };
 
-// createOf hands the dispatch controller the document carried by a create
-// action so frames for never-cached documents ingest instead of drop.
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.schematic : undefined;
 
 export const kindOf = (actions: Action[]): string => {
   if (actions.length === 0) return "default";
-  // A drag dispatches a stream of `set_node_position` per frame, plus config edits
-  // synthesized by augmentWithEdgeSegments for any affected edges. Both shapes are part
-  // of one user gesture and must coalesce together; classify them all as "move" so the
+  // A drag dispatches a stream of `set_node_position` per frame, plus the config edits
+  // that augmentWithEdgePaths makes for the edges it moves. Both shapes are part of one
+  // user gesture and must coalesce together; classify them all as "move" so the
   // per-kind coalesce window collapses them into a single undoable.
   const hasMove = actions.some((a) => a.type === "set_node_position");
   const onlyMoveOrSegment = actions.every(

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v4 holds the frozen version 4 format of a log. Migrations read it to upgrade
+// stored and imported logs.
 package v4
 
 import (
@@ -26,11 +28,11 @@ func MigrateLog(ctx context.Context, old v3.Log) (Log, error) {
 // RangeMigration deletes each stored v3 log that a range owns, and logs a warning
 // for each.
 var RangeMigration = projectv3.NewDeleteMigration(
-	projectv3.DeleteConfig[v3.Key, v3.Log]{
+	projectv3.DeleteConfig[v3.Key, *v3.Log]{
 		Name:   "v62_log_delete_range_owned",
 		Type:   resource.TypeLog,
-		NameOf: func(e v3.Log) string { return e.Name },
-		Reason: func(e v3.Log) string {
+		NameOf: func(e *v3.Log) string { return e.Name },
+		Reason: func(e *v3.Log) string {
 			if e.Range != nil {
 				return "owned by a range"
 			}

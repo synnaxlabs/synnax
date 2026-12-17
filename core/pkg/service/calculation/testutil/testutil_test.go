@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	. "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -24,8 +25,9 @@ import (
 
 var _ = Describe("Creator", Ordered, func() {
 	var (
-		creator Creator
-		input   string
+		creator  Creator
+		input    string
+		inputKey channel.Key
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -33,21 +35,27 @@ var _ = Describe("Creator", Ordered, func() {
 		statusSvc := MustOpen(
 			status.OpenService(ctx, status.ServiceConfig{DB: dist.DB}),
 		)
-		svc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: dist.Channel,
-			TS:      dist.Storage.TS,
+		groupSvc := channeltestutil.OpenGroups(ctx, dist.DB)
+		svc := channeltestutil.OpenService(ctx, dist, statusSvc, groupSvc)
+		creator = Creator{
 			DB:      dist.DB,
-			HostKey: dist.Identity.HostKey,
-			Status:  statusSvc,
-		}))
-		creator = Creator{DB: dist.DB, Channel: svc}
+			Channel: svc,
+			Calculation: MustOpen(calculation.OpenService(
+				ctx,
+				calculation.ServiceConfig{
+					DB:      dist.DB,
+					Channel: svc,
+					Framer:  dist.Framer,
+				},
+			)),
+		}
 		keys := MustSucceed(channeltestutil.CreateVirtual(ctx, dist.DB, svc, 1))
 		var ch channel.Channel
 		Expect(svc.NewRetrieve().
 			Where(channel.MatchKeys(keys...)).
 			Entry(&ch).
 			Exec(ctx, dist.DB)).To(Succeed())
-		input = ch.Name
+		input, inputKey = ch.Name, ch.Key()
 	})
 
 	Describe("Create", func() {
@@ -60,9 +68,9 @@ var _ = Describe("Creator", Ordered, func() {
 					Expression: "return " + input + " * 2",
 				}))
 				Expect(out.Name).To(Equal(name))
-				Expect(out.Expression).To(Equal("return " + input + " * 2"))
+				Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Expression).
+					To(Equal("return " + input + " * 2"))
 				Expect(out.Key()).ToNot(BeZero())
-				Expect(out.Index()).ToNot(BeZero())
 				Expect(out.Virtual).To(BeTrue())
 				Expect(out.Leaseholder).To(Equal(node.KeyFree))
 				var stored channel.Channel
@@ -70,7 +78,13 @@ var _ = Describe("Creator", Ordered, func() {
 					Where(channel.MatchKeys(out.Key())).
 					Entry(&stored).
 					Exec(ctx, creator.DB)).To(Succeed())
-				Expect(stored.Expression).To(Equal(out.Expression))
+				var index channel.Channel
+				Expect(creator.Channel.NewRetrieve().
+					Where(channel.MatchKeys(out.Index())).
+					Entry(&index).
+					Exec(ctx, creator.DB)).To(Succeed())
+				Expect(index.Name).To(Equal(name + "_time"))
+				Expect(index.IsIndex).To(BeTrue())
 			},
 		)
 		It(
@@ -84,6 +98,15 @@ var _ = Describe("Creator", Ordered, func() {
 				Expect(out.DataType).To(Equal(telem.Float64T))
 			},
 		)
+		It("Should store the named primary input", func(ctx SpecContext) {
+			out := MustSucceed(creator.Create(ctx, Calculation{
+				Name:       channeltestutil.UniqueChannelName(),
+				Expression: "return " + input + " * 2",
+				Primary:    new(inputKey),
+			}))
+			Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
+				To(HaveValue(Equal(inputKey)))
+		})
 		It(
 			"Should return the error of a calculation that does not compile",
 			func(ctx SpecContext) {
@@ -107,7 +130,7 @@ var _ = Describe("Creator", Ordered, func() {
 					{Name: names[0], Expression: "return " + input + " + 1"},
 					{Name: names[1], Expression: "return " + input + " + 2"},
 				}))
-				Expect(channel.Names(outs)).To(Equal(names))
+				Expect(channeltestutil.Names(outs)).To(Equal(names))
 				Expect(outs).To(HaveEach(HaveField("Virtual", BeTrue())))
 			},
 		)
@@ -134,7 +157,7 @@ var _ = Describe("Creator", Ordered, func() {
 				Expect(channel.KeysFromChannels(indexes)).
 					To(Equal(channel.Keys{outs[0].Index(), outs[1].Index()}))
 				Expect(indexes).To(HaveEach(HaveField("IsIndex", BeTrue())))
-				Expect(channel.Names(indexes)).
+				Expect(channeltestutil.Names(indexes)).
 					To(Equal([]string{outs[0].Name + "_time", outs[1].Name + "_time"}))
 			},
 		)

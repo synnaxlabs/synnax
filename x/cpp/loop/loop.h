@@ -249,7 +249,6 @@ private:
     bool precise = false;
     bool last_set = false;
     hs_clock::time_point last;
-    /// @brief the OS state of a sleep step.
     ImplPtr impl = make_impl();
     StepEstimator estimator;
 };
@@ -257,7 +256,7 @@ private:
 /// @brief the host clocks that a loop reads: steady time to wait on and wall time to
 /// stamp with. A default HostClock reads the host.
 class HostClock {
-    telem::TimeStamp wall_start;
+    telem::Timestamp wall_start;
     hs_clock::time_point steady_start;
     std::optional<Clock> source;
 
@@ -267,7 +266,7 @@ public:
     /// @brief reads both times from source. The wall time starts at the host's wall
     /// time and then moves with source.
     explicit HostClock(Clock source):
-        wall_start(telem::TimeStamp::now()),
+        wall_start(telem::Timestamp::now()),
         steady_start(source.now()),
         source(std::move(source)) {}
 
@@ -293,8 +292,8 @@ public:
     }
 
     /// @brief returns the wall time.
-    [[nodiscard]] telem::TimeStamp now() const {
-        if (!this->source) return telem::TimeStamp::now();
+    [[nodiscard]] telem::Timestamp now() const {
+        if (!this->source) return telem::Timestamp::now();
         return this->wall_start +
                telem::TimeSpan(this->source->now() - this->steady_start);
     }

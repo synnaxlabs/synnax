@@ -119,7 +119,7 @@ class Binary {
     /// no identifier.
     x::errors::Error
     route(const BinaryMessage &m, std::size_t i, const Multiplexors::Layout &fields);
-    x::errors::Error route_can(const synnax::icd::CanIdentifier &id, std::size_t i);
+    x::errors::Error route_can(const synnax::icd::CANIdentifier &id, std::size_t i);
     /// @brief decodes payload as the message at index i.
     std::pair<std::optional<std::size_t>, x::errors::Error>
     decode_as(std::optional<std::size_t> i, std::span<const std::uint8_t> payload);
@@ -180,9 +180,6 @@ public:
 /// @brief BinaryEncoder encodes samples into the payload of one binary message. It is
 /// not safe for concurrent use.
 class BinaryEncoder {
-    /// @brief Number is the kind of the samples of a field's channel.
-    enum class Number : std::uint8_t { FLOAT, SIGNED, UNSIGNED };
-
     struct Field {
         /// @brief base holds the name and the min and max of the field.
         synnax::icd::BinaryBaseField base;
@@ -191,7 +188,6 @@ class BinaryEncoder {
         bool scaled = false;
         double scale = 1;
         double offset = 0;
-        Number number = Number::UNSIGNED;
         /// @brief binding is the index of the field's sample, or nothing for a field
         /// that takes its default.
         std::optional<std::size_t> binding;

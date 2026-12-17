@@ -98,7 +98,7 @@ collapse: a gap shorter than the two margins merges.
 The layout is NEW, in `pluto/src/lineplot/aether/layout.ts`. It is built once per frame
 from the trace extents, the margins, and the open breaks. It holds a sorted list of
 segments. Each segment has its time bounds, its position bounds in home decimal, and its
-own affine `scale.Scale` (`x/ts/src/spatial/scale/scale.ts`). It gives:
+own affine `scale.Transform` (`x/ts/src/spatial/scale/scale.ts`). It gives:
 
 - **`pos(time)`**: Position in home decimal, by binary search. A time in a closed gap
   maps to its seam.
@@ -226,8 +226,8 @@ the trace that owns the time under the pointer, within the 12 px limit
 - The strip shows only Core ranges that overlap a visible segment. A range wholly inside
   a closed gap is hidden until the break opens.
 - A range that crosses a seam draws a bar on each side, cut at the seam. A cut side gets
-  square corners and the 40 px fade, as at the plot edge (`docs/claude/ux.md:855`):
-  hidden time counts as outside the view.
+  square corners and the 40 px fade, as at the plot edge (`docs/agents/ux/plots.md`,
+  "Plot ranges"): hidden time counts as outside the view.
 - The strip asks the Core only for the time of the segments, with one `overlaps` filter
   per segment joined by `or`. Today a gap makes the query span days and can pass the
   100-range cap (`pluto/src/lineplot/range/aether/provider.ts:79`).
@@ -299,9 +299,9 @@ interaction, and the release.
 
 Phases 4 to 8 hide behind a `breaks` flag in `console/src/flags`, which the Console
 passes to Pluto as a prop. Phase 8 turns it on in Desktop, as `CONTRIBUTING.md` asks for
-a new feature. Console phases add their rules to `docs/claude/ux.md`. Phases 2 to 7
-change `line.ts` and `axis.ts`, which RFC 0116 phase 2 also changed on `main`, and phase
-3 bounds its relative traces.
+a new feature. Console phases add their rules to `docs/agents/ux/plots.md`. Phases 2 to
+7 change `line.ts` and `axis.ts`, which RFC 0116 phase 2 also changed on `main`, and
+phase 3 bounds its relative traces.
 
 Compatibility: no stored shape on the Core changes, and the Session state of a plot
 gains `breaks`. The read request accepts one `bounds` from shipped clients.

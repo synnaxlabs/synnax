@@ -53,7 +53,11 @@ var _ = Describe("Service", func() {
 
 	Describe("Normalize", func() {
 		It("Should import a config released Cores stamped at 1", func(ctx SpecContext) {
-			MustSucceed(svc.Status.Normalize(ctx, db, 1, msgpack.EncodedJSON{}))
+			MustSucceed(
+				MustSucceed(
+					svc.Status.Decode(ctx, 1, msgpack.EncodedJSON{}),
+				).Normalize(ctx, db),
+			)
 		})
 	})
 

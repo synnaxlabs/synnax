@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package errmatch is a golangci-lint plugin that rejects Gomega assertions that only
+// check that an error occurred. Such an assertion passes when code fails for the wrong
+// reason.
 package errmatch
 
 import (

@@ -15,6 +15,7 @@ import (
 	"uuid"
 
 	ingestv1 "github.com/sift-stack/sift/go/gen/sift/ingest/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/telem"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -34,23 +35,72 @@ func newColumn(series []telem.Series) *column {
 	return &column{series: series, cur: -1}
 }
 
-// encode calls send with one request per timestamp of f in fr at or after from that has
-// a value. It returns the timestamp after the last one it read and the number of values
-// it sent. It sets each element of last that has a value to the time after the last
-// value of its channel.
+// batchSize is the most requests that one batch holds.
+const batchSize = 256
+
+// batch is what a reader hands to its sender in one step.
+type batch struct {
+	// requests hold samples of one flow, the oldest first.
+	requests []*ingestv1.IngestWithConfigDataStreamRequest
+	// samples is the number of values in requests.
+	samples uint64
+	// index is the index whose position moves to next once requests are sent. It is 0
+	// when no position moves.
+	index channel.Key
+	next  telem.TimeStamp
+	// last holds, for each of channels, the time after its last value in requests, or 0
+	// when it has none.
+	channels []channel.Channel
+	last     []telem.TimeStamp
+	// marked holds the channels that the reader marked since its last batch.
+	marked marks
+	// live is set once the reader sends live samples.
+	live bool
+	// checkpoint asks the sender to wait for Sift to confirm, once requests are sent.
+	checkpoint *checkpoint
+}
+
+// advance moves the time in values of each channel past its last value in b.
+func (b batch) advance(values map[channel.Key]telem.TimeStamp) {
+	for i, ts := range b.last {
+		if key := b.channels[i].Key(); ts > values[key] {
+			values[key] = ts
+		}
+	}
+}
+
+// encode calls emit with the requests for the timestamps of f in fr at or after from
+// that have a value, in batches of at most batchSize. The next of a batch is the
+// timestamp after the last one read for it. The last batch holds no request when the
+// timestamps at the end of fr have no value.
 func encode(
 	configID string,
 	f flow,
 	fr framer.Frame,
 	from telem.TimeStamp,
-	last []telem.TimeStamp,
-	send func(*ingestv1.IngestWithConfigDataStreamRequest) error,
-) (telem.TimeStamp, int64, error) {
+	emit func(batch) error,
+) error {
 	var (
-		next    = from
-		samples int64
+		emitted = from
 		columns = make([]*column, len(f.channels))
+		b       batch
 	)
+	begin := func() {
+		b = batch{
+			channels: f.channels,
+			last:     make([]telem.TimeStamp, len(f.channels)),
+			next:     emitted,
+		}
+	}
+	flush := func() error {
+		if err := emit(b); err != nil {
+			return err
+		}
+		emitted = b.next
+		begin()
+		return nil
+	}
+	begin()
 	for i, ch := range f.channels {
 		columns[i] = newColumn(fr.Get(ch.Key()).Series)
 	}
@@ -70,27 +120,40 @@ func encode(
 					len(columns),
 				),
 			}
-			var n int64
+			var n uint64
 			for i, c := range columns {
 				v := c.value(a)
 				if v != empty {
 					n++
-					last[i] = ts + 1
+					b.last[i] = ts + 1
 				}
 				req.ChannelValues[i] = v
 			}
+			b.next = max(b.next, ts+1)
 			if n == 0 {
-				next = max(next, ts+1)
 				continue
 			}
-			if err := send(req); err != nil {
-				return next, samples, err
+			b.samples += n
+			if b.requests == nil {
+				b.requests = make(
+					[]*ingestv1.IngestWithConfigDataStreamRequest,
+					0,
+					min(batchSize, int(idx.Len())-j),
+				)
 			}
-			samples += n
-			next = max(next, ts+1)
+			b.requests = append(b.requests, req)
+			if len(b.requests) < batchSize {
+				continue
+			}
+			if err := flush(); err != nil {
+				return err
+			}
 		}
 	}
-	return next, samples, nil
+	if len(b.requests) == 0 && b.next == emitted {
+		return nil
+	}
+	return flush()
 }
 
 var empty = &ingestv1.IngestWithConfigDataChannelValue{
@@ -157,8 +220,6 @@ func (c *column) value(a telem.Alignment) *ingestv1.IngestWithConfigDataChannelV
 		return stringValue(string(c.variable[i]))
 	case telem.BytesT:
 		return bytesValue(c.variable[i])
-	case telem.UnknownT:
-		return empty
 	default:
 		panic("unknown data type " + string(s.DataType))
 	}

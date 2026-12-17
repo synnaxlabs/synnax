@@ -15,9 +15,9 @@
 #include <limits>
 #include <memory>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "x/cpp/errors/errors.h"
@@ -235,16 +235,23 @@ public:
 
     /// @brief overwrites the output's time series with a single sample of the cycle
     /// stamp, reusing its buffer. Nodes with no input time to copy use it.
-    void stamp_cycle(x::telem::TimeStamp now, size_t output_idx) const;
+    void stamp_cycle(x::telem::Timestamp now, size_t output_idx) const;
 
-    /// Reads buffered data and time series from a channel. Returns (data, index_data,
-    /// ok). If the channel has an associated index, both data and time are returned.
-    [[nodiscard]] std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
-    read_series(types::ChannelKey key) const;
+    /// @brief returns the buffered reads of a channel: its data series, the time series
+    /// of each clock they carry, and the ingest number of the first data series.
+    [[nodiscard]] stl::channels::Read read_series(types::ChannelKey key) const;
 
-    /// Writes data and time series to a channel buffer.
-    void
+    /// Writes data and time series to a channel buffer, with data converted to the
+    /// data type of the channel. Returns the error of data that does not convert.
+    [[nodiscard]] x::errors::Error
     write_series(types::ChannelKey key, const Series &data, const Series &time) const;
+
+    /// @brief returns and clears the error of the first body write that did not
+    /// convert to its channel's data type, or nil when every write converted.
+    [[nodiscard]] x::errors::Error take_write_error() const;
+
+    /// @brief returns the channel of key as errors name it.
+    [[nodiscard]] std::string channel_text(types::ChannelKey key) const;
 
     /// @brief reports whether the cached output at the given 0-based
     /// ordinal is truthy. Out-of-range ordinals report false.
@@ -299,7 +306,7 @@ public:
         return 0;
     }
 
-    /// @brief marks every data input consumed at its current source timestamp,
+    /// @brief marks every data input consumed at its current source revision,
     /// so only writes after this call re-fire the node.
     void absorb_inputs();
 
@@ -374,12 +381,28 @@ class State {
     /// @brief Buffered authority changes from set_authority nodes.
     std::vector<AuthorityChange> authority_changes;
 
-public:
-    explicit State(
-        const Config &cfg,
-        errors::Handler error_handler = errors::noop_handler
-    );
     State(
+        Config cfg,
+        std::vector<Value> values,
+        std::unordered_map<ir::Handle, size_t> value_index,
+        std::shared_ptr<stl::channels::State> channel,
+        std::shared_ptr<stl::strings::State> strings,
+        std::shared_ptr<stl::series::State> series,
+        std::shared_ptr<stl::stateful::Variables> vars,
+        errors::Handler error_handler
+    );
+
+public:
+    /// @brief opens the state of the program in cfg with new module state slices.
+    /// error_handler receives warnings, such as data drops.
+    /// @returns the state, or a VALIDATION error when a node output has a type that
+    /// holds no data type, such as the output of a flow over a bytes channel.
+    static std::pair<std::shared_ptr<State>, x::errors::Error>
+    open(const Config &cfg, errors::Handler error_handler = errors::noop_handler);
+    /// @brief opens the state of the program in cfg over the given module state slices.
+    /// @returns the state, or a VALIDATION error when a node output has a type that
+    /// holds no data type.
+    static std::pair<std::shared_ptr<State>, x::errors::Error> open(
         const Config &cfg,
         std::shared_ptr<stl::channels::State> channel,
         std::shared_ptr<stl::strings::State> strings,
@@ -393,7 +416,7 @@ public:
     /// intermediate allocations. An index whose channels wrote no timestamps of their
     /// own is stamped from now.
     /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
-    x::telem::TimeStamp flush_into(x::telem::Frame &out, x::telem::TimeStamp now);
+    x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
 
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.

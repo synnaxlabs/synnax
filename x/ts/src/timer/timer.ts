@@ -20,9 +20,20 @@ export interface Timer {
 /** Starts a {@link Timer} that expires after the span. */
 export type Start = (span: CrudeTimeSpan) => Timer;
 
+// setTimeout fires at once when its delay is larger than this, so a longer span waits
+// in steps.
+const MAX_DELAY_MS = 2 ** 31 - 1;
+
 /** Starts a {@link Timer} on the system clock. */
 export const start: Start = (span) => {
   const { promise, resolve } = Promise.withResolvers<void>();
-  const handle = setTimeout(resolve, new TimeSpan(span).milliseconds);
+  let remaining = new TimeSpan(span).milliseconds;
+  let handle: ReturnType<typeof setTimeout> | undefined;
+  const arm = (): void => {
+    const delay = Math.min(remaining, MAX_DELAY_MS);
+    remaining -= delay;
+    handle = setTimeout(remaining > 0 ? arm : resolve, delay);
+  };
+  arm();
   return { expired: promise, cancel: () => clearTimeout(handle) };
 };

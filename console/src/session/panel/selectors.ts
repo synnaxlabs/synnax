@@ -134,12 +134,6 @@ export const useSelectSelectedTabs = (key?: panel.Key): panel.TabKey[] => {
   );
 };
 
-/** @returns a getter for whether any tab is overlaid on the active window. */
-export const useGetIsOverlaid = (): (() => boolean) => {
-  const store = useStore<StoreState>();
-  return () => selectOverlaid(store.getState());
-};
-
 /**
  * @returns true if the given tab is the overlaid tab on the active window: the window
  * is overlaid and the tab is the focused tab of the window's selected panel.

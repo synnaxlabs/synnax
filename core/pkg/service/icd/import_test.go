@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/errors"
@@ -125,9 +126,18 @@ func fuzzImport(f *testing.F, format icd.ImportFormat) func(*testing.T, []byte) 
 			f.Error(err)
 		}
 	})
+	enums, err := enumeration.OpenService(
+		f.Context(),
+		enumeration.ServiceConfig{DB: db},
+	)
+	if err != nil {
+		f.Fatal(err)
+	}
+	closeOnCleanup(enums)
 	s, err := icd.OpenService(f.Context(), icd.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enums,
 	})
 	if err != nil {
 		f.Fatal(err)
@@ -183,24 +193,6 @@ var _ = Describe("Import", func() {
 		return svc.NewWriter(tx).Import(ctx, key, format, []byte(data))
 	}
 
-	DescribeTable(
-		"Should import each format",
-		func(ctx SpecContext, format icd.ImportFormat, data func() []byte, count int) {
-			Expect(MustSucceed(importFile(ctx, format, data()))).To(HaveLen(count))
-		},
-		Entry("DBC", icd.ImportFormatDBC, func() []byte {
-			data, _ := readFixture("basic")
-			return data
-		}, 5),
-		Entry("CSV", icd.ImportFormatCSV, func() []byte { return toCSV(tableRows) }, 3),
-		Entry(
-			"XLSX",
-			icd.ImportFormatXLSX,
-			func() []byte { return toXLSX(tableRows) },
-			3,
-		),
-	)
-
 	It("Should reject an unknown format", func(ctx SpecContext) {
 		Expect(importICD(ctx, ic.Key, "arxml", "")).Error().To(MatchError(
 			`format: unsupported format "arxml": validation error`,
@@ -215,7 +207,7 @@ var _ = Describe("Import", func() {
 		m := res.Messages[0]
 		Expect(m.Name).To(Equal("Engine"))
 		Expect(binaryFieldOf(m, 1).Base().Name).To(Equal("Gear"))
-		Expect(retrieveICD(ctx, ic.Key)).To(Equal(res))
+		Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(res))
 	})
 
 	DescribeTable("Should keep every key when a file is imported again",
@@ -293,7 +285,7 @@ var _ = Describe("Import", func() {
 	It("Should store an import that Check finds problems in", func(ctx SpecContext) {
 		csv := "message,field,start_bit,bit_length\nm,a,0,8\nm,a,8,8\n"
 		res := MustSucceed(importICD(ctx, ic.Key, icd.ImportFormatCSV, csv))
-		Expect(retrieveICD(ctx, ic.Key)).To(Equal(res))
+		Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(res))
 		Expect(problemsOf(res)).To(ConsistOf(problem{
 			Path:    "messages.0.payload.fields.1.name",
 			Message: `duplicate field name "a"`,
@@ -315,8 +307,9 @@ var _ = Describe("ImportNew", func() {
 			ImportNew(ctx, key, "Bus", icd.ImportFormatDBC, []byte(importDBC)))
 		Expect(res.Key).To(Equal(key))
 		Expect(res.Name).To(Equal("Bus"))
-		Expect(res.Messages).ToNot(BeEmpty())
-		Expect(retrieveICD(ctx, key)).To(Equal(res))
+		Expect(res.Messages).To(HaveLen(1))
+		Expect(res.Messages[0].Name).To(Equal("Engine"))
+		Expect(retrieveICD(ctx, svc, tx, key)).To(Equal(res))
 	})
 
 	It("Should refuse a key that exists and keep its ICD", func(ctx SpecContext) {
@@ -326,7 +319,7 @@ var _ = Describe("ImportNew", func() {
 		data := []byte(importDBC)
 		Expect(w.ImportNew(ctx, ic.Key, "Replaced", icd.ImportFormatDBC, data)).
 			Error().To(MatchError(ContainSubstring("icd %s already exists", ic.Key)))
-		Expect(retrieveICD(ctx, ic.Key)).To(Equal(ic))
+		Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(ic))
 	})
 
 	It("Should create nothing when the data does not parse", func(ctx SpecContext) {

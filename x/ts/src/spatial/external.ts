@@ -12,6 +12,7 @@ export * from "@/spatial/box";
 export * from "@/spatial/closedBounds";
 export * from "@/spatial/dimensions";
 export * from "@/spatial/direction";
+export * from "@/spatial/endpoints";
 export * from "@/spatial/location";
 export * from "@/spatial/scale";
 export * from "@/spatial/sticky";

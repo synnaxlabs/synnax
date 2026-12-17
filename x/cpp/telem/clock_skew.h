@@ -20,19 +20,21 @@ namespace x::telem {
 class ClockSkewCalculator {
 public:
     /// @brief function to get the current timestamp, defaults to
-    /// TimeStamp::now
-    std::function<TimeStamp()> now = TimeStamp::now;
+    /// Timestamp::now
+    std::function<Timestamp()> now = Timestamp::now;
     /// @brief timestamp when the most recent measurement started
-    TimeStamp local_start_t = TimeStamp(0);
+    Timestamp local_start_t = Timestamp(0);
     /// @brief most recently measured clock skew
     TimeSpan last_skew = TimeSpan::ZERO();
+    /// @brief round trip time of the most recent measurement
+    TimeSpan last_round_trip = TimeSpan::ZERO();
 
     /// @brief default constructor
     ClockSkewCalculator() = default;
 
     /// @brief constructor with custom time source
     /// @param now Function that returns the current timestamp
-    explicit ClockSkewCalculator(const std::function<TimeStamp()> &now): now(now) {}
+    explicit ClockSkewCalculator(const std::function<Timestamp()> &now): now(now) {}
 
     /// @brief starts a new clock skew measurement
     void start() { this->local_start_t = this->now(); }
@@ -41,12 +43,17 @@ public:
     /// @param remote_midpoint_t The timestamp from the remote system to compare
     /// against Uses the midpoint method: local_midpoint = start + (end - start)/2
     /// The skew is then calculated as: local_midpoint - remote_midpoint
-    void end(const TimeStamp &remote_midpoint_t) {
+    void end(const Timestamp &remote_midpoint_t) {
         const auto local_end_t = this->now();
         const auto this_midpoint_t = this->local_start_t +
                                      (local_end_t - this->local_start_t) / 2;
         this->last_skew = this_midpoint_t - remote_midpoint_t;
+        this->last_round_trip = local_end_t - this->local_start_t;
     }
+
+    /// @brief returns the round trip of the most recent measurement. The skew is off by
+    /// at most half of it.
+    [[nodiscard]] TimeSpan round_trip() const { return this->last_round_trip; }
 
     /// @brief returns the most recently measured clock skew
     /// @return TimeSpan representing the clock skew

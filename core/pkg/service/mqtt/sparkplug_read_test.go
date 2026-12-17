@@ -21,8 +21,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -58,23 +58,26 @@ var _ = Describe("Sparkplug B read entries", func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 		factory driver.Factory
 		node    *testEdgeNode
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
-		factory = MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-			Device:  deviceSvc,
-			Channel: channelSvc,
-			Framer:  framerSvc,
-			DB:      db, Status: statusSvc, ICD: icdSvc,
-			RebirthInterval: testRebirthInterval,
-			BirthGrace:      testBirthGrace,
-		}))
+		dev = createBroker(ctx, rackKey, broker.port)
+		factory = runFactory(mqtt.FactoryConfig{
+			Brokers:     mqttSvc.Brokers,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+			Channel:     channelSvc,
+			Framer:      framerSvc,
+			DB:          db, Status: statusSvc, ICD: icdSvc,
+			RebirthInterval:   testRebirthInterval,
+			BirthGrace:        testBirthGrace,
+			ReconnectInterval: testReconnectInterval,
+		})
 		node = startEdgeNode(broker, "plant", "line1")
 	})
 
@@ -456,6 +459,117 @@ var _ = Describe("Sparkplug B read entries", func() {
 			},
 		)
 
+		// heldWrite runs a factory under stopRun, and has a read task of it hold the
+		// value 2 for an open outage, under the claim of another writer. It returns the
+		// channel of the value, the writer, and a function that stops the task in a
+		// goroutine and returns the channel that closes when the stop returns.
+		heldWrite := func(ctx context.Context) (
+			data channel.Channel,
+			w *framer.Writer,
+			stopRun func(),
+			stopTask func() <-chan struct{},
+		) {
+			GinkgoHelper()
+			cfg := factoryConfig(mqtt.DefaultFactoryConfig.QueueSize)
+			cfg.RebirthInterval = testRebirthInterval
+			cfg.BirthGrace = testBirthGrace
+			f := MustOpen(mqtt.OpenFactory(cfg))
+			stopRun = StartRun(f.Run)
+			factory = f
+			data, exec := restartable(ctx)
+			exec("stop")
+			exec("start")
+			w = MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{data.Index(), data.Key()},
+				Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+				Mode:           framer.WriterModePersistOnly,
+				ControlSubject: testSubject,
+			}))
+			node.data("", past(2))
+			Consistently(
+				func() int64 { return stored(ctx, data).Len() },
+				time.Second,
+			).
+				Should(BeEquivalentTo(1))
+			stopTask = func() <-chan struct{} {
+				stopped := make(chan struct{})
+				go func() {
+					defer GinkgoRecover()
+					defer close(stopped)
+					exec("stop")
+				}()
+				return stopped
+			}
+			return data, w, stopRun, stopTask
+		}
+
+		It("Should finish a write in progress after the task stops",
+			func(ctx SpecContext) {
+				data, w, _, stopTask := heldWrite(ctx)
+				stopped := stopTask()
+				Consistently(stopped, 200*time.Millisecond).ShouldNot(BeClosed())
+				Expect(w.Close()).To(Succeed())
+				Eventually(stopped).Should(BeClosed())
+				expectStored(ctx, data, 1, 2)
+			},
+		)
+
+		It("Should end a write in progress when Factory.Run ends, and wait for it",
+			func(ctx SpecContext) {
+				data, w, stopRun, stopTask := heldWrite(ctx)
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				stopped := stopTask()
+				Consistently(stopped, 200*time.Millisecond).ShouldNot(BeClosed())
+				stopRun()
+				Eventually(stopped).Should(BeClosed())
+				Expect(stored(ctx, data).Len()).To(BeEquivalentTo(1))
+			},
+		)
+
+		It("Should drop the waiting values of a task that stops after Factory.Run "+
+			"returns",
+			func(ctx SpecContext) {
+				cfg := factoryConfig(mqtt.DefaultFactoryConfig.QueueSize)
+				cfg.RebirthInterval = testRebirthInterval
+				cfg.BirthGrace = testBirthGrace
+				f := MustOpen(mqtt.OpenFactory(cfg))
+				stopRun := StartRun(f.Run)
+				_, data := createIndexed(ctx, telem.Float64T)
+				node.setTags("", live(1))
+				t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
+					ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
+				))
+				configured := configure(ctx, f, t)
+				exec := func(command string) {
+					GinkgoHelper()
+					Expect(configured.Exec(ctx, task.Command{
+						Type: command, Key: command,
+					})).To(Succeed())
+				}
+				before := node.births()
+				exec("start")
+				Eventually(node.births).Should(BeNumerically(">", before))
+				expectStored(ctx, data[0], 1)
+				exec("stop")
+				before = node.births()
+				exec("start")
+				Eventually(node.births).Should(BeNumerically(">", before))
+				node.data("", past(2))
+				Consistently(
+					func() int64 { return stored(ctx, data[0]).Len() },
+					time.Second,
+				).
+					Should(BeEquivalentTo(1))
+				stopRun()
+				exec("stop")
+				Expect(stored(ctx, data[0]).Len()).To(BeEquivalentTo(1))
+				Eventually(func() task.Status { return taskStatus(ctx, t) }).
+					Should(HaveField("Description", ContainSubstring(
+						"dropped historical values",
+					)))
+			},
+		)
+
 		It("Should reject a value at or after the live value that ends its outage",
 			func(ctx SpecContext) {
 				data, exec := restartable(ctx)
@@ -481,9 +595,10 @@ var _ = Describe("Sparkplug B read entries", func() {
 			keys := channel.Keys{idx.Key(), data[0].Key()}
 			at := baseMillis*telem.MillisecondTS + 2*telem.SecondTS
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  keys,
-				Start: at,
-				Mode:  framer.WriterModePersistOnly,
+				Keys:           keys,
+				Start:          at,
+				Mode:           framer.WriterModePersistOnly,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesV(at), telem.NewSeriesV(9.0),
@@ -512,8 +627,9 @@ var _ = Describe("Sparkplug B read entries", func() {
 			node.birth()
 			expectStored(ctx, data[0], 1, 4)
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  channel.Keys{idx.Key(), data[0].Key()},
-				Start: baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+				Keys:           channel.Keys{idx.Key(), data[0].Key()},
+				Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+				ControlSubject: testSubject,
 			}))
 			defer func() { Expect(w.Close()).To(Succeed()) }()
 			node.data("", past(3))
@@ -537,9 +653,10 @@ var _ = Describe("Sparkplug B read entries", func() {
 				node.birth()
 				expectStored(ctx, data[0], 1, 4)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{idx.Key(), data[0].Key()},
-					Start: baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
-					Mode:  framer.WriterModePersistOnly,
+					Keys:           channel.Keys{idx.Key(), data[0].Key()},
+					Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+					Mode:           framer.WriterModePersistOnly,
+					ControlSubject: testSubject,
 				}))
 				node.data("", past(2))
 				Consistently(
@@ -838,7 +955,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 					_, data := createIndexed(ctx, telem.Float64T)
 					return readConfig(
 						ctx, dev, tagEntry("plant", "", "", "temperature", data[0]),
-					), "edge_node: required"
+					), "the edge node ID is empty"
 				},
 			),
 			Entry("a group with a topic separator",
@@ -848,7 +965,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 						ctx,
 						dev,
 						tagEntry("plant/a", "line1", "", "temperature", data[0]),
-					), "group: plant/a must not hold /, +, or #"
+					), "group ID plant/a must not hold /, +, or #"
 				},
 			),
 			Entry("an entry with no tag",
@@ -859,7 +976,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 							dev,
 							tagEntry("plant", "line1", "", "", data[0]),
 						),
-						"tag: required"
+						"the tag name is empty"
 				},
 			),
 			Entry("a tag that appears two times",

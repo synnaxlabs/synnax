@@ -60,3 +60,22 @@ class TLS(BaseModel):
         default_factory=lambda: SystemRootsServerTrust(type="system_roots")
     )
     client_certificate: certificate_.Key | None = None
+
+
+class PlaintextTransport(BaseModel):
+    """Connects over plain TCP, with no encryption."""
+
+    type: Literal["plaintext"] = "plaintext"
+
+
+class TLSTransport(TLS):
+    """Connects over TLS."""
+
+    type: Literal["tls"] = "tls"
+
+
+# Is how a client connects to a server: in plain text or over TLS.
+Transport = Annotated[
+    PlaintextTransport | TLSTransport,
+    Field(discriminator="type"),
+]

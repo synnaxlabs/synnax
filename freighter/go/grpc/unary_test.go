@@ -26,6 +26,45 @@ import (
 	"google.golang.org/grpc"
 )
 
+func newUnaryServer() *fgrpc.UnaryServer[
+	testutil.Request, *v1.Request,
+	testutil.Response, *v1.Response,
+] {
+	return &fgrpc.UnaryServer[
+		testutil.Request, *v1.Request,
+		testutil.Response, *v1.Response,
+	]{
+		RequestTranslator:  requestBackwardTranslator{},
+		ResponseTranslator: responseForwardTranslator{},
+		ServiceDesc:        &v1.TestUnaryService_ServiceDesc,
+		Errors:             errorCodec(),
+		Internal:           true,
+	}
+}
+
+func newUnaryClient(pool *fgrpc.Pool) *fgrpc.UnaryClient[
+	testutil.Request, *v1.Request,
+	testutil.Response, *v1.Response,
+] {
+	return &fgrpc.UnaryClient[
+		testutil.Request, *v1.Request,
+		testutil.Response, *v1.Response,
+	]{
+		RequestTranslator:  requestTranslator{},
+		ResponseTranslator: responseTranslator{},
+		Pool:               pool,
+		ServiceDesc:        &v1.TestUnaryService_ServiceDesc,
+		Errors:             errorCodec(),
+		Exec: func(
+			ctx context.Context,
+			conn grpc.ClientConnInterface,
+			req *v1.Request,
+		) (*v1.Response, error) {
+			return v1.NewTestUnaryServiceClient(conn).Exec(ctx, req)
+		},
+	}
+}
+
 var _ = Describe("Unary", Ordered, Serial, func() {
 	var (
 		server freighter.UnaryServer[testutil.Request, testutil.Response]
@@ -36,36 +75,11 @@ var _ = Describe("Unary", Ordered, Serial, func() {
 	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
 		addr = StartServer(func(reg grpc.ServiceRegistrar, pool *fgrpc.Pool) {
-			uServer := &fgrpc.UnaryServer[
-				testutil.Request, *v1.Request,
-				testutil.Response, *v1.Response,
-			]{
-				RequestTranslator:  requestBackwardTranslator{},
-				ResponseTranslator: responseForwardTranslator{},
-				ServiceDesc:        &v1.TestUnaryService_ServiceDesc,
-				Errors:             errorCodec(),
-				Internal:           true,
-			}
+			uServer := newUnaryServer()
 			uServer.BindTo(reg)
 			server = uServer
 
-			client = &fgrpc.UnaryClient[
-				testutil.Request, *v1.Request,
-				testutil.Response, *v1.Response,
-			]{
-				RequestTranslator:  requestTranslator{},
-				ResponseTranslator: responseTranslator{},
-				Pool:               pool,
-				ServiceDesc:        &v1.TestUnaryService_ServiceDesc,
-				Errors:             errorCodec(),
-				Exec: func(
-					ctx context.Context,
-					conn grpc.ClientConnInterface,
-					req *v1.Request,
-				) (*v1.Response, error) {
-					return v1.NewTestUnaryServiceClient(conn).Exec(ctx, req)
-				},
-			}
+			client = newUnaryClient(pool)
 		})
 	})
 

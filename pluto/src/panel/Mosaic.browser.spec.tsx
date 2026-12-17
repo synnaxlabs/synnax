@@ -14,9 +14,10 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { map, TimeSpan, uuid } from "@synnaxlabs/x";
 import {
   act,
@@ -30,6 +31,7 @@ import { assert, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { userEvent } from "vitest/browser";
 
 import { Errors } from "@/errors";
+import { Mosaic } from "@/mosaic";
 import { Panel } from "@/panel";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
@@ -170,13 +172,15 @@ describe("Panel.Mosaic", () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 
+  const CREATE_TAB_BINDINGS = { [Panel.CREATE_TAB_COMMAND]: ["Mod+T"] };
+
   const renderMosaic = async ({
     panelKey,
-    reserved = [],
+    bindings = CREATE_TAB_BINDINGS,
     ...props
   }: Omit<Panel.MosaicProps, "children"> & {
     panelKey: panel.Key;
-    reserved?: Triggers.Trigger[];
+    bindings?: Record<string, string[]>;
   }): Promise<RenderResult> => {
     let bootstrap!: RenderResult;
     await act(async () => {
@@ -195,11 +199,11 @@ describe("Panel.Mosaic", () => {
       utils = render(
         <Errors.SuspenseBoundary loading={<div>loading</div>}>
           <Panel.Suspended panelKey={panelKey}>
-            <Triggers.Provider reserved={reserved}>
+            <Shortcut.Provider bindings={bindings}>
               <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
                 <Panel.Mosaic {...props}>{children}</Panel.Mosaic>
               </Tooltip.Config>
-            </Triggers.Provider>
+            </Shortcut.Provider>
           </Panel.Suspended>
         </Errors.SuspenseBoundary>,
         { wrapper },
@@ -437,13 +441,13 @@ describe("Panel.Mosaic", () => {
       expect(tip.textContent?.toLowerCase()).toContain("t");
     });
 
-    it("should open no create tooltip when the host reserves the shortcut", async () => {
+    it("should open no create tooltip when the host binds no key to create", async () => {
       const tab = resourceTab();
       const p = await createPanel(tab);
       const utils = await renderMosaic({
         panelKey: p.key,
         selected: [tab.key],
-        reserved: [Panel.CREATE_TAB_TRIGGER],
+        bindings: {},
       });
       await waitFor(() => expect(utils.getByText(contentText(tab))).toBeTruthy());
       const [create] = createButtons(utils);
@@ -492,17 +496,19 @@ describe("Panel.Mosaic", () => {
       const p = await splitPanel(a1, a2, b1, b2);
 
       const make = (selected: string[]): ReactElement => (
-        <Errors.SuspenseBoundary loading={<div>loading</div>}>
-          <Panel.Suspended panelKey={p.key}>
-            <Panel.Mosaic
-              selected={selected}
-              onSelect={stableOnSelect}
-              tabName={countingTabName}
-            >
-              {children}
-            </Panel.Mosaic>
-          </Panel.Suspended>
-        </Errors.SuspenseBoundary>
+        <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+          <Errors.SuspenseBoundary loading={<div>loading</div>}>
+            <Panel.Suspended panelKey={p.key}>
+              <Panel.Mosaic
+                selected={selected}
+                onSelect={stableOnSelect}
+                tabName={countingTabName}
+              >
+                {children}
+              </Panel.Mosaic>
+            </Panel.Suspended>
+          </Errors.SuspenseBoundary>
+        </Shortcut.Provider>
       );
 
       let bootstrap!: RenderResult;
@@ -658,6 +664,70 @@ describe("Panel.Mosaic", () => {
         expect(panel.findTab(fetched.root, newKey)).toBeDefined();
       }, ROUND_TRIP);
     });
+
+    // The document keeps one tab per resource, so a dropped resource that is already
+    // open lands as the existing tab, and that tab is the one to select.
+    it("should select the existing tab when a dropped resource is already open", async () => {
+      const id = resourceID();
+      const open: panel.Tab = { variant: "resource", key: uuid.create(), resource: id };
+      const p = await createPanel(open, resourceTab());
+      const onSelect = vi.fn();
+      const raw = JSON.stringify(id);
+      const resolveDroppedTab = (key: string): panel.NewTab | undefined =>
+        key === raw ? { variant: "resource", resource: id } : undefined;
+      const DragSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+        const items = [Mosaic.createTabCreateHaulItem(raw)];
+        return (
+          <div
+            draggable
+            onDragStart={(event) => startDrag({ event, items, preview: null })}
+          >
+            source
+          </div>
+        );
+      };
+      let utils!: RenderResult;
+      await act(async () => {
+        utils = render(
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <DragSource />
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic
+                    onSelect={onSelect}
+                    resolveDroppedTab={resolveDroppedTab}
+                  >
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
+          { wrapper },
+        );
+      });
+      // The add button shows once edit access resolves, which the drop needs.
+      await waitFor(() =>
+        expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
+      );
+
+      const leaf = utils.container.querySelector(".pluto-mosaic__leaf")!;
+      const b = leaf.getBoundingClientRect();
+      await act(async () => {
+        fireEvent.dragStart(utils.getByText("source"), {
+          dataTransfer: new DataTransfer(),
+        });
+        fireEvent.drop(leaf, {
+          clientX: b.left + b.width / 2,
+          clientY: b.top + b.height / 2,
+          dataTransfer: new DataTransfer(),
+        });
+      });
+
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(open.key);
+    });
   });
 
   describe("context menu", () => {
@@ -679,25 +749,25 @@ describe("Panel.Mosaic", () => {
         </>
       );
 
-    const openMenuOn = async (utils: RenderResult, target: HTMLElement) => {
-      await userEvent.click(target, { button: "right" });
+    // Renders a panel of the tabs with the first selected, and right-clicks the last.
+    const openMenu = async (...tabs: panel.Tab[]) => {
+      const p = await createPanel(...tabs);
+      const utils = await renderMosaic({
+        panelKey: p.key,
+        selected: [tabs[0].key],
+        tabName: () => <TabKeyNameProbe />,
+        contextMenu,
+      });
+      await waitFor(() => expect(utils.getByText(contentText(tabs[0]))).toBeTruthy());
+      fireEvent.contextMenu(utils.getByText(`name:${tabs[tabs.length - 1].key}`));
       await waitFor(() => expect(utils.getByText("Close")).toBeTruthy());
+      return { p, utils };
     };
 
     it("should scope the menu to the right-clicked tab", async () => {
       const a = resourceTab();
       const b = resourceTab();
-      const p = await createPanel(a, b);
-      const tabName = vi.fn(() => <TabKeyNameProbe />);
-      const utils = await renderMosaic({
-        panelKey: p.key,
-        selected: [a.key],
-        tabName,
-        contextMenu,
-      });
-      await waitFor(() => expect(utils.getByText(contentText(a))).toBeTruthy());
-
-      await openMenuOn(utils, utils.getByText(`name:${b.key}`));
+      const { utils } = await openMenu(a, b);
 
       expect(utils.getByText(`extra:${b.key}`)).toBeTruthy();
     });
@@ -705,18 +775,9 @@ describe("Panel.Mosaic", () => {
     it("should close the right-clicked tab", async () => {
       const a = resourceTab();
       const b = resourceTab();
-      const p = await createPanel(a, b);
-      const tabName = vi.fn(() => <TabKeyNameProbe />);
-      const utils = await renderMosaic({
-        panelKey: p.key,
-        selected: [a.key],
-        tabName,
-        contextMenu,
-      });
-      await waitFor(() => expect(utils.getByText(contentText(a))).toBeTruthy());
+      const { p, utils } = await openMenu(a, b);
 
-      await openMenuOn(utils, utils.getByText(`name:${b.key}`));
-      await userEvent.click(utils.getByText("Close"));
+      await clickInPage(utils.getByText("Close"));
 
       await waitFor(async () => {
         const fetched = await client.panels.retrieve(p.key);
@@ -728,18 +789,9 @@ describe("Panel.Mosaic", () => {
     it("should split the right-clicked tab into a new leaf", async () => {
       const a = resourceTab();
       const b = resourceTab();
-      const p = await createPanel(a, b);
-      const tabName = vi.fn(() => <TabKeyNameProbe />);
-      const utils = await renderMosaic({
-        panelKey: p.key,
-        selected: [a.key],
-        tabName,
-        contextMenu,
-      });
-      await waitFor(() => expect(utils.getByText(contentText(a))).toBeTruthy());
+      const { p, utils } = await openMenu(a, b);
 
-      await openMenuOn(utils, utils.getByText(`name:${b.key}`));
-      await userEvent.click(utils.getByText("Split horizontally"));
+      await clickInPage(utils.getByText("Split horizontally"));
 
       await waitFor(async () => {
         const fetched = await client.panels.retrieve(p.key);
@@ -749,12 +801,7 @@ describe("Panel.Mosaic", () => {
 
     it("should omit split items for a tab that cannot be split", async () => {
       const a = resourceTab();
-      const p = await createPanel(a);
-      const tabName = vi.fn(() => <TabKeyNameProbe />);
-      const utils = await renderMosaic({ panelKey: p.key, tabName, contextMenu });
-      await waitFor(() => expect(utils.getByText(contentText(a))).toBeTruthy());
-
-      await openMenuOn(utils, utils.getByText(`name:${a.key}`));
+      const { utils } = await openMenu(a);
 
       expect(utils.queryByText("Split horizontally")).toBeNull();
       expect(utils.queryByText("Split vertically")).toBeNull();
@@ -877,18 +924,20 @@ describe("Panel.Mosaic", () => {
       let utils!: RenderResult;
       await act(async () => {
         utils = render(
-          <Haul.Provider>
-            <Errors.SuspenseBoundary loading={<div>loading</div>}>
-              <Panel.Suspended panelKey={a.key}>
-                <Panel.Mosaic tabName={tabName}>{children}</Panel.Mosaic>
-              </Panel.Suspended>
-              <Panel.Suspended panelKey={b.key}>
-                <Panel.Mosaic tabName={tabName} onSelect={onSelectB}>
-                  {children}
-                </Panel.Mosaic>
-              </Panel.Suspended>
-            </Errors.SuspenseBoundary>
-          </Haul.Provider>,
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={a.key}>
+                  <Panel.Mosaic tabName={tabName}>{children}</Panel.Mosaic>
+                </Panel.Suspended>
+                <Panel.Suspended panelKey={b.key}>
+                  <Panel.Mosaic tabName={tabName} onSelect={onSelectB}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
           { wrapper },
         );
       });
@@ -908,14 +957,16 @@ describe("Panel.Mosaic", () => {
       let utils!: RenderResult;
       await act(async () => {
         utils = render(
-          <Haul.Provider>
-            <DragProbe />
-            <Errors.SuspenseBoundary loading={<div>loading</div>}>
-              <Panel.Suspended panelKey={a.key}>
-                <Panel.Mosaic tabName={tabName}>{children}</Panel.Mosaic>
-              </Panel.Suspended>
-            </Errors.SuspenseBoundary>
-          </Haul.Provider>,
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <DragProbe />
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={a.key}>
+                  <Panel.Mosaic tabName={tabName}>{children}</Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
           { wrapper },
         );
       });
@@ -1000,15 +1051,17 @@ describe("Panel.Mosaic", () => {
       let utils!: RenderResult;
       await act(async () => {
         utils = render(
-          <Haul.Provider>
-            <Errors.SuspenseBoundary loading={<div>loading</div>}>
-              <Panel.Suspended panelKey={p.key}>
-                <Panel.Mosaic tabName={() => <TabKeyNameProbe />} onSelect={onSelect}>
-                  {children}
-                </Panel.Mosaic>
-              </Panel.Suspended>
-            </Errors.SuspenseBoundary>
-          </Haul.Provider>,
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic tabName={() => <TabKeyNameProbe />} onSelect={onSelect}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
           { wrapper },
         );
       });
@@ -1042,15 +1095,17 @@ describe("Panel.Mosaic", () => {
       let utils!: RenderResult;
       await act(async () => {
         utils = render(
-          <Haul.Provider>
-            <Errors.SuspenseBoundary loading={<div>loading</div>}>
-              <Panel.Suspended panelKey={p.key}>
-                <Panel.Mosaic tabName={() => <TabKeyNameProbe />} onSelect={onSelect}>
-                  {children}
-                </Panel.Mosaic>
-              </Panel.Suspended>
-            </Errors.SuspenseBoundary>
-          </Haul.Provider>,
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic tabName={() => <TabKeyNameProbe />} onSelect={onSelect}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
           { wrapper },
         );
       });
@@ -1158,7 +1213,7 @@ describe("Panel.Mosaic", () => {
         ),
       });
       await waitFor(() => expect(utils.getByText(`name:${a.key}`)).toBeTruthy());
-      await userEvent.click(utils.getByText(`name:${a.key}`), { button: "right" });
+      fireEvent.contextMenu(utils.getByText(`name:${a.key}`));
       await waitFor(() =>
         expect(document.querySelector(".lyra-menu-context")).toBeTruthy(),
       );

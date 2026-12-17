@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v11 holds the frozen version 11 format of a schematic. Migrations read it to
+// upgrade stored and imported schematics.
 package v11
 
 import (
@@ -30,7 +32,7 @@ var Migration = migrate.NewEntry("v61_add_group", MigrateSchematic)
 // MembersMigration sets the group of each stored schematic from the ontology edge that
 // placed it in a group.
 var MembersMigration = groupv1.NewMembersMigration(
-	groupv1.MembersConfig[Key, Schematic]{
+	groupv1.MembersConfig[Key, *Schematic]{
 		Name:         "v61_schematic_group_membership",
 		Type:         resource.TypeSchematic,
 		SetGroup:     func(e *Schematic, g groupv1.Key) { e.Group = &g },
@@ -41,11 +43,11 @@ var MembersMigration = groupv1.NewMembersMigration(
 // OwnersMigration sets the project or range of each stored schematic from the ontology
 // edge that owned it, and deletes each schematic with no owner.
 var OwnersMigration = projectv3.NewOwnersMigration(
-	projectv3.OwnersConfig[Key, Schematic]{
+	projectv3.OwnersConfig[Key, *Schematic]{
 		Name:     "v61_schematic_owner",
 		Type:     resource.TypeSchematic,
-		Owned:    func(e Schematic) bool { return e.Project != nil || e.Range != nil },
-		NameOf:   func(e Schematic) string { return e.Name },
+		Owned:    func(e *Schematic) bool { return e.Project != nil || e.Range != nil },
+		NameOf:   func(e *Schematic) string { return e.Name },
 		SetOwner: func(e *Schematic, p, r *uuid.UUID) { e.Project, e.Range = p, r },
 	},
 )

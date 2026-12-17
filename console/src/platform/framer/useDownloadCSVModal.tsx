@@ -17,25 +17,25 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import type { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
 import {
   type CrudeTimeRange,
   deep,
-  type NumericTimeRange,
-  numericTimeRangeZ,
   runtime,
+  type StringTimeRange,
+  stringTimeRangeZ,
   TimeRange,
   TimeStamp,
 } from "@synnaxlabs/x";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Runtime } from "@/platform/runtime";
-import { Triggers } from "@/platform/triggers";
 
 const path = deep.path<z.infer<typeof formSchema>>();
 
@@ -50,7 +50,10 @@ export interface DownloadCSVModalParams {
   icon?: Icon.ReactElement;
 }
 
-const NON_VIRTUAL_CHANNEL_QUERY: Channel.ListQuery = { where: { virtual: false } };
+// Each channel with data: a stored channel or the output of a calculation.
+const CHANNEL_QUERY: Channel.ListQuery = {
+  where: { or: [{ virtual: false }, { calculated: true }] },
+};
 const CHANNEL_SELECT_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
   placeholder: "Select channels to download",
 };
@@ -120,21 +123,20 @@ const DownloadCSV = ({
       .sort((a, b) => TimeRange.sort(a, b));
     return { given: sorted, shown: sorted.map(shownRange) };
   });
-  // Form times are floats that round nanoseconds, so a time left as shown reads the
-  // exact time behind it. An open end left as shown stays open.
-  const toRead = (ranges: NumericTimeRange[]): TimeRange[] =>
+  // An open end left as shown stays open.
+  const toRead = (ranges: StringTimeRange[]): TimeRange[] =>
     ranges.map(
       ({ start, end }, i) =>
         new TimeRange(
-          start === shown[i].numeric.start ? shown[i].start : start,
-          end === shown[i].numeric.end ? given[i].end : end,
+          BigInt(start),
+          end === shown[i].string.end ? given[i].end : BigInt(end),
         ),
     );
   const form = Form.use<typeof formSchema>({
     schema: formSchema,
     values: {
       channels,
-      timeRanges: shown.map((tr) => tr.numeric),
+      timeRanges: shown.map((tr) => tr.string),
       downsampleFactor: 1,
       name,
     },
@@ -168,7 +170,7 @@ const DownloadCSV = ({
                 <Channel.SelectMultiple
                   value={value}
                   onChange={onChange}
-                  query={NON_VIRTUAL_CHANNEL_QUERY}
+                  query={CHANNEL_QUERY}
                   triggerProps={CHANNEL_SELECT_TRIGGER_PROPS}
                   full="x"
                 />
@@ -201,7 +203,7 @@ const DownsampleFactorField = Form.buildNumericField({
 interface DownloadButtonProps {
   handleFinish: () => void;
   /** @returns the ranges to read for the ranges in the form. */
-  toRead: (ranges: NumericTimeRange[]) => TimeRange[];
+  toRead: (ranges: StringTimeRange[]) => TimeRange[];
 }
 
 const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
@@ -237,8 +239,8 @@ const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
       variant="filled"
       disabled={isDisabled}
       onClick={handleClick}
-      trigger={Triggers.SAVE}
-      triggerIndicator
+      command={Shortcut.SUBMIT_COMMAND}
+      shortcut
     >
       <Icon.Download />
       Download
@@ -249,8 +251,8 @@ const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
 const formSchema = z.object({
   name: z.string(),
   channels: channel.keyZ.array(),
-  timeRanges: numericTimeRangeZ
-    .refine(({ start, end }) => end >= start, {
+  timeRanges: stringTimeRangeZ
+    .refine(({ start, end }) => BigInt(end) >= BigInt(start), {
       error: "End time must be after start time",
       path: ["end"],
     })

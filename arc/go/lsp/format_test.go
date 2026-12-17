@@ -163,6 +163,27 @@ var _ = Describe("Formatting", func() {
 			Expect(edits[0].NewText).To(ContainSubstring("x := 1"))
 		})
 
+		It(
+			"should not format the line where the range ends at character 0",
+			func(ctx SpecContext) {
+				content := "func f() {\nx:=1\n}\nfunc g() {\ny:=2\n}\n"
+				OpenArcDocument(server, ctx, uri, content)
+				edits := MustSucceed(
+					server.RangeFormatting(ctx, &protocol.DocumentRangeFormattingParams{
+						TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 0, Character: 0},
+							End:   protocol.Position{Line: 3, Character: 0},
+						},
+						Options: protocol.FormattingOptions{},
+					}),
+				)
+				Expect(edits).To(HaveLen(1))
+				Expect(edits[0].NewText).To(ContainSubstring("x := 1"))
+				Expect(edits[0].NewText).To(ContainSubstring("y:=2"))
+			},
+		)
+
 		It("should return nil for closed document", func(ctx SpecContext) {
 			Expect(server.RangeFormatting(ctx, &protocol.DocumentRangeFormattingParams{
 				TextDocument: protocol.TextDocumentIdentifier{

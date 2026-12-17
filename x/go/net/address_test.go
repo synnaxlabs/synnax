@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Address", func() {
@@ -47,7 +48,10 @@ var _ = Describe("Address", func() {
 
 	DescribeTable("Parse errors",
 		func(s, msg string) {
-			Expect(net.Parse(s)).Error().To(MatchError(ContainSubstring(msg)))
+			Expect(net.Parse(s)).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(msg)),
+			))
 		},
 		Entry("non-numeric port", "localhost:abc", `invalid port "abc"`),
 		Entry("port out of range", "localhost:65536", `invalid port "65536"`),

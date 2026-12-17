@@ -9,7 +9,7 @@
 
 import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
@@ -20,7 +20,6 @@ import {
 } from "@/project/actions.gen";
 import type { Project } from "@/project/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   name: z.string(),
   group: zod.nullToUndefined(z.string()),

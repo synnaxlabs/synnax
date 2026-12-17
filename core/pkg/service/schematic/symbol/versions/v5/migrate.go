@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds the version 5 format of a symbol, which is the current format. The
+// Core stores and exports symbols in it, and its migration upgrades version 4 symbols
+// to it.
 package v5
 
 import (
@@ -55,13 +58,13 @@ func MigrateSpec(ctx context.Context, old v4.Spec) (Spec, error) {
 	return spec, nil
 }
 
-// Intern returns the key of an enumeration with name and entries. It creates one in the
+// Intern returns an enumeration with name and entries. It creates one in the
 // migration's transaction, or returns one that an earlier call made with equal entries.
 type Intern func(
 	ctx context.Context,
 	name string,
 	entries []enumeration.Entry,
-) (enumeration.Key, error)
+) (enumeration.Enumeration, error)
 
 // MigrationConfig is the configuration for NewMigration.
 type MigrationConfig struct {
@@ -80,8 +83,8 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) (err error) {
 			var (
 				intern = cfg.Intern(tx)
-				reader = gorp.WrapReader[Key, v4.Symbol](tx)
-				writer = gorp.WrapWriter[Key, Symbol](tx)
+				reader = gorp.WrapReader[Key, *v4.Symbol](tx)
+				writer = gorp.WrapWriter[Key, *Symbol](tx)
 			)
 			iter, err := reader.OpenIterator(gorp.IterOptions{})
 			if err != nil {
@@ -97,7 +100,7 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 				if s, err = migrateStored(ctx, *old, intern, ins); err != nil {
 					return errors.Wrapf(err, "symbol %v", old.Key)
 				}
-				if err = writer.Set(ctx, s); err != nil {
+				if err = writer.Set(ctx, &s); err != nil {
 					return err
 				}
 			}
@@ -128,11 +131,11 @@ func migrateStored(
 		if m.actuator {
 			entries, _ = ActuatorEntries(entries)
 		}
-		key, err := intern(ctx, old.Name, entries)
+		e, err := intern(ctx, old.Name, entries)
 		if err != nil {
 			return Symbol{}, err
 		}
-		m.state.Enumeration = &key
+		m.state.Enumeration = &e.Key
 	}
 	return Symbol{Key: old.Key, Name: old.Name, Data: m.finish(), Group: old.Group}, nil
 }
@@ -192,7 +195,7 @@ func migrateSpec(ctx context.Context, old v4.Spec) (*specMigration, error) {
 			m.addLook(parts.part(&m.spec, r), float64(i), r)
 		}
 	}
-	m.spec.Drawing = Drawing{Variant: SvgDrawing{Markup: parts.markup(old.SVG)}}
+	m.spec.Drawing = Drawing{Variant: SVGDrawing{Markup: parts.markup(old.SVG)}}
 	m.dropped = parts.dropped
 	m.actuator = old.Variant == actuatorVariant
 	return m, nil

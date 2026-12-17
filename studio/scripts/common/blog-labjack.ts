@@ -99,7 +99,7 @@ export const findT7 = async (session: capture.CaptureSession): Promise<Locator> 
   const rack = capture.treeItem(page, "rack:", DRIVER);
   await session.waitFor(rack);
   await session.click(rack, { text: true });
-  const found = capture.treeItem(page, "device:", "LJM_dtT7");
+  const found = capture.treeItem(page, "labjack_device:", "LJM_dtT7");
   await waitWall(session, found, 60_000);
   return found;
 };

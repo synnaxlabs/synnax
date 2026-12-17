@@ -68,8 +68,7 @@ slave::Properties padded_slave() {
              .sub_index = 0,
              .bit_length = 7,
              .is_input = true,
-             .name = "",
-             .data_type = x::telem::UNKNOWN_T},
+             .name = ""},
             {.pdo_index = 0x1A00,
              .index = 0x6000,
              .sub_index = 0x11,
@@ -118,6 +117,9 @@ slave::Properties wide_output_slave() {
     };
 }
 
+/// @brief the key of the slave that every channel config names.
+const std::string SLAVE_KEY = "6f1c2b9e-1d0a-4d6e-9c3b-2a7f4e8d5c01";
+
 nlohmann::json read_entry(
     const uint16_t index,
     const uint8_t sub_index,
@@ -125,7 +127,7 @@ nlohmann::json read_entry(
 ) {
     return {
         {"type", "entry"},
-        {"device", "dev-001"},
+        {"device", SLAVE_KEY},
         {"channel", 42},
         {"disabled", false},
         {"index", index},
@@ -141,7 +143,7 @@ nlohmann::json write_entry(
 ) {
     return {
         {"type", "entry"},
-        {"device", "dev-001"},
+        {"device", SLAVE_KEY},
         {"cmd_channel", 7},
         {"state_channel", 8},
         {"disabled", false},
@@ -154,7 +156,7 @@ nlohmann::json write_entry(
 nlohmann::json read_unresolved(const std::string &pdo) {
     return {
         {"type", "unresolved"},
-        {"device", "dev-001"},
+        {"device", SLAVE_KEY},
         {"channel", 42},
         {"disabled", false},
         {"pdo", pdo},
@@ -164,7 +166,7 @@ nlohmann::json read_unresolved(const std::string &pdo) {
 nlohmann::json write_unresolved(const std::string &pdo) {
     return {
         {"type", "unresolved"},
-        {"device", "dev-001"},
+        {"device", SLAVE_KEY},
         {"cmd_channel", 7},
         {"state_channel", 8},
         {"disabled", false},
@@ -350,6 +352,32 @@ TEST(Input, ReportsADataTypeWiderThanTheEntry) {
         "data type float64 is 8 bytes but entry 0x6000:11 on module EL3102 holds 2 "
         "bytes. Pick a 2 byte type."
     );
+    ASSERT_EQ(ch, nullptr);
+}
+
+/// @brief it should report an input channel with no entry picked.
+TEST(Input, ReportsAChannelWithNoDataType) {
+    const auto slave = padded_slave();
+    auto j = read_entry(0x6000, 0x11);
+    j.erase("data_type");
+    auto parser = x::json::Parser(j);
+    const auto ch = input(slave, parser);
+    const auto [path, message] = only_error(parser);
+    ASSERT_EQ(path, "data_type");
+    ASSERT_EQ(message, "pick an entry for the channel");
+    ASSERT_EQ(ch, nullptr);
+}
+
+/// @brief it should report an output channel with no entry picked.
+TEST(Output, ReportsAChannelWithNoDataType) {
+    const auto slave = wide_output_slave();
+    auto j = write_entry(0x7000, 1);
+    j.erase("data_type");
+    auto parser = x::json::Parser(j);
+    const auto ch = output(slave, parser);
+    const auto [path, message] = only_error(parser);
+    ASSERT_EQ(path, "data_type");
+    ASSERT_EQ(message, "pick an entry for the channel");
     ASSERT_EQ(ch, nullptr);
 }
 

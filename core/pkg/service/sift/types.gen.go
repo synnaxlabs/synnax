@@ -13,9 +13,9 @@ package sift
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/versions"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -54,8 +54,8 @@ type ChannelPosition struct {
 
 // UploadDetails is the state of an upload to Sift, held in the details of its status.
 type UploadDetails struct {
-	// Device is the key of the Sift device the upload sends to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the Sift environment the upload sends to.
+	Device environment.Key `json:"device" msgpack:"device"`
 	// Range is the key of the range whose data the upload sends. An upload of a plain
 	// time span has none.
 	Range *ranger.Key `json:"range,omitzero" msgpack:"range,omitempty"`
@@ -68,7 +68,7 @@ type UploadDetails struct {
 	// Positions holds, for each index, how far Sift has confirmed the upload.
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// Samples is the number of values Sift has confirmed.
-	Samples int64 `json:"samples" msgpack:"samples"`
+	Samples uint64 `json:"samples" msgpack:"samples"`
 }
 
 // StreamDetails is the progress of a stream to Sift, held in the details of its status.

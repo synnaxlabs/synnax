@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package apikey serves the API key routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package apikey
 
 import (
@@ -17,9 +19,11 @@ import (
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	svcapikey "github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	grpcauth "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -42,6 +46,12 @@ type (
 		struct{},
 		*emptypb.Empty,
 	]
+	rotateServer = grpc.UnaryServer[
+		apikey.RotateRequest,
+		*grpcauth.APIKeyRotateRequest,
+		apikey.CreateResponse,
+		*grpcauth.APIKeyCreateResponse,
+	]
 )
 
 type (
@@ -50,6 +60,7 @@ type (
 	retrieveRequestTranslator  struct{}
 	retrieveResponseTranslator struct{}
 	deleteRequestTranslator    struct{}
+	rotateRequestTranslator    struct{}
 )
 
 var (
@@ -68,6 +79,9 @@ var (
 	_ grpc.BackwardTranslator[apikey.DeleteRequest, *grpcauth.APIKeyDeleteRequest] = (*deleteRequestTranslator)(
 		nil,
 	)
+	_ grpc.BackwardTranslator[apikey.RotateRequest, *grpcauth.APIKeyRotateRequest] = (*rotateRequestTranslator)(
+		nil,
+	)
 )
 
 func apiKeyForward(k apikey.APIKey) *grpcauth.APIKey {
@@ -76,6 +90,7 @@ func apiKeyForward(k apikey.APIKey) *grpcauth.APIKey {
 		Subject: grpcauth.SubjectForward(k.Subject),
 		Name:    k.Name,
 		Created: int64(k.Created),
+		Expires: int64(k.Expires),
 	}
 }
 
@@ -83,10 +98,21 @@ func (createRequestTranslator) Backward(
 	_ context.Context,
 	r *grpcauth.APIKeyCreateRequest,
 ) (apikey.CreateRequest, error) {
-	return apikey.CreateRequest{
+	req := apikey.CreateRequest{
 		Subject: grpcauth.SubjectBackward(r.Subject),
 		Name:    r.Name,
-	}, nil
+	}
+	switch e := r.Expiry.(type) {
+	case nil, *grpcauth.APIKeyCreateRequest_Longest:
+		req.Expiry.Variant = svcapikey.LongestExpiry{}
+	case *grpcauth.APIKeyCreateRequest_Lifetime:
+		req.Expiry.Variant = svcapikey.LifetimeExpiry{Value: telem.TimeSpan(e.Lifetime)}
+	case *grpcauth.APIKeyCreateRequest_At:
+		req.Expiry.Variant = svcapikey.AtExpiry{Value: telem.TimeStamp(e.At)}
+	default:
+		return apikey.CreateRequest{}, errors.Newf("unknown API key expiry %T", e)
+	}
+	return req, nil
 }
 
 func (createResponseTranslator) Forward(
@@ -136,6 +162,13 @@ func (deleteRequestTranslator) Backward(
 	return apikey.DeleteRequest{Keys: keys}, nil
 }
 
+func (rotateRequestTranslator) Backward(
+	_ context.Context,
+	r *grpcauth.APIKeyRotateRequest,
+) (apikey.RotateRequest, error) {
+	return apikey.RotateRequest{Token: r.Token}, nil
+}
+
 // New binds the API key servers onto t. The servers encode errors with errs.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	create := &createServer{
@@ -156,8 +189,15 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		ServiceDesc:        &grpcauth.AuthAPIKeyDeleteService_ServiceDesc,
 		Errors:             errs,
 	}
+	rotate := &rotateServer{
+		RequestTranslator:  rotateRequestTranslator{},
+		ResponseTranslator: createResponseTranslator{},
+		ServiceDesc:        &grpcauth.AuthAPIKeyRotateService_ServiceDesc,
+		Errors:             errs,
+	}
 	t.AuthAPIKeyCreate = create
 	t.AuthAPIKeyRetrieve = retrieve
 	t.AuthAPIKeyDelete = del
-	return grpc.CompoundBindableTransport{create, retrieve, del}
+	t.AuthAPIKeyRotate = rotate
+	return grpc.CompoundBindableTransport{create, retrieve, del, rotate}
 }

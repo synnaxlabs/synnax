@@ -67,6 +67,13 @@ describe("Rename", () => {
     await expect(handle.result()).resolves.toBeNull();
   });
 
+  it("should commit the name with a custom action", async () => {
+    const handle = await openRename({ action: "Add" });
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await expect(handle.result()).resolves.toEqual("x");
+  });
+
   it("should render a custom title and label", async () => {
     await openRename({ title: "Rename Range", label: "Range name" });
     await waitFor(() => expect(screen.getByText("Rename Range")).toBeTruthy());

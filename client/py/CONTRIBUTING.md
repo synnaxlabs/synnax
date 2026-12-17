@@ -29,12 +29,12 @@ uv sync
 ### Running the tests
 
 To run the entire test suite, you need to have a development Synnax cluster running and
-listening on `localhost:9090`. For instructions on how to do this, read the
-[Synnax Engine Contribution Guide](../../core/CONTRIBUTING.md). Then, run the following
+listening on `localhost:9090`, or on the port in `SYNNAX_TEST_PORT`. To start one, read
+the [Core contribution guide](../../core/CONTRIBUTING.md). Then, run the following
 command from the `client/py` directory:
 
 ```bash
-pytest
+uv run pytest
 ```
 
 ## BEFORE YOU SUBMIT A PULL REQUEST

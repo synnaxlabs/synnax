@@ -9,76 +9,31 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/testutil/testutil.h"
+
 #include "driver/http/types/types.h"
 
 using namespace driver::http;
 
-TEST(ParseMethodTest, ParsesGET) {
-    x::json::Parser p(x::json::json{{"method", "GET"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::GET);
-    EXPECT_TRUE(p.ok());
+/// @brief it should parse each method that the Driver sends.
+TEST(ParseMethodTest, ParsesEachMethod) {
+    for (const auto m: {
+             Method::GET,
+             Method::HEAD,
+             Method::POST,
+             Method::PUT,
+             Method::DEL,
+             Method::PATCH,
+             Method::OPTIONS,
+             Method::QUERY_METHOD,
+         })
+        EXPECT_EQ(ASSERT_NIL_P(parse_method(to_string(m))), m);
 }
 
-TEST(ParseMethodTest, ParsesPOST) {
-    x::json::Parser p(x::json::json{{"method", "POST"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::POST);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesPUT) {
-    x::json::Parser p(x::json::json{{"method", "PUT"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::PUT);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesDELETE) {
-    x::json::Parser p(x::json::json{{"method", "DELETE"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::DEL);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesPATCH) {
-    x::json::Parser p(x::json::json{{"method", "PATCH"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::PATCH);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesHEAD) {
-    x::json::Parser p(x::json::json{{"method", "HEAD"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::HEAD);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesOPTIONS) {
-    x::json::Parser p(x::json::json{{"method", "OPTIONS"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::OPTIONS);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesTRACE) {
-    x::json::Parser p(x::json::json{{"method", "TRACE"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::TRACE);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesCONNECT) {
-    x::json::Parser p(x::json::json{{"method", "CONNECT"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::CONNECT);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, UnknownMethodErrors) {
-    x::json::Parser p(x::json::json{{"method", "INVALID"}});
-    // should default to GET
-    EXPECT_EQ(parse_method(p, "method"), Method::GET);
-    EXPECT_FALSE(p.ok());
-}
-
-TEST(ParseMethodTest, MissingFieldErrors) {
-    x::json::Parser p(x::json::json::object());
-    // should default to GET
-    EXPECT_EQ(parse_method(p, "method"), Method::GET);
-    EXPECT_FALSE(p.ok());
+/// @brief it should refuse TRACE, CONNECT, and unknown methods as validation errors.
+TEST(ParseMethodTest, RejectsUnknownMethods) {
+    for (const auto *m: {"TRACE", "CONNECT", "INVALID", ""})
+        ASSERT_OCCURRED_AS_P(parse_method(m), x::errors::VALIDATION);
 }
 
 TEST(ToStringTest, GET) {
@@ -109,12 +64,9 @@ TEST(ToStringTest, OPTIONS) {
     EXPECT_STREQ(to_string(Method::OPTIONS), "OPTIONS");
 }
 
-TEST(ToStringTest, TRACE) {
-    EXPECT_STREQ(to_string(Method::TRACE), "TRACE");
-}
-
-TEST(ToStringTest, CONNECT) {
-    EXPECT_STREQ(to_string(Method::CONNECT), "CONNECT");
+/// @brief it should return QUERY for QUERY_METHOD.
+TEST(ToStringTest, QUERY) {
+    EXPECT_STREQ(to_string(Method::QUERY_METHOD), "QUERY");
 }
 
 TEST(ToStringTest, InvalidMethodThrows) {
@@ -149,12 +101,19 @@ TEST(HasRequestBodyTest, DEL) {
     EXPECT_FALSE(has_request_body(Method::DEL));
 }
 
-TEST(HasRequestBodyTest, CONNECT) {
-    EXPECT_FALSE(has_request_body(Method::CONNECT));
+/// @brief it should send a body with QUERY.
+TEST(HasRequestBodyTest, QUERY) {
+    EXPECT_TRUE(has_request_body(Method::QUERY_METHOD));
 }
 
-TEST(HasRequestBodyTest, TRACE) {
-    EXPECT_FALSE(has_request_body(Method::TRACE));
+/// @brief it should name an endpoint by its method and path.
+TEST(EndpointNameTest, Path) {
+    EXPECT_EQ(endpoint_name("GET", "/a"), "endpoint GET /a");
+}
+
+/// @brief it should name an endpoint with an empty path as a new endpoint.
+TEST(EndpointNameTest, EmptyPath) {
+    EXPECT_EQ(endpoint_name("GET", ""), "new GET endpoint");
 }
 
 TEST(HasResponseBodyTest, GET) {
@@ -181,16 +140,13 @@ TEST(HasResponseBodyTest, OPTIONS) {
     EXPECT_TRUE(has_response_body(Method::OPTIONS));
 }
 
-TEST(HasResponseBodyTest, TRACE) {
-    EXPECT_TRUE(has_response_body(Method::TRACE));
+/// @brief it should read a response body for QUERY.
+TEST(HasResponseBodyTest, QUERY) {
+    EXPECT_TRUE(has_response_body(Method::QUERY_METHOD));
 }
 
 TEST(HasResponseBodyTest, HEAD) {
     EXPECT_FALSE(has_response_body(Method::HEAD));
-}
-
-TEST(HasResponseBodyTest, CONNECT) {
-    EXPECT_FALSE(has_response_body(Method::CONNECT));
 }
 
 /// @brief it should escape line breaks in a short body and keep the rest.

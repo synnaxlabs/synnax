@@ -42,7 +42,7 @@ The service subcommands allow you to install, uninstall, start, and stop Synnax 
 		Short: "Install Synnax as a Windows service",
 		Long: `Install Synnax as a Windows service.
 
-Core configuration flags (--listen, --data, --insecure, etc.) will be stored in a YAML config file at C:\ProgramData\Synnax\config.yaml and used when the service starts. You can edit this file to change the configuration without reinstalling the service.`,
+Core configuration flags (--listen, --data, --insecure, etc.) will be stored in a YAML config file at C:\ProgramData\Synnax\config.yaml and used when the service starts. You can edit this file to change the configuration without reinstalling the service. Install keeps a config file that exists.`,
 		PreRunE: syncFlagsToViper,
 		RunE:    runInstall,
 		Args:    cobra.NoArgs,
@@ -129,34 +129,6 @@ func runUninstall(c *cobra.Command, _ []string) error {
 		return err
 	}
 	c.Printf("Windows service %s uninstalled successfully.\n", name)
-	return nil
-}
-
-func runStart(c *cobra.Command, _ []string) error {
-	c.SilenceUsage = true
-	if err := Start(); err != nil {
-		return err
-	}
-	c.Printf("%s started.\n", name)
-	return nil
-}
-
-func runStop(c *cobra.Command, _ []string) error {
-	c.SilenceUsage = true
-	if err := Stop(); err != nil {
-		return err
-	}
-	c.Printf("%s stopped.\n", name)
-	return nil
-}
-
-func runStatus(c *cobra.Command, _ []string) error {
-	c.SilenceUsage = true
-	info, err := status()
-	if err != nil {
-		return err
-	}
-	FormatStatus(c, info)
 	return nil
 }
 

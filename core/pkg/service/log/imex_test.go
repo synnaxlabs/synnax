@@ -19,13 +19,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/log/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
@@ -66,6 +66,10 @@ var _ = Describe("ImEx", func() {
 		Entry("empty body", map[string]any{}, false),
 		Entry("table markers", map[string]any{"layout": nil, "cells": nil}, false),
 	)
+
+	It("Should not require its channel links", func() {
+		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
 
 	Describe("Export", func() {
 		It(
@@ -179,7 +183,7 @@ var _ = Describe("ImEx", func() {
 						"remoteCreated": false
 					}`, ch4, ch5)),
 						imex.ImportOptions{
-							FileName: "Legacy Log.json",
+							Filename: "Legacy Log.json",
 							Parent:   proj.ResourceID(),
 						})
 					return err
@@ -333,7 +337,7 @@ var _ = Describe("ImEx", func() {
 		})
 
 		It(
-			"Should name the imported log from the file name when the body has no name",
+			"Should name the imported log from the filename when the body has no name",
 			func(ctx SpecContext) {
 				raw := MustSucceed(os.ReadFile(v2Fixture))
 				var body map[string]any
@@ -347,7 +351,7 @@ var _ = Describe("ImEx", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, env,
 						imex.ImportOptions{
-							FileName: "From File.json",
+							Filename: "From File.json",
 							Parent:   proj.ResourceID(),
 						})
 					return err
@@ -381,17 +385,7 @@ var _ = Describe("ImEx", func() {
 		It(
 			"Should refuse a group that is not in the parent project",
 			func(ctx SpecContext) {
-				other := project.Project{Name: "other"}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return projectSvc.NewWriter(tx).Create(ctx, &other)
-				})).To(Succeed())
-				g := group.Group{
-					Name:   "in other",
-					Parent: new(project.ResourceID(other.Key)),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Create(ctx, &g)
-				})).To(Succeed())
+				g := svctestutil.CreateGroupInNewProject(ctx, db, projectSvc, groupSvc)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := imexSvc.Import(ctx, tx, LoadEnvelope(v2Fixture),
 						imex.ImportOptions{Parent: proj.ResourceID(), Group: &g.Key})
