@@ -94,10 +94,15 @@ var _ = Describe("Cipher suite", func() {
 		if tlsOverlay {
 			Skip("core/go.sh built these specs")
 		}
-		Expect(startCNSA2()).To(And(
-			HavePrefix("error: "),
+		Expect(security.NewProvider(security.ProviderConfig{
+			FS:          certFS,
+			Insecure:    new(false),
+			KeyExchange: security.KeyExchangeCNSA2,
+		})).Error().To(MatchError(And(
 			ContainSubstring("--key-exchange=cnsa2 needs a release build of the Core"),
-		))
+			ContainSubstring("TLS_AES_256_GCM_SHA384"),
+			ContainSubstring("(any, hybrid, or cnsa2)"),
+		)))
 	})
 
 	Context("When the mode is cnsa2", func() {
