@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,6 +41,8 @@ const (
 	// logSwitchInterval is how old the last switch gets before a log that holds an
 	// entry switches, so that the seals of a switch run on a log that fills slowly.
 	logSwitchInterval = 24 * time.Hour
+	// restartRetryInterval is the wait between two tries of a refused recovery entry.
+	restartRetryInterval = time.Second
 	// blockCacheSize is the budget of the cache of checked blocks that readers share.
 	blockCacheSize = 64 << 20
 )
@@ -89,8 +90,10 @@ type engine struct {
 	// to the checkpointer to write as the head of the log.
 	switched     uint64
 	switchedHead *state.Snapshot
-	pending      atomic.Pointer[pendingRestart]
-	// Keep the files visible before a deferred repair through the orphan pass.
+	// pending is the recovery entry that the log refused, or nil once it is durable.
+	pending atomic.Pointer[pendingRestart]
+	// orphanHead is the state that recovery replayed, until the orphan pass ends. The
+	// pass keeps the files that it names, also those that a later repair drops.
 	orphanHead *state.Snapshot
 	// ready is closed once the orphan pass is done. A writer waits for it before its
 	// first segment file write, new or taken over, so it never writes to a file that
@@ -228,8 +231,10 @@ func (e *engine) create(o *options, r *recovery) (*state.Snapshot, error) {
 	return snapshot, nil
 }
 
-// After a clean stop a writer can touch a shared disk block before the first entry.
-// Sync a plain mark first so the next Open checks that block after a crash.
+// recover replays the log, and makes a first frame durable before any segment can
+// change. After an unclean stop, the frame holds the repairs of the short tails and a
+// Restart. After a clean stop, it is a plain mark, so that the next Open checks the
+// tails when a writer tore a shared disk block before its first entry.
 func (e *engine) recover(r *recovery) (err error) {
 	if err = r.replay(e.replay); err != nil {
 		return err
@@ -257,8 +262,7 @@ func (e *engine) recover(r *recovery) (err error) {
 		checks.report(e, nil)
 		r.buf, r.last, r.following = nil, nil, nil
 		r.dec = log.Decoder{}
-		p := &pendingRestart{r: r, records: records, causes: checks.errs}
-		e.deferRestart(p, err)
+		e.deferRestart(pendingRestart{r: r, records: records, causes: checks.errs}, err)
 		return nil
 	}
 	if r.switched {
@@ -326,9 +330,15 @@ type pendingRestart struct {
 	err     error
 }
 
-func (e *engine) deferRestart(p *pendingRestart, err error) {
-	p.err = errors.Wrap(err, "segment repair pending, writes disabled")
-	e.pending.Store(p)
+// deferRestart reports err and refuses writes with it until a retry of p succeeds. It
+// does nothing when err repeats the refusal of p, so each refusal is reported once.
+func (e *engine) deferRestart(p pendingRestart, err error) {
+	err = errors.Wrap(err, "segment repair pending, writes disabled")
+	if p.err != nil && p.err.Error() == err.Error() {
+		return
+	}
+	p.err = err
+	e.pending.Store(&p)
 	e.errorHandler(errors.Join(p.err, errors.Join(p.causes...)))
 }
 
@@ -339,30 +349,16 @@ func (e *engine) restartError() error {
 	return nil
 }
 
-func sameRefusal(prev, err error) bool {
-	if errors.Is(err, log.ErrSyncFailed) {
-		return false
-	}
-	a, b := errors.UnwrapMulti(prev), errors.UnwrapMulti(err)
-	if a != nil || b != nil {
-		return slices.EqualFunc(a, b, sameRefusal)
-	}
-	old, wasPath := errors.AsType[*os.PathError](prev)
-	path, isPath := errors.AsType[*os.PathError](err)
-	if wasPath || isPath {
-		return wasPath && isPath && old.Op == path.Op && old.Path == path.Path &&
-			errors.Is(old.Err, path.Err)
-	}
-	return errors.Is(prev, err)
-}
-
 func (e *engine) waitRestart(ctx context.Context, err error) bool {
 	if errors.Is(err, log.ErrSyncFailed) || errors.Is(err, errRestartSize) {
 		<-ctx.Done()
 		return false
 	}
 	wake := make(chan struct{})
-	timer := e.clock.RunAt(e.clock.Now().Add(time.Second), func() { close(wake) })
+	timer := e.clock.RunAt(
+		e.clock.Now().Add(restartRetryInterval),
+		func() { close(wake) },
+	)
 	select {
 	case <-ctx.Done():
 		timer.Stop()
@@ -372,14 +368,11 @@ func (e *engine) waitRestart(ctx context.Context, err error) bool {
 	}
 }
 
-func (e *engine) retryRestart(ctx context.Context, p *pendingRestart) error {
-	for ctx.Err() == nil && e.waitRestart(ctx, p.err) {
+func (e *engine) retryRestart(ctx context.Context) error {
+	for ctx.Err() == nil && e.waitRestart(ctx, e.restartError()) {
+		p := e.pending.Load()
 		if err := p.r.restart(p.records); err != nil {
-			if !sameRefusal(p.err, err) {
-				next := *p
-				e.deferRestart(&next, err)
-				p = &next
-			}
+			e.deferRestart(*p, err)
 			continue
 		}
 		if p.r.switched {
@@ -561,8 +554,8 @@ func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 // after run returns. The next Open removes the files that a read still held.
 func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) error {
 	count := e.register()
-	if p := e.pending.Load(); p != nil {
-		if err := e.retryRestart(ctx, p); err != nil || e.pending.Load() != nil {
+	if e.pending.Load() != nil {
+		if err := e.retryRestart(ctx); err != nil || e.pending.Load() != nil {
 			e.appends.close()
 			e.orphanHead = nil
 			e.unregister(count)
