@@ -936,6 +936,90 @@ var _ = Describe("Read", func() {
 			Expect(warned(indexCut)).To(ConsistOf(HaveKeyWithValue("kept", uint32(2))))
 		})
 
+		DescribeTable("Should keep no more data samples in the range of a cut index "+
+			"pointer than the stamps that it keeps",
+			func(stamps []byte, p old, kept uint32, msg string) {
+				root.channel(idx(1))
+				root.file(1, 1, stamps)
+				root.pointers(1, p)
+				root.channel(data(telem.Int64T))
+				root.file(2, 1, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6).Data)
+				root.pointers(2, old{p.start, p.end, 1, 0, 48})
+				s, _ := read()
+				samples := func(key uint32) uint32 {
+					var n uint32
+					for _, ch := range s.Channels {
+						if uint32(ch.Key) != key {
+							continue
+						}
+						for _, seg := range segmentsOf(ch) {
+							for _, q := range seg.Pointers.All() {
+								n += q.Samples
+							}
+						}
+					}
+					return n
+				}
+				Expect(samples(1)).To(Equal(kept))
+				Expect(samples(2)).To(BeNumerically("<=", kept))
+				Expect(warned(msg)).To(HaveLen(1))
+			},
+			Entry("it ends past its file",
+				stamps(1, 2, 3), old{1, 7, 1, 0, 48}, uint32(3), pastFile),
+			Entry(
+				"its stamps stop rising before a tail of zeros",
+				stamps(
+					10,
+					20,
+					30,
+					0,
+					0,
+					0,
+				),
+				old{10, 61, 1, 0, 48},
+				uint32(3),
+				indexCut,
+			),
+			Entry(
+				"its stamps stop rising before a stamp that is not zero",
+				stamps(
+					30,
+					40,
+					50,
+					20,
+					0,
+					0,
+				),
+				old{10, 61, 1, 0, 48},
+				uint32(3),
+				indexCut,
+			),
+			Entry("its first stamp is below its range",
+				stamps(0, 0, 0, 0, 0, 0), old{4, 10, 1, 0, 48}, uint32(0), below),
+		)
+
+		It("Should keep no more data samples in the range of a cut index pointer than "+
+			"the stamps that it keeps, when the data runs on into the next one", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(30, 40, 50, 20, 70, 80, 90))
+			root.pointers(1, old{10, 61, 1, 0, 32}, old{61, 100, 1, 32, 24})
+			root.channel(data(telem.Int64T))
+			root.file(2, 1, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7).Data)
+			root.pointers(2, old{10, 100, 1, 0, 56})
+			s, _ := read()
+			var cut uint32
+			for _, seg := range segmentsOf(s.Channels[1]) {
+				for _, q := range seg.Pointers.All() {
+					Expect(q.First < 61).To(Equal(q.Last < 61))
+					if q.First < 61 {
+						cut += q.Samples
+					}
+				}
+			}
+			Expect(cut).To(BeNumerically("<=", 3))
+			Expect(warned(indexCut)).To(ConsistOf(HaveKeyWithValue("kept", uint32(3))))
+		})
+
 		It("Should cut a lost last stamp of an older index pointer, with the sample "+
 			"that it timed", func() {
 			root.channel(idx(1))
