@@ -30,17 +30,6 @@ func Newf(format string, args ...any) Address {
 // String implements fmt.Stringer.
 func (a Address) String() string { return string(a) }
 
-// PortString returns a string in the format ":port" where port is the port portion
-// of the address.
-// For example, Address("localhost:9090").PortString() would return ":9090".
-func (a Address) PortString() string {
-	_, port, err := net.SplitHostPort(string(a))
-	if err != nil {
-		return ""
-	}
-	return ":" + port
-}
-
 // Port returns the port portion of the address.
 // For example, Address("localhost:9090").Port() would return 9090.
 func (a Address) Port() int {
