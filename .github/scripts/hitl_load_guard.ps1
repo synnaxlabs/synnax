@@ -44,7 +44,8 @@ try {
 if ($code -eq 0) { exit 0 }
 # ssh exits with 255 when it cannot connect.
 if ($code -eq 255) {
-    Write-Output "::warning title=server-2 is unreachable::The load guard did not $Action."
+    $text = "The load guard did not $Action."
+    Write-Output "::warning title=server-2 is unreachable::$text"
     exit 0
 }
 if ($Action -eq "wait") { exit $code }

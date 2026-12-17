@@ -9,6 +9,7 @@
 
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,8 @@ class Harness:
             "HITL_GUARD_LOADAVG": str(self.loadavg),
             "HITL_GUARD_TIMEOUT": "1",
             "HITL_GUARD_INTERVAL": "0.1",
+            # Longer than a test, so no timer removes a pause while one runs.
+            "HITL_GUARD_EXPIRY": "60",
         }
 
     def set_load(self, load: str) -> None:
@@ -85,6 +88,14 @@ class TestPause:
         assert result.returncode == 0, result.stderr
         assert harness.pause_file.read_text() == "42-1\n"
         assert "41-1" in result.stdout
+
+    def test_removes_the_pause_after_it_expires(self, harness: Harness) -> None:
+        harness.env["HITL_GUARD_EXPIRY"] = "0"
+        assert harness.run("pause", "42-1").returncode == 0
+        deadline = time.monotonic() + 10
+        while harness.pause_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not harness.pause_file.exists()
 
     def test_does_nothing_without_factory_bench(
         self, harness: Harness, tmp_path: Path

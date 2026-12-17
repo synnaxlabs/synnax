@@ -249,10 +249,19 @@ jobs:
           uv run test-conductor --name tc_hitl --server $env:CORE_HOST `
             --port $env:CORE_PORT --password synnax-test-password @skip hitl
 
-      - name: Performance tests
+      # The correctness tests run long enough for other load to come back.
+      - name: Wait for server-2 to be idle again
+        id: idle_perf
         if: >-
           !cancelled() && steps.core.outcome == 'success' && steps.idle.outcome ==
           'success' && steps.station.outputs.hitl_perf != 'false'
+        timeout-minutes: 12
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 wait
+
+      - name: Performance tests
+        if: >-
+          !cancelled() && steps.idle_perf.outcome == 'success'
         timeout-minutes: 25
         shell: powershell
         working-directory: integration
