@@ -269,7 +269,7 @@ func (s *Service) roleOf(
 	default:
 		return uuid.Nil(), errors.Wrapf(
 			validate.ErrValidation,
-			"%s cannot hold roles",
+			"%s cannot hold a role",
 			subject,
 		)
 	}
@@ -281,7 +281,7 @@ func (s *Service) NewPolicyRetrieve() policy.Retrieve {
 	return s.Policy.NewRetrieve().ResolveRolesWith(s.RolesOf)
 }
 
-// Policies returns the policies of the subject's roles. A subject that does not exist
+// Policies returns the policies of the subject's role. A subject that does not exist
 // holds none.
 func (e *Enforcer) Policies(
 	ctx context.Context,
@@ -304,8 +304,8 @@ func (e *Enforcer) Policies(
 	return policies, nil
 }
 
-// Enforcer decides access from the policies of a subject's roles. A subject can always
-// retrieve its own record and the policies of its roles.
+// Enforcer decides access from the policies of a subject's role. A subject can always
+// retrieve its own record and the policies of its role.
 type Enforcer struct {
 	svc  *Service
 	snap gorp.Snapshot
@@ -315,7 +315,7 @@ func (s *Service) NewEnforcer(snap gorp.Snapshot) *Enforcer {
 	return &Enforcer{svc: s, snap: snap}
 }
 
-// Enforce allows the request when the policies of the subject's roles cover every
+// Enforce allows the request when the policies of the subject's role cover every
 // object for the action, and returns an error wrapping access.ErrDenied otherwise. A
 // subject that does not exist holds no policies.
 func (e *Enforcer) Enforce(ctx context.Context, req access.Request) error {
@@ -330,7 +330,7 @@ func (e *Enforcer) Enforce(ctx context.Context, req access.Request) error {
 	return access.Denied(req.Subject, req.Action, denied)
 }
 
-// Allowed returns a function that reports whether the policies of the subject's roles
+// Allowed returns a function that reports whether the policies of the subject's role
 // cover an object for the action. It reads the policies once, when Allowed is called. A
 // subject that does not exist holds no policies.
 func (e *Enforcer) Allowed(
