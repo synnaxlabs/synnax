@@ -251,20 +251,17 @@ class TestSyncStream:
         stream.close_send()
 
     def test_stall_while_paused(self, server: tuple[URL, _Server]) -> None:
-        """Should fail at once when the link stalled while the reader paused, even
-        though the keep-alives queued before the stall arrive late."""
+        """Should fail the first read when the link stalled while the reader paused,
+        even though the keep-alives queued before the stall arrive late. Ageing them by
+        their receipt would return the queued data."""
         url, s = server
         s.data_count = 100
         stream = _sync(url).stream("/", Empty, Empty)
         time.sleep(_TIMEOUT)
         s.live.clear()
         time.sleep(_TIMEOUT * 2)
-        start = time.monotonic()
-        with pytest.raises(Unreachable):
-            while True:
-                stream.receive()
-        # Ageing the late keep-alives by their receipt would restart the timeout.
-        assert time.monotonic() - start < _TIMEOUT
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive()
 
     def test_close_while_paused(self, server: tuple[URL, _Server]) -> None:
         """Should return the held messages, then the close, when the server closes
@@ -374,19 +371,16 @@ class TestAsyncStream:
         await stream.close_send()
 
     async def test_stall_while_paused(self, server: tuple[URL, _Server]) -> None:
-        """Should fail at once when the link stalled while the loop blocked."""
+        """Should fail the first read when the link stalled while the loop blocked.
+        Ageing the late keep-alives by their receipt would return the queued data."""
         url, s = server
         s.data_count = 100
         stream = await _async(url).stream("/", Empty, Empty)
         await asyncio.sleep(_TIMEOUT)
         s.live.clear()
         await asyncio.sleep(_TIMEOUT * 2)
-        start = time.monotonic()
-        with pytest.raises(Unreachable):
-            while True:
-                await stream.receive()
-        # Ageing the late keep-alives by their receipt would restart the timeout.
-        assert time.monotonic() - start < _TIMEOUT
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            await stream.receive()
 
     async def test_close_while_paused(self, server: tuple[URL, _Server]) -> None:
         """Should return the held messages, then the close, when the server closes
