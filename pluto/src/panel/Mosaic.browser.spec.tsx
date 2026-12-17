@@ -895,7 +895,14 @@ describe("Panel.Mosaic", () => {
               <DragSource />
               <Errors.SuspenseBoundary loading={<div>loading</div>}>
                 <Panel.Suspended panelKey={p.key}>
-                  <Panel.Mosaic>{() => <InnerTarget />}</Panel.Mosaic>
+                  <Panel.Mosaic>
+                    {() => (
+                      <div>
+                        <span>bare content</span>
+                        <InnerTarget />
+                      </div>
+                    )}
+                  </Panel.Mosaic>
                 </Panel.Suspended>
               </Errors.SuspenseBoundary>
             </Haul.Provider>
@@ -906,13 +913,19 @@ describe("Panel.Mosaic", () => {
       await waitFor(() =>
         expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
       );
-      const inner = await utils.findByText("inner target");
+      const bare = await utils.findByText("bare content");
+      const inner = utils.getByText("inner target");
       await act(async () => {
         fireEvent.dragStart(utils.getByText("source"), {
           dataTransfer: new DataTransfer(),
         });
+        fireEvent.dragEnter(bare);
+        fireEvent.dragOver(bare, { screenX: 1, screenY: 1 });
+      });
+      expect(document.querySelector("[data-drop-location]")).not.toBeNull();
+      await act(async () => {
         fireEvent.dragEnter(inner);
-        fireEvent.dragOver(inner, { screenX: 1, screenY: 1 });
+        fireEvent.dragOver(inner, { screenX: 2, screenY: 2 });
       });
       expect(document.querySelector("[data-drop-location]")).toBeNull();
     });
