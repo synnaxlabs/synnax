@@ -482,12 +482,6 @@ var _ = Describe("Torn records", func() {
 			stamps: every(10, 120),
 			values: append(every(10, 30), every(70, 90)...),
 		}, upTo(0, 6)),
-		Entry("fewer samples than stamps, and a record after it", 0, tornRoot{
-			index:  whole,
-			data:   []record{{10, 31, 1, 2}, {31, 81, 3, 5}},
-			stamps: every(10, 80),
-			values: every(10, 80),
-		}, upTo(3, 8)),
 		Entry("fewer samples than stamps in the last record", 1, tornRoot{
 			index:  whole,
 			data:   []record{{10, 31, 0, 3}, {31, 81, 3, 2}},
@@ -1503,5 +1497,52 @@ var _ = Describe("Torn records", func() {
 		Entry("torn after 16 and 8 bytes", 16),
 		Entry("torn after 18 and 10 bytes", 18),
 		Entry("torn after 24 and 16 bytes", 24),
+	)
+	DescribeTable(
+		"Should keep a data record with one stamp more than samples that a sector "+
+			"edge splits between its times and its size only when it has a count",
+		func(text bool, kept []int) {
+			r := tornRoot{
+				index:  whole,
+				data:   []record{{10, 31, 1, 2}, {31, 81, 3, 5}},
+				stamps: every(10, 80),
+				values: every(10, 80),
+				text:   text,
+			}
+			for _, tear := range between {
+				moved, n := r.torn(2, 0, tear)
+				want := upTo(0, n)
+				for _, i := range kept {
+					want = append(want, i+n)
+				}
+				Expect(moved.convert()).To(Equal(want), "tear %d", tear)
+			}
+		},
+		// The count proves that an old delete stored the start one stamp early.
+		Entry("a fixed type starts one stamp later", false, upTo(1, 8)),
+		// A text record has no count without a walk of every sample.
+		Entry("a text record goes", true, upTo(3, 8)),
+	)
+
+	DescribeTable(
+		"Should start a fixed-type data record that an old delete stored one stamp "+
+			"early one stamp later, when a sector edge cuts it between its times and "+
+			"its size",
+		func(tear int) {
+			r, n := tornRoot{
+				index:  whole,
+				data:   []record{{10, 11, 0, 1}, {20, 51, 2, 3}},
+				stamps: every(10, 80),
+				values: every(10, 80),
+			}.torn(2, 1, tear)
+			want := upTo(0, n+1)
+			Expect(r.convert()).To(Equal(append(want, upTo(n+2, n+5)...)))
+		},
+		Entry("torn after 10 bytes", 10),
+		Entry("torn after 12 bytes", 12),
+		Entry("torn after 14 bytes", 14),
+		Entry("torn after 16 bytes", 16),
+		Entry("torn after 18 bytes", 18),
+		Entry("torn after 20 bytes", 20),
 	)
 })
