@@ -101,9 +101,6 @@ export class Client {
     });
     if (reply.variant === "error")
       throw new UploadRejectedError(reply.message, reply.description);
-    const data = uploadDataZ.safeParse(reply.details.data);
-    if (!data.success)
-      throw new Error("The Core queued the upload without naming its status");
-    return data.data.status;
+    return uploadDataZ.parse(reply.details.data).status;
   }
 }
