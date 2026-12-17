@@ -16,7 +16,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
 import { Tube } from "@/schematic/tube";
 
-type Point = [x: number, y: number];
+type Point = Sketch.Point;
 
 /** TAP is how far an instrument tap stands out of its pipe's wall. */
 const TAP = 9.5;
@@ -60,12 +60,8 @@ const CLOSED = "pluto-sensor__closed";
  * made. */
 const LIGHT = "pluto-sensor__light";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n, part, front: F, dot: ring } = Sketch;
 const rad = (deg: number): number => (deg * Math.PI) / 180;
-
-const ring = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
 
 /** path draws d with attrs, each of which has a leading space. */
 const path = (d: string, attrs: string): string => `<path d="${d}"${attrs} />`;
@@ -76,9 +72,6 @@ const circle = (x: number, y: number, r: number, attrs: string): string =>
 /** solid is the fill and edge of a part painted in look. */
 const solid = (look: Sketch.Steel): string =>
   ` fill="${look.fill}" stroke="${look.edge}" stroke-width="1" stroke-linejoin="round"`;
-
-/** F paints shapes in the sensor's steel. */
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /**
  * stub is a short piece of the body a sensor sits on, from (x0, y0) to (x1, y1). cut
@@ -769,12 +762,6 @@ const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: "active",
   values: [value],
-});
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
 });
 
 /**

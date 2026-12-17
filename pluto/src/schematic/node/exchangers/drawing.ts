@@ -48,17 +48,10 @@ const WALL_CLASS = "pluto-exchanger__wall";
 /** ROTOR marks the blades of a fan, which are lit while it runs. */
 const ROTOR = "pluto-exchanger__rotor";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
+const { round: n, polyline, xy, part, front: F } = Sketch;
 const Q = Math.PI / 2;
 
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
-
 const closed = (pts: Point[]): string => (pts.length === 0 ? "" : `${polyline(pts)}Z`);
-
-/** F paints shapes in the steel in front. */
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /** walls strokes d in the node's color, w wide. extra holds more attributes, each with
  * a leading space. */
@@ -1159,12 +1152,6 @@ type KindName = keyof typeof KINDS;
 type Behavior = "machine" | "still";
 
 const ACTIVE = "active";
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
-});
 
 /**
  * looksOf returns the parts and looks of an exchanger whose drawing is shapes. Its

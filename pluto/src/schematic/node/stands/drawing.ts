@@ -15,7 +15,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
 import { Tube } from "@/schematic/tube";
 
-type Point = [x: number, y: number];
+type Point = Sketch.Point;
 
 const { WALL } = Tube;
 /** LIQUID and GAS are how strongly a liquid and a gas tint what holds them. */
@@ -55,13 +55,8 @@ const DEMATED = "pluto-stand__demated";
 /** ROD marks the piston, rod, and rod eye of an actuator, which move together. */
 const ROD = "pluto-stand__rod";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n, dot, polyline, xy, part, front: F } = Sketch;
 const rad = (deg: number): number => (deg * Math.PI) / 180;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
-
-/** polyline is a path through pts. */
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
 
 /** box is a rectangle with its top left at (x, y), with corners of radius r. */
 const box = (x: number, y: number, w: number, h: number, r: number = 0): string =>
@@ -91,11 +86,6 @@ const capsule = (
   );
 };
 
-/** dot is a circle of radius r at (x, y). */
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
-
 /** wall strokes d in the node's color, at the width of a pipe's wall. */
 const wall = (d: string, w: number = WALL, opacity: number = 1): string =>
   Sketch.stroke(d, Sketch.COLOR, w, {
@@ -118,9 +108,6 @@ const casingFill = (d: string): string =>
 /** burning fills d with the gray of burning gas, while it burns. */
 const burning = (d: string, opacity: number = HOT): string =>
   Sketch.fill(d, FLAME, FIRE, ` fill-opacity="${opacity}"`);
-
-/** F paints shapes in the steel in front. */
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /** B paints shapes in the steel behind. */
 const B = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.BACK, ...shapes);
@@ -1500,12 +1487,6 @@ const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: ACTIVE,
   values: [value],
-});
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
 });
 
 /**

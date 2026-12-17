@@ -50,7 +50,7 @@ const SENSE = 14 * S;
  * scale of 1. A valve sizes to its pipe, so it is one share of L at every width. */
 const PIPE = L / (2 * REACH);
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n } = Sketch;
 
 interface Box {
   x0: number;

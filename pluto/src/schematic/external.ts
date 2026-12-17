@@ -15,7 +15,7 @@ export * from "@/schematic/edge";
 export * from "@/schematic/editor";
 export * from "@/schematic/element";
 export * from "@/schematic/ends";
-export * from "@/schematic/group";
+export { Group } from "@/schematic/group";
 export * from "@/schematic/haul";
 export { useOccupiedPorts } from "@/schematic/held";
 export { useHighlight } from "@/schematic/highlight";

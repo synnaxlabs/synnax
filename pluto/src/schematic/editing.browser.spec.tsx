@@ -3797,10 +3797,16 @@ describe("Schematic editing", () => {
       const zoom = new DOMMatrix(await zoomOut(body("a"), 20)).a;
       await step("pointermove", body("a"), 0);
       const from = center(grip("shaftLength"));
-      expect(grip("shaftLength").getAttribute("title")).toBe("Shaft length · 63 px");
+      const handle = grip("shaftLength");
+      expect(handle.getAttribute("title")).toBeNull();
+      fireEvent.pointerOver(handle, { pointerType: "mouse" });
+      await waitFor(() =>
+        expect(screen.getByRole("tooltip").textContent).toBe("Shaft length · 63 px"),
+      );
       await step("pointerdown", from, 1);
       const to = { x: from.x + 10.2 * zoom, y: from.y };
       await glide(from, to, 1);
+      expect(grip("shaftLength")).toBe(handle);
       expect(screen.getByRole("tooltip").textContent).toBe("Shaft length · 73 px");
       await step("pointerup", to, 0);
       const shaft = async () => (await s.stored()).nodes[0].config;
@@ -3813,15 +3819,19 @@ describe("Schematic editing", () => {
       );
     });
 
-    it("restores the shaft on a canceled gesture", async () => {
+    it.each(["Escape", "pointercancel"])("restores the shaft on %s", async (cancel) => {
       const s = await renderSchematic([mixer("a", 100, 1)], [], ["a"]);
       await step("pointermove", body("a"), 0);
       const from = center(grip("shaftLength"));
+      fireEvent.pointerOver(grip("shaftLength"), { pointerType: "mouse" });
       await step("pointerdown", from, 1);
       await glide(from, { x: from.x + 20, y: from.y }, 1);
       expect(center(grip("shaftLength")).x).toBeCloseTo(from.x + 20);
       expect(screen.getByRole("tooltip").textContent).toBe("Shaft length · 70 px");
-      fireEvent.pointerCancel(window, { pointerId: 1 });
+      if (cancel === "Escape") {
+        await press("Escape");
+        await step("pointerup", { x: from.x + 20, y: from.y }, 0);
+      } else fireEvent.pointerCancel(window, { pointerId: 1 });
       await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
       await waitFor(() => expect(center(grip("shaftLength")).x).toBeCloseTo(from.x));
       expect((await s.stored()).nodes[0].config).toMatchObject({ shaftLength: 50 });
