@@ -11,7 +11,6 @@ import * as z from "zod";
 
 import { array } from "@/array";
 import { binary } from "@/binary";
-import { caseconv } from "@/caseconv";
 import type { destructor } from "@/destructor";
 import { id } from "@/id";
 import { math } from "@/math";
@@ -25,6 +24,7 @@ import { type CrudeTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@/telem/tim
 import type { TypedArray } from "@/telem/typedArray";
 import type { TelemValue } from "@/telem/value";
 import { uuid } from "@/uuid";
+import { zod } from "@/zod";
 
 /** A condensed set of information describing the layout of a series. */
 export interface SeriesDigest {
@@ -330,7 +330,7 @@ export class Series<T extends TelemValue = TelemValue> {
       } else if (this.dataType.equals(DataType.JSON)) {
         this.cachedLength = data_.length;
         const encoded = data_.map((d) =>
-          new TextEncoder().encode(binary.JSON_CODEC.encodeString(d)),
+          new TextEncoder().encode(binary.stringifyJSON(d)),
         );
         const totalBytes = encoded.reduce(
           (acc, e) => acc + UINT32_SIZE + e.byteLength,
@@ -543,14 +543,15 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Parses a JSON series into an array of values using the provided zod schema.
+   * Parses a JSON series into an array of values using the provided zod schema. The
+   * schema reads the keys of each sample as they are stored.
    * @throws Error if the series does not have a data type of JSON.
    * @returns An array of values parsed from the JSON series.
    */
   parseJSON<Z extends z.ZodType>(schema: Z): Array<z.infer<Z>> {
     if (!this.dataType.equals(DataType.JSON))
       throw new Error("cannot parse non-JSON series as JSON");
-    return this.toStrings().map((s) => binary.JSON_CODEC.decodeString(s, schema));
+    return this.toStrings().map((s) => zod.parse(schema, JSON.parse(s)));
   }
 
   /** @returns the size of the underlying buffer in bytes. */
@@ -827,7 +828,7 @@ export class Series<T extends TelemValue = TelemValue> {
       const str = this.atVariable(index, required);
       if (str == null) return undefined;
       if (this.dataType.equals(DataType.STRING)) return str as T;
-      return caseconv.snakeToCamel(JSON.parse(str)) as T;
+      return JSON.parse(str) as T;
     }
     if (this.dataType.equals(DataType.UUID)) return this.atUUID(index, required) as T;
     if (this.dataType.equals(DataType.BOOLEAN))
@@ -1225,7 +1226,7 @@ class JSONSeriesIterator implements Iterator<unknown> {
   next(): IteratorResult<unknown> {
     const next = this.wrapped.next();
     if (next.done === true) return { done: true, value: undefined };
-    return { done: false, value: binary.JSON_CODEC.decodeString(next.value) };
+    return { done: false, value: JSON.parse(next.value) };
   }
 }
 
@@ -1478,6 +1479,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
 
   /**
    * Parses a JSON multi-series into an array of values using the provided zod schema.
+   * The schema reads the keys of each sample as they are stored.
    * @throws Error if the series does not have a data type of JSON.
    * @returns An array of values parsed from the JSON series.
    */

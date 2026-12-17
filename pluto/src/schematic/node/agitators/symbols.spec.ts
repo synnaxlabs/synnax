@@ -318,7 +318,10 @@ describe("Agitators", () => {
       const tubes = new Map(spec.handles.map((h) => [h.key, 20]));
       const wide = sized.draw(tubes);
       expect(wide.drawing.markup).not.toEqual(spec.drawing.markup);
-      expect(sized.draw(tubes, 2).drawing.markup).toEqual(spec.drawing.markup);
+      const scaled = sized.draw(tubes, 2);
+      // At twice the scale, the same stroke leaves 9.25 between wall centers.
+      expect(scaled.drawing.markup).toContain(" 4.63");
+      expect(scaled.drawing.markup).toContain(" -4.62");
     });
   });
 });

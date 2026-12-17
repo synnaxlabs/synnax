@@ -30,6 +30,7 @@ import {
   AccessDeniedError,
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   DisconnectedError,
   ExpiredLicenseError,
   InProgressError,
@@ -858,6 +859,63 @@ describe("connection", () => {
       );
       expect(reasonOf(status)).toEqual("auth");
       expect(status.description).toEqual("not running");
+    });
+
+    it("should keep checking when the Core is too busy to log in", () => {
+      const config = createConfig({ escalateAfter: 2 });
+      const error = new BusyError("too many password checks");
+      const busy = apply(config, { type: "check.failure", error, attempt: 1 });
+      expect(busy.variant).toEqual("loading");
+      expect(busy.details.error).toBe(error);
+      const parked = lifecycle.reduce(
+        busy,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(parked)).toEqual("unreachable");
+      expect(parked.message).toEqual("Core is busy");
+      expect(parked.description).toContain("too many passwords");
+    });
+
+    it("should say the Core is busy when an unreachable Core comes back busy", () => {
+      const config = createConfig({ escalateAfter: 1 });
+      const down = new Unreachable({ message: "server down" });
+      const unreachable = apply(config, {
+        type: "check.failure",
+        error: down,
+        attempt: 1,
+      });
+      expect(unreachable.message).toEqual("Cannot reach Core");
+      const error = new BusyError("too many password checks");
+      const busy = lifecycle.reduce(
+        unreachable,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(busy)).toEqual("unreachable");
+      expect(busy.message).toEqual("Core is busy");
+      expect(busy.description).toContain("too many passwords");
+      expect(busy.details.error).toBe(error);
+    });
+
+    it("should say the Core is unreachable when a busy Core goes down", () => {
+      const config = createConfig({ escalateAfter: 1 });
+      const busy = apply(config, {
+        type: "check.failure",
+        error: new BusyError("too many password checks"),
+        attempt: 1,
+      });
+      expect(busy.message).toEqual("Core is busy");
+      const error = new Unreachable({ message: "server down" });
+      const down = lifecycle.reduce(
+        busy,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(down)).toEqual("unreachable");
+      expect(down.message).toEqual("Cannot reach Core");
+      expect(down.description).toEqual("server down");
+      expect(down.details.error).toBe(error);
     });
 
     it("should store the session key on auth success", () => {

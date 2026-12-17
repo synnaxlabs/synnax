@@ -12,6 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax.ni.chassis import actions_gen
 from synnax.ni.chassis.actions_gen import Action
 from synnax.ni.chassis.types_gen import (
     Chassis,
@@ -161,6 +162,17 @@ class Client:
         """
         req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/ni/chassis/dispatch", req, Empty)
+
+    def rename(self, key: Key, name: str) -> None:
+        """Renames an NI chassis.
+
+        :param key: The key of the chassis.
+        :param name: The new name of the chassis.
+        :raises NotFoundError: If no chassis has the key.
+        :raises ValidationError: If the name is empty.
+        """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes NI chassis.

@@ -35,4 +35,11 @@ describe("fromGradient", () => {
     expect(color.fromGradient(STOPS, 5)).toEqual([128, 0, 0, 1]);
     expect(color.fromGradient(STOPS, 15)).toEqual([0, 0, 128, 1]);
   });
+
+  it("should not change the order of the given stops", () => {
+    const stops = [...STOPS].reverse();
+    const before = [...stops];
+    expect(color.fromGradient(stops, 5)).toEqual([128, 0, 0, 1]);
+    expect(stops).toEqual(before);
+  });
 });

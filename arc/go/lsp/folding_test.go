@@ -87,7 +87,7 @@ var _ = Describe("FoldingRange", func() {
 				server,
 				ctx,
 				uri,
-				"sequence main {\n\tstage first {\n\t}\n}",
+				"sequence main() {\n\tstage first {\n\t}\n}",
 			)
 
 			ranges := MustSucceed(
@@ -134,7 +134,7 @@ var _ = Describe("FoldingRange", func() {
 				server,
 				ctx,
 				uri,
-				"sequence main {\n\tstage first {\n\t}\n\tstage second {\n\t}\n}",
+				"sequence main() {\n\tstage first {\n\t}\n\tstage second {\n\t}\n}",
 			)
 
 			ranges := MustSucceed(
