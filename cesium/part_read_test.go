@@ -335,7 +335,7 @@ var _ = Describe("Clock parts", func() {
 			Eventually(func() error {
 				_, err := db.Read(ctx, (8 * telem.SecondTS).SpanRange(telem.Second), 1)
 				return err
-			}).Should(MatchError(os.ErrNotExist))
+			}).Should(MatchError(place.ErrCorrupt))
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:        telem.TimeRangeMax,
 				Channels:      []cesium.ChannelKey{2},
@@ -343,9 +343,9 @@ var _ = Describe("Clock parts", func() {
 			}))
 			DeferCleanup(iter.Close)
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
-			Expect(iter.Error()).To(MatchError(os.ErrNotExist))
+			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
 			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
-			Expect(iter.Error()).To(MatchError(os.ErrNotExist))
+			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
 			Expect(iter.Valid()).To(BeFalse())
 			Expect(mem.Rename("held", part)).To(Succeed())
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
@@ -1074,7 +1074,7 @@ var _ = Describe("Clock discovery after a failed part read", func() {
 			part := db.parts()[0]
 			Expect(db.fs.Rename(part, "held")).To(Succeed())
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
-			Expect(iter.Error()).To(MatchError(os.ErrNotExist))
+			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
 			Expect(db.fs.Rename("held", part)).To(Succeed())
 			remove := func(clock cesium.ChannelKey, i int) {
 				GinkgoHelper()
@@ -1088,14 +1088,14 @@ var _ = Describe("Clock discovery after a failed part read", func() {
 			}
 			Expect(db.fs.Rename(part, "held")).To(Succeed())
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
-			Expect(iter.Error()).To(MatchError(os.ErrNotExist))
+			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
 			Expect(db.fs.Rename("held", part)).To(Succeed())
 			if retry {
 				iter.SeekFirst(ctx)
 			}
 			switch {
 			case !retry:
-				Expect(iter.Close()).To(MatchError(os.ErrNotExist))
+				Expect(iter.Close()).To(MatchError(place.ErrCorrupt))
 			case cut:
 				Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
 				Expect(iter.Error()).To(MatchError(index.ErrDiscontinuous))
@@ -1148,7 +1148,7 @@ var _ = Describe("Two windows on the same clock", func() {
 				Bounds:   slot(0).Range(slot(1)),
 			}))
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			Expect(iter.Error()).To(MatchError(os.ErrNotExist))
+			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
 			Expect(MustBeOk(errors.AsType[cesium.ChannelError](iter.Error())).Key).
 				To(Equal(data2))
 			Expect(db.fs.Rename("held", parts[1])).To(Succeed())
@@ -1159,7 +1159,7 @@ var _ = Describe("Two windows on the same clock", func() {
 				Expect(iter.Value().Get(key).Series[0].Data).
 					To(Equal(first.Get(key).Series[0].Data))
 			}
-			Expect(iter.Error()).To(MatchError(os.ErrNotExist))
+			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
 			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			Expect(iter.Value().Get(data2).Series).To(HaveLen(1))
@@ -1242,7 +1242,7 @@ var _ = Describe("A clock first found during a failed freeze", func() {
 				// Neither window can name the old clock on the first load.
 				Expect(db.fs.Rename(parts[4], "initial")).To(Succeed())
 				Expect(iter.SeekFirst(ctx)).To(BeFalse())
-				Expect(iter.Error()).To(MatchError(os.ErrNotExist))
+				Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
 				Expect(db.fs.Rename("initial", parts[4])).To(Succeed())
 			}
 			deleteKeys(db.DB, data1)
@@ -1262,7 +1262,7 @@ var _ = Describe("A clock first found during a failed freeze", func() {
 			iter.SetBounds(bounds(1))
 			for range 2 {
 				Expect(iter.SeekFirst(ctx)).To(BeTrue())
-				Expect(iter.Error()).To(MatchError(os.ErrNotExist))
+				Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
 				Expect(MustBeOk(errors.AsType[cesium.ChannelError](iter.Error())).Key).
 					To(Equal(data1))
 				Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
@@ -1701,7 +1701,7 @@ var _ = Describe("Claims in a stretch over parts", func() {
 		// Wait until the start of a writer in the first session reads part 1.
 		Expect(mem.Rename(partFile, "held")).To(Succeed())
 		Eventually(func() error { return openAt(15 * telem.SecondTS) }).
-			Should(MatchError(os.ErrNotExist))
+			Should(MatchError(place.ErrCorrupt))
 		Expect(mem.Rename("held", partFile)).To(Succeed())
 		Expect(openAt(27 * telem.SecondTS)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
