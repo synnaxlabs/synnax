@@ -1866,6 +1866,52 @@ var _ = Describe("Read", func() {
 		})
 
 		It("Should keep a data file at its start inside a group of equal stamps when "+
+			"its own count ends at the last stamp before its end", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+			root.pointers(1, old{10, 51, 1, 0, 56})
+			root.channel(data(telem.Uint8T))
+			// A writer of only the data channel opened at 31, so file 2 holds the
+			// samples of 40 and 50.
+			root.file(2, 1, []byte{1, 2, 3})
+			root.file(2, 2, []byte{4, 5})
+			root.pointers(2, old{10, 31, 1, 0, 3}, old{31, 51, 2, 0, 2})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(40)),
+				HaveField("Last", telem.TimeStamp(50)),
+				HaveField("Offset", uint32(0)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(warned(onRepeats)).To(BeEmpty())
+		})
+
+		It("Should read a text file that a write goes on in inside a group of equal "+
+			"stamps as the old layout does when a walk counted the file before it",
+			func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+				// The index has a hole from 21 to 30, so the conversion walks file 1.
+				root.pointers(1, old{10, 21, 1, 0, 16}, old{30, 51, 1, 16, 40})
+				root.channel(data(telem.StringT))
+				first, second := strs("a", "b", "c"), strs("d", "e", "f", "g")
+				root.file(2, 1, first)
+				root.file(2, 2, second)
+				root.pointers(
+					2,
+					old{10, 31, 1, 0, uint32(len(first))},
+					old{31, 51, 2, 0, uint32(len(second))},
+				)
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+					HaveField("First", telem.TimeStamp(40)),
+					HaveField("Offset", uint32(0)),
+				)))
+				Expect(warned(onRepeats)).To(BeEmpty())
+			},
+		)
+
+		It("Should keep a data file at its start inside a group of equal stamps when "+
 			"the text file before it takes a sample for each stamp", func() {
 			root.channel(idx(1))
 			root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))

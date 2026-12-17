@@ -757,10 +757,11 @@ func (s *splitter) place(d pointer) (spot, uint32, error) {
 // and whether that place is sure. A write that goes on in a new file inside a group of
 // equal stamps t puts its first samples on t, 1 ns below the start of d and right after
 // the last sample of the pointer before d. So the count from a sure pointer before d
-// that ends where d starts proves the place of d, inside the group or at from. Else d
-// starts at from, and that is sure when a stamp is at its start, or when d is whole and
-// starts where index pointer from.k starts, as one write that opened before its first
-// stamp leaves them.
+// that ends where d starts proves the place of d, inside the group or at from, when the
+// count of d from there reaches its last stamp. Text has no such count. Else d starts
+// at from, and that is sure when a stamp is at its start, or when d is whole and starts
+// where index pointer from.k starts, as one write that opened before its first stamp
+// leaves them.
 func (s *splitter) repeats(d pointer, from spot) (placed, error) {
 	at := placed{k: from.k, pos: from.pos, sure: from.first == d.start}
 	if from.pos == 0 && from.k < len(s.c.ptrs) && d.tear == 0 &&
@@ -768,7 +769,8 @@ func (s *splitter) repeats(d pointer, from spot) (placed, error) {
 		at.sure = true
 	}
 	prev := s.prev
-	if at.sure || from.k == len(s.c.ptrs) || d.start == 0 || !prev.sure ||
+	if at.sure || s.density == 0 || from.k == len(s.c.ptrs) || d.start == 0 ||
+		!prev.sure ||
 		!prev.counted || prev.filled || prev.d.cut || prev.d.tear > 0 ||
 		prev.d.end != d.start {
 		return at, nil
@@ -788,6 +790,14 @@ func (s *splitter) repeats(d pointer, from spot) (placed, error) {
 	}
 	for _, p := range []uint32{pos - 1, pos} {
 		if t, err := s.stampAt(k, p); err != nil || t != d.start-1 {
+			return at, err
+		}
+	}
+	// A writer opened at the end of prev, after the group, leaves d too few samples to
+	// reach its last stamp from pos.
+	n, _ := s.counted(d)
+	if j, q, ok := s.c.at(k, pos, max(n, 1)-1); ok {
+		if t, err := s.stampAt(j, q); err != nil || t != 0 && t < d.end-1 {
 			return at, err
 		}
 	}
