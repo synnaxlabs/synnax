@@ -1478,6 +1478,14 @@ describe("toString", () => {
     ).toBe('ERROR: failed\n\nDetails:\n{\n  "code": 7\n}');
   });
 
+  it("should render the timestamp of a status that has one", () => {
+    const time = TimeStamp.seconds(5);
+    const s = status.create({ variant: "info", message: "connected", time });
+    expect(status.toString(s, { includeTimestamp: true })).toBe(
+      `INFO: connected (${time.toString("dateTime", "local")})`,
+    );
+  });
+
   it("should render a crude status with no timestamp", () => {
     expect(
       status.toString(
