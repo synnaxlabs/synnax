@@ -17,6 +17,7 @@ import (
 	"cmp"
 	"iter"
 	"slices"
+	"sort"
 
 	"github.com/synnaxlabs/x/telem"
 )
@@ -50,6 +51,9 @@ type Segment struct {
 	Length, TailCRC uint32
 	// Pointers are the committed ranges, in stream order.
 	Pointers Pointers
+	// Part is the identity of a part that holds the record of the sealed segment as it
+	// is, or 0. A reader may read the pointers of the segment from that part.
+	Part uint64
 }
 
 // Channel is the state of one key. A Channel that the state publishes never changes.
@@ -247,11 +251,7 @@ func (c *Channel) segment(id uint64) *Segment {
 			return &c.open[i]
 		}
 	}
-	i, _ := slices.BinarySearchFunc(
-		c.sealed,
-		id,
-		func(s Segment, id uint64) int { return cmp.Compare(s.ID, id) },
-	)
+	i := sort.Search(len(c.sealed), func(i int) bool { return c.sealed[i].ID >= id })
 	return &c.sealed[i]
 }
 

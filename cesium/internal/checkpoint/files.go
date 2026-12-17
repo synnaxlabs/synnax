@@ -13,6 +13,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,7 +117,7 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 // as Read does a head. It returns the channels of the part, and an error that wraps
 // place.ErrCorrupt when the part is not the one that the head names.
 func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
-	h, b, err := partFormat.load(fs, partName(p.ID), p.ID)
+	h, b, err := partFormat.load(fs, PartName(p.ID), p.ID)
 	var bd body
 	if err == nil {
 		bd, err = partFormat.parse(b, h)
@@ -135,6 +136,19 @@ func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 		)
 	}
 	return bd.channels, nil
+}
+
+// Only a bare EOF means the file ended. A joined error carries another failure.
+func bareEOF(err error) bool {
+	return reflect.ValueOf(io.EOF).Equal(reflect.ValueOf(err))
+}
+
+func readFullAt(f xfs.File, b []byte, off uint64) error {
+	_, err := f.ReadAt(b, int64(off))
+	if err != nil && bareEOF(err) {
+		return io.ErrUnexpectedEOF
+	}
+	return err
 }
 
 // load reads and checks the file name of the head of generation file, or of the part of
@@ -162,11 +176,7 @@ func (f *format) load(
 		if lo == hi {
 			return nil
 		}
-		_, err := handle.ReadAt(b[lo:hi], int64(lo))
-		if errors.Is(err, io.EOF) {
-			err = io.ErrUnexpectedEOF
-		}
-		return err
+		return readFullAt(handle, b[lo:hi], lo)
 	}
 	if err = readRange(0, uint64(len(b))); err != nil {
 		return h, b, err
@@ -216,7 +226,7 @@ func readParts(fs xfs.FS, generation uint64) (set.Set[uint64], error) {
 	if err != nil {
 		return nil, err
 	}
-	secs, err := headFormat.sectionsOf(b, h)
+	secs, err := headFormat.sectionsOf(b[h.table:h.chunks], h)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +341,7 @@ func removeParts(fs xfs.FS, parts, kept set.Set[uint64]) error {
 	var errs []error
 	for _, id := range slices.Sorted(maps.Keys(parts)) {
 		if !kept.Contains(id) {
-			errs = append(errs, fs.Remove(partName(id)))
+			errs = append(errs, fs.Remove(PartName(id)))
 		}
 	}
 	if len(errs) == 0 {
