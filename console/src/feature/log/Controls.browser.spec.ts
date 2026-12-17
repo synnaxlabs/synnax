@@ -101,8 +101,11 @@ type Store = Awaited<ReturnType<typeof renderLog>>["store"];
 const searchIn = (store: Store, key: string): Session.Log.SearchState | undefined =>
   documentIn(store.getState()[Session.Log.SLICE_NAME], key)?.search;
 
+const searchToggle = async (): Promise<HTMLElement> =>
+  await screen.findByRole("button", { name: "Search" });
+
 const openSearch = async (text: string): Promise<void> => {
-  fireEvent.click(await screen.findByRole("button", { name: "Search" }));
+  fireEvent.click(await searchToggle());
   fireEvent.change(screen.getByLabelText("Search text"), { target: { value: text } });
 };
 
@@ -135,6 +138,46 @@ describe("log/Controls search", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close search" }));
     await waitFor(() => expect(searchIn(store, key)?.text).toBe(""));
     expect(screen.queryByLabelText("Search text")).toBeNull();
+  });
+
+  it("should keep the row 1 buttons in place when the search opens", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    const toggle = await searchToggle();
+    const pause = screen.getByRole("button", { name: "Pause scrolling" });
+    const before = [toggle.getBoundingClientRect(), pause.getBoundingClientRect()];
+    await openSearch("err");
+    expect([toggle.getBoundingClientRect(), pause.getBoundingClientRect()]).toEqual(
+      before,
+    );
+  });
+
+  it("should press the search toggle while the search is open", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    const toggle = await searchToggle();
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await openSearch("err");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("should end the search on a second press of the search toggle", async () => {
+    const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    fireEvent.click(await searchToggle());
+    await waitFor(() => expect(searchIn(store, key)?.text).toBe(""));
+    expect(screen.queryByLabelText("Search text")).toBeNull();
+    expect((await searchToggle()).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("should draw the close button with the border of the other buttons", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    const close = getComputedStyle(
+      screen.getByRole("button", { name: "Close search" }),
+    );
+    const regex = getComputedStyle(screen.getByRole("button", { name: "Use regex" }));
+    expect(close.borderTopWidth).not.toBe("0px");
+    expect(close.borderTopWidth).toBe(regex.borderTopWidth);
+    expect(close.borderTopStyle).toBe(regex.borderTopStyle);
   });
 
   it("should end the search on Escape", async () => {

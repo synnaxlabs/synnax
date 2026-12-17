@@ -26,33 +26,19 @@ import { Session } from "@/session";
 // Keeps a press or a copy in the search box from reaching the log around it.
 const stopPropagation = (e: React.SyntheticEvent): void => e.stopPropagation();
 
-// A button that opens a box to find and filter the lines of a log.
-const Search = (): ReactElement => {
+interface SearchProps {
+  onClose: () => void;
+}
+
+// The box that finds and filters the lines of a log.
+const Search = ({ onClose }: SearchProps): ReactElement => {
   const key = Base.useKey();
   const dispatch = Session.useDispatch();
   const search = Session.Log.useSelectSearch();
   const searchedTo = Base.useSearchedTo();
-  // A stored search shows, so the lines it hides are never a surprise.
-  const [open, setOpen] = useState(search.text !== "");
   const set = (change: Partial<Session.Log.SearchState>): void => {
     dispatch(Session.Log.setSearch({ key, ...change }));
   };
-  const close = (): void => {
-    set({ text: "" });
-    setOpen(false);
-  };
-  if (!open)
-    return (
-      <Button.Button
-        size="small"
-        onClick={() => setOpen(true)}
-        tooltip="Search"
-        tooltipLocation={location.BOTTOM_LEFT}
-        aria-label="Search"
-      >
-        <Icon.Search />
-      </Button.Button>
-    );
   const invalid = Base.search.invalid(search);
   return (
     <Flex.Box
@@ -75,7 +61,7 @@ const Search = (): ReactElement => {
           aria-label="Search text"
           status={invalid ? "error" : undefined}
           onKeyDown={(e) => {
-            if (e.key === "Escape") close();
+            if (e.key === "Escape") onClose();
           }}
         />
         <Button.Toggle
@@ -98,8 +84,7 @@ const Search = (): ReactElement => {
         </Button.Toggle>
         <Button.Button
           size="small"
-          variant="text"
-          onClick={close}
+          onClick={onClose}
           tooltip={
             <Text.Text level="small" color={11}>
               Close
@@ -126,35 +111,55 @@ export const Controls = (): ReactElement => {
   const hold = Session.Log.useSelectHold();
   const unread = Base.useUnread();
   const dispatch = Session.useDispatch();
+  const search = Session.Log.useSelectSearch();
+  // A stored search shows, so the lines it hides are never a surprise.
+  const [searchOpen, setSearchOpen] = useState(search.text !== "");
+  const closeSearch = (): void => {
+    dispatch(Session.Log.setSearch({ key, text: "" }));
+    setSearchOpen(false);
+  };
   const handleHoldChange = (hold: boolean): void => {
     dispatch(Session.Log.setHold({ key, hold }));
   };
   return (
-    <Vis.Controls x align="start">
-      <Search />
-      <Button.Toggle
-        value={hold}
-        onChange={handleHoldChange}
-        size="small"
-        aria-label="Pause scrolling"
-        className={CSS.cls(hold && Vis.CONTROLS_PINNED_CLASS)}
-        tooltipLocation={location.BOTTOM_LEFT}
-        tooltip={
-          <Text.Text level="small" color={11}>
-            {`${hold ? "Resume" : "Pause"} scrolling`}
-            <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
-          </Text.Text>
-        }
-      >
-        {hold ? <Icon.Play /> : <Icon.Pause />}
-        {hold && unread && (
-          <span
-            role="img"
-            aria-label="New lines"
-            className={CSS.BE("log-controls", "unread")}
-          />
-        )}
-      </Button.Toggle>
+    <Vis.Controls y align="end">
+      <Flex.Box x gap="small">
+        <Button.Toggle
+          value={searchOpen}
+          onChange={(open) => (open ? setSearchOpen(true) : closeSearch())}
+          size="small"
+          className={CSS.cls(search.text !== "" && Vis.CONTROLS_PINNED_CLASS)}
+          tooltip="Search"
+          tooltipLocation={location.BOTTOM_LEFT}
+          aria-label="Search"
+        >
+          <Icon.Search />
+        </Button.Toggle>
+        <Button.Toggle
+          value={hold}
+          onChange={handleHoldChange}
+          size="small"
+          aria-label="Pause scrolling"
+          className={CSS.cls(hold && Vis.CONTROLS_PINNED_CLASS)}
+          tooltipLocation={location.BOTTOM_LEFT}
+          tooltip={
+            <Text.Text level="small" color={11}>
+              {`${hold ? "Resume" : "Pause"} scrolling`}
+              <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
+            </Text.Text>
+          }
+        >
+          {hold ? <Icon.Play /> : <Icon.Pause />}
+          {hold && unread && (
+            <span
+              role="img"
+              aria-label="New lines"
+              className={CSS.BE("log-controls", "unread")}
+            />
+          )}
+        </Button.Toggle>
+      </Flex.Box>
+      {searchOpen && <Search onClose={closeSearch} />}
     </Vis.Controls>
   );
 };
