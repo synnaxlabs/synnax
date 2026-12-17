@@ -55,6 +55,17 @@ describe("line motion", () => {
     expect(t.marks.getAttribute("opacity")).toBe("0");
     expect(t.glow.getAttribute("opacity")).toBe("0");
   });
+  it("should discard motion and glow when the line loses data", () => {
+    const m = new Flow.Motion(),
+      t = createTrack();
+    m.update(t, sample, false);
+    m.update(t, { ...sample, fraction: -1 }, false);
+    m.reset();
+    expect(m.step(100)).toBe(false);
+    expect(m.update(t, { ...sample, fraction: 0 }, false)).toBe(false);
+    expect(t.marks.getAttribute("opacity")).toBe("0");
+    expect(t.glow.getAttribute("opacity")).toBe("0");
+  });
   it("should freeze stale marks at 40% and respect reduced motion", () => {
     const m = new Flow.Motion(),
       t = createTrack();

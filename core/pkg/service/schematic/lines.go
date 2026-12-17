@@ -22,6 +22,7 @@ func Lines() []symbol.Builtin {
 		Match:       symbol.Matcher{Variant: symbol.ExactMatcher{}},
 		Default:     2,
 	}}
+	active := symbol.BuiltinActive(enumeration.SwitchKey)
 	rate := symbol.BuiltinNumber("rate", "Rate")
 	line := func(kind EdgeConfigType, states ...symbol.State) symbol.Builtin {
 		return symbol.Builtin{
@@ -31,11 +32,11 @@ func Lines() []symbol.Builtin {
 		}
 	}
 	return []symbol.Builtin{
-		line(PipeEdgeConfigType, contents, rate),
-		line(JacketedEdgeConfigType, contents, rate),
-		line(HoseEdgeConfigType, contents, rate),
-		line(HydraulicEdgeConfigType, contents, rate),
-		line(PneumaticEdgeConfigType, contents, rate),
+		line(PipeEdgeConfigType, active, rate, contents),
+		line(JacketedEdgeConfigType, active, rate, contents),
+		line(HoseEdgeConfigType, active, rate, contents),
+		line(HydraulicEdgeConfigType, active, rate, contents),
+		line(PneumaticEdgeConfigType, active, rate, contents),
 		line(CapillaryEdgeConfigType, contents),
 		line(ElectricEdgeConfigType, rate),
 		line(ConnectionEdgeConfigType, rate),
@@ -45,8 +46,8 @@ func Lines() []symbol.Builtin {
 	}
 }
 
-func overridesContents(b StateBinding) bool {
-	return b.Key == "contents" &&
+func overridesLineEnumeration(b StateBinding) bool {
+	return (b.Key == "contents" || b.Key == "active") &&
 		(b.Enumeration != nil || b.Match != nil || b.Default != nil)
 }
 

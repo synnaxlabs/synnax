@@ -187,7 +187,7 @@ func (s *Service) fitLines(sch *Schematic) error {
 		kept, changed := dropOrphanStates(bindings, s.lines[kind].States)
 		for j := range kept {
 			b := &kept[j]
-			if overridesContents(*b) {
+			if overridesLineEnumeration(*b) {
 				b.Enumeration, b.Match, b.Default = nil, nil, nil
 				changed = true
 			}

@@ -78,9 +78,10 @@
 ## Live lines
 
 - A line with no source keeps its static look. In Telemetry, set a state to a local
-  value or read it from a channel. Tubes take Contents and Rate. A capillary takes
-  Contents only. Vacuum, power, electric signal and connection take Rate. Data takes
-  Messages.
+  value or read it from a channel. Tubes show State and Rate together before Contents.
+  State on alone moves the marks at nominal speed. Rate alone sets speed and direction.
+  With both, State off stops the marks. A capillary takes Contents only. Vacuum, power,
+  electric signal and connection take Rate. Data takes Messages.
 - Empty clears the bore and stops motion. Gas, liquid and two phase tint the bore at
   10%, 30% and 20%. A missing reading or deleted channel turns the line gray.
 - The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
@@ -167,8 +168,10 @@
 
 ## Pumps
 
-- Rate drives the moving parts of a pump. Reverse flow reverses the mechanism. The
-  casing and ports stay still.
+- State turns a pump on and moves its mechanism at nominal speed. An optional Rate sets
+  speed and direction while State is on. A negative rate reverses the motion. Rate alone
+  never turns a pump on. Default sets only the static appearance. Show both sources
+  together before the enumeration and default. The casing and ports stay still.
 
 - A pump's casing is its pipe: the pipe walls swell around the part that works, through
   3 px fillets, and meet the walls of its pipe at any width and scale. Each port opens

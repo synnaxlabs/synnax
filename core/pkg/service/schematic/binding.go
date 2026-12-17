@@ -326,8 +326,12 @@ func checkStateBindings(
 					"a line takes no commands",
 				)
 			}
-			if overridesContents(b) {
-				return invalid(p, "a line reads contents from the built-in enumeration")
+			if overridesLineEnumeration(b) {
+				return invalid(
+					p,
+					"a line reads %s from the built-in enumeration",
+					b.Key,
+				)
 			}
 		}
 		if err := checkOverrides(b, st); err != nil {

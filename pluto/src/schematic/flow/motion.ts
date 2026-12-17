@@ -129,6 +129,13 @@ export class Motion {
   private sample?: Sample;
   private track?: Track;
 
+  /** Start the next reading at its own speed after the line loses flow data. */
+  reset(): void {
+    this.track = undefined;
+    this.sample = undefined;
+    this.light = 0;
+  }
+
   update(track: Track, sample: Sample, reduced: boolean): boolean {
     const { fraction, stale, glow } = sample;
     const target = speed(fraction, track.vacuum == null ? 66 : 24);

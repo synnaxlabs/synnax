@@ -175,7 +175,7 @@ export const createFamilyState = (
   family: FamilyKey,
   key: string = ACTIVE,
   name: string = "State",
-): schematic.symbol.State => ({
+): schematic.symbol.EnumerationState => ({
   type: "enumeration",
   key,
   name,
