@@ -201,22 +201,27 @@ bool read_header(
     len = *p++;
     if (len & 0x80) {
         const size_t n = len & 0x7F;
-        if (n == 0 || n > 4 || static_cast<size_t>(end - p) < n) return false;
+        if (n == 0 || n > 4 || std::cmp_less(end - p, n)) return false;
         len = 0;
         for (size_t i = 0; i < n; i++)
             len = len << 8 | *p++;
     }
-    return len <= static_cast<size_t>(end - p);
+    return std::cmp_less_equal(len, end - p);
 }
 
-/// @brief moves p past a DER element of the given tag.
-/// @returns false when the element is of another tag or does not end by end.
-bool skip_element(const unsigned char *&p, const unsigned char *end, const int want) {
+/// @returns the whole DER element at p, with its tag and length, and moves p past it,
+/// or nothing when the element has another tag or does not end by end.
+std::optional<std::string_view>
+read_element(const unsigned char *&p, const unsigned char *end, const int want) {
+    const unsigned char *start = p;
     int tag = 0;
     size_t len = 0;
-    if (!read_header(p, end, tag, len) || tag != want) return false;
+    if (!read_header(p, end, tag, len) || tag != want) return std::nullopt;
     p += len;
-    return true;
+    return std::string_view(
+        reinterpret_cast<const char *>(start),
+        static_cast<size_t>(p - start)
+    );
 }
 
 /// @returns a DER encoded OID as a dotted string.
@@ -231,7 +236,7 @@ std::optional<std::string> dotted_oid(const std::string_view der) {
     }
     std::array<char, 128> dotted{};
     const int n = OBJ_obj2txt(dotted.data(), dotted.size(), obj.get(), 1);
-    if (n <= 0 || static_cast<size_t>(n) >= dotted.size()) return std::nullopt;
+    if (n <= 0 || std::cmp_greater_equal(n, dotted.size())) return std::nullopt;
     return std::string(dotted.data(), n);
 }
 
@@ -252,23 +257,23 @@ std::optional<std::vector<Attribute>> read_attributes(const std::string_view der
             if (!read_header(p, set_end, tag, len) || tag != SEQUENCE)
                 return std::nullopt;
             const unsigned char *const attr_end = p + len;
-            const unsigned char *const oid_start = p;
-            if (!skip_element(p, attr_end, V_ASN1_OBJECT)) return std::nullopt;
-            const std::string_view oid(
-                reinterpret_cast<const char *>(oid_start),
-                static_cast<size_t>(p - oid_start)
-            );
+            const auto oid = read_element(p, attr_end, V_ASN1_OBJECT);
+            if (!oid) return std::nullopt;
             const unsigned char *const value_start = p;
             if (!read_header(p, attr_end, tag, len)) return std::nullopt;
-            auto dotted = dotted_oid(oid);
+            auto dotted = dotted_oid(*oid);
             if (!dotted) return std::nullopt;
             Attribute attr{.oid = std::move(*dotted)};
             const std::string_view value(reinterpret_cast<const char *>(p), len);
             auto text = decode_text(tag, value);
-            // Go refuses the whole certificate here. The raw bytes keep a name such as
-            // CN=PLC_01 readable.
-            if (!text && text_tag(tag) && strings::valid_utf8(value))
+            // Go refuses the whole certificate here, and the Core then keeps the bytes
+            // of the value when they are UTF-8, such as CN=PLC_01, and leaves the
+            // value out when they are not.
+            if (!text && text_tag(tag)) {
+                p = attr_end;
+                if (!strings::valid_utf8(value)) continue;
                 text = std::string(value);
+            }
             if (text) {
                 attr.value = std::move(*text);
             } else {
@@ -321,13 +326,8 @@ std::string escape(const std::string &value) {
 
 /// @returns the name in the form of Go's pkix.Name.String(), which the Core stores,
 /// or nothing when the encoding is not valid.
-std::optional<std::string> format_name(const X509_NAME *name) {
-    const unsigned char *der = nullptr;
-    size_t der_len = 0;
-    if (X509_NAME_get0_der(name, &der, &der_len) != 1) return std::nullopt;
-    const auto attrs = read_attributes(
-        std::string_view(reinterpret_cast<const char *>(der), der_len)
-    );
+std::optional<std::string> format_name(const std::string_view der) {
+    const auto attrs = read_attributes(der);
     if (!attrs) return std::nullopt;
     using RDN = std::vector<std::pair<std::string, std::string>>;
     std::vector<RDN> rdns;
@@ -357,6 +357,79 @@ std::optional<std::string> format_name(const X509_NAME *name) {
         }
     }
     return out;
+}
+
+/// @returns the DER encoding of a name.
+std::string_view name_der(const X509_NAME *name) {
+    const unsigned char *der = nullptr;
+    size_t len = 0;
+    if (X509_NAME_get0_der(name, &der, &len) != 1) return {};
+    return {reinterpret_cast<const char *>(der), len};
+}
+
+/// @brief the parts of a DER certificate that the Core reads when Go refuses the
+/// certificate, each as a whole DER element.
+struct Parts {
+    std::string_view issuer;
+    std::string_view subject;
+    std::string_view not_before;
+    std::string_view not_after;
+    std::string_view key;
+};
+
+/// @returns a UTCTime or GeneralizedTime element, and moves p past it.
+std::optional<std::string_view>
+read_time(const unsigned char *&p, const unsigned char *end) {
+    if (p < end && *p == V_ASN1_UTCTIME) return read_element(p, end, V_ASN1_UTCTIME);
+    return read_element(p, end, V_ASN1_GENERALIZEDTIME);
+}
+
+/// @returns the parts of a certificate that OpenSSL refuses, such as for a name that
+/// is not valid UTF-8, or nothing when der does not hold them.
+std::optional<Parts> read_parts(const std::string_view der) {
+    const auto *p = reinterpret_cast<const unsigned char *>(der.data());
+    const unsigned char *const end = p + der.size();
+    int tag = 0;
+    size_t len = 0;
+    if (!read_header(p, end, tag, len) || tag != SEQUENCE || p + len != end ||
+        !read_header(p, end, tag, len) || tag != SEQUENCE)
+        return std::nullopt;
+    const unsigned char *const tbs_end = p + len;
+    constexpr int VERSION = V_ASN1_CONTEXT_SPECIFIC | V_ASN1_CONSTRUCTED;
+    if (p < tbs_end && *p == VERSION && !read_element(p, tbs_end, VERSION))
+        return std::nullopt;
+    if (!read_element(p, tbs_end, V_ASN1_INTEGER) ||
+        !read_element(p, tbs_end, SEQUENCE))
+        return std::nullopt;
+    const auto issuer = read_element(p, tbs_end, SEQUENCE);
+    if (!issuer || !read_header(p, tbs_end, tag, len) || tag != SEQUENCE)
+        return std::nullopt;
+    const unsigned char *const validity_end = p + len;
+    const auto not_before = read_time(p, validity_end);
+    const auto not_after = read_time(p, validity_end);
+    const auto subject = read_element(p, tbs_end, SEQUENCE);
+    const auto key = read_element(p, tbs_end, SEQUENCE);
+    if (!not_before || !not_after || !subject || !key) return std::nullopt;
+    return Parts{*issuer, *subject, *not_before, *not_after, *key};
+}
+
+/// @returns a DER time as a Timestamp, clamped as to_timestamp clamps it.
+std::optional<telem::Timestamp> der_timestamp(const std::string_view der) {
+    const auto *p = reinterpret_cast<const unsigned char *>(der.data());
+    const Owned<ASN1_TIME, ASN1_TIME_free> time(
+        d2i_ASN1_TIME(nullptr, &p, static_cast<long>(der.size()))
+    );
+    if (time == nullptr) return std::nullopt;
+    return to_timestamp(time.get());
+}
+
+/// @returns the size in bits of a DER public key, or 0 when OpenSSL cannot read it.
+size_t key_bits(const std::string_view der) {
+    const auto *p = reinterpret_cast<const unsigned char *>(der.data());
+    const Owned<EVP_PKEY, EVP_PKEY_free> key(
+        d2i_PUBKEY(nullptr, &p, static_cast<long>(der.size()))
+    );
+    return key == nullptr ? 0 : EVP_PKEY_get_bits(key.get());
 }
 
 /// @returns the first URI in the subject alternative name, or an empty string.
@@ -394,6 +467,27 @@ std::optional<std::string> pem_to_der(const std::string_view data) {
     OPENSSL_free(header);
     OPENSSL_free(der);
     return out;
+}
+
+/// @returns the first PEM block of key whose type ends in PRIVATE KEY, so blocks
+/// before it, such as EC PARAMETERS or a CERTIFICATE, are skipped as the Core skips
+/// them. Returns key itself when it holds no such block.
+std::string_view private_key_block(const std::string_view key) {
+    constexpr std::string_view BEGIN = "-----BEGIN ";
+    constexpr std::string_view DASHES = "-----";
+    for (auto start = key.find(BEGIN); start != std::string_view::npos;
+         start = key.find(BEGIN, start + 1)) {
+        const auto label_start = start + BEGIN.size();
+        const auto label_end = key.find(DASHES, label_start);
+        if (label_end == std::string_view::npos) break;
+        const auto label = key.substr(label_start, label_end - label_start);
+        if (!label.ends_with("PRIVATE KEY")) continue;
+        const std::string footer = "-----END " + std::string(label) + "-----";
+        const auto end = key.find(footer, label_end);
+        if (end == std::string_view::npos) break;
+        return key.substr(start, end + footer.size() - start);
+    }
+    return key;
 }
 
 /// @brief marks that a decoder asked for a password, and gives it none.
@@ -442,15 +536,37 @@ std::pair<Certificate, errors::Error> Certificate::parse(const std::string_view 
     const Owned<X509, X509_free> crt(
         d2i_X509(nullptr, &p, static_cast<long>(buf.size()))
     );
-    if (crt == nullptr)
-        return {
-            Certificate(),
-            errors::Error(INVALID, "Failed to parse certificate: " + openssl_message())
-        };
-    auto subject = format_name(X509_get_subject_name(crt.get()));
-    auto issuer = format_name(X509_get_issuer_name(crt.get()));
-    auto valid_from = to_timestamp(X509_get0_notBefore(crt.get()));
-    auto valid_to = to_timestamp(X509_get0_notAfter(crt.get()));
+    Certificate cert;
+    std::optional<std::string> subject;
+    std::optional<std::string> issuer;
+    std::optional<telem::Timestamp> valid_from;
+    std::optional<telem::Timestamp> valid_to;
+    if (crt != nullptr) {
+        cert.der_bytes.assign(buf.data(), static_cast<size_t>(p - start));
+        subject = format_name(name_der(X509_get_subject_name(crt.get())));
+        issuer = format_name(name_der(X509_get_issuer_name(crt.get())));
+        valid_from = to_timestamp(X509_get0_notBefore(crt.get()));
+        valid_to = to_timestamp(X509_get0_notAfter(crt.get()));
+        cert.san_uri = first_uri(crt.get());
+        const EVP_PKEY *key = X509_get0_pubkey(crt.get());
+        cert.public_key_bits = key == nullptr ? 0 : EVP_PKEY_get_bits(key);
+    } else {
+        // The Core reads the same parts when Go refuses a certificate.
+        const auto reason = openssl_message();
+        const auto parts = read_parts(buf);
+        if (!parts)
+            return {
+                Certificate(),
+                errors::Error(INVALID, "Failed to parse certificate: " + reason)
+            };
+        cert.der_bytes = buf;
+        subject = format_name(parts->subject);
+        issuer = format_name(parts->issuer);
+        valid_from = der_timestamp(parts->not_before);
+        valid_to = der_timestamp(parts->not_after);
+        cert.public_key_bits = key_bits(parts->key);
+    }
+    ERR_clear_error();
     if (!subject || !issuer || !valid_from || !valid_to)
         return {
             Certificate(),
@@ -459,16 +575,10 @@ std::pair<Certificate, errors::Error> Certificate::parse(const std::string_view 
                 "Failed to parse certificate: a name or a time is not valid."
             )
         };
-    Certificate cert;
-    cert.der_bytes.assign(buf.data(), static_cast<size_t>(p - start));
     cert.subject_name = std::move(*subject);
     cert.issuer_name = std::move(*issuer);
-    cert.san_uri = first_uri(crt.get());
     cert.valid_from = *valid_from;
     cert.valid_to = *valid_to;
-    const EVP_PKEY *key = X509_get0_pubkey(crt.get());
-    cert.public_key_bits = key == nullptr ? 0 : EVP_PKEY_get_bits(key);
-    ERR_clear_error();
     return {std::move(cert), errors::NIL};
 }
 
@@ -509,11 +619,12 @@ bool Certificate::valid_at(const telem::Timestamp time) const {
 
 errors::Error Certificate::check_key(const std::string &key) const {
     ERR_clear_error();
-    const auto *der = reinterpret_cast<const unsigned char *>(this->der_bytes.data());
-    const Owned<X509, X509_free> crt(
-        d2i_X509(nullptr, &der, static_cast<long>(this->der_bytes.size()))
+    const auto parts = read_parts(this->der_bytes);
+    if (!parts) return errors::Error(KEY_INVALID, "The certificate is not valid DER.");
+    const auto *key_der = reinterpret_cast<const unsigned char *>(parts->key.data());
+    const Owned<EVP_PKEY, EVP_PKEY_free> cert_key(
+        d2i_PUBKEY(nullptr, &key_der, static_cast<long>(parts->key.size()))
     );
-    if (crt == nullptr) return errors::Error(KEY_INVALID, openssl_message());
     EVP_PKEY *raw_pkey = nullptr;
     const Owned<OSSL_DECODER_CTX, OSSL_DECODER_CTX_free> decoder(
         OSSL_DECODER_CTX_new_for_pkey(
@@ -529,8 +640,9 @@ errors::Error Certificate::check_key(const std::string &key) const {
     if (decoder == nullptr) return errors::Error(KEY_INVALID, openssl_message());
     bool password_asked = false;
     OSSL_DECODER_CTX_set_passphrase_cb(decoder.get(), refuse_password, &password_asked);
-    const auto *data = reinterpret_cast<const unsigned char *>(key.data());
-    size_t len = key.size();
+    const auto block = private_key_block(key);
+    const auto *data = reinterpret_cast<const unsigned char *>(block.data());
+    size_t len = block.size();
     const bool decoded = OSSL_DECODER_from_data(decoder.get(), &data, &len) == 1;
     const Owned<EVP_PKEY, EVP_PKEY_free> pkey(raw_pkey);
     if (password_asked) {
@@ -548,7 +660,8 @@ errors::Error Certificate::check_key(const std::string &key) const {
     const Owned<EVP_PKEY_CTX, EVP_PKEY_CTX_free> ctx(
         EVP_PKEY_CTX_new_from_pkey(nullptr, pkey.get(), nullptr)
     );
-    const bool matches = EVP_PKEY_eq(X509_get0_pubkey(crt.get()), pkey.get()) == 1 &&
+    const bool matches = cert_key != nullptr &&
+                         EVP_PKEY_eq(cert_key.get(), pkey.get()) == 1 &&
                          ctx != nullptr && EVP_PKEY_pairwise_check(ctx.get()) == 1;
     ERR_clear_error();
     if (!matches)

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <string>
+#include <utility>
 
 #include "gtest/gtest.h"
 
@@ -159,22 +160,24 @@ TEST(CertificateTest, NonTextValuesMatchCore) {
     );
 }
 
-/// @brief it should print a name value that Go refuses as its bytes.
+/// @brief it should read a certificate whose names Go refuses as the Core reads it:
+/// a value keeps its bytes when they are UTF-8, and is left out when they are not.
 TEST(CertificateTest, NamesGoRefuses) {
     const auto plc = ASSERT_NIL_P(Certificate::parse(CERT_PLC));
     ASSERT_EQ(plc.subject(), "CN=PLC_01");
     ASSERT_EQ(plc.issuer(), "CN=PLC_01");
-}
-
-/// @brief it should refuse a certificate whose name does not decode to UTF-8, and name
-/// the cause.
-TEST(CertificateTest, NamesNotUtf8Refused) {
-    const auto [utf8, utf8_err] = Certificate::parse(CERT_BAD_UTF8);
-    ASSERT_MATCHES(utf8_err, INVALID);
-    ASSERT_EQ(utf8_err.data(), "Failed to parse certificate: invalid utf8string");
-    const auto [bmp, bmp_err] = Certificate::parse(CERT_BAD_BMP);
-    ASSERT_MATCHES(bmp_err, INVALID);
-    ASSERT_EQ(bmp_err.data(), "Failed to parse certificate: illegal characters");
+    for (const auto &[pem, name]: {
+             std::pair{CERT_BAD_UTF8, "CN=badutf8"},
+             std::pair{CERT_BAD_BMP, "CN=badbmp"},
+         }) {
+        const auto cert = ASSERT_NIL_P(Certificate::parse(pem));
+        ASSERT_EQ(cert.subject(), name);
+        ASSERT_EQ(cert.issuer(), name);
+        ASSERT_EQ(cert.not_before(), telem::Timestamp(1767225600000000000));
+        ASSERT_EQ(cert.not_after(), telem::Timestamp(1798761600000000000));
+        ASSERT_EQ(cert.key_bits(), 256);
+        ASSERT_EQ(cert.pem(), pem);
+    }
 }
 
 /// @brief it should clamp the validity period to the range of a Timestamp, as the
@@ -314,6 +317,18 @@ TEST(CertificateTest, ValidAt) {
 TEST(CertificateTest, CheckKeyMatches) {
     const auto cert = ASSERT_NIL_P(Certificate::parse(testutil::CERTIFICATE));
     ASSERT_NIL(cert.check_key(testutil::KEY));
+}
+
+/// @brief it should skip the PEM blocks before the private key, such as the
+/// certificate or EC PARAMETERS, as the Core does.
+TEST(CertificateTest, CheckKeyAfterOtherBlocks) {
+    const auto cert = ASSERT_NIL_P(Certificate::parse(testutil::CERTIFICATE));
+    ASSERT_NIL(cert.check_key(testutil::CERTIFICATE + testutil::KEY));
+    ASSERT_NIL(cert.check_key(
+        "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n"
+        "-----END EC PARAMETERS-----\n" +
+        testutil::KEY
+    ));
 }
 
 /// @brief it should reject the private key of another certificate.
