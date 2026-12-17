@@ -25,13 +25,14 @@ const MIN_SPAN_THRESHOLD = 1e-10;
  * otherwise uses significant figures.
  * @returns The rounded number.
  */
-export const smartRound = (value: number, b?: bounds.Bounds<number>): number => {
+export const smartRound = (value: number, crude?: bounds.Crude<number>): number => {
   if (Number.isNaN(value) || !Number.isFinite(value)) return value;
   const absValue = Math.abs(value);
   if (absValue === 0) return 0;
   let useSpanBased = false;
   let span = 0;
-  if (b != null) {
+  if (crude != null) {
+    const b = Array.isArray(crude) ? { lower: crude[0], upper: crude[1] } : crude;
     span = b.upper - b.lower;
     const spanRatio = span / absValue;
     useSpanBased = span > 0 && spanRatio > MIN_SPAN_THRESHOLD;

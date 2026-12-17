@@ -15,6 +15,13 @@ import { bounds } from "@/spatial/bounds";
 const MANY = 200_000;
 
 describe("Bounds", () => {
+  describe("makeValid", () => {
+    it("should swap the ends of a crude couple", () =>
+      expect(bounds.makeValid([2, 1])).toEqual({ lower: 1, upper: 2 }));
+    it("should keep valid bounds", () =>
+      expect(bounds.makeValid({ lower: 1, upper: 2 })).toEqual({ lower: 1, upper: 2 }));
+  });
+
   describe("construction", () => {
     type T = [string, bounds.Crude];
     const TESTS: T[] = [
