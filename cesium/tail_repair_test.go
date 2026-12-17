@@ -316,6 +316,86 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		Entry("of a block with variable lengths", false),
 	)
 
+	DescribeTable(
+		"Should keep the absent records after a commit that ends at the lost trailer",
+		func(ctx SpecContext, clock bool) {
+			key, n := text, 2
+			if clock {
+				key, n = idx, 8193
+				// The gap starts a new pointer at the edge of the block.
+				session(ctx, 0, n-1, data)
+				session(ctx, n+100, 1, data)
+			} else {
+				for i, size := range []int{65532, 1} {
+					w := open(ctx, i, data, text)
+					MustSucceed2(w.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{idx, data, text},
+						[]telem.Series{
+							telem.NewSeries([]telem.TimeStamp{stamp(i)}),
+							telem.NewSeries([]int64{int64(i)}),
+							telem.NewSeriesV(strings.Repeat("x", size)),
+						},
+					), nil))
+					MustSucceed2(w.Commit(ctx, nil))
+					Expect(w.Sync(ctx)).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
+				}
+			}
+			cp := image(fs)
+			f := file(cp, key)
+			Expect(f.Truncate(65536)).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+			var reports []error
+			re := openDBOnFS(
+				ctx,
+				cp,
+				cesium.WithPointerLog(),
+				cesium.WithErrorHandler(
+					func(err error) { reports = append(reports, err) },
+				),
+			)
+			Expect(reports).To(ConsistOf(SatisfyAll(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring("lost trailer")),
+				MatchError(ContainSubstring("short segment")),
+				Not(MatchError(ContainSubstring("dropped"))),
+			)))
+			fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, data))
+			Expect(fr.Get(data).Len()).To(Equal(int64(n)))
+			Expect(re.Close(ctx)).To(Succeed())
+		},
+		Entry("of the clock", true),
+		Entry("of a channel with variable lengths", false),
+	)
+
+	It(
+		"Should cut nothing when the block before the absent sample is damaged",
+		func(ctx SpecContext) {
+			session(ctx, 0, 8193, data)
+			cp := image(fs)
+			f := file(cp, data)
+			MustSucceed(f.WriteAt([]byte{0xff}, 100))
+			Expect(f.Truncate(65540)).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+			var reports []error
+			re := openDBOnFS(
+				ctx,
+				cp,
+				cesium.WithPointerLog(),
+				cesium.WithErrorHandler(
+					func(err error) { reports = append(reports, err) },
+				),
+			)
+			Expect(reports).To(ConsistOf(SatisfyAll(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring("block or trailer at stream offset 0")),
+				Not(MatchError(ContainSubstring("dropped"))),
+			)))
+			expectSamples(ctx, re, idx, 0, 8193)
+			Expect(re.Close(ctx)).To(Succeed())
+		},
+	)
+
 	It(
 		"Should keep a concurrent delete while repairing a takeover",
 		func(ctx SpecContext) {

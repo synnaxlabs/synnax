@@ -4,6 +4,6 @@
     "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
     "receiver": "Cache",
     "name": "Records",
-    "caller": "line/03b-sy-6570"
+    "caller": "sy-6570-read-pointers-from-checkpoint-parts"
   }
 ]

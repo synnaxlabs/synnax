@@ -544,11 +544,10 @@ func (e *engine) askDelete() {
 // segmentHandles holds the read handles of one segment file. A read takes one that no
 // other read holds, so parallel reads never share a file.
 type segmentHandles struct {
-	name                string
-	mu                  sync.Mutex
-	idle                []*segment.Handle
-	all                 []*segment.Handle
-	firstIdle, firstAll [1]*segment.Handle
+	name string
+	mu   sync.Mutex
+	idle []*segment.Handle
+	all  []*segment.Handle
 }
 
 // take returns a handle of s that no read holds, and opens a new one through b when
@@ -604,7 +603,6 @@ func (e *engine) readHandles(key ChannelKey, id uint64, file uint16) *segmentHan
 	}
 	if hs = segs[id]; hs == nil {
 		hs = &segmentHandles{name: dataFileName(key, id, file)}
-		hs.idle, hs.all = hs.firstIdle[:0], hs.firstAll[:0]
 		segs[id] = hs
 	}
 	return hs

@@ -392,4 +392,80 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 		Expect(failures).To(BeEmpty())
 		Expect(sameOld(disk, before)).To(Succeed())
 	})
+
+	It("Should make the old files durable before the conversion commits", func(
+		ctx SpecContext,
+	) {
+		// The old layout syncs no data file, so a crash here loses their samples.
+		lost := MustSucceed(disk.Crash(fault.CrashConfig{}))
+		name, p := file(i32)
+		if MustSucceed(lost.Exists(name)) {
+			Expect(MustSucceed(lost.Stat(name)).Size()).
+				To(BeNumerically("<", p.offset+p.size))
+		}
+		db, _ := openConverted(ctx, disk)
+		Expect(bytesOf(ctx, db, keys)).To(Equal(expected(nil)))
+		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+		db, _ = openConverted(ctx, image)
+		Expect(bytesOf(ctx, db, keys)).To(Equal(expected(nil)))
+	})
+
+	Describe("With a channel delete that a crash cut short", func() {
+		// crashed returns the disk of a crash after the old layout deleted each of
+		// deleted, and before it removed any of their files.
+		crashed := func(ctx SpecContext, deleted ...cesium.ChannelKey) *fault.FS {
+			GinkgoHelper()
+			disk.Writeback()
+			db := openDBOnFS(ctx, disk)
+			stop := StartRun(db.Run)
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: deleted,
+			}))
+			for _, key := range deleted {
+				Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+			}
+			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+			for _, key := range deleted {
+				Expect(image.Exists(channelKeyToPath(key))).To(BeTrue())
+			}
+			Expect(iter.Close()).To(Succeed())
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			return image
+		}
+
+		It("Should finish the delete and keep the other channels", func(
+			ctx SpecContext,
+		) {
+			image := crashed(ctx, i32)
+			db, _ := openConverted(ctx, image)
+			Expect(db.RetrieveChannel(ctx, i32)).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+			want := expected(nil)
+			delete(want, i32)
+			Expect(bytesOf(ctx, db, []cesium.ChannelKey{idx, str})).To(Equal(want))
+			Eventually(image.Exists).WithArguments(channelKeyToPath(i32)).
+				Should(BeFalse())
+		})
+
+		It("Should report a damaged delete, keep its channel, and finish the one "+
+			"after it", func(ctx SpecContext) {
+			image := crashed(ctx, str, i32)
+			// The checksum of the first delete is bytes 4 to 7 of the file.
+			zero(image, "delete-intents", 4, 4)
+			errs := make(chan error, 10)
+			db, _ := openConverted(
+				ctx,
+				image,
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			)
+			Eventually(errs).Should(Receive(MatchError(cesium.ErrDeletesDamaged)))
+			Expect(db.RetrieveChannel(ctx, i32)).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+			want := expected(nil)
+			delete(want, i32)
+			Expect(bytesOf(ctx, db, []cesium.ChannelKey{idx, str})).To(Equal(want))
+		})
+	})
 })
