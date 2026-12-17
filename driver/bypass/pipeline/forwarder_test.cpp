@@ -2308,6 +2308,52 @@ protected:
         }
         return values;
     }
+
+    /// @returns the channels that the filter dropped from each frame in the closed
+    /// segments, oldest first.
+    [[nodiscard]] std::vector<std::vector<std::uint32_t>> dropped() const {
+        std::vector<std::vector<std::uint32_t>> dropped;
+        for (const auto key: this->spool->segments()) {
+            const auto [reader, err] = this->spool->open_reader(key);
+            EXPECT_NIL(err);
+            if (err) return dropped;
+            while (true) {
+                auto [fr, read_err] = reader->read();
+                EXPECT_NIL(read_err);
+                if (read_err || !fr.has_value()) break;
+                dropped.push_back(reader->dropped());
+            }
+        }
+        return dropped;
+    }
+
+    /// @returns a segment header for the float channels 1 and 2.
+    [[nodiscard]] static SegmentHeader pair_header() {
+        return fixed_header({
+            .cluster = x::uuid::create(),
+            .channels = {1, 2},
+            .indexes = {0, 0},
+            .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+        });
+    }
+
+    /// @returns a filter that drops channel 2.
+    [[nodiscard]] static Filter drop_second() {
+        return [](const x::telem::Frame &fr) {
+            x::telem::Frame out;
+            for (auto [key, series]: fr)
+                if (key != 2) out.emplace(key, series.shallow_copy());
+            return out;
+        };
+    }
+
+    /// @returns a frame with value on channels 1 and 2.
+    [[nodiscard]] static x::telem::Frame pair_frame(const float value) {
+        x::telem::Frame fr(2);
+        fr.emplace(1, x::telem::Series(value));
+        fr.emplace(2, x::telem::Series(value));
+        return fr;
+    }
 };
 
 /// @brief it should store its queue in the spool when it stops during a backoff.
@@ -3326,6 +3372,26 @@ TEST_F(ForwarderSpoolTest, SpoolsOnlyWhatItsFilterKeeps) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(this->spooled(), (std::vector<float>{0, 2}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should spool with each frame the channels that its filter dropped, so
+/// the drainer sends whole groups.
+TEST_F(ForwarderSpoolTest, SpoolsTheChannelsItsFilterDrops) {
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = pair_header(),
+         .filter = drop_second()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 2; i++)
+        ASSERT_NIL(forwarder.write(pair_frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1}));
+    ASSERT_EQ(this->dropped(), (std::vector<std::vector<std::uint32_t>>{{2}, {2}}));
 }
 
 /// @brief it should spool the frames queued before an authority change with the
@@ -5483,6 +5549,28 @@ TEST_F(ForwarderSpoolTest, SpillsOnlyWhatItsFilterKeeps) {
     std::ranges::sort(spooled);
     ASSERT_EQ(spooled, (std::vector<float>{0, 2, 4, 6, 8}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should spill with each frame the channels that its filter dropped.
+TEST_F(ForwarderSpoolTest, SpillsTheChannelsItsFilterDrops) {
+    const auto server = std::make_shared<StuckFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .spool = this->spool,
+         .segment_header = pair_header(),
+         .filter = drop_second()}
+    );
+    for (int i = 0; i < 10; i++)
+        ASSERT_NIL(forwarder.write(pair_frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.close());
+    auto spooled = this->spooled();
+    std::ranges::sort(spooled);
+    ASSERT_EQ(spooled, (std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    for (const auto &dropped: this->dropped())
+        ASSERT_EQ(dropped, std::vector<std::uint32_t>{2});
 }
 
 /// @brief it should keep the spilled frames when only the disk sync of the spill

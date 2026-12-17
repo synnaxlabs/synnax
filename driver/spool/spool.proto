@@ -52,4 +52,7 @@ message Series {
 message Frame {
   repeated uint32 channels = 1;
   repeated Series series = 2;
+  // dropped holds the channels of the header that the authority filter of the writer
+  // dropped from the frame. A segment from before this field has none.
+  repeated uint32 dropped = 3;
 }

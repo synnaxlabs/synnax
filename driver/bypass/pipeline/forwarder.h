@@ -66,6 +66,23 @@ constexpr size_t AUTHORITIES_OVERHEAD = sizeof(::driver::pipeline::Authorities) 
 /// Called from the forwarder thread and from spill threads, at the same time.
 using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
 
+/// @brief a frame after the filter of a forwarder, with the channels that the filter
+/// dropped from it. The spool keeps both, so the drainer sends whole groups.
+struct Kept {
+    x::telem::Frame frame;
+    std::vector<std::uint32_t> dropped;
+};
+
+/// @returns kept, the channels of fr that the filter kept, with the channels of fr
+/// that kept lacks.
+inline Kept keep(const x::telem::Frame &fr, x::telem::Frame kept) {
+    Kept out{.frame = std::move(kept)};
+    if (out.frame.empty() || out.frame.size() == fr.size()) return out;
+    for (const auto key: *fr.channels)
+        if (!out.frame.contains(key)) out.dropped.push_back(key);
+    return out;
+}
+
 /// @returns the later of a and b, or the one that holds a value.
 inline std::optional<x::telem::Timestamp> latest(
     const std::optional<x::telem::Timestamp> a,
@@ -117,7 +134,7 @@ struct Spill {
     std::optional<x::telem::Timestamp> end;
     /// @brief the frames after keys that the spool refused. They go to the Core after
     /// keys.
-    std::deque<x::telem::Frame> unstored;
+    std::deque<Kept> unstored;
     /// @brief true once the spool refuses a frame of the spill. Later writes then go
     /// to the queue, or to a new spill.
     std::atomic<bool> refused = false;
@@ -982,13 +999,13 @@ class Forwarder {
 
     /// @brief stores fr in the segment of the outage, and starts one when there is
     /// none. Ends the segment when it refuses fr, so the next frame starts a new one.
-    x::errors::Error store(const x::telem::Frame &fr) {
+    x::errors::Error store(const Kept &fr) {
         if (this->segment == nullptr) {
             auto [seg, err] = this->open_segment(true, false);
             if (err) return err;
             this->segment = std::move(seg);
         }
-        const auto err = this->segment->write(fr);
+        const auto err = this->segment->write(fr.frame, fr.dropped);
         if (!err) return err;
         // The segment keeps a frame whose sync fails, so the frame is not a drop.
         const bool kept = this->segment->kept_last();
@@ -1000,11 +1017,11 @@ class Forwarder {
     /// @returns the channels of the frames of ops that the forwarder may write, in
     /// the order of ops, with an empty frame for each other op. A frame keeps the
     /// channels from before the next authority change after it.
-    std::vector<x::telem::Frame> kept_frames(const std::deque<Entry> &ops) {
-        const auto apply = [](const Filter &keep, const x::telem::Frame &fr) {
-            return keep ? keep(fr) : fr.shallow_copy();
+    std::vector<Kept> kept_frames(const std::deque<Entry> &ops) {
+        const auto apply = [](const Filter &filter, const x::telem::Frame &fr) {
+            return filter ? keep(fr, filter(fr)) : Kept{.frame = fr.shallow_copy()};
         };
-        std::vector<x::telem::Frame> kept(ops.size());
+        std::vector<Kept> kept(ops.size());
         const Filter *keep = nullptr;
         size_t tail = ops.size();
         for (size_t i = ops.size(); i-- > 0;) {
@@ -1016,9 +1033,9 @@ class Forwarder {
             if (!entry.filtered())
                 kept[i] = apply(keep ? *keep : this->filter, *fr);
             else if (entry.held == Held::SOME)
-                kept[i] = entry.extra->held.shallow_copy();
+                kept[i] = keep(*fr, entry.extra->held.shallow_copy());
             else if (entry.held == Held::ALL)
-                kept[i] = fr->shallow_copy();
+                kept[i] = Kept{.frame = fr->shallow_copy()};
         }
         // The frames after the last change of the batch keep the channels from before
         // the first change in the queue. The writer queues a change before the
@@ -1037,7 +1054,7 @@ class Forwarder {
             for (size_t i = tail; i < ops.size(); i++)
                 if (const auto *fr = std::get_if<x::telem::Frame>(&ops[i].op);
                     fr != nullptr && !ops[i].filtered())
-                    kept[i] = (*queued)(*fr);
+                    kept[i] = keep(*fr, (*queued)(*fr));
         return kept;
     }
 
@@ -1067,8 +1084,8 @@ class Forwarder {
         for (size_t i = 0; i < this->batch.size(); i++) {
             const auto &entry = this->batch[i];
             if (std::holds_alternative<x::telem::Frame>(entry.op)) {
-                const auto err = kept[i].empty() ? x::errors::NIL
-                                                 : this->spool_frame(kept[i]);
+                const auto err = kept[i].frame.empty() ? x::errors::NIL
+                                                       : this->spool_frame(kept[i]);
                 if (never_spooled(err))
                     unspooled++;
                 else if (err)
@@ -1120,7 +1137,7 @@ class Forwarder {
 
     /// @brief stores fr, and keeps an error other than SPOOL_UNREADY for the task
     /// status.
-    x::errors::Error spool_frame(const x::telem::Frame &fr) {
+    x::errors::Error spool_frame(const Kept &fr) {
         const auto err = this->store(fr);
         if (!err) {
             this->spool_err = x::errors::NIL;
@@ -1399,7 +1416,7 @@ class Forwarder {
                 this->outage.emplace_back(*auth);
                 continue;
             }
-            if (kept[i].empty()) continue;
+            if (kept[i].frame.empty()) continue;
             const auto err = this->spool_frame(kept[i]);
             if (never_spooled(err) || (err && !requeued))
                 unspooled++;
@@ -1818,28 +1835,36 @@ class Forwarder {
             size_t refused = 0;
             for (const auto &[fr, filtered, held]: frames) {
                 stored += frame_bytes(fr);
-                x::telem::Frame kept;
-                const auto *out = held ? &*held : &fr;
+                Kept kept;
+                const auto *out = &fr;
                 if (this->filter && !filtered) {
                     {
                         // An authority change sets before under the lock before the
                         // authority changes, so the live filter reads the old one.
                         std::lock_guard filter_lock(run.filter_mu);
-                        kept = run.before ? run.before(fr) : this->filter(fr);
+                        kept = keep(fr, run.before ? run.before(fr) : this->filter(fr));
                     }
-                    out = &kept;
+                    out = &kept.frame;
+                } else if (held) {
+                    kept = keep(fr, held->shallow_copy());
+                    out = &kept.frame;
                 }
                 if (out->empty()) continue;
+                const auto unstore = [&] {
+                    run.unstored.push_back(
+                        out == &fr ? Kept{.frame = fr.shallow_copy()} : std::move(kept)
+                    );
+                };
                 // The frames after a refused one stay in memory, in order. Only the
                 // frames handed to the spill before the refusal come here.
                 if (!run.unstored.empty()) {
-                    run.unstored.push_back(out->shallow_copy());
+                    unstore();
                     continue;
                 }
                 x::errors::Error err;
                 if (run.writer == nullptr)
                     std::tie(run.writer, err) = this->open_segment(true, true);
-                if (!err) err = run.writer->write(*out);
+                if (!err) err = run.writer->write(*out, kept.dropped);
                 if (!err) {
                     run.err = x::errors::NIL;
                     continue;
@@ -1855,7 +1880,7 @@ class Forwarder {
                 // Core, and later writes wait for the Core. Otherwise, later writes
                 // to a full queue drop until a Core writer opens.
                 if (this->reachable) {
-                    run.unstored.push_back(out->shallow_copy());
+                    unstore();
                     this->spill_refused = true;
                 } else {
                     this->spool_refused = true;
@@ -2454,7 +2479,8 @@ class Forwarder {
             run.keys.pop_front();
         }
         while (!run.unstored.empty()) {
-            if (const auto w_err = writer.write(run.unstored.front())) return w_err;
+            if (const auto w_err = writer.write(run.unstored.front().frame))
+                return w_err;
             run.unstored.pop_front();
         }
         this->spill_refused = false;
