@@ -44,7 +44,41 @@ sha256() {
     fi
 }
 
-GOROOT_SRC=$(native "$(go env GOROOT)")/src/crypto/tls/$NAME
+WORK=$(mktemp -d)
+LINK=$WORK/goroot
+# rm -r can follow a Windows junction, so the junction goes first.
+cleanup() {
+    if [ -L "$LINK" ] || [ -d "$LINK" ]; then
+        if command -v cygpath > /dev/null; then
+            MSYS_NO_PATHCONV=1 cmd /c rmdir "$(cygpath -w "$LINK")"
+        else
+            rm "$LINK"
+        fi
+    fi
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+GO_ROOT=$(native "$(go env GOROOT)")
+MODCACHE=$(go env GOMODCACHE)
+GO=go
+# Go refuses an overlay beneath GOMODCACHE, which holds a toolchain that Go downloads
+# for go.mod. A link from outside GOMODCACHE gives that toolchain another path.
+case $(posix "$GO_ROOT")/ in
+    "$(posix "$MODCACHE")"/*)
+        if command -v cygpath > /dev/null; then
+            MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$LINK")" \
+                "$(cygpath -w "$GO_ROOT")" > /dev/null
+        else
+            ln -s "$GO_ROOT" "$LINK"
+        fi
+        GO_ROOT=$(native "$LINK")
+        export GOROOT=$GO_ROOT GOTOOLCHAIN=local
+        GO=$LINK/bin/go
+        ;;
+esac
+
+GOROOT_SRC=$GO_ROOT/src/crypto/tls/$NAME
 ORIGINAL=$(posix "$GOROOT_SRC")
 WANT=$(cut -d ' ' -f 1 "$OVERLAY/$NAME.sha256")
 GOT=$(sha256 "$ORIGINAL")
@@ -55,8 +89,6 @@ if [ "$GOT" != "$WANT" ]; then
     exit 1
 fi
 
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
 cat "$ORIGINAL" "$OVERLAY/$NAME.in" > "$WORK/$NAME"
 printf '{"Replace":{"%s":"%s"}}\n' "$GOROOT_SRC" "$(native "$WORK/$NAME")" \
     > "$WORK/overlay.json"
@@ -88,5 +120,5 @@ if [ "$TAGGED" = false ]; then
     ARGS=(-tags "$TAG" ${ARGS[@]+"${ARGS[@]}"})
 fi
 
-GOFIPS140=$(cat "$DIR/fips140.version") go "$CMD" \
+GOFIPS140=$(cat "$DIR/fips140.version") "$GO" "$CMD" \
     -overlay "$(native "$WORK/overlay.json")" "${ARGS[@]}"
