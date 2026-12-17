@@ -333,9 +333,13 @@ describe("Latest", () => {
       await expect.poll(() => waiting, POLL).toBe(true);
       core.advance(TimeSpan.milliseconds(100));
       await expect.poll(() => latest.value().series.length, POLL).toBe(10);
-      expect(latest.value().status.variant).toBe("loading");
+      expect(latest.value()).toMatchObject({
+        status: { variant: "loading" },
+        reading: true,
+      });
       release();
       await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+      expect(latest.value().reading).toBe(false);
       const times = timesOf(latest);
       expect(times).toHaveLength(1000);
       const steps = new Set(times.slice(1).map((t, i) => t - times[i]));
@@ -391,6 +395,57 @@ describe("Latest", () => {
         variant: "error",
         message: "Failed to read channel data",
       });
+    } finally {
+      latest.close();
+      await close();
+    }
+  });
+
+  it("should keep reading while a failed read retries", async () => {
+    const core = createCore();
+    const { open, close } = createLatest(core, () => {
+      throw new Error("stream closed unexpectedly");
+    });
+    const latest = open(1000, undefined, core.index.key);
+    try {
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("error");
+      expect(latest.value().reading).toBe(true);
+    } finally {
+      latest.close();
+      await close();
+    }
+  });
+
+  it("should end the read once it fails for good", async () => {
+    const core = createCore();
+    const { open, close } = createLatest(core, () => {
+      throw new AccessDeniedError("no access");
+    });
+    const latest = open(1000, undefined, core.index.key);
+    try {
+      await expect.poll(() => latest.value().reading, POLL).toBe(false);
+      expect(latest.value().status.variant).toBe("error");
+    } finally {
+      latest.close();
+      await close();
+    }
+  });
+
+  it("should end the read once it runs out of retries", async () => {
+    const core = createCore();
+    const { open, close } = createLatest(
+      core,
+      () => {
+        throw new Error("stream closed unexpectedly");
+      },
+      undefined,
+      undefined,
+      2,
+    );
+    const latest = open(1000, undefined, core.index.key);
+    try {
+      await expect.poll(() => latest.value().reading, POLL).toBe(false);
+      expect(latest.value().status.variant).toBe("error");
     } finally {
       latest.close();
       await close();

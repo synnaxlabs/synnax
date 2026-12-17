@@ -289,15 +289,25 @@ export class Latest {
     if (this.snapshot == null || this.props.now().valueOf() >= this.leavesAt())
       return this.rebuild();
     const status = this.status();
-    if (this.unserved === 0 && status === this.snapshot.status) return this.snapshot;
+    const reading = this.running != null;
+    if (
+      this.unserved === 0 &&
+      status === this.snapshot.status &&
+      reading === this.snapshot.reading
+    )
+      return this.snapshot;
     this.unserved = 0;
-    this.snapshot = this.create(this.snapshot.series, status);
+    this.snapshot = this.create(this.snapshot.series, status, reading);
     return this.snapshot;
   }
 
   // Returns a snapshot of the series. Its time starts the time source when first read,
   // as timeAt does, and stays the same object while the series do not grow.
-  private create(series: MultiSeries, status: status.Status): Snapshot {
+  private create(
+    series: MultiSeries,
+    status: status.Status,
+    reading: boolean,
+  ): Snapshot {
     let known: MultiSeries | undefined;
     const time = (): MultiSeries | undefined => {
       if (known?.length !== series.length) known = this.timeOf(series.series);
@@ -311,6 +321,7 @@ export class Latest {
       status,
       end: this.end(),
       appended: this.appended,
+      reading,
     };
   }
 
@@ -345,7 +356,11 @@ export class Latest {
     this.indexReads = this.indexReads.filter((r) =>
       spans.some((s) => bounds.overlapsWith(s, r.span)),
     );
-    this.snapshot = this.create(new MultiSeries(series), this.status());
+    this.snapshot = this.create(
+      new MultiSeries(series),
+      this.status(),
+      this.running != null,
+    );
     return this.snapshot;
   }
 

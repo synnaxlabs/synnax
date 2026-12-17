@@ -157,17 +157,50 @@ describe("StreamMultiChannelLog", () => {
     expect(stampsOf(live)).toEqual(timesOf(core, 10));
   });
 
-  it("should report samples that stream in once each", async () => {
+  it("should report lines that stream in after the first read", async () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
     const log = open(core, connect(core), { channels: [a] });
     await settle(log, HISTORY);
-    log.arrived();
     expect(log.arrived()).toBe(false);
     core.advance(TimeSpan.seconds(1));
     await settle(log, HISTORY + 10);
     expect(log.arrived()).toBe(true);
+  });
+
+  it("should not report history that loads after a failed first read", async () => {
+    const core = createCore();
+    const [a] = core.data.map((c) => c.key);
+    let failed = true;
+    const client = connect(core, {
+      readLatest: async (keys, count, tr) => {
+        if (failed) {
+          failed = false;
+          throw new Unreachable();
+        }
+        return core.readLatest(keys, count, tr);
+      },
+    });
+    const log = open(core, client, { channels: [a] });
+    await settle(log, HISTORY);
     expect(log.arrived()).toBe(false);
+  });
+
+  it("should report lines that stream in after a first read that failed for good", async () => {
+    const core = createCore();
+    const [a] = core.data.map((c) => c.key);
+    const client = connect(core, {
+      readLatest: async (keys, count, tr) => {
+        if (keys.includes(a)) throw new AccessDeniedError("no access");
+        return core.readLatest(keys, count, tr);
+      },
+    });
+    const log = open(core, client, { channels: [a] });
+    await expect.poll(() => log.value().status.variant, POLL).toBe("error");
+    await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
+    core.advance(TimeSpan.seconds(1));
+    await settle(log, 10);
+    expect(log.arrived()).toBe(true);
   });
 
   it("should show stored samples of any age", async () => {
@@ -944,6 +977,38 @@ describe("StreamMultiChannelLog", () => {
       );
       expectRun(core, a, log);
       expect(valuesOf(entriesOf(log), a).at(-1)).toBe(textOf(core, a, 1)[0]);
+    });
+
+    it("should report lines that streamed past it while not live", async () => {
+      const core = deep();
+      const [a] = core.data.map((c) => c.key);
+      let streaming = false;
+      let streamed = 0;
+      const client = connect(core, {
+        readLatest: async (keys, count, tr) => {
+          const frame = core.readLatest(keys, count, tr);
+          if (streaming) {
+            core.advance(TimeSpan.seconds(1));
+            streamed += 10;
+          }
+          return frame;
+        },
+      });
+      const log = open(core, client, { channels: [a] }, undefined, 2_000);
+      await settle(log, 1_800);
+      await until(
+        () => log.loadOlder(),
+        () => !log.live,
+      );
+      log.arrived();
+      streaming = true;
+      await until(
+        () => log.loadNewer(),
+        () => log.live,
+      );
+      streaming = false;
+      expect(streamed).toBeGreaterThan(0);
+      await expect.poll(() => log.arrived(), POLL).toBe(true);
     });
 
     it("should find samples that passed in one burst while not live", async () => {

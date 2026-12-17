@@ -61,6 +61,8 @@ interface Sample {
   value: string;
   text: boolean;
   receivedAt: TimeStamp;
+  // Whether the sample streamed in after the first read of its channel.
+  streamed: boolean;
 }
 
 // The oldest sample the entries hold of a channel. A null alignment means the entries
@@ -72,7 +74,7 @@ interface Oldest {
 
 // A page of a channel: its timed samples, oldest first.
 interface Page {
-  samples: Array<Omit<Sample, "receivedAt"> & { time: TimeStamp }>;
+  samples: Array<Omit<Sample, "receivedAt" | "streamed"> & { time: TimeStamp }>;
   // full is true when the read reached its count, so more samples can exist.
   full: boolean;
   // missed is true when the index read left out samples of the page.
@@ -103,6 +105,10 @@ interface Meta {
   // The snapshot and the count of appended samples that entries were last read up to.
   snapshot?: framer.Snapshot;
   appended: number;
+  // The appended count that streamedIn already took the samples before.
+  counted: number;
+  // Whether the channel's first read has ended, so later samples streamed in.
+  read: boolean;
   // Whether the channel stores samples, so that older pages can read them.
   stored: boolean;
   // Samples that wait for their times, oldest first.
@@ -247,15 +253,17 @@ export class StreamMultiChannelLog
     );
   }
 
-  /** Whether the entries end at the newest samples, so that new samples join them. */
-  get live(): boolean {
-    return this.unread.length === 0;
-  }
-
+  /** Returns whether samples streamed in after the first read of their channel since
+   * the last call. */
   arrived(): boolean {
     const { streamedIn } = this;
     this.streamedIn = false;
     return streamedIn;
+  }
+
+  /** Whether the entries end at the newest samples, so that new samples join them. */
+  get live(): boolean {
+    return this.unread.length === 0;
   }
 
   /** Moves a log that is not live back to the newest samples. */
@@ -271,6 +279,8 @@ export class StreamMultiChannelLog
       Object.assign(meta, {
         snapshot: undefined,
         appended: 0,
+        counted: 0,
+        read: false,
         pending: [],
         oldest: undefined,
         exhausted: !meta.stored,
@@ -458,6 +468,7 @@ export class StreamMultiChannelLog
     counts.forEach((count, key) => {
       const meta = this.metas.get(key);
       if (meta == null) return;
+      meta.counted = meta.appended - meta.pending.length;
       meta.appended -= count + meta.pending.length;
       meta.pending = [];
     });
@@ -657,7 +668,6 @@ export class StreamMultiChannelLog
     this.status = worst;
     this.failures.observe(worst);
     if (groups.length === 0) return statusChanged;
-    this.streamedIn = true;
     // A channel that was empty when the log read start can have one now. Samples that
     // stream without being stored find none, so the reads stay far apart.
     if (
@@ -742,17 +752,20 @@ export class StreamMultiChannelLog
     )
       meta.exhausted = true;
     let skip = Math.max(0, series.length - appended + meta.appended);
+    let position = appended - series.length + skip;
     for (const s of series.series) {
-      for (let i = skip; i < s.length; i++)
+      for (let i = skip; i < s.length; i++, position++)
         meta.pending.push({
           alignment: alignmentOf(s, i),
           value: s.asString(i, true),
           text: s.dataType.equals(DataType.STRING),
           receivedAt,
+          streamed: meta.read && position >= meta.counted,
         });
       skip = Math.max(0, skip - s.length);
     }
     [meta.snapshot, meta.appended] = [snapshot, appended];
+    if (snapshot.reading === false) meta.read = true;
   }
 
   // Turns the queued samples that have times into entries. A sample that waits past
@@ -769,6 +782,7 @@ export class StreamMultiChannelLog
     meta.pending = meta.pending.filter((sample) => {
       const time = subscription.timeAt(key, sample.alignment);
       if (time != null) {
+        if (sample.streamed) this.streamedIn = true;
         groups.push(toEntries(key, sample, time));
         if (meta.stored) meta.oldest = older(meta.oldest, sample, time);
         return false;
@@ -920,6 +934,8 @@ const toMeta = (ch: channel.Channel): Meta => {
     name: ch.name,
     stored,
     appended: 0,
+    counted: 0,
+    read: false,
     pending: [],
     dropWarned: false,
     exhausted: !stored,
@@ -1023,7 +1039,7 @@ const readPage = async (
   };
   const data = await settled(subscription, key, signal);
   if (data == null) return aborted();
-  const read: Array<Omit<Sample, "receivedAt">> = [];
+  const read: Array<Omit<Sample, "receivedAt" | "streamed">> = [];
   for (const s of data.series.series)
     for (let i = 0; i < s.length; i++)
       read.push({
