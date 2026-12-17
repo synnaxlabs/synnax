@@ -188,6 +188,41 @@ describe("TimeStamp", () => {
     );
   });
 
+  describe("construct from a string of digits", () => {
+    it("should read the digits as nanoseconds", () => {
+      expect(new TimeStamp("1781000060000000003").valueOf()).toEqual(
+        1781000060000000003n,
+      );
+    });
+
+    it("should read a negative string of digits as nanoseconds", () => {
+      expect(new TimeStamp("-5").valueOf()).toEqual(-5n);
+    });
+
+    ["1781000060000000003", " 123 ", "123\n", "+5", "-5"].forEach((text) =>
+      it(`should read ${JSON.stringify(text)} the same as the schema`, () => {
+        expect(new TimeStamp(text)).toEqual(TimeStamp.z.parse(text));
+      }),
+    );
+
+    ["", "0x10", " "].forEach((text) =>
+      it(`should reject ${JSON.stringify(text)} in the constructor and schema`, () => {
+        expect(() => new TimeStamp(text)).toThrow();
+        expect(TimeStamp.z.safeParse(text).success).toBe(false);
+      }),
+    );
+
+    it("should still parse a date string as a date", () => {
+      expect(new TimeStamp("2021-01-01T12:30:00Z").valueOf()).toEqual(
+        1609504200000000000n,
+      );
+    });
+
+    it("should still throw for digits with a sign but no digits", () => {
+      expect(() => new TimeStamp("-")).toThrow('unable to parse "-" as a timestamp');
+    });
+  });
+
   describe("datetime-local format parsing", () => {
     test("should parse as UTC by default", () => {
       const ts = new TimeStamp("2025-11-03T17:44:45.500");
