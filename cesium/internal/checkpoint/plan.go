@@ -88,6 +88,24 @@ func (pl *plan) tags() []state.Tag {
 	return tags
 }
 
+// Oversized returns the size of the records of s of sealed segments that no part
+// of parts holds, and reports whether it passes partSize, so that a switch moves them.
+// A partSize of zero means 8 MiB, and a nil parts holds no part.
+func Oversized(s *state.Snapshot, parts *Index, partSize int) (int, bool) {
+	if partSize == 0 {
+		partSize = defaultPartSize
+	}
+	f := flatten(s)
+	if parts != nil {
+		for _, p := range parts.parts {
+			p.Dead = slices.Clone(p.Dead)
+			f.part(f.match(&p))
+		}
+	}
+	size := f.sealedSize()
+	return size, size > partSize
+}
+
 // flat numbers the segments of a state in record order, and marks the ones that a part
 // holds.
 type flat struct {

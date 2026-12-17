@@ -124,7 +124,7 @@ var _ = Describe("Recovery", func() {
 		cycle(ctx)
 	})
 
-	DescribeTable("Should refuse a root that holds the old layout",
+	DescribeTable("Should convert a root that holds the old layout",
 		func(ctx SpecContext, empty ...string) {
 			old := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
 			Expect(old.CreateChannel(ctx, cesium.Channel{
@@ -133,14 +133,16 @@ var _ = Describe("Recovery", func() {
 				DataType: telem.TimestampT,
 			})).To(Succeed())
 			Expect(old.Close(ctx)).To(Succeed())
-			Expect(cesium.CheckOldLayout(fs)).To(Succeed())
 			for _, name := range empty {
 				Expect(xfs.WriteFile(fs, name, nil)).To(Succeed())
 			}
-			Expect(open(ctx)).Error().To(And(
-				MatchError(xerrors.ErrUnsupported),
-				MatchError(ContainSubstring("cannot open a root of the old layout")),
+			db := MustSucceed(open(ctx))
+			Expect(db.RetrieveChannel(ctx, 1)).To(And(
+				HaveField("IsIndex", true),
+				HaveField("DataType", telem.TimestampT),
 			))
+			Expect(db.Close(ctx)).To(Succeed())
+			Expect(fs.Exists(checkpoint.Name(1))).To(BeTrue())
 		},
 		Entry("alone"),
 		Entry("with a create cut short", log.Name(1), checkpoint.Name(1)),

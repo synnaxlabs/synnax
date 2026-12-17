@@ -198,6 +198,7 @@ var _ = Describe("Segment", func() {
 			"ID",
 			"Clock",
 			"Version",
+			"File",
 			"DataType",
 			"Sealed",
 			"Length",
