@@ -36,7 +36,7 @@ func withIndexGroupDB(
 	go func() { done <- db.Run(run) }()
 	defer func() {
 		stop()
-		g.Expect(<-done).To(Succeed())
+		g.Eventually(done, "5s").Should(Receive(BeNil()))
 		g.Expect(db.Close(ctx)).To(Succeed())
 	}()
 	use(db)
@@ -73,7 +73,12 @@ func TestIndexGroupReopen(t *testing.T) {
 					Groups: []cesium.Group{{Index: 90, Keys: []uint32{90}}},
 				}
 				if layout == "old" {
-					_, err := db.OpenWriter(ctx, cfg)
+					rejected, err := db.OpenWriter(ctx, cfg)
+					g.Expect(rejected).To(BeNil())
+					g.Expect(errors.Is(err, validate.ErrValidation)).To(BeTrue())
+					field, ok := errors.AsType[validate.PathError](err)
+					g.Expect(ok).To(BeTrue())
+					g.Expect(field.Path).To(Equal([]string{"groups"}))
 					g.Expect(err).
 						To(MatchError(ContainSubstring("groups require the pointer log")))
 					base = cesium.WriterConfig{}
@@ -149,6 +154,7 @@ func TestIndexGroupValidation(t *testing.T) {
 				if w != nil {
 					g.Expect(w.Close(ctx)).To(Succeed())
 				}
+				g.Expect(w).To(BeNil())
 				g.Expect(errors.Is(err, validate.ErrValidation)).To(BeTrue())
 				g.Expect(err).To(MatchError(ContainSubstring(tc.path)))
 			})
@@ -161,12 +167,16 @@ func TestIndexGroupStoredStamps(t *testing.T) {
 	opts := []cesium.Option{cesium.WithFS(fs.NewMem()), cesium.WithPointerLog()}
 	withIndexGroupDB(t, "index", opts, func(db *cesium.DB) {
 		createIndexGroup(t, db)
-		_, want := db.OpenWriter(
+		legacy, want := db.OpenWriter(
 			ctx,
 			cesium.WriterConfig{Channels: []uint32{11}, Clock: 10},
 		)
+		g.Expect(legacy).To(BeNil())
+		g.Expect(errors.Is(want, validate.ErrValidation)).To(BeTrue())
 		g.Expect(want).To(MatchError(ContainSubstring("index not written")))
-		_, err := db.OpenWriter(ctx, indexGroup(11))
+		rejected, err := db.OpenWriter(ctx, indexGroup(11))
+		g.Expect(rejected).To(BeNil())
+		g.Expect(errors.Is(err, validate.ErrValidation)).To(BeTrue())
 		g.Expect(err).To(MatchError(want.Error()))
 		auto := cesium.WriterConfig{EnableAutoCommit: new(true)}
 		idx, err := db.OpenWriter(ctx, indexGroup(10), auto)
@@ -218,7 +228,8 @@ func TestIndexGroupHandoff(t *testing.T) {
 		from, err := db.OpenWriter(ctx, cfg)
 		g.Expect(err).NotTo(HaveOccurred())
 		cfg.Start, cfg.Holder = 200, "second"
-		_, err = db.OpenWriter(ctx, cfg)
+		rejected, err := db.OpenWriter(ctx, cfg)
+		g.Expect(rejected).To(BeNil())
 		held, ok := errors.AsType[cesium.HeldError](err)
 		g.Expect(ok).To(BeTrue())
 		g.Expect(held.Holders).To(ConsistOf("first"))

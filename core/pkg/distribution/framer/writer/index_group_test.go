@@ -48,7 +48,7 @@ func TestIndexGroupCaller(t *testing.T) {
 				go func() { done <- db.Run(run) }()
 				defer func() {
 					stop()
-					g.Expect(<-done).To(Succeed())
+					g.Eventually(done, "5s").Should(Receive(BeNil()))
 					g.Expect(db.Close(ctx)).To(Succeed())
 				}()
 				index, data := channel.NewKey(1, 10), channel.NewKey(1, 11)
@@ -81,6 +81,7 @@ func TestIndexGroupCaller(t *testing.T) {
 					if w != nil {
 						g.Expect(w.Close()).To(Succeed())
 					}
+					g.Expect(w).To(BeNil())
 					g.Expect(err).
 						To(MatchError(ContainSubstring("groups require the pointer log")))
 					return

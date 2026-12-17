@@ -28,8 +28,10 @@ import (
 // stamps. Without it, the writer uses stored stamps from Start until a write includes
 // Index. Each later write must then include Index.
 type Group struct {
+	// Index identifies the channel that supplies the timestamps.
 	Index channel.Key
-	Keys  []channel.Key
+	// Keys lists the channels to write. Duplicate keys count once.
+	Keys []channel.Key
 }
 
 // WriterConfig sets the configuration used to open a new writer on the DB.
@@ -180,9 +182,8 @@ func (db *DB) OpenWriter(
 	}
 	if len(cfg.Groups) > 0 {
 		if db.engine == nil {
-			return nil, errors.Wrap(
-				validate.ErrValidation,
-				"groups require the pointer log",
+			return nil, validate.PathedError(
+				validate.Errorf("groups require the pointer log"), "groups",
 			)
 		}
 		cfg.Clock, cfg.Channels = cfg.Groups[0].Index, cfg.Groups[0].Keys
