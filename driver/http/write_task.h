@@ -154,8 +154,9 @@ public:
     /// of another field keeps the end of that window. A command that reached the
     /// device is sent again only when its endpoint is idempotent, or after a 408, 429,
     /// or 503, since the device may have run it. Otherwise the sink drops each command
-    /// of the request. After a drop, each field goes back to its command before the
-    /// dropped one.
+    /// of the request, of the later requests of its endpoint in frame, and of a waiting
+    /// retry of that endpoint. After a drop, each field goes back to its command before
+    /// the dropped one.
     /// @param frame the frame containing command channel values.
     /// @returns nil when each failure is temporary, or an error that joins each
     /// failure. Its type is that of the first failure that is not temporary. When a
