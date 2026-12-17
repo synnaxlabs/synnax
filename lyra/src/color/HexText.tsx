@@ -102,7 +102,12 @@ export const HexText = ({
         const parsed = parseHexInput(e.clipboardData.getData("text"), alpha);
         if (parsed == null) return;
         e.preventDefault();
-        if (onlyChangeOnBlur) return setDraft(color.hex(parsed).slice(1));
+        if (onlyChangeOnBlur) {
+          // An opaque hex has no alpha digits, so the commit would give it `alpha`.
+          const hex = color.hex(parsed).slice(1);
+          const kept = color.equals(parseHexInput(hex, alpha), parsed);
+          return setDraft(kept ? hex : `${hex}ff`);
+        }
         setDraft(null);
         onChange(parsed);
       }}
