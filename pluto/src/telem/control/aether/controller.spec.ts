@@ -289,6 +289,42 @@ describe("control/aether/Controller", SUITE, () => {
     expect(openCount()).toEqual(1);
   });
 
+  it.each([
+    ["stored", true, false],
+    ["virtual", false, true],
+    ["stored and virtual", true, true],
+  ])(
+    "should open with a time group for each stored channel of a %s list",
+    async (_, stored, virtual) => {
+      const data = stored ? [await createIndexed(), await createIndexed()] : [];
+      const channels = virtual ? [...data, await createVirtual()] : data;
+      const configs: framer.WriterConfig[] = [];
+      const { controller } = await setup([], async (_client, config) => {
+        configs.push(config);
+        throw new Error("no writer");
+      });
+      channels.forEach(({ key }) =>
+        controller.create(control.setChannelValue({ channel: key })),
+      );
+      controller.acquire();
+      await expect.poll(() => configs.length, POLL).toEqual(1);
+      const [{ channels: opened, timeGroups, arrivalTimed }] = configs as [
+        {
+          channels: channel.Key[];
+          timeGroups?: channel.Key[][];
+          arrivalTimed?: boolean;
+        },
+      ];
+      expect(new Set(opened)).toEqual(
+        new Set([...data.map((c) => c.index), ...channels.map((c) => c.key)]),
+      );
+      expect(arrivalTimed).toEqual(stored ? true : undefined);
+      expect(timeGroups?.toSorted((a, b) => a[0] - b[0])).toEqual(
+        stored ? data.map((c) => [c.key]).toSorted((a, b) => a[0] - b[0]) : undefined,
+      );
+    },
+  );
+
   it("should return the channel when control is released", async () => {
     const ch = await createIndexed();
     const { controller, source } = await setup([ch.key]);
