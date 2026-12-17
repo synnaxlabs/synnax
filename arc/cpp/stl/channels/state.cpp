@@ -373,10 +373,10 @@ void State::stamp_named() {
         const auto named = this->unstamped[idx];
         auto &body = this->unstamped[key];
         if (body == nullptr || body->size() != named->size()) continue;
-        const auto samples = std::move(body);
-        body = Series{};
         this->positions[key].clear();
-        this->stamp_write(key, idx, samples, named, true);
+        // body still holds samples here, so stamp_write does not activate key again.
+        this->stamp_write(key, idx, body, named, true);
+        this->unstamped[key] = Series{};
         taken.push_back(idx);
     }
     for (size_t k = 0; k < count; k++) {
