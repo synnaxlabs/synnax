@@ -219,7 +219,8 @@ func (v *logView) load() {
 }
 
 // Before the first load, the published order can prove a miss without reading parts.
-// Leave the view unloaded so wider bounds still check the parts.
+// Leave the view unloaded so wider bounds still check the parts. This holds only while
+// the state keeps a copy of each part record.
 func (v *logView) outside() bool {
 	parted := false
 	for _, ch := range v.next {
@@ -416,7 +417,8 @@ func (v *logView) cut() bool {
 
 // freeze freezes each live key that the load in next drops, and every live key when the
 // load drops a clock or cuts its stamps. It leaves the keys that have no Channel yet to
-// settle.
+// settle. It appends to transferred the count of each key that it froze with its
+// records, for load to release.
 func (v *logView) freeze(transferred []uint64) []uint64 {
 	cut := v.cut()
 	for i, next := range v.next {
@@ -513,7 +515,8 @@ func (v *logView) checkClocks(i int, ch *state.Channel, f *partFault) {
 	}
 }
 
-// A frozen key needs all records for a wider seek. A failed load keeps the original
+// hold freezes key i with every record of ch, and reports whether it could read them. A
+// frozen key needs all records for a wider seek. A failed load keeps the original
 // registration across switches for a retry.
 func (v *logView) hold(i int, ch *state.Channel, count uint64) bool {
 	if ch.Oldest != 0 {
