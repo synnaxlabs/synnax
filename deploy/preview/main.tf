@@ -56,10 +56,10 @@ variable "repository" {
   default     = "synnaxlabs/synnax"
 }
 
-variable "oidc_provider_arn" {
-  description = "ARN of an existing GitHub Actions OIDC provider. Empty creates one."
-  type        = string
-  default     = ""
+variable "oidc_provider_created" {
+  description = "Create the GitHub Actions OIDC provider, for an account without one."
+  type        = bool
+  default     = false
 }
 
 variable "license_parameter" {
@@ -390,17 +390,24 @@ resource "aws_route53_record" "previews" {
   records = [aws_eip.host.public_ip]
 }
 
+# The account has one GitHub Actions OIDC provider, shared with other configs. A
+# lookup keeps it out of this state, so a destroy does not delete it.
+data "aws_iam_openid_connect_provider" "github" {
+  count = var.oidc_provider_created ? 0 : 1
+  url   = "https://token.actions.githubusercontent.com"
+}
+
 resource "aws_iam_openid_connect_provider" "github" {
-  count          = var.oidc_provider_arn == "" ? 1 : 0
+  count          = var.oidc_provider_created ? 1 : 0
   url            = "https://token.actions.githubusercontent.com"
   client_id_list = ["sts.amazonaws.com"]
 }
 
 locals {
-  oidc_provider_arn = coalesce(
-    var.oidc_provider_arn,
-    one(aws_iam_openid_connect_provider.github[*].arn),
-  )
+  oidc_provider_arn = one(concat(
+    data.aws_iam_openid_connect_provider.github[*].arn,
+    aws_iam_openid_connect_provider.github[*].arn,
+  ))
 }
 
 # GitHub gives an OIDC token to a pull request workflow only for a branch in this
