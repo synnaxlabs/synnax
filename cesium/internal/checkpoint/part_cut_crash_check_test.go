@@ -372,6 +372,56 @@ func (f cutFile) Sync() error {
 	return f.File.Sync()
 }
 
+// cutRecord is a live record of a part that a head names.
+type cutRecord struct {
+	key uint32
+	tag state.Tag
+}
+
+// cutRecords reads each part that h names, where s is the state that Read returns with
+// h. It returns the index of the parts and their live records: each one with no dead
+// mark that no kill of kills marks.
+func cutRecords(
+	fs xfs.FS,
+	h checkpoint.Header,
+	s *state.Snapshot,
+	kills []state.Kill,
+) (*checkpoint.Index, []cutRecord, error) {
+	index := checkpoint.NewIndex(h, s)
+	o, err := checkpoint.New(checkpoint.Config{
+		FS:         fs,
+		DB:         cutDB,
+		LogSize:    1 << 20,
+		OnPrepared: func(uint64, error) {},
+		OnFailed:   func(uint64, error) {},
+		Executor:   func(f func()) { f() },
+		Parts:      index,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	var records []cutRecord
+	for _, p := range index.Parts() {
+		if err = o.Cache().Scan(
+			p,
+			func(key uint32) ([]state.Kill, bool) {
+				return slices.DeleteFunc(
+					slices.Clone(kills),
+					func(k state.Kill) bool { return k.Key != key },
+				), true
+			},
+			func(key uint32, seg state.Segment) {
+				records = append(records, cutRecord{
+					key: key, tag: state.Tag{Part: p.ID, Segment: seg},
+				})
+			},
+		); err != nil {
+			return nil, nil, err
+		}
+	}
+	return index, records, nil
+}
+
 // cutNewest returns the generation of the newest head in fs that passes its checks, and
 // the state that it and its parts hold. A head that is missing, not complete, or fails
 // a check gives way to the head before it. A part that fails is an error.
@@ -385,8 +435,16 @@ func cutNewest(fs xfs.FS) (uint64, cutView, error) {
 		if err != nil {
 			return 0, nil, errors.Wrapf(err, "head %d", g)
 		}
-		if _, err = checkpoint.LoadParts(fs, h, s); err != nil {
+		_, records, err := cutRecords(fs, h, s, s.Kills)
+		if err != nil {
 			return 0, nil, errors.Wrapf(err, "parts of head %d", g)
+		}
+		added := map[uint32][]state.Segment{}
+		for _, r := range records {
+			added[r.key] = append(added[r.key], r.tag.Segment)
+		}
+		for key, segs := range added {
+			s.Channels = append(s.Channels, state.NewChannel(key, segs...))
 		}
 		return g, cutViewOf(s), nil
 	}
@@ -577,11 +635,11 @@ func (w *cutSwitch) reopen() map[uint64]uint64 {
 	GinkgoHelper()
 	w.close()
 	h, s := MustSucceed2(checkpoint.Read(w.disk, 2))
-	parts := MustSucceed(checkpoint.LoadParts(w.disk, h, s))
-	w.start(checkpoint.Config{Parts: parts, Live: 2})
-	held := make(map[uint64]uint64, len(parts.Tags()))
-	for _, t := range parts.Tags() {
-		held[t.Segment.ID] = t.Part
+	index, records := MustSucceed2(cutRecords(w.disk, h, s, s.Kills))
+	w.start(checkpoint.Config{Parts: index, Live: 2})
+	held := make(map[uint64]uint64, len(records))
+	for _, r := range records {
+		held[r.tag.Segment.ID] = r.tag.Part
 	}
 	return held
 }
