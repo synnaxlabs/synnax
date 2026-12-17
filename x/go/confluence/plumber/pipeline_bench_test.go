@@ -13,7 +13,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/signal"
@@ -22,11 +21,11 @@ import (
 // BenchmarkPipelineFlow flows a chain of four transforms, then closes its input and
 // waits for every routine to exit.
 func BenchmarkPipelineFlow(b *testing.B) {
-	addrs := []address.Address{"a", "b", "c", "d"}
+	addrs := []string{"a", "b", "c", "d"}
 	b.ReportAllocs()
 	for b.Loop() {
 		pipe := plumber.New()
-		var prev address.Address
+		var prev string
 		for _, addr := range addrs {
 			t := &confluence.LinearTransform[int, int]{}
 			t.Transform = func(_ context.Context, v int) (int, bool, error) {

@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -99,7 +98,7 @@ func openNode(
 		owned := storagetestutil.OpenLayer(life)
 		n.Storage, n.ownedStorage = owned.Layer, owned
 	}
-	addr := address.Address("localhost:0")
+	addr := "localhost:0"
 	cfg := distribution.LayerConfig{Storage: n.Storage, AdvertiseAddress: addr}
 	cfgs := append([]distribution.LayerConfig{cfg}, overrides...)
 	n.Layer = testutil.MustSucceed(distribution.OpenLayer(ctx, cfgs...))

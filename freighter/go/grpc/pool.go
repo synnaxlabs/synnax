@@ -12,7 +12,6 @@ package grpc
 import (
 	"path"
 
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/pool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
@@ -44,12 +43,12 @@ func (c *ClientConn) Healthy() bool {
 
 // Pool is a pool of reusable gRPC client connections keyed by target address. Open one
 // with [OpenPool] and acquire connections through [pool.Pool.Acquire].
-type Pool = pool.Pool[address.Address, *ClientConn]
+type Pool = pool.Pool[string, *ClientConn]
 
 // OpenPool returns a [Pool] that dials connections with the given dial options.
 // targetPrefix is prepended to every acquired address, allowing callers to scope all
 // connections to a common host or namespace.
-func OpenPool(targetPrefix address.Address, dialOpts ...grpc.DialOption) *Pool {
+func OpenPool(targetPrefix string, dialOpts ...grpc.DialOption) *Pool {
 	return pool.Open(&factory{dialOpts: dialOpts, targetPrefix: targetPrefix})
 }
 
@@ -60,13 +59,13 @@ func OpenPool(targetPrefix address.Address, dialOpts ...grpc.DialOption) *Pool {
 const passthroughScheme = "passthrough:///"
 
 type factory struct {
-	targetPrefix address.Address
+	targetPrefix string
 	dialOpts     []grpc.DialOption
 }
 
-func (f *factory) Open(addr address.Address) (*ClientConn, error) {
+func (f *factory) Open(addr string) (*ClientConn, error) {
 	c, err := grpc.NewClient(
-		passthroughScheme+path.Join(f.targetPrefix.String(), addr.String()),
+		passthroughScheme+path.Join(f.targetPrefix, addr),
 		f.dialOpts...,
 	)
 	if err != nil {

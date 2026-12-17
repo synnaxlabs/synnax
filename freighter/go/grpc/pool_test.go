@@ -16,6 +16,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"fmt"
 	"math/big"
 	"net"
 	"time"
@@ -24,7 +25,6 @@ import (
 	. "github.com/onsi/gomega"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	v1 "github.com/synnaxlabs/freighter/grpc/v1"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
@@ -113,7 +113,7 @@ var _ = Describe("Pool", func() {
 			tcpAddr, ok := lis.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
 			conn := MustSucceed(
-				pool.Acquire(address.Newf("localhost:%d", tcpAddr.Port)),
+				pool.Acquire(fmt.Sprintf("localhost:%d", tcpAddr.Port)),
 			)
 			// An Unimplemented status can only come from the server, so reaching it
 			// means the handshake verified the certificate.

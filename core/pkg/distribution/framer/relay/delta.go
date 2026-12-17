@@ -17,7 +17,6 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -33,7 +32,7 @@ type subscriber struct {
 	// It holds one value, so drops that the streamer has not seen yet share one value.
 	missed          chan struct{}
 	missedRequested bool
-	addr            address.Address
+	addr            string
 	// dropping is true from the first dropped response until the buffer empties.
 	dropping bool
 	// dropped is true once disconnectAll closes responses. Only the delta goroutine
@@ -186,10 +185,7 @@ func (d *delta) send(res Response) {
 			}
 			if !s.dropping {
 				s.dropping = true
-				d.ins.L.Warn(fmt.Sprintf(
-					"relay: dropping frames for slow streamer %s",
-					s.addr,
-				))
+				d.ins.L.Warn("relay: dropping frames for slow streamer " + s.addr)
 			}
 		}
 	}

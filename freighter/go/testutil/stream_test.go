@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -39,7 +38,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 	testutil.StreamSuite(func() (
 		freighter.StreamServer[testutil.Request, testutil.Response],
 		freighter.StreamClient[testutil.Request, testutil.Response],
-		address.Address,
+		string,
 	) {
 		return server, client, "localhost:0"
 	})
@@ -251,8 +250,16 @@ var _ = Describe("Address", func() {
 	It("Should return the address the network assigned to the server", func() {
 		net := testutil.NewNetwork[testutil.Request, testutil.Response]()
 		Expect(net.StreamServer("localhost:1234").Address()).
-			To(Equal(address.Address("localhost:1234")))
+			To(Equal("localhost:1234"))
 		Expect(net.StreamServer("").Address()).ToNot(BeEmpty())
+	})
+
+	It("Should return an error when no server hosts the target", func(
+		ctx SpecContext,
+	) {
+		net := testutil.NewNetwork[testutil.Request, testutil.Response]()
+		Expect(net.StreamClient().Stream(ctx, "localhost:99")).Error().
+			To(MatchError(ContainSubstring("target localhost:99 not found")))
 	})
 
 	It("Should be empty for a server that is not on a network", func() {

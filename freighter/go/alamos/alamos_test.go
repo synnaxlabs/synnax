@@ -16,6 +16,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/alamos"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.opentelemetry.io/otel"
 	"go.uber.org/zap/zapcore"
@@ -84,6 +85,23 @@ var _ = Describe("Falamos", func() {
 			mw := MustSucceed(alamos.Middleware(alamos.Config{Instrumentation: ins}))
 			MustSucceed(mw.Exec(freighter.Context{Context: ctx}, finalizer))
 			Expect(logs.Len()).To(Equal(1))
+		})
+
+		It("Should log a failed request as a warning", func(ctx SpecContext) {
+			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
+			mw := MustSucceed(alamos.Middleware(alamos.Config{Instrumentation: ins}))
+			Expect(mw.Exec(
+				freighter.Context{Context: ctx, Target: "localhost:1"},
+				freighter.FinalizerFunc(
+					func(freighter.Context) (freighter.Context, error) {
+						return freighter.Context{}, errors.New("failed")
+					},
+				),
+			)).Error().To(MatchError("failed"))
+			Expect(logs.Len()).To(Equal(1))
+			entry := logs.All()[0]
+			Expect(entry.Level).To(Equal(zapcore.WarnLevel))
+			Expect(entry.Message).To(Equal("localhost:1"))
 		})
 
 		It("Should log requests when propagation is disabled", func(ctx SpecContext) {

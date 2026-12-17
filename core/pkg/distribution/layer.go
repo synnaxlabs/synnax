@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
@@ -45,7 +44,7 @@ type LayerConfig struct {
 	// AdvertiseAddress is the address at which the host node is reached.
 	//
 	// [REQUIRED]
-	AdvertiseAddress address.Address
+	AdvertiseAddress string
 }
 
 var _ config.Config[LayerConfig] = LayerConfig{}

@@ -7,21 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package address_test
+package confluence
 
-import (
-	"testing"
+import "github.com/synnaxlabs/x/errors"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/encoding/msgpack"
-	. "github.com/synnaxlabs/x/testutil"
-)
+var errTargetNotFound = errors.New("[address] - not found")
 
-func TestAddress(t *testing.T) {
-	RegisterFailHandler(Fail)
-	msgpack.RegisterUUID()
-	RunSpecs(t, "Address Suite", SuiteConfig())
+// NewTargetNotFoundError returns an error indicating that the given target could not
+// be located.
+func NewTargetNotFoundError(target string) error {
+	return errors.Wrapf(errTargetNotFound, "target %s not found", target)
 }
-
-var _ = ShouldNotLeakGoroutinesPerSpec()

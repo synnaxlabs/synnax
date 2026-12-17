@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
@@ -190,8 +189,8 @@ func (s *Service) NewStream(
 		p.SetSegment("distribution", dist)
 		return &plumber.Segment[Request, Response]{
 			Pipeline:         p,
-			RouteInletsTo:    []address.Address{"distribution"},
-			RouteOutletsFrom: []address.Address{"distribution"},
+			RouteInletsTo:    []string{"distribution"},
+			RouteOutletsFrom: []string{"distribution"},
 		}, nil
 	}
 	routeInletsTo, routeOutletFrom := addCalculationSegments(
@@ -203,8 +202,8 @@ func (s *Service) NewStream(
 	)
 	return &plumber.Segment[Request, Response]{
 		Pipeline:         p,
-		RouteInletsTo:    []address.Address{routeInletsTo},
-		RouteOutletsFrom: []address.Address{routeOutletFrom},
+		RouteInletsTo:    []string{routeInletsTo},
+		RouteOutletsFrom: []string{routeOutletFrom},
 	}, nil
 }
 
@@ -217,7 +216,7 @@ func addCalculationSegments(
 	calcs *pacer,
 	sizer *groupSizer,
 	sizes map[channel.Key]uint32,
-) (routeInletsTo, routeOutletFrom address.Address) {
+) (routeInletsTo, routeOutletFrom string) {
 	routeInletsTo, routeOutletFrom = "calculation", "calculation"
 	p.SetSegment("calculation", calcs)
 	if stride, ok := cfg.Reduction.Variant.(telem.StrideReduction); ok &&

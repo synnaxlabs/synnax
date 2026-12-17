@@ -16,7 +16,6 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -113,7 +112,7 @@ func (s *StreamServerCore[RQ, RQT, RS, RST]) sendHeader(
 
 func (s *StreamClient[RQ, RQT, RS, RST]) Stream(
 	ctx context.Context,
-	target address.Address,
+	target string,
 ) (stream freighter.ClientStream[RQ, RS], _ error) {
 	_, err := s.Exec(
 		freighter.Context{

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
@@ -357,11 +356,11 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 const (
-	synchronizerAddr  = address.Address("synchronizer")
-	storageWriterAddr = address.Address("storage_writer")
-	freeWriterAddr    = address.Address("free_writer")
-	switchAddr        = address.Address("switch")
-	sequencerAddr     = address.Address("sequencer")
+	synchronizerAddr  = "synchronizer"
+	storageWriterAddr = "storage_writer"
+	freeWriterAddr    = "free_writer"
+	switchAddr        = "switch"
+	sequencerAddr     = "sequencer"
 )
 
 // Open a new writer using the given configuration. The provided context is used to
@@ -426,8 +425,8 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		freeLeased        = !hasStorage && len(leased.Keys) > 0
 		hasFree           = len(freeKeys) > 0 || freeLeased
 		pipe              = plumber.New()
-		receiverAddresses []address.Address
-		routeSequencerTo  address.Address
+		receiverAddresses []string
+		routeSequencerTo  string
 		freeIndexes       map[channel.Key]channel.Key
 		alignments        map[channel.Key]telem.Alignment
 		releaseLeased     func()
@@ -508,7 +507,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		receiverAddresses = append(receiverAddresses, freeWriterAddr)
 	}
 
-	var sw func(context.Context, Request, map[address.Address]Request) error
+	var sw func(context.Context, Request, map[string]Request) error
 	if hasStorage && hasFree {
 		routeSequencerTo = switchAddr
 		sw = switchFree
@@ -614,9 +613,9 @@ func freeIndexesOf(
 // When routeSequencerTo is the switch, it also routes the switch sw to the receivers.
 func newSegment(
 	pipe *plumber.Pipeline,
-	receiverAddresses []address.Address,
-	routeSequencerTo address.Address,
-	sw func(context.Context, Request, map[address.Address]Request) error,
+	receiverAddresses []string,
+	routeSequencerTo string,
+	sw func(context.Context, Request, map[string]Request) error,
 ) *plumber.Segment[Request, Response] {
 	if routeSequencerTo == switchAddr {
 		pipe.SetSegment(
@@ -624,7 +623,7 @@ func newSegment(
 			&confluence.BatchSwitch[Request, Request]{Switch: sw},
 		)
 		plumber.MultiRouter[Request]{
-			SourceTargets: []address.Address{switchAddr},
+			SourceTargets: []string{switchAddr},
 			SinkTargets:   receiverAddresses,
 			Stitch:        plumber.StitchWeave,
 			Capacity:      len(receiverAddresses) * 5,
@@ -633,7 +632,7 @@ func newSegment(
 	pipe.MustConnect[Request](sequencerAddr, routeSequencerTo, 30)
 	plumber.MultiRouter[Response]{
 		SourceTargets: receiverAddresses,
-		SinkTargets:   []address.Address{synchronizerAddr},
+		SinkTargets:   []string{synchronizerAddr},
 		Stitch:        plumber.StitchUnary,
 		Capacity:      len(receiverAddresses),
 	}.MustRoute(pipe)

@@ -11,10 +11,10 @@ package grpc
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc"
 )
@@ -84,13 +84,13 @@ func (u *UnaryServer[RQ, RQT, RS, RST]) BindTo(reg grpc.ServiceRegistrar) {
 // Send implements freighter.UnaryClient.
 func (u *UnaryClient[RQ, RQT, RS, RST]) Send(
 	ctx context.Context,
-	target address.Address,
+	target string,
 	req RQ,
 ) (res RS, err error) {
 	_, err = u.MiddlewareCollector.Exec(
 		freighter.Context{
 			Context:  ctx,
-			Target:   address.Newf("%s.%s", target, u.ServiceDesc.ServiceName),
+			Target:   fmt.Sprintf("%s.%s", target, u.ServiceDesc.ServiceName),
 			Role:     freighter.RoleClient,
 			Protocol: protocol,
 			Params:   make(freighter.Params),
@@ -111,7 +111,7 @@ func (u *UnaryClient[RQ, RQT, RS, RST]) Send(
 				oCtx = freighter.Context{
 					Context:  iCtx.Context,
 					Protocol: iCtx.Protocol,
-					Target:   address.Address(u.ServiceDesc.ServiceName),
+					Target:   u.ServiceDesc.ServiceName,
 					Params:   make(freighter.Params),
 					Role:     iCtx.Role,
 				}

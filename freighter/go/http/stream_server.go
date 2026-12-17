@@ -23,7 +23,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
@@ -145,7 +144,7 @@ func (s *streamServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Re
 		w.WriteHeader(nethttp.StatusUpgradeRequired)
 		return
 	}
-	iCtx := parseRequest(r, address.Address(s.path), true)
+	iCtx := parseRequest(r, s.path, true)
 	// A browser cannot set headers on a WebSocket, so it sends the content type as a
 	// query param.
 	contentType, _ := iCtx.GetDefault(headerContentType, "").(string)

@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -361,7 +360,7 @@ var _ = Describe("Router", func() {
 					return testutil.Response(req), nil
 				})
 				addr := serveRouter(router)
-				conn = MustOpen((&net.Dialer{}).DialContext(ctx, "tcp", addr.String()))
+				conn = MustOpen((&net.Dialer{}).DialContext(ctx, "tcp", addr))
 				reader = bufio.NewReader(conn)
 			})
 
@@ -552,7 +551,7 @@ var _ = Describe("Router", func() {
 				res := MustSucceed(
 					newUnaryClient(json.Codec).Send(
 						specCtx,
-						addr+address.Address(path),
+						addr+path,
 						testutil.Request{ID: 1, Message: "hi"},
 					),
 				)
@@ -646,7 +645,7 @@ var _ = Describe("Router", func() {
 				req := MustSucceed(http.NewRequestWithContext(
 					ctx,
 					method,
-					"http://"+addr.String()+path,
+					"http://"+addr+path,
 					bytes.NewReader(body),
 				))
 				req.Header.Set("Content-Type", "application/json")
@@ -1030,7 +1029,7 @@ var _ = Describe("Router.Run", func() {
 	endableRequests := func(
 		router *fhttp.Router,
 		end <-chan struct{},
-	) address.Address {
+	) string {
 		GinkgoHelper()
 		_, addr := serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithCancel(r.Context())

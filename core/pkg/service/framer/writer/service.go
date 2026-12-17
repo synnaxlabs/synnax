@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
@@ -105,8 +104,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 const (
-	validatorAddr    address.Address = "validator"
-	distributionAddr address.Address = "distribution"
+	validatorAddr    string = "validator"
+	distributionAddr string = "distribution"
 )
 
 // NewStream opens a StreamWriter for the channels in cfg, driven through confluence

@@ -12,7 +12,6 @@ package confluence
 import (
 	"time"
 
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/signal"
 )
 
@@ -92,8 +91,8 @@ func WithBaseRetryInterval(interval time.Duration) Option {
 }
 
 // WithAddress adds a key to the goroutine subtending the segment.
-func WithAddress(addr address.Address) Option {
-	return func(fo *Options) { fo.Signal = append(fo.Signal, signal.WithKey(string(addr))) }
+func WithAddress(addr string) Option {
+	return func(fo *Options) { fo.Signal = append(fo.Signal, signal.WithKey(addr)) }
 }
 
 // CloseOutputInletsOnExit closes the output stream attached to the confluence segment

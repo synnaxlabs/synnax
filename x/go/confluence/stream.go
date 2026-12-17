@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/x/address"
 )
 
 // NewStream opens a new Stream with the given buffer capacity.
@@ -33,8 +32,8 @@ func NewStream[V Value](buffer ...int) *Stream[V] {
 type Stream[V Value] struct {
 	values     chan V
 	c          *atomic.Int32
-	inletAddr  address.Address
-	outletAddr address.Address
+	inletAddr  string
+	outletAddr string
 	once       sync.Once
 }
 
@@ -45,7 +44,7 @@ func (s *Stream[V]) Inlet() chan<- V { return s.values }
 func (s *Stream[V]) Outlet() <-chan V { return s.values }
 
 // InletAddress implements Stream.
-func (s *Stream[V]) InletAddress() address.Address { return s.inletAddr }
+func (s *Stream[V]) InletAddress() string { return s.inletAddr }
 
 func (s *Stream[V]) Acquire(n int32) { s.c.Add(n) }
 
@@ -57,20 +56,20 @@ func (s *Stream[V]) Close() {
 }
 
 // SetInletAddress implements Stream.
-func (s *Stream[V]) SetInletAddress(addr address.Address) { s.inletAddr = addr }
+func (s *Stream[V]) SetInletAddress(addr string) { s.inletAddr = addr }
 
 // OutletAddress implements Stream.
-func (s *Stream[V]) OutletAddress() address.Address { return s.outletAddr }
+func (s *Stream[V]) OutletAddress() string { return s.outletAddr }
 
 // SetOutletAddress implements Stream.
-func (s *Stream[V]) SetOutletAddress(addr address.Address) { s.outletAddr = addr }
+func (s *Stream[V]) SetOutletAddress(addr string) { s.outletAddr = addr }
 
 func InletsToClosables[V Value](inlets []Inlet[V]) []Closable {
 	return lo.Map(inlets, func(inlet Inlet[V], _ int) Closable { return inlet })
 }
 
-func InletMapToClosables[V Value](inlets map[address.Address]Inlet[V]) []Closable {
-	return lo.MapToSlice(inlets, func(_ address.Address, in Inlet[V]) Closable {
+func InletMapToClosables[V Value](inlets map[string]Inlet[V]) []Closable {
+	return lo.MapToSlice(inlets, func(_ string, in Inlet[V]) Closable {
 		return in
 	})
 }

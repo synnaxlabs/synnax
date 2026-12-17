@@ -14,7 +14,6 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/gob"
 	"github.com/synnaxlabs/x/encoding/json"
@@ -34,7 +33,7 @@ type record struct {
 }
 
 type recordNode struct {
-	Address   address.Address
+	Address   string
 	Heartbeat version.Heartbeat
 	State     uint32
 	Key       node.Key
@@ -56,7 +55,7 @@ var (
 func OpenIdentity(
 	ctx context.Context,
 	db kv.DB,
-	host address.Address,
+	host string,
 ) (Identity, error) {
 	b, closer, err := db.Get(identityKey)
 	if errors.Is(err, query.ErrNotFound) {
@@ -76,7 +75,7 @@ func OpenIdentity(
 func createIdentity(
 	ctx context.Context,
 	db kv.DB,
-	host address.Address,
+	host string,
 ) (Identity, error) {
 	id := Identity{Key: uuid.New(), HostKey: node.KeyBootstrapper}
 	b, err := identityCodec.Encode(record{

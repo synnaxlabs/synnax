@@ -14,10 +14,11 @@ package relay
 
 import (
 	"context"
+	"fmt"
 	"sync"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
@@ -216,7 +217,7 @@ func (r *Relay) sendDemand(ctx context.Context, d demand) error {
 // demands no channels. It returns at once when the tapper has applied none of the
 // entity's demands. Otherwise it returns once the tapper takes the removal, or once
 // the relay stops.
-func (r *Relay) removeDemand(addr address.Address, state *demandState) {
+func (r *Relay) removeDemand(addr string, state *demandState) {
 	if state.withdraw() {
 		return
 	}
@@ -239,10 +240,10 @@ func (r *Relay) connectToDelta(
 		missed:          make(chan struct{}, 1),
 		accepts:         accepts,
 		missedRequested: missedRequested,
-		addr: address.Newf(
+		addr: fmt.Sprintf(
 			"%s_%s",
 			r.ins.Meta.Path,
-			address.Rand().String(),
+			uuid.New().String(),
 		),
 	}
 	select {
