@@ -90,9 +90,9 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // waits until Run or Close starts, and returns ErrDBClosed at a Close or once the stop
 // of Run closes the log. The files go while Run runs. A segment file that an open read
 // uses stays until no read uses it, and the directory of the key goes with its last
-// segment file. Until then, a channel of the key cannot be created. A removal that an
-// open read still holds when Run ends finishes at the next Open. A Delete of a key
-// whose removal failed also tries the removal again.
+// segment file. Until the root syncs after the directory goes, a channel of the key
+// cannot be created. A removal that an open read still holds when Run ends finishes at
+// the next Open. A Delete of a key whose removal failed also tries the removal again.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {

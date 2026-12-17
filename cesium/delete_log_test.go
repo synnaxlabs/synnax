@@ -1374,3 +1374,59 @@ var _ = Describe("Delete on the pointer log of a key whose directory is gone", f
 		Expect(failed).ToNot(Receive())
 	})
 })
+
+// gapSyncFS holds each sync of the root directory that starts after the directory
+// target is gone, until release closes. It sends on held when it holds a sync.
+type gapSyncFS struct {
+	xfs.FS
+	dir     string
+	target  string
+	held    chan struct{}
+	release chan struct{}
+}
+
+func (f gapSyncFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	f.FS, f.dir = sub, path.Join(f.dir, name)
+	return f, err
+}
+
+func (f gapSyncFS) SyncDir(name string) error {
+	if path.Join(f.dir, name) == "" {
+		if exists, err := f.FS.Exists(f.target); err == nil && !exists {
+			select {
+			case f.held <- struct{}{}:
+			default:
+			}
+			<-f.release
+		}
+	}
+	return f.FS.SyncDir(name)
+}
+
+var _ = Describe("Delete on the pointer log before the removal is durable", func() {
+	It("Should refuse a channel of the deleted key after its directory goes and "+
+		"until the root syncs", func(ctx SpecContext) {
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		fs := gapSyncFS{
+			FS:      xfs.NewMem(),
+			target:  strconv.Itoa(int(data)),
+			held:    make(chan struct{}, 1),
+			release: make(chan struct{}),
+		}
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		released := sync.OnceFunc(func() { close(fs.release) })
+		DeferCleanup(released)
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		Eventually(fs.held).Should(Receive())
+		Expect(fs.Exists(fs.target)).To(BeFalse())
+		ch := cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T}
+		Expect(db.CreateChannel(ctx, ch)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("its delete has not finished")),
+		))
+		released()
+		Eventually(db.CreateChannel).WithArguments(ctx, ch).Should(Succeed())
+	})
+})
