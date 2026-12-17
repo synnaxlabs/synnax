@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeSeries, errors, Series } from "@synnaxlabs/x";
+import {
+  type CrudeSeries,
+  DataType,
+  errors,
+  Series,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
@@ -138,6 +145,46 @@ export class ReadAdapter {
   }
 }
 
+/**
+ * The samples that a write takes for one channel: anything a Series can be built from,
+ * or one object for a json channel. A bare array holds many samples, so wrap a json
+ * sample that is an array in a list: `[[1, 2]]`.
+ */
+export type CrudeSamples = CrudeSeries | Record<string, unknown>;
+
+// True for an object that Series cannot read as samples. Series reads an iterable as
+// many samples, and a time value as one.
+const isBareObject = (data: unknown): boolean =>
+  typeof data === "object" &&
+  data !== null &&
+  !(Symbol.iterator in data) &&
+  !(data instanceof TimeStamp || data instanceof TimeSpan || data instanceof Date) &&
+  // An ArrayBuffer of another realm, as under jsdom, fails instanceof.
+  Object.prototype.toString.call(data) !== "[object ArrayBuffer]";
+
+// Builds the series that a user writes to a channel. Series reads a bare Uint8Array as
+// encoded samples and a bare object as no samples, but a user who writes one to a bytes
+// or a json channel means one sample.
+const seriesOf = (
+  data: CrudeSamples | null,
+  { name, dataType }: channel.Payload,
+): Series => {
+  // Most data is numbers and arrays, so the shape is checked before the data type.
+  let single = false;
+  // The value of a json sample can be null, which a read returns.
+  if (data === null) single = dataType.equals(DataType.JSON);
+  else if (data instanceof Uint8Array) single = dataType.equals(DataType.BYTES);
+  else if (isBareObject(data)) {
+    const isFrame = data instanceof Frame;
+    single = dataType.equals(DataType.JSON) && !isFrame && !ArrayBuffer.isView(data);
+    if (!single)
+      throw new ValidationError(
+        `cannot write ${isFrame ? "a Frame" : "an object"} as the samples of the ${dataType.toString()} channel ${name}`,
+      );
+  }
+  return new Series({ data: single ? [data] : (data as CrudeSeries | null), dataType });
+};
+
 export class WriteAdapter {
   private byLookup: Map<channel.Lookup, channel.Payload>;
   private byKey: Map<channel.Key, channel.Payload>;
@@ -228,22 +275,24 @@ export class WriteAdapter {
 
   async adapt(
     columnsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSeries> | CrudeFrame,
-    series?: CrudeSeries | CrudeSeries[],
+      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+    series?: CrudeSamples | CrudeSamples[],
   ): Promise<Frame> {
     if (typeof columnsOrData === "string" || typeof columnsOrData === "number") {
       if (series == null)
         throw new ValidationError(`
         Received a single channel name or key but no series.
         `);
+      const pld = await this.fetchChannel(columnsOrData);
+      // A json sample can be an array.
+      const json = pld.dataType.equals(DataType.JSON);
       if (Array.isArray(series))
-        if (series.some((s) => s instanceof Series || Array.isArray(s)))
+        if (series.some((s) => s instanceof Series || (!json && Array.isArray(s))))
           throw new ValidationError(`
           Received a single channel name or key but multiple series.
           `);
 
-      const pld = await this.fetchChannel(columnsOrData);
-      const s = new Series({ data: series, dataType: pld.dataType });
+      const s = seriesOf(series, pld);
       return new Frame(pld.key, s);
     }
 
@@ -265,10 +314,7 @@ export class WriteAdapter {
       for (let i = 0; i < columnsOrData.length; i++) {
         const pld = await this.fetchChannel(columnsOrData[i]);
 
-        const s = new Series({
-          data: series[i] as CrudeSeries,
-          dataType: pld.dataType,
-        });
+        const s = seriesOf(series[i] as CrudeSamples, pld);
         cols.push(pld.key);
         data.push(s);
       }
@@ -298,7 +344,7 @@ export class WriteAdapter {
     for (let i = 0; i < kvs.length; i++) {
       const [k, v] = kvs[i];
       const pld = await this.fetchChannel(channel.lookupOf(k));
-      const s = new Series({ data: v, dataType: pld.dataType });
+      const s = seriesOf(v, pld);
       cols.push(pld.key);
       data.push(s);
     }
