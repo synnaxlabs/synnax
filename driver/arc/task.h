@@ -545,7 +545,7 @@ class Task final : public task::Task {
         /// @returns an error if the Arc, or a calculation in next, still needs a
         /// calculation that the Core left out, as the Core keeps computing its last
         /// good version. A calculation whose channel, or a channel it reads, was
-        /// deleted can go.
+        /// deleted can go, unless the Arc reads its deleted channel.
         [[nodiscard]] x::errors::Error check_dropped(const Calculator &next) const {
             const auto &arc_reads = this->task.runtime->read_channels;
             std::set needed(arc_reads.begin(), arc_reads.end());
@@ -557,6 +557,12 @@ class Task final : public task::Task {
             std::set<::arc::types::ChannelKey> gone;
             for (const auto &[key, reads]: this->dependencies) {
                 if (kept.contains(key)) continue;
+                // The Arc no longer compiles once a channel it reads is deleted. The
+                // Core leaves the calculation out of an Arc that it compiled before
+                // the delete.
+                if (std::ranges::find(arc_reads, key) != arc_reads.end())
+                    if (const auto [_, err] = this->client->channels.retrieve(key); err)
+                        return err;
                 if (std::ranges::any_of(reads, [&](const auto k) {
                         return gone.contains(k);
                     })) {
