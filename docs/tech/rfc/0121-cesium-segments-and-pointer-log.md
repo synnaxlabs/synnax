@@ -745,9 +745,11 @@ end limits, so a delete can still be logged on a file system that overwrites in 
 4. `C`: create `<g + 1>.head`, write its body without the records of step 3, sync, and
    `SyncDir` the root. Recovery handles a head with a zero sector (§5.5).
 5. `C`: write the header sector of the head and sync. That sync is the commit point.
-6. `C`: remove what is older than head `g` and its logs, and each part that neither kept
-   head names. A cached handle closes first, and a failed remove is tried again at the
-   next switch. `SyncDir` the root. `L` then drops the segments of step 3.
+6. `C`: remove what is older than head `g` and its logs, and `SyncDir` the root. A
+   failed remove is tried again at the next switch. A part that neither kept head names
+   goes once no read that loaded an earlier state, and no frozen key that names it, can
+   use it. If that remove fails, the next open removes the part. `L` then drops the
+   segments of step 3.
 
 An error of a head or part file in steps 3 to 5, a sync error included, removes the head
 of the attempt, syncs the root, and only then removes its parts. A `SyncDir` error of
@@ -1780,8 +1782,10 @@ update backup of RFC 0102.
    full clock file, since `core/v0.62.0` refuses the next commit that ends on that
    stamp. A data file can end inside a group of equal stamps at another place than its
    clock file. Its next data pointer then takes the position right after the last sample
-   of the pointer before it, not the first stamp of the group, so no data sample goes
-   and each keeps its stamp.
+   of the pointer before it, not the first stamp of the group. The samples of the next
+   file that lie on that stamp go, with a warning, and the rest keep their own stamps. A
+   text file has no count without a walk of every sample, so its next file takes the
+   stamps from its start on, as `core/v0.62.1` reads it.
 
    The samples of lost stamps at the end of an index pointer go. When the old file gives
    the number of those stamps, the data after them goes on at its own place. A data

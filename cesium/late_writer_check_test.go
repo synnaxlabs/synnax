@@ -297,7 +297,9 @@ var _ = Describe("Check: a writer that commits late many times", func() {
 				p.db.close(ctx)
 				p.twin.close(ctx)
 				GinkgoWriter.Println("outcomes", p.seen)
-				Expect(p.seen["commit ok"]).To(BeNumerically(">", 10))
+				Expect(
+					p.seen["commit ok"] + p.seen["stored commit ok"],
+				).To(BeNumerically(">", 10))
 			},
 		}, entries...)...,
 	)

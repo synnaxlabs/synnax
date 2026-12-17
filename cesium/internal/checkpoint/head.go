@@ -127,12 +127,12 @@ func encodeHead(
 }
 
 // channel is the key and the segment records of one channel of a checkpoint file, in
-// rising order of identity. In a head, oldest and newest are the identities of the
-// oldest and newest part that hold live records of the key, or 0 when no part does, and
-// partedSize is the size of the samples of those records. No sample of them comes after
-// partedLast, which is 0 when no part holds one. A part that the switch could not read
-// can widen the range, and partedSize also counts each record of it that a kill in the
-// head ends.
+// rising order of identity. first is the index of its first segment record in the file.
+// In a head, oldest and newest are the identities of the oldest and newest part that
+// hold live records of the key, or 0 when no part does, and partedSize is the size of
+// the samples of those records. No sample of them comes after partedLast, which is 0
+// when no part holds one. A part that the switch could not read can widen the range,
+// and partedSize also counts each record of it that a kill in the head ends.
 type channel struct {
 	key            uint32
 	first          uint32
@@ -311,6 +311,7 @@ func putChannels(b []byte, l *layout, channels []channel, parts []part) {
 			if seg.Sealed {
 				b[sAt+27] = flagSealed
 			}
+			binary.LittleEndian.PutUint16(b[sAt+28:], seg.File)
 			sAt += uint64(l.f.sizes[sectionSegs])
 			for _, p := range seg.Pointers.All() {
 				putLE64(b[pAt:], uint64(p.First), uint64(p.Last), uint64(p.Alignment))

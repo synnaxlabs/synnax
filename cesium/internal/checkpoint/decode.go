@@ -419,15 +419,15 @@ func (f *format) parseChannels(
 
 // parseChannel returns the channel of the channel record r of key, without its
 // segments, and with the part range, the parted size, and the last stamp in parts that
-// a head record holds. segs reports whether the key has segment records. It returns an
-// error when a head record names parts that the head lacks, or holds a parted size or a
-// last stamp in parts but names no part, or when the key has neither segment records
-// nor parts.
+// a head record holds. hasSegs reports whether the key has segment records. It returns
+// an error when a head record names tombstones or parts that the head lacks, or holds
+// a parted size or a last stamp in parts but names no part, or when the key has
+// neither segment records nor parts.
 func (f *format) parseChannel(
 	key uint32,
 	r []byte,
 	parts []part,
-	segs bool,
+	hasSegs bool,
 ) (channel, error) {
 	c := channel{key: key}
 	if f.kind == kindHead {
@@ -446,7 +446,7 @@ func (f *format) parseChannel(
 			)
 		}
 	}
-	if !segs && c.oldest == 0 {
+	if !hasSegs && c.oldest == 0 {
 		return channel{}, f.corrupt("key %d has no segment record and no part", key)
 	}
 	return c, nil
@@ -569,8 +569,9 @@ func (f *format) decodeSegment(r []byte) (state.Segment, uint64, error) {
 		Version:  binary.LittleEndian.Uint16(r[24:]),
 		DataType: r[26],
 		Sealed:   r[27]&flagSealed != 0,
+		File:     binary.LittleEndian.Uint16(r[28:]),
 	}
-	if r[27]&^flagSealed != 0 || !allZero(r[28:32]) {
+	if r[27]&^flagSealed != 0 || !allZero(r[30:32]) {
 		return state.Segment{}, 0, f.corrupt(
 			"segment %d has unknown flags or a set reserved byte",
 			seg.ID,

@@ -59,7 +59,7 @@ func (e *engine) preloadKey(
 	cachedOnly bool,
 ) (bool, error) {
 	p.Key, p.Parts, p.Kills, p.Segments = key, nil, nil, p.Segments[:0]
-	p.Next, p.UserParts, p.Users = 0, nil, p.Users[:0]
+	p.UserParts, p.Users = nil, p.Users[:0]
 	_, p.Neighbors = slices.BinarySearch(needs.Neighbors, key)
 	_, previous := slices.BinarySearch(needs.Previous, key)
 	p.AfterOnly = p.Neighbors && !previous

@@ -100,9 +100,6 @@ func benchmarkCommitParts(
 		if ahead {
 			writePartsStretch(b, ctx, db, far, 1_000_000_000+i*samples, samples)
 		}
-		if gap {
-			writePartsStretch(b, ctx, db, keys, 1_000_000_000+i*samples, samples)
-		}
 		clock.Advance(25 * time.Hour)
 		waitFor(b, fs, fmt.Sprintf("%016x.head", i+2))
 	}

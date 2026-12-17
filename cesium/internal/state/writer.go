@@ -161,7 +161,7 @@ type Writer struct {
 	// next is the alignment that Publish set last. It is atomic because the owner reads
 	// it for the Cursor of another writer while the writer writes.
 	next atomic.Uint64
-	// pre holds the preloads of the last load, which later calls use again.
+	// pre holds the preloads of the call in progress.
 	pre preloads
 	// The fields below belong to the owner.
 	claims map[uint32]*claim
@@ -1343,7 +1343,7 @@ func (s *State) sealUnheld(seg *segEntry) log.Seal {
 func (s *State) discard(seg *segEntry) {
 	s.core.channels[seg.key].remove(seg)
 	s.core.removeSegment(seg)
-	s.core.addDead(Dead{Segment: seg.vis.ID, Key: seg.key})
+	s.core.addDead(Dead{Segment: seg.vis.ID, Key: seg.key, File: seg.vis.File})
 }
 
 // Switch queues the switch of the state to the log of generation, which the log owner

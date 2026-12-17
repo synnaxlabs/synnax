@@ -175,6 +175,19 @@ var _ = Describe("Parts", func() {
 		Expect(ids(load(2))).To(Equal([]uint64{1, 2, 3, 100}))
 	})
 
+	DescribeTable("Should return the size of the sealed segment records that no part "+
+		"holds, and whether it passes the part size", func(partSize int, oversized bool) {
+		// The records of key 5 and its 3 sealed segments take 24 + 3 * (32 + 36) bytes.
+		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+		size, over := checkpoint.Oversized(s, partSize)
+		Expect(size).To(Equal(228))
+		Expect(over).To(Equal(oversized))
+	},
+		Entry("a part size below their size", 227, true),
+		Entry("a part size of their size", 228, false),
+		Entry("a part size of zero, which means 8 MiB", 0, false),
+	)
+
 	It("Should name the file of a part by its identity", func() {
 		switchTo(2, withSealed(sealed(1, 10)), checkpoint.PartName(1))
 		Expect(checkpoint.PartName(0x1a)).To(Equal("000000000000001a.part"))
