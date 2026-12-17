@@ -19,6 +19,11 @@ export interface Command {
   body: string;
   /** user holds the credentials of -u, as user:password. */
   user?: string;
+  /**
+   * rest is the text from the first unquoted shell operator on, such as `| jq .`,
+   * which the shell runs apart from curl. Absent when the command has none.
+   */
+  rest?: string;
 }
 
 /** A request to format as a curl command. */
@@ -99,11 +104,21 @@ const readDouble = (command: string, start: number): [number, string] => {
 const OPERATORS = "|;&<>";
 
 /**
+ * @returns whether the & at i joins the parts of a word, as in an unquoted URL query
+ * (`?id=0&on=true`), and does not end the command.
+ */
+const joinsWord = (command: string, i: number, word: string | null): boolean => {
+  const next = command.charAt(i + 1);
+  return word != null && next !== "" && next !== "&" && !/\s/.test(next);
+};
+
+/**
  * Splits a command into words as a POSIX shell does, with no expansion. The words end
  * at the first unquoted operator, such as a pipe or a redirect, which starts another
  * command or sends the output elsewhere.
+ * @returns the words, and the text from that operator on.
  */
-const tokenize = (command: string): string[] => {
+const tokenize = (command: string): [string[], string] => {
   const words: string[] = [];
   let word: string | null = null;
   let i = 0;
@@ -134,18 +149,19 @@ const tokenize = (command: string): string[] => {
       if (word != null) words.push(word);
       word = null;
       i++;
-    } else if (OPERATORS.includes(c)) {
+    } else if (OPERATORS.includes(c) && !(c === "&" && joinsWord(command, i, word))) {
       // The digits before a redirect, as in 2>/dev/null, name a file descriptor.
       const redirect = (c === ">" || c === "<") && word != null && /^\d+$/.test(word);
       if (word != null && !redirect) words.push(word);
-      return words;
+      const start = redirect && word != null ? i - word.length : i;
+      return [words, command.slice(start).trim()];
     } else {
       word = (word ?? "") + c;
       i++;
     }
   }
   if (word != null) words.push(word);
-  return words;
+  return [words, ""];
 };
 
 type ValueOption =
@@ -268,7 +284,7 @@ const hasHeader = (headers: http.Header[], name: string): boolean =>
  * read, reads a file, or has no URL or more than one.
  */
 export const parseCommand = (command: string): Command => {
-  const words = tokenize(command.trim());
+  const [words, rest] = tokenize(command.trim());
   if (words[0] === "$") words.shift();
   const program = words.shift();
   if (program == null || !isProgram(program))
@@ -400,7 +416,14 @@ export const parseCommand = (command: string): Command => {
 
   if (!isMethod(method))
     throw new Error(`The command sends the method ${method}, which is not supported`);
-  return { method, url, headers, body, ...(user == null ? {} : { user }) };
+  return {
+    method,
+    url,
+    headers,
+    body,
+    ...(user == null ? {} : { user }),
+    ...(rest === "" ? {} : { rest }),
+  };
 };
 
 const quote = (word: string): string =>

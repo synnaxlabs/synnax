@@ -183,6 +183,27 @@ describe("Curl.parseCommand", () => {
       expect(Curl.parseCommand(command).url).toBe("http://a/status");
   });
 
+  it("should return the text from the operator on", () => {
+    expect(Curl.parseCommand("curl http://a/status | jq .").rest).toBe("| jq .");
+    expect(Curl.parseCommand("curl http://a/status 2>/dev/null").rest).toBe(
+      "2>/dev/null",
+    );
+    expect(Curl.parseCommand("curl http://a/status").rest).toBeUndefined();
+  });
+
+  it("should keep an & inside an unquoted URL", () => {
+    const req = Curl.parseCommand("curl http://dev/rpc/Switch.Set?id=0&on=true");
+    expect(req.url).toBe("http://dev/rpc/Switch.Set?id=0&on=true");
+    expect(req.rest).toBeUndefined();
+  });
+
+  it("should end the command at && after a word", () => {
+    expect(Curl.parseCommand("curl http://a/b&&echo done")).toMatchObject({
+      url: "http://a/b",
+      rest: "&&echo done",
+    });
+  });
+
   it("should keep a quoted shell operator", () => {
     expect(Curl.parseCommand(`curl -d 'a|b;c>d&e' http://a`).body).toBe("a|b;c>d&e");
   });

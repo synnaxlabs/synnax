@@ -217,6 +217,34 @@ describe("Curl.parse", () => {
     ]);
   });
 
+  it("should read every query parameter of an unquoted URL", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl http://192.168.1.20/rpc/Switch.Set?id=0&on=true",
+    );
+    expect(request.queryParams).toEqual([
+      { parameter: "id", value: "0" },
+      { parameter: "on", value: "true" },
+    ]);
+    expect(notes).toEqual([]);
+  });
+
+  it("should warn of the text after a shell operator", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl http://192.168.1.20/status | jq .",
+    );
+    expect(request.path).toBe("/status");
+    expect(notes).toEqual([
+      {
+        variant: "warning",
+        message: "Left out end of cURL command",
+        description:
+          "The shell runs `| jq .` apart from curl, so the endpoint does not send it.",
+      },
+    ]);
+  });
+
   it("should throw on a command it cannot read", () => {
     expect(() => Curl.parse(createServer(), "curl -d @body.json http://a")).toThrow(
       "The command reads the body from the file `body.json`",

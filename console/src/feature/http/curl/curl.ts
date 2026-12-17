@@ -196,6 +196,12 @@ export const parse = (server: Server, command: string): Imported => {
       message: "Left out repeated values of cURL command",
       description: `An endpoint sends one value for each header and query parameter. The import kept the last value of ${codeList(repeated)}.`,
     });
+  if (req.rest != null)
+    notes.push({
+      variant: "warning",
+      message: "Left out end of cURL command",
+      description: `The shell runs ${codeList([req.rest])} apart from curl, so the endpoint does not send it.`,
+    });
   let path = pathUnder(server, url);
   if (path == null) {
     path = url.pathname === "/" ? "" : encodePath(url.pathname);
