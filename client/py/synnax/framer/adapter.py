@@ -27,6 +27,7 @@ from synnax.framer.frame import (
     K,
     check_no_missing,
     columns_of,
+    datetime_index_of,
     is_dataframe,
 )
 from synnax.telem import (
@@ -329,8 +330,20 @@ class WriteFrameAdapter:
     def set_clocks(self, clocks: list[channel.Key]) -> None:
         """Sets the clock of each channel from the clocks that the Core returned for the
         open of the writer. The clock of a channel is its index channel. A channel with
-        no index channel takes the clock that is the index of no channel.
+        no index channel takes the clock that is the index of no channel. When the open
+        declared groups, clocks holds the clock of each group, in their order, and an
+        index channel in no group is its own clock.
         """
+        if self.time_groups is not None:
+            grouped = {key: key for key, ch in self._channels.items() if ch.is_index}
+            for group, clock in zip(self.time_groups, clocks, strict=False):
+                grouped.update(dict.fromkeys(group, clock))
+            self._clocks = {
+                key: clock
+                for key, clock in grouped.items()
+                if key in self._channels and not self._channels[key].virtual
+            }
+            return
         indexes = {
             key: key if ch.is_index else ch.index
             for key, ch in self._channels.items()
@@ -444,6 +457,12 @@ class WriteFrameAdapter:
             raise PathError("keys", ValidationError(f"frame has extra keys {extra}"))
         if TIME in frame.channels:
             frame = self._expand_time(frame)
+        elif len(self._open_clocks(frame.channels)) > 0:
+            stamps = datetime_index_of(channels_or_data)
+            if stamps is not None:
+                check_no_missing(stamps)
+                frame.append(TIME, Series(stamps))
+                frame = self._expand_time(frame)
 
         for i, (col, series) in enumerate(
             zip(frame.channels, frame.series, strict=True)
@@ -478,6 +497,12 @@ class WriteFrameAdapter:
                 frame.series[i] = series.astype(ch.data_type)
         return frame
 
+    def _open_clocks(self, channels: Sequence[channel.Key | str]) -> list[channel.Key]:
+        """Returns each clock of channels that is not one of channels."""
+        held = set(channels)
+        clocks = (self._clocks.get(c) for c in channels if isinstance(c, channel.Key))
+        return list(dict.fromkeys(c for c in clocks if c is not None and c not in held))
+
     def _expand_time(self, frame: Frame) -> Frame:
         """Returns the frame with its time under each clock of its channels. A channel
         whose index channel is in the frame has its time already.
@@ -493,12 +518,7 @@ class WriteFrameAdapter:
                 series.append(data)
             else:
                 times.append(data)
-        held = set(channels)
-        clocks = dict.fromkeys(
-            clock
-            for ch in channels
-            if (clock := self._clocks.get(ch)) is not None and clock not in held
-        )
+        clocks = self._open_clocks(channels)
         if len(clocks) == 0:
             raise _no_clock_error()
         for clock in clocks:

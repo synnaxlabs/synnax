@@ -598,6 +598,13 @@ def check_no_missing(column: object) -> None:
     )
 
 
+def datetime_index_of(data: object) -> pd.Series | None:
+    """Returns the DatetimeIndex of a DataFrame as a column, or None for other data."""
+    if not is_dataframe(data) or not isinstance(data.index, pd.DatetimeIndex):
+        return None
+    return data.index.to_series(name="index")
+
+
 def columns_of[C: channel.Key | str | channel.Payload](
     data: channel.Params | CrudeFrame[C],
 ) -> channel.Params:

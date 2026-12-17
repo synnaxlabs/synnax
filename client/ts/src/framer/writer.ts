@@ -258,7 +258,7 @@ export class Writer {
       command: WriterCommand.Open,
       config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0] },
     });
-    adapter.setClocks(clocks ?? []);
+    adapter.setClocks(clocks ?? [], timeGroups);
     return writer;
   }
 

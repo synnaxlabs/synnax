@@ -420,7 +420,7 @@ describe("Writer", () => {
               if (pending === 0) throw new EOF();
               pending--;
               const { command } = sent[sent.length - 1];
-              return { command, end: TimeStamp.ZERO, authorized: true };
+              return { command, end: TimeStamp.ZERO, authorized: true, clocks: [8, 9] };
             },
           };
         };
@@ -462,6 +462,20 @@ describe("Writer", () => {
         const { keys, timeGroups, arrivalTimed, timeOf } = sent[0].config;
         expect(keys).toEqual([1, 2]);
         expect({ timeGroups, arrivalTimed, timeOf }).toEqual(expected);
+      });
+
+      it("should send the time of each group under the clock that the Core gave it", async () => {
+        const { recorder, sent } = createRecorder();
+        const writer = await recorder.openWriter({
+          channels: ["a", "b"],
+          timeGroups: [["a"], ["b"]],
+        });
+        await writer.write({ time: [5n], a: [1] });
+        await writer.write({ time: [6n], b: [2] });
+        expect(sent.slice(1).map(({ frame }) => frame.keys)).toEqual([
+          [1, 8],
+          [2, 9],
+        ]);
       });
 
       it("should refuse a group with an unknown name before the stream opens", async () => {
