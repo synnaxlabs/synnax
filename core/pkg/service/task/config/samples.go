@@ -19,9 +19,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// samplesPerReadLimit is the most samples that one read of a read task may hold. The
+// SamplesPerReadLimit is the most samples that one read of a read task may hold. The
 // max_samples_per_read rule of each read config schema sets the same limit.
-const samplesPerReadLimit = 100_000_000
+const SamplesPerReadLimit = 100_000_000
 
 // FitSamplesPerRead raises streamRate just enough that one read of the given number of
 // channels at sampleRate holds at most 100,000,000 samples, as the max_samples_per_read
@@ -32,12 +32,12 @@ func FitSamplesPerRead(sampleRate telem.Rate, streamRate *telem.Rate, channels i
 	n := float64(max(channels, 1))
 	fits := func(r telem.Rate) bool {
 		return r <= 0 ||
-			math.Floor(float64(sampleRate)/float64(r))*n <= samplesPerReadLimit
+			math.Floor(float64(sampleRate)/float64(r))*n <= SamplesPerReadLimit
 	}
 	if fits(*streamRate) {
 		return
 	}
-	r := telem.Rate(float64(sampleRate) * n / samplesPerReadLimit)
+	r := telem.Rate(float64(sampleRate) * n / SamplesPerReadLimit)
 	for !fits(r) {
 		r = telem.Rate(math.Nextafter(float64(r), math.Inf(1)))
 	}
