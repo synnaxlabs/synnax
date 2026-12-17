@@ -41,6 +41,7 @@ func (c retryClock) RunAt(_ time.Time, fn func()) xtime.Timer {
 }
 
 type reopenFault struct {
+	beforeWrite      func([]byte, int64) error
 	next             bool
 	offset           int64
 	writes           atomic.Int32
@@ -93,6 +94,11 @@ type reopenFile struct {
 }
 
 func (f *reopenFile) WriteAt(b []byte, off int64) (int, error) {
+	if f.live && f.fault.beforeWrite != nil {
+		if err := f.fault.beforeWrite(b, off); err != nil {
+			return 0, err
+		}
+	}
 	if f.live && off == f.fault.offset {
 		if f.fault.writes.Add(1) <= f.fault.refusals {
 			return 0, syscall.ENOSPC
@@ -344,6 +350,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 			Eventually(fault.writes.Load).Should(Equal(int32(2)))
 			Expect(db.Delete(keys)).To(MatchError(syscall.ENOSPC))
 			tick()
+			Expect(notices).To(BeEmpty())
 			Eventually(func() error {
 				return db.DeleteTimeRange(ctx, keys, telem.TimeRange{Start: 1, End: 1})
 			}).Should(Succeed())
@@ -357,6 +364,33 @@ var _ = Describe("Pending pointer log recovery", func() {
 			Expect(fault.writes.Load()).To(Equal(int32(3)))
 		},
 	)
+
+	It("updates a changed refusal and reports it only once", func(ctx SpecContext) {
+		fault.beforeWrite = func(_ []byte, off int64) error {
+			if off == fault.offset && fault.writes.Load() > 0 {
+				return &os.PathError{Op: "write", Path: log.Name(1), Err: syscall.EIO}
+			}
+			return nil
+		}
+		db := MustOpenContext(cesium.Open(ctx, "db", opts...))
+		Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
+		work, stop := context.WithCancel(ctx)
+		defer stop()
+		done := run(work, db)
+		tick()
+		Eventually(notices).Should(Receive(MatchError(syscall.EIO)))
+		tick()
+		var waiting *time.Timer
+		Eventually(timers).Should(Receive(&waiting))
+		Expect(notices).To(BeEmpty())
+		Expect(db.Delete(keys)).To(MatchError(syscall.EIO))
+		Expect(db.DeleteTimeRange(ctx, keys, tr)).To(MatchError(syscall.EIO))
+		Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.EIO))
+		read(ctx, db)
+		stop()
+		Eventually(done).Should(Receive(BeNil()))
+		Expect(waiting.Stop()).To(BeFalse())
+	})
 
 	It(
 		"drains a read on cancellation without waiting for an idle iterator",

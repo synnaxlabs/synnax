@@ -239,6 +239,57 @@ var _ = Describe("Repair of a short data segment", func() {
 		Entry("with an intact trailer", int64(65540)),
 	)
 
+	It(
+		"reports the first durable range when takeover refuses the second",
+		func(ctx SpecContext) {
+			id := MustBeOk(log.HeaderDB(unclean))
+			fault := &reopenFault{offset: -1}
+			fault.beforeWrite = func(b []byte, off int64) error {
+				if off < log.FramesStart {
+					return nil
+				}
+				frame, err := log.DecodeFrame(b, id, 1, uint64(off))
+				if err != nil || frame.Count == 0 {
+					return err
+				}
+				var dec log.Decoder
+				if _, err = dec.Reset(frame.Entries); err != nil {
+					return err
+				}
+				record, _, err := dec.Next()
+				if cut, ok := record.(*log.Tombstone); ok && cut.Start == 4097 {
+					return syscall.ENOSPC
+				}
+				return err
+			}
+			fs := reopenFS{FS: root, fault: fault}
+			db := MustSucceed(
+				cesium.Open(ctx, "db", append(opts, cesium.WithFS(fs))...),
+			)
+			closeDB := run(ctx, db)
+			defer closeDB()
+			gap := telem.TimeRange{Start: 4096, End: 4097}
+			Expect(db.DeleteTimeRange(ctx, keys, gap)).To(Succeed())
+			shorten(0)
+			cfg := cesium.WriterConfig{Start: 9000, Clock: 1, Channels: keys}
+			Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.ENOSPC))
+			Expect(MustSucceed(db.Read(ctx, tr, 1)).Get(1).Len()).To(Equal(int64(4097)))
+			var report error
+			Eventually(notices).Should(Receive(&report))
+			Expect(report).To(MatchError(place.ErrCorrupt))
+			Expect(report.Error()).To(ContainSubstring("short segment"))
+			Expect(report.Error()).To(ContainSubstring("of channel 2"))
+			for _, key := range keys {
+				Expect(
+					report.Error(),
+				).To(ContainSubstring("key %d from 1 to 4096", key))
+			}
+			Expect(report.Error()).NotTo(ContainSubstring("from 4097"))
+			Expect(report.Error()).NotTo(ContainSubstring("sealed segment"))
+			Expect(notices).To(BeEmpty())
+		},
+	)
+
 	It("repairs before takeover and continues in a new segment", func(ctx SpecContext) {
 		shorten(65540)
 		db := MustSucceed(cesium.Open(ctx, "db", opts...))

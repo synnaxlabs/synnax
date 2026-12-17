@@ -255,6 +255,7 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err = r.restart(records); err != nil {
 		checks.report(e, nil)
 		r.buf, r.last, r.following = nil, nil, nil
+		r.dec = log.Decoder{}
 		p := &pendingRestart{r: r, records: records, causes: checks.errs}
 		e.deferRestart(p, err)
 		return nil
@@ -337,6 +338,18 @@ func (e *engine) restartError() error {
 	return nil
 }
 
+func sameRefusal(prev, err error) bool {
+	if errors.Is(err, log.ErrSyncFailed) {
+		return false
+	}
+	if path, ok := errors.AsType[*os.PathError](err); ok {
+		old, found := errors.AsType[*os.PathError](prev)
+		return found && old.Op == path.Op && old.Path == path.Path &&
+			errors.Is(old.Err, path.Err)
+	}
+	return errors.Is(prev, err)
+}
+
 func (e *engine) waitRestart(ctx context.Context, err error) bool {
 	if errors.Is(err, log.ErrSyncFailed) || errors.Is(err, errRestartSize) {
 		<-ctx.Done()
@@ -356,7 +369,7 @@ func (e *engine) waitRestart(ctx context.Context, err error) bool {
 func (e *engine) retryRestart(ctx context.Context, p *pendingRestart) error {
 	for ctx.Err() == nil && e.waitRestart(ctx, p.err) {
 		if err := p.r.restart(p.records); err != nil {
-			if errors.Is(err, log.ErrSyncFailed) || errors.Is(err, errRestartSize) {
+			if !sameRefusal(p.err, err) {
 				next := *p
 				e.deferRestart(&next, err)
 				p = &next
