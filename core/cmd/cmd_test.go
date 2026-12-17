@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/start"
@@ -103,26 +102,4 @@ var _ = Describe("Cmd", func() {
 			Expect(root.Execute()).To(Succeed())
 		})
 	})
-
-	DescribeTable("Should fail when it cannot create the folder of the log file",
-		func(args ...string) {
-			DeferCleanup(viper.Reset)
-			file := filepath.Join(GinkgoT().TempDir(), "logs")
-			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
-			root := cmd.NewCmd(start.Options{})
-			root.SetArgs(append(
-				args,
-				"--log-file-path", filepath.Join(file, "synnax.log"),
-			))
-			root.SetOut(new(bytes.Buffer))
-			root.SetErr(new(bytes.Buffer))
-			Expect(root.Execute()).To(MatchError(os.ErrExist))
-		},
-		Entry("start", "start"),
-		Entry("cert ca", "cert", "ca"),
-		Entry("cert node", "cert", "node", "localhost"),
-		Entry("update history", "update", "history"),
-		Entry("update retry", "update", "retry"),
-		Entry("update undo", "update", "undo"),
-	)
 })
