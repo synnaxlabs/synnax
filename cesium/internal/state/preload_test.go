@@ -37,9 +37,8 @@ var _ = Describe("Preloads", func() {
 		loads   []state.Needs
 		// after runs once, after the next Preload and before the step that uses it.
 		after func()
-		// failed is the error of each Preload, and next the Next of each preload.
+		// failed is the error of each Preload.
 		failed error
-		next   telem.TimeStamp
 		// load is a Preload that gives records and failed.
 		load func([]state.Preload, state.Needs) ([]state.Preload, error)
 	)
@@ -81,7 +80,7 @@ var _ = Describe("Preloads", func() {
 	}
 	BeforeEach(func() {
 		records, loads = map[uint32][]state.Segment{}, nil
-		after, failed, next = nil, nil, 0
+		after, failed = nil, nil
 		load = func(pre []state.Preload, needs state.Needs) ([]state.Preload, error) {
 			needs.Keys = slices.Clone(needs.Keys)
 			needs.Users = slices.Clone(needs.Users)
@@ -94,7 +93,6 @@ var _ = Describe("Preloads", func() {
 				ch := s.Channel(key)
 				l := state.Preload{
 					Key: key, Parts: ch.Parts, Kills: ch.Kills, Segments: records[key],
-					Next: next,
 				}
 				if slices.Contains(needs.Users, key) {
 					l.UserParts = s.Parts()
@@ -210,82 +208,6 @@ var _ = Describe("Preloads", func() {
 		Expect(d.Release()).To(Succeed())
 	})
 
-	// The stamps of w lie before the records of keys 5 and 6, which start at 10.
-	Describe("Later commits of a writer", func() {
-		var (
-			w      *state.Writer
-			ids    [2]uint64
-			number uint32
-			// index is the index of the next sample of w.
-			index uint32
-		)
-		// commitTo commits a sample at first and one at last to keys 5 and 6.
-		commitTo := func(first, last int64) error {
-			GinkgoHelper()
-			_, err := w.Commit(nil, commit(
-				2, number, index, first, last,
-				slot(ids[0], (index+2)*8), slot(ids[1], (index+2)*4),
-			))
-			if err == nil {
-				index += 2
-			}
-			return err
-		}
-		// both returns the Needs of keys 5 and 6 from first to last.
-		both := func(first, last telem.TimeStamp) state.Needs {
-			return state.Needs{Keys: []uint32{5, 6}, First: first, Last: last}
-		}
-		BeforeEach(func() {
-			next, index = 6, 0
-			w = MustSucceed(
-				s.OpenWriter(context.Background(), clockWriter(1, false, 5, 6)),
-			)
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			ids[0], ids[1] = MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
-			number = MustSucceed(w.NewAlignment())
-			Expect(commitTo(1, 2)).To(Succeed())
-			Expect(loads).To(HaveExactElements(both(1, 1)))
-			loads = nil
-		})
-
-		It("Should load nothing before the next stamp of the preload, and load at it",
-			func() {
-				Expect(commitTo(3, 4)).To(Succeed())
-				Expect(loads).To(BeEmpty())
-				next = 0
-				Expect(commitTo(5, 6)).To(Succeed())
-				Expect(commitTo(7, 8)).To(Succeed())
-				Expect(loads).To(HaveExactElements(both(5, 6), both(7, 8)))
-			})
-
-		It("Should load again for a commit before the range of the last load", func() {
-			parted(6)
-			number = MustSucceed(w.NewAlignment())
-			Expect(commitTo(7, 8)).To(Succeed())
-			number = MustSucceed(w.NewAlignment())
-			Expect(commitTo(3, 4)).To(Succeed())
-			Expect(loads).To(HaveExactElements(both(7, 8), both(3, 4)))
-		})
-
-		DescribeTable("Should load again after a change of the records in parts",
-			func(change func()) {
-				change()
-				Expect(commitTo(3, 4)).To(Succeed())
-				Expect(loads).To(HaveExactElements(both(3, 4)))
-			},
-			Entry("by a delete", kill),
-			Entry("by a new head", func() { parted(6) }),
-		)
-
-		It("Should keep nothing of a Preload that failed", func() {
-			failed = errors.New("part read failed")
-			Expect(commitTo(9, 11)).To(MatchError(failed))
-			failed = nil
-			Expect(commitTo(3, 4)).To(Succeed())
-			Expect(loads).To(HaveExactElements(both(3, 11), both(3, 4)))
-		})
-	})
-
 	It("Should find the ends of a delete in the preloaded records", func() {
 		records[6] = []state.Segment{six}
 		after = func() { parted(6) }
@@ -370,7 +292,6 @@ var _ = Describe("Preloads", func() {
 			rec := commit(3, 1, 0, 10, 30, slot(seg, 12))
 			records[5] = []state.Segment{left}
 			Expect(data.Commit(nil, rec)).Error().To(MatchError(index.ErrDiscontinuous))
-			parted(6)
 			records[5] = []state.Segment{right, left}
 			Expect(data.Commit(nil, rec)).Error().To(Succeed())
 		})
@@ -383,7 +304,6 @@ var _ = Describe("Preloads", func() {
 				MatchError(ContainSubstring("finds no stored stamps of clock 5")),
 			))
 			records[5] = []state.Segment{five}
-			parted(6)
 			Expect(w.Commit(nil, inner())).Error().To(Succeed())
 		})
 

@@ -166,21 +166,6 @@ func (s stamps) reach(
 	return s.first <= p.Last && p.First <= s.last
 }
 
-// search is a search for the records of a key whose pointers reach stamps.
-type search struct {
-	stamps
-	// next is the lowest stamp after stamps that a record which the search leaves out
-	// can reach.
-	next telem.TimeStamp
-}
-
-// pass lowers next to first when first lies after the stamps of s.
-func (s *search) pass(first telem.TimeStamp) {
-	if first > s.last {
-		s.next = min(s.next, first)
-	}
-}
-
 // partLayout is what a load of the records of a part needs: its header, its sections,
 // the checksum of each chunk, and its channel records.
 type partLayout struct {
@@ -331,83 +316,74 @@ func (c *Cache) Range(
 	return out, nil
 }
 
-// Reaching appends to the Segments of p the live records of ch, a Channel with a part
-// range, whose pointers reach the stamps from first to last, in rising order of
-// identity, and sets Next of p. It reads no records of a part whose stamps miss the
-// range. With cachedOnly, it reads no part, and returns false when the cache lacks a
-// part or records that it needs. It returns the errors of Range.
+// Reaching appends to out the live records of key that Range returns whose pointers
+// reach the stamps from first to last, in rising order of identity, and returns out. It
+// reads no records of a part whose stamps miss the range. With cachedOnly, it reads no
+// part, and returns out unchanged and false when the cache lacks a part or records that
+// it needs. It returns the errors of Range.
 func (c *Cache) Reaching(
-	p *state.Preload,
-	ch *state.Channel,
+	key uint32,
+	parts []state.Part,
+	oldest, newest uint64,
+	kills []state.Kill,
 	first, last telem.TimeStamp,
+	out []state.Segment,
 	cachedOnly bool,
-) (bool, error) {
-	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
+) ([]state.Segment, bool, error) {
+	lo, hi, err := rangeOf(key, parts, oldest, newest)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	var (
-		n    = len(p.Segments)
-		segs = p.Segments
-		s    = search{
-			stamps: stamps{first: first, last: last},
-			next:   telem.TimeStampMax,
-		}
+		n  = len(out)
+		s  = stamps{first: first, last: last}
 		ok bool
 	)
-	for _, hp := range ch.Parts[lo:hi] {
-		if segs, ok, err = c.reachingPart(
+	for _, hp := range parts[lo:hi] {
+		if out, ok, err = c.reachingPart(
 			hp,
-			ch.Key,
-			ch.Kills,
-			&s,
-			segs,
+			key,
+			kills,
+			s,
+			out,
 			cachedOnly,
-		); err != nil || !ok {
-			return false, err
+		); err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			return out[:n], false, nil
 		}
 	}
 	slices.SortFunc(
-		segs[n:],
+		out[n:],
 		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
 	)
-	p.Segments, p.Next = segs, s.next
-	return true, nil
+	return out, true, nil
 }
 
 // reachingPart appends to out the live records of key in hp whose pointers reach s, in
-// no order, and returns out and true. Each record names hp. It passes the stamps of the
-// other live records to s. With cachedOnly, it reads no part, and returns false when
-// the cache lacks the part or its records.
+// no order, and returns out and true. Each record names hp. With cachedOnly, it reads
+// no part, and returns false when the cache lacks the part or its records.
 func (c *Cache) reachingPart(
 	hp state.Part,
 	key uint32,
 	kills []state.Kill,
-	s *search,
+	s stamps,
 	out []state.Segment,
 	cachedOnly bool,
 ) ([]state.Segment, bool, error) {
 	if p, ok := c.named(hp.ID); ok && !s.reach(p) {
-		s.pass(p.First)
 		return out, true, nil
 	}
 	e, ok, err := c.records(hp.ID, key, cachedOnly)
 	if err != nil || !ok {
 		return out, false, err
 	}
-	for i := range e.candidates(s) {
-		seg := e.segs[i]
-		if !live(hp.Dead, e.first+i, e.generation, seg.ID, kills) {
-			continue
+	for i := range e.reaching(s.first, s.last) {
+		if seg := e.segs[i]; live(hp.Dead, e.first+i, e.generation, seg.ID, kills) {
+			seg.Part = hp.ID
+			out = append(out, seg)
 		}
-		if _, ok := seg.Pointers.Reaching(s.first, s.last); !ok {
-			for _, ptr := range seg.Pointers.All() {
-				s.pass(ptr.First)
-			}
-			continue
-		}
-		seg.Part = hp.ID
-		out = append(out, seg)
 	}
 	return out, true, nil
 }
@@ -428,11 +404,11 @@ func (c *Cache) Users(
 ) ([]state.User, bool, error) {
 	var (
 		n    = len(out)
-		s    = search{stamps: stamps{first: first, last: last}}
+		s    = stamps{first: first, last: last}
 		segs []state.Segment
 	)
 	for _, hp := range parts {
-		keys, ok, err := c.usersOf(hp, clock, s.stamps, cachedOnly)
+		keys, ok, err := c.usersOf(hp, clock, s, cachedOnly)
 		if err != nil {
 			return nil, false, err
 		}
@@ -440,7 +416,7 @@ func (c *Cache) Users(
 			return out[:n], false, nil
 		}
 		for _, key := range keys {
-			segs, ok, err = c.reachingPart(hp, key, nil, &s, segs[:0], cachedOnly)
+			segs, ok, err = c.reachingPart(hp, key, nil, s, segs[:0], cachedOnly)
 			if err != nil {
 				return nil, false, err
 			}
@@ -568,13 +544,17 @@ type batch struct {
 	index      []reachEntry
 }
 
-// candidates returns the positions in b of the records that can reach s, in no order.
-// It passes the stamps of the records that a time index leaves out to s.
-func (b batch) candidates(s *search) iter.Seq[int] {
+// reaching returns the positions in b of the records whose pointers reach the stamps
+// from first to last, in no order.
+func (b batch) reaching(first, last telem.TimeStamp) iter.Seq[int] {
 	return func(yield func(int) bool) {
+		reaches := func(i int) bool {
+			_, ok := b.segs[i].Pointers.Reaching(first, last)
+			return ok
+		}
 		if b.index == nil {
 			for i := range b.segs {
-				if !yield(i) {
+				if reaches(i) && !yield(i) {
 					return
 				}
 			}
@@ -582,13 +562,10 @@ func (b batch) candidates(s *search) iter.Seq[int] {
 		}
 		k := sort.Search(
 			len(b.index),
-			func(k int) bool { return b.index[k].low > s.last },
+			func(k int) bool { return b.index[k].low > last },
 		)
-		if k < len(b.index) {
-			s.pass(b.index[k].low)
-		}
-		for k--; k >= 0 && b.index[k].reach >= s.first; k-- {
-			if !yield(b.index[k].record) {
+		for k--; k >= 0 && b.index[k].reach >= first; k-- {
+			if i := b.index[k].record; reaches(i) && !yield(i) {
 				return
 			}
 		}

@@ -33,11 +33,6 @@ type Preload struct {
 	// Segments are the live records of the key in the parts of that Channel whose
 	// pointers reach the time range of the step, in rising order of identity.
 	Segments []Segment
-	// Next is a stamp after that range, or zero. No other live record of the key in
-	// those parts has a pointer between the two, so Segments also serve a later step
-	// that ends before Next. It does not cover Users, which a delete reads over one
-	// range alone.
-	Next telem.TimeStamp
 	// UserParts are the parts of the State that Users come from, or nil when the step
 	// needs no users of the key.
 	UserParts []Part
@@ -67,15 +62,14 @@ type Needs struct {
 	First, Last telem.TimeStamp
 }
 
-// preloads holds the part records that the steps of calls on the state read. It keeps
-// them from one call to the next, since a writer often commits again before the next
-// stored pointer. The caller owns it, except while the owner runs a step of a call.
+// preloads holds the part records that the steps of one call on the state read. The
+// caller owns it, except while the owner runs a step of the call.
 type preloads struct {
 	// An ordered load supports time searches across the stretches of a write.
 	ordered bool
 	// loaded is in rising order of key.
 	loaded []Preload
-	// covered is the time range that the last load was for.
+	// covered is the time range that loaded covers.
 	covered span
 	// needs names the part records that the last step needs. missing is true when
 	// loaded lacks some of them.
@@ -84,11 +78,14 @@ type preloads struct {
 }
 
 // need adds key, which a step reads from first to last, to the needs of p. It returns
-// the preload of key, or nil when the last load does not cover that range.
+// the preload of key, or nil when the last load does not cover the needs.
 func (p *preloads) need(key uint32, first, last telem.TimeStamp) *Preload {
 	// A load replaces every preload, so the step names the keys that it has too.
 	p.needs.Keys = append(p.needs.Keys, key)
 	p.needs.First, p.needs.Last = min(p.needs.First, first), max(p.needs.Last, last)
+	if first < p.covered.first || p.covered.last < last {
+		return nil
+	}
 	i, found := slices.BinarySearchFunc(
 		p.loaded,
 		key,
@@ -97,11 +94,7 @@ func (p *preloads) need(key uint32, first, last telem.TimeStamp) *Preload {
 	if !found {
 		return nil
 	}
-	l := &p.loaded[i]
-	if first < p.covered.first || p.covered.last < last && l.Next <= last {
-		return nil
-	}
-	return l
+	return &p.loaded[i]
 }
 
 // of returns the preload of c for a step that reads c from first to last, or nil when
@@ -168,6 +161,8 @@ func (p *preloads) overlaps(c *keyEntry, first, last telem.TimeStamp) (Pointer, 
 // preloaded runs step, which waits for a step of the owner that reads p. While step
 // returns errMissing, it loads the records that the step named and runs step again.
 func (s *State) preloaded(p *preloads, step func() error) error {
+	p.loaded = p.loaded[:0]
+	p.covered = noSpan()
 	for {
 		p.missing = false
 		p.needs = Needs{
@@ -187,7 +182,6 @@ func (s *State) preloaded(p *preloads, step func() error) error {
 		}
 		var err error
 		if p.loaded, err = s.cfg.Preload(p.loaded, p.needs); err != nil {
-			p.loaded = p.loaded[:0]
 			return err
 		}
 		p.covered = span{first: p.needs.First, last: p.needs.Last}

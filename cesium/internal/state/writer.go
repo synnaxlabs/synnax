@@ -161,7 +161,7 @@ type Writer struct {
 	// next is the alignment that Publish set last. It is atomic because the owner reads
 	// it for the Cursor of another writer while the writer writes.
 	next atomic.Uint64
-	// pre holds the preloads of the last load, which later calls use again.
+	// pre holds the preloads of the call in progress.
 	pre preloads
 	// The fields below belong to the owner.
 	claims map[uint32]*claim

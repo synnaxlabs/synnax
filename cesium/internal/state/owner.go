@@ -60,10 +60,9 @@ type Config struct {
 	OnDead func(dead []Dead)
 	// Preload returns the preload of each key of needs, in the order of its keys. It
 	// may reuse the slices of pre. The state calls it on the goroutine of a caller, so
-	// it may do I/O. The state keeps the preloads for later steps of the caller, and
-	// loads again when the parts or the kills of a key change. The caller gets an error
-	// of Preload, and its call changes nothing. With a nil Preload, the state refuses
-	// each step that needs a preload.
+	// it may do I/O, and calls it again when the parts or the kills of a key change
+	// during the load. The caller gets an error of Preload, and its call changes
+	// nothing. With a nil Preload, the state refuses each step that needs a preload.
 	//
 	// [OPTIONAL]
 	Preload func(pre []Preload, needs Needs) ([]Preload, error)
