@@ -715,13 +715,21 @@ describe("Secret", () => {
         await client.tasks.delete(t.key);
         await waitForEarlierChanges(client);
         expect(held.sent()).toBe(1);
-        held.release();
+        // The watch holds [] from before the task, so only [] after [task] shows that
+        // the refetch for the delete applied after the held one.
         const watch = client.secrets.watch(q);
-        await observe.until(
+        let used = false;
+        const ordered = observe.until(
           watch,
           () => watch.getCached(),
-          (cached) => query.isLive(cached) && cached.uses?.length === 0,
+          (cached) => {
+            const uses = query.isLive(cached) ? cached.uses : undefined;
+            if (uses?.length === 1) used = true;
+            return used && uses?.length === 0;
+          },
         );
+        held.release();
+        await ordered;
       } finally {
         off();
       }
