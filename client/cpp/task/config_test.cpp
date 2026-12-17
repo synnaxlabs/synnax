@@ -102,9 +102,17 @@ TEST(Task, testParseWithoutRack) {
 
 /// @brief it should reject a task on rack 0.
 TEST(Task, testParseRejectsRackZero) {
-    auto parser = x::json::Parser(nlohmann::json{{"name", "Task"}, {"rack", 0}});
+    auto parser = x::json::Parser(
+        nlohmann::json{
+            {"name", "Task"},
+            {"type", "ni_analog_read"},
+            {"config", nlohmann::json::object()},
+            {"rack", 0},
+        }
+    );
     Task::parse(parser);
     EXPECT_TRUE(parser.field_has_err("rack"));
+    EXPECT_EQ(parser.errors->size(), 1);
 }
 
 /// @brief it should reject the status details of a task on rack 0.

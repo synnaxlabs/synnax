@@ -89,6 +89,7 @@ describe("task/search", () => {
       });
       await renderPane(t);
       expect(await screen.findByText(rack.name)).toBeTruthy();
+      expect(document.body.querySelector(".lyra-icon--rack")).not.toBeNull();
     });
 
     it("should name no rack for a draft task", async () => {
@@ -98,8 +99,8 @@ describe("task/search", () => {
         config: {},
       });
       await renderPane(t);
-      await waitFor(() => expect(screen.getByText("Analog Read")).toBeTruthy());
-      expect(document.body.querySelector(".pluto-icon--rack")).toBeNull();
+      await waitFor(() => expect(screen.getByText("NI analog read task")).toBeTruthy());
+      expect(document.body.querySelector(".lyra-icon--rack")).toBeNull();
     });
   });
 });
