@@ -263,8 +263,8 @@ export class Writer {
    * Writes data to the channels of the writer.
    *
    * @param channelsOrData - A channel, its key, or its name, or a list of them, with
-   * their data in `series`. Otherwise, a frame or a record of channel keys or names to series. The
-   * data must follow these rules:
+   * their data in `series`. Otherwise, a frame or a record of channel keys or names to
+   * series. The data must follow these rules:
    *
    *    1. An index channel and each of its data channels have the same number of
    *       samples, and each channel of the writer that shares the index is in the
