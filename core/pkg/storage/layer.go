@@ -288,7 +288,7 @@ type Layer struct {
 	// none. The caller commits it before the Core serves clients. If the Core fails
 	// before that, the caller closes the Layer, then undoes the update.
 	Update *Update
-	// closer is used for shutting down the storage layer.
+	// closer closes everything but TS, which closes first.
 	closer xio.MultiCloser
 }
 
@@ -317,9 +317,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	l = &Layer{}
-	var update *Update
+	var (
+		update *Update
+		ts     *cesium.DB
+	)
 	cleanup, ok := service.NewOpener(ctx, &l.closer)
 	defer func() {
+		if err = errors.Combine(err, ctx.Err()); err != nil && ts != nil {
+			err = errors.Combine(err, ts.Close(ctx))
+		}
 		if err = cleanup(err); err != nil && update != nil {
 			err = update.Undo(ctx, err)
 		}
@@ -378,9 +384,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	)
 
 	// Open the time-series engine.
-	if l.TS, err = openTS(ctx, cfg, tsFS); !ok(err, l.TS) {
+	if ts, err = openTS(ctx, cfg, tsFS); !ok(err, nil) {
 		return nil, err
 	}
+	l.TS = ts
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.PointerLogEnabled = *cfg.PointerLogEnabled
@@ -403,8 +410,8 @@ func (s *Layer) Run(ctx context.Context) error {
 // must be called when the Layer is no longer in use, and after Run returns. The caller
 // must ensure that all routines interacting with the Layer have finished before calling
 // Close.
-func (s *Layer) Close(context.Context) error {
-	return s.closer.Close()
+func (s *Layer) Close(ctx context.Context) error {
+	return errors.Join(s.TS.Close(ctx), s.closer.Close())
 }
 
 // KVSize returns the disk space used by the key-value store in bytes.
@@ -554,43 +561,6 @@ var ErrLocked = errors.New("data locked")
 
 // lockFile is the file of a data directory that its lock holds.
 const lockFile = "LOCK"
-
-// Layout returns the names of the files and directories that storage writes in a data
-// directory, the temporary files that a crash can leave included.
-func Layout() []string {
-	return []string{
-		kvDir,
-		cesiumDir,
-		backupsDir,
-		lockFile,
-		oldStagedDir,
-		oldRetiredDir,
-		versionFile,
-		xfs.TempName(versionFile),
-		updateMarkerFile,
-		xfs.TempName(updateMarkerFile),
-		failedUpdateFile,
-		xfs.TempName(failedUpdateFile),
-		restoreMarkerFile,
-		xfs.TempName(restoreMarkerFile),
-	}
-}
-
-// StoreEntries returns the test for the names that storage gives to the entries of the
-// store called name in Layout, or nil when name is not the directory of a store. A
-// store can hold other entries, for example when it links to the top of a disk.
-func StoreEntries(name string) func(entry string) bool {
-	switch name {
-	case kvDir:
-		return func(entry string) bool {
-			return entry == stagedDir || pebblekv.IsFile(entry)
-		}
-	case cesiumDir:
-		return cesium.IsEntry
-	default:
-		return nil
-	}
-}
 
 func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
 	fName := fs.PathJoin(dirname, lockFile)

@@ -43,6 +43,12 @@
 - Where two sizes meet, the thin line tapers from the wide size over 6 px.
 - Two lines that meet at a corner with nothing else draw as one bend.
 - Line widths 1 to 4 draw pipes 6, 10, 14, and 20 px wide.
+- The pipe, tank, cylinder and nozzle share one wall thickness of 1.5 px. Scaling a
+  symbol leaves the connected pipe's width and wall thickness alone.
+- A port defaults to size 2. The dilution unit's condensing line, the radiation shield's
+  coolant line and the impulse tubes on differential pressure transmitters and meters
+  use size 1. If the mounting block is too small, the impulse tube's bore and walls
+  narrow together. Each pipe still meets the transmitter at its full width.
 - Where a pipe meets a tank or a cylinder, the wall opens between the pipe walls, and
   each pipe wall turns into the vessel wall through a 5 px fillet in the vessel's color.
   A box, a wire, and the valve of a cylinder never open a wall. A jacketed pipe opens
@@ -168,8 +174,11 @@
 - A transmitter is the flowmeters' round steel head, on what it really sits on: a tap, a
   thermowell, a probe through a gland, two impulse tubes, or the flange on a top nozzle.
   A switch has a square head, and its window shows the contact.
-- A sensor on a pipe is a line part: it draws at its own size on the wall of a pipe of
-  any width, and the pipe runs under it. Every other sensor keeps one size.
+- An inline sensor sits on the pipe wall. The pipe continues under the sensor, and its
+  tap stays on the wall when the sensor changes size.
+- A differential pressure transmitter has two independent inputs. A pipe ends at its own
+  port and narrows into that impulse tube. A connection line meets the tube directly.
+  Either input can take either kind of line, at its own width.
 - A sensor on a body (a beam, a shaft, a wall, a valve stem) draws a short stub of the
   body, in a darker steel than the sensor, with wavy ends where it breaks off.
 - Steel is in the theme's grays: gray l4 with a gray l6 edge and a gray l8 lit line, and
@@ -242,6 +251,8 @@
 - A port opens a vessel's wall through 5 px fillets, as a tank's does. A flanged port
   meets its line at the seam of its flange pair, as a radar does. A blind port stands 12
   px out of the wall to the seam of its blind flange, as a tank's does.
+- Pipe ends apply to the helium fittings on a cryopump and the nitrogen neck on a cold
+  trap. Both symbols draw their own flanges on the vacuum ports.
 - A cryopump, an ion pump, a leak detector, and a cold head read the pump enumeration
   and click to start and stop. While one runs, a cryopump's arrays frost, an ion pump's
   cells glow, and the leak detector's turbo and the cold head's displacer draw in the
@@ -322,8 +333,12 @@
 - A kettle's weir holds its liquid over the tubes, and the liquid past the weir stands
   lower. Condensate fills the lower half of its steam head. Bubbles stay out until a
   state shows it boiling.
-- A spiral's two pipes to the center pass over the windings, which stop 3 px short of
-  each side of them. Each outer winding widens from 8 px to its 10 px pipe over 6 px.
+- The spiral's two center passages meet their windings at the same width. They pass over
+  the other turns with 3 px of clearance on each side at scale 1. The turns and gaps
+  narrow as the symbol shrinks, leaving at least 1 px inside each tube. The spiral and
+  bath coil show fewer turns when the walls would overlap. Their ports stay in place.
+- The spiral, the coil in a bath and the general exchanger taper each passage to the
+  width of its own pipe over the last 6 drawing units.
 - A vaporizer's line is liquid up to the bend between its second and third legs, and gas
   past it. Frost, the theme's brightest ink at 20%, covers the first leg and the top
   half of the second.
@@ -699,10 +714,14 @@
   comes first, then the handle nearest the grab point.
 - In Partner mode, a handle within one grid step of the line through the handle at the
   other end of its line snaps to that line, off the grid if necessary. A dashed guide
-  shows the match during the drag.
+  shows the match during the drag. For a straight chain of tees, the guide follows the
+  pipe through the tees to the far port.
 - With snap on, an arrow key moves the selection to the next grid line and ⇧ with an
   arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
   key moves one grid step.
+- Selection and resize grips follow the symbol's body. The opposite grip stays put
+  during a resize. A moving part keeps room for its travel. Effects such as sound waves
+  leave the grips in place, and labels stay clear of the effects.
 - Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
   without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
   zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
@@ -723,9 +742,13 @@
   copy.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
-- A junction shows only its tee grip: a ring on hover, a filled dot when selected. A
-  drag on the tee moves the junction, and every arm stays square. Hover on a tee tints
-  the lines that follow it, in the hover blue of a line.
+- A loose tee shows open pipe arms. Drag it by its body. The first two pipes replace the
+  arms they join. The third pipe hides any unused arm on a block tee.
+- A loose cross shows four open arms. Once a pipe joins it, the cross shows only
+  connected arms, just like a junction formed on a line.
+- The tee grip shows a ring on hover and a filled dot when selected. A drag on the grip
+  moves the junction and keeps the arms square. Hover on a tee tints the lines that
+  follow it in the hover blue of a line.
 - A selected line's end grip sits 16 px back from a tee, so the tee grip shows beside
   it. A drag on the end grip pulls the end off the tee.
 - A pulled end starts from the corners the line shows. A pulled end let go on empty

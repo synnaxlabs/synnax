@@ -17,11 +17,9 @@ import (
 // unifiedDiff returns a short line-by-line diff between want and got. It does no LCS
 // matching, because every byte difference in a generated file is a real change.
 //
-// The output is bounded to roughly maxLines diff operations to keep
-// terminal output sane; substitutions count as one operation but emit
-// two lines, so worst-case output is 2*maxLines diff lines. When
-// truncated the trailing line records how many source lines on each
-// side remain unprocessed. Empty if want == got.
+// The output stops after maxLines operations. A substitution counts as one but prints
+// two lines. A cut output ends with the count of source lines left. Empty when want ==
+// got.
 func unifiedDiff(label, want, got string, maxLines int) string {
 	if want == got {
 		return ""
@@ -31,15 +29,9 @@ func unifiedDiff(label, want, got string, maxLines int) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "--- %s (on disk)\n", label)
 	fmt.Fprintf(&sb, "+++ %s (generated)\n", label)
-	var emitted int
-	limit := maxLines
-	if limit <= 0 {
-		limit = 40
-	}
-
-	var i, j int
+	var emitted, i, j int
 	for i < len(wantLines) || j < len(gotLines) {
-		if emitted >= limit {
+		if emitted >= maxLines {
 			fmt.Fprintf(&sb, "... up to %d source line(s) remain unprocessed\n",
 				(len(wantLines)-i)+(len(gotLines)-j))
 			break
@@ -60,8 +52,6 @@ func unifiedDiff(label, want, got string, maxLines int) string {
 			fmt.Fprintf(&sb, "+%s\n", gotLines[j])
 			i++
 			j++
-			emitted++
-			continue
 		}
 		emitted++
 	}

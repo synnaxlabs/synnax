@@ -93,7 +93,7 @@ func newCrashSessionEngine(
 			err = db.CreateChannel(ctx, ch)
 		}
 		if err != nil {
-			return nil, errors.Combine(err, e.Close())
+			return nil, errors.Combine(err, e.Close(ctx))
 		}
 	}
 	return e, nil
@@ -201,12 +201,12 @@ func (e *crashSessionEngine) Recovered(ctx context.Context) ([]crash.Record, err
 	return records, nil
 }
 
-func (e *crashSessionEngine) Close() error {
+func (e *crashSessionEngine) Close(ctx context.Context) error {
 	var err error
 	if e.w != nil {
-		err = e.w.Close()
+		err = e.w.Close(ctx)
 	}
-	return errors.Join(err, e.stop(), e.db.Close())
+	return errors.Join(err, e.stop(), e.db.Close(ctx))
 }
 
 var _ = DescribeTable("Crash harness, pointer log, one writer",

@@ -9,6 +9,7 @@
 
 import {
   connection,
+  InvalidTokenError,
   type Synnax as Client,
   type SynnaxParams,
 } from "@synnaxlabs/client";
@@ -372,6 +373,17 @@ describe("Synnax.Provider", () => {
       unmount();
     });
 
+    it("should not add a status when the Core refuses a saved token", async () => {
+      disableActEnvironment();
+      const { username: _, password: __, ...params } = testClientParams();
+      const { result, unmount } = renderLive({ ...params, token: "not-a-token" });
+      await waitForAuthError(result);
+      const { status, notifications } = result.current;
+      expect(InvalidTokenError.matches(status.details.error)).toBe(true);
+      expect(authFailures(notifications)).toEqual([]);
+      unmount();
+    });
+
     it("should clear a shown failure when a cookie client turns out logged out", async () => {
       disableActEnvironment();
       const proxy = await createSeverableProxy();
@@ -406,16 +418,14 @@ describe("Synnax.Provider", () => {
       }
     }, 30000);
 
-    it("should add a status when the Core refuses a password", async () => {
+    it("should not add a status when the Core refuses a password", async () => {
       disableActEnvironment();
       const { result, unmount } = renderLive({
         ...testClientParams(),
         password: `wrong-${id.create()}`,
       });
       await waitForAuthError(result);
-      await waitFor(() =>
-        expect(authFailures(result.current.notifications)).toHaveLength(1),
-      );
+      expect(authFailures(result.current.notifications)).toEqual([]);
       unmount();
     });
 

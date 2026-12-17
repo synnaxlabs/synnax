@@ -811,6 +811,9 @@ class TankNodeConfig(LabeledConfig):
     caret_visible: bool = False
     scale_visible: bool = False
     side: spatial.OuterLocation = "left"
+    jacket_coverage: float | None = Field(
+        default=None, ge=10, le=100, allow_inf_nan=False
+    )
     ends: Ends | None = None
 
 
@@ -820,6 +823,7 @@ class GroupBoxNodeConfig(BaseModel):
     """
 
     variant: Literal["group_box"] = "group_box"
+    assembly: bool | None = None
     name: str = ""
     wall: Wall | None = None
 
@@ -828,6 +832,20 @@ class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     """Is the configuration for a node that draws a symbol."""
 
     variant: Literal["symbol"] = "symbol"
+    shaft_length: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_diameter: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_spacing: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    probe_depth: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    turns: int | None = Field(default=None, ge=1, le=12)
+    tube_size: int | None = Field(default=None, ge=1, le=4)
     spec: symbol.Ref
     ends: Ends | None = None
     color: color_.Ref | None = None

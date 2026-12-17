@@ -24,6 +24,7 @@ class ClockSkewCalculator:
         self._now = now or Timestamp.now
         self._local_start_t = Timestamp(0)
         self._last_skew = TimeSpan(0)
+        self._last_round_trip = TimeSpan(0)
 
     def start(self) -> None:
         self._local_start_t = self._now()
@@ -35,10 +36,17 @@ class ClockSkewCalculator:
         local_mid = start + (end - start) // 2
         skew = local_mid - int(remote_midpoint_t)
         self._last_skew = TimeSpan(skew)
+        self._last_round_trip = TimeSpan(end - start)
 
     @property
     def skew(self) -> TimeSpan:
         return self._last_skew
+
+    @property
+    def round_trip(self) -> TimeSpan:
+        """The round trip of the most recent measurement. The skew is off by at most
+        half of it."""
+        return self._last_round_trip
 
     def exceeds(self, threshold: CrudeTimeSpan) -> bool:
         return abs(self.skew) > TimeSpan(threshold)

@@ -1034,34 +1034,38 @@ through the log (`cesium/internal/state/writer.go:554-565`).
   each key takes its numbers from one owner.
 - **One step per stretch**: The counter steps at the first sample of a writer session on
   each of its clocks, after `EndStretch`, after a handoff, in place or by a close and an
-  open (RFC 0120 decision 23), after a take-back (§5.4 step 4), and when a stretch
-  reaches 2^32 - 1 samples. Readers see that last step as a gap, so a 1 MHz clock breaks
-  its line every 71.6 minutes. The first sample of a stretch has index 0. A new segment
-  inside a stretch takes no number.
-- **Continued stretches**: A session goes on with the stretch of its clock, with no new
-  number, when the session before it on the clock wrote that stretch and closed clean,
-  its commits are durable, every alignment it gave is committed, and the new session's
-  first stamp is after the last stamp that the state owner keeps for the clock, which
-  the session before set, by at most 3 times the step that it keeps, no claim of a
-  writer or a delete and no stored sample of its keys lies in the gap between those two
-  stamps, and the new session holds the open segment of the clock whose last pointer
-  ends that stretch. In the same state step, the claim of the new session moves back to
-  the start of the gap. Its first commit extends that pointer over the gap, so the gap
-  stays stored after the session closes, and a later write into it is refused as an
-  overlap, as in the pause of one open session. So two stretches of a clock never cross
-  in time. The step is the time between the last two stamps of a session. A session with
-  one stamp takes the time from the last stamp that the clock kept, unless that stretch
-  had a step and the time broke it: a gap that breaks a stretch is never a step. After a
-  backfill, a live session fails the gap. A close keeps its stretch only when its last
-  stamp is after the one that the clock keeps. A range delete of the stretch's tail and
-  a Seal of the clock's segment (§5.1) both end the stretch, since no open pointer then
-  ends it: the next session takes a new number. A reader draws one line through a
-  stretch, so the gap rule keeps a task stop out of a line, and a loop at a steady rate
-  stays in one. The state owner keeps the last number, the next index, and the last two
-  stamps of each clock in memory only, so after a restart each clock takes a new number
-  at its next session. So a `client.write` loop of one stamp per call takes a number at
-  its first two calls, at the two calls from a break on, and at each new segment of its
-  clock.
+  open (RFC 0120 decision 23), after a take-back (§5.4 step 4), and before a write that
+  would take the stretch past 2^32 - 1 samples. That write starts a new stretch and
+  clears the previous step. Readers see a gap about every 71.6 minutes on a 1 MHz clock.
+  The first sample of a stretch has index 0. A new segment inside a stretch takes no
+  number.
+- **Continued stretches**: A session can go on with the stretch of its clock, with no
+  new number, only if the whole first write fits in the stretch. The previous session on
+  the clock must have written that stretch and closed cleanly. It must have committed
+  every alignment it gave and made those commits durable. The first stamp must come
+  after the last stamp the state owner keeps for the clock by less than 1.5 times the
+  step it keeps. No claim of a writer or a delete and no stored sample of the session's
+  keys may lie in that gap. The new session must hold the open segment of the clock
+  whose last pointer ends that stretch. In the same state step, the claim of the new
+  session moves back to the start of the gap. Its first commit extends that pointer over
+  the gap, so the gap stays stored after the session closes, and a later write into it
+  is refused as an overlap, as in the pause of one open session. So two stretches of a
+  clock never cross in time. The step is the smallest time between two stamps of the
+  stretch that follow each other. It holds the gap that a session goes on over, and a
+  gap with no step before it, but never a gap that breaks a stretch. One missed sample
+  makes a gap two steps long, so the claimed gap holds no time at which a steady
+  producer owed a sample, and a later write of a missed sample finds its time free. A
+  producer with uneven steps can miss a sample in a gap shorter than 1.5 times each step
+  so far, and a later write of that sample is refused. After a backfill, a live session
+  fails the gap. A close keeps its stretch only when its last stamp is after the one
+  that the clock keeps. A range delete of the stretch's tail and a Seal of the clock's
+  segment (§5.1) both end the stretch, since no open pointer then ends it: the next
+  session takes a new number. A reader draws one line through a stretch, so the gap rule
+  keeps a task stop out of a line, and a loop at a steady rate stays in one. The state
+  owner keeps the last number, the next index, the last stamp, and the step of each
+  clock in memory only, so after a restart each clock takes a new number at its next
+  session. So a `client.write` loop of one stamp per call takes a number at its first
+  two calls, at the two calls from a break on, and at each new segment of its clock.
 - **Data follows its clock**: The channels of a clock write take the alignment of the
   clock, and data written against stored stamps takes the alignment of the stamp at its
   start. Each pointer stores the alignment of its first sample, so a live stream and
@@ -1102,17 +1106,21 @@ clock, so no chunk holds two stretches of one number.
 
 A writer holds one claim per key it writes, its clock key included: the time range it
 may write. A live claim runs from its start to the end of time. A claim with `Bounded`
-covers one nanosecond at its start and grows to the end of each commit. Authority,
-transfers, and control state belong to the framer, which gates its own writers on them
-(`core/pkg/distribution/framer/writer`). A key holds at most one live claim. A session
-that writes a key that another session's writer holds gets no claim on it at open. At
-its first write of the key, the key moves into that session's writer through
-`DB.Handoff` (§4.2), the one path that moves a key. When the holder has closed, that
-first write takes the free claim and takes over the key's segment as an open does
-(Segments, below), with the cursor and `tail_crc` that the holder's `Close` left in the
-state owner, so it checks nothing on the frame path. `Close` releases a segment only
-after the log acks its last entry, or after step 4 seals it on a failing log (§4.2), so
-the first write takes over only durable commits.
+covers one nanosecond at its start and grows to the end of each commit. The claims of a
+writer with no start hold no time until its first write. They then start at the first
+stamp of that write, once each delete that they reach ends. The start comes before the
+write, not at its commit, so no other writer commits over samples that wait for their
+commit. Authority, transfers, and control state belong to the framer, which gates its
+own writers on them (`core/pkg/distribution/framer/writer`). A key holds at most one
+live claim. A session that writes a key that another session's writer holds gets no
+claim on it at open. At its first write of the key, the key moves into that session's
+writer through `DB.Handoff` (§4.2), the one path that moves a key. A key that moves to a
+writer with no start and no write yet is held from the first write of that writer. When
+the holder has closed, that first write takes the free claim and takes over the key's
+segment as an open does (Segments, below), with the cursor and `tail_crc` that the
+holder's `Close` left in the state owner, so it checks nothing on the frame path.
+`Close` releases a segment only after the log acks its last entry, or after step 4 seals
+it on a failing log (§4.2), so the first write takes over only durable commits.
 
 - **Continuation**: A group with an `Index` takes that key as its clock with no
   continuation (RFC 0120 §4.8). At open, for each other group, Cesium takes as
@@ -1225,17 +1233,17 @@ the first write takes over only durable commits.
   one stored stamp per sample and ends where the stretch of its first stamp ends, so the
   writer sends one Commit per stretch. Its `Sync` waits for those stamps (§5.4).
 
-| Case of RFC 0095 §4.0                                    | Decided by | How                                                                                                                                                |
-| -------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Start before every other claim: opens                    | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                  |
-| Start inside another claim, at any authority: fails      | Both       | Cesium refuses a `Bounded` claim. A second live writer joins the framer's control region and gets no Cesium writer of its own                      |
-| No start, next to a live writer: fails                   | Cesium     | The start is the open time, inside the live claim                                                                                                  |
-| A commit reaches a stored domain: write conflict         | Cesium     | The commit overlaps a stored pointer                                                                                                               |
-| A live writer opens over a persist claim: opens          | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                          |
-| A commit reaches another claim: fails, the other goes on | Cesium     | The commit rule                                                                                                                                    |
-| A live writer moves back over uncommitted time: it wins  | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                      |
-| A delete reaches committed time of an open writer: fails | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between |
-| The writer opens on a virtual channel: samples drop      | The framer | A virtual channel never reaches Cesium                                                                                                             |
+| Case of RFC 0095 §4.0                                    | Decided by | How                                                                                                                                                      |
+| -------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start before every other claim: opens                    | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                        |
+| Start inside another claim, at any authority: fails      | Both       | Cesium refuses a `Bounded` claim. A second live writer joins the framer's control region and gets no Cesium writer of its own                            |
+| No start, next to a live writer: opens                   | Cesium     | The claim of a `Bounded` writer holds no time yet. Its commit fails when it reaches the live claim. A second live writer has no Cesium writer of its own |
+| A commit reaches a stored domain: write conflict         | Cesium     | The commit overlaps a stored pointer                                                                                                                     |
+| A live writer opens over a persist claim: opens          | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                                |
+| A commit reaches another claim: fails, the other goes on | Cesium     | The commit rule                                                                                                                                          |
+| A live writer moves back over uncommitted time: it wins  | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                            |
+| A delete reaches committed time of an open writer: fails | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between       |
+| The writer opens on a virtual channel: samples drop      | The framer | A virtual channel never reaches Cesium                                                                                                                   |
 
 ### 5.9 Struct storage, designed and not built
 
@@ -2125,4 +2133,5 @@ the handle budget of readers and background passes (1,024); the pointers before 
 segment seals (4,096); the part threshold (8 MiB) and the part cache budget (64 MiB);
 the Reserve blocks (16, then 1,024); the dead share that starts a compaction (20%, as
 today); the rate limits; the pauses before a move (64, with its files made at three
-quarters) and the gap of a continued stretch (3 steps), both RFC 0120 §8's.
+quarters) and the bound on the gap of a continued stretch (1.5 steps), both RFC 0120
+§8's.

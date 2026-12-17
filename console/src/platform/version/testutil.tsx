@@ -157,6 +157,8 @@ export interface CreateWrapperParams {
   client?: Client | null;
   /** The middleware that the Provider wraps each install in. */
   installMiddleware?: Version.InstallMiddleware;
+  /** The host of the selected Core. */
+  host?: string;
   /** True when the Console connects to the selected Core over TLS. */
   secure?: boolean;
   /** True when the Console reaches the selected Core through the CNSA 2.0 proxy. */
@@ -178,10 +180,11 @@ export const createHarness = async ({
   coreVersion = "1.5.0",
   client = null,
   installMiddleware,
+  host = CONNECTION_PARAMS.host,
   secure = false,
   cnsa2 = false,
 }: CreateWrapperParams = {}): Promise<Harness> => {
-  const core = createCore("Local", { insecure: !secure, cnsa2 });
+  const core = createCore("Local", { host, insecure: !secure, cnsa2 });
   const { wrapper: Console, store } = await createStatusConsoleWrapper({
     client,
     status: coreVersion == null ? undefined : createStatus(coreVersion),

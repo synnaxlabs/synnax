@@ -43,6 +43,8 @@ export interface Store {
   /** subscribe notifies when a line changes. */
   subscribe: (onChange: () => void) => () => void;
   get: () => Line[];
+  /** drawn includes the open arms of a tee, which take no line gestures. */
+  drawn: () => Line[];
   line: (key: string) => Line | undefined;
   /** meet returns where the lines at a junction or line part meet, from its center. */
   meet: (key: string) => xy.XY | undefined;
@@ -79,6 +81,7 @@ export interface Store {
 
 export const createStore = (): Store => {
   let lines: Line[] = [];
+  let drawn: Line[] = [];
   let byKey = new Map<string, Line>();
   let meets = new Map<string, xy.XY>();
   let pathless = new Set<string>();
@@ -102,6 +105,7 @@ export const createStore = (): Store => {
   return {
     subscribe: (f) => listen(outputs, f),
     get: () => lines,
+    drawn: () => drawn,
     line: (key) => byKey.get(key),
     meet: (key) => meets.get(key),
     unrouted: (key) => pathless.has(key),
@@ -109,7 +113,7 @@ export const createStore = (): Store => {
       pathless = unrouted;
       // A junction whose meet stays keeps the same point, so its grip draws again only
       // when it moves.
-      let changed = next.length !== lines.length || nextMeets.size !== meets.size;
+      let changed = next.length !== drawn.length || nextMeets.size !== meets.size;
       const keptMeets = new Map<string, xy.XY>();
       for (const [key, at] of nextMeets) {
         const prev = meets.get(key);
@@ -118,15 +122,18 @@ export const createStore = (): Store => {
         keptMeets.set(key, kept);
       }
       const nextByKey = new Map<string, Line>();
+      let hasOpenArms = false;
       const nextLines = next.map((line, i) => {
         const prev = byKey.get(line.key);
         const kept = prev != null && deep.equal(prev, line) ? prev : line;
-        if (kept !== lines[i]) changed = true;
+        if (kept !== drawn[i]) changed = true;
+        if (kept.openArm) hasOpenArms = true;
         nextByKey.set(line.key, kept);
         return kept;
       });
       if (changed) {
-        lines = nextLines;
+        drawn = nextLines;
+        lines = hasOpenArms ? drawn.filter((line) => !line.openArm) : drawn;
         byKey = nextByKey;
         meets = keptMeets;
         notify(outputs);

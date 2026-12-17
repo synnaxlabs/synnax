@@ -35,6 +35,7 @@ describe("impact over an unreachable Core", () => {
     return new impact.Client({
       unary: transport.unary,
       unaryNoRetry: transport.unaryNoRetry,
+      file: transport.file,
     });
   };
 

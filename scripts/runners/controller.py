@@ -68,8 +68,8 @@ checked against GH_WEBHOOK_SECRET; steps are polled from five running runs per
 cycle, and the queue is rebuilt from the API every 5 minutes. Runner names and labels
 persist in registry.json so a removed runner keeps reporting.
 
-Scaler (scaler.py): starts stopped runners when jobs queue in their pool, or in a pool
-whose label they carry once that pool's instances are all up, deletes the GitHub
+Scaler (scaler.py): starts stopped runners when jobs wait 15 s in their pool, or in a
+pool whose label they carry once that pool's instances are all up, deletes the GitHub
 registration of runners idle past --idle-cooldown (1 min) and drains them, and once a
 drained runner is offline, deletes its registration again and stops its instance.
 An offline runner counts as idle when it is drained or its instance is up longer than
@@ -82,8 +82,8 @@ a stop from the scaler, such as by a spot interruption, reruns the failed jobs o
 run once it completes, on its first attempt only and never for a merge group run. Logs
 to runner_scaler_history.
 
-Seats (seats.py): starts a stopped agent or review seat when a job that asks for its
-labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
+Seats (seats.py): starts a stopped agent, review, or issue seat when a job that asks for
+its labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
 runner_scaler_history.
 
@@ -170,6 +170,7 @@ from scaler import (
     SCALER_ENABLED,
     SCALER_ENABLED_INDEX,
     SCALER_LOG,
+    START_GRACE,
     Scaler,
 )
 from seats import FULL_AFTER, Seats
@@ -345,6 +346,11 @@ class Controller:
             status=status,
             labels=labels,
             queued=queued if self.gate.enabled else {},
+            due=(
+                self.jobs.counts(now=sy.TimeStamp.now(), waited=START_GRACE)
+                if self.gate.enabled
+                else {}
+            ),
             found=found,
             running=set(self.jobs.active),
             # An unread queue looks empty, which would stop runners jobs wait for.

@@ -168,7 +168,7 @@ var _ = Describe("A full log", func() {
 					MatchError(syscall.ENOSPC),
 				)
 				Expect(err).To(refused)
-				Expect(w.Close()).To(refused)
+				Expect(w.Close(ctx)).To(refused)
 				return i
 			}
 		}
@@ -182,7 +182,7 @@ var _ = Describe("A full log", func() {
 			if err != nil {
 				return err
 			}
-			return errors.Join(write(ctx, w, key, i), w.Close())
+			return errors.Join(write(ctx, w, key, i), w.Close(ctx))
 		}).WithTimeout(10 * time.Second).Should(Succeed())
 	}
 
@@ -301,7 +301,7 @@ var _ = Describe("A full log", func() {
 		mem := xfs.NewMem()
 		db := openDBOnFS(ctx, mem, cesium.WithPointerLog())
 		StartRun(db.Run)()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		refused := errors.New("the root does not sync")
 		Expect(cesium.Open(
 			ctx,
@@ -336,7 +336,7 @@ var _ = Describe("A full log", func() {
 		)).To(Succeed())
 		first := MustSucceed(open(ctx, db, idx, 1))
 		Expect(write(ctx, first, idx, 1)).To(Succeed())
-		Expect(first.Close()).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
 		refused := fill(ctx, db, filler)
 		var segments []string
 		for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {
@@ -353,7 +353,7 @@ var _ = Describe("A full log", func() {
 			[]cesium.ChannelKey{idx},
 			telem.SecondTS.Range(2*telem.SecondTS),
 		)).To(Succeed())
-		Expect(next.Close()).To(MatchError(ContainSubstring("log file is full")))
+		Expect(next.Close(ctx)).To(MatchError(ContainSubstring("log file is full")))
 		Eventually(full.Load).WithTimeout(10 * time.Second).Should(BeFalse())
 		heals(ctx, db, filler, refused)
 		Expect(mem.Exists(log.Name(2))).To(BeTrue())

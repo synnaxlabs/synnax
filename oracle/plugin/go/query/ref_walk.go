@@ -515,11 +515,9 @@ type nestedRef struct {
 // renderer writes the Go code that walks the sites of one reference, or the sites of
 // the @search fields below the top-level fields of a type.
 type renderer struct {
-	r    *resolver.Resolver
-	ctx  *resolver.Context
-	info refInfo
-	// pointer is true when each table holds pointer entries.
-	pointer              bool
+	r                    *resolver.Resolver
+	ctx                  *resolver.Context
+	info                 refInfo
 	vars                 int
 	usesSlices, usesMaps bool
 	usesStrconv, usesFmt bool
@@ -1230,32 +1228,18 @@ func (rd *renderer) inlineBody(ref *walkedRef) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	if rd.pointer {
-		fmt.Fprintf(
-			&b,
-			"var target %s\nif err := gorp.BindValue(\n"+
-				"gorp.NewRetrieve[%s, *%s]().\n"+
-				"Where(gorp.MatchKeys[%s, *%s](t)),\n"+
-				"&target,\n).Exec(ctx, tx); err != nil {\nreturn err\n}\n",
-			rd.info.TargetGoType,
-			rd.info.ElemGoType,
-			rd.info.TargetGoType,
-			rd.info.ElemGoType,
-			rd.info.TargetGoType,
-		)
-	} else {
-		fmt.Fprintf(
-			&b,
-			"var target %s\nif err := gorp.NewRetrieve[%s, %s]().\n"+
-				"Where(gorp.MatchKeys[%s, %s](t)).\nEntry(&target).\n"+
-				"Exec(ctx, tx); err != nil {\nreturn err\n}\n",
-			rd.info.TargetGoType,
-			rd.info.ElemGoType,
-			rd.info.TargetGoType,
-			rd.info.ElemGoType,
-			rd.info.TargetGoType,
-		)
-	}
+	fmt.Fprintf(
+		&b,
+		"var target %s\nif err := gorp.BindValue(\n"+
+			"gorp.NewRetrieve[%s, *%s]().\n"+
+			"Where(gorp.MatchKeys[%s, *%s](t)),\n"+
+			"&target,\n).Exec(ctx, tx); err != nil {\nreturn err\n}\n",
+		rd.info.TargetGoType,
+		rd.info.ElemGoType,
+		rd.info.TargetGoType,
+		rd.info.ElemGoType,
+		rd.info.TargetGoType,
+	)
 	rd.walk(
 		&b,
 		buildTree(heads),
@@ -1363,7 +1347,7 @@ func renderNestedRefs(
 			structField.WriteString(naming.ToPascalCase(seg))
 		}
 		info.StructField = naming.LowerFirst(structField.String())
-		rd := &renderer{r: r, ctx: ctx, info: info, pointer: entry.pointer}
+		rd := &renderer{r: r, ctx: ctx, info: info}
 		nr := nestedRef{
 			refInfo:     info,
 			KeyType:     keyType,
@@ -1494,7 +1478,6 @@ func extractReferencesInfo(
 	rt resourceTypes,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
-	pointer bool,
 ) (referencesInfo, error) {
 	if len(resolution.TypeParams(typ.Form)) > 0 {
 		return referencesInfo{}, errors.Newf(
@@ -1527,7 +1510,7 @@ func extractReferencesInfo(
 		)
 	}
 	goName := naming.GetGoName(typ)
-	entry := entryForm{name: goName, pointer: pointer}
+	entry := entryForm{name: goName}
 	keyType := r.ResolveTypeRef(keyField.Type, ctx)
 	ownTable := plugindomain.GetStringFromType(typ, resourceDomain, "type")
 	refs, err := renderNestedRefs(

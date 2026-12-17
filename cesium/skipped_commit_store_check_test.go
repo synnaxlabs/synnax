@@ -76,8 +76,8 @@ var _ = Describe("Check: a later commit after a commit that skipped a channel", 
 				skip(held)
 				By("Committing again with control of both channels")
 				end, skipped := MustSucceed2(dw.Commit(ctx, nil))
-				Expect(dw.Close()).To(Succeed())
-				Expect(iw.Close()).To(Succeed())
+				Expect(dw.Close(ctx)).To(Succeed())
+				Expect(iw.Close(ctx)).To(Succeed())
 				stored := func(key cesium.ChannelKey) {
 					GinkgoHelper()
 					series := MustSucceed(
@@ -117,7 +117,7 @@ var _ = Describe("Check: a commit of a writer of the clock after a commit that "
 					cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
 					cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
 				)).To(Succeed())
-				w = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				w = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idx, held, other},
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,
@@ -218,7 +218,7 @@ var _ = Describe("Check: a commit of a writer after another writer stored its "+
 				keys ...cesium.ChannelKey,
 			) *cesium.Writer {
 				GinkgoHelper()
-				return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    i,
 					Start:    start * telem.SecondTS,

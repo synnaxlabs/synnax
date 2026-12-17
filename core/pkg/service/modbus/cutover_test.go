@@ -134,7 +134,7 @@ var _ = Describe("Cutover", func() {
 			Properties: props,
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -199,7 +199,7 @@ var _ = Describe("Cutover", func() {
 					return err
 				}
 				dev.Group = &g.Key
-				return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+				return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 			})).To(Succeed())
 			Expect(retrieve(ctx, open(ctx), dev).Group).To(Equal(&g.Key))
 		})
@@ -268,7 +268,7 @@ var _ = Describe("Cutover", func() {
 				Message: "Connected",
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-				return statuses.NewMigrationWriter(tx).Set(ctx, prev.ToAny())
+				return statuses.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 			})).To(Succeed())
 			s := retrieve(ctx, open(ctx), dev)
 			var got server.Status
@@ -373,7 +373,7 @@ var _ = Describe("Cutover", func() {
 						var old v3.ReadConfig
 						old.Key, old.Device = uuid.New(), dev.Key
 						old.Channels = c.Channels
-						err = gorp.NewCreate[uuid.UUID, v3.ReadConfig]().
+						err = gorp.NewCreate[uuid.UUID, *v3.ReadConfig]().
 							Entry(&old).Exec(ctx, tx)
 					case modbus.WriteConfig:
 						var old v3.WriteConfig
@@ -382,7 +382,7 @@ var _ = Describe("Cutover", func() {
 						if old.Key == (uuid.UUID{}) {
 							old.Key = uuid.New()
 						}
-						err = gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+						err = gorp.NewCreate[uuid.UUID, *v3.WriteConfig]().
 							Entry(&old).Exec(ctx, tx)
 					case taskv2.Task:
 						if c.Key == (uuid.UUID{}) {
@@ -391,10 +391,10 @@ var _ = Describe("Cutover", func() {
 						if c.Config != nil {
 							c.Config["device"] = dev.Key
 						}
-						err = gorp.NewCreate[taskv2.Key, taskv2.Task]().
+						err = gorp.NewCreate[taskv2.Key, *taskv2.Task]().
 							Entry(&c).Exec(ctx, tx)
 					case taskv3.Task:
-						err = gorp.NewCreate[taskv3.Key, taskv3.Task]().
+						err = gorp.NewCreate[taskv3.Key, *taskv3.Task]().
 							Entry(&c).Exec(ctx, tx)
 					}
 					if err != nil {
@@ -428,6 +428,7 @@ var _ = Describe("Cutover", func() {
 			)
 			Expect(s.Reads).To(ConsistOf(
 				server.Read{
+					Key: flag.Key().String(),
 					Location: server.Location{Variant: server.CoilLocation{
 						BaseLocation: server.BaseLocation{Address: 1},
 					}},
@@ -435,6 +436,7 @@ var _ = Describe("Cutover", func() {
 					Channel: flag.Key(),
 				},
 				server.Read{
+					Key: temp.Key().String(),
 					Location: server.Location{Variant: server.HoldingRegisterLocation{
 						BaseLocation: server.BaseLocation{Address: 4},
 						Value: server.Value{Variant: server.WholeValue{
@@ -448,6 +450,7 @@ var _ = Describe("Cutover", func() {
 				},
 			))
 			Expect(s.Writes).To(ConsistOf(server.Write{
+				Key: valve.Key().String(),
 				Location: server.WriteLocation{
 					Variant: server.HoldingRegisterWriteLocation{
 						BaseLocation: server.BaseLocation{Address: 9},
@@ -981,7 +984,7 @@ var _ = Describe("Cutover", func() {
 					Key: uuid.New(),
 				}
 				Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
+					return gorp.NewCreate[uuid.UUID, *v1.ReadConfig]().
 						Entry(&old).Exec(ctx, tx)
 				})).To(Succeed())
 				s := retrieve(ctx, open(ctx), dev)
@@ -1009,7 +1012,7 @@ var _ = Describe("Cutover", func() {
 			GinkgoHelper()
 			var old v3.WriteConfig
 			old.Key, old.Device = uuid.New(), dev
-			Expect(gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+			Expect(gorp.NewCreate[uuid.UUID, *v3.WriteConfig]().
 				Entry(&old).
 				Exec(ctx, cdb)).To(Succeed())
 			return old.Key
@@ -1075,7 +1078,7 @@ var _ = Describe("Cutover", func() {
 		other := create(ctx, "NI", map[string]any{})
 		open(ctx)
 		Expect(devices.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device](other.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](other.Key)).
 			Exists(ctx, cdb)).To(BeTrue())
 	})
 })

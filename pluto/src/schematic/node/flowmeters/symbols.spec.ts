@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Flowmeters } from "@/schematic/node/flowmeters";
+import { Tube } from "@/schematic/tube";
 
 /** OLD are the flowmeters that drew before this family, and the width of the box each
  * had, 28.8 pixels high: 71 or 72 by 36 units at the scale of built-in drawings. */
@@ -56,6 +57,12 @@ const specOf = (name: string): schematic.symbol.Spec => {
 };
 
 const on = (tube: number): Node.Custom.Tubes => new Map([["1", tube]]);
+
+const pair = (inlet: number, outlet: number, a = "1", b = "2"): Node.Custom.Tubes =>
+  new Map([
+    [a, inlet],
+    [b, outlet],
+  ]);
 
 const sizedOf = (name: string): Node.Custom.Sized => {
   const sized = Flowmeters.SIZED[name];
@@ -105,19 +112,92 @@ const viewBox = (spec: schematic.symbol.Spec): [width: number, height: number] =
   return [Number(match[1]), Number(match[2])];
 };
 
-/** wallAt returns how far from the axis of the meter of name the walls of its pipe
- * start, in pixels: the first point of its walls, times the scale it draws at. A
- * rotameter's pipe runs along y, so its walls stand off its axis along x. */
-const wallAt = (name: string, spec: schematic.symbol.Spec): number => {
+/** The first wall joins the two ports. Read its ends in handle order. */
+const wallOffsets = (name: string, spec: schematic.symbol.Spec): number[] => {
   const { markup } = spec.drawing;
-  const scale = /scale\(([\d.]+)\)/.exec(markup);
-  const walls = /class="pluto-meter__wall" d="M(-?[\d.]+) (-?[\d.]+)/.exec(markup);
-  if (walls == null) throw new Error("expected the walls of the pipe");
-  const off = walls[name === UPRIGHT ? 1 : 2];
-  return Math.abs(Number(off)) * Number(scale?.[1] ?? 1);
+  const scale = Number(/scale\(([\d.]+)\)/.exec(markup)?.[1] ?? 1);
+  const path = /class="pluto-meter__wall" d="M([^M"]+)/.exec(markup)?.[1];
+  if (path == null) throw new Error("expected the walls of the pipe");
+  const points = path.split("L");
+  const ends = [points[0], points[points.length - 1]].map((p) =>
+    p.split(" ").map(Number),
+  );
+  const upright = name === UPRIGHT;
+  if (upright ? ends[0][1] < 0 : ends[0][0] > 0) ends.reverse();
+  return ends.map((pt) => Math.abs(pt[upright ? 0 : 1]) * scale);
 };
 
 describe("Flowmeters", () => {
+  it.each([1, 2])(
+    "should open only the near wall of the Venturi at scale %d",
+    (scale) => {
+      const spec = sizedOf("flowmeter_venturi").draw(on(Tube.SMALL), scale);
+      const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+      const tubes = svg.querySelector(
+        `.pluto-meter__wall[stroke-width="${Tube.SMALL}"]`,
+      )!;
+      const bore = tubes.nextElementSibling!;
+      expect(tubes.getAttribute("stroke-linecap")).toBe("butt");
+      expect(bore.getAttribute("stroke-linecap")).toBe("butt");
+      const ys = [...bore.getAttribute("d")!.matchAll(/M-?[\d.]+ (-?[\d.]+)/g)].map(
+        ([, y]) => Number(y) * scale,
+      );
+      const half = (Tube.SMALL - Tube.WALL) / 2;
+      expect(ys[0]).toBeCloseTo(-half + Tube.WALL / 2, 1);
+      expect(ys[1]).toBeCloseTo(-half * 0.55 + Tube.WALL / 2, 1);
+    },
+  );
+
+  it.each(["flowmeter_orifice", "flowmeter_nozzle", "flowmeter_venturi"])(
+    "should use size 1 for the impulse tubes on %s",
+    (name) => {
+      const spec = sizedOf(name).draw(on(20), 1);
+      const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+      const tubes = svg.querySelector(
+        `.pluto-meter__wall[stroke-width="${Tube.SMALL}"]`,
+      );
+      expect(tubes?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+      expect(Number(tubes?.nextElementSibling?.getAttribute("stroke-width"))).toBe(
+        Tube.SMALL - 2 * Tube.WALL,
+      );
+    },
+  );
+
+  describe.each(NAMES)("%s with unlike pipes", (name) => {
+    it("should fit each process port and distinguish the reversed pair", () => {
+      const sized = sizedOf(name);
+      const widths = pair(6, 20);
+      const reversed = pair(20, 6);
+      for (const scale of [0.5, 1, 2]) {
+        const forward = sized.draw(widths, scale);
+        const backward = sized.draw(reversed, scale);
+        expect(forward.drawing.markup).not.toEqual(backward.drawing.markup);
+        expect(sized.draw(widths, scale)).toBe(forward);
+        if (name === "flowmeter_coriolis") {
+          const k = 2 * scale;
+          const reducer = /class="pluto--solid" d="M-[\d.]+ (-?[\d.]+)/.exec(
+            forward.drawing.markup,
+          );
+          expect(-Number(reducer?.[1]) * k).toBeCloseTo(3, 1);
+          continue;
+        }
+        const [inlet, outlet] = wallOffsets(name, forward);
+        expect(inlet * scale).toBeCloseTo((6 - WALL) / 2, 1);
+        expect(outlet * scale).toBeCloseTo((20 - WALL) / 2, 1);
+      }
+    });
+
+    it("should fit an open port to the other pipe and ignore unrelated handles", () => {
+      const sized = sizedOf(name);
+      const both = sized.draw(pair(6, 6));
+      expect(sized.draw(on(6))).toBe(both);
+      expect(sized.draw(new Map([["2", 6]]))).toBe(both);
+      if (name === UPRIGHT)
+        expect(sized.draw(pair(6, 20, "4", "3"))).toBe(sized.draw(pair(6, 20)));
+      else expect(sized.draw(pair(6, 20, "1", "3"))).toBe(both);
+    });
+  });
+
   it("should list each meter in the flowmeters group, in the board's order", () => {
     expect(Flowmeters.GROUP.symbols).toEqual([
       "flowmeter_general",
@@ -266,10 +346,8 @@ describe("Flowmeters", () => {
     ),
   )("%s on a pipe %d wide at scale %d", (name, tube, scale) => {
     it("should meet the walls of its pipe", () => {
-      expect(wallAt(name, sizedOf(name).draw(on(tube), scale)) * scale).toBeCloseTo(
-        tube / 2 - WALL / 2,
-        1,
-      );
+      for (const offset of wallOffsets(name, sizedOf(name).draw(on(tube), scale)))
+        expect(offset * scale).toBeCloseTo(tube / 2 - WALL / 2, 1);
     });
   });
 
@@ -283,7 +361,11 @@ describe("Flowmeters", () => {
     it("should run its walls a screen pixel past each port, over its pipe", () => {
       const spec = sizedOf(name).draw(on(tube), scale);
       const { markup } = spec.drawing;
-      const walls = /class="pluto-meter__wall" d="M(-?[\d.]+) (-?[\d.]+)/.exec(markup);
+      // A Coriolis reducer extends the measuring tube to its port.
+      const walls =
+        (name === "flowmeter_coriolis"
+          ? /class="pluto--solid" d="M(-?[\d.]+) (-?[\d.]+)/.exec(markup)
+          : null) ?? /class="pluto-meter__wall" d="M(-?[\d.]+) (-?[\d.]+)/.exec(markup);
       if (walls == null) throw new Error("expected the walls of the pipe");
       const k = Number(/scale\(([\d.]+)\)/.exec(markup)?.[1] ?? 1);
       const upright = name === UPRIGHT;

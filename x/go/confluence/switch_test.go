@@ -60,11 +60,10 @@ var _ = Describe("Switch", func() {
 				input.Inlet() <- 3
 				input.Close()
 				Expect(ctx.Wait()).To(Succeed())
-				Expect(<-double.Outlet()).To(Equal(1))
-				Expect(<-single.Outlet()).To(Equal(2))
-				Expect(<-double.Outlet()).To(Equal(3))
-				_, ok := <-double.Outlet()
-				Expect(ok).To(BeFalse())
+				Expect(double.Outlet()).To(Receive(Equal(1)))
+				Expect(single.Outlet()).To(Receive(Equal(2)))
+				Expect(double.Outlet()).To(Receive(Equal(3)))
+				Expect(double.Outlet()).To(BeClosed())
 			})
 			It("Should exit of the switch returns an error", func() {
 				sw.Switch = func(ctx context.Context, i int) (address.Address, bool, error) {
@@ -127,14 +126,12 @@ var _ = Describe("Switch", func() {
 			input.Inlet() <- []int{3, 4}
 			input.Inlet() <- []int{5, 6}
 			Expect(ctx.Wait()).To(MatchError("error"))
-			Expect(<-first.Outlet()).To(Equal(1))
-			Expect(<-second.Outlet()).To(Equal(2))
-			Expect(<-first.Outlet()).To(Equal(3))
-			Expect(<-second.Outlet()).To(Equal(4))
-			_, ok := <-first.Outlet()
-			Expect(ok).To(BeFalse())
-			_, ok = <-second.Outlet()
-			Expect(ok).To(BeFalse())
+			Expect(first.Outlet()).To(Receive(Equal(1)))
+			Expect(second.Outlet()).To(Receive(Equal(2)))
+			Expect(first.Outlet()).To(Receive(Equal(3)))
+			Expect(second.Outlet()).To(Receive(Equal(4)))
+			Expect(first.Outlet()).To(BeClosed())
+			Expect(second.Outlet()).To(BeClosed())
 		})
 		It("Should exit if the context is cancelled", func() {
 			sw.Switch = func(

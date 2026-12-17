@@ -299,7 +299,7 @@ var _ = Describe("storage", func() {
 			telem.NewSeriesV[int64](1, 2, 3),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		dir := path.Join("data", "cesium", "2")
 		var segs []string
 		for _, e := range MustSucceed(tsFS.List(dir)) {
@@ -334,9 +334,9 @@ var _ = Describe("storage", func() {
 			}))
 			StartRun(l.Run)
 			// A table with indexes opens only once Run runs the Gorp DB.
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB: l.Gorp,
-				Indexes: []gorp.Index[int32, entry]{
+				Indexes: []gorp.Index[int32, *entry]{
 					gorp.NewLookupIndex(
 						"name",
 						func(e *entry) string { return e.Name },
@@ -363,9 +363,9 @@ var _ = Describe("storage", func() {
 			}))
 			StartRun(l.TS.Run)
 			Expect(l.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB: l.Gorp,
-				Indexes: []gorp.Index[int32, entry]{
+				Indexes: []gorp.Index[int32, *entry]{
 					gorp.NewLookupIndex(
 						"name",
 						func(e *entry) string { return e.Name },
@@ -559,40 +559,5 @@ var _ = Describe("storage", func() {
 				"",
 			),
 		)
-	})
-})
-
-var _ = Describe("Layout", func() {
-	It("Should name each file and directory that a layer writes in its directory",
-		func(ctx SpecContext) {
-			dir := GinkgoT().TempDir()
-			openAt(ctx, dir, "0.59.0")
-			Expect(entries(dir)).ToNot(BeEmpty())
-			Expect(storage.Layout()).To(ContainElements(entries(dir)))
-		})
-})
-
-var _ = Describe("StoreEntries", func() {
-	It("Should accept each entry of a store and no other name", func(ctx SpecContext) {
-		dir := GinkgoT().TempDir()
-		l := openLayer(ctx, dir, "0.59.0")
-		Expect(l.KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		Expect(l.Close(ctx)).To(Succeed())
-		for _, store := range []string{"kv", "cesium"} {
-			accepts := storage.StoreEntries(store)
-			names := entries(filepath.Join(dir, store))
-			Expect(names).ToNot(BeEmpty())
-			for _, name := range names {
-				Expect(accepts(name)).To(BeTrue(), "%s in %s", name, store)
-			}
-			Expect(accepts("lost+found")).To(BeFalse())
-		}
-		Expect(storage.StoreEntries("kv")(stagedDir)).To(BeTrue())
-	})
-
-	It("Should return nil for a name that is not a store", func() {
-		Expect(storage.StoreEntries("backups")).To(BeNil())
 	})
 })

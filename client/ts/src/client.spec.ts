@@ -23,12 +23,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import {
-  type Middleware,
-  NoTLS,
-  trustCA,
-  UntrustedCertificate,
-} from "@synnaxlabs/freighter";
+import { type Middleware, trustCA } from "@synnaxlabs/freighter";
 import { TimeSpan, url } from "@synnaxlabs/x";
 import {
   afterAll,
@@ -51,8 +46,11 @@ import {
   APIKeyUnavailableError,
   DisconnectedError,
   InvalidCredentialsError,
+  NoTLS,
   Synnax,
+  Unreachable,
   UnsupportedRuntimeError,
+  UntrustedCertificate,
   ValidationError,
 } from "@/index";
 import { label } from "@/label";
@@ -584,6 +582,28 @@ describe("caCert", () => {
     await client.close();
   });
 
+  it("should name the host when the certificate is for another host", async () => {
+    const client = new Synnax({
+      host: "localhost",
+      port,
+      caCert,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    const err = await client.connect().catch((e: unknown) => e);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toMatchObject({
+      problem: "hostname",
+      message:
+        `The certificate of the Core at localhost:${port} is not valid for localhost. ` +
+        "Connect to a host that the certificate names, or give the Core a " +
+        "certificate for localhost.",
+    });
+    await client.close();
+  });
+
   it("should name the Deno CA settings when the certificate is not trusted", async () => {
     vi.stubGlobal("Deno", {});
     const client = new Synnax({
@@ -872,7 +892,7 @@ describe("short circuit", () => {
       port: 9999,
       retry: FAST_RETRY,
     });
-    await expect(client.connect()).rejects.toThrow();
+    await expect(client.connect()).rejects.toThrow(Unreachable);
     expect(reasonOf(client.connection.status)).toEqual("unreachable");
     const start = performance.now();
     await expect(client.channels.retrieve(["missing"])).rejects.toThrow(

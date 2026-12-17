@@ -36,7 +36,7 @@ const renderCommands = ({ focused = false, ...props }: RenderProps): void => {
     hoveredNode: () => null,
     zoom: noop,
     onSnapChange: noop,
-    shiftResize: noop,
+    setResizePosition: noop,
   };
   render(
     <Shortcut.Provider bindings={BINDINGS} os="Windows">

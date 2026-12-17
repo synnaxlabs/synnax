@@ -25,7 +25,7 @@ import (
 
 // Retrieve is a query builder that retrieves Tasks from the database.
 type Retrieve struct {
-	gorp      gorp.Retrieve[Key, Task]
+	gorp      gorp.Retrieve[Key, *Task]
 	indexes   indexes
 	configs   config.Registry
 	matchArcs func(arcs ...uuid.UUID) Filter
@@ -42,7 +42,7 @@ type Retrieve struct {
 // Filter is a type alias for gorp.BoundFilter[Retrieve, K, E] so the composition
 // helpers (Match / And / Or / Not) can be one-line wrappers around their gorp.*Bound
 // counterparts instead of re-emitting closure plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Task]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Task]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
@@ -64,15 +64,15 @@ func Not(f Filter) Filter { return gorp.NotBound(f) }
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(_ Retrieve) gorp.Filter[Key, Task] {
-		return gorp.MatchKeys[Key, Task](keys...)
+	return func(_ Retrieve) gorp.Filter[Key, *Task] {
+		return gorp.MatchKeys[Key, *Task](keys...)
 	}
 }
 
 // MatchRacks returns a filter for tasks whose Rack matches any of the provided values.
 // A draft on no rack matches the value 0.
 func MatchRacks(vals ...rack.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Task] {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
 		if !slices.Contains(vals, 0) {
 			return r.indexes.rack.Filter(vals...)
 		}
@@ -86,9 +86,9 @@ func MatchRacks(vals ...rack.Key) Filter {
 // MatchArcs returns a filter for the tasks that run any of the Arcs with the given
 // keys.
 func MatchArcs(arcs ...uuid.UUID) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Task] {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
 		if r.matchArcs == nil {
-			return gorp.MatchKeysFunc[Key, Task](func(gorp.Context) ([]Key, error) {
+			return gorp.MatchKeysFunc[Key, *Task](func(gorp.Context) ([]Key, error) {
 				return nil, errors.New("this task service cannot filter tasks by Arc")
 			})
 		}
@@ -99,8 +99,8 @@ func MatchArcs(arcs ...uuid.UUID) Filter {
 // MatchICDs returns a filter for the tasks whose config uses any of the ICDs with the
 // given keys. Drafts match too.
 func MatchICDs(icds ...uuid.UUID) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Task] {
-		return gorp.MatchKeysFunc[Key, Task](func(ctx gorp.Context) ([]Key, error) {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
+		return gorp.MatchKeysFunc[Key, *Task](func(ctx gorp.Context) ([]Key, error) {
 			if r.icdUses == nil || r.holders == nil {
 				return nil, errors.New("this task service cannot filter tasks by ICD")
 			}
@@ -125,7 +125,7 @@ func MatchICDs(icds ...uuid.UUID) Filter {
 
 // MatchNames returns a filter for tasks whose Name matches any of the provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Task] {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
 		return gorp.Match(func(_ gorp.Context, e *Task) (bool, error) {
 			return lo.Contains(vals, e.Name), nil
 		})
@@ -134,7 +134,7 @@ func MatchNames(vals ...string) Filter {
 
 // MatchTypes returns a filter for tasks whose Type matches any of the provided values.
 func MatchTypes(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Task] {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
 		return gorp.Match(func(_ gorp.Context, e *Task) (bool, error) {
 			return lo.Contains(vals, e.Type), nil
 		})
@@ -143,7 +143,7 @@ func MatchTypes(vals ...string) Filter {
 
 // MatchInternal returns a filter for tasks by their Internal field.
 func MatchInternal(v bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Task] {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
 		return gorp.Match(func(_ gorp.Context, e *Task) (bool, error) {
 			return e.Internal == v, nil
 		})
@@ -162,14 +162,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // tasks match, the first one is used.
 func (r Retrieve) Entry(e *Task) Retrieve {
 	r.entry = e
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of tasks as the result container for the query.
 func (r Retrieve) Entries(es *[]Task) Retrieve {
 	r.entries = es
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of serial ports.
-func (s *Service) Resources() *resource.TableProvider[Key, Port] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Port]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Port] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Port]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

@@ -583,7 +583,7 @@ export default class Synnax extends framer.Client {
     this.conn = new connection.Client({
       unary: transport.unaryNoRetry,
       tokenless: tokenless.unaryNoRetry,
-      address: `${host}:${Number(port)}`,
+      address: url.formatAddress(host, Number(port)),
       name: parsedParams.name,
       clockSkewThreshold: new TimeSpan(clockSkewThreshold).abs(),
       requiresStream: parsedParams.cache,
@@ -716,6 +716,7 @@ export default class Synnax extends framer.Client {
     this.impact = new impact.Client({
       unary,
       unaryNoRetry: this.transport.unaryNoRetry,
+      file: this.transport.file,
       cached: { channels: this.channels, groups: this.groups, tasks: this.tasks },
     });
     this.racks = new rack.Client({
@@ -773,8 +774,12 @@ export default class Synnax extends framer.Client {
    * Awaits the connection becoming usable: success, or warning when the cluster refuses
    * live updates. Idempotent: resolves immediately when already connected.
    * @throws {AuthError} on a definitive credential rejection.
-   * @throws {DisconnectedError} when the cluster cannot be reached after the configured
-   * retry budget, or when the client is closed while waiting.
+   * @throws {Unreachable} when the cluster cannot be reached after the configured retry
+   * budget.
+   * @throws {NoTLS | RequiresTLS | UntrustedCertificate | KeyExchangeRefused} when the
+   * TLS connection to the cluster fails.
+   * @throws {DisconnectedError} when the client is closed before an attempt fails. A
+   * close after a failed attempt throws the error of that attempt.
    * @throws {Error} if the timeout elapses first.
    */
   async connect({ timeout }: ConnectOptions = {}): Promise<connection.Status> {

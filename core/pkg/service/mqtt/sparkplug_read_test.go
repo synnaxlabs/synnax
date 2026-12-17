@@ -67,7 +67,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		broker = startBroker()
 		rackKey = createRack(ctx)
 		dev = createBroker(ctx, rackKey, broker.port)
-		factory = MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+		factory = runFactory(mqtt.FactoryConfig{
 			Brokers:     mqttSvc.Brokers,
 			Secret:      secretSvc,
 			Certificate: certSvc,
@@ -77,7 +77,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			RebirthInterval:   testRebirthInterval,
 			BirthGrace:        testBirthGrace,
 			ReconnectInterval: testReconnectInterval,
-		}))
+		})
 		node = startEdgeNode(broker, "plant", "line1")
 	})
 

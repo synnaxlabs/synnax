@@ -200,7 +200,7 @@ var _ = Describe("ScanTask", func() {
 			Interval:           interval,
 			CheckTimeout:       checkTimeout,
 		}))
-		DeferCleanup(func() { Expect(st.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(st.Stop(ctx)).To(Succeed()) })
 		StartRun(st.Run)
 		return st
 	}
@@ -208,7 +208,7 @@ var _ = Describe("ScanTask", func() {
 	// setBroker stores dev with no change to its status.
 	setBroker := func(ctx context.Context, dev broker.Broker) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[broker.Key, broker.Broker](db).Set(ctx, dev)).
+		Expect(gorp.WrapWriter[broker.Key, *broker.Broker](db).Set(ctx, &dev)).
 			To(Succeed())
 	}
 
@@ -216,8 +216,8 @@ var _ = Describe("ScanTask", func() {
 	storeBroker := func(ctx context.Context, dev broker.Broker) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.WrapWriter[broker.Key, broker.Broker](tx).
-				Set(ctx, dev); err != nil {
+			if err := gorp.WrapWriter[broker.Key, *broker.Broker](tx).
+				Set(ctx, &dev); err != nil {
 				return err
 			}
 			return statusSvc.NewWriter(tx).Set(ctx, &broker.Status{
@@ -254,6 +254,7 @@ var _ = Describe("ScanTask", func() {
 		type brokerResources = driver.Resources[
 			broker.Key,
 			broker.Broker,
+			*broker.Broker,
 			broker.StatusDetails,
 		]
 		DescribeTable("Should reject a configuration with a missing resource function",
@@ -655,7 +656,7 @@ var _ = Describe("ScanTask", func() {
 				Expect(st.Exec(ctx, task.Command{Type: "wait", Key: "cmd-11"})).
 					To(Succeed())
 				Eventually(scanner.waiting.Load).Should(BeEquivalentTo(1))
-				Expect(st.Stop()).To(Succeed())
+				Expect(st.Stop(ctx)).To(Succeed())
 				Expect(scanner.waiting.Load()).To(BeZero())
 				Expect(taskStatus(ctx).Details.Cmd).To(BeEmpty())
 			},
@@ -666,7 +667,7 @@ var _ = Describe("ScanTask", func() {
 			Expect(st.Exec(ctx, task.Command{Type: "wait", Key: "cmd-12"})).
 				To(Succeed())
 			Eventually(scanner.waiting.Load).Should(BeEquivalentTo(1))
-			Expect(st.Stop()).To(Succeed())
+			Expect(st.Stop(ctx)).To(Succeed())
 			Expect(st.Exec(ctx, task.Command{Type: "test_connection", Key: "cmd-13"})).
 				To(Succeed())
 			Eventually(func() string { return taskStatus(ctx).Details.Cmd }).
@@ -678,13 +679,14 @@ var _ = Describe("ScanTask", func() {
 type brokerScanTaskConfig = driver.ScanTaskConfig[
 	broker.Key,
 	broker.Broker,
+	*broker.Broker,
 	broker.StatusDetails,
 ]
 
 func newBrokerResources(
 	rackKey rack.Key,
-) driver.Resources[broker.Key, broker.Broker, broker.StatusDetails] {
-	return driver.Resources[broker.Key, broker.Broker, broker.StatusDetails]{
+) driver.Resources[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails] {
+	return driver.Resources[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails]{
 		Observe: brokers.Observe(),
 		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]broker.Broker, error) {
 			var found []broker.Broker
