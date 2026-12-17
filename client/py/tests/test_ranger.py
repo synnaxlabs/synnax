@@ -893,7 +893,7 @@ class TestRangeClient:
         def test_retrieve_parent_not_found(self, client: sy.Synnax) -> None:
             """Should raise NotFoundError when no range has the key"""
             with pytest.raises(sy.NotFoundError):
-                client.ranges.retrieve_parent(str(uuid4()))
+                client.ranges.retrieve_parent(uuid4())
 
         def test_has_children(self, client: sy.Synnax) -> None:
             """Should mark a retrieved range that has a child range"""
