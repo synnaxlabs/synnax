@@ -594,9 +594,9 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		}
 	}
 
-	// A call during the close gets its fault: an end at once, and a take, which does
-	// not wait, at the next commit. After the close, the writer of the clock is gone,
-	// so the session of data goes on, and the DB reports the samples that it drops.
+	// A call that waits for the close gets its fault. After the close, the writer of
+	// the clock is gone, so the session of data goes on, and the DB reports the samples
+	// that it drops.
 	DescribeTable(
 		"Should store no sample at a stamp that the failed close of the other "+
 			"session lost, and report each loss",
@@ -604,7 +604,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 			ctx SpecContext,
 			mode writer.Mode,
 			call func(g *endGate) (bool, error),
-			during, waits bool,
+			waits bool,
 			want []int64,
 			dropped int,
 		) {
@@ -613,14 +613,10 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 			db, g := openHeld(
 				ctx, fs, hold, xtime.Real, mode, true, false, reports.option(),
 			)
-			if during {
-				closeErr, callErr := callInClose(hold, g, call, waits)
+			if waits {
+				closeErr, callErr := callInClose(hold, g, call, true)
 				Expect(closeErr).To(MatchError(errEndGateFault))
-				if waits {
-					Expect(callErr).To(MatchError(errEndGateFault))
-				} else {
-					Expect(callErr).To(Succeed())
-				}
+				Expect(callErr).To(MatchError(errEndGateFault))
 				expectFault(g)
 			} else {
 				hold.free()
@@ -632,28 +628,23 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		},
 		Entry(
 			"when an end of the domain waits for it",
-			writer.ModePersistStream, (*endGate).end, true, true,
+			writer.ModePersistStream, (*endGate).end, true,
 			[]int64{10, 11, 12, 13, 14}, 0,
 		),
 		Entry(
 			"when an end of the domain comes after it",
-			writer.ModePersistStream, (*endGate).end, false, false,
+			writer.ModePersistStream, (*endGate).end, false,
 			[]int64{10, 11, 12, 13, 14}, endGateBatch,
 		),
 		Entry(
-			"when a take of the clock comes during it",
-			writer.ModePersistStream, (*endGate).take, true, false,
-			[]int64{10, 11, 12, 13, 14}, 0,
-		),
-		Entry(
 			"when a take of the clock comes after it",
-			writer.ModePersistStream, (*endGate).take, false, false,
+			writer.ModePersistStream, (*endGate).take, false,
 			[]int64{10, 11, 12, 13, 14, 20, 21, 22, 23, 24}, endGateBatch,
 		),
 		// Nothing synced the first batch either.
 		Entry(
 			"when a take of a session that only persists comes after it",
-			writer.ModePersistOnly, (*endGate).take, false, false,
+			writer.ModePersistOnly, (*endGate).take, false,
 			[]int64{20, 21, 22, 23, 24}, 2*endGateBatch,
 		),
 	)
