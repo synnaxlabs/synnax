@@ -173,6 +173,8 @@ describe("channel inspector", () => {
     const writer = await createReadTask(client, [input.key]);
     await select(input.name);
     const writes = await pane().findByRole("group", { name: "Written by" });
+    const inspector = screen.getByLabelText("Channel inspector");
+    expect(inspector.scrollHeight).toBeLessThanOrEqual(inspector.clientHeight);
     fireEvent.click(within(writes).getByText(writer.name));
     const tab = await resolveFocusedTab(
       store,
