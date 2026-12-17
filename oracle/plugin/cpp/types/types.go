@@ -759,8 +759,9 @@ func (p *Plugin) addArrayWrapper(
 // protoMessage is the protobuf message that a generated C++ type converts to.
 type protoMessage struct{ typ, namespace, class string }
 
-// addProtoMessage returns the protobuf message of t and adds the includes its
-// conversion needs. It returns false when t has no pb output path.
+// addProtoMessage returns the protobuf message of t, and adds the includes and the
+// forward declaration its conversion declarations need. It returns false when t has no
+// pb output path.
 func addProtoMessage(t resolution.Type, data *templateData) (protoMessage, bool) {
 	pbOutputPath := output.GetPBPath(t)
 	if pbOutputPath == "" {
@@ -770,7 +771,7 @@ func addProtoMessage(t resolution.Type, data *templateData) (protoMessage, bool)
 	pbNamespace := cppnaming.PBNamespace(pbOutputPath, t.Namespace)
 	data.AddSystem("utility")
 	data.AddInternal("x/cpp/errors/errors.h")
-	data.AddInternal(fmt.Sprintf("%s/%s.pb.h", pbOutputPath, t.Namespace))
+	data.addProtoDecl(pbNamespace, pbName)
 	return protoMessage{
 		typ:       fmt.Sprintf("%s::%s", pbNamespace, pbName),
 		namespace: pbNamespace,
@@ -1373,6 +1374,43 @@ type templateData struct {
 	ForwardDecls []string
 	Enums        []enumData
 	SortedDecls  []sortedDeclData
+	// protoDecls maps each protobuf namespace to the messages the file names in it.
+	protoDecls map[string]set.Set[string]
+}
+
+// protoNamespaceData is a protobuf namespace and the messages a file forward-declares
+// in it.
+type protoNamespaceData struct {
+	Namespace string
+	Classes   []string
+}
+
+// addProtoDecl records that the file names the protobuf message class in the
+// namespace ns. The file forward-declares it, so that only proto.gen.h, which defines
+// the conversions, includes the .pb.h.
+func (d *templateData) addProtoDecl(ns, class string) {
+	if d.protoDecls == nil {
+		d.protoDecls = make(map[string]set.Set[string])
+	}
+	ns = strings.TrimPrefix(ns, "::")
+	if _, ok := d.protoDecls[ns]; !ok {
+		d.protoDecls[ns] = make(set.Set[string])
+	}
+	d.protoDecls[ns].Add(class)
+}
+
+// ProtoForwardDecls returns the protobuf messages the file names, grouped by namespace
+// and sorted.
+func (d *templateData) ProtoForwardDecls() []protoNamespaceData {
+	namespaces := lo.Keys(d.protoDecls)
+	slices.Sort(namespaces)
+	decls := make([]protoNamespaceData, 0, len(namespaces))
+	for _, ns := range namespaces {
+		classes := d.protoDecls[ns].Slice()
+		slices.Sort(classes)
+		decls = append(decls, protoNamespaceData{Namespace: ns, Classes: classes})
+	}
+	return decls
 }
 
 // resourceData contains information for generating resource ID support.
@@ -1600,6 +1638,14 @@ var fileTemplate = template.Must(
 {{range .InternalIncludes -}}
 #include "{{.}}"
 {{end}}
+{{- end}}
+{{- range .ProtoForwardDecls}}
+
+namespace {{.Namespace}} {
+{{- range .Classes}}
+class {{.}};
+{{- end}}
+}
 {{- end}}
 
 namespace {{.Namespace}} {

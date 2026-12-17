@@ -30,8 +30,22 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/labjack/device/pb/labjack_device.pb.h"
-#include "core/pkg/service/labjack/device/pb/labjack_device.pb.h"
+namespace api::labjack_device::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::labjack_device::pb {
+class Device;
+class Ports;
+class PortsT4Payload;
+class PortsT7Payload;
+class PortsT8Payload;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::labjack::device {
 

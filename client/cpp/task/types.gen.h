@@ -30,8 +30,19 @@
 #include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/task/pb/task.pb.h"
-#include "core/pkg/service/task/pb/task.pb.h"
+namespace api::task::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::task::pb {
+class Command;
+class StatusDetails;
+class Task;
+class Where;
+}
 
 namespace synnax::task {
 

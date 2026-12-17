@@ -28,8 +28,18 @@
 #include "x/cpp/net/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/udp/socket/pb/udp_socket.pb.h"
-#include "core/pkg/service/udp/socket/pb/udp_socket.pb.h"
+namespace api::udp_socket::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::udp_socket::pb {
+class Socket;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::udp::socket {
 

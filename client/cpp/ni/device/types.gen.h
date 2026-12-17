@@ -32,8 +32,30 @@
 #include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/ni/device/pb/ni_device.pb.h"
-#include "core/pkg/service/ni/device/pb/ni_device.pb.h"
+namespace api::ni_device::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::ni_device::pb {
+class AnalogInputPort;
+class AnalogInputPorts;
+class AnalogOutputChannels;
+class AnalogOutputPort;
+class Configuration;
+class CounterInputChannels;
+class CounterPort;
+class Device;
+class DigitalInputChannels;
+class DigitalOutputChannels;
+class DigitalPort;
+class Hardware;
+class Identity;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::ni::device {
 

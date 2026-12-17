@@ -502,7 +502,8 @@ func (p *Plugin) processUnionForTranslation(
 			continue
 		}
 		variantName := naming.VariantTypeName(cppName, v.Name)
-		messageNamespace, _ := naming.VariantPBNamespace(u, v, payload)
+		messageNamespace, header := naming.VariantPBNamespace(u, v, payload)
+		data.AddInternal(header)
 		translator := translatorData{
 			CppName:     variantName,
 			PBName:      naming.PBName(payload),

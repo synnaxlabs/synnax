@@ -17,7 +17,10 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
-#include "x/go/http/pb/http.pb.h"
+namespace x::http::pb {
+class Header;
+class QueryParam;
+}
 
 namespace x::http {
 

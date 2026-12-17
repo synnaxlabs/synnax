@@ -36,8 +36,29 @@
 #include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/http/server/pb/http_server.pb.h"
-#include "core/pkg/service/http/server/pb/http_server.pb.h"
+namespace api::http_server::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::http_server::pb {
+class BaseResponse;
+class HealthCheck;
+class Read;
+class ReadRequest;
+class Request;
+class Response;
+class ResponseBooleanPayload;
+class ResponseNullPayload;
+class ResponseNumberPayload;
+class ResponseStringPayload;
+class Server;
+class StatusDetails;
+class Where;
+class Write;
+}
 
 namespace synnax::http::server {
 
