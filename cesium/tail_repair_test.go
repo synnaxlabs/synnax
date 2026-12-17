@@ -553,6 +553,39 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			},
 		)
 		It(
+			"Should keep the first of two linked Commits of a writer in the clock when "+
+				"the second tears",
+			func(ctx SpecContext) {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{idx, late},
+					Clock:    idx,
+					Start:    stamp(0),
+				}))
+				for c := range 2 {
+					stamps := make([]telem.TimeStamp, 12000)
+					values := make([]int64, len(stamps))
+					for i := range stamps {
+						stamps[i], values[i] = stamp(c*12000+i), int64(c*12000+i)
+					}
+					MustSucceed2(w.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{idx, late},
+						[]telem.Series{
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+						},
+					), nil))
+					MustSucceed2(w.Commit(ctx, nil))
+				}
+				Expect(w.Sync(ctx)).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
+				// The cut starts at the last full 64 KiB block: 8192 samples into the
+				// second Commit.
+				re, _ := reopen(ctx, 192008)
+				expectSamples(ctx, re, late, 0, 16384)
+				expectSamples(ctx, re, idx, 0, 16384)
+			},
+		)
+		It(
 			"Should cut the other keys only over the Commits that held the clock",
 			func(ctx SpecContext) {
 				session(ctx, 0, 100, data)

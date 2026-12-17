@@ -276,9 +276,9 @@ func cmpBool(a, b bool) int {
 	return -1
 }
 
-// commitLink is a replayed Commit that gave samples to the clock and to a segment of
-// another key: the length of that segment after the Commit, and the alignments and
-// stamps of the Commit.
+// commitLink is a run of replayed Commits that gave samples to the clock and to a
+// segment of another key, one after another in both: the length of that segment after
+// the run, and the alignments and stamps of the run.
 type commitLink struct {
 	length      uint32
 	lo, hi      telem.Alignment
@@ -288,18 +288,22 @@ type commitLink struct {
 // commitLinks holds, by segment, the replayed Commits that held a slot of an open
 // segment of a key that is not a clock, and a slot of its clock. The state keeps only
 // pointers, so this is the one proof left of which samples of the other keys a torn
-// segment shares a Commit with.
+// segment shares a Commit with. One writer gives one run, so the links grow with
+// writers, not with Commits.
 type commitLinks struct {
 	// open and clocks hold, while the log replays, the open segments and those of
 	// them that are of a clock.
 	open, clocks set.Set[uint64]
-	of           map[uint64][]commitLink
+	// lengths holds, while the log replays, the length of each open segment that is
+	// not of a clock after its last Commit.
+	lengths map[uint64]uint32
+	of      map[uint64][]commitLink
 }
 
 // begin starts the replay on the open segments of the head.
 func (l *commitLinks) begin(open iter.Seq2[uint32, state.Segment]) {
 	l.open, l.clocks = make(set.Set[uint64]), make(set.Set[uint64])
-	l.of = make(map[uint64][]commitLink)
+	l.lengths, l.of = make(map[uint64]uint32), make(map[uint64][]commitLink)
 	for key, seg := range open {
 		l.create(seg.ID, key == seg.Clock)
 	}
@@ -313,27 +317,48 @@ func (l *commitLinks) replay(rec log.Record) {
 	case *log.Seal:
 		l.open.Remove(r.Segment)
 		l.clocks.Remove(r.Segment)
+		delete(l.lengths, r.Segment)
 		delete(l.of, r.Segment)
 	case *log.Commit:
-		if !slices.ContainsFunc(
+		linked := slices.ContainsFunc(
 			r.Slots,
 			func(s log.Slot) bool { return l.clocks.Contains(s.Segment) },
-		) {
-			return
-		}
-		lo := telem.Alignment(r.Alignment)
+		)
 		for _, s := range r.Slots {
-			if l.open.Contains(s.Segment) && !l.clocks.Contains(s.Segment) {
-				l.of[s.Segment] = append(l.of[s.Segment], commitLink{
-					length: s.Length,
-					lo:     lo,
-					hi:     lo.AddSamples(r.Samples),
-					first:  telem.TimeStamp(r.First),
-					last:   telem.TimeStamp(r.Last),
-				})
+			if !l.open.Contains(s.Segment) || l.clocks.Contains(s.Segment) {
+				continue
 			}
+			if linked {
+				l.link(s, r)
+			}
+			l.lengths[s.Segment] = s.Length
 		}
 	}
+}
+
+// link adds the Commit c, which held the slot s and a slot of the clock, to the links
+// of
+// the segment of s. It joins c to the last run when c follows it in the alignments and
+// no other Commit wrote to the segment since.
+func (l *commitLinks) link(s log.Slot, c *log.Commit) {
+	lo := telem.Alignment(c.Alignment)
+	next := commitLink{
+		length: s.Length,
+		lo:     lo,
+		hi:     lo.AddSamples(c.Samples),
+		first:  telem.TimeStamp(c.First),
+		last:   telem.TimeStamp(c.Last),
+	}
+	links := l.of[s.Segment]
+	if n := len(links); n > 0 {
+		run := &links[n-1]
+		if length, ok := l.lengths[s.Segment]; ok && length == run.length &&
+			run.hi == next.lo {
+			run.length, run.hi, run.last = next.length, next.hi, next.last
+			return
+		}
+	}
+	l.of[s.Segment] = append(links, next)
 }
 
 // end keeps the links of the segments that stay open after the replay, the only ones
@@ -345,7 +370,7 @@ func (l *commitLinks) end(open iter.Seq2[uint32, state.Segment]) {
 			kept[seg.ID] = links
 		}
 	}
-	l.open, l.clocks, l.of = nil, nil, kept
+	l.open, l.clocks, l.lengths, l.of = nil, nil, nil, kept
 }
 
 // create marks segment as open, and as of a clock when clock is true.
