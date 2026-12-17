@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -36,7 +37,7 @@ func withIndexGroupDB(
 	go func() { done <- db.Run(run) }()
 	defer func() {
 		stop()
-		g.Eventually(done, "5s").Should(Receive(BeNil()))
+		g.Eventually(done, 5*time.Second).Should(Receive(BeNil()))
 		g.Expect(db.Close(ctx)).To(Succeed())
 	}()
 	use(db)
@@ -52,6 +53,19 @@ func createIndexGroup(t *testing.T, db *cesium.DB) {
 
 func indexGroup(keys ...uint32) cesium.WriterConfig {
 	return cesium.WriterConfig{Groups: []cesium.Group{{Index: 10, Keys: keys}}}
+}
+
+func checkOldIndexGroup(t *testing.T, db *cesium.DB, cfg cesium.WriterConfig) {
+	t.Helper()
+	ctx, g := t.Context(), NewWithT(t)
+	rejected, err := db.OpenWriter(ctx, cfg)
+	g.Expect(rejected).To(BeNil())
+	g.Expect(errors.Is(err, validate.ErrValidation)).To(BeTrue())
+	field, ok := errors.AsType[validate.PathError](err)
+	g.Expect(ok).To(BeTrue())
+	g.Expect(field.Path).To(Equal([]string{"groups"}))
+	g.Expect(err).
+		To(MatchError(ContainSubstring("groups require the pointer log")))
 }
 
 func TestIndexGroupReopen(t *testing.T) {
@@ -73,14 +87,7 @@ func TestIndexGroupReopen(t *testing.T) {
 					Groups: []cesium.Group{{Index: 90, Keys: []uint32{90}}},
 				}
 				if layout == "old" {
-					rejected, err := db.OpenWriter(ctx, cfg)
-					g.Expect(rejected).To(BeNil())
-					g.Expect(errors.Is(err, validate.ErrValidation)).To(BeTrue())
-					field, ok := errors.AsType[validate.PathError](err)
-					g.Expect(ok).To(BeTrue())
-					g.Expect(field.Path).To(Equal([]string{"groups"}))
-					g.Expect(err).
-						To(MatchError(ContainSubstring("groups require the pointer log")))
+					checkOldIndexGroup(t, db, cfg)
 					base = cesium.WriterConfig{}
 					cfg = cesium.WriterConfig{Channels: []uint32{11, 10, 11}, Clock: 10}
 				}
@@ -249,6 +256,47 @@ func TestIndexGroupHandoff(t *testing.T) {
 	})
 }
 
+func checkIndexHandoffError(t *testing.T, path string, err error) {
+	t.Helper()
+	g := NewWithT(t)
+	var want error
+	switch path {
+	case "old":
+		want = errors.Wrap(
+			errors.ErrUnsupported,
+			"the old layout hands off no writer",
+		)
+	case "clock":
+		want = errors.Wrap(
+			validate.ErrValidation,
+			"a handoff of the writer of clock 10 writes that clock",
+		)
+	case "storage":
+		want = errors.Wrap(
+			validate.ErrValidation,
+			"a handoff of the writer of clock 10 keeps whether it stores samples",
+		)
+	case "closed":
+		want = cesium.ErrWriterClosed
+	case "missing key":
+		want = errors.Wrap(
+			errors.ErrUnsupported,
+			"the next writer of clock 10 does not write channel 11",
+		)
+	}
+	g.Expect(err).To(MatchError(want.Error()))
+	causes := []error{
+		validate.ErrValidation,
+		errors.ErrUnsupported,
+		cesium.ErrWriterClosed,
+	}
+	for _, cause := range causes {
+		g.Expect(errors.Is(err, cause)).To(Equal(errors.Is(want, cause)))
+	}
+	g.Expect(errors.Is(err, cesium.ErrHandoffRefused)).
+		To(Equal(path != "clock" && path != "storage"))
+}
+
 func TestIndexGroupHandoffRefusal(t *testing.T) {
 	paths := []string{"old", "clock", "storage", "closed", "failed", "missing key"}
 	for _, path := range paths {
@@ -299,42 +347,7 @@ func TestIndexGroupHandoffRefusal(t *testing.T) {
 					return
 				}
 				err = db.Handoff(ctx, from, to)
-				var want error
-				switch path {
-				case "old":
-					want = errors.Wrap(
-						errors.ErrUnsupported,
-						"the old layout hands off no writer",
-					)
-				case "clock":
-					want = errors.Wrap(
-						validate.ErrValidation,
-						"a handoff of the writer of clock 10 writes that clock",
-					)
-				case "storage":
-					want = errors.Wrap(
-						validate.ErrValidation,
-						"a handoff of the writer of clock 10 keeps whether it stores samples",
-					)
-				case "closed":
-					want = cesium.ErrWriterClosed
-				case "missing key":
-					want = errors.Wrap(
-						errors.ErrUnsupported,
-						"the next writer of clock 10 does not write channel 11",
-					)
-				}
-				g.Expect(err).To(MatchError(want.Error()))
-				causes := []error{
-					validate.ErrValidation,
-					errors.ErrUnsupported,
-					cesium.ErrWriterClosed,
-				}
-				for _, cause := range causes {
-					g.Expect(errors.Is(err, cause)).To(Equal(errors.Is(want, cause)))
-				}
-				g.Expect(errors.Is(err, cesium.ErrHandoffRefused)).
-					To(Equal(path != "clock" && path != "storage"))
+				checkIndexHandoffError(t, path, err)
 				if path != "closed" {
 					g.Expect(from.Close(ctx)).To(Succeed())
 				}
