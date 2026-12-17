@@ -63,7 +63,11 @@ type CoreConfig struct {
 	// license against.
 	//
 	// [OPTIONAL] - Defaults to version.Get()
-	Version              string
+	Version string
+	// Stderr gets the root password that an in-memory Core generates.
+	//
+	// [OPTIONAL] - Defaults to os.Stderr
+	Stderr               io.Writer
 	insecure             *bool
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -103,6 +107,7 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
 		Version:            version.Get(),
+		Stderr:             os.Stderr,
 		certFactoryConfig:  cert.DefaultFactoryConfig(),
 		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
@@ -136,6 +141,7 @@ func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
 
 func (c CoreConfig) Validate() error {
 	v := validate.New()
+	v.NotNil("stderr", c.Stderr)
 	v.NotNil("insecure", c.insecure)
 	v.NotNil("fips", c.fips)
 	v.Ternaryf(
@@ -217,6 +223,7 @@ func checkIntegrations(v *validate.Validator, field string, values []string) {
 func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	return CoreConfig{
 		Version:         override.String(c.Version, other.Version),
+		Stderr:          override.Nil(c.Stderr, other.Stderr),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
@@ -654,7 +661,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 // skips the logger, which also writes the log file.
 func (b *boot) reportRootPassword(password string) error {
 	_, err := fmt.Fprintf(
-		os.Stderr,
+		b.cfg.Stderr,
 		"generated root password for %s: %s\n"+
 			"The Core keeps its data in memory, so this password is lost when it "+
 			"stops. Use --password to set a fixed password.\n",

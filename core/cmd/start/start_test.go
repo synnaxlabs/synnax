@@ -10,6 +10,7 @@
 package start_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"time"
@@ -119,6 +120,22 @@ var _ = Describe("Root password", func() {
 		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
 		file := filepath.Clean(filepath.Join(data, "root-password"))
 		Expect(MustSucceed(os.ReadFile(file))).To(HaveLen(26))
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+	})
+
+	It("Should print a generated password for a Core in memory", func(
+		ctx SpecContext,
+	) {
+		viper.Set(start.FlagMem, true)
+		var stderr bytes.Buffer
+		core := newCore(start.CoreConfig{Stderr: &stderr})
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		Expect(stderr.String()).To(MatchRegexp(
+			`^generated root password for synnax: [A-Z2-7]{26}\n.*in memory`,
+		))
+		Expect(filepath.Join(data, "root-password")).ToNot(BeAnExistingFile())
 		core.Stop()
 		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 	})
