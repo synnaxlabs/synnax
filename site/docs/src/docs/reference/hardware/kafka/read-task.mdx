@@ -295,14 +295,14 @@ settings, and [text fields](/reference/hardware/icds/reference#text-field-proper
 and [binary fields](/reference/hardware/icds/reference#binary-field-properties) have
 their own:
 
-| Field         | Default | Notes                                                                                                                                                                                |
-| ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pointer`     | `""`    | The JSON pointer to the value. Empty reads all of it.                                                                                                                                |
-| `type`        |         | Must convert to the data type of the channel.                                                                                                                                        |
-| `time_format` |         | Required for a `timestamp` field.                                                                                                                                                    |
-| `states`      |         | **Enumeration** in the Console. Links a number or boolean field to an enumeration. Absent links none. See [words](/reference/hardware/icds/reference#words).                         |
-| `enum_values` | `[]`    | Maps text labels in the record to the values of a string field.                                                                                                                      |
-| `default`     |         | Written when the record value has nothing at the pointer. A read ignores a now or random default. Absent: the field fails to decode, and that record writes no value to the channel. |
+| Field         | Default | Notes                                                                                                                                                                                                                                                          |
+| ------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pointer`     | `""`    | The JSON pointer to the value. Empty reads all of it.                                                                                                                                                                                                          |
+| `type`        |         | Must convert to the data type of the channel.                                                                                                                                                                                                                  |
+| `time_format` |         | Required for a `timestamp` field.                                                                                                                                                                                                                              |
+| `states`      |         | **Enumeration** in the Console. Links a number or boolean field to an enumeration. Absent links none. See [words](/reference/hardware/icds/reference#words).                                                                                                   |
+| `enum_values` | `[]`    | Maps text labels in the record to the values of a string field.                                                                                                                                                                                                |
+| `default`     |         | Written when the record value has nothing at the pointer. A read ignores a now or random default. Absent: a record with nothing at the pointer writes no value to any channel on the index channel of the field, and counts as [skipped](#skipped-of-records). |
 
 The bound channels of a message can be on more than one index channel. The timestamp
 field stamps only its own index channel, and the other index channels take the Kafka
