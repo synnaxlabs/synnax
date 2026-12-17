@@ -940,9 +940,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
+	passwordCipher, err := secret.OpenCipher(
+		ctx,
+		cfg.Distribution.DB,
+		cfg.SecretsKey,
+		"sy_password_data_key",
+	)
+	if !ok(err, nil) {
+		return nil, err
+	}
 	if l.Password, err = password.OpenService(ctx, password.ServiceConfig{
 		Instrumentation: cfg.Child("password"),
 		DB:              cfg.Distribution.DB,
+		Cipher:          passwordCipher,
 		FIPS:            cfg.FIPS,
 		WeakHashes:      cfg.WeakPasswordHashes,
 	}); !ok(err, l.Password) {

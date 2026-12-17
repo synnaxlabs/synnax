@@ -130,21 +130,22 @@ func createExclusive(path, data string) (err error) {
 	return syncDir(dir)
 }
 
-var dataKeyKey = []byte("sy_secret_data_key")
+const secretDataKeyKey = "sy_secret_data_key"
 
-// openCipher returns the AEAD for secret values, under a data key that db stores
-// encrypted under k. The first call creates the data key. It returns an error when k
-// cannot decrypt the stored data key.
-func openCipher(
+// OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
+// under k. The first call for a dataKeyKey creates its data key. It returns an error
+// when k cannot decrypt the stored data key.
+func OpenCipher(
 	ctx context.Context,
 	db *gorp.DB,
 	k EncryptionKey,
+	dataKeyKey string,
 ) (cipher.AEAD, error) {
 	outer, err := newAEAD(k)
 	if err != nil {
 		return nil, err
 	}
-	dataKey, err := loadDataKey(ctx, db, outer)
+	dataKey, err := loadDataKey(ctx, db, outer, []byte(dataKeyKey))
 	if err != nil {
 		return nil, err
 	}
@@ -163,6 +164,7 @@ func loadDataKey(
 	ctx context.Context,
 	db *gorp.DB,
 	outer cipher.AEAD,
+	dataKeyKey []byte,
 ) (EncryptionKey, error) {
 	sealed, closer, err := db.Get(dataKeyKey)
 	if errors.Is(err, query.ErrNotFound) {

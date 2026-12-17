@@ -46,11 +46,12 @@ func (w Writer) Set(
 	}
 	p, err := w.retrieve(ctx, subject)
 	if errors.Is(err, query.ErrNotFound) {
+		key := uuid.New()
 		return w.svc.table.NewCreate().Entry(&Password{
-			Key:      uuid.New(),
+			Key:      key,
 			Subject:  subject,
 			Username: username,
-			Hash:     h.value,
+			Hash:     w.svc.seal(key, h.value),
 			Created:  telem.Now(),
 		}).Exec(ctx, w.tx)
 	}
@@ -64,7 +65,7 @@ func (w Writer) Set(
 		Where(gorp.MatchKeys[Key, *Password](p.Key)).
 		Change(func(_ gorp.Context, p *Password) *Password {
 			p.Username = username
-			p.Hash = h.value
+			p.Hash = w.svc.seal(p.Key, h.value)
 			p.Created = next(p.Created)
 			return p
 		}).
@@ -86,7 +87,7 @@ func (w Writer) SetHash(ctx context.Context, subject resource.ID, h Hash) error 
 	return w.svc.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Password](p.Key)).
 		Change(func(_ gorp.Context, p *Password) *Password {
-			p.Hash = h.value
+			p.Hash = w.svc.seal(p.Key, h.value)
 			p.Created = next(p.Created)
 			return p
 		}).

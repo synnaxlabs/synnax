@@ -15,6 +15,7 @@ package password
 import (
 	"bytes"
 	"context"
+	"crypto/cipher"
 	"runtime"
 	"time"
 	"uuid"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -36,6 +38,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Cipher encrypts each stored hash, with the key of its password as the associated
+	// data. It must not change while the DB holds passwords.
+	//
+	// [REQUIRED]
+	Cipher cipher.AEAD
 	// FIPS restricts password hashing to PBKDF2, the one password hash NIST approves.
 	// With it on, the service refuses to check a bcrypt or Argon2id hash.
 	//
@@ -70,6 +77,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
+	c.Cipher = override.Nil(c.Cipher, other.Cipher)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
 	c.WeakHashes = override.Nil(c.WeakHashes, other.WeakHashes)
 	c.MaxConcurrentHashes = override.Numeric(
@@ -84,6 +92,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
+	v.NotNil("cipher", c.Cipher)
 	v.NotNil("fips", c.FIPS)
 	v.NotNil("weak_hashes", c.WeakHashes)
 	v.Positive("max_concurrent_hashes", c.MaxConcurrentHashes)
@@ -133,6 +142,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
+		Migrations:      versions.NewMigrations(cfg.Cipher),
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
@@ -176,11 +186,11 @@ func (s *Service) Authenticate(
 		return auth.Identity{}, err
 	}
 	defer release()
-	p, h, err := s.verify(ctx, creds)
+	p, h, plain, err := s.verify(ctx, creds)
 	if err != nil {
 		return auth.Identity{}, err
 	}
-	if h != s.current || s.current.weaker(p.Hash) {
+	if h != s.current || s.current.weaker(plain) {
 		if err := s.rehash(ctx, p.Key, p.Hash, creds.Password); err != nil {
 			return auth.Identity{}, err
 		}
@@ -188,14 +198,15 @@ func (s *Service) Authenticate(
 	return identityOf(p), nil
 }
 
-// verify checks the password after its snapshot closes, since a check is slow. The
-// caller holds a hash slot.
+// verify checks the password after its snapshot closes, since a check is slow. It
+// returns the stored password, the verifier that checked it, and its decrypted hash.
+// The caller holds a hash slot.
 func (s *Service) verify(
 	ctx context.Context,
 	creds auth.PasswordProof,
-) (Password, verifier, error) {
+) (Password, verifier, []byte, error) {
 	if err := creds.Validate(); err != nil {
-		return Password{}, nil, err
+		return Password{}, nil, nil, err
 	}
 	var p Password
 	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -206,20 +217,24 @@ func (s *Service) verify(
 	})
 	found := err == nil
 	if err != nil && !errors.Is(err, query.ErrNotFound) {
-		return Password{}, nil, err
+		return Password{}, nil, nil, err
 	}
 	if !found {
 		if err := s.current.verify(s.dummy, creds.Password); err != nil &&
 			!errors.Is(err, auth.ErrInvalidCredentials) {
-			return Password{}, nil, err
+			return Password{}, nil, nil, err
 		}
-		return Password{}, nil, auth.ErrInvalidCredentials
+		return Password{}, nil, nil, auth.ErrInvalidCredentials
 	}
-	h, err := s.check(p, creds)
+	plain, err := s.open(p)
 	if err != nil {
-		return Password{}, nil, err
+		return Password{}, nil, nil, err
 	}
-	return p, h, nil
+	h, err := s.check(plain, creds)
+	if err != nil {
+		return Password{}, nil, nil, err
+	}
+	return p, h, plain, nil
 }
 
 // acquire waits for a free hash slot and returns the function that frees it.
@@ -242,18 +257,32 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 	}
 }
 
-func (s *Service) check(p Password, creds auth.PasswordProof) (verifier, error) {
-	h, ok := s.verifierFor(p.Hash)
+func (s *Service) check(hash []byte, creds auth.PasswordProof) (verifier, error) {
+	h, ok := s.verifierFor(hash)
 	if !ok {
 		return nil, errors.Wrap(
 			auth.ErrInvalidCredentials,
 			"the stored hash uses an algorithm this Core does not accept",
 		)
 	}
-	if err := h.verify(p.Hash, creds.Password); err != nil {
+	if err := h.verify(hash, creds.Password); err != nil {
 		return nil, err
 	}
 	return h, nil
+}
+
+// seal encrypts hash for the password with key.
+func (s *Service) seal(key Key, hash []byte) []byte {
+	return s.cfg.Cipher.Seal(nil, nil, hash, key[:])
+}
+
+// open decrypts the stored hash of p.
+func (s *Service) open(p Password) ([]byte, error) {
+	hash, err := s.cfg.Cipher.Open(nil, nil, p.Hash, p.Key[:])
+	if err != nil {
+		return nil, errors.Wrapf(err, "decrypt the stored hash of password %s", p.Key)
+	}
+	return hash, nil
 }
 
 // Hash is a password hash made outside any write transaction, since hashing is slow.
@@ -300,7 +329,7 @@ func (s *Service) HashProven(
 		return Hash{}, err
 	}
 	defer release()
-	p, _, err := s.verify(ctx, proof)
+	p, _, _, err := s.verify(ctx, proof)
 	if err != nil {
 		return Hash{}, err
 	}
@@ -338,8 +367,9 @@ func (s *Service) verifierFor(hash []byte) (verifier, bool) {
 	return nil, false
 }
 
-// rehash leaves the record alone when its hash changed after the check. The caller
-// holds a hash slot.
+// rehash leaves the record alone when its stored ciphertext changed after the check.
+// Each seal uses a random nonce, so a new hash of the same password changes it too. The
+// caller holds a hash slot.
 func (s *Service) rehash(
 	ctx context.Context,
 	key Key,
@@ -350,12 +380,13 @@ func (s *Service) rehash(
 	if err != nil {
 		return err
 	}
+	sealed := s.seal(key, hash)
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.table.NewUpdate().
 			Where(gorp.MatchKeys[Key, *Password](key)).
 			Change(func(_ gorp.Context, p *Password) *Password {
 				if bytes.Equal(p.Hash, checked) {
-					p.Hash = hash
+					p.Hash = sealed
 				}
 				return p
 			}).

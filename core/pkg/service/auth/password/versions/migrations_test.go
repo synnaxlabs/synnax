@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	authv1 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v1"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	userversions "github.com/synnaxlabs/synnax/pkg/service/user/versions"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -72,6 +73,7 @@ var _ = Describe("MoveLegacy", func() {
 	It("Should give each user its password and drop the orphan", func(ctx SpecContext) {
 		Expect(versions.MoveLegacy(ctx, db, alamos.Instrumentation{})).To(Succeed())
 		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -100,6 +102,7 @@ var _ = Describe("MoveLegacy", func() {
 			Migrations: userversions.Migrations,
 		})).To(Succeed())
 		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
 			DB:         db,
 			WeakHashes: new(true),
 		}))

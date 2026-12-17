@@ -11,6 +11,7 @@ package password_test
 
 import (
 	"context"
+	"crypto/cipher"
 	"crypto/pbkdf2"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -49,7 +51,7 @@ func storedHash(
 	var p password.Password
 	Expect(svc.NewRetrieve().Where(password.MatchSubjects(subject)).Entry(&p).
 		Exec(ctx, db)).To(Succeed())
-	return p.Hash
+	return open(p)
 }
 
 // pbkdf2SHA256 returns the PBKDF2 hash with HMAC-SHA-256 and one iteration that a Core
@@ -79,7 +81,8 @@ func argon2idHash(plaintext string, memory, time uint32) []byte {
 	)
 }
 
-// createHash bypasses the writer to plant a hash made by any algorithm.
+// createHash bypasses the writer to plant a hash made by any algorithm, encrypted as
+// the service stores it.
 func createHash(
 	ctx context.Context,
 	db *gorp.DB,
@@ -88,14 +91,15 @@ func createHash(
 	hash []byte,
 ) {
 	GinkgoHelper()
+	key := uuid.New()
 	Expect(
 		gorp.WrapWriter[password.Key, *password.Password](
 			db,
 		).Set(ctx, &password.Password{
-			Key:      uuid.New(),
+			Key:      key,
 			Subject:  subject,
 			Username: username,
-			Hash:     hash,
+			Hash:     aead.Seal(nil, nil, hash, key[:]),
 		}),
 	).To(Succeed())
 }
@@ -105,6 +109,7 @@ var _ = Describe("ServiceConfig", func() {
 	BeforeEach(func() {
 		cfg = password.ServiceConfig{
 			DB:                  db,
+			Cipher:              aead,
 			FIPS:                new(true),
 			WeakHashes:          new(true),
 			MaxConcurrentHashes: 3,
@@ -115,6 +120,7 @@ var _ = Describe("ServiceConfig", func() {
 		It("Should take each field from the override when the base is zero", func() {
 			result := password.ServiceConfig{}.Override(cfg)
 			Expect(result.DB).To(Equal(db))
+			Expect(result.Cipher).To(BeIdenticalTo(aead))
 			Expect(*result.FIPS).To(BeTrue())
 			Expect(*result.WeakHashes).To(BeTrue())
 			Expect(result.MaxConcurrentHashes).To(Equal(3))
@@ -123,6 +129,7 @@ var _ = Describe("ServiceConfig", func() {
 		It("Should keep each field from the base when the override is zero", func() {
 			result := cfg.Override(password.ServiceConfig{})
 			Expect(result.DB).To(Equal(db))
+			Expect(result.Cipher).To(BeIdenticalTo(aead))
 			Expect(*result.FIPS).To(BeTrue())
 			Expect(*result.WeakHashes).To(BeTrue())
 		})
@@ -136,6 +143,12 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(
 				cfg.Validate(),
 			).To(MatchError(ContainSubstring("db: must be non-nil")))
+		})
+		It("Should return an error when Cipher is nil", func() {
+			cfg.Cipher = nil
+			Expect(
+				cfg.Validate(),
+			).To(MatchError(ContainSubstring("cipher: must be non-nil")))
 		})
 		It("Should return an error when FIPS is nil", func() {
 			cfg.FIPS = nil
@@ -177,6 +190,7 @@ var _ = Describe("Service", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     aead,
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -261,6 +275,7 @@ var _ = Describe("Service", func() {
 			fipsDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(fipsDB.Run)
 			fips := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				Cipher:     aead,
 				DB:         fipsDB,
 				FIPS:       new(true),
 				WeakHashes: new(true),
@@ -395,6 +410,7 @@ var _ = Describe("Hash slots", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:              aead,
 			DB:                  db,
 			WeakHashes:          new(true),
 			MaxConcurrentHashes: 1,
@@ -480,6 +496,7 @@ var _ = Describe("Hash strength", func() {
 		"Should store the parameters of each new hash",
 		func(ctx SpecContext, fips bool, weak *bool, params string) {
 			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				Cipher:     aead,
 				DB:         db,
 				FIPS:       new(fips),
 				WeakHashes: weak,
@@ -510,6 +527,7 @@ var _ = Describe("Weak hashes", func() {
 	) (resource.ID, string) {
 		GinkgoHelper()
 		cfg.DB = db
+		cfg.Cipher = aead
 		svc := MustSucceed(password.OpenService(ctx, cfg))
 		alice := subject()
 		name := uuid.New().String()
@@ -528,8 +546,9 @@ var _ = Describe("Weak hashes", func() {
 				WeakHashes: new(true),
 			})
 			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
-				DB:   db,
-				FIPS: new(fips),
+				Cipher: aead,
+				DB:     db,
+				FIPS:   new(fips),
 			}))
 			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
 			parts := strings.Split(string(storedHash(ctx, svc, alice)), "$")
@@ -542,7 +561,10 @@ var _ = Describe("Weak hashes", func() {
 	DescribeTable(
 		"Should keep an Argon2id hash that is not weaker than a current one",
 		func(ctx SpecContext, memory, time uint32) {
-			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				DB:     db,
+				Cipher: aead,
+			}))
 			stored := argon2idHash("p", memory, time)
 			alice := subject()
 			name := uuid.New().String()
@@ -559,6 +581,7 @@ var _ = Describe("Weak hashes", func() {
 	) {
 		alice, name := set(ctx, password.ServiceConfig{})
 		weak := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     aead,
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -572,6 +595,7 @@ var _ = Describe("Service with FIPS", func() {
 	var svc *password.Service
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     aead,
 			DB:         db,
 			FIPS:       new(true),
 			WeakHashes: new(true),
@@ -634,6 +658,7 @@ var _ = Describe("Service with FIPS", func() {
 		plainDB := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(plainDB.Run)
 		plain := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     aead,
 			DB:         plainDB,
 			WeakHashes: new(true),
 		}))
@@ -644,5 +669,113 @@ var _ = Describe("Service with FIPS", func() {
 			MatchError(auth.ErrInvalidCredentials),
 			MatchError(ContainSubstring("does not accept")),
 		))
+	})
+})
+
+var _ = Describe("Hash encryption", func() {
+	DescribeTable(
+		"Should encrypt each hash an earlier Core stored and still accept it",
+		func(ctx SpecContext, hash []byte) {
+			oldDB := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(oldDB.Run)
+			p := password.Password{
+				Key: uuid.New(),
+				Subject: resource.ID{
+					Type: resource.TypeUser,
+					Key:  uuid.New().String(),
+				},
+				Username: "old",
+				Hash:     hash,
+			}
+			Expect(gorp.WrapWriter[password.Key, *password.Password](oldDB).
+				Set(ctx, &p)).To(Succeed())
+			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				DB:         oldDB,
+				Cipher:     aead,
+				WeakHashes: new(true),
+			}))
+			var migrated password.Password
+			Expect(svc.NewRetrieve().Where(password.MatchKeys(p.Key)).
+				Entry(&migrated).Exec(ctx, oldDB)).To(Succeed())
+			Expect(open(migrated)).To(Equal(hash))
+			MustSucceed(svc.Authenticate(ctx, proof("old", "p")))
+			Expect(svc.Authenticate(ctx, proof("old", "wrong"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		},
+		Entry("Argon2id", argon2idHash("p", 8, 1)),
+		Entry(
+			"bcrypt",
+			MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost)),
+		),
+		Entry("PBKDF2", pbkdf2SHA256("p")),
+	)
+	It("Should fail to check a hash encrypted under another key", func(
+		ctx SpecContext,
+	) {
+		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			Cipher:     aead,
+			WeakHashes: new(true),
+		}))
+		name := uuid.New().String()
+		key := uuid.New()
+		other := secrettestutil.NewCipher()
+		Expect(gorp.WrapWriter[password.Key, *password.Password](db).Set(
+			ctx,
+			&password.Password{
+				Key:      key,
+				Subject:  subject(),
+				Username: name,
+				Hash:     other.Seal(nil, nil, argon2idHash("p", 8, 1), key[:]),
+			},
+		)).To(Succeed())
+		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
+			MatchError(ContainSubstring("decrypt the stored hash")),
+			Not(MatchError(auth.ErrInvalidCredentials)),
+		))
+	})
+})
+
+// changingAEAD runs change before the first Open, the step of a login that comes after
+// it reads the stored password and before it stores the password again.
+type changingAEAD struct {
+	cipher.AEAD
+	change func()
+}
+
+func (a *changingAEAD) Open(dst, nonce, ciphertext, data []byte) ([]byte, error) {
+	if a.change != nil {
+		change := a.change
+		a.change = nil
+		change()
+	}
+	return a.AEAD.Open(dst, nonce, ciphertext, data)
+}
+
+var _ = Describe("Rehash", func() {
+	It("Should not overwrite a password that changed during the login", func(
+		ctx SpecContext,
+	) {
+		alice := subject()
+		name := uuid.New().String()
+		old := MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost))
+		createHash(ctx, db, alice, name, old)
+		changing := &changingAEAD{AEAD: aead}
+		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			Cipher:     changing,
+			WeakHashes: new(true),
+		}))
+		changing.change = func() {
+			defer GinkgoRecover()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).SetHash(ctx, alice, hash(svc, "q"))
+			})).To(Succeed())
+		}
+		MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
+		Expect(changing.change).To(BeNil())
+		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().
+			To(MatchError(auth.ErrInvalidCredentials))
+		MustSucceed(svc.Authenticate(ctx, proof(name, "q")))
 	})
 })
