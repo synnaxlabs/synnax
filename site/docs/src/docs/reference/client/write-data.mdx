@@ -2,7 +2,7 @@
 title: "Write data"
 description:
   "Write samples to channels with the Python and TypeScript clients: one-call writes,
-  writers, auto-commit, writer modes, auto-index, and the rules of writes."
+  writers, auto-commit, writer modes, arrival times, and the rules of writes."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -207,6 +207,9 @@ writer.write(["time", "temperature"], [[now], [22.5]])
 # A DataFrame, with one column for each channel. A blank or NaN cell raises a
 # ValueError. To store NaN, use a dictionary.
 writer.write(pd.DataFrame({"time": [now], "temperature": [22.5]}))
+
+# With no time column, a DatetimeIndex is the time. One with no time zone is UTC.
+writer.write(pd.DataFrame({"temperature": [22.5]}, index=pd.to_datetime([now])))
 
 # A frame.
 writer.write(sy.Frame({"time": [now], "temperature": [22.5]}))
@@ -523,6 +526,17 @@ read each sample.
   timestamps](#write-without-timestamps).
 </Field.Item>
 
+<Field.Item name="time_groups" id="python-time-groups" type="list[list[str | int]]">
+  The channels that share their times, as a list of groups. Each data channel is in one
+  group, and a write holds all or none of the channels of a group. Without
+  `time_groups`, the channels of one index channel are a group.
+</Field.Item>
+
+<Field.Item name="time_of" id="python-time-of" type="str | int">
+  A channel whose stored timestamps the samples take, in order, from `start`. Use it to
+  add data to times that are already stored.
+</Field.Item>
+
 <Field.Item
   name="authorities"
   id="python-authorities"
@@ -626,6 +640,17 @@ read each sample.
   timestamps](#write-without-timestamps).
 </Field.Item>
 
+<Field.Item name="timeGroups" id="typescript-time-groups" type="(string | number)[][]">
+  The channels that share their times, as a list of groups. Each data channel is in one
+  group, and a write holds all or none of the channels of a group. Without `timeGroups`,
+  the channels of one index channel are a group.
+</Field.Item>
+
+<Field.Item name="timeOf" id="typescript-time-of" type="string | number">
+  A channel whose stored timestamps the samples take, in order, from `start`. Use it to
+  add data to times that are already stored.
+</Field.Item>
+
 <Field.Item
   name="authorities"
   id="typescript-authorities"
@@ -705,9 +730,10 @@ These writes are not valid:
 Write to an index channel before or together with its data channels.
 
 A writer that is open on `time` and `temperature` must write `time` in each write,
-unless auto-index is on. To write only `temperature`, open a writer on `temperature`
-alone after the timestamps are in `time`, with `start` at the first of those timestamps.
-Use this to calculate a new channel from stored data with the same index.
+unless the Core makes the timestamps. To write only `temperature`, open a writer on
+`temperature` alone after the timestamps are in `time`, with `start` at the first of
+those timestamps. Use this to calculate a new channel from stored data with the same
+index.
 
 ### What the rules mean for your channels
 
