@@ -764,7 +764,7 @@ public:
             const auto idx = this->cfg.indexes[i];
             if (!this->is_read_index(i) || skipped.contains(idx)) continue;
             std::vector<int> positions;
-            for (int j = 0; j < static_cast<int>(this->array_size); ++j)
+            for (int j = 0; std::cmp_less(j, this->array_size); ++j)
                 if (this->advance(
                         idx,
                         values[i].value().at<x::telem::Timestamp>(j),
