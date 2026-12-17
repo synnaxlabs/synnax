@@ -273,7 +273,7 @@ func corrupt[K gorp.Key, E gorp.Entry[K]](ctx SpecContext, tx gorp.Tx, key K) {
 	iter := MustSucceed(gorp.WrapReader[K, E](tx).OpenIterator(gorp.IterOptions{}))
 	var raw []byte
 	for iter.First(); iter.Valid(); iter.Next() {
-		if v := iter.Value(); v != nil && v.GorpKey() == key {
+		if iter.Value().GorpKey() == key {
 			raw = slices.Clone(iter.Key())
 			break
 		}
