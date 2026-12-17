@@ -197,8 +197,8 @@ const task = await client.tasks.create({
 await task.start();
 ```
 
-To send on a cycle, set `period: TimeSpan.milliseconds(100).nanoseconds` on the target.
-To send a fixed value, use a binding of type `value`, such as
+To send on a cycle, set `period: TimeSpan.milliseconds(100)` on the target. To send a
+fixed value, use a binding of type `value`, such as
 `{ type: "value", field: unit.key, value: { type: "integer", value: "3" } }`.
 
   </Fragment>
