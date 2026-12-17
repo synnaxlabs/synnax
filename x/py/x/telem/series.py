@@ -573,7 +573,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         boolean, or string.
 
         :raises TypeError: When the Series cannot convert to data_type.
-        :raises ValueError: When a sample converted to JSON is NaN or infinity.
+        :raises ValueError: When data_type names no data type, or when a sample
+            converted to JSON is NaN or infinity.
         """
         data_type = DataType(data_type)
         data: list[Any] | np.ndarray

@@ -77,10 +77,10 @@ class Rate(float):
     def size_span(self, size: CrudeSize, *, density: CrudeDensity) -> TimeSpan:
         """:returns: the TimeSpan that corresponds to the given number of bytes at this
         rate and the given sample density."""
-        size, density = Size(size), Density(density)
+        density = Density(density)
         if size % density != 0:
             raise ContiguityError(f"Size {size} is not a multiple of density {density}")
-        return self.span(int(size / density))
+        return self.span(int(Size(size) / density))
 
     @override
     def __str__(self) -> str:

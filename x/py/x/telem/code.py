@@ -35,7 +35,9 @@ _CODES: dict[DataType, DataTypeCode] = {
 
 
 def code_of(data_type: CrudeDataType) -> DataTypeCode:
-    """:returns: the type code of data_type."""
+    """:returns: the type code of data_type.
+    :raises ValueError: When data_type names no data type.
+    """
     return _CODES[DataType(data_type)]
 
 

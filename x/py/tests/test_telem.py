@@ -853,6 +853,11 @@ class TestRate:
         assert isinstance(span, sy.TimeSpan)
         assert span == 5 * sy.TimeSpan.SECOND
 
+    def test_byte_span_fractional_size(self) -> None:
+        """Should raise a ContiguityError for a size with a fraction"""
+        with pytest.raises(ContiguityError):
+            sy.Rate(1.0).size_span(40.5, density=8)
+
     def test_span_exact(self) -> None:
         """Should compute the span without truncating the period first"""
         assert sy.Rate(3).span(3_000_000_000) == 10**9 * sy.TimeSpan.SECOND
@@ -1585,6 +1590,11 @@ class TestDataTypeCode:
         assert sy.code_of("float64") == sy.code_of(sy.DataType.FLOAT64)
         assert sy.code_of(np.int32) == sy.code_of(sy.DataType.INT32)
 
+    def test_code_of_unknown_name(self) -> None:
+        """Should raise a ValueError for a name that is no data type"""
+        with pytest.raises(ValueError, match="not a valid data type"):
+            sy.code_of("float")
+
 
 _WIDEN_PATH = pathlib.Path(__file__).parents[2] / "testdata" / "telem" / "widen.json"
 """The widening vectors that the TypeScript implementation shares."""
@@ -1616,3 +1626,8 @@ class TestDataTypeWiden:
         """Should widen against a data type given as a string or a NumPy type"""
         assert sy.DataType.INT64.widen("float64") == sy.DataType.FLOAT64
         assert sy.DataType.BOOLEAN.widen(np.int32) == sy.DataType.INT32
+
+    def test_widen_unknown_name(self) -> None:
+        """Should raise a ValueError for a name that is no data type"""
+        with pytest.raises(ValueError, match="not a valid data type"):
+            sy.DataType.INT64.widen("float")

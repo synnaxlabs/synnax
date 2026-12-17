@@ -213,6 +213,7 @@ class DataType(StrEnum):
         integers above 2^53. A boolean widens to any number type, and int64 with
         timestamp gives int64.
         :raises TypeError: When no type holds both, such as text against numbers.
+        :raises ValueError: When other names no data type.
         """
         other = DataType(other)
         if self == other:
