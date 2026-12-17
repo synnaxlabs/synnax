@@ -43,7 +43,7 @@ class TestCalculationCreateCheck:
         assert not named.calculated
 
     def test_existing_virtual_output(self, client: sy.Synnax) -> None:
-        """Should count an existing virtual channel as calculated once one writes it"""
+        """Should count an existing virtual output as calculated and still virtual"""
         src = _virtual(client)
         out = _virtual(client)
         calc = client.calculations.create(
@@ -52,7 +52,8 @@ class TestCalculationCreateCheck:
         assert calc.output == out.key
         assert _calculated_keys(client, out.key) == {out.key}
         virtual = client.channels.retrieve(key=[out.key], virtual=True)
-        assert virtual == []
+        assert [ch.key for ch in virtual] == [out.key]
+        assert client.channels.retrieve(key=[out.key], virtual=False) == []
         assert client.channels.retrieve(out.key).calculated
 
     def test_stored_output(self, client: sy.Synnax) -> None:

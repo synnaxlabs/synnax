@@ -14,7 +14,6 @@ syntax = "proto3";
 package api.channel.pb;
 
 import "core/pkg/service/channel/pb/channel.proto";
-import "core/pkg/service/status/pb/status.proto";
 import "x/go/control/pb/control.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/api/channel/pb";
@@ -29,7 +28,7 @@ enum OrderField {
 // single source. Channels are the fundamental unit of telemetry storage and streaming
 // in Synnax.
 message Channel {
-  reserved 14;
+  reserved 11;
   // key is the unique identifier for this channel, automatically assigned by Synnax.
   uint32 key = 1;
   // name is the human-readable channel name.
@@ -52,31 +51,23 @@ message Channel {
   bool virtual = 7;
   // builtin is true for a channel that a Core service makes for its own work.
   bool builtin = 8;
-  // expression is an Arc expression for calculated channels. If set, the channel is
-  // automatically configured as virtual.
-  string expression = 9;
-  // operations contains optional aggregation operations (min, max, avg, derivative)
-  // applied to channel data over time or triggered by a reset channel.
-  repeated .service.channel.pb.Operation operations = 10;
   // concurrency sets the policy for concurrent writes to the channel's data. Only
   // virtual channels can have a policy of shared concurrency.
-  .x.control.pb.Concurrency concurrency = 11;
-  // status is the current operational status of the channel.
-  optional .service.status.pb.Status status = 12;
+  .x.control.pb.Concurrency concurrency = 9;
   // group is the group the channel sits in, if any.
-  optional string group = 13;
+  optional string group = 10;
   // path is the names of the channel's folders from the top, then its name, joined by
   // '.'. It is filled only when a retrieve request asks for it, and only when the
   // caller can retrieve every folder on it.
-  optional string path = 15;
+  optional string path = 12;
   // description is free text that says what the channel holds.
-  string description = 16;
+  string description = 13;
   // calculated is true if a calculation writes the channel, whether or not the caller
   // can retrieve the calculation.
-  bool calculated = 17;
+  bool calculated = 14;
   // calculation is the key of the calculation that writes the channel. It is set only
   // when the caller can retrieve the calculation.
-  optional string calculation = 18;
+  optional string calculation = 15;
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a
@@ -98,7 +89,7 @@ message Order {
 
 // RetrieveRequest is a request to retrieve channels.
 message RetrieveRequest {
-  reserved 7;
+  reserved 6;
   // where selects the channels to retrieve. An absent where selects all of them.
   optional .service.channel.pb.Where where = 1;
   // search_term keeps the channels that match the term, closest match first.
@@ -109,16 +100,14 @@ message RetrieveRequest {
   optional Cursor after = 4;
   // limit is the most channels to return.
   optional uint32 limit = 5;
-  // include_status includes the status of each record.
-  bool include_status = 6;
   // include_path includes the path of each record.
-  bool include_path = 8;
+  bool include_path = 7;
   // strict looks up each key, name, and path of the where as the Core does: a name is
   // the channel of that name at the top level, and a missing one fails as not found. A
   // strict where holds only key, name, and path matches, at the top level or as the
   // branches of one or. A strict retrieve takes no search term, order, cursor, or
   // limit.
-  bool strict = 9;
+  bool strict = 8;
 }
 
 // RetrieveResponse holds the channels a RetrieveRequest selects.

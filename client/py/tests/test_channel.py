@@ -109,7 +109,7 @@ class TestChannel:
         idx = client.channels.create(
             name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
         )
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="needs a data type"):
             client.channels.create(name=channel_name(), index=idx.key)
 
     def test_create_from_list(self, client: sy.Synnax) -> None:
@@ -225,18 +225,6 @@ class TestChannel:
         res = client.channels.retrieve(channel.key)
         assert res.virtual is True
 
-    def test_create_calculation_from_class(self, client: sy.Synnax) -> None:
-        """Should create a calculation channel from the class"""
-        channel = sy.Channel(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression="return 1 + 1",
-            virtual=True,
-        )
-        channel = client.channels.create(channel)
-        res = client.channels.retrieve(channel.key)
-        assert res.expression == "return 1 + 1"
-
     def test_retrieve_calculated(self, client: sy.Synnax) -> None:
         """Should read a channel that a calculation writes as calculated, and a plain
         virtual channel as not calculated."""
@@ -249,6 +237,7 @@ class TestChannel:
             name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
         )
         assert client.channels.retrieve(calculated.key).calculated is True
+        assert calculated.virtual is True
         assert client.channels.retrieve(plain.key).calculated is False
         assert calculated.to_payload().calculated is True
 
@@ -666,135 +655,6 @@ class TestChannel:
         """Should retrieve no channels for keys of zero"""
         assert client.channels.retrieve([0, 0, 0]) == []
 
-    def test_create_channel_with_avg_operation_duration(
-        self, client: sy.Synnax
-    ) -> None:
-        """Should create a calculated channel with an avg operation over a duration"""
-
-        idx_ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        base_channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-
-        operation = sy.channel.Operation(type="avg", duration=sy.TimeSpan.SECOND * 10)
-        channel = sy.Channel(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression=f"return {base_channel.name}",
-            operations=[operation],
-        )
-        created = client.channels.create(channel)
-
-        assert created.name == channel.name
-        assert created.virtual is True
-        assert created.operations is not None
-        assert len(created.operations) == 1
-        assert created.operations[0].type == "avg"
-        assert created.operations[0].duration == sy.TimeSpan.SECOND * 10
-        # reset_channel defaults to 0 when not set
-        assert created.operations[0].reset_channel == 0
-
-    def test_create_channel_with_min_operation_reset_channel(
-        self, client: sy.Synnax
-    ) -> None:
-        """Should create a calculated channel with a min operation triggered by a reset
-        channel
-        """
-
-        idx_ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        base_channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-        reset_channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.BOOLEAN,
-            index=idx_ch.key,
-        )
-
-        operation = sy.channel.Operation(type="min", reset_channel=reset_channel.key)
-        channel = sy.Channel(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression=f"return {base_channel.name}",
-            operations=[operation],
-        )
-        created = client.channels.create(channel)
-
-        assert created.name == channel.name
-        assert created.virtual is True
-        assert created.operations is not None
-        assert len(created.operations) == 1
-        assert created.operations[0].type == "min"
-        assert created.operations[0].reset_channel == reset_channel.key
-        assert created.operations[0].duration == 0
-
-    def test_create_channel_with_max_operation(self, client: sy.Synnax) -> None:
-        """Should create a calculated channel with a max operation"""
-
-        idx_ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        base_channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-
-        operation = sy.channel.Operation(
-            type="max",
-            duration=sy.TimeSpan.SECOND * 5,
-        )
-        channel = sy.Channel(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression=f"return {base_channel.name}",
-            operations=[operation],
-        )
-        created = client.channels.create(channel)
-
-        assert created.name == channel.name
-        assert created.operations is not None
-        assert len(created.operations) == 1
-        assert created.operations[0].type == "max"
-        assert created.operations[0].duration == sy.TimeSpan.SECOND * 5
-
-    def test_retrieve_channel_with_operations(self, client: sy.Synnax) -> None:
-        """Should retrieve a channel and preserve its operations"""
-
-        idx_ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        base_channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-
-        operation = sy.channel.Operation(type="avg", duration=sy.TimeSpan.SECOND * 15)
-        channel = sy.Channel(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression=f"return {base_channel.name}",
-            operations=[operation],
-        )
-        created = client.channels.create(channel)
-
-        # Retrieve and verify operations are preserved
-        retrieved = client.channels.retrieve(created.key)
-        assert retrieved.name == channel.name
-        assert retrieved.operations is not None
-        assert len(retrieved.operations) == 1
-        assert retrieved.operations[0].type == "avg"
-        assert retrieved.operations[0].duration == sy.TimeSpan.SECOND * 15
-
 
 @pytest.mark.channel
 class TestChannelRetrieveFilters:
@@ -1030,38 +890,6 @@ class TestChannelRetrieveFilters:
     def test_no_params(self, client: sy.Synnax) -> None:
         """Should retrieve a list of channels when no key or name is given"""
         assert len(client.channels.retrieve(limit=1)) == 1
-
-    def test_include_status(
-        self,
-        client: sy.Synnax,
-        create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
-    ) -> None:
-        """Should attach the status of a channel that has one"""
-        virt = create_channels[2]
-        client.statuses.set(
-            sy.Status(
-                name=virt.name,
-                variant=sy.status.VARIANT_SUCCESS,
-                message="ok",
-                owner=virt.resource_id,
-            )
-        )
-        res = client.channels.retrieve(virt.key, include_status=True)
-        assert res.status is not None
-        assert res.status.message == "ok"
-        assert res.status.details == {}
-        assert client.channels.retrieve(virt.key).status is None
-
-    def test_include_status_none(
-        self,
-        client: sy.Synnax,
-        create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
-    ) -> None:
-        """Should leave the status empty for a channel that has none"""
-        idx = create_channels[0]
-        res = client.channels.retrieve([idx.key], include_status=True)
-        assert len(res) == 1
-        assert res[0].status is None
 
 
 class TestChannelRetriever:
