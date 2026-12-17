@@ -577,7 +577,7 @@ func (r *logDeleteRequest) run(s *State) {
 // pass after the Tombstones before it.
 func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 	before := make(map[uint32][]*log.Tombstone, len(ts))
-	for i, t := range ts {
+	for _, t := range ts {
 		ch := s.core.channels[t.Key]
 		if ch == nil || !slices.Contains(ch.claims, d.c) ||
 			s.core.intents.Contains(t.Key) {
@@ -586,11 +586,7 @@ func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 		if err := s.core.checkTombstone(t, before); err != nil {
 			return err
 		}
-		if prev := before[t.Key]; prev != nil {
-			before[t.Key] = append(prev, t)
-		} else {
-			before[t.Key] = ts[i : i+1 : i+1]
-		}
+		before[t.Key] = append(before[t.Key], t)
 	}
 	return nil
 }
