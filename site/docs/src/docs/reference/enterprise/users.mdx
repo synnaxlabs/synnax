@@ -262,6 +262,51 @@ the Core allows unless you pass an expiry: a lifetime, such as
 `expiry=sy.TimeSpan.DAY * 30` in Python or `expiry: TimeSpan.days(30)` in TypeScript, or
 a time, as a `Timestamp` in Python or a `TimeStamp` in TypeScript.
 
+Invite a user to link a provider account or to set a first password. On a Core that
+accepts only passwords, the Core refuses an invite for a user that has a password, so
+the example invites a new user. On a Core that accepts provider accounts, you can also
+list and remove links. An invite works once, for 24 hours. The token is the only copy of
+its secret, so keep it private:
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+sam = client.users.create(name="Sam Roe", role=engineer.key)
+subjects = [sy.user.resource_id(sam.key)]
+
+token, invite = client.auth.oidc.invites.create(sam.key)
+pending = client.auth.oidc.invites.retrieve(subjects)
+client.auth.oidc.invites.delete(*(i.key for i in pending))
+
+links = client.auth.oidc.retrieve(subjects)
+client.auth.oidc.unlink(*(link.key for link in links))
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const sam = await client.users.create({ name: "Sam Roe", role: engineer.key });
+const subjects = [user.resourceID(sam.key)];
+
+const { token, invite } = await client.auth.oidc.invites.create(sam.key);
+const pending = await client.auth.oidc.invites.retrieve(subjects);
+await client.auth.oidc.invites.delete(...pending.map((i) => i.key));
+
+const links = await client.auth.oidc.retrieve(subjects);
+await client.auth.oidc.unlink(...links.map((l) => l.key));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+Removing a link ends its sessions. Leave out the subjects to list your own invites or
+links. A person links an account in a browser, so the Python client has no call for it.
+
 You cannot delete a role that a user holds. First give its users a different role.
 
 <Divider.Divider x />

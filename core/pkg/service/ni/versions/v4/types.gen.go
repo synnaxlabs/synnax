@@ -3872,7 +3872,9 @@ func (w *WriteConfig) SetDefaults() {
 func (w WriteConfig) Validate() error {
 	v := validate.New()
 	v.GreaterThan("state_rate", w.StateRate, 0)
+	v.LessThanEq("state_rate", w.StateRate, 1000000000)
 	v.GreaterThanEq("execution_rate", w.ExecutionRate, 0)
+	v.LessThanEq("execution_rate", w.ExecutionRate, 1000000000)
 	return v.Error()
 }
 

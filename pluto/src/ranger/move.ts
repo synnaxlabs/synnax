@@ -10,12 +10,13 @@
 import {
   type CrudeTimeRange,
   type CrudeTimeStamp,
+  type StringTimeStamp,
   TimeRange,
   TimeStamp,
 } from "@synnaxlabs/x";
 
-/** An open start or end. */
-export const UNSET = TimeStamp.MAX.nanoseconds;
+/** An open start or end, as a form holds it. */
+export const UNSET: StringTimeStamp = String(TimeStamp.MAX.valueOf());
 
 /**
  * Commits a start edit. A start moved past the end drags the end with it, keeping
