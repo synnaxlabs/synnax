@@ -10,6 +10,7 @@
 package password_test
 
 import (
+	"crypto/cipher"
 	"encoding/base64"
 	"fmt"
 	"testing"
@@ -81,7 +82,19 @@ func openPasswordBench(b *testing.B) *password.Service {
 	}); err != nil {
 		b.Fatal(err)
 	}
-	// "legacy" holds an Argon2id hash at the parameters of earlier releases.
+	createLegacyPassword(b, db, aead, legacy.ResourceID())
+	return svc
+}
+
+// createLegacyPassword stores the password "secret" with the username "legacy" for
+// subject, as an Argon2id hash at the parameters of earlier releases.
+func createLegacyPassword(
+	b *testing.B,
+	db *gorp.DB,
+	aead cipher.AEAD,
+	subject resource.ID,
+) {
+	b.Helper()
 	salt := []byte("0123456789abcdef")
 	key := uuid.New()
 	hash := fmt.Appendf(nil,
@@ -92,18 +105,17 @@ func openPasswordBench(b *testing.B) *password.Service {
 			argon2.IDKey([]byte("secret"), salt, 2, 19*1024, 1, 32),
 		),
 	)
-	if err = gorp.WrapWriter[password.Key, *password.Password](db).Set(
-		ctx,
+	if err := gorp.WrapWriter[password.Key, *password.Password](db).Set(
+		b.Context(),
 		&password.Password{
 			Key:      key,
-			Subject:  legacy.ResourceID(),
+			Subject:  subject,
 			Username: "legacy",
 			Hash:     aead.Seal(nil, nil, hash, key[:]),
 		},
 	); err != nil {
 		b.Fatal(err)
 	}
-	return svc
 }
 
 // BenchmarkFailedLogin measures a login with a wrong password for an unknown username,

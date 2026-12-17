@@ -269,7 +269,7 @@ func hashers(
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	pads = []pad{{verifier: p, dummy: dummy}}
+	pads = append(make([]pad, 0, 2), pad{verifier: p, dummy: dummy})
 	if fips {
 		return p, []verifier{p, owaspPBKDF2SHA256}, pads, nil
 	}
