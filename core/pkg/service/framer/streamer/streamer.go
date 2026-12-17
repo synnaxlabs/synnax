@@ -188,10 +188,10 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 var (
-	distAddr       string = "distribution"
-	utAddr         string = "updater_transform"
-	downsampleAddr string = "downsample"
-	throttleAddr   string = "throttle"
+	distAddr       = "distribution"
+	utAddr         = "updater_transform"
+	downsampleAddr = "downsample"
+	throttleAddr   = "throttle"
 )
 
 const (
