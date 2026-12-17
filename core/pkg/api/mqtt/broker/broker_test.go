@@ -15,9 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apibroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -386,10 +384,6 @@ var _ = Describe("Service", func() {
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
-				idemKey := uuid.New().String()
-				keyed := func(ctx SpecContext) freighter.Context {
-					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
-				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
 				s := newBroker()
@@ -397,11 +391,8 @@ var _ = Describe("Service", func() {
 				req := func() apibroker.CreateRequest {
 					return apibroker.CreateRequest{Brokers: []broker.Broker{s}}
 				}
-				res := MustSucceed(create(keyed(ctx), req()))
-				again := MustSucceed(create(keyed(ctx), req()))
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Brokers[0].Key).To(Equal(res.Brokers[0].Key))
-				Expect(create(keyed(ctx), apibroker.CreateRequest{})).Error().
-					To(MatchError(idempotency.ErrMismatch))
 				key := res.Brokers[0].Key
 				Expect(key).ToNot(Equal(uuid.Nil()))
 				Expect(retrieveBroker(ctx, key).Name).To(Equal(s.Name))
