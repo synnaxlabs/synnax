@@ -90,15 +90,14 @@ var _ = Describe("Falamos", func() {
 		It("Should log a failed request as a warning", func(ctx SpecContext) {
 			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 			mw := MustSucceed(alamos.Middleware(alamos.Config{Instrumentation: ins}))
-			_, err := mw.Exec(
+			Expect(mw.Exec(
 				freighter.Context{Context: ctx, Target: "localhost:1"},
 				freighter.FinalizerFunc(
-					func(ctx freighter.Context) (freighter.Context, error) {
-						return ctx, errors.New("failed")
+					func(freighter.Context) (freighter.Context, error) {
+						return freighter.Context{}, errors.New("failed")
 					},
 				),
-			)
-			Expect(err).To(MatchError("failed"))
+			)).Error().To(MatchError("failed"))
 			Expect(logs.Len()).To(Equal(1))
 			entry := logs.All()[0]
 			Expect(entry.Level).To(Equal(zapcore.WarnLevel))
