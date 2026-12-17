@@ -127,15 +127,13 @@ describe("Modbus.Server.TYPED_SOURCE", async () => {
       await renderSelect(vi.fn());
       fireEvent.click(await search(server.name));
       await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
-      await act(async () => {
-        fireEvent.dragStart(await findDialogTrigger(), {
-          dataTransfer: new DataTransfer(),
-        });
-      });
-      const layer = (): string | null | undefined =>
-        document.querySelector(".lyra-haul__layer")?.textContent;
-      await waitFor(() => expect(layer()).toContain("Modbus server"));
-      expect(layer()).toContain(server.name);
+      const trigger = await findDialogTrigger();
+      await waitFor(() => expect(trigger.getAttribute("draggable")).toBe("true"));
+      // The preview leaves the haul layer on the next frame, so read it at once.
+      fireEvent.dragStart(trigger, { dataTransfer: new DataTransfer() });
+      const text = document.querySelector(".lyra-haul__layer")?.textContent;
+      expect(text).toContain("Modbus server");
+      expect(text).toContain(server.name);
     });
 
     it("should refuse a device in a read-only form", async () => {
