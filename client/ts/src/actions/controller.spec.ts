@@ -1052,6 +1052,81 @@ describe("actions.Controller", () => {
         },
       );
 
+      it.each(["document", "dispatch key"])(
+        "still splits when a frame has a different %s",
+        async (different) => {
+          const { docs, controller, send } = setupStore();
+          prime(docs, "k");
+          send
+            .mockResolvedValueOnce([])
+            .mockImplementationOnce(
+              async (key, actions, dispatchKey, onResponseError) => {
+                controller.applyRemote(
+                  different === "document" ? "other" : key,
+                  1,
+                  different === "dispatch key" ? "other" : dispatchKey,
+                  actions,
+                );
+                const error = new ValidationError("rejected");
+                onResponseError?.(error);
+                throw error;
+              },
+            );
+          const first = controller.send("k", [set("a", 1)]);
+          const two = controller.send("k", [set("b", 2)]);
+          const three = controller.send("k", [set("c", 3)]);
+          await Promise.all([first, two, three]);
+          expect(send.mock.calls.slice(2).map(([, sent]) => sent)).toEqual([
+            [set("b", 2)],
+            [set("c", 3)],
+          ]);
+        },
+      );
+
+      it("rejects a different error with the same type and message without a split", async () => {
+        const { docs, controller, send } = setupStore();
+        prime(docs, "k");
+        const failure = new ValidationError("rejected");
+        send
+          .mockResolvedValueOnce([])
+          .mockImplementationOnce(
+            async (_key, _actions, _dispatchKey, onResponseError) => {
+              onResponseError?.(new ValidationError("rejected"));
+              throw failure;
+            },
+          );
+        const first = controller.send("k", [set("a", 1)]);
+        const two = controller.send("k", [set("b", 2)]);
+        const three = controller.send("k", [set("c", 3)]);
+        await first;
+        await expect(two).rejects.toBe(failure);
+        await expect(three).rejects.toBe(failure);
+        expect(send).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([
+        [500, 0],
+        [501, 1],
+      ])("uses the original edit time for Undo at %i ms", async (elapsed, previous) => {
+        const clock = createFakeClock();
+        const { gate, send } = createRefusingSend();
+        const { docs, controller } = setupStore({ send, now: clock.now });
+        prime(docs, "k", { x: 0 });
+        const first = controller.send("k", [set("a", 1)]);
+        const edit = controller.dispatch("k", [set("x", 1)]);
+        const bad = controller.dispatch("k", [set("bad", 1)]);
+        clock.advance(TimeSpan.milliseconds(250));
+        gate.resolve();
+        await expect(bad).rejects.toThrow(ValidationError);
+        await Promise.all([first, edit]);
+        clock.advance(TimeSpan.milliseconds(elapsed - 250));
+        await controller.dispatch("k", [set("x", 2)]);
+        expect(await controller.undo("k")).toBe(true);
+        expect(docs.get("k")?.values.x).toBe(previous);
+        expect(await controller.redo("k")).toBe(true);
+        expect(docs.get("k")?.values.x).toBe(2);
+      });
+
       it("sends each edit alone, so only the refused edit fails", async () => {
         const { gate, send } = createRefusingSend();
         const { docs, controller } = setupStore({ send });
