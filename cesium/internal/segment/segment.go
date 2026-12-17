@@ -273,19 +273,40 @@ func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 		}
 	}
 	var before, total uint32
-	var length [lengthSize]byte
 	for next < at.length {
-		if next >= tail && at.blockOff == noStart {
-			at.blockOff = uint32(next - tail)
-		}
-		if next < tail {
-			before++
-		}
-		total++
-		if err := rd.Read(h, *s, length[:], next); err != nil {
+		start := next - next%BlockSize
+		end := min(start+BlockSize, at.length)
+		if err := rd.hold(h, *s, start, end, false); err != nil {
 			return err
 		}
-		next += lengthSize + int64(binary.LittleEndian.Uint32(length[:]))
+		if start == tail {
+			at.blockOff = uint32(next - tail)
+		}
+		data := rd.block[:end-start]
+		for next+lengthSize <= end {
+			next += lengthSize + int64(binary.LittleEndian.Uint32(data[next-start:]))
+			total++
+		}
+		if next < end {
+			if next+lengthSize > at.length {
+				return errors.Wrapf(place.ErrCorrupt,
+					"length at %d crosses the end of segment %d", next, s.ID)
+			}
+			// A split length belongs to this block. Read replaces the held bytes.
+			var length [lengthSize]byte
+			if err := rd.Read(h, *s, length[:], next); err != nil {
+				return err
+			}
+			next += lengthSize + int64(binary.LittleEndian.Uint32(length[:]))
+			total++
+		}
+		if start < tail {
+			before = total
+		}
+	}
+	if next > at.length {
+		return errors.Wrapf(place.ErrCorrupt,
+			"sample ends at %d past the end of segment %d", next, s.ID)
 	}
 	at.blockPos, at.samples = base+before, base+total
 	return nil
