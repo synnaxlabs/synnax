@@ -254,6 +254,17 @@ var _ = Describe("Download", func() {
 		},
 	)
 
+	It(
+		"Should return ErrNotFound for a release that does not exist",
+		func(ctx SpecContext) {
+			Expect(download(ctx)).To(SatisfyAll(
+				MatchError(release.ErrNotFound),
+				Not(MatchError(release.ErrSignature)),
+			))
+			Expect(dst).ToNot(BeAnExistingFile())
+		},
+	)
+
 	for _, sig := range []signature{ed25519Signature, mldsaSignature} {
 		Describe(sig.kind+" signature", func() {
 			BeforeEach(func() { publish([]byte("core")) })

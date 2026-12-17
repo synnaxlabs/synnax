@@ -232,6 +232,14 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	}
 	name := file.Name()
 	url := fmt.Sprintf("%s/%s/v%s/%s", cfg.URL, file.Product, file.Version, name)
+	// The file comes first, so a version or platform with no release fails with
+	// ErrNotFound and not with ErrSignature.
+	hash := sha512.New()
+	body, err := fetch(ctx, url, cfg.StallTimeout)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, body.Close()) }()
 	ed25519Statements, err := fetchStatements(
 		ctx,
 		url,
@@ -252,12 +260,6 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	if err != nil {
 		return err
 	}
-	hash := sha512.New()
-	body, err := fetch(ctx, url, cfg.StallTimeout)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Combine(err, body.Close()) }()
 	f, err := os.OpenFile(
 		filepath.Clean(dst),
 		os.O_CREATE|os.O_WRONLY|os.O_TRUNC,

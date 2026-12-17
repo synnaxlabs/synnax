@@ -188,6 +188,48 @@ var _ = Describe("Run", func() {
 					ToNot(ContainSubstring(seed))
 			})
 
+			It("Should read the Ed25519 seed from stdin", func() {
+				stdin = seed + "\n"
+				Expect(run(
+					"-alg", "Ed25519",
+					"-kid", "1",
+					"-version", "0.63.0",
+					path,
+				)).To(Succeed())
+				parts := strings.Split(strings.TrimSpace(stdout.String()), ".")
+				Expect(parts).To(HaveLen(3))
+				Expect(ed25519.Verify(
+					pub,
+					[]byte(parts[0]+"."+parts[1]),
+					MustSucceed(base64.RawURLEncoding.DecodeString(parts[2])),
+				)).To(BeTrue())
+			})
+
+			DescribeTable(
+				"Should reject an Ed25519 seed that is not 32 bytes in base64",
+				func(text func() string) {
+					env["RELEASE_ED25519_KEY"] = text()
+					Expect(run(
+						"-alg", "Ed25519",
+						"-kid", "1",
+						"-version", "0.63.0",
+						path,
+					)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("must be 32 bytes")),
+					))
+					Expect(stdout.String()).To(BeEmpty())
+				},
+				Entry("not base64", func() string { return "not a seed!" }),
+				Entry("too short", func() string {
+					return base64.StdEncoding.EncodeToString(make([]byte, 31))
+				}),
+				Entry("a 64-byte private key", func() string {
+					_, key := MustSucceed2(ed25519.GenerateKey(rand.Reader))
+					return base64.StdEncoding.EncodeToString(key)
+				}),
+			)
+
 			It("Should fail with no Ed25519 seed", func() {
 				env["RELEASE_ML_DSA_KEY"] = seed
 				Expect(run(
