@@ -111,7 +111,8 @@ type Service struct {
 	current  hasher
 	accepted []verifier
 	// pads are the dummy hashes that a failed login checks, so that it takes as long
-	// for an unknown username as for a known one, whatever the stored algorithm.
+	// for an unknown username as for a current hash or an Argon2id hash. A bcrypt
+	// hash or a PBKDF2 hash with HMAC-SHA-256 costs one extra check.
 	pads  []pad
 	slots chan struct{}
 }
@@ -265,7 +266,9 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 }
 
 // check verifies creds against hash. When the check fails, it also checks the pads, so
-// that a failed login costs the same for any stored algorithm.
+// that a failed login costs the same for an unknown username, a current hash, and an
+// Argon2id hash. A bcrypt hash or a PBKDF2 hash with HMAC-SHA-256 costs one extra
+// check.
 func (s *Service) check(hash []byte, creds auth.PasswordProof) (verifier, error) {
 	h, ok := s.verifierFor(hash)
 	if !ok {

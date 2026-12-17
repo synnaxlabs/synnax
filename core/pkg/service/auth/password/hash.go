@@ -255,7 +255,9 @@ type pad struct {
 //
 // pads holds a dummy hash for the current algorithm and, without fips, one for Argon2id
 // at the parameters of earlier releases. A failed login checks each pad whose
-// algorithm the stored hash does not have, so it costs one check of each.
+// algorithm the stored hash does not have, so an unknown username, a current hash, and
+// an Argon2id hash cost one check of each. A bcrypt hash or a PBKDF2 hash with
+// HMAC-SHA-256 costs one extra check.
 func hashers(
 	fips, weak bool,
 ) (current hasher, accepted []verifier, pads []pad, err error) {
