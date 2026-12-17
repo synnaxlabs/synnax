@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax as Client, SynnaxParams } from "@synnaxlabs/client";
+import type { connection, Synnax as Client, SynnaxParams } from "@synnaxlabs/client";
 import { render } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -19,7 +19,7 @@ import { synnax } from "@/synnax/aether";
 import { createAetherProvider } from "@/testutil";
 
 vi.mock("@synnaxlabs/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@synnaxlabs/client")>();
+  const actual = await importOriginal<{ connection: typeof connection }>();
   class PageClient {
     connection = {
       status: actual.connection.DEFAULT_STATUS,
