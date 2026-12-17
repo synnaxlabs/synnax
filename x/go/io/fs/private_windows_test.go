@@ -142,6 +142,14 @@ var _ = Describe("CreatePrivateDir", func() {
 		Expect(protected).To(BeTrue())
 	})
 
+	It("Should create a folder at a relative path", func() {
+		parent := GinkgoT().TempDir()
+		GinkgoT().Chdir(parent)
+		Expect(xfs.CreatePrivateDir("logs")).To(Succeed())
+		protected, _ := readDACL(filepath.Join(parent, "logs"))
+		Expect(protected).To(BeTrue())
+	})
+
 	It("Should not change a folder that exists", func() {
 		dir := GinkgoT().TempDir()
 		setDACL(dir, "D:(A;OICI;FA;;;WD)")
