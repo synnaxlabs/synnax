@@ -745,3 +745,99 @@ func BenchmarkSearchFilter(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkFilterReferenced measures a retrieve of the targets that some holder holds,
+// and of those that none holds, at 100,000 targets and 300,000 links spread over
+// dependentsBenchRefs references. A quarter of the targets have no holder.
+func BenchmarkFilterReferenced(b *testing.B) {
+	db, targets := openReferencedBench(b, 100_000)
+	one := gorp.MatchKeys[int32, *benchEntry](1)
+	used := targets.FilterReferenced(true, 0)
+	unused := targets.FilterReferenced(false, 0)
+	for _, tc := range []struct {
+		name   string
+		filter gorp.Filter[int32, *benchEntry]
+		want   int
+	}{
+		{"all", gorp.Filter[int32, *benchEntry]{}, 100_000},
+		{"referenced=true", used, 75_000},
+		{"referenced=false", unused, 25_000},
+		{"key", one, 1},
+		{"key-used", gorp.And(one, used), 1},
+		{"hot", gorp.And(used, gorp.MatchKeys[int32, *benchEntry](0)), 1},
+		{"key-used-miss", gorp.And(one, unused), 0},
+		{"key-unused", gorp.And(gorp.MatchKeys[int32, *benchEntry](99_999), unused), 1},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			var found []benchEntry
+			b.ReportAllocs()
+			for b.Loop() {
+				found = found[:0]
+				if err := gorp.BindValues(
+					targets.NewRetrieve().Where(tc.filter),
+					&found,
+				).Exec(b.Context(), db); err != nil {
+					b.Fatal(err)
+				}
+				if len(found) != tc.want {
+					b.Fatalf("got %d records, want %d", len(found), tc.want)
+				}
+			}
+		})
+	}
+}
+
+// openReferencedBench returns a DB and its target table of n entries, of which the
+// first 3n/4 have holders. All n holders link to target zero.
+func openReferencedBench(
+	b *testing.B,
+	n int,
+) (*gorp.DB, *gorp.Table[int32, *benchEntry]) {
+	b.Helper()
+	db := openBenchDB(b)
+	ctx := b.Context()
+	targets, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, *benchEntry]{
+		DB:     db,
+		Name:   "target",
+		Issued: func(int32) bool { return true },
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	holderTable, err := gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[int32, *dependentsBenchHolder]{
+			DB:         db,
+			Name:       "holder",
+			References: newDependentsBenchRefs(),
+		},
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := errors.Join(holderTable.Close(), targets.Close()); err != nil {
+			b.Error(err)
+		}
+	})
+	entries := make([]*benchEntry, n)
+	for i := range entries {
+		entries[i] = &benchEntry{ID: int32(i), Data: "target-" + strconv.Itoa(i)}
+	}
+	if err = targets.NewCreate().Entries(&entries).Exec(ctx, db); err != nil {
+		b.Fatal(err)
+	}
+	held := int32(3 * n / 4)
+	holders := make([]*dependentsBenchHolder, n)
+	for i := range holders {
+		k := int32(i)
+		holders[i] = &dependentsBenchHolder{
+			Key:     k,
+			Targets: []int32{1 + k%(held-1), 1 + (k+1)%(held-1), 0},
+		}
+	}
+	if err = holderTable.NewCreate().Entries(&holders).Exec(ctx, db); err != nil {
+		b.Fatal(err)
+	}
+	return db, targets
+}

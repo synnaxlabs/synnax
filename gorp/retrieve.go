@@ -241,21 +241,7 @@ func (r *Retrieve[K, E]) resolveFilter(ctx context.Context, snap Snapshot) error
 	if err := checkOpen(snap); err != nil {
 		return err
 	}
-	if r.filter.resolve == nil {
-		return nil
-	}
-	res, err := r.filter.resolve(ctx, snap)
-	if err != nil {
-		return err
-	}
-	r.filter.keys = res.keys
-	// Or / Not return a per-Exec eval closed over freshly materialized
-	// children; installing it on the per-call r.filter avoids sharing
-	// mutable child state across concurrent Execs.
-	if res.eval != nil {
-		r.filter.eval = res.eval
-	}
-	return nil
+	return r.filter.materialize(ctx, snap, nil)
 }
 
 // Exists returns true if any record passes the filter. When every requested key must

@@ -1,0 +1,9 @@
+[
+  {
+    "module": "gorp",
+    "package": "github.com/synnaxlabs/gorp",
+    "receiver": "Table",
+    "name": "FilterReferenced",
+    "caller": "sy-6533-filter-channels-by-stored-links"
+  }
+]

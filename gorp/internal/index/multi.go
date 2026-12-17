@@ -354,6 +354,14 @@ func (m *Multi[S, K, V]) CommittingHolding(holding bool) []K {
 	return keys.Slice()
 }
 
+// CommittingValue reports whether a commit in flight adds a holder of v.
+func (m *Multi[S, K, V]) CommittingValue(v V) bool {
+	m.overlay.mu.RLock()
+	defer m.overlay.mu.RUnlock()
+	d, ok := m.overlay.committing()
+	return ok && d.forward[v].len() > 0
+}
+
 // HeldValues returns those of values that at least one key that in accepts holds, with
 // the changes of scope applied. It blocks until the bulk load finishes, and calls in
 // with the index locked.

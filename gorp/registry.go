@@ -94,6 +94,16 @@ type registeredReference interface {
 	// the committed index and the changes of snap, so a delete meets them in a fixed
 	// order. A transaction holds the DB lock, so it sees no commit in flight.
 	dependentsOf(ctx context.Context, snap Snapshot, target Target) ([]string, error)
+	heldTarget(ctx context.Context, snap Snapshot, target Target) (bool, error)
+	// heldTargets adds the indexed keys of table to a set of that table's key type.
+	// A reference to a target of another key type passes its text key to addText.
+	heldTargets(
+		ctx context.Context,
+		snap Snapshot,
+		table string,
+		held any,
+		addText func(string),
+	) error
 }
 
 // detachOp removes or inlines target in the reference at index ref of an entry, or

@@ -12,6 +12,7 @@ package gorp
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/samber/lo"
@@ -613,12 +614,63 @@ func (r *reference[K, E, T]) AllReferenced(
 	} else if err != nil {
 		return nil, err
 	}
+	held, err := r.indexedValues(snap)
+	if err != nil {
+		return nil, err
+	}
+	return held.Slice(), nil
+}
+
+func (r *reference[K, E, T]) indexedValues(snap Snapshot) (set.Set[T], error) {
 	committing := r.store.CommittingValues()
 	held, err := r.store.Values(scopeOf(snap))
 	if err != nil {
 		return nil, err
 	}
-	return held.Add(committing...).Slice(), nil
+	return held.Add(committing...), nil
+}
+
+func (r *reference[K, E, T]) heldTarget(
+	ctx context.Context,
+	snap Snapshot,
+	target Target,
+) (bool, error) {
+	if err := r.store.Wait(ctx); err != nil {
+		return false, err
+	}
+	t, ok := r.parse(target)
+	if !ok || r.format(t) != target {
+		return false, nil
+	}
+	committing := r.store.CommittingValue(t)
+	held, err := r.store.HeldValues(scopeOf(snap), []T{t}, func(K) bool { return true })
+	return committing || held.Contains(t), err
+}
+
+func (r *reference[K, E, T]) heldTargets(
+	ctx context.Context,
+	snap Snapshot,
+	table string,
+	held any,
+	addText func(string),
+) error {
+	if err := r.store.Wait(ctx); err != nil {
+		return err
+	}
+	values, err := r.indexedValues(snap)
+	if err != nil {
+		return err
+	}
+	if keys, ok := held.(set.Set[T]); ok {
+		maps.Copy(keys, values)
+		return nil
+	}
+	for v := range values {
+		if target := r.format(v); target.Table == table {
+			addText(target.Key)
+		}
+	}
+	return nil
 }
 
 // scanAllReferenced is AllReferenced for an index that failed to populate.
@@ -695,7 +747,7 @@ func (r *reference[K, E, T]) holds(e E, in func(T) bool) bool {
 // index failed to populate.
 func (r *reference[K, E, T]) FilterHolding(holding bool) Filter[K, E] {
 	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 			if err := r.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
 				return resolved[K, E]{}, nil
 			} else if err != nil {
@@ -726,7 +778,7 @@ func (r *reference[K, E, T]) FilterHolding(holding bool) Filter[K, E] {
 func (r *reference[K, E, T]) FilterAs[F Entry[K]](targets ...T) Filter[K, F] {
 	captured := slices.Clone(targets)
 	return Filter[K, F]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, F], error) {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, F], error) {
 			if err := r.store.Wait(ctx); err != nil {
 				return resolved[K, F]{}, err
 			}
