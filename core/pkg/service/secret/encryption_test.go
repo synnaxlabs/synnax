@@ -117,7 +117,7 @@ var _ = Describe("Encryption key", func() {
 	})
 })
 
-var _ = Describe("OpenCipher", func() {
+var _ = Describe("CheckEncryptionKey", func() {
 	var (
 		db *gorp.DB
 		k  secret.EncryptionKey
@@ -127,46 +127,40 @@ var _ = Describe("OpenCipher", func() {
 		StartRun(db.Run)
 		k = secret.NewEncryptionKey()
 	})
-	It("Should open what an earlier call with the same name sealed", func(
+	It("Should accept any key on a DB with no secrets", func(ctx SpecContext) {
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+	})
+	It("Should reject a key that did not encrypt the stored secrets", func(
 		ctx SpecContext,
 	) {
-		first := MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
-		sealed := first.Seal(nil, nil, []byte("hunter2"), []byte("data"))
-		second := MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
-		Expect(second.Open(nil, nil, sealed, []byte("data"))).
-			To(Equal([]byte("hunter2")))
-	})
-	It("Should give each name a data key of its own", func(ctx SpecContext) {
-		a := MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
-		b := MustSucceed(secret.OpenCipher(ctx, db, k, "sy_b_data_key"))
-		sealed := a.Seal(nil, nil, []byte("hunter2"), []byte("data"))
-		Expect(b.Open(nil, nil, sealed, []byte("data"))).Error().
-			To(MatchError(ContainSubstring("message authentication failed")))
-	})
-	It("Should reject a secrets key that did not encrypt the data key", func(
-		ctx SpecContext,
-	) {
-		MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
-		Expect(secret.OpenCipher(ctx, db, secret.NewEncryptionKey(), "sy_a_data_key")).
-			Error().
+		secrettestutil.OpenService(ctx, db, secret.ServiceConfig{EncryptionKey: k})
+		Expect(secret.CheckEncryptionKey(ctx, db, secret.NewEncryptionKey())).
 			To(MatchError(ContainSubstring(
 				"the secrets key does not match the key that encrypted",
 			)))
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
 	})
-	Describe("CheckEncryptionKey", func() {
-		It("Should accept any key on a DB with no secrets", func(ctx SpecContext) {
-			Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
-			Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
-		})
-		It("Should reject a key that did not encrypt the stored secrets", func(
-			ctx SpecContext,
-		) {
-			secrettestutil.OpenService(ctx, db, secret.ServiceConfig{EncryptionKey: k})
-			Expect(secret.CheckEncryptionKey(ctx, db, secret.NewEncryptionKey())).
-				To(MatchError(ContainSubstring(
-					"the secrets key does not match the key that encrypted",
-				)))
-			Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
-		})
+	It("Should create one data key when first calls run at once", func(
+		ctx SpecContext,
+	) {
+		var (
+			wg   sync.WaitGroup
+			keys = make([]secret.EncryptionKey, 16)
+			errs = make([]error, len(keys))
+		)
+		for i := range keys {
+			keys[i] = secret.NewEncryptionKey()
+			wg.Go(func() { errs[i] = secret.CheckEncryptionKey(ctx, db, keys[i]) })
+		}
+		wg.Wait()
+		var accepted []secret.EncryptionKey
+		for i, err := range errs {
+			if err == nil {
+				accepted = append(accepted, keys[i])
+			}
+		}
+		Expect(accepted).To(HaveLen(1))
+		Expect(secret.CheckEncryptionKey(ctx, db, accepted[0])).To(Succeed())
 	})
 })

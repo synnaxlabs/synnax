@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -142,13 +143,13 @@ func openSecretCipher(
 	db *gorp.DB,
 	k EncryptionKey,
 ) (cipher.AEAD, error) {
-	return OpenCipher(ctx, db, k, "sy_secret_data_key")
+	return openCipher(ctx, db, k, "sy_secret_data_key")
 }
 
-// OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
+// openCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
 // under k. The first call for a dataKeyKey creates its data key. It returns an error
 // when k cannot decrypt the stored data key.
-func OpenCipher(
+func openCipher(
 	ctx context.Context,
 	db *gorp.DB,
 	k EncryptionKey,
@@ -173,12 +174,18 @@ func newAEAD(k EncryptionKey) (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
+// dataKeyMu makes the read and the creation of a data key one step, so first calls that
+// run at once create one data key.
+var dataKeyMu sync.Mutex
+
 func loadDataKey(
 	ctx context.Context,
 	db *gorp.DB,
 	outer cipher.AEAD,
 	dataKeyKey []byte,
 ) (EncryptionKey, error) {
+	dataKeyMu.Lock()
+	defer dataKeyMu.Unlock()
 	sealed, closer, err := db.Get(dataKeyKey)
 	if errors.Is(err, query.ErrNotFound) {
 		dataKey := NewEncryptionKey()

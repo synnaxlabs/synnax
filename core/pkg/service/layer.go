@@ -517,8 +517,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			return nil, err
 		}
 	}
-	// A wrong secrets key must fail before any service stores data under it, such as
-	// the data key of the password hashes.
+	// A wrong secrets key must fail before any service stores data under it.
 	if err = secret.CheckEncryptionKey(
 		ctx,
 		cfg.Distribution.DB,
