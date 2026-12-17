@@ -184,11 +184,10 @@ func (s *State) checkReplace(old *segEntry, r *log.Replace) error {
 // in a new segment from NewID, then logs a Create of the new segment and r in one
 // entry. It returns once the state applies the entry, or with the error of the log that
 // refused it, marked with ErrNotLogged unless the log can hold the entry. It returns an
-// error that wraps ErrStale, and logs nothing, when the
-// durable pointers of the old segment differ from those of r, when a delete of its key
-// or its clock is in flight, or when its key has a delete intent. Until the entry
-// applies or fails, BeginDelete of the key or the clock waits. The caller runs one
-// Replace at a time.
+// error that wraps ErrStale, and logs nothing, when the durable pointers of the old
+// segment differ from those of r, when a delete of its key or its clock is in flight,
+// or when its key has a delete intent. Until the entry applies or fails, BeginDelete of
+// the key or the clock waits. The caller runs one Replace at a time.
 func (s *State) Replace(r *log.Replace) error {
 	req := &replaceRequest{r: r, done: make(chan error, 1)}
 	if err := s.enqueue(req); err != nil {
