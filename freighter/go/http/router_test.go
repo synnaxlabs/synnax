@@ -613,7 +613,6 @@ var _ = Describe("Router", func() {
 			})
 			srv := httptest.NewTLSServer(router)
 			DeferCleanup(srv.Close)
-			DeferCleanup(router.Stop)
 			req := MustSucceed(http.NewRequestWithContext(
 				ctx, http.MethodPost, srv.URL+"/tls",
 				bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),

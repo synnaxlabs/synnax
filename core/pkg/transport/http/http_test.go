@@ -79,11 +79,8 @@ func openLicensed(ctx SpecContext, creds auth.Credentials) *fhttp.Router {
 		Distribution: node.Layer,
 		Errors:       errs,
 	}))
-	router := MustSucceed(
-		fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}),
-	)
+	router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
 	thttp.Bind(layer, router)
-	DeferCleanup(router.Stop)
 	return router
 }
 
@@ -134,11 +131,8 @@ var _ = Describe("HTTP", func() {
 		var app *fhttp.Router
 		BeforeEach(func() {
 			errs := api.NewErrorCodec()
-			app = MustSucceed(
-				fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}),
-			)
+			app = MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
 			thttp.Bind(apiLayer, app)
-			DeferCleanup(app.Stop)
 		})
 
 		DescribeTable("Should register a route for each API endpoint",
@@ -611,11 +605,8 @@ var _ = Describe("HTTP", func() {
 				Distribution: node.Layer,
 				Errors:       errs,
 			}))
-			app = MustSucceed(
-				fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}),
-			)
+			app = MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
 			thttp.Bind(layer, app)
-			DeferCleanup(app.Stop)
 		})
 		post := func(path, token string, body any) (int, []byte) {
 			GinkgoHelper()
