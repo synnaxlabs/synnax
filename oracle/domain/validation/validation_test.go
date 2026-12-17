@@ -877,5 +877,15 @@ var _ = Describe("Language rules", func() {
 			Expect(*validation.LangTypeRules(chain, "ts").Pattern).To(Equal("^ts"))
 			Expect(validation.LangTypeRules(chain, "go").Pattern).To(BeNil())
 		})
+
+		It("should read the pattern of a base below the first type", func() {
+			chain := []resolution.Type{
+				{Domains: map[string]resolution.Domain{}},
+				{Domains: map[string]resolution.Domain{
+					"ts": rule("validate", pattern, str("^base")),
+				}},
+			}
+			Expect(*validation.LangTypeRules(chain, "ts").Pattern).To(Equal("^base"))
+		})
 	})
 })
