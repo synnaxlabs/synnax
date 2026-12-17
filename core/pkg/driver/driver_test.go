@@ -535,7 +535,7 @@ var _ = Describe("Open", func() {
 				ParentDirname:   dir,
 				TrustAnchorsPEM: anchors,
 			})
-			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("secure", true))
+			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("insecure", false))
 			anchorFile := filepath.Join(dir, "driver", "trust-anchors.pem")
 			Expect(
 				fs.ReadFile(os.DirFS(dir), "driver/trust-anchors.pem"),
@@ -544,6 +544,34 @@ var _ = Describe("Open", func() {
 				"GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=" + anchorFile,
 			))
 			Expect(d.Close()).To(Succeed())
+		})
+
+		It("Should hide the connection variables of another Driver", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			envFile := filepath.Join(GinkgoT().TempDir(), "env")
+			GinkgoT().Setenv("MOCK_ENV_DUMP_FILE", envFile)
+			hidden := []string{
+				"SYNNAX_DRIVER_HOST",
+				"SYNNAX_DRIVER_PORT",
+				"SYNNAX_DRIVER_USERNAME",
+				"SYNNAX_DRIVER_PASSWORD",
+				"SYNNAX_DRIVER_API_KEY",
+				"SYNNAX_DRIVER_SECURE",
+				"SYNNAX_DRIVER_CA_CERT",
+			}
+			for _, name := range hidden {
+				GinkgoT().Setenv(name, "other")
+			}
+			GinkgoT().Setenv("SYNNAX_DRIVER_KEEPALIVE_TIME", "10")
+			d := openMockDriver(ctx, logger, driver.Config{})
+			env := string(MustSucceed(os.ReadFile(filepath.Clean(envFile))))
+			Expect(d.Close()).To(Succeed())
+			for _, name := range hidden {
+				Expect(env).ToNot(ContainSubstring(name + "="))
+			}
+			Expect(env).To(ContainSubstring("SYNNAX_DRIVER_KEEPALIVE_TIME=10"))
 		})
 
 		It("Should give the Driver the secrets folder of its rack", func(
@@ -916,7 +944,7 @@ var _ = Describe("Open", func() {
 				ParentDirname:   dir,
 				TrustAnchorsPEM: []byte("-----BEGIN CERTIFICATE-----\nanchors\n"),
 			})
-			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("secure", false))
+			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("insecure", true))
 			Expect(filepath.Join(dir, "driver", "trust-anchors.pem")).
 				ToNot(BeAnExistingFile())
 			Expect(os.ReadFile(filepath.Clean(envFile))).

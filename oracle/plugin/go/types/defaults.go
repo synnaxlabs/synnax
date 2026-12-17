@@ -870,15 +870,7 @@ func itemRules(field resolution.Field, table *resolution.Table) *validation.Rule
 	if !ok {
 		return nil
 	}
-	chain := validation.TypeChain(item, table)
-	rules := validation.TypeRules(chain)
-	if m := validation.TypeMatches(chain, "go"); m != nil {
-		rules.Pattern, rules.PatternMessage = &m.Pattern, nil
-		if m.Message != "" {
-			rules.PatternMessage = &m.Message
-		}
-	}
-	return rules
+	return validation.LangTypeRules(validation.TypeChain(item, table), "go")
 }
 
 // itemChecks returns the checks of the type rules of each item of a list, fixed-size
@@ -942,7 +934,7 @@ func scalarChecks(
 	var checks []constraintCheckData
 	switch {
 	case base == "uuid":
-		if required {
+		if required || rules.NonNil {
 			checks = append(checks, check("non_zero", ""))
 		}
 	case resolution.IsStringPrimitive(base):
@@ -1079,10 +1071,7 @@ func goLessThanCheck(
 // goPattern returns the pattern rule that field sets for Go: the @go validate pattern
 // of the field or its type chain, or else their @validate pattern.
 func goPattern(field resolution.Field, table *resolution.Table) *validation.Match {
-	if m := validation.FieldMatches(field, table, "go"); m != nil {
-		return m
-	}
-	rules := validation.FieldRules(field, table)
+	rules := validation.LangFieldRules(field, table, "go")
 	if rules.Pattern == nil {
 		return nil
 	}

@@ -54,6 +54,14 @@ describe("staticWindow", () => {
       timeRange: { start: "5", end: String(end) },
     });
   });
+
+  it("should take a range of bigints", () => {
+    const end = 2n ** 62n + 1n;
+    expect(staticWindow({ start: 5n, end })).toEqual({
+      variant: "static",
+      timeRange: { start: "5", end: String(end) },
+    });
+  });
 });
 
 describe("dynamicWindow", () => {
@@ -77,5 +85,10 @@ describe("resolveWindow", () => {
     const end = 2n ** 62n + 1n;
     const tr = resolveWindow(staticWindow(new TimeRange(5n, end)), now);
     expect([tr.start.valueOf(), tr.end.valueOf()]).toEqual([5n, end]);
+  });
+
+  it("should return the exact range of a static window before the epoch", () => {
+    const tr = resolveWindow(staticWindow(new TimeRange(-5n, 5n)), now);
+    expect([tr.start.valueOf(), tr.end.valueOf()]).toEqual([-5n, 5n]);
   });
 });

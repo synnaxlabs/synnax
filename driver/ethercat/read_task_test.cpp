@@ -299,10 +299,7 @@ TEST_F(EtherCATReadTest, ParseConfigWithInvalidChannel) {
         create_input_channel_config(invalid_ch, 0x6000, 1, "int16")
     );
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels");
     EXPECT_EQ(errors[0]["message"], "channels matching keys 99999 not found.");
@@ -315,10 +312,7 @@ TEST_F(EtherCATReadTest, ParseConfigReportsAChannelWithNoEntry) {
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_unresolved_input_channel_config(ch, "Missing"));
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.0.pdo");
     EXPECT_EQ(
@@ -337,10 +331,7 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsTwoChannelsOnOneEntry) {
     cfg["channels"].push_back(create_input_channel_config(ch1, 0x6000, 1, "int16"));
     cfg["channels"].push_back(create_input_channel_config(ch2, 0x6000, 1, "int16"));
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.index");
     EXPECT_EQ(
@@ -357,10 +348,7 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsTwoEntriesOnOneChannel) {
     cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 1, "int16"));
     cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 2, "int32"));
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.channel");
     EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
@@ -374,10 +362,7 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsUnsetChannel) {
     cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 1, "int16"));
     cfg["channels"][0].erase("channel");
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.0.channel");
     EXPECT_EQ(errors[0]["message"], "channel must be specified");
@@ -435,10 +420,7 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsAScaledIntegerChannel) {
     ch["scale"] = {{"type", "linear"}, {"slope", 2}, {"offset", 1}};
     cfg["channels"].push_back(ch);
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels");
     EXPECT_EQ(
@@ -487,10 +469,7 @@ TEST_F(EtherCATReadTest, InvalidSlaveDevice) {
     second["channel"] = second_ch.key;
     cfg["channels"].push_back(second);
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 2);
     EXPECT_EQ(errors[0]["path"], "channels.0.device");
     EXPECT_EQ(errors[1]["path"], "channels.1.device");
@@ -515,10 +494,7 @@ TEST_F(EtherCATReadTest, ChannelWithoutSlaveIsInvalid) {
            {"channel", data_ch.key},
            {"disabled", false}}}}
     };
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.0.device");
     EXPECT_EQ(errors[0]["message"], "device must be specified");
@@ -546,10 +522,7 @@ TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
     off_network["channel"] = this->create_data_channel("analog", x::telem::INT16_T).key;
     cfg["channels"].push_back(off_network);
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 2);
     EXPECT_EQ(errors[0]["path"], "channels.1.device");
     EXPECT_EQ(errors[1]["path"], "channels.2.device");
@@ -599,10 +572,7 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsASlaveWithNoSerialOffTheBusOfItsMaste
     ));
     auto cfg = this->create_int16_config();
     cfg["channels"][0]["device"] = no_serial.key.to_string();
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.0.device");
     EXPECT_EQ(errors[0]["message"], "module Test Module is not on the bus of eth0");
@@ -615,13 +585,37 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsATaskWithNoEnabledChannel) {
     cfg["channels"].push_back(
         this->create_input_channel_config(data_ch, 0x6000, 1, "int16", true)
     );
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels");
     EXPECT_EQ(errors[0]["message"], "task must have at least one enabled channel");
+}
+
+/// @brief it should bound the samples in one read across the enabled channels only.
+TEST_F(EtherCATReadTest, ParseConfigBoundsTheReadSizeAcrossEnabledChannels) {
+    const auto ch1 = this->create_data_channel("ch1", x::telem::INT16_T);
+    const auto ch2 = this->create_data_channel("ch2", x::telem::INT32_T);
+    auto cfg = this->create_base_config();
+    cfg["sample_rate"] = 60'000'000;
+    cfg["stream_rate"] = 1;
+    cfg["channels"].push_back(
+        this->create_input_channel_config(ch1, 0x6000, 1, "int16")
+    );
+    cfg["channels"].push_back(
+        this->create_input_channel_config(ch2, 0x6000, 2, "int32")
+    );
+
+    auto over = x::json::Parser(cfg);
+    ReadTaskConfig over_cfg(this->client, over);
+    ASSERT_OCCURRED_AS(over.error(), x::errors::VALIDATION);
+    const auto errors = over.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "sample_rate");
+
+    cfg["channels"][1]["disabled"] = true;
+    auto under = x::json::Parser(cfg);
+    ReadTaskConfig under_cfg(this->client, under);
+    ASSERT_NIL(under.error());
 }
 
 /// @brief it should write the cycle time of each sample to the index channel of the
@@ -933,10 +927,9 @@ TEST_F(EtherCATReadTest, StartFailsWhenTheCalibrationCannotBeRead) {
 TEST_F(EtherCATReadTest, ParseConfigRejectsACalibratedIntegerChannel) {
     this->calibrate_slave();
     const auto data_ch = this->create_data_channel("sensor", x::telem::INT32_T);
-    auto parser = x::json::Parser(this->create_sensor_config(data_ch));
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(
+        this->create_sensor_config(data_ch)
+    );
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels");
     EXPECT_EQ(
@@ -1319,10 +1312,7 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsAParameterThatDoesNotFitItsType) {
            {"data_type", "uint16"},
            {"value", -1}}}},
     }};
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "startup_parameters.0.parameters.0.value");
     EXPECT_EQ(errors[0]["message"], "must be a whole number from 0 to 65535");

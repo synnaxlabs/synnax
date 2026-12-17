@@ -344,9 +344,9 @@ var _ = Describe("Tombstone", func() {
 	})
 
 	It("Should release a delete that claims no key once the state stops", func() {
-		run(s)
+		stop := run(s)
 		d := MustSucceed(s.BeginDelete([]uint32{7}, s.Drops(), 0, 100))
-		Expect(s.Close()).To(Succeed())
+		stop()
 		Expect(d.Release()).To(Succeed())
 	})
 
@@ -493,9 +493,12 @@ var _ = Describe("Tombstone", func() {
 			W   *state.Writer
 			Err error
 		}
-		var d *state.Delete
+		var (
+			d    *state.Delete
+			stop func()
+		)
 		BeforeEach(func() {
-			run(s)
+			stop = run(s)
 			d = MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 100, 200))
 		})
 
@@ -568,7 +571,7 @@ var _ = Describe("Tombstone", func() {
 		It("Should end the wait when the state closes", func() {
 			ch := open(context.Background(), 150, true)
 			Consistently(ch, 50*time.Millisecond).ShouldNot(Receive())
-			Expect(s.Close()).To(Succeed())
+			stop()
 			Eventually(ch).Should(Receive(HaveField(
 				"Err",
 				MatchError(ContainSubstring("state is closed")),
@@ -579,7 +582,10 @@ var _ = Describe("Tombstone", func() {
 	Describe("A delete of a key with another delete in flight", func() {
 		// seq is the sequence of the last entry that the spec made durable. The log of
 		// the spec keeps each entry until the spec applies it.
-		var seq uint64
+		var (
+			seq  uint64
+			stop func()
+		)
 		// clockCut returns a cut of segment 2 of clock 5 in sample() at sample index i,
 		// whose stamps are 10, 20, and 30 at offsets 0, 8, and 16, with stamp.
 		clockCut := func(i uint32, stamp int64) *log.Cut {
@@ -624,7 +630,7 @@ var _ = Describe("Tombstone", func() {
 		}
 		BeforeEach(func() {
 			seq = sample().Sequence
-			run(s)
+			stop = run(s)
 		})
 
 		It("Should begin once the other delete ends, from the durable view that it "+
@@ -762,7 +768,7 @@ var _ = Describe("Tombstone", func() {
 				Consistently(begun).
 					WithTimeout(200 * time.Millisecond).
 					ShouldNot(BeClosed())
-				Expect(s.Close()).To(Succeed())
+				stop()
 				Eventually(begun).Should(BeClosed())
 			})
 	})

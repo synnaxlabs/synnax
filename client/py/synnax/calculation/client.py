@@ -33,6 +33,7 @@ class _Input(BaseModel):
     calculation: Calculation
     name: str = ""
     group: group_.Key | None = None
+    description: str = ""
 
 
 class _CreateRequest(BaseModel):
@@ -79,6 +80,7 @@ class Client:
         name: str,
         expression: str,
         group: group_.Key | None = None,
+        description: str = "",
         operations: list[Operation] | None = None,
         primary: channel.Key | None = None,
     ) -> Calculation: ...
@@ -96,6 +98,7 @@ class Client:
         output: channel.Key | None = None,
         name: str | None = None,
         group: group_.Key | None = None,
+        description: str = "",
         expression: str | None = None,
         operations: list[Operation] | None = None,
         primary: channel.Key | None = None,
@@ -110,6 +113,8 @@ class Client:
             typed by its expression. Pass either ``output`` or ``name``.
         :param group: The group to create the new output in, if any. Pass it only with
             ``name``.
+        :param description: What the new output holds, if anything. Pass it only with
+            ``name``.
         :param expression: The Arc expression that computes each output sample.
         :param operations: The operations applied to the computed samples, in order.
         :param primary: The channel that the expression reads whose samples time the
@@ -117,8 +122,9 @@ class Client:
         :returns: The created calculation, or a list of them when ``calculations`` is
             a list.
         :raises ValidationError: If both or neither of ``output`` and ``name`` are given
-            with no ``calculations``, if a calculation is not valid, or if its output
-            stores its samples or has another writer.
+            with no ``calculations``, if ``group`` or ``description`` is given with
+            ``output``, if a calculation is not valid, or if its output stores its
+            samples or has another writer.
         :raises NotFoundError: If an output does not exist.
         :raises AccessDenied: If the caller cannot read the data of a channel that a
             calculation reads, directly or through another calculation.
@@ -135,6 +141,7 @@ class Client:
                     ),
                     name=name or "",
                     group=group,
+                    description=description,
                 )
             ]
         else:

@@ -351,7 +351,7 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
 
 void State::reset() {
     (*this->channel).reset();
-    (*this->strings).reset();
+    this->strings->clear();
     this->series->clear();
     (*this->vars).reset();
     this->authority_changes.clear();

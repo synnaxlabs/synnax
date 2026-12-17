@@ -13,8 +13,9 @@
 package password
 
 import (
-	"bytes"
 	"context"
+	"runtime"
+	"time"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -45,6 +46,17 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	WeakHashes *bool
+	// MaxConcurrentHashes is the most password checks that run at once. A check
+	// includes the hash that upgrades the stored password or, in HashProven, hashes the
+	// new one. Each Argon2id hash holds about 19 MiB.
+	//
+	// [OPTIONAL] - Defaults to the number of CPUs.
+	MaxConcurrentHashes int
+	// HashWait is how long a password check waits for a free slot before it fails with
+	// [auth.ErrBusy].
+	//
+	// [OPTIONAL] - Defaults to 2 seconds.
+	HashWait time.Duration
 	// Instrumentation is for logging, tracing, metrics, etc.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -59,6 +71,11 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
 	c.WeakHashes = override.Nil(c.WeakHashes, other.WeakHashes)
+	c.MaxConcurrentHashes = override.Numeric(
+		c.MaxConcurrentHashes,
+		other.MaxConcurrentHashes,
+	)
+	c.HashWait = override.Numeric(c.HashWait, other.HashWait)
 	return c
 }
 
@@ -68,6 +85,8 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("fips", c.FIPS)
 	v.NotNil("weak_hashes", c.WeakHashes)
+	v.Positive("max_concurrent_hashes", c.MaxConcurrentHashes)
+	v.Positive("hash_wait", c.HashWait)
 	return v.Error()
 }
 
@@ -78,6 +97,10 @@ type Service struct {
 	indexes  indexes
 	current  hasher
 	accepted []verifier
+	// dummy is a hash of the current algorithm that a login with an unknown username
+	// checks, so that it takes as long as a login with a known one.
+	dummy []byte
+	slots chan struct{}
 }
 
 var _ auth.Authenticator = (*Service)(nil)
@@ -85,14 +108,26 @@ var _ auth.Authenticator = (*Service)(nil)
 // OpenService opens a [Service] with the given configurations.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(
-		ServiceConfig{FIPS: new(false), WeakHashes: new(false)},
+		ServiceConfig{
+			FIPS:                new(false),
+			WeakHashes:          new(false),
+			MaxConcurrentHashes: runtime.NumCPU(),
+			HashWait:            2 * time.Second,
+		},
 		cfgs...,
 	)
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{cfg: cfg, indexes: newIndexes()}
+	s := &Service{
+		cfg:     cfg,
+		indexes: newIndexes(),
+		slots:   make(chan struct{}, cfg.MaxConcurrentHashes),
+	}
 	s.current, s.accepted = hashers(*cfg.FIPS, *cfg.WeakHashes)
+	if s.dummy, err = s.current.hash("dummy"); err != nil {
+		return nil, err
+	}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Password]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
@@ -121,7 +156,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 // password both return [auth.ErrInvalidCredentials]. A hash made by an algorithm the
 // service does not accept also fails with it, and names the algorithm. A password
 // whose hash is not current, or has weaker parameters than a current hash, is stored
-// again with the current algorithm.
+// again with the current algorithm. When too many checks run at once and none ends
+// within the configured wait, Authenticate returns [auth.ErrBusy].
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -134,6 +170,11 @@ func (s *Service) Authenticate(
 			proof.Variant,
 		)
 	}
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return auth.Identity{}, err
+	}
+	defer release()
 	p, h, err := s.verify(ctx, creds)
 	if err != nil {
 		return auth.Identity{}, err
@@ -146,17 +187,32 @@ func (s *Service) Authenticate(
 	return identityOf(p), nil
 }
 
-// verify checks the password after its snapshot closes, since a check is slow.
+// verify checks the password after its snapshot closes, since a check is slow. The
+// caller holds a hash slot.
 func (s *Service) verify(
 	ctx context.Context,
 	creds auth.PasswordProof,
 ) (Password, verifier, error) {
-	var p Password
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		p, err = s.find(ctx, snap, creds)
-		return err
-	}); err != nil {
+	if err := creds.Validate(); err != nil {
 		return Password{}, nil, err
+	}
+	var p Password
+	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.NewRetrieve().
+			Where(MatchUsernames(creds.Username)).
+			Entry(&p).
+			Exec(ctx, snap)
+	})
+	found := err == nil
+	if err != nil && !errors.Is(err, query.ErrNotFound) {
+		return Password{}, nil, err
+	}
+	if !found {
+		if err := s.current.verify(s.dummy, creds.Password); err != nil &&
+			!errors.Is(err, auth.ErrInvalidCredentials) {
+			return Password{}, nil, err
+		}
+		return Password{}, nil, auth.ErrInvalidCredentials
 	}
 	h, err := s.check(p, creds)
 	if err != nil {
@@ -165,26 +221,24 @@ func (s *Service) verify(
 	return p, h, nil
 }
 
-func (s *Service) find(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	creds auth.PasswordProof,
-) (Password, error) {
-	if err := creds.Validate(); err != nil {
-		return Password{}, err
+// acquire waits for a free hash slot and returns the function that frees it.
+func (s *Service) acquire(ctx context.Context) (func(), error) {
+	release := func() { <-s.slots }
+	select {
+	case s.slots <- struct{}{}:
+		return release, nil
+	default:
 	}
-	var p Password
-	err := s.NewRetrieve().
-		Where(MatchUsernames(creds.Username)).
-		Entry(&p).
-		Exec(ctx, snap)
-	if errors.Is(err, query.ErrNotFound) {
-		return Password{}, auth.ErrInvalidCredentials
+	timer := time.NewTimer(s.cfg.HashWait)
+	defer timer.Stop()
+	select {
+	case s.slots <- struct{}{}:
+		return release, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-timer.C:
+		return nil, auth.ErrBusy
 	}
-	if err != nil {
-		return Password{}, err
-	}
-	return p, nil
 }
 
 func (s *Service) check(p Password, creds auth.PasswordProof) (verifier, error) {
@@ -240,6 +294,11 @@ func (s *Service) HashProven(
 	proof auth.PasswordProof,
 	plaintext string,
 ) (Hash, error) {
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return Hash{}, err
+	}
+	defer release()
 	p, _, err := s.verify(ctx, proof)
 	if err != nil {
 		return Hash{}, err
@@ -278,7 +337,9 @@ func (s *Service) verifierFor(hash []byte) (verifier, bool) {
 	return nil, false
 }
 
-// rehash leaves the record alone when its hash changed after the check.
+// rehash leaves the record alone when its hash changed after the check, and returns
+// auth.ErrInvalidCredentials when the record was deleted after the check. The caller
+// holds a hash slot.
 func (s *Service) rehash(
 	ctx context.Context,
 	key Key,
@@ -289,15 +350,9 @@ func (s *Service) rehash(
 	if err != nil {
 		return err
 	}
-	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, *Password](key)).
-			Change(func(_ gorp.Context, p *Password) *Password {
-				if bytes.Equal(p.Hash, checked) {
-					p.Hash = hash
-				}
-				return p
-			}).
-			Exec(ctx, tx)
-	})
+	return auth.Rehasher[Key, *Password]{
+		Table: s.table,
+		Hash:  func(p *Password) *[]byte { return &p.Hash },
+		Gone:  auth.ErrInvalidCredentials,
+	}.Rehash(ctx, s.cfg.DB, key, checked, hash)
 }

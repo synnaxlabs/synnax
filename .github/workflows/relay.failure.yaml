@@ -57,7 +57,7 @@ jobs:
           echo "alone=$alone" >> "$GITHUB_OUTPUT"
 
       - name: Check out the scripts
-        if: env.REQUEUE == 'true'
+        if: ${{ !cancelled() && env.REQUEUE == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main

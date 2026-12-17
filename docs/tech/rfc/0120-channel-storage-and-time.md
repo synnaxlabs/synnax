@@ -1124,12 +1124,13 @@ new fields and no break):
    never opens a data channel without its index. From Phase 50 authority is per channel,
    and the rule holds only for a segment spooled with index keys, so such a segment
    still drains its good frames.
-3. **Phases**: RFC 0113 Phase 7, which touches `driver/spool` and is not built, takes
-   item 2 and #6165's index-keyed records, since item 1 needs the time groups of Phase
-   30 and the group positions of Phase 31. Phase 31 here follows RFC 0113 Phase 7: it
-   adds the fields of item 1 to #6165's records, fills them in the forwarder, and drains
-   them and an index-keyed segment, with a spec that spools a group with no index and
-   drains it, and one that spools on one release and drains on the next with no loss.
+3. **Phases**: RFC 0113 Phase 7 built #6165's index-keyed records in `driver/spool`.
+   Item 2 is not built yet, and it stays with RFC 0113. Item 1 waits for the time groups
+   of Phase 30 and the group positions of Phase 31. Phase 31 here follows RFC 0113 Phase
+   7: it adds the fields of item 1 to #6165's records, fills them in the forwarder, and
+   drains them and an index-keyed segment, with a spec that spools a group with no index
+   and drains it, and one that spools on one release and drains on the next with no
+   loss.
 4. **Calculations on a rack** (RFC 0113 §3.5): The Driver runs a calculation through a
    C++ twin of the join node, with the live rules of §4.7, built at Phase 55 in
    `arc/cpp/stl`, so a rack never pairs inputs of two clocks by position (hard rule 2).
@@ -1426,8 +1427,7 @@ this RFC, so the issues of these phases take their blockers from this table too.
 
 Other RFCs wait on this one: RFC 0119 Phases 3 and 25 and RFC 0121 Phase 5 on Phase 1,
 which carries code moves that they need; RFC 0121 Phase 8 on Phases 2 to 4, 8, 9, 14,
-19, 24, and 25 (RFC 0121 §12); RFC 0119 Phase 39, which documents the new model, on
-Phases 20 to 28 and 52; and RFC 0113 Phases 10 and 11 on Phase 55 (§4.9).
+19, 24, and 25 (RFC 0121 §12); and RFC 0113 Phases 10 and 11 on Phase 55 (§4.9).
 
 Compatibility: Phase 8 changes the wire once, with the handshake of §4.2. Phase 13 adds
 `WriterResponse.clocks`. Phase 28 adds the writer config fields and keeps field 9
