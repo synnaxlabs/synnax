@@ -228,6 +228,21 @@ var _ = Describe("Retrieve", Ordered, func() {
 			return channel.KeysFromChannels(results)
 		}
 
+		It("Should list each channel that reads the index", func(ctx SpecContext) {
+			idx, data := createIndexed(ctx, "mi_readers")
+			read := func(ch channel.Channel) channel.Use {
+				return channel.Use{
+					Holder:    gorp.NewTarget("channel", ch.Key()),
+					Direction: channel.DirectionRead,
+				}
+			}
+			keys := []channel.Key{idx.Key(), data[0].Key()}
+			Expect(svc.Uses(ctx, db, keys)).To(HaveExactElements(
+				ConsistOf(read(data[0]), read(data[1])),
+				BeEmpty(),
+			))
+		})
+
 		It("Should count the index as used", func(ctx SpecContext) {
 			idx, data := createIndexed(ctx, "mi_used")
 			match := func(used bool) channel.Keys {
