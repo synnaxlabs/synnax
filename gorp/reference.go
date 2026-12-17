@@ -889,8 +889,10 @@ func (r *reference[K, E, T]) values(targets []Target, typed any) ([]T, []int) {
 	return values, positions
 }
 
-func (r *reference[K, E, T]) ownerTable() string       { return r.owner }
-func (r *reference[K, E, T]) referenceName() string    { return r.name }
+func (r *reference[K, E, T]) referenceID() ReferenceID {
+	return ReferenceID{Table: r.owner, Name: r.name}
+}
+
 func (r *reference[K, E, T]) index() int               { return r.position }
 func (r *reference[K, E, T]) onDeletePolicy() OnDelete { return r.onDelete }
 func (r *reference[K, E, T]) linkKind() LinkKind       { return r.kind }
