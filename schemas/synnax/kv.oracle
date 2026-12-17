@@ -10,9 +10,9 @@
 import "schemas/synnax/ranger"
 import "schemas/x/patch"
 
-@go output "core/pkg/service/ranger/kv"
+@go output "core/pkg/service/ranger/metadata"
 @pb
-@ts output "client/ts/src/ranger/kv"
+@ts output "client/ts/src/ranger/metadata"
 
 Pair struct {
     range ranger.Key {

@@ -87,7 +87,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -304,8 +304,8 @@ type Layer struct {
 	Auth *auth.Service
 	// Ranger is for working with ranges.
 	Ranger *ranger.Service
-	// KV is for working with key-value pairs on ranges.
-	KV *kv.Service
+	// RangeMetadata stores the metadata pairs of ranges.
+	RangeMetadata *metadata.Service
 	// Project is for working with Projects.
 	Project *project.Service
 	// Bundle exports and imports projects as bundles.
@@ -1137,11 +1137,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Ranger) {
 		return nil, err
 	}
-	if l.KV, err = kv.OpenService(ctx, kv.ServiceConfig{
-		Instrumentation: cfg.Child("kv"),
+	if l.RangeMetadata, err = metadata.OpenService(ctx, metadata.ServiceConfig{
+		Instrumentation: cfg.Child("range_metadata"),
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
-	}); !ok(err, l.KV) {
+	}); !ok(err, l.RangeMetadata) {
 		return nil, err
 	}
 	// The visualization migrations read the projects converted from workspaces, so the

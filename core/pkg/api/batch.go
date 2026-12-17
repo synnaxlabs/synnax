@@ -23,8 +23,8 @@ const (
 	PathChannelDispatch         = "/channel/dispatch"
 	PathGroupDispatch           = "/group/dispatch"
 	PathRangeDispatch           = "/range/dispatch"
-	PathRangeKVCreate           = "/range/kv/create"
-	PathRangeKVDispatch         = "/range/kv/dispatch"
+	PathRangeMetadataCreate     = "/range/metadata/create"
+	PathRangeMetadataDispatch   = "/range/metadata/dispatch"
 	PathProjectDispatch         = "/project/dispatch"
 	PathSchematicDispatch       = "/schematic/dispatch"
 	PathSchematicSymbolDispatch = "/schematic/symbol/dispatch"
@@ -79,8 +79,8 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
 		PathGroupDispatch:           batch.Route(l.Group.Dispatch),
 		PathRangeDispatch:           batch.Route(l.Range.Dispatch),
-		PathRangeKVCreate:           batch.Route(l.KV.Create),
-		PathRangeKVDispatch:         batch.Route(l.KV.Dispatch),
+		PathRangeMetadataCreate:     batch.Route(l.RangeMetadata.Create),
+		PathRangeMetadataDispatch:   batch.Route(l.RangeMetadata.Dispatch),
 		PathProjectDispatch:         batch.Route(l.Project.Dispatch),
 		PathSchematicDispatch:       batch.Route(l.Schematic.Dispatch),
 		PathSchematicSymbolDispatch: batch.Route(l.Symbol.Dispatch),

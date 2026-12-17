@@ -73,16 +73,16 @@ my_range.metadata["serial_number"] = "A-100"
 const myRange = await client.ranges.retrieve("My Range");
 
 // Create a single key/value pair
-await myRange.kv.create("part_number", "12345");
+await myRange.metadata.create("part_number", "12345");
 
 // Create multiple key/value pairs
-await myRange.kv.create({
+await myRange.metadata.create({
   test_configuration: "Test 1",
   test_result: "123.45",
 });
 
 // Change the value of a pair that exists
-await myRange.kv.set("part_number", "67890");
+await myRange.metadata.set("part_number", "67890");
 ```
 
   </Fragment>
@@ -124,13 +124,13 @@ all_metadata = my_range.metadata.get([])
 const myRange = await client.ranges.retrieve("My Range");
 
 // Retrieve a single key
-const partNumber = await myRange.kv.get("part_number");
+const partNumber = await myRange.metadata.get("part_number");
 
 // Retrieve multiple keys
-const metadata = await myRange.kv.get(["part_number", "test_configuration"]);
+const metadata = await myRange.metadata.get(["part_number", "test_configuration"]);
 
 // List all metadata
-const allMetadata = await myRange.kv.list();
+const allMetadata = await myRange.metadata.list();
 ```
 
   </Fragment>
@@ -170,10 +170,10 @@ my_range.metadata.delete(["part_number", "test_configuration"])
 const myRange = await client.ranges.retrieve("My Range");
 
 // Delete a single key
-await myRange.kv.delete("part_number");
+await myRange.metadata.delete("part_number");
 
 // Delete multiple keys
-await myRange.kv.delete(["part_number", "test_configuration"]);
+await myRange.metadata.delete(["part_number", "test_configuration"]);
 ```
 
   </Fragment>
