@@ -12,6 +12,7 @@ package testutil
 
 import (
 	"context"
+	"time"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -21,10 +22,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 )
 
+// awaitBound stops a wait that no commit will end, so a regression fails and does not
+// hang. A passing wait ends at a commit long before it.
+const awaitBound = 30 * time.Second
+
 // AwaitLists blocks until the stored base of the Arc with key satisfies matcher. It
 // reads the base again after each commit that changes the Arc, such as the resync that
 // stores its channel lists, so it waits on commits and not on a time. AwaitLists fails
-// the spec when ctx ends first.
+// the spec when ctx ends, or 30 seconds pass, first.
 func AwaitLists(
 	ctx context.Context,
 	svc *arc.Service,
@@ -33,6 +38,8 @@ func AwaitLists(
 	matcher types.GomegaMatcher,
 ) {
 	ginkgo.GinkgoHelper()
+	ctx, cancel := context.WithTimeout(ctx, awaitBound)
+	defer cancel()
 	committed := make(chan struct{}, 1)
 	disconnect := svc.OnAction(func(
 		_ context.Context,
@@ -62,7 +69,7 @@ func AwaitLists(
 		select {
 		case <-committed:
 		case <-ctx.Done():
-			gomega.Expect(base).To(matcher, "ctx ended before a commit matched")
+			gomega.Expect(base).To(matcher, "the wait ended before a commit matched")
 			return
 		}
 	}

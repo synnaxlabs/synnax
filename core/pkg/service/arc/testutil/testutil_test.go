@@ -90,6 +90,6 @@ var _ = Describe("AwaitLists", Ordered, func() {
 		})
 		Expect(InterceptGomegaFailure(func() {
 			AwaitLists(awaitCtx, layer.Arc, db, a.Base().Key, never)
-		})).To(MatchError(ContainSubstring("ctx ended before a commit matched")))
+		})).To(MatchError(ContainSubstring("the wait ended before a commit matched")))
 	})
 })
