@@ -190,10 +190,18 @@ describe("TimeStamp", () => {
       expect(new TimeStamp("-5").valueOf()).toEqual(-5n);
     });
 
-    it("should read the same value as the schema", () => {
-      const text = "1781000060000000003";
-      expect(new TimeStamp(text)).toEqual(TimeStamp.z.parse(text));
-    });
+    ["1781000060000000003", " 123 ", "123\n", "+5", "-5"].forEach((text) =>
+      it(`should read ${JSON.stringify(text)} the same as the schema`, () => {
+        expect(new TimeStamp(text)).toEqual(TimeStamp.z.parse(text));
+      }),
+    );
+
+    ["", "0x10", " "].forEach((text) =>
+      it(`should reject ${JSON.stringify(text)} in the constructor and schema`, () => {
+        expect(() => new TimeStamp(text)).toThrow();
+        expect(TimeStamp.z.safeParse(text).success).toBe(false);
+      }),
+    );
 
     it("should still parse a date string as a date", () => {
       expect(new TimeStamp("2021-01-01T12:30:00Z").valueOf()).toEqual(

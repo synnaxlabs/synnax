@@ -27,7 +27,7 @@ const SIMPLE_DAYS_IN_MONTH = 30;
 export type TimeSpanStringFormat = "full" | "semantic";
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const NANOSECONDS_RE = /^-?\d+$/;
+const NANOSECONDS_RE = /^\s*[+-]?\d+\s*$/;
 const TIME_OF_DAY_RE = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?\s*(am|pm)?$/i;
 const ISO_ZONE_RE = /^\d{4}-\d{2}-\d{2}[T ].*(Z|[+-]\d{2}:?\d{2})$/;
 // toPreciseString separates the fraction's digit groups with spaces.
@@ -668,7 +668,10 @@ export class TimeStamp
   static readonly z = z.union([
     z.instanceof(TimeStamp),
     z.object({ value: z.bigint() }).transform((v) => new TimeStamp(v.value)),
-    z.string().transform((n) => new TimeStamp(BigInt(n))),
+    z
+      .string()
+      .regex(NANOSECONDS_RE)
+      .transform((n) => new TimeStamp(BigInt(n))),
     z.number().transform((n) => new TimeStamp(n)),
     z.bigint().transform((n) => new TimeStamp(n)),
     z.date().transform((d) => new TimeStamp(d)),
