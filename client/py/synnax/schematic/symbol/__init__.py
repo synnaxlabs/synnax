@@ -7,6 +7,19 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.schematic.symbol.actions_gen import (
+    Action,
+    CreatePayload,
+    InsertPayload,
+    MovePayload,
+    RemovePayload,
+    SetPayload,
+    create,
+    insert,
+    move,
+    remove,
+    set,
+)
 from synnax.schematic.symbol.client import Client
 from synnax.schematic.symbol.types_gen import (
     TYPE_RESOURCE_ID,
@@ -58,6 +71,7 @@ from synnax.schematic.symbol.types_gen import (
 
 __all__ = [
     "TYPE_RESOURCE_ID",
+    "Action",
     "AskCommandValue",
     "Blink",
     "BuiltinRef",
@@ -67,6 +81,7 @@ __all__ = [
     "CommandValue",
     "Condition",
     "ContrastPaint",
+    "CreatePayload",
     "CustomRef",
     "Drawing",
     "EntryPaint",
@@ -78,6 +93,7 @@ __all__ = [
     "FlowMotion",
     "GrayRole",
     "Handle",
+    "InsertPayload",
     "Interaction",
     "Key",
     "LevelMotion",
@@ -86,14 +102,17 @@ __all__ = [
     "MissingRef",
     "Motion",
     "MoveMotion",
+    "MovePayload",
     "NextInteraction",
     "NodePaint",
     "NumberState",
     "Paint",
     "Part",
     "Ref",
+    "RemovePayload",
     "RotateMotion",
     "SVGDrawing",
+    "SetPayload",
     "Spec",
     "SpinMotion",
     "State",
@@ -102,5 +121,10 @@ __all__ = [
     "Where",
     "WhereInput",
     "WithinMatcher",
+    "create",
+    "insert",
+    "move",
+    "remove",
     "resource_id",
+    "set",
 ]

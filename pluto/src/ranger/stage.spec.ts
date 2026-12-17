@@ -115,23 +115,102 @@ describe("moveToStage", () => {
     });
   });
   describe("when now is at a bound", () => {
+    // A bound 1 ns from now keeps every nanosecond, so these read the exact instant.
     beforeEach(() => {
-      vi.useFakeTimers({ now: EXACT });
-      now = TimeStamp.now().sub(TimeSpan.MILLISECOND);
-    });
-    afterEach(() => {
-      vi.useRealTimers();
+      now = new TimeStamp(1_781_000_000_000_000_001n);
     });
     it("moves a start at now to the end when changing to 'to_do'", () => {
       original = new TimeRange(now, now.add(TimeSpan.HOUR));
-      const modified = Ranger.moveToStage(original, "to_do");
-      expect(Ranger.getStage(modified)).toBe("to_do");
+      const modified = Ranger.moveToStage(original, "to_do", now);
+      expect(Ranger.getStage(modified, now)).toBe("to_do");
     });
     it("clears an end at now when changing to 'in_progress'", () => {
       original = new TimeRange(now.sub(TimeSpan.HOUR), now);
-      const modified = Ranger.moveToStage(original, "in_progress");
+      const modified = Ranger.moveToStage(original, "in_progress", now);
       expect(modified.end).toEqual(TimeStamp.MAX);
     });
+    it("stamps the end at exactly now when changing to 'completed'", () => {
+      original = new TimeRange(now.sub(TimeSpan.HOUR), TimeStamp.MAX);
+      const modified = Ranger.moveToStage(original, "completed", now);
+      expect(modified.end).toEqual(now);
+      expect(Ranger.getStage(modified, now)).toBe("completed");
+    });
+    it("stamps the start at exactly now when changing to 'in_progress'", () => {
+      original = new TimeRange(now.add(TimeSpan.HOUR), TimeStamp.MAX);
+      const modified = Ranger.moveToStage(original, "in_progress", now);
+      expect(modified.start).toEqual(now);
+      expect(Ranger.getStage(modified, now)).toBe("in_progress");
+    });
+  });
+});
+
+describe("moveToStage with exact bounds", () => {
+  it("should keep every nanosecond of the start when a range stops", () => {
+    const start = TimeStamp.now().sub(TimeSpan.HOUR).add(TimeSpan.nanoseconds(1));
+    const stopped = Ranger.moveToStage(
+      new TimeRange(start, TimeStamp.MAX),
+      "completed",
+    );
+    expect(stopped.start.valueOf()).toBe(start.valueOf());
+  });
+});
+
+describe("crude inputs", () => {
+  const range = { start: 100n, end: 200n };
+
+  it("should read the stage of a range of bigints at a number", () => {
+    expect(Ranger.getStage(range, 150)).toBe("in_progress");
+  });
+
+  it("should move a range of bigints to a stage at a bigint", () => {
+    expect(Ranger.moveToStage(range, "completed", 150n)).toEqual(
+      new TimeRange(100n, 150n),
+    );
+  });
+
+  it("should start a range of bigints as of a number", () => {
+    expect(Ranger.moveToStage(range, "in_progress", 50)).toEqual(
+      new TimeRange(50n, 200n),
+    );
+  });
+
+  it("should read the stage of a range of bigints at a TimeStamp", () => {
+    expect(Ranger.getStage(range, new TimeStamp(200n))).toBe("completed");
+  });
+
+  it("should describe the changes between two ranges of numbers", () => {
+    const start = Number(TimeStamp.now().add(TimeSpan.HOUR).valueOf());
+    const changes = Ranger.describeChanges(
+      { start, end: start + 1000 },
+      { start, end: start + 2000 },
+      "start",
+    );
+    expect(changes).toEqual([
+      {
+        kind: "moved",
+        bound: "end",
+        before: new TimeStamp(start + 1000),
+        after: new TimeStamp(start + 2000),
+      },
+    ]);
+  });
+});
+
+describe("describeChanges", () => {
+  it("should report an end that moves by one nanosecond", () => {
+    const start = TimeStamp.now().add(TimeSpan.HOUR);
+    const end = start.add(TimeSpan.HOUR);
+    const range = new TimeRange(start, end);
+    const next = new TimeRange(start, end.add(TimeSpan.nanoseconds(1)));
+    expect(Ranger.describeChanges(range, next, "start")).toEqual([
+      { kind: "moved", bound: "end", before: end, after: next.end },
+    ]);
+  });
+
+  it("should report nothing for the bounds a commit leaves alone", () => {
+    const start = TimeStamp.now().add(TimeSpan.HOUR);
+    const range = new TimeRange(start, start.add(TimeSpan.HOUR));
+    expect(Ranger.describeChanges(range, range, "start")).toEqual([]);
   });
 });
 

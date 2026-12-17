@@ -178,9 +178,7 @@ class TestTLS:
         clusters = Clusters(File(config_dir=tmp_path), MemoryKeyring())
         clusters.set(Cluster(options=Options(host=host, port=port, api_key="unused")))
         monkeypatch.setattr(config, "default_clusters", lambda: clusters)
-        assert self._fix((host, port)) == (
-            'run sy login again and answer y to "Connect without TLS?".'
-        )
+        assert self._fix((host, port)) == ("run `sy login` again with --insecure.")
 
     def test_synnax_desktop(
         self,

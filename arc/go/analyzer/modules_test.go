@@ -100,7 +100,8 @@ var _ = Describe("Modules", func() {
 			Entry("the last line", "in -> out", ""),
 		)
 
-		DescribeTable("Should reject a top-level inline in a module",
+		DescribeTable(
+			"Should reject a top-level inline in a module",
 			func(bCtx SpecContext, source string) {
 				ctx := analyze(bCtx, source, true)
 				Expect(ctx.Diagnostics.String()).To(
@@ -110,7 +111,10 @@ var _ = Describe("Modules", func() {
 				)
 			},
 			Entry("a body with no name", "inline stage {\n    1 -> out\n}"),
-			Entry("the name of a body", "stage hold {\n    1 -> out\n}\ninline hold"),
+			Entry(
+				"the name of a body",
+				"stage hold() {\n    1 -> out\n}\ninline hold()",
+			),
 			Entry(
 				"a call of a body",
 				"stage hold(v u8) {\n    v -> out\n}\ninline hold(1)",
@@ -138,8 +142,8 @@ var _ = Describe("Modules", func() {
 			),
 			Entry(
 				"the name of a body on the last line",
-				"stage hold {\n    1 -> out\n}\ninline hold",
-				"stage hold {\n    1 -> out\n}\n",
+				"stage hold() {\n    1 -> out\n}\ninline hold()",
+				"stage hold() {\n    1 -> out\n}\n",
 			),
 		)
 
@@ -176,10 +180,10 @@ var _ = Describe("Modules", func() {
 			Entry("function", "export func f() {}", "func f() {}"),
 			Entry(
 				"sequence",
-				"export sequence s { stage a {} }",
-				"sequence s { stage a {} }",
+				"export sequence s() { stage a {} }",
+				"sequence s() { stage a {} }",
 			),
-			Entry("stage", "export stage s {}", "stage s {}"),
+			Entry("stage", "export stage s() {}", "stage s() {}"),
 			Entry("variable", "export x := 1", "x := 1"),
 			Entry(
 				"declaration after another",
@@ -250,8 +254,8 @@ var _ = Describe("Modules", func() {
 				Expect(ctx.Scope.FindChild(name).Exported).To(BeTrue())
 			},
 			Entry("function", "export func f() {}", "f"),
-			Entry("sequence", "export sequence s { stage a {} }", "s"),
-			Entry("stage", "export stage s {}", "s"),
+			Entry("sequence", "export sequence s() { stage a {} }", "s"),
+			Entry("stage", "export stage s() {}", "s"),
 			Entry("variable", "export x := 1", "x"),
 		)
 

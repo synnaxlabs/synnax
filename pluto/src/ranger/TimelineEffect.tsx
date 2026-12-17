@@ -102,13 +102,14 @@ export const TimelineEffect = ({
             <Text.Text key={bound} level="small" status="warning" gap="small">
               Clears {bound}
               <Text.Text el="span" level="small" color={9}>
-                was {Input.formatInstant(before, now, resolution)}
+                was {Input.formatInstant(before.nanoseconds, now, resolution)}
               </Text.Text>
             </Text.Text>
           );
         return (
           <Text.Text key={bound} level="small" color={9}>
-            {VERBS[kind]} {bound} to {Input.formatInstant(after, now, resolution)}
+            {VERBS[kind]} {bound} to{" "}
+            {Input.formatInstant(after.nanoseconds, now, resolution)}
           </Text.Text>
         );
       })}
