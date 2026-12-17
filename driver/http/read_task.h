@@ -55,7 +55,7 @@ struct Readers {
 /// written before the read task warns that it drops their samples. The delay keeps a
 /// coarse timestamp, such as Unix seconds polled at 2 Hz, from raising a warning on
 /// each read.
-constexpr x::telem::TimeSpan STALLED_INDEX_WARNING_DELAY = 5 * x::telem::SECOND;
+inline const x::telem::TimeSpan STALLED_INDEX_WARNING_DELAY = x::telem::SECOND * 5;
 
 /// @brief source that polls HTTP endpoints and writes extracted values to a frame.
 class ReadTaskSource : public common::Source {
