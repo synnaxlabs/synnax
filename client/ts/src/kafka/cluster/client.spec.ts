@@ -15,7 +15,13 @@ import { NotFoundError, ValidationError } from "@/index";
 import { kafka } from "@/kafka";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  CERTIFICATE,
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -145,6 +151,47 @@ describe("Kafka cluster", async () => {
   });
 
   describe("dispatch", () => {
+    it("should set and clear the client certificate in both sessions", async () => {
+      const b = await create();
+      const certificate = await client.certificates.create({
+        name: "Client",
+        source: "stored",
+        ...CERTIFICATE,
+      });
+      await client.kafka.clusters.dispatch(
+        b.key,
+        kafka.cluster.set({
+          path: ["transport"],
+          value: { type: "tls", server_trust: { type: "system_roots" } },
+        }),
+      );
+      await other.kafka.clusters.retrieve({ key: b.key });
+      await waitForStreamLive(other.connection);
+      const local = client.kafka.clusters.watch(b.key);
+      const remote = other.kafka.clusters.watch(b.key);
+      const setCertificate = async (
+        value: string | null | undefined,
+      ): Promise<void> => {
+        await client.kafka.clusters.dispatch(
+          b.key,
+          kafka.cluster.set({ path: ["transport", "client_certificate"], value }),
+        );
+        const expected = {
+          type: "tls",
+          serverTrust: { type: "system_roots" },
+          clientCertificate: value ?? undefined,
+        };
+        expect(expectLive(local.getCached()).transport).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).transport)
+          .toEqual(expected);
+      };
+      await setCertificate(certificate.key);
+      await setCertificate(undefined);
+      await setCertificate(certificate.key);
+      await setCertificate(null);
+    });
+
     it("should keep edits to different fields from separate dispatches", async () => {
       const b = await create();
       await client.kafka.clusters.dispatch(
@@ -269,9 +316,7 @@ describe("Kafka cluster", async () => {
       const name = token();
       const b = await create(name);
       const types: resource.Type[] = ["kafka_cluster"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       await client.kafka.clusters.dispatch(
         b.key,
         kafka.cluster.set({ path: ["name"], value: `${name} renamed` }),

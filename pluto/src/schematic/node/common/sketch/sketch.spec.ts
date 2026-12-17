@@ -393,3 +393,43 @@ describe("Sketch", () => {
     });
   });
 });
+
+describe("Sketch.clearance", () => {
+  it("should leave a wall between adjacent pipes, ignoring empty ports", () => {
+    const ports: Sketch.Handle[] = [
+      ["1", "right", [0, 0]],
+      ["2", "right", [0, 40]],
+    ];
+    expect(Sketch.clearance(ports, [20, 20], 0.5)).toBe(21.5 / 40);
+    expect(Sketch.clearance(ports, [20, undefined], 0.5)).toBe(0.5);
+  });
+
+  it("should keep both perpendicular mouths clear around a corner", () => {
+    const ports: Sketch.Handle[] = [
+      ["1", "left", [-19, 0]],
+      ["2", "top", [-8, -18]],
+    ];
+    expect(Sketch.clearance(ports, [20, 20], 0.5)).toBe(11.5 / 18);
+    expect(Sketch.clearance(ports, [6, 10], 0.5)).toBe(0.5);
+  });
+});
+
+describe("drawing paths", () => {
+  it("keeps the path open or closed and preserves coordinate precision", () => {
+    const points: Sketch.Point[] = [
+      [1.236, -0.005],
+      [2.5, 2],
+    ];
+    expect(Sketch.polyline(points)).toBe("M1.24 0L2.5 2");
+    expect(Sketch.polygon(points)).toBe("M1.24 0L2.5 2Z");
+    expect(Sketch.polyline([])).toBe("");
+    expect(Sketch.polygon([])).toBe("MZ");
+    expect(Sketch.dot(2, 4, 0.5)).toBe(
+      "M1.5 4A0.5 0.5 0 1 0 2.5 4A0.5 0.5 0 1 0 1.5 4Z",
+    );
+  });
+  it("clamps a fitting corner to the smaller half dimension", () => {
+    expect(Sketch.box(1, 5, 2, 4, 7)).toBe(Sketch.rounded(3, 3, 4, 2, 1));
+    expect(Sketch.box(1, 5, 2, 4)).toBe("M1 2H5V4H1Z");
+  });
+});

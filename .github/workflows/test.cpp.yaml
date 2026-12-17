@@ -234,9 +234,9 @@ jobs:
           exec bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
             --test_output=errors "${args[@]}"
 
-      # The Ubuntu C++ bots have 32 GB and the build bots 16 GB, and both swap only in
-      # RAM. A sanitized compile takes up to 3.5 GB and the Bazel server up to 4 GB, so
-      # the job count comes from the memory free at the start, up to four.
+      # The Ubuntu C++ bots swap only in RAM. A sanitized compile takes up to 3.5 GB and
+      # the Bazel server up to 4 GB, so the job count comes from the memory free at the
+      # start, up to four.
       - name: Test (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash

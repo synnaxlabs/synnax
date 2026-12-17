@@ -20,6 +20,7 @@ import threading
 import time
 import urllib.error
 from collections.abc import Iterator
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,8 @@ import pytest
 from scripts_common import FakeBlob, FakeGH, git
 
 from agent.agent import (
+    APPLY,
+    HUMAN,
     LIMITED,
     MAX_RESUMES,
     PERMISSIONS,
@@ -39,6 +42,7 @@ from agent.agent import (
     default_title,
     gh_auth,
     git_auth,
+    held_note,
     instructions,
     keep_token,
     main,
@@ -1734,3 +1738,240 @@ class TestAppToken:
         git_auth = "password=ghs_1" if pushes else ""
         out = capsys.readouterr().out
         assert out == f"::add-mask::ghs_1\ngh=ghs_1 git={git_auth}\n"
+
+
+def change_agent(tmp_path: Path, script: str) -> list[str]:
+    """A fake Claude Code that runs the shell script in the checkout, then writes the
+    PR files of FAKE_AGENT and picks review/bot."""
+    fake = tmp_path / "change-agent"
+    fake.write_text(
+        FAKE_AGENT.replace(
+            'pathlib.Path("fixed.txt").write_text("fixed")',
+            f"import subprocess\nsubprocess.run(['sh', '-ec', {script!r}], check=True)",
+        )
+    )
+    fake.chmod(0o755)
+    return ["--prompt", "Fix the thing", "--agent", "claude", "--bin", str(fake)]
+
+
+MIXED = (
+    "echo fixed > fixed.txt; mkdir -p .github/workflows;"
+    " echo ci > .github/workflows/ci.yaml"
+)
+
+
+@dataclass
+class Remote:
+    origin: Path
+    gh: FakeGH
+    output: Path
+    summary: Path
+
+    def branches(self) -> list[str]:
+        out = git(
+            self.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads"
+        )
+        return out.splitlines()
+
+    def tree(self, branch: str) -> list[str]:
+        return git(self.origin, "ls-tree", "-r", "--name-only", branch).splitlines()
+
+
+@pytest.fixture
+def remote(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blob: FakeBlob
+) -> Remote:
+    """A bare origin of repo, a fake gh that opens PR 1, and the files of the step
+    outputs and the step summary, for run 77."""
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "--quiet", "--bare", str(origin))
+    git(repo, "remote", "add", "origin", str(origin))
+    gh = FakeGH(tmp_path)
+    gh.serve("pr create", "https://github.com/synnaxlabs/synnax/pull/1")
+    gh.serve("pr comment")
+    monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("VERCEL_BLOB_API_URL", blob.url)
+    output, summary = tmp_path / "github_output", tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("GITHUB_RUN_ID", "77")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
+    return Remote(origin=origin, gh=gh, output=output, summary=summary)
+
+
+def patch_args(tmp_path: Path, key: Path) -> list[str]:
+    return ["--patch", str(tmp_path / "change"), "--patch-key", str(key)]
+
+
+@pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")
+@pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+class TestHeldWorkflows:
+    """Tests for a change to a workflow, which no agent pushes."""
+
+    def test_should_ask_no_token_for_workflows(self) -> None:
+        assert "workflows" not in PERMISSIONS
+        with pytest.raises(SystemExit):
+            parse(["--prompt", "x", "--agent", "claude", "--workflows"], env={})
+
+    def test_should_push_only_the_files_outside_workflows(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        argv = [*change_agent(tmp_path, MIXED), *patch_args(tmp_path, gpg_key[1])]
+        assert main(argv) == 0
+        [branch] = remote.branches()
+        assert "fixed.txt" in remote.tree(branch)
+        assert ".github/workflows/ci.yaml" not in remote.tree(branch)
+        assert git(remote.origin, "rev-list", "--count", branch) == "2"
+        create, comment = remote.gh.calls()[-2:]
+        assert create[:3] == ["pr", "create", "--base"]
+        labels = [create[i + 1] for i, arg in enumerate(create) if arg == "--label"]
+        assert labels == [HUMAN]
+        assert comment[:3] == [
+            "pr",
+            "comment",
+            "https://github.com/synnaxlabs/synnax/pull/1",
+        ]
+        note = Path(comment[comment.index("--body-file") + 1]).read_text()
+        assert "`.github/workflows/ci.yaml`" in note
+        assert f"{APPLY} 77" in note
+        assert note.strip() in remote.summary.read_text()
+        assert "held<<" in remote.output.read_text()
+
+    def test_should_push_nothing_for_a_change_to_workflows_alone(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        script = "mkdir -p .github/workflows; echo ci > .github/workflows/ci.yaml"
+        argv = [*change_agent(tmp_path, script), *patch_args(tmp_path, gpg_key[1])]
+        assert main(argv) == 0
+        assert remote.branches() == []
+        assert remote.gh.calls() == []
+        assert f"{APPLY} 77" in capsys.readouterr().out
+        assert (tmp_path / "change" / "change.patch.asc").is_file()
+
+    def test_should_save_the_whole_change_encrypted(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        gpg, key = gpg_key
+        argv = [*change_agent(tmp_path, MIXED), *patch_args(tmp_path, key)]
+        assert main(argv) == 0
+        armor = (tmp_path / "change" / "change.patch.asc").read_text()
+        assert armor.startswith("-----BEGIN PGP MESSAGE-----")
+        assert "workflows" not in armor
+        plain = subprocess.run(
+            [*gpg, "--decrypt"], input=armor, capture_output=True, text=True
+        ).stdout
+        assert "+++ b/fixed.txt" in plain
+        assert "+++ b/.github/workflows/ci.yaml" in plain
+        info = json.loads((tmp_path / "change" / "change.json").read_text())
+        assert info["held"] == [".github/workflows/ci.yaml"]
+        assert info["branch"] == remote.branches()[0]
+        assert info["pr"] is None
+
+    def test_should_keep_the_change_when_the_push_is_refused(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        hook = remote.origin / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\necho refused >&2\nexit 1\n")
+        hook.chmod(0o755)
+        argv = [*fake_agent(tmp_path), *patch_args(tmp_path, gpg_key[1])]
+        with pytest.raises(subprocess.CalledProcessError):
+            main(argv)
+        assert remote.branches() == []
+        assert (tmp_path / "change" / "change.patch.asc").is_file()
+
+    @pytest.mark.parametrize(
+        ("setup", "script", "tier"),
+        [
+            (
+                "",
+                "mkdir -p .github/actions/a; echo x > .github/actions/a/action.yaml",
+                HUMAN,
+            ),
+            ("", "mkdir -p .github/scripts; echo x > .github/scripts/gh.py", HUMAN),
+            ("", "mkdir -p .github/agents; echo x > .github/agents/setup.sh", HUMAN),
+            ("", "mkdir -p scripts/agent; echo x > scripts/agent/agent.py", HUMAN),
+            ("", "mkdir -p .github/scripts; echo x > '.github/scripts/café.py'", HUMAN),
+            (".github/scripts/gh.py", "git mv .github/scripts/gh.py gh.py", HUMAN),
+            ("", "echo x > .github/dependabot.yml", "review/bot"),
+            ("", "echo x > fixed.txt", "review/bot"),
+        ],
+    )
+    def test_should_ask_a_person_to_review_a_change_to_ci(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        setup: str,
+        script: str,
+        tier: str,
+    ) -> None:
+        if setup:
+            (repo / setup).parent.mkdir(parents=True, exist_ok=True)
+            (repo / setup).write_text("a file with enough lines to be a rename\n" * 5)
+            git(repo, "add", "--all")
+            git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "s")
+        argv = [*change_agent(tmp_path, script), "--labels", "bug,review/bot"]
+        assert main(argv) == 0
+        create = remote.gh.calls()[-1]
+        labels = [create[i + 1] for i, arg in enumerate(create) if arg == "--label"]
+        assert labels == ["bug", tier]
+        body = Path(create[create.index("--body-file") + 1]).read_text()
+        assert f"## Review tier\n\n`{tier}`\n" in body
+
+    def test_should_comment_on_the_pr_when_it_holds_back_every_file(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        git(repo, "push", "--quiet", "origin", "HEAD:refs/heads/pr-branch")
+        before = git(remote.origin, "rev-parse", "pr-branch")
+        remote.gh.serve(
+            "pr view", {"headRefName": "pr-branch", "isCrossRepository": False}
+        )
+        remote.gh.serve("pr checkout")
+        script = "mkdir -p .github/workflows; echo ci > .github/workflows/ci.yaml"
+        argv = [*change_agent(tmp_path, script), *patch_args(tmp_path, gpg_key[1])]
+        assert main([*argv, "--pr", "3"]) == 0
+        assert git(remote.origin, "rev-parse", "pr-branch") == before
+        comment = remote.gh.calls()[-1]
+        assert comment[:3] == ["pr", "comment", "3"]
+        body = Path(comment[comment.index("--body-file") + 1]).read_text()
+        assert "`.github/workflows/ci.yaml`" in body
+        assert f"{APPLY} 77" in body
+        info = json.loads((tmp_path / "change" / "change.json").read_text())
+        assert (info["branch"], info["pr"]) == ("pr-branch", 3)
+
+    def test_should_say_the_change_is_lost_when_it_was_not_saved(
+        self, repo: Path, tmp_path: Path, remote: Remote
+    ) -> None:
+        assert main(change_agent(tmp_path, MIXED)) == 0
+        comment = remote.gh.calls()[-1]
+        note = Path(comment[comment.index("--body-file") + 1]).read_text()
+        assert "could not save the change, so it is lost" in note
+        assert APPLY not in note
+
+    def test_should_name_the_artifact_in_the_command(self) -> None:
+        note = held_note(["a"], run_id="77", check_run_id="5", saved=True)
+        assert f"{APPLY} 77 5\n" in note
+        assert f"{APPLY} 77\n" in held_note(
+            ["a"], run_id="77", check_run_id=None, saved=True
+        )
