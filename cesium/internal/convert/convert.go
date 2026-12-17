@@ -635,7 +635,7 @@ func (r *reader) fit(h *handle, f *keyFiles, p pointer) (pointer, error) {
 	if !ok {
 		var err error
 		if size, err = h.size(f.key, p.file); err != nil {
-			return p, err
+			return pointer{}, err
 		}
 		f.sizes[p.file] = size
 	}
@@ -730,7 +730,7 @@ func (h *handle) cutPastFile(
 ) (pointer, error) {
 	kept, err := h.inside(key, p.file, int64(p.offset), size, density)
 	if err != nil {
-		return p, err
+		return pointer{}, err
 	}
 	h.w.warn(
 		key,
