@@ -30,6 +30,8 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
@@ -353,6 +355,208 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		})).To(Succeed())
 		expectShows(ctx, sch, live.Key())
 		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
+	})
+
+	Describe("Line plot and log heals", func() {
+		create := func(ctx SpecContext, g *group.Key, name string) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    g,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+		deleteAll := func(ctx SpecContext, chs ...channel.Channel) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return Delete(ctx, layer.Channel, tx, channel.KeysFromChannels(chs)...)
+			})).To(Succeed())
+		}
+		// moveOnto moves ch into g, where a deleted channel has its name.
+		moveOnto := func(ctx SpecContext, ch channel.Channel, g group.Key) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.Tree.ApplyMove(
+					ctx, tx, []channel.Key{ch.Key()}, &g, nil, impact.ApplyOptions{},
+				)
+				return err
+			})).To(Succeed())
+		}
+		createPlot := func(
+			ctx SpecContext, chs lineplot.Channels, lines ...lineplot.Line,
+		) lineplot.LinePlot {
+			GinkgoHelper()
+			plot := defaults.Fill(lineplot.LinePlot{
+				Name: "plot", Project: &proj.Key, Channels: chs, Lines: lines,
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
+			})).To(Succeed())
+			return plot
+		}
+		retrievePlot := func(ctx SpecContext, k lineplot.Key) lineplot.LinePlot {
+			GinkgoHelper()
+			var p lineplot.LinePlot
+			Expect(layer.LinePlot.NewRetrieve().
+				Where(lineplot.MatchKeys(k)).
+				Entry(&p).
+				Exec(ctx, db)).To(Succeed())
+			return p
+		}
+		createLog := func(ctx SpecContext, entries ...log.ChannelEntry) log.Log {
+			GinkgoHelper()
+			l := defaults.Fill(log.Log{
+				Name: "log", Project: &proj.Key, Channels: entries,
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Log.NewWriter(tx).Create(ctx, &l)
+			})).To(Succeed())
+			return l
+		}
+		retrieveLog := func(ctx SpecContext, k log.Key) log.Log {
+			GinkgoHelper()
+			var l log.Log
+			Expect(layer.Log.NewRetrieve().
+				Where(log.MatchKeys(k)).
+				Entry(&l).
+				Exec(ctx, db)).To(Succeed())
+			return l
+		}
+
+		It("Should move a plot's axes and styled lines onto channels made again", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			x := create(ctx, &g.Key, UniqueChannelName())
+			gone := create(ctx, &g.Key, UniqueChannelName())
+			kept := create(ctx, &g.Key, UniqueChannelName())
+			plot := createPlot(ctx, lineplot.Channels{
+				X1: x.Key(),
+				Y1: []channel.Key{gone.Key(), kept.Key()},
+				Y2: []channel.Key{gone.Key()},
+			}, lineplot.Line{
+				YAxis:       lineplot.YAxisKeyY1,
+				YChannel:    gone.Key(),
+				XChannel:    x.Key(),
+				StrokeWidth: 7,
+			}, lineplot.Line{
+				YAxis:       lineplot.YAxisKeyY2,
+				YChannel:    gone.Key(),
+				XChannel:    x.Key(),
+				StrokeWidth: 8,
+			})
+			deleteAll(ctx, x, gone)
+			rec := &Recorder[lineplot.Key, lineplot.Action]{}
+			DeferCleanup(layer.LinePlot.OnAction(rec.Record))
+			live := create(ctx, &g.Key, gone.Name)
+			liveX := create(ctx, &g.Key, x.Name)
+			res := retrievePlot(ctx, plot.Key)
+			Expect(res.Channels).To(Equal(lineplot.Channels{
+				X1: liveX.Key(),
+				Y1: []channel.Key{live.Key(), kept.Key()},
+				Y2: []channel.Key{live.Key()},
+			}))
+			styleOf := func(axis lineplot.YAxisKey, y channel.Key, width float64) any {
+				return SatisfyAll(
+					HaveField("YAxis", axis),
+					HaveField("YChannel", y),
+					HaveField("XChannel", liveX.Key()),
+					HaveField("StrokeWidth", width),
+				)
+			}
+			Expect(res.Lines).To(HaveExactElements(
+				styleOf(lineplot.YAxisKeyY1, live.Key(), 7),
+				styleOf(lineplot.YAxisKeyY1, kept.Key(), plot.Lines[1].StrokeWidth),
+				styleOf(lineplot.YAxisKeyY2, live.Key(), 8),
+			))
+			seen := rec.Snapshot()
+			Expect(seen).To(HaveLen(2))
+			Expect(seen[1].Key).To(Equal(plot.Key))
+			Expect(seen[1].Actions).To(HaveLen(1))
+			Expect(seen[1].Actions[0].Create.LinePlot).To(Equal(res))
+		})
+
+		It("Should keep one line, with its own style, on an axis that already plots "+
+			"the channel", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			dead := create(ctx, &g.Key, UniqueChannelName())
+			live := create(ctx, nil, dead.Name)
+			styled := func(k channel.Key, width float64) lineplot.Line {
+				return lineplot.Line{
+					YAxis: lineplot.YAxisKeyY1, YChannel: k, StrokeWidth: width,
+				}
+			}
+			plot := createPlot(
+				ctx,
+				lineplot.Channels{Y1: []channel.Key{dead.Key(), live.Key()}},
+				styled(dead.Key(), 7),
+				styled(live.Key(), 8),
+			)
+			deleteAll(ctx, dead)
+			moveOnto(ctx, live, g.Key)
+			res := retrievePlot(ctx, plot.Key)
+			Expect(res.Channels.Y1).To(Equal([]channel.Key{live.Key()}))
+			Expect(res.Lines).To(HaveExactElements(SatisfyAll(
+				HaveField("YChannel", live.Key()),
+				HaveField("StrokeWidth", 8.0),
+			)))
+		})
+
+		It("Should move a log's entry onto a channel made again and keep its alias",
+			func(ctx SpecContext) {
+				g := createFolder(ctx)
+				gone := create(ctx, &g.Key, UniqueChannelName())
+				kept := create(ctx, &g.Key, UniqueChannelName())
+				l := createLog(
+					ctx,
+					log.ChannelEntry{Channel: gone.Key(), Alias: "gone"},
+					log.ChannelEntry{Channel: kept.Key(), Alias: "kept"},
+				)
+				deleteAll(ctx, gone)
+				rec := &Recorder[log.Key, log.Action]{}
+				DeferCleanup(layer.Log.OnAction(rec.Record))
+				live := create(ctx, &g.Key, gone.Name)
+				res := retrieveLog(ctx, l.Key)
+				Expect(res.Channels).To(HaveExactElements(
+					SatisfyAll(
+						HaveField("Channel", live.Key()),
+						HaveField("Alias", "gone"),
+					),
+					SatisfyAll(
+						HaveField("Channel", kept.Key()),
+						HaveField("Alias", "kept"),
+					),
+				))
+				seen := rec.Snapshot()
+				Expect(seen).To(HaveLen(1))
+				Expect(seen[0].Key).To(Equal(l.Key))
+				Expect(seen[0].Actions).To(HaveLen(1))
+				Expect(seen[0].Actions[0].Create.Log).To(Equal(res))
+			})
+
+		It("Should keep one entry of a log that already shows the channel", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			dead := create(ctx, &g.Key, UniqueChannelName())
+			live := create(ctx, nil, dead.Name)
+			l := createLog(
+				ctx,
+				log.ChannelEntry{Channel: dead.Key(), Alias: "dead"},
+				log.ChannelEntry{Channel: live.Key(), Alias: "live"},
+			)
+			deleteAll(ctx, dead)
+			moveOnto(ctx, live, g.Key)
+			Expect(retrieveLog(ctx, l.Key).Channels).To(HaveExactElements(SatisfyAll(
+				HaveField("Channel", live.Key()),
+				HaveField("Alias", "live"),
+			)))
+		})
 	})
 
 	// deleteWith creates a channel in folder g that a schematic shows in a value node

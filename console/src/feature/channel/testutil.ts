@@ -10,12 +10,12 @@
 import {
   channel,
   DataType,
-  type lineplot,
   NotFoundError,
   query,
   type resource,
   type Synnax,
   type task,
+  type udp,
 } from "@synnaxlabs/client";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -73,17 +73,25 @@ export const createReadTask = async (
   });
 };
 
-/** Creates a line plot, in a project of its own, that plots ch. */
-export const createPlot = async (
+/**
+ * Creates a UDP socket, on a rack of its own, with a read that writes channels. The
+ * delete of one of them removes it from the socket.
+ */
+export const createSocket = async (
   client: Synnax,
-  ch: channel.Key,
-  name: string = uniqueName("plot"),
-): Promise<lineplot.LinePlot> => {
-  const proj = await client.projects.create({ name: uniqueName("proj") });
-  return await client.lineplots.create({
-    project: proj.key,
+  channels: channel.Key[],
+  name: string = uniqueName("socket"),
+): Promise<udp.socket.Socket> => {
+  const rack = await client.racks.create({ name: uniqueName("rack") });
+  return await client.udp.sockets.create({
+    rack: rack.key,
     name,
-    channels: { y1: [ch] },
+    local: { port: 5020 },
+    reads: {
+      "entry#message": {
+        channels: Object.fromEntries(channels.map((ch, i) => [`/${i}`, ch])),
+      },
+    },
   });
 };
 

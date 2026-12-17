@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
-	v8 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v8"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/defaults"
@@ -42,14 +41,26 @@ var _ = Describe("Channel references", func() {
 	}
 
 	It(
-		"Should attach the line plot as written to the delete that detaches a channel",
+		"Should keep a deleted channel with its lines and styles, and send no change",
 		func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 2))
-			gone, kept := keys[0], keys[1]
+			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
+			x, gone, kept, y2 := keys[0], keys[1], keys[2], keys[3]
 			plot := defaults.Fill(lineplot.LinePlot{
-				Project:  &proj.Key,
-				Name:     "edited",
-				Channels: lineplot.Channels{Y1: []channel.Key{gone, kept}},
+				Project: &proj.Key,
+				Name:    "weak",
+				Channels: lineplot.Channels{
+					X1: x,
+					Y1: []channel.Key{gone, kept},
+					Y2: []channel.Key{y2},
+				},
+				Lines: []lineplot.Line{
+					{
+						YAxis:       lineplot.YAxisKeyY1,
+						YChannel:    gone,
+						XChannel:    x,
+						StrokeWidth: 7,
+					},
+				},
 			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &plot)
@@ -62,19 +73,46 @@ var _ = Describe("Channel references", func() {
 			rec := &Recorder[lineplot.Key, lineplot.Action]{}
 			DeferCleanup(svc.OnAction(rec.Record))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Delete(ctx, gone, false)
+				return channeltestutil.Delete(ctx, channelSvc, tx, gone, x)
 			})).To(Succeed())
-			seen := rec.Snapshot()
-			Expect(seen).To(HaveLen(1))
-			Expect(seen[0].Key).To(Equal(plot.Key))
-			Expect(seen[0].Actions).To(HaveLen(1))
-			Expect(seen[0].Actions[0].Create).ToNot(BeNil())
-			Expect(seen[0].Actions[0].Create.LinePlot.Channels.Y1).
-				To(Equal([]channel.Key{kept}))
+			res := retrieve(ctx, plot.Key)
+			Expect(res).To(Equal(plot))
+			Expect(res.Lines[0].StrokeWidth).To(Equal(7.0))
+			Expect(rec.Snapshot()).To(BeEmpty())
 		},
 	)
 
-	It("Should refuse a channel the Core does not hold", func(ctx SpecContext) {
+	It("Should take an edit of a plot that holds a deleted channel", func(
+		ctx SpecContext,
+	) {
+		keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))
+		plot := defaults.Fill(lineplot.LinePlot{
+			Project:  &proj.Key,
+			Name:     "before",
+			Channels: lineplot.Channels{Y1: keys},
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &plot)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, plot.Key)
+			})).To(Succeed())
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Delete(ctx, keys[0], false)
+		})).To(Succeed())
+		Expect(dispatch(ctx, plot.Key, "", []lineplot.Action{
+			lineplot.NewSetAction(lineplot.SetPayload{
+				Path: []string{"name"}, Value: "after",
+			}),
+		})).To(Succeed())
+		res := retrieve(ctx, plot.Key)
+		Expect(res.Name).To(Equal("after"))
+		Expect(res.Channels.Y1).To(Equal(keys))
+	})
+
+	It("Should refuse a channel the Core never issued", func(ctx SpecContext) {
 		plot := defaults.Fill(lineplot.LinePlot{
 			Project:  &proj.Key,
 			Name:     "missing",
@@ -83,62 +121,11 @@ var _ = Describe("Channel references", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &plot)
 		})).
-			To(MatchError(ContainSubstring("channels: channel 404 does not exist")))
+			To(MatchError(ContainSubstring("channels: channel 404 was never issued")))
 	})
 
 	It(
-		"Should remove a deleted channel and keep the other channels and styles",
-		func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
-			x, gone, kept, y2 := keys[0], keys[1], keys[2], keys[3]
-			plot := defaults.Fill(lineplot.LinePlot{
-				Project: &proj.Key,
-				Name:    "detach",
-				Channels: lineplot.Channels{
-					X1: x,
-					Y1: []channel.Key{gone, kept},
-					Y2: []channel.Key{y2},
-				},
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &plot)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, plot.Key)
-				})).To(Succeed())
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.NewWriter(tx).Apply(
-					ctx,
-					plot.Key,
-					lineplot.NewSetLineStrokeWidthAction(
-						lineplot.SetLineStrokeWidthPayload{
-							Key:         plot.Lines[1].Key,
-							StrokeWidth: 7,
-						},
-					),
-				)
-				return err
-			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channeltestutil.Delete(ctx, channelSvc, tx, gone, x)
-			})).To(Succeed())
-			res := retrieve(ctx, plot.Key)
-			Expect(res.Channels).To(Equal(lineplot.Channels{
-				Y1: []channel.Key{kept},
-				Y2: []channel.Key{y2},
-			}))
-			Expect(lineKeysOf(res.Lines)).To(Equal([]string{
-				lk(plot.Key, 0, kept),
-				v8.LineKey(plot.Key, lineplot.YAxisKeyY2, y2, 0),
-			}))
-			Expect(res.Lines[0].StrokeWidth).To(Equal(7.0))
-		},
-	)
-
-	It(
-		"Should drop channels the Core does not hold from an imported plot",
+		"Should keep a deleted channel of an imported plot",
 		func(ctx SpecContext) {
 			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 2))
 			kept, gone := keys[0], keys[1]
@@ -161,8 +148,11 @@ var _ = Describe("Channel references", func() {
 				return err
 			})).To(Succeed())
 			res := retrieve(ctx, MustSucceed(uuid.Parse(id.Key)))
-			Expect(res.Channels.Y1).To(Equal([]channel.Key{kept}))
-			Expect(lineKeysOf(res.Lines)).To(Equal([]string{lk(res.Key, 0, kept)}))
+			Expect(res.Channels.Y1).To(Equal([]channel.Key{kept, gone}))
+			Expect(lineKeysOf(res.Lines)).To(Equal([]string{
+				lk(res.Key, 0, kept),
+				lk(res.Key, 0, gone),
+			}))
 		},
 	)
 })

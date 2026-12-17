@@ -10,6 +10,7 @@
 package lineplot
 
 import (
+	"context"
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
@@ -21,13 +22,12 @@ import (
 const channelTable = string(resource.TypeChannel)
 
 // channelsReference returns the reference from a line plot to the channels on its axes.
-// Deleting a channel removes it from every axis and drops its lines. Deleting the x
-// channel plots the lines against time and keeps their styles.
+// A deleted channel stays on its axes. A retarget keeps the style of each line.
 func channelsReference() *gorp.KeyReference[Key, *LinePlot, channel.Key] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, channel.Key]{
 		Name:     "channels",
 		Table:    channelTable,
-		OnDelete: gorp.Detach,
+		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
 		Tag:      channel.DirectionRead.Tag(),
 		Targets: func(p *LinePlot) []channel.Key {
@@ -35,11 +35,13 @@ func channelsReference() *gorp.KeyReference[Key, *LinePlot, channel.Key] {
 			keys := slices.Concat([]channel.Key{c.X1, c.X2}, c.Y1, c.Y2, c.Y3, c.Y4)
 			return slices.DeleteFunc(keys, func(k channel.Key) bool { return k == 0 })
 		},
-		Detach: detachChannel,
+		Detach:   detachChannel,
+		Retarget: retargetChannels,
 	})
 }
 
-// detachChannel removes t from the axes of p and from the lines that plot it.
+// detachChannel removes t from the axes of p and from the lines that plot it. Lines
+// against t plot against time and keep their styles.
 func detachChannel(p *LinePlot, t channel.Key) {
 	held := func(k channel.Key) bool { return k == t }
 	c := &p.Channels
@@ -58,4 +60,45 @@ func detachChannel(p *LinePlot, t channel.Key) {
 		*y = slices.DeleteFunc(*y, held)
 	}
 	p.Lines = v10.ReconcileLines(p.Key, p.Channels, p.Lines)
+}
+
+// retargetChannels moves the axes and lines of p from each channel that to holds to the
+// channel it maps to. When an axis already plots the new channel, its line stays and
+// the moved line is dropped.
+func retargetChannels(
+	_ context.Context,
+	_ gorp.Tx,
+	p *LinePlot,
+	to map[channel.Key]channel.Key,
+) error {
+	move := func(k *channel.Key) bool {
+		t, ok := to[*k]
+		if ok {
+			*k = t
+		}
+		return ok
+	}
+	c := &p.Channels
+	move(&c.X1)
+	move(&c.X2)
+	for _, y := range []*[]channel.Key{&c.Y1, &c.Y2, &c.Y3, &c.Y4} {
+		*y = gorp.RetargetEach(
+			*y,
+			to,
+			func(k channel.Key) channel.Key { return k },
+			func(k *channel.Key, t channel.Key) { *k = t },
+		)
+	}
+	// ReconcileLines keeps the first line of a channel, so the moved lines go last.
+	lines, moved := make([]Line, 0, len(p.Lines)), make([]Line, 0, len(p.Lines))
+	for _, l := range p.Lines {
+		move(&l.XChannel)
+		if move(&l.YChannel) {
+			moved = append(moved, l)
+		} else {
+			lines = append(lines, l)
+		}
+	}
+	p.Lines = v10.ReconcileLines(p.Key, p.Channels, append(lines, moved...))
+	return nil
 }

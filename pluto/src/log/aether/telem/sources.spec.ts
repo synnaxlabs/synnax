@@ -1720,10 +1720,14 @@ describe("StreamMultiChannelLog", () => {
   it("should post the error of a channel it cannot retrieve", async () => {
     const core = createCore();
     const statuses: cstatus.Crude[] = [];
+    const client = connect(core);
+    vi.spyOn(client.channels, "retrieve").mockRejectedValue(
+      new AccessDeniedError("no access to the channel"),
+    );
     const log = open(
       core,
-      connect(core),
-      { channels: [999] },
+      client,
+      { channels: [core.data[0].key] },
       { onStatusChange: (s) => statuses.push(s) },
     );
     log.value();
@@ -1731,8 +1735,48 @@ describe("StreamMultiChannelLog", () => {
     expect(statuses[0]).toMatchObject({
       variant: "error",
       message: "Failed to read channel data",
-      description: "channel 999 not found",
+      description: "no access to the channel",
     });
+  });
+
+  it("should show the channels beside a deleted one and post nothing", async () => {
+    const core = createCore();
+    const [a] = core.data.map((c) => c.key);
+    const statuses: cstatus.Crude[] = [];
+    const client = connect(core);
+    const retrieve = vi.spyOn(client.channels, "retrieve");
+    const log = open(
+      core,
+      client,
+      { channels: [999, a] },
+      { onStatusChange: (s) => statuses.push(s) },
+    );
+    await settle(log, HISTORY);
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
+    expect(statuses).toEqual([]);
+    // A deleted channel never comes back, so the log does not retrieve it again.
+    expect(retrieve).toHaveBeenCalledTimes(2);
+  });
+
+  it("should drop a channel deleted while it streams and go on with the others", async () => {
+    const core = createCore();
+    const [a, b] = core.data.map((c) => c.key);
+    const statuses: cstatus.Crude[] = [];
+    const log = open(
+      core,
+      connect(core),
+      { channels: [a, b] },
+      { onStatusChange: (s) => statuses.push(s) },
+    );
+    await settle(log, 2 * HISTORY);
+    core.delete(a);
+    await settle(log, HISTORY);
+    expect(valuesOf(entriesOf(log), a)).toEqual([]);
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
+    core.advance(TimeSpan.seconds(1));
+    await settle(log, HISTORY + 10);
+    expect(valuesOf(entriesOf(log), b)).toEqual(textOf(core, b, HISTORY + 10));
+    expect(statuses).toEqual([]);
   });
 
   it("should report the worst status of its channels", async () => {
@@ -1740,14 +1784,8 @@ describe("StreamMultiChannelLog", () => {
     const [a, b] = core.data.map((c) => c.key);
     const log = open(core, connect(core), { channels: [a, 999, b] });
     expect(log.value().status.variant).toBe("loading");
-    await expect
-      .poll(() => log.value().status, POLL)
-      .toMatchObject({
-        variant: "error",
-        message: "Failed to read channel data",
-        description: "channel 999 not found",
-      });
     await settle(log, 2 * HISTORY);
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
     log.setChannels([a, b]);
     await expect.poll(() => log.value().status.variant, POLL).toBe("success");
   });

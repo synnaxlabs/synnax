@@ -10,6 +10,8 @@
 import {
   channel,
   framer,
+  NotFoundError,
+  query,
   status as cstatus,
   UnexpectedError,
 } from "@synnaxlabs/client";
@@ -18,6 +20,7 @@ import {
   bounds,
   type breaker,
   DataType,
+  type destructor,
   map,
   math,
   type Series,
@@ -100,6 +103,8 @@ interface Failure {
   definitive: boolean;
 }
 
+const DELETED: Failure = { status: telem.DELETED_STATUS, definitive: true };
+
 interface Meta {
   name: string;
   // The snapshot and the count of appended samples that entries were last read up to.
@@ -122,6 +127,8 @@ interface Meta {
   // The count of the next older page. It grows while pages hold only samples at the
   // oldest time, which the entries already hold.
   pageSize: number;
+  // Stops the watch for the channel's delete.
+  unwatch: destructor.Destructor;
 }
 
 /**
@@ -217,23 +224,39 @@ export class StreamMultiChannelLog
   setChannels(channels: channel.Key[]): void {
     if (array.equal(this._channels, channels)) return;
     this._channels = channels;
-    this.start = null;
-    this.startRead++;
-    this.startPending = false;
-    this.endPaging();
-    const kept = new Set(channels);
-    this.entries = this.entries.filter((e) => kept.has(e.channelKey));
-    for (const key of [...this.metas.keys(), ...this.unresolved.keys()])
-      if (!kept.has(key)) {
-        this.metas.delete(key);
-        this.unresolved.delete(key);
-      }
+    this.drop(
+      [...this.metas.keys(), ...this.unresolved.keys()].filter(
+        (key) => !channels.includes(key),
+      ),
+    );
     if (channels.length === 0) this.reset();
     else {
       this.resume();
       if (this.valid) void this.resolve();
     }
     this.observer.notify();
+  }
+
+  // Drops all that the log holds of the channels, and what it read across channels.
+  private drop(channels: channel.Key[]): void {
+    this.start = null;
+    this.startRead++;
+    this.startPending = false;
+    this.endPaging();
+    this.entries = this.entries.filter((e) => !channels.includes(e.channelKey));
+    for (const key of channels) {
+      this.metas.get(key)?.unwatch();
+      this.metas.delete(key);
+      this.unresolved.delete(key);
+    }
+  }
+
+  // A read of a deleted channel fails, which would stop the pages of the others.
+  private handleDeleted(key: channel.Key): void {
+    this.drop([key]);
+    this.unresolved.set(key, DELETED);
+    this.resume();
+    void this.resolve();
   }
 
   /** The times the channels store, or null until the oldest is known. */
@@ -580,8 +603,15 @@ export class StreamMultiChannelLog
       results.forEach((r, i) => {
         const key = missing[i];
         if (r.status === "fulfilled") {
-          this.metas.set(key, toMeta(r.value));
+          const unwatch = client.channels.watch(key).onChange((res) => {
+            if (query.Deleted.matches(res)) this.handleDeleted(key);
+          });
+          this.metas.set(key, toMeta(r.value, unwatch));
           this.unresolved.delete(key);
+          return;
+        }
+        if (NotFoundError.matches(r.reason)) {
+          this.unresolved.set(key, DELETED);
           return;
         }
         const definitive = framer.retry.isDefinitive(r.reason);
@@ -906,6 +936,7 @@ export class StreamMultiChannelLog
     this.stopRecheck();
     this.subscription?.close();
     this.subscription = null;
+    this.metas.forEach(({ unwatch }) => unwatch());
     this.metas.clear();
     this.unresolved.clear();
     this.unread = [];
@@ -926,7 +957,7 @@ export class StreamMultiChannelLog
 }
 
 // Returns the older of the oldest sample held and the sample at time.
-const toMeta = (ch: channel.Channel): Meta => {
+const toMeta = (ch: channel.Channel, unwatch: destructor.Destructor): Meta => {
   const stored = ch.isIndex || (ch.index !== 0 && (!ch.virtual || ch.calculated));
   return {
     name: ch.name,
@@ -938,6 +969,7 @@ const toMeta = (ch: channel.Channel): Meta => {
     dropWarned: false,
     exhausted: !stored,
     pageSize: OLDER_PAGE_SIZE,
+    unwatch,
   };
 };
 
