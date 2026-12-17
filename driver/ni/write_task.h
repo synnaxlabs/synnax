@@ -508,17 +508,16 @@ private:
             }
             bool flagged = false;
             auto err = this->hw_writer->write(this->active);
-            if (err.matches(daqmx::WRITE_LATE)) {
+            // After a wait that reports two writes in one tick, DAQmx reports them
+            // again on the next write, and still applies that write at its own tick.
+            if (err.matches(daqmx::WRITE_LATE) ||
+                err.matches(daqmx::MULTIPLE_WRITES_PER_CLOCK)) {
                 flagged = true;
                 err = x::errors::NIL;
             }
             if (!err) {
                 std::ranges::copy(this->active, this->written.begin());
                 auto [wait_late, wait_err] = this->hw_writer->wait(timeout);
-                // A late wait can return before the tick that applies the write, and
-                // DAQmx rejects a second write before that tick.
-                if (wait_late && !wait_err)
-                    wait_err = this->hw_writer->wait(timeout).second;
                 flagged = flagged || wait_late;
                 err = std::move(wait_err);
             }

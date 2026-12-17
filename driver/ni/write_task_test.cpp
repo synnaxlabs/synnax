@@ -1195,7 +1195,7 @@ TEST(WriteTaskSinkTest, testClockedLateBackToBackWriteHoldsMissedTicks) {
     ASSERT_EVENTUALLY_EQ(s.held_warning().message, MISSED_CLOCK_TICKS.message);
     auto third = command(1, 3);
     ASSERT_NIL(s.write(third));
-    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 4);
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 3);
     EXPECT_EQ(s.held_warning(), MISSED_CLOCK_TICKS);
     ASSERT_NIL(s.stop());
     ASSERT_NIL(s.start("", cancel));
@@ -1220,7 +1220,7 @@ TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
     ASSERT_NIL(s.start("", cancel));
     auto fr = command(2, 7);
     ASSERT_NIL(s.write(fr));
-    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 1);
     EXPECT_TRUE(s.held_warning().empty());
     EXPECT_EQ(state_of(s, 12), 7);
     ASSERT_NIL(s.stop());
@@ -1229,44 +1229,51 @@ TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
     EXPECT_EQ(written->at(0), (std::vector<double>{0, 7}));
 }
 
-/// @brief it should wait for the next tick after a late wait before it writes again,
-/// since a late wait can return before the tick that applies the last write.
-TEST(WriteTaskSinkTest, testClockedLateWaitWaitsForTickBeforeNextWrite) {
+/// @brief it should wait once per clocked write when DAQmx flags each wait as late,
+/// since a late wait still returns at the tick that applies the write.
+TEST(WriteTaskSinkTest, testClockedLateWaitWaitsOncePerWrite) {
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>();
+    hw->wait_responses = {{.late = true}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    for (std::size_t i = 1; i <= 3; i++) {
+        auto fr = command(1, static_cast<double>(i));
+        ASSERT_NIL(s.write(fr));
+        ASSERT_EVENTUALLY_EQ(hw->write_call_count.load(), i);
+    }
+    ASSERT_NIL(s.stop());
+    EXPECT_EQ(hw->wait_call_count.load(), 3);
+}
+
+/// @brief it should keep the values of a clocked write that DAQmx reports as a second
+/// write in one tick after a wait that reported it, since DAQmx still applies them.
+TEST(WriteTaskSinkTest, testClockedWriteReportedAsMultipleWritesIsKept) {
     const auto written = std::make_shared<std::vector<std::vector<double>>>();
-    const auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
-    hw->wait_responses = {{.late = true}, {.blocks = true}, {}};
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::MULTIPLE_WRITES_PER_CLOCK, x::errors::NIL}
+    );
     const auto sink = clocked_sink(hw);
     common::Sink &s = *sink;
     x::breaker::Breaker cancel;
     ASSERT_NIL(s.start("", cancel));
     auto first = command(1, 1);
     ASSERT_NIL(s.write(first));
-    ASSERT_TRUE(hw->wait_until_waiting(std::chrono::seconds(5)));
-    auto second = command(1, 2);
-    ASSERT_NIL(s.write(second));
-    EXPECT_EQ(hw->write_call_count.load(), 1);
-    hw->tick();
-    ASSERT_EVENTUALLY_EQ(hw->write_call_count.load(), 2);
-    ASSERT_NIL(s.stop());
-    ASSERT_EQ(written->size(), 2);
-    EXPECT_EQ(written->at(1), (std::vector<double>{2, 0}));
-}
-
-/// @brief it should show an error of the extra wait that follows a late wait, and
-/// return it from the next write.
-TEST(WriteTaskSinkTest, testClockedErrorOfWaitAfterLateWaitShowsAtOnce) {
-    const auto hw = std::make_shared<hardware::mock::Writer<double>>();
-    hw->wait_responses = {{.late = true}, {.error = daqmx::DEVICE_DISCONNECTED}, {}};
-    const auto sink = clocked_sink(hw);
-    common::Sink &s = *sink;
-    x::breaker::Breaker cancel;
-    ASSERT_NIL(s.start("", cancel));
-    auto fr = command(1, 1);
-    ASSERT_NIL(s.write(fr));
-    ASSERT_EVENTUALLY_EQ(s.held_warning().message, "Failed to write commands");
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 1);
+    EXPECT_TRUE(s.held_warning().empty());
+    EXPECT_EQ(state_of(s, 11), 1);
     auto next = command(1, 2);
-    ASSERT_OCCURRED_AS(s.write(next), daqmx::TEMPORARILY_UNREACHABLE);
+    ASSERT_NIL(s.write(next));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
     ASSERT_NIL(s.stop());
+    EXPECT_TRUE(s.held_warning().empty());
+    ASSERT_EQ(written->size(), 2);
+    EXPECT_EQ(written->at(0), (std::vector<double>{1, 0}));
+    EXPECT_EQ(written->at(1), (std::vector<double>{2, 0}));
 }
 
 /// @brief it should write the pending command of a clocked sink before it stops, and
