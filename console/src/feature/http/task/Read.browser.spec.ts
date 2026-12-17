@@ -261,9 +261,10 @@ describe("Read", () => {
     expect(screen.getAllByText("New endpoint").map(treatment)).not.toContain("code");
     expect(screen.getByRole("button", { name: "GET" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "POST" })).toBeTruthy();
-    expect(screen.getByLabelText<HTMLInputElement>(/^Path/).placeholder).toBe(
-      "Path or cURL command",
-    );
+    expect(screen.getByLabelText<HTMLInputElement>(/^Path/).placeholder).toBe("None");
+    expect(
+      screen.getByText("Paste a cURL command to fill in the endpoint."),
+    ).toBeTruthy();
     expect(screen.getByText("Headers")).toBeTruthy();
     expect(screen.getByText("Query parameters")).toBeTruthy();
     expect(screen.queryByText("No endpoint selected")).toBeNull();
@@ -1640,6 +1641,11 @@ describe("cURL", () => {
       as: await createTestClientWithRole(client, "Viewer"),
       taskKey: draft.key,
     });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/a/ }));
+    await screen.findByText("Request");
+    expect(
+      screen.queryByText("Paste a cURL command to fill in the endpoint."),
+    ).toBeNull();
     fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/a/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Copy as cURL" }));
     await waitFor(() =>

@@ -107,6 +107,7 @@ const IdempotentField = ({ path }: { path: deep.Path<WriteEndpoint> }) => {
  */
 const RequestSection = ({ path, server, onChange }: RequestSectionProps) => {
   const ctx = PForm.useContext();
+  const isPreview = Task.useIsPreview();
   const handlePaste = Curl.usePaste(server, ({ body, ...req }) => {
     if (!WRITE_METHODS.has(req.method))
       throw new Error(
@@ -136,6 +137,7 @@ const RequestSection = ({ path, server, onChange }: RequestSectionProps) => {
         path={path.path}
         label="Path"
         padHelpText={false}
+        helpText={isPreview ? undefined : PATH_HELP}
         inputProps={{ ...PATH_INPUT_PROPS, onPaste: handlePaste }}
         onChange={(p) => onChange({ path: p })}
       />
@@ -155,7 +157,9 @@ const RequestSection = ({ path, server, onChange }: RequestSectionProps) => {
   );
 };
 
-const PATH_INPUT_PROPS = { placeholder: "Path or cURL command" } as const;
+const PATH_INPUT_PROPS = { placeholder: "None" } as const;
+
+const PATH_HELP = "Paste a cURL command to fill in the endpoint.";
 
 /** An endpoint whose request body is a message of an ICD. */
 interface ICDEndpoint extends WriteEndpoint {

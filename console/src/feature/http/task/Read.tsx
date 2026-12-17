@@ -133,6 +133,7 @@ const RequestSection: FC<RequestSectionProps> = ({
 }) => {
   const ctx = PForm.useContext();
   const method = PForm.useFieldValue(path.method);
+  const isPreview = Task.useIsPreview();
   const handlePaste = Curl.usePaste(server, (req) => {
     if (!READ_METHODS.has(req.method))
       throw new Error(
@@ -159,6 +160,7 @@ const RequestSection: FC<RequestSectionProps> = ({
         path={path.path}
         label="Path"
         padHelpText={false}
+        helpText={isPreview ? undefined : PATH_HELP}
         inputProps={{ ...PATH_INPUT_PROPS, onPaste: handlePaste }}
       />
       {method === "POST" && (
@@ -186,7 +188,9 @@ const RequestSection: FC<RequestSectionProps> = ({
   );
 };
 
-const PATH_INPUT_PROPS = { placeholder: "Path or cURL command" } as const;
+const PATH_INPUT_PROPS = { placeholder: "None" } as const;
+
+const PATH_HELP = "Paste a cURL command to fill in the endpoint.";
 
 const REQUEST_BODY_INPUT_PROPS = {
   placeholder: "None",

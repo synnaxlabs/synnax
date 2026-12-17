@@ -737,6 +737,9 @@ describe("cURL", () => {
   it("should fill in an endpoint from a cURL command pasted into its path", async () => {
     const { draft, statuses } = await renderCapturing();
     await addEndpoint();
+    expect(
+      screen.getByText("Paste a cURL command to fill in the endpoint."),
+    ).toBeTruthy();
     pasteText(
       screen.getByLabelText(/^Path/),
       "curl -X PUT 'https://api.example.com/valve?id=3' -H 'X-Unit: 1'",
