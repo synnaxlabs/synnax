@@ -339,8 +339,9 @@ class Forwarder {
     /// MAX_UNCONFIRMED_BYTES unless fewer than MIN_UNCONFIRMED_FRAMES. The confirmed
     /// frames of small and mid-size frames then fit in spent, so the task thread reuses
     /// them. A commit stops sends for a round trip, so large frames commit once per
-    /// MIN_UNCONFIRMED_FRAMES, or once per UNCONFIRMED_SHARE of the budget when that
-    /// comes first, as the budget does not count these frames.
+    /// MIN_UNCONFIRMED_FRAMES, or once the frames that all forwarders of the budget
+    /// hold this way reach a 1/UNCONFIRMED_SHARE part of it, as the budget does not
+    /// count them.
     static constexpr size_t MAX_UNCONFIRMED_BYTES = MAX_SPENT_BYTES;
     static constexpr size_t MAX_UNCONFIRMED_FRAMES = 1024;
     static constexpr size_t MIN_UNCONFIRMED_FRAMES = 16;
@@ -1326,6 +1327,7 @@ class Forwarder {
             if (std::holds_alternative<x::telem::Frame>(entry.op))
                 this->sent.push_back(std::move(entry));
         this->unconfirmed.clear();
+        this->budget->release_sent(this->unconfirmed_bytes);
         this->unconfirmed_bytes = 0;
         this->confirmed_at = std::chrono::steady_clock::now();
     }
@@ -1354,7 +1356,7 @@ class Forwarder {
         if (frames < std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
             (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
              (frames < MIN_UNCONFIRMED_FRAMES &&
-              this->unconfirmed_bytes < this->budget->size() / UNCONFIRMED_SHARE)) &&
+              this->budget->held_sent() < this->budget->size() / UNCONFIRMED_SHARE)) &&
             std::chrono::steady_clock::now() - this->confirmed_at <
                 this->commit_interval)
             return x::errors::NIL;
@@ -1421,6 +1423,7 @@ class Forwarder {
             this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
             this->queue_ops.fetch_add(1, std::memory_order_relaxed);
             this->unconfirmed_bytes -= entry.bytes;
+            this->budget->release_sent(entry.bytes);
             this->queue.push_front(std::move(entry));
         }
         this->unconfirmed.erase(
@@ -2896,6 +2899,7 @@ class Forwarder {
                 this->confirm();
             else {
                 this->unconfirmed_bytes += entry.bytes;
+                this->budget->hold_sent(entry.bytes);
                 this->unconfirmed.push_back(std::move(entry));
             }
             this->batch.pop_front();

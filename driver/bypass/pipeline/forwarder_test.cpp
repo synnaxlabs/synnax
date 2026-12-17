@@ -943,10 +943,43 @@ TEST(ForwarderTest, CommitsLargeFramesWithinAShareOfTheBudget) {
             ASSERT_NIL(forwarder.write(fr));
         }
         ASSERT_EVENTUALLY_EQ(server->written.load(), 4);
-        if (small) ASSERT_EVENTUALLY_EQ(server->live_commits.load(), 1);
+        if (small) { ASSERT_EVENTUALLY_EQ(server->live_commits.load(), 1); }
         ASSERT_NIL(forwarder.close());
-        if (!small) ASSERT_EQ(server->live_commits.load(), 0);
+        if (!small) { ASSERT_EQ(server->live_commits.load(), 0); }
     }
+}
+
+/// @brief it should count the large live frames that wait for a commit across the
+/// forwarders of a budget, so many forwarders stay within a share of it.
+TEST(ForwarderTest, CommitsLargeFramesWithinAShareOfASharedBudget) {
+    const auto budget = std::make_shared<Budget>(size_t{16} * 1024 * 1024);
+    const auto first = std::make_shared<GatedFactory>();
+    const auto second = std::make_shared<GatedFactory>();
+    first->allow(1000);
+    second->allow(1000);
+    const ForwarderConfig cfg{.budget = budget, .commit_interval = x::telem::HOUR};
+    Forwarder a(first, {.channels = {1}}, cfg);
+    Forwarder b(second, {.channels = {1}}, cfg);
+    for (size_t i = 0; i < 4; i++) {
+        auto fr = x::telem::Frame(
+            1,
+            x::telem::Series(std::vector<float>(40000, static_cast<float>(i)))
+        );
+        ASSERT_NIL(a.write(fr));
+    }
+    ASSERT_EVENTUALLY_EQ(first->written.load(), 4);
+    for (size_t i = 0; i < 4; i++) {
+        auto fr = x::telem::Frame(
+            1,
+            x::telem::Series(std::vector<float>(40000, static_cast<float>(i)))
+        );
+        ASSERT_NIL(b.write(fr));
+    }
+    ASSERT_EVENTUALLY_EQ(second->live_commits.load(), 1);
+    ASSERT_NIL(a.close());
+    ASSERT_NIL(b.close());
+    ASSERT_EQ(first->live_commits.load(), 0);
+    ASSERT_EQ(budget->held_sent(), 0);
 }
 
 /// @brief it should not wait for space that another forwarder holds through a Core
