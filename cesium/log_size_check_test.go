@@ -361,7 +361,7 @@ func checkRepairHead(fs xfs.FS, keys []cesium.ChannelKey, n, size int) {
 	h, snapshot := MustSucceed2(checkpoint.Read(fs, 2))
 	seen := 0
 	for _, ch := range snapshot.Channels {
-		if ch.Key < uint32(keys[0]) || ch.Key > uint32(keys[len(keys)-1]) {
+		if ch.Key < keys[0] || ch.Key > keys[len(keys)-1] {
 			continue
 		}
 		for seg := range ch.All() {
@@ -387,8 +387,9 @@ func checkRepairHead(fs xfs.FS, keys []cesium.ChannelKey, n, size int) {
 		if _, restart := rec.(*log.Restart); restart {
 			break
 		}
-		Expect(rec).To(BeAssignableToTypeOf(&log.Tombstone{}))
-		cut = append(cut, cesium.ChannelKey(rec.(*log.Tombstone).Key))
+		ts, isTombstone := rec.(*log.Tombstone)
+		Expect(isTombstone).To(BeTrue(), "%T", rec)
+		cut = append(cut, ts.Key)
 	}
 	Expect(cut).To(ConsistOf(keys))
 	Expect(cut[len(cut)-1]).To(Equal(keys[0]))
