@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
@@ -32,6 +33,20 @@ bool owns(
     const ::service::status::pb::Status &status
 ) {
     return synnax::resource::ID::from_proto(status.owner()).first == owner;
+}
+
+/// @brief waits up to timeout for beats to reach count.
+void await_beats(
+    const std::atomic<int> &beats,
+    const int count,
+    const std::chrono::seconds timeout = std::chrono::seconds(5)
+) {
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        beats.load(),
+        count,
+        timeout,
+        std::chrono::milliseconds(10)
+    );
 }
 
 /// @brief reads statuses until match returns true for one, a read fails, or timeout
@@ -465,12 +480,7 @@ TEST(stateTests, ResendsTaskStatusesUntilTheyReachTheCore) {
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 1 fails, the re-send after beat 2 fails, beat 3 re-sends, and beat 4 sends
     // nothing. Beat 5 starts once beat 4 is done.
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        transport->beats.load(),
-        5,
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(10)
-    );
+    await_beats(transport->beats, 5, std::chrono::seconds(10));
     EXPECT_EQ(transport->task_writes.load(), 3);
 }
 
@@ -490,12 +500,7 @@ TEST(stateTests, ResendsTaskStatusesOnlyWhenTheCoreCancelsAHeartbeat) {
         Task hb(rack, state_task(), ctx);
         x::defer::defer stop([&hb]() { hb.stop(false); });
         // Beat 1 fails. Beat 3 starts once beat 2 is done.
-        ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-            transport->beats.load(),
-            3,
-            std::chrono::seconds(10),
-            std::chrono::milliseconds(10)
-        );
+        await_beats(transport->beats, 3, std::chrono::seconds(10));
         EXPECT_EQ(transport->task_writes.load(), writes) << err;
     }
 }
@@ -511,12 +516,7 @@ TEST(stateTests, ResendsTaskStatusesAfterALateHeartbeat) {
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 2 is late and re-sends, and beat 3 sends nothing. Beat 4 starts once beat 3
     // is done.
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        transport->beats.load(),
-        4,
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(10)
-    );
+    await_beats(transport->beats, 4, std::chrono::seconds(10));
     EXPECT_EQ(transport->task_writes.load(), 2);
 }
 
@@ -531,12 +531,7 @@ TEST(stateTests, ResendsTaskStatusesAfterAFailedWrite) {
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 1 re-sends the started status, and beat 2 sends nothing. Beat 3 starts once
     // beat 2 is done.
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        transport->beats.load(),
-        3,
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(10)
-    );
+    await_beats(transport->beats, 3, std::chrono::seconds(10));
     EXPECT_EQ(transport->task_writes.load(), 2);
 }
 
@@ -551,12 +546,7 @@ TEST(stateTests, RetriesAFailedResend) {
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 1 fails its re-send, beat 2 repairs it, and beat 3 sends nothing. Beat 4
     // starts once beat 3 is done.
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        transport->beats.load(),
-        4,
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(10)
-    );
+    await_beats(transport->beats, 4, std::chrono::seconds(10));
     EXPECT_EQ(transport->task_writes.load(), 3);
 }
 
@@ -613,12 +603,7 @@ TEST(stateTests, ReportsHealth) {
         }
     );
     x::defer::defer stop([&hb]() { hb.stop(false); });
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        transport->beats.load(),
-        1,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    await_beats(transport->beats, 1);
     const auto beat = transport->last_beat();
     EXPECT_EQ(beat.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(beat.message, "Driver 0.59.3 cannot work with Core 0.60.1");
@@ -644,24 +629,14 @@ TEST(stateTests, ReportsRaisedAlert) {
     );
     Task hb(rack, state_task(), ctx, Health{}, {alert});
     x::defer::defer stop([&hb]() { hb.stop(false); });
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        transport->beats.load(),
-        1,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    await_beats(transport->beats, 1);
     const auto raised = transport->last_beat();
     EXPECT_EQ(raised.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(raised.message, "Outbox stuck");
     EXPECT_EQ(raised.description, "The Core has not taken a set.");
     alert->clear();
     const auto beats = transport->beats.load();
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        transport->beats.load(),
-        beats + 2,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    await_beats(transport->beats, beats + 2);
     EXPECT_EQ(transport->last_beat().message, "Driver is running");
 }
 
@@ -747,12 +722,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     const auto ctx = create_context(client, rack.key);
     Task hb(rack, state_task(), ctx);
     x::defer::defer stop([&hb]() { hb.stop(false); });
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        transport->beats.load(),
-        1,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    await_beats(transport->beats, 1);
     const auto warned = transport->last_beat();
     EXPECT_EQ(warned.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(warned.message, "Clock out of sync with the Core");
@@ -763,12 +733,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     skewed->skew = 0;
     client->connectivity->check();
     const auto beats = transport->beats.load();
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        transport->beats.load(),
-        beats + 2,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    await_beats(transport->beats, beats + 2);
     const auto cleared = transport->last_beat();
     EXPECT_EQ(cleared.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(cleared.message, "Driver is running");
@@ -876,12 +841,7 @@ TEST(stateTests, WritesOnlyTheRackStatusWhileHeld) {
     );
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 3 starts once beat 2 is done.
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        beats->beats.load(),
-        3,
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(10)
-    );
+    await_beats(beats->beats, 3, std::chrono::seconds(10));
     const auto held = beats->last_beat();
     EXPECT_EQ(held.variant, ::synnax::status::VARIANT_ERROR);
     EXPECT_EQ(held.message, "Driver needs an update");
