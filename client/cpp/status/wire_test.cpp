@@ -142,6 +142,30 @@ TEST(StatusWireTest, SetBatchTypedDetails) {
     EXPECT_EQ(statuses[1].details, (Details{.device = "b", .code = 2}));
 }
 
+/// @brief it should leave the batch at its size when the Core returns more statuses
+/// than it was sent.
+TEST(StatusWireTest, SetBatchExtraResponseStatuses) {
+    std::vector statuses{
+        sample(Details{.device = "a", .code = 1}),
+        sample(Details{.device = "b", .code = 2}),
+    };
+    const auto pb = ASSERT_NIL_P(statuses[0].to_proto());
+    auto set = std::make_shared<MockSet>(echo({pb, pb, pb}), x::errors::NIL);
+    ASSERT_NIL(client_of(set).set(statuses));
+    ASSERT_EQ(statuses.size(), 2);
+    EXPECT_EQ(statuses[1].details, (Details{.device = "a", .code = 1}));
+}
+
+/// @brief it should leave a JSON batch at its size when the Core returns more
+/// statuses than it was sent.
+TEST(StatusWireTest, SetJSONBatchExtraResponseStatuses) {
+    std::vector statuses{sample(x::json::json()), sample(x::json::json())};
+    const auto pb = ASSERT_NIL_P(statuses[0].to_proto());
+    auto set = std::make_shared<MockSet>(echo({pb, pb, pb}), x::errors::NIL);
+    ASSERT_NIL(client_of(set).set(statuses));
+    ASSERT_EQ(statuses.size(), 2);
+}
+
 /// @brief it should name the status whose variant does not convert.
 TEST(StatusWireTest, SetBatchBadVariant) {
     std::vector statuses{sample(Details{})};
