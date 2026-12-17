@@ -101,7 +101,7 @@ export const XAxisChannelSelect = ({
   // fetched before the dispatch.
   const handleChange = (key: channel.Key | null) =>
     handleError(async () => {
-      if (key == null)
+      if (key == null || key === 0)
         return dispatch(
           lineplot.setXChannel(lineplot.xChannelPayload(undefined, kind)),
         );
@@ -113,7 +113,7 @@ export const XAxisChannelSelect = ({
   return (
     <Input.Item x label={LinePlot.axisLabel(axisKey)} {...rest} grow>
       <Channel.SelectSingle
-        value={value}
+        value={value ?? 0}
         onChange={handleChange}
         allowNone
         query={SEARCH_QUERY}

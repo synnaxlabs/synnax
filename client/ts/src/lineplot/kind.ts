@@ -10,8 +10,8 @@
 import { DataType } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { type SetXChannelPayload } from "@/lineplot/actions.gen";
-import { type XAxisKind } from "@/lineplot/types.gen";
+import type { SetXChannelPayload } from "@/lineplot/actions.gen";
+import type { XAxisKind } from "@/lineplot/types.gen";
 
 /**
  * @returns the x-axis kind for an x channel of the given data type, or for no channel
@@ -36,4 +36,7 @@ export const xAxisKindOf = (
 export const xChannelPayload = (
   ch: { key: channel.Key; dataType: DataType } | undefined,
   prev?: XAxisKind,
-): SetXChannelPayload => ({ channel: ch?.key, kind: xAxisKindOf(ch?.dataType, prev) });
+): SetXChannelPayload => ({
+  channel: ch?.key,
+  kind: xAxisKindOf(ch?.dataType, prev),
+});
