@@ -193,6 +193,20 @@ describe("Symbol form", () => {
       ]);
     });
 
+    it("sets the nominal speed of a pump without exposing a lower bound", async () => {
+      const { findByLabelText, queryByLabelText, value } = await render({
+        spec: { type: "builtin", name: "pump" },
+      });
+      commit(await findByLabelText("Nominal"), "20");
+      expect(queryByLabelText("Range start")).toBeNull();
+      expect(value(path.states)).toEqual([
+        schematic.stateBindingZ.parse({
+          key: "rate",
+          bounds: { lower: 0, upper: 20 },
+        }),
+      ]);
+    });
+
     it("should replace the range of a number state", async () => {
       const { findByLabelText, value } = await render({ spec: heater });
       commit(await findByLabelText("Range end"), "50");

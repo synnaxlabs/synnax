@@ -24,6 +24,7 @@ var (
 	NormallyOpenValveKey = uuid.MustParse("18dd0627-e014-4c38-9fc8-cd077bdf3888")
 	PumpKey              = uuid.MustParse("21709d6c-c7a8-41ca-89d0-6e946236491e")
 	SwitchKey            = uuid.MustParse("d396f0f9-46ba-45a3-b9b5-36fc8b610625")
+	LineContentsKey      = uuid.MustParse("9378b5d6-2281-49e9-ba44-98eff63d2cec")
 	LightKey             = uuid.MustParse("ed3c515d-10eb-468a-95bf-15b6204bb5f2")
 )
 
@@ -63,6 +64,16 @@ func Builtins() []Enumeration {
 		twoState(PumpKey, "Pump", stopped, running),
 		twoState(SwitchKey, "Switch", off, on),
 		twoState(LightKey, "Light", off, on),
+		{
+			Key:  LineContentsKey,
+			Name: "Line contents",
+			Entries: []Entry{
+				{Key: "empty", Value: 0, Name: "Empty"},
+				{Key: "gas", Value: 1, Name: "Gas"},
+				{Key: "liquid", Value: 2, Name: "Liquid"},
+				{Key: "two_phase", Value: 3, Name: "Two phase"},
+			},
+		},
 	}
 }
 

@@ -1,0 +1,26 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The channel and the value share a slot as wide as a channel select, so a switch of
+   the source moves nothing. */
+.pluto-binding__source {
+    min-width: 64rem;
+
+    & > * {
+        width: var(--pluto-control-width, auto);
+    }
+}
+
+/* An entry select lines up with the enumeration select above it and with the channel
+   select it replaces. */
+.pluto-binding__entry {
+    --pluto-control-width: 64rem;
+}

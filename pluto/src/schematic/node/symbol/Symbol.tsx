@@ -27,6 +27,7 @@ import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Toggle } from "@/schematic/node/common/toggle";
+import { Pumps } from "@/schematic/node/pumps";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
@@ -338,7 +339,13 @@ export const Node = ({
         mirrored={mirrored}
         scale={scale}
         motionDisabled={motionDisabled}
-        value={value}
+        value={
+          config.spec.type === "builtin" &&
+          config.spec.name in Pumps.BUILTINS &&
+          bound.spec != null
+            ? Pumps.displayValues(bound.spec, value)
+            : value
+        }
         defaulted={bind.defaulted(states)}
         readings={bind.stateReadings(states, readings)}
         onClick={onClick}

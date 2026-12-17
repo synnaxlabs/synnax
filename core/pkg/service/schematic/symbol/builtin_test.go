@@ -275,6 +275,20 @@ var _ = Describe("Builtins", func() {
 		Expect(b.Commands).To(BeEmpty())
 	})
 
+	DescribeTable("Should report both state and rate on pumps", func(name string) {
+		b := builtin(name)
+		Expect(b.States).To(HaveLen(2))
+		Expect(enumerationOf(b.States[0])).To(HaveValue(Equal(enumeration.PumpKey)))
+		Expect(b.States[1]).To(Equal(symbol.BuiltinNumber("rate", "Rate")))
+		Expect(commandNames(b)).To(Equal([]string{"Stop", "Start"}))
+		for i, c := range b.Commands {
+			Expect(c.State).To(HaveValue(Equal("active")))
+			Expect(
+				c.Value.Variant,
+			).To(Equal(symbol.FixedCommandValue{Value: float64(i)}))
+		}
+	}, Entry("pump", "pump"), Entry("compressor", "turbo_compressor"))
+
 	DescribeTable(
 		"Should name the commands of each family",
 		func(name string, want shipped) {
@@ -298,11 +312,6 @@ var _ = Describe("Builtins", func() {
 			"normally open valve",
 			"normally_open_solenoid_valve",
 			shipped{enumeration.NormallyOpenValveKey, "Open", "Close"},
-		),
-		Entry(
-			"pump",
-			"turbo_compressor",
-			shipped{enumeration.PumpKey, "Stop", "Start"},
 		),
 		Entry(
 			"agitator",
