@@ -63,7 +63,7 @@ func newMessageTarget(
 	if err != nil {
 		return nil, errors.Wrap(err, path)
 	}
-	if err = validateTopic(target.Topic); err != nil {
+	if err := validateTopic(target.Topic); err != nil {
 		return nil, err
 	}
 	payloads, err := c.Payloads(target.Message, target.ICD, path)

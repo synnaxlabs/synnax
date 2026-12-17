@@ -463,10 +463,10 @@ func (e *Engine) read(
 		data.SetBounds(span)
 		if data.SeekFirst() && data.Next(span.Span()) {
 			fr = fr.Extend(data.Value())
-		} else if err = data.Error(); err != nil {
+		} else if err := data.Error(); err != nil {
 			return err
 		}
-		if err = fn(fr); err != nil {
+		if err := fn(fr); err != nil {
 			return err
 		}
 	}

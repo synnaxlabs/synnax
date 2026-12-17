@@ -199,7 +199,7 @@ var WriteMigration = migrate.New(
 				if err != nil {
 					return errors.Wrapf(err, "config %s", old.Key)
 				}
-				if err = tx.Set(ctx, StagedTargetsKVKey(cfg.Key), b); err != nil {
+				if err := tx.Set(ctx, StagedTargetsKVKey(cfg.Key), b); err != nil {
 					return err
 				}
 				cfg.Inline = nil

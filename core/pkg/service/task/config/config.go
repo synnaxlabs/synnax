@@ -603,7 +603,7 @@ func (s *Service[T, E]) Hash(
 	h := content.NewHash()
 	s.cfg.HashEntry(e, &h)
 	if s.cfg.HashReferences != nil {
-		if err = s.cfg.HashReferences(ctx, snap, e, &h); err != nil {
+		if err := s.cfg.HashReferences(ctx, snap, e, &h); err != nil {
 			return "", err
 		}
 	}
