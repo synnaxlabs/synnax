@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -268,6 +269,7 @@ func (p *placer) stop(err error) {
 // wrote and did not commit, or else on the next alignment of that writer, as the old
 // layout does. With no such writer, it leaves the sample with no place.
 func (p *placer) locate(ctx context.Context) error {
+	var readErr error
 	for range maxLocates {
 		var before state.Cursor
 		live := false
@@ -288,20 +290,27 @@ func (p *placer) locate(ctx context.Context) error {
 		if !live {
 			return nil
 		}
-		at, found, readErr := p.e.uncommittedStamp(ctx, p.clock, before, p.start)
+		at, found, err := p.e.uncommittedStamp(p.clock, before, p.start)
+		readErr = err
 		after, live, err := p.st.Cursor(p.start)
 		if err != nil {
 			return err
 		}
-		if !live || !after.Same(before) {
+		if !live || !after.Same(before) || readErr != nil {
 			continue
 		}
-		if readErr != nil || !found {
+		if !found {
 			at = after.Next
 		}
 		p.ahead, p.anchor = true, at
 		p.started, p.next, p.from = true, at, p.start
 		return nil
+	}
+	if readErr != nil {
+		p.e.errorHandler(channel.Wrap(p.clock, errors.Wrap(
+			readErr,
+			"failed to read the stamps that the writer of the clock did not commit",
+		)))
 	}
 	cursor, live, err := p.st.Cursor(p.start)
 	if err != nil || !live {
@@ -313,8 +322,10 @@ func (p *placer) locate(ctx context.Context) error {
 }
 
 // maxLocates bounds the tries of locate that a commit or a new segment of the writer
-// of the clock makes stale, before the first sample takes the next alignment of that
-// writer. The first commit of the samples checks the stamp there, so a stale try never
+// of the clock makes stale, or that fail to read its uncommitted stamps while it copies
+// them to a new segment, before the first sample takes the next alignment of that
+// writer. locate reports a read failure of its last try to the error handler. The first
+// commit of the samples checks the stamp there, so a stale try never
 // stores a sample under another stamp.
 const maxLocates = 5
 
@@ -393,7 +404,6 @@ func (p *placer) unstoredAt(k uint32) (telem.Alignment, error) {
 // or when the cursor does not place those stamps in one segment and stretch. The stamps
 // have no checksum yet, so it reads them as stored, with no check.
 func (e *engine) uncommittedStamp(
-	ctx context.Context,
 	clock ChannelKey,
 	cursor state.Cursor,
 	at telem.TimeStamp,
@@ -414,7 +424,7 @@ func (e *engine) uncommittedStamp(
 	}
 	k := sort.Search(n, func(i int) bool { return err != nil || stamp(i) >= at })
 	found := err == nil && k < n && stamp(k) == at
-	if err = errors.Join(err, h.Close(), ctx.Err()); err != nil {
+	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, false, err
 	}
 	return from.AddSamples(uint32(k)), found, nil

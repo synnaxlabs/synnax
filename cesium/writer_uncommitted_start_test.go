@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -24,15 +25,19 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 		db     *cesium.DB
 		idx, d cesium.ChannelKey
 	)
-	setup := func(ctx SpecContext, opts ...cesium.Option) {
+	setupOn := func(ctx SpecContext, fsys fs.FS, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
+		db = mustOpenDBOnFS(ctx, fsys, opts...)
 		idx, d = GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 			cesium.Channel{Key: d, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
+	}
+	setup := func(ctx SpecContext, opts ...cesium.Option) {
+		GinkgoHelper()
+		setupOn(ctx, fs.NewMem(), opts...)
 	}
 	open := func(ctx SpecContext, key cesium.ChannelKey, start int) *cesium.Writer {
 		GinkgoHelper()
@@ -134,4 +139,32 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 		Entry("in the old layout"),
 		Entry("in the pointer log layout", cesium.WithPointerLog()),
 	)
+
+	It("Should report a failed read of the uncommitted stamps and store no sample "+
+		"under another stamp", func(ctx SpecContext) {
+		faulty := WrapFaultyFS(fs.NewMem())
+		errs := make(chan error, 16)
+		setupOn(ctx, faulty, cesium.WithPointerLog(), cesium.WithErrorHandler(
+			func(err error) {
+				select {
+				case errs <- err:
+				default:
+				}
+			},
+		))
+		clock := open(ctx, idx, 10)
+		stamp(ctx, clock, 10, 11)
+		w := open(ctx, d, 10)
+		faulty.SetOptions(WithFailReadAt())
+		data(ctx, w, 10, 11)
+		faulty.SetOptions()
+		Expect(errs).To(Receive(SatisfyAll(
+			MatchError(ErrFault),
+			MatchError(ContainSubstring("did not commit")),
+		)))
+		mustCommit(ctx, clock)
+		closeAll(ctx, clock, w)
+		series := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(10, 12), d)).Get(d)
+		Expect(series.Series).To(BeEmpty())
+	})
 })
