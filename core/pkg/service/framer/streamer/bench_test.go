@@ -20,9 +20,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	calcsvc "github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
@@ -38,7 +40,6 @@ import (
 )
 
 type benchStreamerEnv struct {
-	ctx         context.Context
 	node        testutil.Node
 	closer      io.MultiCloser
 	stopCalc    func() error
@@ -61,7 +62,10 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	RegisterTestingT(b)
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
-	groupSvc, err := group.OpenService(ctx, group.ServiceConfig{DB: node.DB})
+	groupSvc, err := group.OpenService(
+		ctx,
+		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+	)
 	groupSvc = mustOpen(b, "group service", groupSvc, err)
 	labelSvc, err := label.OpenService(ctx, label.ServiceConfig{DB: node.DB})
 	labelSvc = mustOpen(b, "label service", labelSvc, err)
@@ -70,11 +74,19 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	channelSvc, err := channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	})
 	channelSvc = mustOpen(b, "channel service", channelSvc, err)
+	calcSvc, err := calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
+		DB:      node.DB,
+		Channel: channelSvc,
+		Framer:  node.Framer,
+	})
+	calcSvc = mustOpen(b, "calculation record service", calcSvc, err)
 	writerSvc, err := writer.NewService(writer.ServiceConfig{
 		DB:      node.DB,
 		Framer:  node.Framer,
@@ -82,9 +94,11 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	})
 	writerSvc = mustOpen(b, "writer service", writerSvc, err)
 	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
-		DB:      node.DB,
-		Channel: channelSvc,
-		Status:  statusSvc,
+		DB:          node.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groupSvc,
 	})
 	channelGraph = mustOpen(b, "channel calculation graph", channelGraph, err)
 	calc, err := calculation.OpenService(ctx, calculation.ServiceConfig{
@@ -92,6 +106,7 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		Framer:       node.Framer,
 		Writer:       writerSvc,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	})
 	calc = mustOpen(b, "calculation service", calc, err)
@@ -102,14 +117,24 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	})
 	streamerSvc = mustOpen(b, "streamer service", streamerSvc, err)
 	return &benchStreamerEnv{
-		ctx:  ctx,
 		node: node,
 		closer: io.MultiCloser{
-			calc, channelSvc, statusSvc, labelSvc, groupSvc, node,
+			node,
+			groupSvc,
+			labelSvc,
+			statusSvc,
+			channelSvc,
+			calcSvc,
+			channelGraph,
+			calc,
+		},
+		channelSvc: channelSvc,
+		creator: calctestutil.Creator{
+			DB:          node.DB,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
 		},
 		stopCalc:    xtestutil.GoRun(ctx, calc.Run),
-		channelSvc:  channelSvc,
-		creator:     calctestutil.Creator{DB: node.DB, Channel: channelSvc},
 		streamerSvc: streamerSvc,
 	}
 }
@@ -129,13 +154,14 @@ func (e *benchStreamerEnv) createVirtualChannel(
 	name string,
 ) *channel.Channel {
 	b.Helper()
+	ctx := b.Context()
 	ch := &channel.Channel{
 		Name:     name,
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(e.ctx, ch)
+	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).Create(ctx, ch)
 	}); err != nil {
 		b.Fatalf("failed to create channel: %v", err)
 	}
@@ -148,13 +174,14 @@ func (e *benchStreamerEnv) createIndexedChannels(
 	numDataChannels int,
 ) (*channel.Channel, []*channel.Channel) {
 	b.Helper()
+	ctx := b.Context()
 	indexCh := &channel.Channel{
 		Name:     prefix + "_time",
 		DataType: telem.TimestampT,
 		IsIndex:  true,
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(e.ctx, indexCh)
+	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).Create(ctx, indexCh)
 	}); err != nil {
 		b.Fatalf("failed to create index channel: %v", err)
 	}
@@ -165,8 +192,8 @@ func (e *benchStreamerEnv) createIndexedChannels(
 			DataType:   telem.Float32T,
 			LocalIndex: indexCh.LocalKey,
 		}
-		if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-			return e.channelSvc.NewWriter(tx).Create(e.ctx, dataChannels[i])
+		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.channelSvc.NewWriter(tx).Create(ctx, dataChannels[i])
 		}); err != nil {
 			b.Fatalf("failed to create data channel: %v", err)
 		}
@@ -179,7 +206,8 @@ func (e *benchStreamerEnv) createCalculation(
 	name, expression string,
 ) *channel.Channel {
 	b.Helper()
-	calc, err := e.creator.Create(e.ctx, calctestutil.Calculation{
+	ctx := b.Context()
+	calc, err := e.creator.Create(ctx, calctestutil.Calculation{
 		Name:       name,
 		DataType:   telem.Float32T,
 		Expression: expression,
@@ -208,7 +236,8 @@ func (e *benchStreamerEnv) openPipeline(
 	settle time.Duration,
 ) *benchPipeline {
 	b.Helper()
-	w, err := e.node.Framer.OpenWriter(e.ctx, framer.WriterConfig{
+	ctx := b.Context()
+	w, err := e.node.Framer.OpenWriter(ctx, framer.WriterConfig{
 		Start:          telem.SecondTS,
 		Keys:           writerKeys,
 		ControlSubject: testSubject,
@@ -218,13 +247,13 @@ func (e *benchStreamerEnv) openPipeline(
 	}
 	p := &benchPipeline{w: w}
 	cfg.SendOpenAck = true
-	s, err := e.streamerSvc.New(e.ctx, cfg)
+	s, err := e.streamerSvc.New(ctx, cfg)
 	if err != nil {
 		p.closeWriter(b)
 		b.Fatalf("failed to create streamer: %v", err)
 	}
 	var sCtx signal.Context
-	sCtx, p.cancel = signal.Isolated()
+	sCtx, p.cancel = signal.WithCancel(ctx)
 	p.inlet, p.outlet = confluencetestutil.Attach(s)
 	s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	<-p.outlet.Outlet()
@@ -262,56 +291,43 @@ func (p *benchPipeline) writeAndAwait(b *testing.B, fr frame.Frame, iteration in
 func BenchmarkStreamerCalc_Throughput(b *testing.B) {
 	env := newBenchStreamerEnv(b)
 	defer env.close(b)
+	env.benchVirtual(b, "throughput", 100, 0)
+}
 
-	ch := env.createVirtualChannel(b, "throughput")
+// benchVirtual writes frames of samples values to a new virtual channel named name and
+// measures the rate at which a streamer with the given downsample factor receives them.
+func (e *benchStreamerEnv) benchVirtual(
+	b *testing.B,
+	name string,
+	samples int,
+	factor uint32,
+) {
+	b.Helper()
+	ch := e.createVirtualChannel(b, name)
 	keys := []channel.Key{ch.Key()}
-
-	w, err := env.node.Framer.OpenWriter(env.ctx, framer.WriterConfig{
-		Start:          telem.SecondTS,
-		Keys:           keys,
-		ControlSubject: testSubject,
-	})
-	if err != nil {
-		b.Fatalf("failed to open writer: %v", err)
-	}
-	defer func() {
-		if err := w.Close(); err != nil {
-			b.Errorf("failed to close writer: %v", err)
-		}
-	}()
-
-	s, err := env.streamerSvc.New(env.ctx, streamer.Config{
-		Keys:        keys,
-		SendOpenAck: true,
-	})
-	if err != nil {
-		b.Fatalf("failed to create streamer: %v", err)
-	}
-
-	sCtx, cancel := signal.Isolated()
-	defer cancel()
-	inlet, outlet := confluencetestutil.Attach(s)
-	s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	<-outlet.Outlet()
-	time.Sleep(5 * time.Millisecond)
-
-	data := make([]float32, 100)
-	for j := range 100 {
+	p := e.openPipeline(
+		b,
+		keys,
+		streamer.Config{Keys: keys, DownsampleFactor: factor},
+		5*time.Millisecond,
+	)
+	defer p.close(b)
+	data := make([]float32, samples)
+	for j := range samples {
 		data[j] = float32(j)
 	}
 	fr := frame.NewUnary(ch.Key(), telem.NewSeriesV(data...))
-
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		if _, err := w.Write(fr); err != nil {
+		if _, err := p.w.Write(fr); err != nil {
 			b.Fatalf("failed to write: %v", err)
 		}
-		<-outlet.Outlet()
+		<-p.outlet.Outlet()
 	}
 	b.StopTimer()
-	inlet.Close()
-	b.ReportMetric(float64(100*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	p.inlet.Close()
+	b.ReportMetric(float64(samples*b.N)/b.Elapsed().Seconds(), "samples/sec")
 }
 
 func BenchmarkStreamerCalc_WithDownsample(b *testing.B) {
@@ -319,57 +335,7 @@ func BenchmarkStreamerCalc_WithDownsample(b *testing.B) {
 		b.Run(fmt.Sprintf("factor=%d", factor), func(b *testing.B) {
 			env := newBenchStreamerEnv(b)
 			defer env.close(b)
-
-			ch := env.createVirtualChannel(b, fmt.Sprintf("ds%d", factor))
-			keys := []channel.Key{ch.Key()}
-
-			w, err := env.node.Framer.OpenWriter(env.ctx, framer.WriterConfig{
-				Start:          telem.SecondTS,
-				Keys:           keys,
-				ControlSubject: testSubject,
-			})
-			if err != nil {
-				b.Fatalf("failed to open writer: %v", err)
-			}
-			defer func() {
-				if err := w.Close(); err != nil {
-					b.Errorf("failed to close writer: %v", err)
-				}
-			}()
-
-			s, err := env.streamerSvc.New(env.ctx, streamer.Config{
-				Keys:             keys,
-				SendOpenAck:      true,
-				DownsampleFactor: factor,
-			})
-			if err != nil {
-				b.Fatalf("failed to create streamer: %v", err)
-			}
-
-			sCtx, cancel := signal.Isolated()
-			defer cancel()
-			inlet, outlet := confluencetestutil.Attach(s)
-			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-			<-outlet.Outlet()
-			time.Sleep(5 * time.Millisecond)
-
-			data := make([]float32, 1000)
-			for j := range 1000 {
-				data[j] = float32(j)
-			}
-			fr := frame.NewUnary(ch.Key(), telem.NewSeriesV(data...))
-
-			b.ReportAllocs()
-			b.ResetTimer()
-			for range b.N {
-				if _, err := w.Write(fr); err != nil {
-					b.Fatalf("failed to write: %v", err)
-				}
-				<-outlet.Outlet()
-			}
-			b.StopTimer()
-			inlet.Close()
-			b.ReportMetric(float64(1000*b.N)/b.Elapsed().Seconds(), "samples/sec")
+			env.benchVirtual(b, fmt.Sprintf("ds%d", factor), 1000, factor)
 		})
 	}
 }
@@ -419,56 +385,7 @@ func BenchmarkStreamerCalc_FrameSize(b *testing.B) {
 		b.Run(fmt.Sprintf("samples=%d", size), func(b *testing.B) {
 			env := newBenchStreamerEnv(b)
 			defer env.close(b)
-
-			ch := env.createVirtualChannel(b, fmt.Sprintf("size%d", size))
-			keys := []channel.Key{ch.Key()}
-
-			w, err := env.node.Framer.OpenWriter(env.ctx, framer.WriterConfig{
-				Start:          telem.SecondTS,
-				Keys:           keys,
-				ControlSubject: testSubject,
-			})
-			if err != nil {
-				b.Fatalf("failed to open writer: %v", err)
-			}
-			defer func() {
-				if err := w.Close(); err != nil {
-					b.Errorf("failed to close writer: %v", err)
-				}
-			}()
-
-			s, err := env.streamerSvc.New(env.ctx, streamer.Config{
-				Keys:        keys,
-				SendOpenAck: true,
-			})
-			if err != nil {
-				b.Fatalf("failed to create streamer: %v", err)
-			}
-
-			sCtx, cancel := signal.Isolated()
-			defer cancel()
-			inlet, outlet := confluencetestutil.Attach(s)
-			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-			<-outlet.Outlet()
-			time.Sleep(5 * time.Millisecond)
-
-			data := make([]float32, size)
-			for j := range size {
-				data[j] = float32(j)
-			}
-			fr := frame.NewUnary(ch.Key(), telem.NewSeriesV(data...))
-
-			b.ReportAllocs()
-			b.ResetTimer()
-			for range b.N {
-				if _, err := w.Write(fr); err != nil {
-					b.Fatalf("failed to write: %v", err)
-				}
-				<-outlet.Outlet()
-			}
-			b.StopTimer()
-			inlet.Close()
-			b.ReportMetric(float64(size*b.N)/b.Elapsed().Seconds(), "samples/sec")
+			env.benchVirtual(b, fmt.Sprintf("size%d", size), size, 0)
 		})
 	}
 }

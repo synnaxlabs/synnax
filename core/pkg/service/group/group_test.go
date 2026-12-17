@@ -51,8 +51,8 @@ func (n *note) DecodeOrc(r *orc.Reader) error {
 }
 
 // noteReference places each note in its group.
-func noteReference() *gorp.KeyReference[string, note, group.Key] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, note, group.Key]{
+func noteReference() *gorp.KeyReference[string, *note, group.Key] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *note, group.Key]{
 		Name:     "group",
 		Table:    string(resource.TypeGroup),
 		OnDelete: gorp.Cascade,
@@ -72,7 +72,8 @@ var _ = Describe("Group", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
+			NameRules: nameRules,
+			DB:        db,
 		}))
 	})
 
@@ -126,7 +127,7 @@ var _ = Describe("Group", Ordered, func() {
 		It(
 			"Should reject a scope that differs from the parent's",
 			func(ctx SpecContext) {
-				parent := create(ctx, "parent", nil)
+				parent := create(ctx, "scope-parent", nil)
 				child := group.Group{
 					Name:   "child",
 					Scope:  resource.TypeDevice,
@@ -169,7 +170,7 @@ var _ = Describe("Group", Ordered, func() {
 		})
 
 		It("Should refuse a group whose key exists", func(ctx SpecContext) {
-			parent := create(ctx, "parent", nil)
+			parent := create(ctx, "nest-parent", nil)
 			g := create(ctx, "child", &parent)
 			again := group.Group{
 				Key:   g.Key,
@@ -334,10 +335,10 @@ var _ = Describe("Group", Ordered, func() {
 		})
 
 		It("Should leave out a record that is not a resource", func(ctx SpecContext) {
-			notes := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, note]{
+			notes := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *note]{
 				DB:         db,
 				Name:       "note",
-				References: []gorp.Reference[string, note]{noteReference()},
+				References: []gorp.Reference[string, *note]{noteReference()},
 			}))
 			parent := create(ctx, "children-note-parent", nil)
 			child := create(ctx, "children-note-child", &parent)
@@ -528,6 +529,20 @@ var _ = Describe("Group", Ordered, func() {
 				return svc.NewWriter(tx).Create(ctx, &g)
 			})).To(Succeed())
 			Expect(names).To(Equal([]string{"observe-test"}))
+		})
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the group index", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			rec := gorp.IdempotencyRecord[group.Key]{
+				Keys: []group.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 		})
 	})
 

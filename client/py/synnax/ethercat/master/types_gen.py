@@ -11,14 +11,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import rack as rack_, status as status_
+from synnax import group as group_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
+from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -46,21 +47,11 @@ class Identity(BaseModel):
     slaves: list[UUID] = Field(default_factory=list)
 
 
-class Configuration(BaseModel):
-    """Holds the master fields that the user owns.
-
-    Attributes:
-        name: Is a human-readable name for the master.
-    """
-
-    name: str = Field(min_length=1)
-
-
 class Order(BaseModel):
     """Is a sort of masters.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -91,6 +82,8 @@ class Where(BaseModel):
         name: Selects by name.
         interface: Selects by interface.
         rack: Selects by rack.
+        groups: Matches the masters in any of the given groups.
+        grouped: Matches the masters in a group, or in no group when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -102,6 +95,13 @@ class Where(BaseModel):
     name: filter.String | None = None
     interface: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -116,6 +116,8 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "interface": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
     },
     total=False,
 )
@@ -133,26 +135,6 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class IdentityUpdate(Identity):
-    """Writes the fields that the scanner owns."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the fields that the user owns. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a master.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
-
 Status: TypeAlias = status_.Status[StatusDetails]
 
 
@@ -162,7 +144,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the masters to retrieve. An absent where selects all of them.
         search_term: Keeps the masters that match the term, closest match first.
-        order: Sorts the masters. An absent order sorts them by key.
+        order: Sorts the masters. An absent order returns them in no set order.
         after: Starts the masters strictly past this position in their order.
         limit: Is the most masters to return.
         include_status: Includes the status of each record.
@@ -191,6 +173,7 @@ class Master(BaseModel):
         slaves: Are the keys of the slaves on the bus, in bus order. A slave's position
             is its index.
         status: Is the current operational status of the master.
+        group: Is the group the master sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -200,6 +183,7 @@ class Master(BaseModel):
     network_name: str = ""
     slaves: list[UUID] = Field(default_factory=list)
     status: Status | None = None
+    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -211,9 +195,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         masters: Are the masters the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     masters: list[Master] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	namedcolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -47,9 +48,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB: db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	imexSvc = imex.NewService()
 	projectSvc := MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,

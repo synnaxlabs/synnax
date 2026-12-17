@@ -47,7 +47,7 @@ type Named struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n Named) Validate() error {
-	v := validate.New("Named")
+	v := validate.New()
 	v.NotEmptyString("name", n.Name)
 	return v.Error()
 }
@@ -170,7 +170,7 @@ func (u Ref) Type() RefType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Ref) Validate() error {
-	v := validate.New("Ref")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }

@@ -14,9 +14,8 @@ conjunction with the `interpolation.py` example or the `simple_average.py` examp
 demonstrate how to calculate derived values from these channels with different rates.
 """
 
+import math
 import random
-
-import numpy as np
 
 import synnax as sy
 from x.telem import CrudeSeries
@@ -55,7 +54,7 @@ data_ch_2 = client.channels.create(
 
 # We'll start our write at the current time. This timestamp should be the same as or
 # just before the first timestamp we write.
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 
 # Set a data rate of 30 Hz. This won't be an exact loop and could drift over long
 # periods of time, but it works well for a demonstration.
@@ -71,12 +70,12 @@ with client.open_writer(
 ) as writer:
     i = 0
     while rough_rate.wait():
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         now_2 = now + sy.TimeSpan.MICROSECOND * 3
         # Generate data to write to the first channel.
         data_to_write: dict[int, CrudeSeries] = {
             time_ch_1.key: [now, now_2],
-            data_ch_1.key: [np.sin(i / 10), np.sin((i + 1) / 10)],
+            data_ch_1.key: [math.sin(i / 10), math.sin((i + 1) / 10)],
         }
 
         # Only write to the second channel every third iteration, so its rate is 10 Hz
@@ -91,7 +90,7 @@ with client.open_writer(
                 + sy.TimeSpan.NANOSECOND * random.randint(-5, 5)
             )
             data_to_write[time_ch_2.key] = [second_time, second_time_2]
-            data_to_write[data_ch_2.key] = [np.sin(i / 100), np.sin((i + 1) / 100)]
+            data_to_write[data_ch_2.key] = [math.sin(i / 100), math.sin((i + 1) / 100)]
 
         writer.write(data_to_write)
         i += 1

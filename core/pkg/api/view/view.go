@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package view exposes views to clients of the Core API. A view is a saved, named
+// filter over a list of resources.
 package view
 
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -40,7 +43,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.view")
+	v := validate.New()
 	v.NotNil("view", c.View)
 	return v.Error()
 }
@@ -71,6 +74,42 @@ type CreateRequest struct {
 
 type CreateResponse struct {
 	Views []View `json:"views"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Views, func(e view.View, _ int) resource.ID {
+		return e.ResourceID()
+	})
+}
+
+// Replay reads back the views of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, view.Key] {
+	return bind.Replay[CreateResponse, view.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []view.Key {
+			return lo.Map(
+				res.Views,
+				func(e view.View, _ int) view.Key { return e.GorpKey() },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[view.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(view.MatchKeys(rec.Keys...)).
+				Entries(&res.Views).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the views. It returns an error wrapping validate.ErrValidation when a
@@ -128,7 +167,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Views))
 	if err != nil {
 		return RetrieveResponse{}, err

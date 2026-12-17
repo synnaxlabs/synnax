@@ -284,7 +284,8 @@ export const planMessages = <B extends BoundMessage<ReadSource>>(
 
 /**
  * Gives each field that a message reads its channel, as plan plans it. Rewrites the
- * read of the source in place.
+ * read of the source in place. When a create fails, the read binds each channel created
+ * before the failure, and each other field keeps its binding.
  *
  * @param plan - The plan of planMessage for bound.
  */
@@ -294,10 +295,18 @@ export const applyMessage = async (
   { index, fields, channels }: MessagePlan,
   stored?: Task.StoredChannels,
 ): Promise<void> => {
-  await Task.applyReadChannels(client, channels, fields, stored);
-  source.messages[r] = {
-    message: source.messages[r].message,
-    index,
-    bindings: fields.map(({ channel, binding }) => ({ ...binding, channel })),
-  };
+  let failed = true;
+  try {
+    await Task.applyReadChannels(client, channels, fields, stored);
+    failed = false;
+  } finally {
+    source.messages[r] = {
+      message: source.messages[r].message,
+      index,
+      bindings: fields.map(({ channel, binding }) => ({
+        ...binding,
+        channel: failed && channel === 0 ? binding.channel : channel,
+      })),
+    };
+  }
 };

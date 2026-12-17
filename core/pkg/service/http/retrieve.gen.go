@@ -13,48 +13,51 @@ package http
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 )
 
 // readConfigReferences returns the references of ReadConfig.
-func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
-	return []gorp.Reference[uuid.UUID, ReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, device.Key]{
+func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
+	return []gorp.Reference[uuid.UUID, *ReadConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, server.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "http_server",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *ReadConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *ReadConfig) []server.Key {
+				var targets []server.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *ReadConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *ReadConfig, t server.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *ReadConfig,
-				to map[device.Key]device.Key,
+				to map[server.Key]server.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, icd.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, icd.Key]{
 			Name:     "endpoints.icd",
 			Table:    "icd",
 			OnDelete: gorp.Restrict,
@@ -86,6 +89,14 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
+			Drop: func(e *ReadConfig, t icd.Key) {
+				e.Endpoints = slices.DeleteFunc(e.Endpoints, func(v6 ReadEndpoint) bool {
+					if v6.ICD != nil && *v6.ICD == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -102,7 +113,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
 			Name:     "endpoints.messages.bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -147,6 +158,18 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i16 := range e.Endpoints {
+					for i17 := range e.Endpoints[i16].Messages {
+						e.Endpoints[i16].Messages[i17].Bindings = slices.DeleteFunc(e.Endpoints[i16].Messages[i17].Bindings, func(v18 icd.ReadBinding) bool {
+							if v18.Channel == t {
+								return true
+							}
+							return false
+						})
+					}
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -165,102 +188,44 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
-			Name:     "inline.endpoints.fields.channel",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *ReadConfig) []channel.Key {
-				var targets []channel.Key
-				if e.Inline != nil {
-					for _, v1 := range e.Inline.Endpoints {
-						for _, v2 := range v1.Fields {
-							if v2.Channel != 0 {
-								targets = append(targets, v2.Channel)
-							}
-						}
-					}
-				}
-				return targets
-			},
-			Locate: func(e *ReadConfig, t channel.Key) []string {
-				if e.Inline != nil {
-					for i7, v8 := range e.Inline.Endpoints {
-						for i9, v10 := range v8.Fields {
-							if v10.Channel == t {
-								return []string{"inline", "endpoints", strconv.Itoa(i7), "fields", strconv.Itoa(i9), "channel"}
-							}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *ReadConfig, t channel.Key) {
-				if e.Inline != nil {
-					for i3 := range e.Inline.Endpoints {
-						for i4 := range e.Inline.Endpoints[i3].Fields {
-							if e.Inline.Endpoints[i3].Fields[i4].Channel == t {
-								e.Inline.Endpoints[i3].Fields[i4].Channel = 0
-							}
-						}
-					}
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *ReadConfig,
-				to map[channel.Key]channel.Key,
-			) error {
-				if e.Inline != nil {
-					for i5 := range e.Inline.Endpoints {
-						for i6 := range e.Inline.Endpoints[i5].Fields {
-							if t, ok := to[e.Inline.Endpoints[i5].Fields[i6].Channel]; ok {
-								e.Inline.Endpoints[i5].Fields[i6].Channel = t
-							}
-						}
-					}
-				}
-				return nil
-			},
-		}),
 	}
 }
 
 // writeConfigReferences returns the references of WriteConfig.
-func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
-	return []gorp.Reference[uuid.UUID, WriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, device.Key]{
+func writeConfigReferences() []gorp.Reference[uuid.UUID, *WriteConfig] {
+	return []gorp.Reference[uuid.UUID, *WriteConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, server.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "http_server",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *WriteConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *WriteConfig) []server.Key {
+				var targets []server.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *WriteConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *WriteConfig, t server.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *WriteConfig,
-				to map[device.Key]device.Key,
+				to map[server.Key]server.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, icd.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, icd.Key]{
 			Name:     "endpoints.icd",
 			Table:    "icd",
 			OnDelete: gorp.Restrict,
@@ -292,6 +257,14 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
+			Drop: func(e *WriteConfig, t icd.Key) {
+				e.Endpoints = slices.DeleteFunc(e.Endpoints, func(v6 WriteEndpoint) bool {
+					if v6.ICD != nil && *v6.ICD == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -308,7 +281,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, channel.Key]{
 			Name:     "endpoints.message.bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -363,6 +336,21 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				for i15 := range e.Endpoints {
+					if e.Endpoints[i15].Message != nil {
+						e.Endpoints[i15].Message.Bindings = slices.DeleteFunc(e.Endpoints[i15].Message.Bindings, func(v16 icd.WriteBinding) bool {
+							switch v17 := v16.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v17.Channel == t {
+									return true
+								}
+							}
+							return false
+						})
+					}
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -379,58 +367,6 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 								}
 								e.Endpoints[i7].Message.Bindings[i8].Variant = v9
 							}
-						}
-					}
-				}
-				return nil
-			},
-		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
-			Name:     "inline.endpoints.channel.channel",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *WriteConfig) []channel.Key {
-				var targets []channel.Key
-				if e.Inline != nil {
-					for _, v1 := range e.Inline.Endpoints {
-						if v1.Channel.Channel != 0 {
-							targets = append(targets, v1.Channel.Channel)
-						}
-					}
-				}
-				return targets
-			},
-			Locate: func(e *WriteConfig, t channel.Key) []string {
-				if e.Inline != nil {
-					for i4, v5 := range e.Inline.Endpoints {
-						if v5.Channel.Channel == t {
-							return []string{"inline", "endpoints", strconv.Itoa(i4), "channel", "channel"}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *WriteConfig, t channel.Key) {
-				if e.Inline != nil {
-					for i2 := range e.Inline.Endpoints {
-						if e.Inline.Endpoints[i2].Channel.Channel == t {
-							e.Inline.Endpoints[i2].Channel.Channel = 0
-						}
-					}
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *WriteConfig,
-				to map[channel.Key]channel.Key,
-			) error {
-				if e.Inline != nil {
-					for i3 := range e.Inline.Endpoints {
-						if t, ok := to[e.Inline.Endpoints[i3].Channel.Channel]; ok {
-							e.Inline.Endpoints[i3].Channel.Channel = t
 						}
 					}
 				}

@@ -17,13 +17,14 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -37,7 +38,7 @@ var _ = Describe("Retrieve", func() {
 	BeforeEach(func(ctx SpecContext) {
 		retrieveDB = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(retrieveDB.Run)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: retrieveDB}))
+		channeltestutil.OpenGroups(ctx, retrieveDB)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: retrieveDB}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: retrieveDB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: retrieveDB}))
@@ -64,9 +65,10 @@ var _ = Describe("Retrieve", func() {
 			Interface: "eth0",
 		}
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[master.Key, master.Master]().Entry(&bus).Exec(ctx, tx)
+			return gorp.NewCreate[master.Key, *master.Master]().Entry(&bus).
+				Exec(ctx, tx)
 		})).To(Succeed())
-		var serial uint32
+		var serial uint64
 		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
 			name string,
 			_ int,
@@ -81,8 +83,8 @@ var _ = Describe("Retrieve", func() {
 			}
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[slave.Key, slave.Slave]().
-				Entries(&created).
+			return gorp.NewCreate[slave.Key, *slave.Slave]().
+				Entries(new(lo.ToSlicePtr(created))).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		breaker = created[2]
@@ -94,23 +96,14 @@ var _ = Describe("Retrieve", func() {
 		return lo.Map(res, func(s slave.Slave, _ int) string { return s.Name })
 	}
 
-	DescribeTable(
-		"Should walk the slaves by name, ignoring case",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			q := svc.NewRetrieve().OrderBy(slave.OrderByName(dir))
-			Expect(names(ctx, q)).To(Equal(expected))
+	svctestutil.DescribeNameOrder(
+		"slaves",
+		slave.OrderByName,
+		func(dir gorp.Direction) slave.Order {
+			return slave.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"amber", "Breaker", "Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"Valve", "Breaker", "amber"}),
-	)
-
-	DescribeTable(
-		"Should start strictly past the name and key",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			o := slave.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-			Expect(names(ctx, svc.NewRetrieve().OrderBy(o))).To(Equal(expected))
+		func(ctx SpecContext, o slave.Order) []string {
+			return names(ctx, svc.NewRetrieve().OrderBy(o))
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 	)
 })

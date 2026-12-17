@@ -91,7 +91,7 @@ func (c *Config) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Config) Validate() error {
-	v := validate.New("Config")
+	v := validate.New()
 	v.Ternaryf("execution_mode", !c.ExecutionMode.IsValid(), "invalid execution_mode: %v", c.ExecutionMode)
 	return v.Error()
 }

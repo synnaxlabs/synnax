@@ -15,8 +15,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -48,22 +50,25 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: dist.DB,
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: dist.Channel,
-		TS:      dist.Storage.TS,
-		DB:      dist.DB,
-		HostKey: dist.Identity.HostKey,
-		Status:  statusSvc,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+	groups := channeltestutil.OpenGroups(ctx, dist.DB)
+	channelSvc = channeltestutil.OpenService(ctx, dist, statusSvc, groups)
+	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      dist.DB,
 		Channel: channelSvc,
-		Status:  statusSvc,
+		Framer:  dist.Framer,
+	}))
+	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          dist.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groups,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           dist.DB,
 		Framer:       dist.Framer,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
 	sigs := MustSucceed(signals.New(signals.Config{
@@ -75,6 +80,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Control: dist.Control,
 		Signals: sigs,
 	}))
+	StartRun(sigs.Run)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

@@ -16,7 +16,7 @@ import {
   TimeStamp,
   uuid,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { label } from "@/label";
 import type { resource } from "@/resource";
@@ -40,6 +40,9 @@ export type Crude<
   V extends Variant = Variant,
 > = optional.Optional<Base<V>, "key" | "time" | "name" | "labels"> &
   ([DetailsSchema] extends [z.ZodNever] ? {} : { details: z.output<DetailsSchema> });
+
+/** A crude status with or without details, for helpers that read any status. */
+type AnyCrude = Crude | Crude<z.ZodType>;
 
 /**
  * An error that implements this gives {@link fromException} richer text. Its message
@@ -198,23 +201,29 @@ const causeChain = (err: Error): string | undefined => {
 };
 
 /**
- * The text a status built by {@link fromException} leads with: a message, or a message
- * and the name of what the status is about.
+ * The text a status built by {@link fromException} leads with: a message, or a message,
+ * the name of what the status is about, and an optional description that comes before
+ * the error's own text.
  */
-export type Heading = string | Pick<Base<Variant>, "message" | "name">;
+export type Heading =
+  | string
+  | (Pick<Base<Variant>, "message" | "name"> &
+      Partial<Pick<Base<Variant>, "description">>);
 
 /**
  * Turns any thrown value into an error status. The heading sets the message and name.
- * The error's own message and its flattened cause chain form the description, and the
- * details keep the error and its stack.
+ * The heading's description, then the error's own message and its flattened cause
+ * chain, form the description, and the details keep the error and its stack.
  */
 export const fromException = (
   exc: unknown,
   heading: Heading,
 ): Status<typeof exceptionDetailsSchema, z.ZodLiteral<"error">> => {
   const err = errors.fromUnknown(exc);
-  const { message, name } =
-    typeof heading === "string" ? { message: heading, name: "" } : heading;
+  const { message, name, description } =
+    typeof heading === "string"
+      ? { message: heading, name: "", description: undefined }
+      : heading;
   // Probe the original (pre-coercion) value so a non-Error throwable with a custom
   // `toStatus()` method still contributes its status fields.
   const custom = safeToStatus(exc);
@@ -224,7 +233,7 @@ export const fromException = (
     variant: "error",
     name,
     message,
-    description: joinParts([lead, reason], ". "),
+    description: joinParts([description, joinParts([lead, reason], ". ")], " "),
     details: { stack: err.stack ?? "", error: cloneSafeError(err), ...custom?.details },
   });
 };
@@ -232,9 +241,9 @@ export const fromException = (
 class ThrownStatus extends Error implements Custom {
   readonly description: string;
 
-  constructor(s: Status) {
+  constructor(s: AnyCrude) {
     super(s.message, { cause: s });
-    this.description = s.description;
+    this.description = s.description ?? "";
   }
 
   toStatus(): Pick<Status, "message" | "description"> {
@@ -247,7 +256,7 @@ class ThrownStatus extends Error implements Custom {
  * status message and description from it, and the error's cause is the status. A status
  * built by {@link fromException} also passes on its inner error's name and stack.
  */
-export const toError = (s: Status): Error & Custom => {
+export const toError = (s: AnyCrude): Error & Custom => {
   const err = new ThrownStatus(s);
   const inner = detailsOf(s)?.error;
   if (inner instanceof Error) {
@@ -278,7 +287,7 @@ export const create = <
  * scanning the generically-typed status table for rows belonging to a domain.
  * @returns The details, or undefined when the status carries none.
  */
-export const detailsOf = (status: Status): record.Unknown | undefined =>
+export const detailsOf = (status: AnyCrude): record.Unknown | undefined =>
   (status as { details?: record.Unknown }).details;
 
 /** @returns the variant when it is one of the kept ones, else undefined. */
@@ -356,16 +365,14 @@ const renderDescription = (description: string): string => {
 };
 
 /** Renders a status as readable text, pretty-printing a JSON description. */
-export const toString = <Details extends z.ZodType = z.ZodNever>(
-  stat: Status<Details>,
-  options: ToStringOptions = {},
-): string => {
+export const toString = (stat: AnyCrude, options: ToStringOptions = {}): string => {
   const opts = { ...DEFAULT_TO_STRING_OPTIONS, ...options };
   const parts: string[] = [];
   let header = stat.variant.toUpperCase();
   if (opts.includeName && primitive.isNonZero(stat.name)) header += ` [${stat.name}]`;
   header += `: ${stat.message}`;
-  if (opts.includeTimestamp) header += ` (${stat.time.toString("dateTime", "local")})`;
+  if (opts.includeTimestamp && stat.time != null)
+    header += ` (${stat.time.toString("dateTime", "local")})`;
   parts.push(header);
   if (primitive.isNonZero(stat.description))
     parts.push(renderDescription(stat.description));

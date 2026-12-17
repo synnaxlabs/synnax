@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, zod } from "@synnaxlabs/x";
-import z from "zod";
+import { array, type destructor, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import type { batch } from "@/batch";
@@ -44,6 +44,7 @@ import {
 } from "@/group/where.gen";
 import { query } from "@/query";
 import { resource } from "@/resource";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_group_action_set";
 export const DELETE_CHANNEL_NAME = "sy_group_delete";
@@ -61,10 +62,7 @@ const emptyResZ = z.object({});
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 export interface CreateParams extends z.input<typeof newZ> {}
@@ -100,9 +98,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
       store,
       listed: (action) =>
         action.type === "set_parent" || actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/group/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -153,6 +149,18 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
       payload,
       apply: () => this.store.delete(payload.keys),
     };
+  }
+
+  /**
+   * Builds a request that renames a group. The group's controller holds the rename as
+   * pending until its echo arrives.
+   */
+  renameRequest(
+    key: Key,
+    name: string,
+  ): batch.Request<Required<actions.DispatchPayload<Key, Action>>> {
+    const action = set({ path: ["name"], value: name });
+    return this.dispatcher.request("/group/dispatch", key, [action], dispatchResZ);
   }
 
   /**
@@ -272,6 +280,34 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   }
 
   /**
+   * Returns the cached group and each cached group above it, from the group up, and
+   * whether the chain is complete: it is not when a group on it is not cached or the
+   * chain comes back to a group it passed. The chain stops at a group whose parent is
+   * not a group.
+   */
+  getCachedChain(key: Key): { groups: Group[]; complete: boolean } {
+    const groups: Group[] = [];
+    const passed = new Set<Key>();
+    for (let at: Key | undefined = key; at != null;) {
+      const g: Group | undefined = this.store.get(at);
+      if (g == null || passed.has(at)) return { groups, complete: false };
+      passed.add(at);
+      groups.push(g);
+      at = g.parent?.type === "group" ? g.parent.key : undefined;
+    }
+    return { groups, complete: true };
+  }
+
+  /**
+   * Returns the names of the group and of each group above it, from the top, or
+   * undefined when its cached chain is not complete.
+   */
+  getCachedPath(key: Key): string[] | undefined {
+    const { groups, complete } = this.getCachedChain(key);
+    return complete ? groups.map(({ name }) => name).reverse() : undefined;
+  }
+
+  /**
    * Calls the handler with the cached ancestors of the groups after each change to a
    * cached group, since a rename or a move of any group can change them.
    */
@@ -296,13 +332,15 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
     apply?.();
   }
 
-  private async execRetrieve(req: z.input<typeof retrieveRequestZ>): Promise<Group[]> {
+  private async execRetrieve(
+    req: z.input<typeof retrieveRequestZ>,
+  ): Promise<query.Answer<Group>> {
     const res = await this.cfg.unary.send(
       "/group/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.groups;
+    return { records: res.groups, seq: res.seq };
   }
 }

@@ -10,22 +10,33 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/labjack/device/actions.gen.h"
-#include "client/cpp/labjack/device/proto.gen.h"
+#include "client/cpp/labjack/device/json.gen.h"
 #include "client/cpp/labjack/device/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/labjack/device/pb/labjack_device.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.pb.h"
 
 namespace synnax::labjack::device {
+/// @brief the channel on which the Core publishes each LabJack device that a write
+/// sets.
+const std::string SET_CHANNEL = "sy_labjack_device_set";
+/// @brief the channel on which the Core publishes the key of each deleted LabJack
+/// device.
+const std::string DELETE_CHANNEL = "sy_labjack_device_delete";
+
 /// @brief the transport that creates LabJack devices.
 using CreateClient = freighter::UnaryClient<
     grpc::labjack_device::CreateRequest,

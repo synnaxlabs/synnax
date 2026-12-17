@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package oidc lets clients of the Core API link users to OpenID Connect providers and
+// remove those links.
 package oidc
 
 import (
@@ -15,8 +17,11 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
@@ -37,6 +42,23 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	OIDC *oidc.Service
+	// Invite stores one-time invites.
+	//
+	// [REQUIRED]
+	Invite *invite.Service
+	// Session builds the response of the session that a redeemed invite opens.
+	//
+	// [REQUIRED]
+	Session *session.Service
+	// Password stores the password that an invited user sets.
+	//
+	// [REQUIRED]
+	Password *password.Service
+	// RootUsername is the username that the Core makes root at each start, which an
+	// invited user cannot choose.
+	//
+	// [OPTIONAL] - Empty when the Core provisions no root user.
+	RootUsername string
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -45,21 +67,33 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Auth = override.Nil(c.Auth, other.Auth)
 	c.OIDC = override.Nil(c.OIDC, other.OIDC)
+	c.Invite = override.Nil(c.Invite, other.Invite)
+	c.Session = override.Nil(c.Session, other.Session)
+	c.Password = override.Nil(c.Password, other.Password)
+	c.RootUsername = override.String(c.RootUsername, other.RootUsername)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.auth.oidc")
+	v := validate.New()
 	v.NotNil("auth", c.Auth)
 	v.NotNil("oidc", c.OIDC)
+	v.NotNil("invite", c.Invite)
+	v.NotNil("session", c.Session)
+	v.NotNil("password", c.Password)
 	return v.Error()
 }
 
-// Service links, lists, and unlinks OpenID Connect provider accounts.
+// Service links, lists, and unlinks OpenID Connect provider accounts, and manages
+// invites.
 type Service struct {
-	auth *auth.Service
-	oidc *oidc.Service
+	auth         *auth.Service
+	oidc         *oidc.Service
+	invite       *invite.Service
+	session      *session.Service
+	password     *password.Service
+	rootUsername string
 }
 
 // NewService opens a new OIDC API service.
@@ -68,7 +102,14 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{auth: cfg.Auth, oidc: cfg.OIDC}, nil
+	return &Service{
+		auth:         cfg.Auth,
+		oidc:         cfg.OIDC,
+		invite:       cfg.Invite,
+		session:      cfg.Session,
+		password:     cfg.Password,
+		rootUsername: cfg.RootUsername,
+	}, nil
 }
 
 // LinkRequest links a provider account to the caller.
@@ -144,20 +185,9 @@ func (s *Service) Retrieve(
 	snap gorp.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	subjects := req.Subjects
-	if len(subjects) == 0 {
-		subjects = []resource.ID{apiauth.GetSubject(ctx)}
-	}
-	keys := make([]user.Key, 0, len(subjects))
-	for _, subject := range subjects {
-		if subject.Type != resource.TypeUser {
-			continue
-		}
-		key, err := user.KeyFromResourceID(subject)
-		if err != nil {
-			return RetrieveResponse{}, err
-		}
-		keys = append(keys, key)
+	keys, err := userKeys(ctx, req.Subjects)
+	if err != nil {
+		return RetrieveResponse{}, err
 	}
 	links := make([]oidc.Link, 0)
 	if err := s.oidc.NewRetrieve().
@@ -194,4 +224,24 @@ func (s *Service) Unlink(
 		return struct{}{}, err
 	}
 	return struct{}{}, s.auth.NewWriter(tx).RevokeCredential(ctx, stored...)
+}
+
+// userKeys returns the keys of the users in subjects, or the caller's key when subjects
+// is empty.
+func userKeys(ctx context.Context, subjects []resource.ID) ([]user.Key, error) {
+	if len(subjects) == 0 {
+		subjects = []resource.ID{apiauth.GetSubject(ctx)}
+	}
+	keys := make([]user.Key, 0, len(subjects))
+	for _, subject := range subjects {
+		if subject.Type != resource.TypeUser {
+			continue
+		}
+		key, err := user.KeyFromResourceID(subject)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, nil
 }

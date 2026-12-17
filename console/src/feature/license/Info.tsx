@@ -16,15 +16,15 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Tag } from "@synnaxlabs/lyra/tag";
 import { Text } from "@synnaxlabs/lyra/text";
 import { License as PLicense, Synnax } from "@synnaxlabs/pluto";
-import { strings } from "@synnaxlabs/x";
+import { strings, url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Handoff } from "@/feature/license/Handoff";
 import { KeyInput } from "@/feature/license/KeyInput";
 import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
-import { Page } from "@/platform/page";
 import { Portal } from "@/platform/portal";
+import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
 interface Standing {
@@ -52,31 +52,28 @@ interface StatProps {
   captionStatus?: status.Variant;
 }
 
-const Stat = ({ label, value, caption, captionStatus }: StatProps): ReactElement => {
-  const background = Page.useCardBackground();
-  return (
-    <Flex.Box
-      y
-      gap="tiny"
-      bordered
-      rounded
-      background={background}
-      className={CSS.BE("license-info", "stat")}
-    >
-      <Text.Text level="small" color={9}>
-        {label}
+const Stat = ({ label, value, caption, captionStatus }: StatProps): ReactElement => (
+  <Flex.Box
+    y
+    gap="tiny"
+    bordered
+    rounded
+    background={1}
+    className={CSS.BE("license-info", "stat")}
+  >
+    <Text.Text level="small" color={9}>
+      {label}
+    </Text.Text>
+    <Text.Text level="h3" weight={500} overflow="nowrap">
+      {value}
+    </Text.Text>
+    {caption != null && (
+      <Text.Text level="small" color={9} status={captionStatus}>
+        {caption}
       </Text.Text>
-      <Text.Text level="h3" weight={500} overflow="nowrap">
-        {value}
-      </Text.Text>
-      {caption != null && (
-        <Text.Text level="small" color={9} status={captionStatus}>
-          {caption}
-        </Text.Text>
-      )}
-    </Flex.Box>
-  );
-};
+    )}
+  </Flex.Box>
+);
 
 interface StatsProps {
   license: license.License;
@@ -156,7 +153,7 @@ export const Info = (): ReactElement => {
   const consoleVersion = Session.Version.use();
   const fingerprint = info?.fingerprint ?? [];
   const lic = info?.license;
-  const address = core == null ? null : `${core.host}:${core.port}`;
+  const address = core == null ? null : url.formatAddress(core.host, core.port);
   const getDiagnostics = (): string =>
     JSON.stringify(
       {
@@ -170,7 +167,9 @@ export const Info = (): ReactElement => {
   const coreLine =
     details.nodeVersion == null
       ? null
-      : `Core ${details.nodeVersion}${address == null ? "" : ` at ${address}`}`;
+      : `Core ${Version.format(details.nodeVersion)}${address == null ? "" : ` at ${address}`}`;
+  const consoleLine =
+    consoleVersion == null ? null : `Console ${Version.format(consoleVersion)}`;
   return (
     <>
       {result.variant === "error" ? (
@@ -221,9 +220,7 @@ export const Info = (): ReactElement => {
             color={9}
             className={CSS.BE("license-info", "detail")}
           >
-            {coreLine == null
-              ? `Console ${consoleVersion}`
-              : `${coreLine}, Console ${consoleVersion}`}
+            {[coreLine, consoleLine].filter((line) => line != null).join(", ")}
           </Text.Text>
         </Flex.Box>
         <Flex.Box x gap="small" className={CSS.BE("license-info", "copy")}>

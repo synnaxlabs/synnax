@@ -13,9 +13,11 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -24,21 +26,30 @@ import (
 // each request with an acknowledgement, after one data response for each chunk that a
 // Next or a Prev reads.
 type storage struct {
-	confluence.UnarySink[Request]
+	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
 	iter *cesium.Iterator
+	// err is the error of the last failed read. The storage reads nothing more while
+	// it holds one, and a seek or SetBounds clears it.
+	err error
 	// seqNum is the sequence number of the next request.
 	seqNum int
 }
 
 func (s *Service) newStorage(
+	ctx context.Context,
 	cfg Config,
 ) (confluence.Segment[Request, Response], error) {
+	timed, err := s.timedOf(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
 	iter, err := s.cfg.TS.OpenIterator(cesium.IteratorConfig{
 		Bounds:        cfg.Bounds,
 		Channels:      cfg.Keys.Uint32(),
 		AutoChunkSize: cfg.ChunkSize,
 		Reduction:     cfg.Reduction,
+		Timed:         timed.Uint32(),
 	})
 	if err != nil {
 		return nil, err
@@ -54,10 +65,10 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 		for {
 			select {
 			case <-ctx.Done():
-				return errors.Combine(s.iter.Close(), ctx.Err())
+				return errors.Combine(s.close(), ctx.Err())
 			case req, ok := <-s.In.Outlet():
 				if !ok {
-					return s.iter.Close()
+					return s.close()
 				}
 				seqNum := s.seqNum
 				s.seqNum++
@@ -69,41 +80,64 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 					Ack:     ok,
 					Error:   err,
 				}); sendErr != nil {
-					return errors.Combine(s.iter.Close(), sendErr)
+					return errors.Combine(s.close(), sendErr)
 				}
 			}
 		}
 	}, o.Signal...)
 }
 
+func (s *storage) close() error { return errors.Combine(s.err, s.iter.Close()) }
+
 func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, error) {
+	var sendErr error
 	emit := func(fr cesium.Frame) error {
-		return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
+		sendErr = signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
 			Variant: ResponseVariantData,
-			// main's wire labels the data of a Prev as CommandNext too.
+			// The wire labels the data of a Prev as CommandNext too.
 			Command: CommandNext,
 			SeqNum:  seqNum,
 			Frame:   frame.NewFromStorage(fr),
 		})
+		return sendErr
+	}
+	// read keeps the error of a failed read, which the chunked reads of the storage
+	// iterator do not keep. A failed send is not a failed read.
+	read := func(ok bool, err error) (bool, error) {
+		if err != nil && sendErr == nil {
+			s.err = err
+		}
+		return ok, err
 	}
 	switch req.Command {
 	case CommandNext:
-		return s.iter.NextChunks(ctx, req.Span, emit)
+		if s.err != nil {
+			return false, s.err
+		}
+		return read(s.iter.NextChunks(ctx, req.Span, emit))
 	case CommandPrev:
-		return s.iter.PrevChunks(ctx, req.Span, emit)
+		if s.err != nil {
+			return false, s.err
+		}
+		return read(s.iter.PrevChunks(ctx, req.Span, emit))
 	case CommandSeekFirst:
-		return s.iter.SeekFirst(), nil
+		s.err = nil
+		return s.iter.SeekFirst(ctx), nil
 	case CommandSeekLast:
-		return s.iter.SeekLast(), nil
+		s.err = nil
+		return s.iter.SeekLast(ctx), nil
 	case CommandSeekLE:
-		return s.iter.SeekLE(req.Stamp), nil
+		s.err = nil
+		return s.iter.SeekLE(ctx, req.Stamp), nil
 	case CommandSeekGE:
-		return s.iter.SeekGE(req.Stamp), nil
+		s.err = nil
+		return s.iter.SeekGE(ctx, req.Stamp), nil
 	case CommandValid:
 		return s.iter.Valid(), nil
 	case CommandError:
-		return false, s.iter.Error()
+		return false, errors.Combine(s.err, s.iter.Error())
 	case CommandSetBounds:
+		s.err = nil
 		s.iter.SetBounds(req.Bounds)
 		return true, nil
 	default:
@@ -113,4 +147,29 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 			req.Command,
 		)
 	}
+}
+
+// timedOf returns each key of cfg outside cfg.UntimedKeys that an index outside
+// cfg.Keys times, so each frame of the read holds the stamps of its series.
+func (s *Service) timedOf(ctx context.Context, cfg Config) (channel.Keys, error) {
+	var (
+		timed   channel.Keys
+		read    = set.New(cfg.Keys...)
+		untimed = set.New(cfg.UntimedKeys...)
+	)
+	for _, key := range cfg.Keys {
+		if untimed.Contains(key) {
+			continue
+		}
+		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(key))
+		if err != nil {
+			return nil, err
+		}
+		index := channel.Key(ch.Index)
+		if index == 0 || read.Contains(index) {
+			continue
+		}
+		timed = append(timed, key)
+	}
+	return timed, nil
 }

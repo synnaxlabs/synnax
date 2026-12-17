@@ -45,14 +45,14 @@ export interface StreamSender<RQ extends z.ZodType> {
 
 /**
  * Extension of the StreamSender interface that allows the client to close the sending
- * direction of the stream when finished issuing requrest.
+ * direction of the stream when finished issuing requests.
  */
 export interface StreamSenderCloser<RQ extends z.ZodType> extends StreamSender<RQ> {
   /**
    * Lets the server know no more messages will be sent. If the client attempts to call
    * send() after calling closeSend(), a freighter.StreamClosed exception will be
-   * raised. close_send is idempotent. If the server has already closed the stream,
-   * close_send will do nothing. After calling close_send, the client is responsible for
+   * raised. closeSend is idempotent. If the server has already closed the stream,
+   * closeSend will do nothing. After calling closeSend, the client is responsible for
    * calling receive() to successfully receive the server's acknowledgment.
    */
   closeSend: () => void;
@@ -62,17 +62,14 @@ export interface StreamSenderCloser<RQ extends z.ZodType> extends StreamSender<R
 export interface Stream<RQ extends z.ZodType, RS extends z.ZodType = RQ>
   extends StreamSenderCloser<RQ>, StreamReceiver<RS> {}
 
-/** Interface for a bidirectional stream between a client and a server. */
+/** Interface for a client that dials bidirectional streams to a server. */
 export interface StreamClient extends Transport {
   /**
-   * Dials the target and returns a stream that can be used to issue requests and
-   * receive responses
+   * Dials the target and returns a stream of requests and responses.
    * @param target - The target to dial. In some implementations, this may be an
    * endpoint path, or in others, a complete hostname or URL.
-   * @param reqSchema - The schema for the request type. This is used to validate the
-   * request before sending it.
-   * @param resSchema - The schema for the response type. This is used to validate the
-   * response before returning it.
+   * @param reqSchema - Validates each request before it is sent.
+   * @param resSchema - Validates each response before it is returned.
    */
   stream: <RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,

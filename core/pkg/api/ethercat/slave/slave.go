@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.ethercat.slave")
+	v := validate.New()
 	v.NotNil("slave", c.Slave)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -85,6 +85,45 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Slaves, func(e slave.Slave, _ int) resource.ID {
+		return slave.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the EtherCAT slaves of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, slave.Key] {
+	return bind.Replay[CreateResponse, slave.Key]{
+		Index: s.cfg.Slave.Idempotency(),
+		Keys: func(res CreateResponse) []slave.Key {
+			return lo.Map(
+				res.Slaves,
+				func(e slave.Slave, _ int) slave.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[slave.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Slave.NewRetrieve().
+				Where(slave.MatchKeys(rec.Keys...)).
+				Entries(&res.Slaves).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Slaves {
+				res.Slaves[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given slaves.
 func (s *Service) Create(
 	ctx context.Context,
@@ -118,7 +157,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.cfg.Slave.NewRetrieve().Entries(&res.Slaves))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -140,24 +179,6 @@ func (s *Service) Retrieve(
 		res.Slaves[i].Status = st
 	}
 	return res, nil
-}
-
-// UpdateRequest names a slave and the one field group to write to it.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update slave.Update `json:"update" msgpack:"update"`
-	// Key selects the slave to update.
-	Key slave.Key `json:"key" msgpack:"key"`
-}
-
-// Update writes one field group to a slave and keeps the other as stored. It returns a
-// validation error when the request carries no group.
-func (s *Service) Update(
-	ctx context.Context,
-	tx gorp.Tx,
-	req UpdateRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Slave.NewWriter(tx).ApplyUpdate(ctx, req.Key, req.Update)
 }
 
 // DispatchRequest carries an action sequence to apply to one slave. DispatchKey is a

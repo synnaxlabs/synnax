@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the frozen version 2 format of a stored range. Its migrations move
+// parent and label relationships into fields of each range.
 package v2
 
 import (
@@ -15,6 +17,7 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -32,7 +35,7 @@ import (
 // parent cycle.
 var Migrations = []gorp.Migration{
 	migrate.NewEntry("v61_range_shape", autoMigrateRange),
-	ontology.NewFieldMigration(ontology.FieldConfig[Key, Range]{
+	ontology.NewFieldMigration(ontology.FieldConfig[Key, *Range]{
 		Name:     "v61_range_parent_labels",
 		Converts: converts,
 		Holder: func(rel ontology.Relationship) string {
@@ -54,7 +57,7 @@ func breakParentCycles(
 	ins alamos.Instrumentation,
 ) error {
 	var ranges []Range
-	if err := gorp.NewRetrieve[Key, Range]().Entries(&ranges).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Range](), &ranges).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -86,7 +89,7 @@ func breakParentCycles(
 			seen.Add(k)
 		}
 	}
-	return gorp.WrapWriter[Key, Range](tx).Set(ctx, cleared...)
+	return gorp.WrapWriter[Key, *Range](tx).Set(ctx, lo.ToSlicePtr(cleared)...)
 }
 
 func converts(rel ontology.Relationship) bool {
@@ -123,8 +126,8 @@ func moveRelationship(
 	if err != nil {
 		return false, errors.Wrapf(err, "parent of range %s", rel.To.Key)
 	}
-	found, err := gorp.NewRetrieve[Key, Range]().
-		Where(gorp.MatchKeys[Key, Range](parent)).
+	found, err := gorp.NewRetrieve[Key, *Range]().
+		Where(gorp.MatchKeys[Key, *Range](parent)).
 		Exists(ctx, tx)
 	if !found || err != nil {
 		return false, err

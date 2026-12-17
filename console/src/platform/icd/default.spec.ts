@@ -51,15 +51,49 @@ describe("ICD.parseDefault", () => {
     });
   });
 
-  it("should give an enum field the value of a label", () => {
-    const field = fieldOf("integer", {
+  it("should give a string field the value of a label", () => {
+    const field = fieldOf("string", {
       enumValues: [
-        { label: "idle", value: "0" },
-        { label: "running", value: "1" },
+        { label: "idle", value: "stopped" },
+        { label: "running", value: "active" },
       ],
     });
-    expect(ICD.parseDefault(field, "running").default).toBe("1");
-    expect(ICD.parseDefault(field, "0").default).toBe("0");
+    expect(ICD.parseDefault(field, "running").default).toBe("active");
+    expect(ICD.parseDefault(field, "paused").default).toBe("paused");
+  });
+
+  describe("a field with words", () => {
+    const ENTRIES = [
+      { key: "a1", value: 0, name: "Off", abnormal: false },
+      { key: "b2", value: 2, name: "On", abnormal: false },
+    ];
+    const field = fieldOf("integer", {
+      states: {
+        enumeration: UUID,
+        words: [
+          { text: "OFF", entry: "a1" },
+          { text: "1", entry: "b2" },
+        ],
+      },
+    });
+
+    it("should give the value of the entry whose word the text is", () => {
+      expect(ICD.parseDefault(field, "OFF", ENTRIES).default).toBe("0");
+      // A word that spells a number still names its entry, not the number.
+      expect(ICD.parseDefault(field, "1", ENTRIES).default).toBe("2");
+    });
+
+    it("should refuse a text that is no word", () => {
+      expect(() => ICD.parseDefault(field, "2", ENTRIES)).toThrow(
+        "Enter one of: OFF, 1.",
+      );
+    });
+
+    it("should throw for a word whose entry is not given", () => {
+      expect(() => ICD.parseDefault(field, "OFF", ENTRIES.slice(1))).toThrow(
+        "No entry has the word OFF.",
+      );
+    });
   });
 
   it("should keep a field as it is for empty text", () => {

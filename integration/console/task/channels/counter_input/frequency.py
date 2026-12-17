@@ -30,6 +30,8 @@ class Frequency(Counter):
             "Dynamic averaging"
     """
 
+    chan_type = "Frequency"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -42,14 +44,7 @@ class Frequency(Counter):
         meas_method: sy.ni.CIMeasMethod | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        """Initialize frequency channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Frequency",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Starting edge", edge)
         self._configure_dropdown("Units", units)

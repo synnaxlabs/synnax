@@ -7,16 +7,62 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, Timeout, Unreachable } from "@synnaxlabs/freighter";
-import { array, errors } from "@synnaxlabs/x";
-import { z } from "zod";
+import {
+  type CertificateProblem,
+  KeyExchangeRefused,
+  type Middleware,
+  NoTLS,
+  RequestTooLarge,
+  RequiresTLS,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@synnaxlabs/freighter";
+import { array, errors, runtime, strings, url } from "@synnaxlabs/x";
+import * as z from "zod";
 
-export class SynnaxError extends errors.createTyped("sy") {}
+export class SynnaxError extends /* @__PURE__ */ errors.createTyped("sy") {}
 
 /** Raised when a validation error occurs. */
-export class ValidationError extends SynnaxError.sub("validation") {}
+export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation") {}
 
-export class PathError extends ValidationError.sub("path") {
+/**
+ * Thrown when a request is larger than the Core takes: by the client before it sends
+ * the request, or for an HTTP 413 from the Core or a proxy on the way.
+ */
+export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
+
+type Subject = "change" | "file";
+
+const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
+  if (size == null || limit == null)
+    return `the Core or a proxy on the way refused the ${subject} as too large`;
+  if (subject === "change")
+    return "the change is larger than the Core takes in one request";
+  return (
+    `the file has ${size.toLocaleString("en-US")} bytes, and an import takes at most ` +
+    `${limit.toLocaleString("en-US")}`
+  );
+};
+
+/**
+ * Throws a {@link TooLargeError} if the client, the Core or a proxy refuses the
+ * request because of its size.
+ */
+export const sizeChecked = async <T>(
+  send: () => Promise<T>,
+  subject: Subject,
+): Promise<T> => {
+  try {
+    return await send();
+  } catch (e) {
+    if (e instanceof RequestTooLarge)
+      throw new TooLargeError(tooLargeOf(subject, e), { cause: e });
+    throw errors.fromUnknown(e);
+  }
+};
+
+export class PathError extends /* @__PURE__ */ ValidationError.sub("path") {
   readonly path: string[];
   readonly error: Error;
   static readonly encodedSchema = z.object({
@@ -50,33 +96,69 @@ export class PathError extends ValidationError.sub("path") {
 }
 
 /** Raised when a user already has an account of a provider linked. */
-export class ProviderLinkedError extends ValidationError.sub("provider_linked") {}
+export class ProviderLinkedError
+  extends /* @__PURE__ */ ValidationError.sub("provider_linked") {}
 
 /** Raised when a provider account is linked to another user. */
-export class AccountLinkedError extends ValidationError.sub("account_linked") {}
+export class AccountLinkedError
+  extends /* @__PURE__ */ ValidationError.sub("account_linked") {}
+
+/**
+ * Raised by an apply whose plan changed after the caller planned it. `impact.planOf`
+ * parses the plan as it is now.
+ */
+export class PlanChangedError
+  extends /* @__PURE__ */ SynnaxError.sub("impact.plan_changed")
+{
+  /** plan is the plan as it is now, as the Core sent it. */
+  readonly plan: string;
+
+  constructor(plan: string) {
+    super("the records that the change touches changed");
+    this.plan = plan;
+  }
+}
+
+/** Raised by a keyed create while an earlier create with the same key still runs. */
+export class InProgressError extends SynnaxError.sub("idempotency.in_progress") {}
 
 /** AuthError is raised when an authentication error occurs. */
-export class AuthError extends SynnaxError.sub("auth") {}
+export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
 
 /** Raised when the Core matches no user to a username and password. */
-export class InvalidCredentialsError extends AuthError.sub("invalid-credentials") {}
+export class InvalidCredentialsError
+  extends /* @__PURE__ */ AuthError.sub("invalid-credentials") {}
+
+/** Raised when another user already holds a username. */
+export class RepeatedUsernameError extends AuthError.sub("repeated-username") {}
+
+/** Raised when a user that already has a password is given a first one. */
+export class PasswordExistsError extends AuthError.sub("password_exists") {}
 
 /** Raised when a request or login has no credentials, API key, token, or cookie. */
-export class MissingCredentialsError extends AuthError.sub("missing_credentials") {}
+export class MissingCredentialsError
+  extends /* @__PURE__ */ AuthError.sub("missing_credentials") {}
 
 /** Raised when the client cannot load an API key, such as from Synnax Desktop. */
-export class APIKeyUnavailableError extends AuthError.sub("api_key_unavailable") {}
+export class APIKeyUnavailableError
+  extends /* @__PURE__ */ AuthError.sub("api_key_unavailable") {}
 
 /** InvalidTokenError is raised when an authentication token is invalid. */
-export class InvalidTokenError extends AuthError.sub("invalid_token") {}
+export class InvalidTokenError extends /* @__PURE__ */ AuthError.sub("invalid_token") {}
 
-export class ExpiredTokenError extends AuthError.sub("expired_token") {}
+export class ExpiredTokenError extends /* @__PURE__ */ AuthError.sub("expired_token") {}
 
 /** SessionEndedError is raised when the session a stream or request used has ended. */
-export class SessionEndedError extends AuthError.sub("session_ended") {}
+export class SessionEndedError extends /* @__PURE__ */ AuthError.sub("session_ended") {}
+
+/**
+ * Raised when the Core runs too many password checks at once to check another. The
+ * credentials are not rejected, so the caller can try again later.
+ */
+export class BusyError extends /* @__PURE__ */ AuthError.sub("busy") {}
 
 /** Raised when the caller's policies do not permit the action. */
-export class AccessDeniedError extends AuthError.sub("access_denied") {
+export class AccessDeniedError extends /* @__PURE__ */ AuthError.sub("access_denied") {
   toStatus() {
     return {
       message: "You do not have permission to do that",
@@ -86,7 +168,7 @@ export class AccessDeniedError extends AuthError.sub("access_denied") {
 }
 
 /** UnexpectedError is raised when an unexpected error occurs. */
-export class UnexpectedError extends SynnaxError.sub("unexpected") {
+export class UnexpectedError extends /* @__PURE__ */ SynnaxError.sub("unexpected") {
   constructor(message: string) {
     super(`
     Unexpected error encountered:
@@ -99,17 +181,18 @@ export class UnexpectedError extends SynnaxError.sub("unexpected") {
 }
 
 /** QueryError is raised when a query error occurs. */
-export class QueryError extends SynnaxError.sub("query") {}
+export class QueryError extends /* @__PURE__ */ SynnaxError.sub("query") {}
 
-export class NotFoundError extends QueryError.sub("not_found") {}
+export class NotFoundError extends /* @__PURE__ */ QueryError.sub("not_found") {}
 
-export class MultipleFoundError extends QueryError.sub("multiple_results") {}
+export class MultipleFoundError
+  extends /* @__PURE__ */ QueryError.sub("multiple_results") {}
 
 /** UnsupportedError is raised when a query targets an entity that cannot answer it. */
-export class UnsupportedError extends QueryError.sub("unsupported") {}
+export class UnsupportedError extends /* @__PURE__ */ QueryError.sub("unsupported") {}
 
 /** RouteError is raised when a routing error occurs. */
-export class RouteError extends SynnaxError.sub("route") {
+export class RouteError extends /* @__PURE__ */ SynnaxError.sub("route") {
   path: string;
 
   constructor(message: string, path: string) {
@@ -118,52 +201,191 @@ export class RouteError extends SynnaxError.sub("route") {
   }
 }
 
-export class ControlError extends SynnaxError.sub("control") {}
+export class ControlError extends /* @__PURE__ */ SynnaxError.sub("control") {}
 
-export class UnauthorizedError extends ControlError.sub("unauthorized") {}
+export class UnauthorizedError
+  extends /* @__PURE__ */ ControlError.sub("unauthorized") {}
 
-export class DisconnectedError extends SynnaxError.sub("disconnected") {
-  constructor(message: string = "Operation failed because no Core is connected.") {
-    super(message);
+export class DisconnectedError extends /* @__PURE__ */ SynnaxError.sub("disconnected") {
+  constructor(
+    message: string = "Operation failed because no Core is connected.",
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
   }
 }
 
+/** Whether the error means the TLS setting or certificate of the Core does not fit. */
+export const isTLSError = (err: unknown): boolean =>
+  NoTLS.matches(err) ||
+  RequiresTLS.matches(err) ||
+  KeyExchangeRefused.matches(err) ||
+  UntrustedCertificate.matches(err);
+
 /**
  * Whether the error means the Core could not be reached: a request that failed on the
- * wire or got no response in time, or one short-circuited while the connection is known
- * unreachable.
+ * wire, failed on the TLS setting or certificate of the Core, or got no response in
+ * time, or one short-circuited while the connection is known unreachable.
  */
 export const isConnectionError = (err: unknown): boolean =>
-  Unreachable.matches(err) || Timeout.matches(err) || DisconnectedError.matches(err);
+  Unreachable.matches(err) ||
+  isTLSError(err) ||
+  Timeout.matches(err) ||
+  DisconnectedError.matches(err);
+
+// The status text of each kind of InternalError: what failed, then what the user loses
+// and what to do now.
+const INTERNAL_STATUSES = {
+  connectionCheck: {
+    message: "Stopped checking the connection to the Core",
+    description:
+      "The connection status no longer updates, and a lost connection does not " +
+      "recover on its own. Reload the window to check again.",
+  },
+  previousCore: {
+    message: "Failed to clear data from the previous Core",
+    description:
+      "A different Core now runs at this address, so some values may come from the " +
+      "old one. Reload the window to clear them.",
+  },
+  liveUpdates: {
+    message: "Failed to start live updates",
+    description:
+      "Lists and values do not update until live updates start. The connection " +
+      "check tries again on its own.",
+  },
+  cacheRefresh: {
+    message: "Failed to refresh cached data",
+    description:
+      "Some lists and values may be out of date until they change again. Reload " +
+      "the window to fetch them again.",
+  },
+} as const;
+
+const refreshesOnItsOwn = (records: string) =>
+  `Views of ${records} refresh from the Core on their own. No action is needed.`;
+
+// The status text of each kind of InternalError that one kind of record loses, such as
+// "ranges".
+const RECORD_STATUSES = {
+  notify: {
+    message: "Failed to show a change",
+    description: (records: string) =>
+      `Views of ${records} may not show the latest data. Reload the window to ` +
+      "refresh them.",
+  },
+  viewRefresh: {
+    message: "Failed to keep a view current",
+    description: (records: string) =>
+      `Views of ${records} may show old data until it changes again. Reload the ` +
+      "window to fetch it again.",
+  },
+  recordLoad: {
+    message: "Failed to load some records",
+    description: (records: string) =>
+      `Views of ${records} may leave out records that they should show. Reload the ` +
+      "window to fetch them again.",
+  },
+  documentChange: {
+    message: "Failed to apply a change",
+    description: refreshesOnItsOwn,
+  },
+  remoteChange: {
+    message: "Failed to apply a change from another session",
+    description: refreshesOnItsOwn,
+  },
+  documentFetch: {
+    message: "Failed to fetch the latest version",
+    description: (records: string) =>
+      `Views of ${records} may be out of date until they change again. Reload the ` +
+      "window to fetch them again.",
+  },
+} as const;
+
+/** The options of an InternalError that one kind of record loses. */
+interface RecordErrorOptions extends ErrorOptions {
+  /** The records, in the plural words the Console uses, such as "ranges". */
+  records: string;
+}
+
+type InternalKind = keyof typeof INTERNAL_STATUSES;
+type RecordKind = keyof typeof RECORD_STATUSES;
+
+const isRecordKind = (kind: InternalKind | RecordKind): kind is RecordKind =>
+  kind in RECORD_STATUSES;
+
+/**
+ * Raised for a failure of work that the client runs on its own, with no caller to
+ * return it to, such as keeping its caches current. Its message names what failed, its
+ * description says what the user loses and what to do, and its cause is the raw error.
+ */
+export class InternalError extends /* @__PURE__ */ SynnaxError.sub("internal") {
+  readonly description: string;
+  /** The kind of record that the failure belongs to, such as "Ranges". */
+  readonly subject?: string;
+
+  /**
+   * @param kind - What failed.
+   * @param options - The raw error as the cause, and for a kind that one kind of record
+   * loses, the records in the plural words the Console uses, such as "ranges".
+   */
+  constructor(kind: RecordKind, options: RecordErrorOptions);
+  constructor(kind: InternalKind, options: ErrorOptions);
+  constructor(kind: InternalKind | RecordKind, options: ErrorOptions) {
+    super(
+      isRecordKind(kind)
+        ? RECORD_STATUSES[kind].message
+        : INTERNAL_STATUSES[kind].message,
+      {
+        cause: options.cause,
+      },
+    );
+    if (isRecordKind(kind)) {
+      const { records } = options as RecordErrorOptions;
+      this.description = RECORD_STATUSES[kind].description(records);
+      this.subject = strings.capitalize(records);
+    } else this.description = INTERNAL_STATUSES[kind].description;
+  }
+
+  static override matchExact(e: unknown): e is InternalError {
+    return super.matchExact(e) && "description" in e;
+  }
+}
 
 /** Raised when an edit targets a document that is not in the client's cache. */
-export class NotCachedError extends SynnaxError.sub("not_cached") {}
+export class NotCachedError extends /* @__PURE__ */ SynnaxError.sub("not_cached") {}
+
+/** Raised when the client is constructed in a runtime that it does not support. */
+export class UnsupportedRuntimeError
+  extends /* @__PURE__ */ SynnaxError.sub("unsupported_runtime") {}
 
 /** Raised when time-series data is not contiguous. */
-export class ContiguityError extends SynnaxError.sub("contiguity") {}
+export class ContiguityError extends /* @__PURE__ */ SynnaxError.sub("contiguity") {}
 
 /** Raised when the Core refuses a request over its license. */
-export class LicenseError extends SynnaxError.sub("license") {}
+export class LicenseError extends /* @__PURE__ */ SynnaxError.sub("license") {}
 
 /** Raised when no license is active on the Core. */
-export class MissingLicenseError extends LicenseError.sub("missing") {}
+export class MissingLicenseError extends /* @__PURE__ */ LicenseError.sub("missing") {}
 
 /** Raised when the license on the Core no longer applies. */
-export class ExpiredLicenseError extends LicenseError.sub("expired") {}
+export class ExpiredLicenseError extends /* @__PURE__ */ LicenseError.sub("expired") {}
 
 /** Raised when a license key cannot be verified or is malformed. */
-export class InvalidLicenseError extends LicenseError.sub("invalid") {}
+export class InvalidLicenseError extends /* @__PURE__ */ LicenseError.sub("invalid") {}
 
 /** Raised when a license is bound to a different machine. */
-export class LicenseFingerprintError extends LicenseError.sub("fingerprint") {}
+export class LicenseFingerprintError
+  extends /* @__PURE__ */ LicenseError.sub("fingerprint") {}
 
 /** Raised when a channel would exceed the license's channel cap. */
-export class LicenseLimitError extends LicenseError.sub("too_many") {}
+export class LicenseLimitError extends /* @__PURE__ */ LicenseError.sub("too_many") {}
 
 const decode = (payload: errors.Payload): Error | null => {
   if (!payload.type.startsWith(SynnaxError.TYPE)) return null;
   if (payload.type.startsWith(ValidationError.TYPE)) {
     if (payload.type === PathError.TYPE) return PathError.decode(payload);
+    if (payload.type === TooLargeError.TYPE) return new TooLargeError(payload.data);
     if (payload.type === ProviderLinkedError.TYPE)
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)
@@ -174,6 +396,10 @@ const decode = (payload: errors.Payload): Error | null => {
   if (payload.type.startsWith(AuthError.TYPE)) {
     if (payload.type.startsWith(InvalidCredentialsError.TYPE))
       return new InvalidCredentialsError(payload.data);
+    if (payload.type.startsWith(RepeatedUsernameError.TYPE))
+      return new RepeatedUsernameError(payload.data);
+    if (payload.type.startsWith(PasswordExistsError.TYPE))
+      return new PasswordExistsError(payload.data);
     if (payload.type.startsWith(MissingCredentialsError.TYPE))
       return new MissingCredentialsError(payload.data);
     if (payload.type.startsWith(APIKeyUnavailableError.TYPE))
@@ -186,6 +412,7 @@ const decode = (payload: errors.Payload): Error | null => {
       return new SessionEndedError(payload.data);
     if (payload.type.startsWith(AccessDeniedError.TYPE))
       return new AccessDeniedError(payload.data);
+    if (payload.type.startsWith(BusyError.TYPE)) return new BusyError(payload.data);
     return new AuthError(payload.data);
   }
 
@@ -208,6 +435,8 @@ const decode = (payload: errors.Payload): Error | null => {
     return new ControlError(payload.data);
   }
 
+  if (payload.type === PlanChangedError.TYPE) return new PlanChangedError(payload.data);
+  if (payload.type === InProgressError.TYPE) return new InProgressError(payload.data);
   if (payload.type.startsWith(NotCachedError.TYPE))
     return new NotCachedError(payload.data);
 
@@ -240,19 +469,95 @@ const encode: errors.Encoder = (error) => {
       data: JSON.stringify({ path, error: errors.encode(cause) }),
     };
   }
+  if (error instanceof PlanChangedError)
+    return { type: PlanChangedError.TYPE, data: error.plan };
   return { type: error.type, data: error.message };
 };
 
-errors.register({ encode, decode });
+/** Registers the decoders of the Core's errors, so each one survives the wire. */
+export const registerErrors = (): void => errors.register({ encode, decode });
 
-export const errorsMiddleware: Middleware = async (ctx, next) => {
-  try {
-    return await next(ctx);
-  } catch (err) {
-    if (err instanceof Unreachable) {
-      const message = `Cannot reach Core at ${err.url.host}:${err.url.port}`;
-      err.message = err.hint == null ? message : `${message}. ${err.hint}`;
-    }
-    throw errors.fromUnknown(err);
-  }
+const CERTIFICATE_DOCS =
+  "https://docs.synnaxlabs.com/reference/enterprise/certificates#install-the-certificate";
+
+// Says what is wrong with a certificate that a new CA does not fix, and what to do.
+const CERTIFICATE_FIXES: Record<
+  Exclude<CertificateProblem, "issuer">,
+  (host: string) => string
+> = {
+  expired: () => "has expired. Renew it, or correct the clock of this computer.",
+  not_yet_valid: () =>
+    "is not valid yet. Correct the clock of this computer or of the Core.",
+  hostname: (host) =>
+    `is not valid for ${host}. Connect to a host that the certificate names, or give ` +
+    `the Core a certificate for ${host}.`,
 };
+
+const certificateFix = (err: unknown, host: string): string | undefined =>
+  err instanceof UntrustedCertificate && err.problem != null && err.problem !== "issuer"
+    ? CERTIFICATE_FIXES[err.problem](host)
+    : undefined;
+
+/**
+ * @returns a middleware that decodes the errors of a transport to the Core at address,
+ * and says in each connection error what the user can do about it.
+ */
+export const createErrorsMiddleware =
+  (address: url.URL): Middleware =>
+  async (ctx, next) => {
+    try {
+      return await next(ctx);
+    } catch (err) {
+      if (err instanceof Unreachable) {
+        const message = `Cannot reach Core at ${url.formatAddress(err.url.host, err.url.port)}`;
+        err.message = err.hint == null ? message : `${message}. ${err.hint}`;
+      }
+      const core = url.formatAddress(address.host, address.port);
+      // A browser has no insecure or caCert setting to name.
+      const browser = !runtime.usesNodeNetwork();
+      const trust = "Set caCert or SYNNAX_CLIENT_CA_CERT";
+      // A request can carry the error of a nested request, such as a login.
+      if (err instanceof NoTLS && !(err.cause instanceof NoTLS)) {
+        const fix = browser
+          ? "Connect without TLS."
+          : "If it runs with --insecure, set insecure: true or " +
+            "SYNNAX_CLIENT_INSECURE=true.";
+        throw new NoTLS(`The Core at ${core} does not use TLS. ${fix}`, { cause: err });
+      }
+      if (err instanceof RequiresTLS && !(err.cause instanceof RequiresTLS)) {
+        const untrusted = UntrustedCertificate.matches(err.cause);
+        let text = `The Core at ${core} uses TLS.`;
+        if (browser && untrusted)
+          text =
+            `The Core at ${core} uses TLS, but this computer does not trust its ` +
+            "certificate. Install the Core's CA certificate, then connect with TLS. " +
+            `See ${CERTIFICATE_DOCS}.`;
+        else if (browser) text += " Connect with TLS.";
+        else {
+          text += " Set insecure: false or SYNNAX_CLIENT_INSECURE=false.";
+          const fix = certificateFix(err.cause, address.host);
+          if (fix != null) text += ` Its certificate ${fix}`;
+          else if (untrusted) text += ` ${trust} to the CA certificate that signed it.`;
+        }
+        throw new RequiresTLS(text, { cause: err });
+      }
+      if (
+        err instanceof UntrustedCertificate &&
+        !(err.cause instanceof UntrustedCertificate)
+      ) {
+        const fix = certificateFix(err, address.host);
+        let text: string;
+        if (fix != null) text = `The certificate of the Core at ${core} ${fix}`;
+        else if (browser)
+          text =
+            `This computer does not trust the certificate of the Core at ${core}. ` +
+            `Install the Core's CA certificate. See ${CERTIFICATE_DOCS}.`;
+        else
+          text =
+            `The certificate of the Core at ${core} is not trusted. ${trust} to the ` +
+            "CA certificate that signed it.";
+        throw new UntrustedCertificate(text, { cause: err, problem: err.problem });
+      }
+      throw errors.fromUnknown(err);
+    }
+  };

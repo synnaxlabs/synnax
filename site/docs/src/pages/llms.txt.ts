@@ -45,15 +45,17 @@ interface Entry {
 
 const entries = (nodes: Nav.PageNavNode[], group?: string): Entry[] =>
   nodes.flatMap((node) => {
-    if (node.children != null)
-      return entries(
-        node.children,
-        group == null ? node.name : `${group} > ${node.name}`,
-      );
-    if (node.href == null) return [];
-    const page = PAGES_BY_ROUTE.get(normalizeRoute(node.href));
-    if (page == null) throw new Error(`nav links to ${node.href}, not a docs page`);
-    return [{ page, group }];
+    const own: Entry[] = [];
+    if (node.href != null) {
+      const page = PAGES_BY_ROUTE.get(normalizeRoute(node.href));
+      if (page == null) throw new Error(`nav links to ${node.href}, not a docs page`);
+      own.push({ page, group });
+    }
+    if (node.children == null) return own;
+    return [
+      ...own,
+      ...entries(node.children, group == null ? node.name : `${group} > ${node.name}`),
+    ];
   });
 
 /** Serves the docs index for LLMs, as specified at https://llmstxt.org. */
@@ -84,7 +86,9 @@ export const GET: APIRoute = ({ site }) => {
     "- [Website](https://www.synnaxlabs.com): Product overview and the free download.",
   ];
   const body = [
-    ...sections.map(([name, list]) => `## ${name}\n\n${list.map(item).join("\n")}`),
+    ...sections
+      .filter(([, list]) => list.length > 0)
+      .map(([name, list]) => `## ${name}\n\n${list.map(item).join("\n")}`),
     `## Optional\n\n${optional.join("\n")}`,
   ];
   return new Response(`${INTRO}\n\n${body.join("\n\n")}\n`, {

@@ -11,13 +11,21 @@ import type { connection, Synnax as Client } from "@synnaxlabs/client";
 import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color } from "@synnaxlabs/x";
-import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
+import {
+  type FC,
+  type PropsWithChildren,
+  type ReactElement,
+  type RefObject,
+  Suspense,
+} from "react";
 
 import { Aether } from "@/aether";
 import type { aether } from "@/aether/aether";
 import { Alamos } from "@/alamos";
 import { alamos } from "@/alamos/aether";
 import { color as aetherColor } from "@/color/aether";
+import { Custom } from "@/schematic/node/common/custom";
+import { Placement } from "@/schematic/placement";
 import { Status } from "@/status";
 import { status } from "@/status/aether";
 import { Synnax } from "@/synnax";
@@ -26,6 +34,8 @@ import { Telem } from "@/telem";
 import { telem } from "@/telem/aether";
 import { createAetherProvider } from "@/testutil/Aether";
 import { theming } from "@/theming/aether";
+import { Canvas } from "@/vis/canvas";
+import { canvas } from "@/vis/canvas/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { Staleness } from "@/vis/staleness";
 import { staleness } from "@/vis/staleness/aether";
@@ -43,7 +53,13 @@ const RenderContextSeed = ({
     schema: canvasTest.RenderProvider.stateZ,
     initialState: { context },
   });
-  return <Aether.Composite path={path}>{children}</Aether.Composite>;
+  // Canvas pixels start at the top left of the document body.
+  const body: RefObject<HTMLElement | null> = { current: document.body };
+  return (
+    <Aether.Composite path={path}>
+      <Canvas.Pointer container={body}>{children}</Canvas.Pointer>
+    </Aether.Composite>
+  );
 };
 
 /** Tests assert on reported statuses, so their printed copies are noise. */
@@ -118,7 +134,10 @@ export const createSynnaxWrapper = ({
       ...aetherColor.REGISTRY,
       ...staleness.REGISTRY,
       ...(renderContext != null
-        ? { [canvasTest.RenderProvider.TYPE]: canvasTest.RenderProvider }
+        ? {
+            [canvasTest.RenderProvider.TYPE]: canvasTest.RenderProvider,
+            [canvas.Pointer.TYPE]: canvas.Pointer,
+          }
         : {}),
       ...(telemFactories != null
         ? {
@@ -139,21 +158,25 @@ export const createSynnaxWrapper = ({
         <RenderContextSeed context={renderContext}>{children}</RenderContextSeed>
       );
     inner = <Staleness.Provider>{inner}</Staleness.Provider>;
+    inner = <Placement.Provider>{inner}</Placement.Provider>;
     if (telemFactories != null) inner = <Telem.Provider>{inner}</Telem.Provider>;
+    // As in Pluto's provider, motion wraps everything, so a drawing that moves draws.
     return (
-      <AetherProvider>
-        <Status.Aggregator log={log}>
-          <Alamos.Provider level="warn">
-            <Synnax.TestProvider client={client} status={connectionStatus}>
-              <Suspense fallback={null}>
-                <ThemingSeed>
-                  <FixedSeries>{inner}</FixedSeries>
-                </ThemingSeed>
-              </Suspense>
-            </Synnax.TestProvider>
-          </Alamos.Provider>
-        </Status.Aggregator>
-      </AetherProvider>
+      <Custom.MotionProvider>
+        <AetherProvider>
+          <Status.Aggregator log={log}>
+            <Alamos.Provider level="warn">
+              <Synnax.TestProvider client={client} status={connectionStatus}>
+                <Suspense fallback={null}>
+                  <ThemingSeed>
+                    <FixedSeries>{inner}</FixedSeries>
+                  </ThemingSeed>
+                </Suspense>
+              </Synnax.TestProvider>
+            </Alamos.Provider>
+          </Status.Aggregator>
+        </AetherProvider>
+      </Custom.MotionProvider>
     );
   };
   return Wrapper;

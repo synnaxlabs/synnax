@@ -65,14 +65,16 @@ type ResetTrustPayload struct {
 }
 
 // ResolvePayload moves the unresolved binding with the key into the reads or writes,
-// with node as its node ID. It does nothing when no unresolved binding has the key, or
-// when the node ID of that binding is no longer from, so an edit that a user made after
-// the scan task read the binding survives. The dispatch fails when the moved binding
-// duplicates a read or write of the same node.
+// with node as its node ID. It does nothing when no unresolved binding has the key,
+// when the node ID of that binding is no longer from, or when the endpoint of the
+// server is no longer endpoint, so an edit that a user made after the scan task read
+// the server survives. The dispatch fails when the moved binding duplicates a read or
+// write of the same node.
 type ResolvePayload struct {
-	Key  string `json:"key" msgpack:"key"`
-	From string `json:"from" msgpack:"from"`
-	Node string `json:"node" msgpack:"node"`
+	Key      string `json:"key" msgpack:"key"`
+	From     string `json:"from" msgpack:"from"`
+	Node     string `json:"node" msgpack:"node"`
+	Endpoint string `json:"endpoint" msgpack:"endpoint"`
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,

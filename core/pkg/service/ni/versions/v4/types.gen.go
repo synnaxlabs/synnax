@@ -18,8 +18,7 @@ import (
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
-	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
+	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/errors"
@@ -316,8 +315,8 @@ const (
 type CJCType string
 
 const (
-	// BuiltInCJCType reads the reference temperature from the device's own sensor.
-	BuiltInCJCType CJCType = "built_in"
+	// BuiltinCJCType reads the reference temperature from the device's own sensor.
+	BuiltinCJCType CJCType = "builtin"
 	// ConstValCJCType uses a fixed reference temperature.
 	ConstValCJCType CJCType = "const_val"
 	// ChanCJCType reads the reference temperature from another channel.
@@ -329,11 +328,11 @@ type CJCVariant interface {
 	isCJCVariant()
 }
 
-// BuiltInCJC reads the reference temperature from the device's own sensor.
-type BuiltInCJC struct {
+// BuiltinCJC reads the reference temperature from the device's own sensor.
+type BuiltinCJC struct {
 }
 
-func (BuiltInCJC) isCJCVariant() {}
+func (BuiltinCJC) isCJCVariant() {}
 
 // ConstValCJC uses a fixed reference temperature.
 type ConstValCJC struct {
@@ -362,11 +361,11 @@ func (u CJC) MarshalJSONTo(enc *jsontext.Encoder) error {
 	switch v := u.Variant.(type) {
 	case nil:
 		return enc.WriteToken(jsontext.Null)
-	case BuiltInCJC:
+	case BuiltinCJC:
 		return json.MarshalEncode(enc, struct {
 			Type CJCType `json:"source"`
-			BuiltInCJC
-		}{Type: BuiltInCJCType, BuiltInCJC: v})
+			BuiltinCJC
+		}{Type: BuiltinCJCType, BuiltinCJC: v})
 	case ConstValCJC:
 		return json.MarshalEncode(enc, struct {
 			Type CJCType `json:"source"`
@@ -402,15 +401,15 @@ func (u *CJC) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case BuiltInCJCType:
+	case BuiltinCJCType:
 		var v struct {
 			Type CJCType `json:"source"`
-			BuiltInCJC
+			BuiltinCJC
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.BuiltInCJC
+		u.Variant = v.BuiltinCJC
 	case ConstValCJCType:
 		var v struct {
 			Type CJCType `json:"source"`
@@ -443,8 +442,8 @@ func (u *CJC) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // none.
 func (u CJC) Source() CJCType {
 	switch u.Variant.(type) {
-	case BuiltInCJC:
-		return BuiltInCJCType
+	case BuiltinCJC:
+		return BuiltinCJCType
 	case ConstValCJC:
 		return ConstValCJCType
 	case ChanCJC:
@@ -456,7 +455,7 @@ func (u CJC) Source() CJCType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u CJC) Validate() error {
-	v := validate.New("CJC")
+	v := validate.New()
 	v.Ternary("source", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -544,7 +543,7 @@ func (m *MinMaxVal) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m MinMaxVal) Validate() error {
-	v := validate.New("MinMaxVal")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(m.Range.Validate(), "range") })
 	return v.Error()
 }
@@ -552,18 +551,18 @@ func (m MinMaxVal) Validate() error {
 // Terminal configures the terminal wiring of an analog input channel.
 type Terminal struct {
 	// TerminalConfig selects the terminal configuration (RSE, NRSE, Diff, ...).
-	TerminalConfig nidevice.TerminalConfig `json:"terminal_config" msgpack:"terminal_config"`
+	TerminalConfig device.TerminalConfig `json:"terminal_config" msgpack:"terminal_config"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (t *Terminal) SetDefaults() {
-	t.TerminalConfig = nidevice.TerminalConfigCfgDefault
+	t.TerminalConfig = device.TerminalConfigCfgDefault
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Terminal) Validate() error {
-	v := validate.New("Terminal")
+	v := validate.New()
 	v.Ternaryf("terminal_config", !t.TerminalConfig.IsValid(), "invalid terminal_config: %v", t.TerminalConfig)
 	return v.Error()
 }
@@ -608,8 +607,8 @@ type BaseAIChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical port the channel reads from.
 	Port uint16 `json:"port" msgpack:"port"`
-	// Device is the key of the device the channel belongs to.
-	Device legacydevice.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 }
 
 // AIChannelVariant is implemented by every AIChannel variant.
@@ -637,7 +636,7 @@ func (a *AIVoltageChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIVoltageChannel) Validate() error {
-	v := validate.New("AIVoltageChannel")
+	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CustomScale.Validate)
@@ -673,7 +672,7 @@ func (a *AIAccelChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIAccelChannel) Validate() error {
-	v := validate.New("AIAccelChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -708,7 +707,7 @@ func (a *AIBridgeChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIBridgeChannel) Validate() error {
-	v := validate.New("AIBridgeChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
@@ -743,7 +742,7 @@ func (a *AICurrentChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AICurrentChannel) Validate() error {
-	v := validate.New("AICurrentChannel")
+	v := validate.New()
 	v.Ternaryf("shunt_resistor_loc", !a.ShuntResistorLoc.IsValid(), "invalid shunt_resistor_loc: %v", a.ShuntResistorLoc)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
@@ -781,7 +780,7 @@ func (a *AIForceBridgeTableChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIForceBridgeTableChannel) Validate() error {
-	v := validate.New("AIForceBridgeTableChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -838,7 +837,7 @@ func (a *AIForceBridgeTwoPointLinChannel) DefaultGroups() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIForceBridgeTwoPointLinChannel) Validate() error {
-	v := validate.New("AIForceBridgeTwoPointLinChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -878,7 +877,7 @@ func (a *AIForceIEPEChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIForceIEPEChannel) Validate() error {
-	v := validate.New("AIForceIEPEChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -912,7 +911,7 @@ func (a *AIMicrophoneChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIMicrophoneChannel) Validate() error {
-	v := validate.New("AIMicrophoneChannel")
+	v := validate.New()
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
 	v.Exec(a.CustomScale.Validate)
@@ -949,7 +948,7 @@ func (a *AIPressureBridgeTableChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIPressureBridgeTableChannel) Validate() error {
-	v := validate.New("AIPressureBridgeTableChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1006,7 +1005,7 @@ func (a *AIPressureBridgeTwoPointLinChannel) DefaultGroups() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIPressureBridgeTwoPointLinChannel) Validate() error {
-	v := validate.New("AIPressureBridgeTwoPointLinChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1039,7 +1038,7 @@ func (a *AIResistanceChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIResistanceChannel) Validate() error {
-	v := validate.New("AIResistanceChannel")
+	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
@@ -1075,7 +1074,7 @@ func (a *AIRTDChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIRTDChannel) Validate() error {
-	v := validate.New("AIRTDChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("rtd_type", !a.RTDType.IsValid(), "invalid rtd_type: %v", a.RTDType)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1117,7 +1116,7 @@ func (a *AIStrainGaugeChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIStrainGaugeChannel) Validate() error {
-	v := validate.New("AIStrainGaugeChannel")
+	v := validate.New()
 	v.Ternaryf("strain_config", !a.StrainConfig.IsValid(), "invalid strain_config: %v", a.StrainConfig)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
@@ -1135,8 +1134,8 @@ type AITempBuiltinChannel struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Channel is the Synnax channel that raw samples are written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Device is the key of the device the channel belongs to.
-	Device legacydevice.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 }
@@ -1151,7 +1150,7 @@ func (a *AITempBuiltinChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AITempBuiltinChannel) Validate() error {
-	v := validate.New("AITempBuiltinChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	return v.Error()
 }
@@ -1175,13 +1174,13 @@ func (a *AIThermocoupleChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Units = TemperatureUnitsDegC
 	a.ThermocoupleType = ThermocoupleTypeJ
-	a.CJC.Variant = BuiltInCJC{}
+	a.CJC.Variant = BuiltinCJC{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIThermocoupleChannel) Validate() error {
-	v := validate.New("AIThermocoupleChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("thermocouple_type", !a.ThermocoupleType.IsValid(), "invalid thermocouple_type: %v", a.ThermocoupleType)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1219,7 +1218,7 @@ func (a *AITorqueBridgeTableChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AITorqueBridgeTableChannel) Validate() error {
-	v := validate.New("AITorqueBridgeTableChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1276,7 +1275,7 @@ func (a *AITorqueBridgeTwoPointLinChannel) DefaultGroups() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AITorqueBridgeTwoPointLinChannel) Validate() error {
-	v := validate.New("AITorqueBridgeTwoPointLinChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1316,7 +1315,7 @@ func (a *AIVelocityIEPEChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIVelocityIEPEChannel) Validate() error {
-	v := validate.New("AIVelocityIEPEChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1359,7 +1358,7 @@ func (a *AIAccel4WireDCVoltageChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIAccel4WireDCVoltageChannel) Validate() error {
-	v := validate.New("AIAccel4WireDCVoltageChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1396,7 +1395,7 @@ func (a *AIAccelChargeChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIAccelChargeChannel) Validate() error {
-	v := validate.New("AIAccelChargeChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1428,7 +1427,7 @@ func (a *AIChargeChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIChargeChannel) Validate() error {
-	v := validate.New("AIChargeChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
@@ -1462,7 +1461,7 @@ func (a *AICurrentRMSChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AICurrentRMSChannel) Validate() error {
-	v := validate.New("AICurrentRMSChannel")
+	v := validate.New()
 	v.Ternaryf("shunt_resistor_loc", !a.ShuntResistorLoc.IsValid(), "invalid shunt_resistor_loc: %v", a.ShuntResistorLoc)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
@@ -1500,7 +1499,7 @@ func (a *AIForceBridgePolynomialChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIForceBridgePolynomialChannel) Validate() error {
-	v := validate.New("AIForceBridgePolynomialChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1533,7 +1532,7 @@ func (a *AIFreqVoltageChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIFreqVoltageChannel) Validate() error {
-	v := validate.New("AIFreqVoltageChannel")
+	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
@@ -1570,7 +1569,7 @@ func (a *AIPressureBridgePolynomialChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIPressureBridgePolynomialChannel) Validate() error {
-	v := validate.New("AIPressureBridgePolynomialChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1610,7 +1609,7 @@ func (a *AIThermistorIExChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIThermistorIExChannel) Validate() error {
-	v := validate.New("AIThermistorIExChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
@@ -1649,7 +1648,7 @@ func (a *AIThermistorVExChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIThermistorVExChannel) Validate() error {
-	v := validate.New("AIThermistorVExChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
@@ -1688,7 +1687,7 @@ func (a *AITorqueBridgePolynomialChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AITorqueBridgePolynomialChannel) Validate() error {
-	v := validate.New("AITorqueBridgePolynomialChannel")
+	v := validate.New()
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
 	v.Exec(a.MinMaxVal.Validate)
@@ -1719,7 +1718,7 @@ func (a *AIVoltageRMSChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIVoltageRMSChannel) Validate() error {
-	v := validate.New("AIVoltageRMSChannel")
+	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CustomScale.Validate)
@@ -1754,7 +1753,7 @@ func (a *AIVoltageWithExcitChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AIVoltageWithExcitChannel) Validate() error {
-	v := validate.New("AIVoltageWithExcitChannel")
+	v := validate.New()
 	v.Ternaryf("bridge_config", !a.BridgeConfig.IsValid(), "invalid bridge_config: %v", a.BridgeConfig)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
@@ -1776,154 +1775,154 @@ func (u AIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return enc.WriteToken(jsontext.Null)
 	case AIVoltageChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageChannel
-		}{Type: nidevice.AIChannelTypeAIVoltage, AIVoltageChannel: v})
+		}{Type: device.AIChannelTypeAIVoltage, AIVoltageChannel: v})
 	case AIAccelChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccelChannel
-		}{Type: nidevice.AIChannelTypeAIAccel, AIAccelChannel: v})
+		}{Type: device.AIChannelTypeAIAccel, AIAccelChannel: v})
 	case AIBridgeChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIBridgeChannel
-		}{Type: nidevice.AIChannelTypeAIBridge, AIBridgeChannel: v})
+		}{Type: device.AIChannelTypeAIBridge, AIBridgeChannel: v})
 	case AICurrentChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AICurrentChannel
-		}{Type: nidevice.AIChannelTypeAICurrent, AICurrentChannel: v})
+		}{Type: device.AIChannelTypeAICurrent, AICurrentChannel: v})
 	case AIForceBridgeTableChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgeTableChannel
-		}{Type: nidevice.AIChannelTypeAIForceBridgeTable, AIForceBridgeTableChannel: v})
+		}{Type: device.AIChannelTypeAIForceBridgeTable, AIForceBridgeTableChannel: v})
 	case AIForceBridgeTwoPointLinChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgeTwoPointLinChannel
-		}{Type: nidevice.AIChannelTypeAIForceBridgeTwoPointLin, AIForceBridgeTwoPointLinChannel: v})
+		}{Type: device.AIChannelTypeAIForceBridgeTwoPointLin, AIForceBridgeTwoPointLinChannel: v})
 	case AIForceIEPEChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceIEPEChannel
-		}{Type: nidevice.AIChannelTypeAIForceIEPE, AIForceIEPEChannel: v})
+		}{Type: device.AIChannelTypeAIForceIEPE, AIForceIEPEChannel: v})
 	case AIMicrophoneChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIMicrophoneChannel
-		}{Type: nidevice.AIChannelTypeAIMicrophone, AIMicrophoneChannel: v})
+		}{Type: device.AIChannelTypeAIMicrophone, AIMicrophoneChannel: v})
 	case AIPressureBridgeTableChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgeTableChannel
-		}{Type: nidevice.AIChannelTypeAIPressureBridgeTable, AIPressureBridgeTableChannel: v})
+		}{Type: device.AIChannelTypeAIPressureBridgeTable, AIPressureBridgeTableChannel: v})
 	case AIPressureBridgeTwoPointLinChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgeTwoPointLinChannel
-		}{Type: nidevice.AIChannelTypeAIPressureBridgeTwoPointLin, AIPressureBridgeTwoPointLinChannel: v})
+		}{Type: device.AIChannelTypeAIPressureBridgeTwoPointLin, AIPressureBridgeTwoPointLinChannel: v})
 	case AIResistanceChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIResistanceChannel
-		}{Type: nidevice.AIChannelTypeAIResistance, AIResistanceChannel: v})
+		}{Type: device.AIChannelTypeAIResistance, AIResistanceChannel: v})
 	case AIRTDChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIRTDChannel
-		}{Type: nidevice.AIChannelTypeAIRTD, AIRTDChannel: v})
+		}{Type: device.AIChannelTypeAIRTD, AIRTDChannel: v})
 	case AIStrainGaugeChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIStrainGaugeChannel
-		}{Type: nidevice.AIChannelTypeAIStrainGauge, AIStrainGaugeChannel: v})
+		}{Type: device.AIChannelTypeAIStrainGauge, AIStrainGaugeChannel: v})
 	case AITempBuiltinChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITempBuiltinChannel
-		}{Type: nidevice.AIChannelTypeAITempBuiltin, AITempBuiltinChannel: v})
+		}{Type: device.AIChannelTypeAITempBuiltin, AITempBuiltinChannel: v})
 	case AIThermocoupleChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIThermocoupleChannel
-		}{Type: nidevice.AIChannelTypeAIThermocouple, AIThermocoupleChannel: v})
+		}{Type: device.AIChannelTypeAIThermocouple, AIThermocoupleChannel: v})
 	case AITorqueBridgeTableChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgeTableChannel
-		}{Type: nidevice.AIChannelTypeAITorqueBridgeTable, AITorqueBridgeTableChannel: v})
+		}{Type: device.AIChannelTypeAITorqueBridgeTable, AITorqueBridgeTableChannel: v})
 	case AITorqueBridgeTwoPointLinChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgeTwoPointLinChannel
-		}{Type: nidevice.AIChannelTypeAITorqueBridgeTwoPointLin, AITorqueBridgeTwoPointLinChannel: v})
+		}{Type: device.AIChannelTypeAITorqueBridgeTwoPointLin, AITorqueBridgeTwoPointLinChannel: v})
 	case AIVelocityIEPEChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVelocityIEPEChannel
-		}{Type: nidevice.AIChannelTypeAIVelocityIEPE, AIVelocityIEPEChannel: v})
+		}{Type: device.AIChannelTypeAIVelocityIEPE, AIVelocityIEPEChannel: v})
 	case AIAccel4WireDCVoltageChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccel4WireDCVoltageChannel
-		}{Type: nidevice.AIChannelTypeAIAccel4WireDCVoltage, AIAccel4WireDCVoltageChannel: v})
+		}{Type: device.AIChannelTypeAIAccel4WireDCVoltage, AIAccel4WireDCVoltageChannel: v})
 	case AIAccelChargeChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccelChargeChannel
-		}{Type: nidevice.AIChannelTypeAIAccelCharge, AIAccelChargeChannel: v})
+		}{Type: device.AIChannelTypeAIAccelCharge, AIAccelChargeChannel: v})
 	case AIChargeChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIChargeChannel
-		}{Type: nidevice.AIChannelTypeAICharge, AIChargeChannel: v})
+		}{Type: device.AIChannelTypeAICharge, AIChargeChannel: v})
 	case AICurrentRMSChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AICurrentRMSChannel
-		}{Type: nidevice.AIChannelTypeAICurrentRMS, AICurrentRMSChannel: v})
+		}{Type: device.AIChannelTypeAICurrentRMS, AICurrentRMSChannel: v})
 	case AIForceBridgePolynomialChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgePolynomialChannel
-		}{Type: nidevice.AIChannelTypeAIForceBridgePolynomial, AIForceBridgePolynomialChannel: v})
+		}{Type: device.AIChannelTypeAIForceBridgePolynomial, AIForceBridgePolynomialChannel: v})
 	case AIFreqVoltageChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIFreqVoltageChannel
-		}{Type: nidevice.AIChannelTypeAIFreqVoltage, AIFreqVoltageChannel: v})
+		}{Type: device.AIChannelTypeAIFreqVoltage, AIFreqVoltageChannel: v})
 	case AIPressureBridgePolynomialChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgePolynomialChannel
-		}{Type: nidevice.AIChannelTypeAIPressureBridgePolynomial, AIPressureBridgePolynomialChannel: v})
+		}{Type: device.AIChannelTypeAIPressureBridgePolynomial, AIPressureBridgePolynomialChannel: v})
 	case AIThermistorIExChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIThermistorIExChannel
-		}{Type: nidevice.AIChannelTypeAIThermistorIEx, AIThermistorIExChannel: v})
+		}{Type: device.AIChannelTypeAIThermistorIEx, AIThermistorIExChannel: v})
 	case AIThermistorVExChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIThermistorVExChannel
-		}{Type: nidevice.AIChannelTypeAIThermistorVEx, AIThermistorVExChannel: v})
+		}{Type: device.AIChannelTypeAIThermistorVEx, AIThermistorVExChannel: v})
 	case AITorqueBridgePolynomialChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgePolynomialChannel
-		}{Type: nidevice.AIChannelTypeAITorqueBridgePolynomial, AITorqueBridgePolynomialChannel: v})
+		}{Type: device.AIChannelTypeAITorqueBridgePolynomial, AITorqueBridgePolynomialChannel: v})
 	case AIVoltageRMSChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageRMSChannel
-		}{Type: nidevice.AIChannelTypeAIVoltageRMS, AIVoltageRMSChannel: v})
+		}{Type: device.AIChannelTypeAIVoltageRMS, AIVoltageRMSChannel: v})
 	case AIVoltageWithExcitChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageWithExcitChannel
-		}{Type: nidevice.AIChannelTypeAIVoltageWithExcit, AIVoltageWithExcitChannel: v})
+		}{Type: device.AIChannelTypeAIVoltageWithExcit, AIVoltageWithExcitChannel: v})
 	default:
 		return errors.Newf("AIChannel: unknown variant %T", v)
 	}
@@ -1941,7 +1940,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 	opts := dec.Options()
 	var disc struct {
-		Type nidevice.AIChannelType `json:"type"`
+		Type device.AIChannelType `json:"type"`
 	}
 	if err := json.Unmarshal(
 		data, &disc, opts, json.RejectUnknownMembers(false),
@@ -1949,9 +1948,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case nidevice.AIChannelTypeAIVoltage:
+	case device.AIChannelTypeAIVoltage:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageChannel
 		}
 		v.AIVoltageChannel.SetDefaults()
@@ -1959,9 +1958,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIVoltageChannel
-	case nidevice.AIChannelTypeAIAccel:
+	case device.AIChannelTypeAIAccel:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccelChannel
 		}
 		v.AIAccelChannel.SetDefaults()
@@ -1969,9 +1968,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIAccelChannel
-	case nidevice.AIChannelTypeAIBridge:
+	case device.AIChannelTypeAIBridge:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIBridgeChannel
 		}
 		v.AIBridgeChannel.SetDefaults()
@@ -1979,9 +1978,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIBridgeChannel
-	case nidevice.AIChannelTypeAICurrent:
+	case device.AIChannelTypeAICurrent:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AICurrentChannel
 		}
 		v.AICurrentChannel.SetDefaults()
@@ -1989,9 +1988,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AICurrentChannel
-	case nidevice.AIChannelTypeAIForceBridgeTable:
+	case device.AIChannelTypeAIForceBridgeTable:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgeTableChannel
 		}
 		v.AIForceBridgeTableChannel.SetDefaults()
@@ -1999,9 +1998,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIForceBridgeTableChannel
-	case nidevice.AIChannelTypeAIForceBridgeTwoPointLin:
+	case device.AIChannelTypeAIForceBridgeTwoPointLin:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgeTwoPointLinChannel
 		}
 		v.AIForceBridgeTwoPointLinChannel.SetUngroupedDefaults()
@@ -2010,9 +2009,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIForceBridgeTwoPointLinChannel.DefaultGroups()
 		u.Variant = v.AIForceBridgeTwoPointLinChannel
-	case nidevice.AIChannelTypeAIForceIEPE:
+	case device.AIChannelTypeAIForceIEPE:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceIEPEChannel
 		}
 		v.AIForceIEPEChannel.SetDefaults()
@@ -2020,9 +2019,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIForceIEPEChannel
-	case nidevice.AIChannelTypeAIMicrophone:
+	case device.AIChannelTypeAIMicrophone:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIMicrophoneChannel
 		}
 		v.AIMicrophoneChannel.SetDefaults()
@@ -2030,9 +2029,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIMicrophoneChannel
-	case nidevice.AIChannelTypeAIPressureBridgeTable:
+	case device.AIChannelTypeAIPressureBridgeTable:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgeTableChannel
 		}
 		v.AIPressureBridgeTableChannel.SetDefaults()
@@ -2040,9 +2039,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIPressureBridgeTableChannel
-	case nidevice.AIChannelTypeAIPressureBridgeTwoPointLin:
+	case device.AIChannelTypeAIPressureBridgeTwoPointLin:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgeTwoPointLinChannel
 		}
 		v.AIPressureBridgeTwoPointLinChannel.SetUngroupedDefaults()
@@ -2051,9 +2050,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIPressureBridgeTwoPointLinChannel.DefaultGroups()
 		u.Variant = v.AIPressureBridgeTwoPointLinChannel
-	case nidevice.AIChannelTypeAIResistance:
+	case device.AIChannelTypeAIResistance:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIResistanceChannel
 		}
 		v.AIResistanceChannel.SetDefaults()
@@ -2061,9 +2060,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIResistanceChannel
-	case nidevice.AIChannelTypeAIRTD:
+	case device.AIChannelTypeAIRTD:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIRTDChannel
 		}
 		v.AIRTDChannel.SetDefaults()
@@ -2071,9 +2070,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIRTDChannel
-	case nidevice.AIChannelTypeAIStrainGauge:
+	case device.AIChannelTypeAIStrainGauge:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIStrainGaugeChannel
 		}
 		v.AIStrainGaugeChannel.SetDefaults()
@@ -2081,9 +2080,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIStrainGaugeChannel
-	case nidevice.AIChannelTypeAITempBuiltin:
+	case device.AIChannelTypeAITempBuiltin:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITempBuiltinChannel
 		}
 		v.AITempBuiltinChannel.SetDefaults()
@@ -2091,9 +2090,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AITempBuiltinChannel
-	case nidevice.AIChannelTypeAIThermocouple:
+	case device.AIChannelTypeAIThermocouple:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIThermocoupleChannel
 		}
 		v.AIThermocoupleChannel.SetDefaults()
@@ -2101,9 +2100,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIThermocoupleChannel
-	case nidevice.AIChannelTypeAITorqueBridgeTable:
+	case device.AIChannelTypeAITorqueBridgeTable:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgeTableChannel
 		}
 		v.AITorqueBridgeTableChannel.SetDefaults()
@@ -2111,9 +2110,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AITorqueBridgeTableChannel
-	case nidevice.AIChannelTypeAITorqueBridgeTwoPointLin:
+	case device.AIChannelTypeAITorqueBridgeTwoPointLin:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgeTwoPointLinChannel
 		}
 		v.AITorqueBridgeTwoPointLinChannel.SetUngroupedDefaults()
@@ -2122,9 +2121,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AITorqueBridgeTwoPointLinChannel.DefaultGroups()
 		u.Variant = v.AITorqueBridgeTwoPointLinChannel
-	case nidevice.AIChannelTypeAIVelocityIEPE:
+	case device.AIChannelTypeAIVelocityIEPE:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVelocityIEPEChannel
 		}
 		v.AIVelocityIEPEChannel.SetDefaults()
@@ -2132,9 +2131,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIVelocityIEPEChannel
-	case nidevice.AIChannelTypeAIAccel4WireDCVoltage:
+	case device.AIChannelTypeAIAccel4WireDCVoltage:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccel4WireDCVoltageChannel
 		}
 		v.AIAccel4WireDCVoltageChannel.SetDefaults()
@@ -2142,9 +2141,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIAccel4WireDCVoltageChannel
-	case nidevice.AIChannelTypeAIAccelCharge:
+	case device.AIChannelTypeAIAccelCharge:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccelChargeChannel
 		}
 		v.AIAccelChargeChannel.SetDefaults()
@@ -2152,9 +2151,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIAccelChargeChannel
-	case nidevice.AIChannelTypeAICharge:
+	case device.AIChannelTypeAICharge:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIChargeChannel
 		}
 		v.AIChargeChannel.SetDefaults()
@@ -2162,9 +2161,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIChargeChannel
-	case nidevice.AIChannelTypeAICurrentRMS:
+	case device.AIChannelTypeAICurrentRMS:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AICurrentRMSChannel
 		}
 		v.AICurrentRMSChannel.SetDefaults()
@@ -2172,9 +2171,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AICurrentRMSChannel
-	case nidevice.AIChannelTypeAIForceBridgePolynomial:
+	case device.AIChannelTypeAIForceBridgePolynomial:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgePolynomialChannel
 		}
 		v.AIForceBridgePolynomialChannel.SetDefaults()
@@ -2182,9 +2181,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIForceBridgePolynomialChannel
-	case nidevice.AIChannelTypeAIFreqVoltage:
+	case device.AIChannelTypeAIFreqVoltage:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIFreqVoltageChannel
 		}
 		v.AIFreqVoltageChannel.SetDefaults()
@@ -2192,9 +2191,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIFreqVoltageChannel
-	case nidevice.AIChannelTypeAIPressureBridgePolynomial:
+	case device.AIChannelTypeAIPressureBridgePolynomial:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgePolynomialChannel
 		}
 		v.AIPressureBridgePolynomialChannel.SetDefaults()
@@ -2202,9 +2201,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIPressureBridgePolynomialChannel
-	case nidevice.AIChannelTypeAIThermistorIEx:
+	case device.AIChannelTypeAIThermistorIEx:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIThermistorIExChannel
 		}
 		v.AIThermistorIExChannel.SetDefaults()
@@ -2212,9 +2211,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIThermistorIExChannel
-	case nidevice.AIChannelTypeAIThermistorVEx:
+	case device.AIChannelTypeAIThermistorVEx:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIThermistorVExChannel
 		}
 		v.AIThermistorVExChannel.SetDefaults()
@@ -2222,9 +2221,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIThermistorVExChannel
-	case nidevice.AIChannelTypeAITorqueBridgePolynomial:
+	case device.AIChannelTypeAITorqueBridgePolynomial:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgePolynomialChannel
 		}
 		v.AITorqueBridgePolynomialChannel.SetDefaults()
@@ -2232,9 +2231,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AITorqueBridgePolynomialChannel
-	case nidevice.AIChannelTypeAIVoltageRMS:
+	case device.AIChannelTypeAIVoltageRMS:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageRMSChannel
 		}
 		v.AIVoltageRMSChannel.SetDefaults()
@@ -2242,9 +2241,9 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIVoltageRMSChannel
-	case nidevice.AIChannelTypeAIVoltageWithExcit:
+	case device.AIChannelTypeAIVoltageWithExcit:
 		var v struct {
-			Type nidevice.AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageWithExcitChannel
 		}
 		v.AIVoltageWithExcitChannel.SetDefaults()
@@ -2263,68 +2262,68 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 // Type returns the type of the active variant, or an empty type when there is none.
-func (u AIChannel) Type() nidevice.AIChannelType {
+func (u AIChannel) Type() device.AIChannelType {
 	switch u.Variant.(type) {
 	case AIVoltageChannel:
-		return nidevice.AIChannelTypeAIVoltage
+		return device.AIChannelTypeAIVoltage
 	case AIAccelChannel:
-		return nidevice.AIChannelTypeAIAccel
+		return device.AIChannelTypeAIAccel
 	case AIBridgeChannel:
-		return nidevice.AIChannelTypeAIBridge
+		return device.AIChannelTypeAIBridge
 	case AICurrentChannel:
-		return nidevice.AIChannelTypeAICurrent
+		return device.AIChannelTypeAICurrent
 	case AIForceBridgeTableChannel:
-		return nidevice.AIChannelTypeAIForceBridgeTable
+		return device.AIChannelTypeAIForceBridgeTable
 	case AIForceBridgeTwoPointLinChannel:
-		return nidevice.AIChannelTypeAIForceBridgeTwoPointLin
+		return device.AIChannelTypeAIForceBridgeTwoPointLin
 	case AIForceIEPEChannel:
-		return nidevice.AIChannelTypeAIForceIEPE
+		return device.AIChannelTypeAIForceIEPE
 	case AIMicrophoneChannel:
-		return nidevice.AIChannelTypeAIMicrophone
+		return device.AIChannelTypeAIMicrophone
 	case AIPressureBridgeTableChannel:
-		return nidevice.AIChannelTypeAIPressureBridgeTable
+		return device.AIChannelTypeAIPressureBridgeTable
 	case AIPressureBridgeTwoPointLinChannel:
-		return nidevice.AIChannelTypeAIPressureBridgeTwoPointLin
+		return device.AIChannelTypeAIPressureBridgeTwoPointLin
 	case AIResistanceChannel:
-		return nidevice.AIChannelTypeAIResistance
+		return device.AIChannelTypeAIResistance
 	case AIRTDChannel:
-		return nidevice.AIChannelTypeAIRTD
+		return device.AIChannelTypeAIRTD
 	case AIStrainGaugeChannel:
-		return nidevice.AIChannelTypeAIStrainGauge
+		return device.AIChannelTypeAIStrainGauge
 	case AITempBuiltinChannel:
-		return nidevice.AIChannelTypeAITempBuiltin
+		return device.AIChannelTypeAITempBuiltin
 	case AIThermocoupleChannel:
-		return nidevice.AIChannelTypeAIThermocouple
+		return device.AIChannelTypeAIThermocouple
 	case AITorqueBridgeTableChannel:
-		return nidevice.AIChannelTypeAITorqueBridgeTable
+		return device.AIChannelTypeAITorqueBridgeTable
 	case AITorqueBridgeTwoPointLinChannel:
-		return nidevice.AIChannelTypeAITorqueBridgeTwoPointLin
+		return device.AIChannelTypeAITorqueBridgeTwoPointLin
 	case AIVelocityIEPEChannel:
-		return nidevice.AIChannelTypeAIVelocityIEPE
+		return device.AIChannelTypeAIVelocityIEPE
 	case AIAccel4WireDCVoltageChannel:
-		return nidevice.AIChannelTypeAIAccel4WireDCVoltage
+		return device.AIChannelTypeAIAccel4WireDCVoltage
 	case AIAccelChargeChannel:
-		return nidevice.AIChannelTypeAIAccelCharge
+		return device.AIChannelTypeAIAccelCharge
 	case AIChargeChannel:
-		return nidevice.AIChannelTypeAICharge
+		return device.AIChannelTypeAICharge
 	case AICurrentRMSChannel:
-		return nidevice.AIChannelTypeAICurrentRMS
+		return device.AIChannelTypeAICurrentRMS
 	case AIForceBridgePolynomialChannel:
-		return nidevice.AIChannelTypeAIForceBridgePolynomial
+		return device.AIChannelTypeAIForceBridgePolynomial
 	case AIFreqVoltageChannel:
-		return nidevice.AIChannelTypeAIFreqVoltage
+		return device.AIChannelTypeAIFreqVoltage
 	case AIPressureBridgePolynomialChannel:
-		return nidevice.AIChannelTypeAIPressureBridgePolynomial
+		return device.AIChannelTypeAIPressureBridgePolynomial
 	case AIThermistorIExChannel:
-		return nidevice.AIChannelTypeAIThermistorIEx
+		return device.AIChannelTypeAIThermistorIEx
 	case AIThermistorVExChannel:
-		return nidevice.AIChannelTypeAIThermistorVEx
+		return device.AIChannelTypeAIThermistorVEx
 	case AITorqueBridgePolynomialChannel:
-		return nidevice.AIChannelTypeAITorqueBridgePolynomial
+		return device.AIChannelTypeAITorqueBridgePolynomial
 	case AIVoltageRMSChannel:
-		return nidevice.AIChannelTypeAIVoltageRMS
+		return device.AIChannelTypeAIVoltageRMS
 	case AIVoltageWithExcitChannel:
-		return nidevice.AIChannelTypeAIVoltageWithExcit
+		return device.AIChannelTypeAIVoltageWithExcit
 	}
 	return ""
 }
@@ -2332,7 +2331,7 @@ func (u AIChannel) Type() nidevice.AIChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u AIChannel) Validate() error {
-	v := validate.New("AIChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case AIVoltageChannel:
@@ -2546,8 +2545,8 @@ type BaseCIChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical counter the channel uses.
 	Port uint16 `json:"port" msgpack:"port"`
-	// Device is the key of the device the counter belongs to.
-	Device legacydevice.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the counter belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 }
 
 // CIChannelVariant is implemented by every CIChannel variant.
@@ -2596,7 +2595,7 @@ func (c *CIFrequencyChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CIFrequencyChannel) Validate() error {
-	v := validate.New("CIFrequencyChannel")
+	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("edge", !c.Edge.IsValid(), "invalid edge: %v", c.Edge)
 	v.Ternaryf("meas_method", !c.MeasMethod.IsValid(), "invalid meas_method: %v", c.MeasMethod)
@@ -2632,7 +2631,7 @@ func (c *CIEdgeCountChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CIEdgeCountChannel) Validate() error {
-	v := validate.New("CIEdgeCountChannel")
+	v := validate.New()
 	v.Ternaryf("active_edge", !c.ActiveEdge.IsValid(), "invalid active_edge: %v", c.ActiveEdge)
 	v.Ternaryf("count_direction", !c.CountDirection.IsValid(), "invalid count_direction: %v", c.CountDirection)
 	return v.Error()
@@ -2679,7 +2678,7 @@ func (c *CIPeriodChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CIPeriodChannel) Validate() error {
-	v := validate.New("CIPeriodChannel")
+	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("starting_edge", !c.StartingEdge.IsValid(), "invalid starting_edge: %v", c.StartingEdge)
 	v.Ternaryf("meas_method", !c.MeasMethod.IsValid(), "invalid meas_method: %v", c.MeasMethod)
@@ -2723,7 +2722,7 @@ func (c *CIPulseWidthChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CIPulseWidthChannel) Validate() error {
-	v := validate.New("CIPulseWidthChannel")
+	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("starting_edge", !c.StartingEdge.IsValid(), "invalid starting_edge: %v", c.StartingEdge)
 	v.Exec(c.CustomScale.Validate)
@@ -2760,7 +2759,7 @@ func (c *CISemiPeriodChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CISemiPeriodChannel) Validate() error {
-	v := validate.New("CISemiPeriodChannel")
+	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.MinMaxVal.Validate)
@@ -2804,7 +2803,7 @@ func (c *CITwoEdgeSepChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CITwoEdgeSepChannel) Validate() error {
-	v := validate.New("CITwoEdgeSepChannel")
+	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("first_edge", !c.FirstEdge.IsValid(), "invalid first_edge: %v", c.FirstEdge)
 	v.Ternaryf("second_edge", !c.SecondEdge.IsValid(), "invalid second_edge: %v", c.SecondEdge)
@@ -2850,7 +2849,7 @@ func (c *CIVelocityLinearChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CIVelocityLinearChannel) Validate() error {
-	v := validate.New("CIVelocityLinearChannel")
+	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("decoding_type", !c.DecodingType.IsValid(), "invalid decoding_type: %v", c.DecodingType)
 	v.Exec(c.CustomScale.Validate)
@@ -2895,7 +2894,7 @@ func (c *CIVelocityAngularChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CIVelocityAngularChannel) Validate() error {
-	v := validate.New("CIVelocityAngularChannel")
+	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("decoding_type", !c.DecodingType.IsValid(), "invalid decoding_type: %v", c.DecodingType)
 	v.GreaterThanEq("pulses_per_rev", c.PulsesPerRev, 1)
@@ -2937,7 +2936,7 @@ func (c *CIPositionLinearChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CIPositionLinearChannel) Validate() error {
-	v := validate.New("CIPositionLinearChannel")
+	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("decoding_type", !c.DecodingType.IsValid(), "invalid decoding_type: %v", c.DecodingType)
 	v.Exec(c.CustomScale.Validate)
@@ -2978,7 +2977,7 @@ func (c *CIPositionAngularChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CIPositionAngularChannel) Validate() error {
-	v := validate.New("CIPositionAngularChannel")
+	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("decoding_type", !c.DecodingType.IsValid(), "invalid decoding_type: %v", c.DecodingType)
 	v.GreaterThanEq("pulses_per_rev", c.PulsesPerRev, 1)
@@ -3016,7 +3015,7 @@ func (c *CIDutyCycleChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CIDutyCycleChannel) Validate() error {
-	v := validate.New("CIDutyCycleChannel")
+	v := validate.New()
 	v.Ternaryf("active_edge", !c.ActiveEdge.IsValid(), "invalid active_edge: %v", c.ActiveEdge)
 	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.MinMaxVal.Validate)
@@ -3036,59 +3035,59 @@ func (u CIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return enc.WriteToken(jsontext.Null)
 	case CIFrequencyChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIFrequencyChannel
-		}{Type: nidevice.CIChannelTypeCIFrequency, CIFrequencyChannel: v})
+		}{Type: device.CIChannelTypeCIFrequency, CIFrequencyChannel: v})
 	case CIEdgeCountChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIEdgeCountChannel
-		}{Type: nidevice.CIChannelTypeCIEdgeCount, CIEdgeCountChannel: v})
+		}{Type: device.CIChannelTypeCIEdgeCount, CIEdgeCountChannel: v})
 	case CIPeriodChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPeriodChannel
-		}{Type: nidevice.CIChannelTypeCIPeriod, CIPeriodChannel: v})
+		}{Type: device.CIChannelTypeCIPeriod, CIPeriodChannel: v})
 	case CIPulseWidthChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPulseWidthChannel
-		}{Type: nidevice.CIChannelTypeCIPulseWidth, CIPulseWidthChannel: v})
+		}{Type: device.CIChannelTypeCIPulseWidth, CIPulseWidthChannel: v})
 	case CISemiPeriodChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CISemiPeriodChannel
-		}{Type: nidevice.CIChannelTypeCISemiPeriod, CISemiPeriodChannel: v})
+		}{Type: device.CIChannelTypeCISemiPeriod, CISemiPeriodChannel: v})
 	case CITwoEdgeSepChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CITwoEdgeSepChannel
-		}{Type: nidevice.CIChannelTypeCITwoEdgeSep, CITwoEdgeSepChannel: v})
+		}{Type: device.CIChannelTypeCITwoEdgeSep, CITwoEdgeSepChannel: v})
 	case CIVelocityLinearChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIVelocityLinearChannel
-		}{Type: nidevice.CIChannelTypeCIVelocityLinear, CIVelocityLinearChannel: v})
+		}{Type: device.CIChannelTypeCIVelocityLinear, CIVelocityLinearChannel: v})
 	case CIVelocityAngularChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIVelocityAngularChannel
-		}{Type: nidevice.CIChannelTypeCIVelocityAngular, CIVelocityAngularChannel: v})
+		}{Type: device.CIChannelTypeCIVelocityAngular, CIVelocityAngularChannel: v})
 	case CIPositionLinearChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPositionLinearChannel
-		}{Type: nidevice.CIChannelTypeCIPositionLinear, CIPositionLinearChannel: v})
+		}{Type: device.CIChannelTypeCIPositionLinear, CIPositionLinearChannel: v})
 	case CIPositionAngularChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPositionAngularChannel
-		}{Type: nidevice.CIChannelTypeCIPositionAngular, CIPositionAngularChannel: v})
+		}{Type: device.CIChannelTypeCIPositionAngular, CIPositionAngularChannel: v})
 	case CIDutyCycleChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIDutyCycleChannel
-		}{Type: nidevice.CIChannelTypeCIDutyCycle, CIDutyCycleChannel: v})
+		}{Type: device.CIChannelTypeCIDutyCycle, CIDutyCycleChannel: v})
 	default:
 		return errors.Newf("CIChannel: unknown variant %T", v)
 	}
@@ -3106,7 +3105,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 	opts := dec.Options()
 	var disc struct {
-		Type nidevice.CIChannelType `json:"type"`
+		Type device.CIChannelType `json:"type"`
 	}
 	if err := json.Unmarshal(
 		data, &disc, opts, json.RejectUnknownMembers(false),
@@ -3114,9 +3113,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case nidevice.CIChannelTypeCIFrequency:
+	case device.CIChannelTypeCIFrequency:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIFrequencyChannel
 		}
 		v.CIFrequencyChannel.SetDefaults()
@@ -3124,9 +3123,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIFrequencyChannel
-	case nidevice.CIChannelTypeCIEdgeCount:
+	case device.CIChannelTypeCIEdgeCount:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIEdgeCountChannel
 		}
 		v.CIEdgeCountChannel.SetDefaults()
@@ -3134,9 +3133,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIEdgeCountChannel
-	case nidevice.CIChannelTypeCIPeriod:
+	case device.CIChannelTypeCIPeriod:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPeriodChannel
 		}
 		v.CIPeriodChannel.SetDefaults()
@@ -3144,9 +3143,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIPeriodChannel
-	case nidevice.CIChannelTypeCIPulseWidth:
+	case device.CIChannelTypeCIPulseWidth:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPulseWidthChannel
 		}
 		v.CIPulseWidthChannel.SetDefaults()
@@ -3154,9 +3153,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIPulseWidthChannel
-	case nidevice.CIChannelTypeCISemiPeriod:
+	case device.CIChannelTypeCISemiPeriod:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CISemiPeriodChannel
 		}
 		v.CISemiPeriodChannel.SetDefaults()
@@ -3164,9 +3163,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CISemiPeriodChannel
-	case nidevice.CIChannelTypeCITwoEdgeSep:
+	case device.CIChannelTypeCITwoEdgeSep:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CITwoEdgeSepChannel
 		}
 		v.CITwoEdgeSepChannel.SetDefaults()
@@ -3174,9 +3173,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CITwoEdgeSepChannel
-	case nidevice.CIChannelTypeCIVelocityLinear:
+	case device.CIChannelTypeCIVelocityLinear:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIVelocityLinearChannel
 		}
 		v.CIVelocityLinearChannel.SetDefaults()
@@ -3184,9 +3183,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIVelocityLinearChannel
-	case nidevice.CIChannelTypeCIVelocityAngular:
+	case device.CIChannelTypeCIVelocityAngular:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIVelocityAngularChannel
 		}
 		v.CIVelocityAngularChannel.SetDefaults()
@@ -3194,9 +3193,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIVelocityAngularChannel
-	case nidevice.CIChannelTypeCIPositionLinear:
+	case device.CIChannelTypeCIPositionLinear:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPositionLinearChannel
 		}
 		v.CIPositionLinearChannel.SetDefaults()
@@ -3204,9 +3203,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIPositionLinearChannel
-	case nidevice.CIChannelTypeCIPositionAngular:
+	case device.CIChannelTypeCIPositionAngular:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPositionAngularChannel
 		}
 		v.CIPositionAngularChannel.SetDefaults()
@@ -3214,9 +3213,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIPositionAngularChannel
-	case nidevice.CIChannelTypeCIDutyCycle:
+	case device.CIChannelTypeCIDutyCycle:
 		var v struct {
-			Type nidevice.CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIDutyCycleChannel
 		}
 		v.CIDutyCycleChannel.SetDefaults()
@@ -3235,30 +3234,30 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 // Type returns the type of the active variant, or an empty type when there is none.
-func (u CIChannel) Type() nidevice.CIChannelType {
+func (u CIChannel) Type() device.CIChannelType {
 	switch u.Variant.(type) {
 	case CIFrequencyChannel:
-		return nidevice.CIChannelTypeCIFrequency
+		return device.CIChannelTypeCIFrequency
 	case CIEdgeCountChannel:
-		return nidevice.CIChannelTypeCIEdgeCount
+		return device.CIChannelTypeCIEdgeCount
 	case CIPeriodChannel:
-		return nidevice.CIChannelTypeCIPeriod
+		return device.CIChannelTypeCIPeriod
 	case CIPulseWidthChannel:
-		return nidevice.CIChannelTypeCIPulseWidth
+		return device.CIChannelTypeCIPulseWidth
 	case CISemiPeriodChannel:
-		return nidevice.CIChannelTypeCISemiPeriod
+		return device.CIChannelTypeCISemiPeriod
 	case CITwoEdgeSepChannel:
-		return nidevice.CIChannelTypeCITwoEdgeSep
+		return device.CIChannelTypeCITwoEdgeSep
 	case CIVelocityLinearChannel:
-		return nidevice.CIChannelTypeCIVelocityLinear
+		return device.CIChannelTypeCIVelocityLinear
 	case CIVelocityAngularChannel:
-		return nidevice.CIChannelTypeCIVelocityAngular
+		return device.CIChannelTypeCIVelocityAngular
 	case CIPositionLinearChannel:
-		return nidevice.CIChannelTypeCIPositionLinear
+		return device.CIChannelTypeCIPositionLinear
 	case CIPositionAngularChannel:
-		return nidevice.CIChannelTypeCIPositionAngular
+		return device.CIChannelTypeCIPositionAngular
 	case CIDutyCycleChannel:
-		return nidevice.CIChannelTypeCIDutyCycle
+		return device.CIChannelTypeCIDutyCycle
 	}
 	return ""
 }
@@ -3266,7 +3265,7 @@ func (u CIChannel) Type() nidevice.CIChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u CIChannel) Validate() error {
-	v := validate.New("CIChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case CIFrequencyChannel:
@@ -3387,6 +3386,8 @@ type BaseAOChannel struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Port is the physical port the channel writes to.
 	Port uint16 `json:"port" msgpack:"port"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 }
 
 // CommandedAOChannel carries the command and state channels of a commanded analog
@@ -3417,7 +3418,7 @@ func (a *AOCurrentChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AOCurrentChannel) Validate() error {
-	v := validate.New("AOCurrentChannel")
+	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
@@ -3446,7 +3447,7 @@ func (a *AOFuncGenChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AOFuncGenChannel) Validate() error {
-	v := validate.New("AOFuncGenChannel")
+	v := validate.New()
 	v.Ternaryf("wave_type", !a.WaveType.IsValid(), "invalid wave_type: %v", a.WaveType)
 	v.GreaterThan("frequency", a.Frequency, 0)
 	return v.Error()
@@ -3471,7 +3472,7 @@ func (a *AOVoltageChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AOVoltageChannel) Validate() error {
-	v := validate.New("AOVoltageChannel")
+	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
@@ -3490,19 +3491,19 @@ func (u AOChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return enc.WriteToken(jsontext.Null)
 	case AOCurrentChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOCurrentChannel
-		}{Type: nidevice.AOChannelTypeAOCurrent, AOCurrentChannel: v})
+		}{Type: device.AOChannelTypeAOCurrent, AOCurrentChannel: v})
 	case AOFuncGenChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOFuncGenChannel
-		}{Type: nidevice.AOChannelTypeAOFuncGen, AOFuncGenChannel: v})
+		}{Type: device.AOChannelTypeAOFuncGen, AOFuncGenChannel: v})
 	case AOVoltageChannel:
 		return json.MarshalEncode(enc, struct {
-			Type nidevice.AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOVoltageChannel
-		}{Type: nidevice.AOChannelTypeAOVoltage, AOVoltageChannel: v})
+		}{Type: device.AOChannelTypeAOVoltage, AOVoltageChannel: v})
 	default:
 		return errors.Newf("AOChannel: unknown variant %T", v)
 	}
@@ -3520,7 +3521,7 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 	opts := dec.Options()
 	var disc struct {
-		Type nidevice.AOChannelType `json:"type"`
+		Type device.AOChannelType `json:"type"`
 	}
 	if err := json.Unmarshal(
 		data, &disc, opts, json.RejectUnknownMembers(false),
@@ -3528,9 +3529,9 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case nidevice.AOChannelTypeAOCurrent:
+	case device.AOChannelTypeAOCurrent:
 		var v struct {
-			Type nidevice.AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOCurrentChannel
 		}
 		v.AOCurrentChannel.SetDefaults()
@@ -3538,9 +3539,9 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AOCurrentChannel
-	case nidevice.AOChannelTypeAOFuncGen:
+	case device.AOChannelTypeAOFuncGen:
 		var v struct {
-			Type nidevice.AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOFuncGenChannel
 		}
 		v.AOFuncGenChannel.SetDefaults()
@@ -3548,9 +3549,9 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AOFuncGenChannel
-	case nidevice.AOChannelTypeAOVoltage:
+	case device.AOChannelTypeAOVoltage:
 		var v struct {
-			Type nidevice.AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOVoltageChannel
 		}
 		v.AOVoltageChannel.SetDefaults()
@@ -3569,14 +3570,14 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 // Type returns the type of the active variant, or an empty type when there is none.
-func (u AOChannel) Type() nidevice.AOChannelType {
+func (u AOChannel) Type() device.AOChannelType {
 	switch u.Variant.(type) {
 	case AOCurrentChannel:
-		return nidevice.AOChannelTypeAOCurrent
+		return device.AOChannelTypeAOCurrent
 	case AOFuncGenChannel:
-		return nidevice.AOChannelTypeAOFuncGen
+		return device.AOChannelTypeAOFuncGen
 	case AOVoltageChannel:
-		return nidevice.AOChannelTypeAOVoltage
+		return device.AOChannelTypeAOVoltage
 	}
 	return ""
 }
@@ -3584,7 +3585,7 @@ func (u AOChannel) Type() nidevice.AOChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u AOChannel) Validate() error {
-	v := validate.New("AOChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case AOCurrentChannel:
@@ -3639,6 +3640,8 @@ type DIChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical port the channel reads from.
 	Port uint16 `json:"port" msgpack:"port"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Line is the digital line within the port the channel reads from.
 	Line uint8 `json:"line" msgpack:"line"`
 }
@@ -3646,7 +3649,7 @@ type DIChannel struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DIChannel) Validate() error {
-	v := validate.New("DIChannel")
+	v := validate.New()
 	v.LessThanEq("line", d.Line, 31)
 	return v.Error()
 }
@@ -3667,6 +3670,8 @@ type DOChannel struct {
 	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
 	// Port is the physical port the channel writes to.
 	Port uint16 `json:"port" msgpack:"port"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Line is the digital line within the port the channel writes to.
 	Line uint8 `json:"line" msgpack:"line"`
 }
@@ -3674,7 +3679,7 @@ type DOChannel struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DOChannel) Validate() error {
-	v := validate.New("DOChannel")
+	v := validate.New()
 	v.LessThanEq("line", d.Line, 31)
 	return v.Error()
 }
@@ -3714,7 +3719,7 @@ func (a *AnalogReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AnalogReadConfig) Validate() error {
-	v := validate.New("AnalogReadConfig")
+	v := validate.New()
 	v.Exec(a.ReadConfig.Validate)
 	for i := range a.Channels {
 		v.Exec(func() error { return validate.PathedError(a.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -3757,7 +3762,7 @@ func (c *CounterReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CounterReadConfig) Validate() error {
-	v := validate.New("CounterReadConfig")
+	v := validate.New()
 	v.Exec(c.ReadConfig.Validate)
 	for i := range c.Channels {
 		v.Exec(func() error { return validate.PathedError(c.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -3766,7 +3771,30 @@ func (c CounterReadConfig) Validate() error {
 }
 
 // WriteConfig carries the configuration fields shared by NI write tasks.
-type WriteConfig = v3.WriteConfig
+type WriteConfig struct {
+	task.PersistConfig
+	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
+	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
+	// ExecutionRate is the rate of the hardware clock that applies commands to the
+	// outputs, in Hertz. 0 writes each command at once, with no clock.
+	ExecutionRate telem.Rate `json:"execution_rate" msgpack:"execution_rate"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (w *WriteConfig) SetDefaults() {
+	w.StateRate = 10
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w WriteConfig) Validate() error {
+	v := validate.New()
+	v.GreaterThan("state_rate", w.StateRate, 0)
+	v.LessThanEq("state_rate", w.StateRate, 1000000000)
+	v.GreaterThanEq("execution_rate", w.ExecutionRate, 0)
+	v.LessThanEq("execution_rate", w.ExecutionRate, 1000000000)
+	return v.Error()
+}
 
 // AnalogWriteConfig configures an NI analog write task.
 type AnalogWriteConfig struct {
@@ -3802,7 +3830,7 @@ func (a *AnalogWriteConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AnalogWriteConfig) Validate() error {
-	v := validate.New("AnalogWriteConfig")
+	v := validate.New()
 	v.Exec(a.WriteConfig.Validate)
 	for i := range a.Channels {
 		v.Exec(func() error { return validate.PathedError(a.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -3813,8 +3841,6 @@ func (a AnalogWriteConfig) Validate() error {
 // DigitalReadConfig configures an NI digital read task.
 type DigitalReadConfig struct {
 	task.ReadConfig
-	// Device is the key of the device the task acquires from.
-	Device legacydevice.Key `json:"device" msgpack:"device"`
 	// Channels are the digital input channels the task acquires.
 	Channels []DIChannel `json:"channels" msgpack:"channels"`
 }
@@ -3846,7 +3872,7 @@ func (d *DigitalReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DigitalReadConfig) Validate() error {
-	v := validate.New("DigitalReadConfig")
+	v := validate.New()
 	v.Exec(d.ReadConfig.Validate)
 	for i := range d.Channels {
 		v.Exec(func() error { return validate.PathedError(d.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -3888,7 +3914,7 @@ func (d *DigitalWriteConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DigitalWriteConfig) Validate() error {
-	v := validate.New("DigitalWriteConfig")
+	v := validate.New()
 	v.Exec(d.WriteConfig.Validate)
 	for i := range d.Channels {
 		v.Exec(func() error { return validate.PathedError(d.Channels[i].Validate(), "channels", strconv.Itoa(i)) })

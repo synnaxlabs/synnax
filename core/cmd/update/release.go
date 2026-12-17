@@ -24,7 +24,8 @@ import (
 )
 
 // fromRelease downloads Core version to for this computer from the release, checks it
-// against its signature, and replaces the installed Core with it, as apply does.
+// against its minisign and ML-DSA signatures, and replaces the installed Core with it,
+// as apply does.
 func fromRelease(
 	ctx context.Context,
 	w io.Writer,
@@ -80,7 +81,6 @@ func fromRelease(
 	return cur.apply(ctx, w, staged, to, timeout)
 }
 
-// hostPlatform returns the platform of this computer.
 func hostPlatform() release.Platform {
 	if runtime.GOOS == "darwin" {
 		return release.MacOS

@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
@@ -34,7 +34,7 @@ func openExport(b *testing.B, samples int) (apiframer.ReadResponse, func()) {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
-	layer, err := svctestutil.OpenLayer(ctx, node)
+	layer, err := svclayer.Open(ctx, node)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -64,15 +64,18 @@ func openExport(b *testing.B, samples int) (apiframer.ReadResponse, func()) {
 			ctx context.Context,
 			keys svcchannel.Keys,
 			bounds telem.TimeRange,
+			untimed svcchannel.Keys,
 		) (*svcframer.Iterator, error) {
 			return layer.Framer.OpenIterator(ctx, svcframer.IteratorConfig{
-				Keys:   keys,
-				Bounds: bounds,
+				Keys:        keys,
+				UntimedKeys: untimed,
+				Bounds:      bounds,
 			})
 		},
+		Name: func(_ context.Context, err error) error { return err },
 	}
 	return res, func() {
-		if err := layer.Close(); err != nil {
+		if err := layer.Close(ctx); err != nil {
 			b.Error(err)
 		}
 		if err := node.Close(); err != nil {

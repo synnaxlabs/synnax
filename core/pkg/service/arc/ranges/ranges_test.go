@@ -292,6 +292,16 @@ var _ = Describe("Module", func() {
 		})
 
 		It(
+			"Should construct a qualified ranges.end node through a CompoundFactory",
+			func() {
+				cfg := end.Config(uuid.New().String())
+				cfg.Node.Type = "ranges.end"
+				n := MustSucceed(node.CompoundFactory{mod}.Create(cfg))
+				Expect(n).ToNot(BeNil())
+			},
+		)
+
+		It(
 			"Should return a clean error when create is missing name",
 			func() {
 				cfg := node.Config{Node: ir.Node{Type: "create", Inputs: types.Params{

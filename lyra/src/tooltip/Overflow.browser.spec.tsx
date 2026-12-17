@@ -15,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialog } from "@/dialog";
 import { Text } from "@/text";
 import { Tooltip } from "@/tooltip";
-import { Triggers } from "@/triggers";
 
 const DELAY = TimeSpan.milliseconds(100);
 const PAST_DELAY = TimeSpan.milliseconds(110);
@@ -35,12 +34,10 @@ const LABEL_RECT = {
 } as DOMRect;
 
 const Wrapper = ({ children }: { children: ReactNode }): ReactElement => (
-  <Triggers.Provider>
-    <Tooltip.Config delay={DELAY}>
-      <Tooltip.Overflow />
-      {children}
-    </Tooltip.Config>
-  </Triggers.Provider>
+  <Tooltip.Config delay={DELAY}>
+    <Tooltip.Overflow />
+    {children}
+  </Tooltip.Config>
 );
 
 const getTooltips = (): HTMLElement[] => [
@@ -182,5 +179,25 @@ describe("Tooltip.Overflow", () => {
     const tips = getTooltips();
     expect(tips).toHaveLength(1);
     expect(tips[0].textContent).toBe("Own tooltip");
+  });
+  it("should open an element's tooltip at once after a cut label's tooltip", () => {
+    const c = render(
+      <>
+        <Text.Text overflow="fade">{LONG_NAME}</Text.Text>
+        <Tooltip.Dialog>
+          Own tooltip
+          <button>Go</button>
+        </Tooltip.Dialog>
+      </>,
+      { wrapper: Wrapper },
+    );
+    const label = c.getByText(LONG_NAME);
+    mockWidth(label, 300);
+    const button = c.getByText("Go");
+    button.getBoundingClientRect = () => LABEL_RECT;
+    fireEvent.pointerOver(label);
+    advance(PAST_DELAY);
+    fireEvent.pointerOver(button);
+    expect(getTooltips().map((t) => t.textContent)).toEqual(["Own tooltip"]);
   });
 });

@@ -9,8 +9,8 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { assert, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { page, server } from "vitest/browser";
 
 import { Button } from "@/button";
 import { CSS } from "@/css";
@@ -18,28 +18,31 @@ import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Modal } from "@/modal";
 import { Nav } from "@/nav";
+import { Shortcut } from "@/shortcut";
+import { Status } from "@/status";
 import { computed, renderThemed } from "@/styletest";
 import { Tooltip } from "@/tooltip";
-import { Triggers } from "@/triggers";
 
 const renderModal = async (
   body: ReactNode = "Body",
   header: ReactNode = <Modal.Header>Title</Modal.Header>,
+  footerStart?: ReactNode,
 ): Promise<Element> => {
   await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Dialog.Frame variant="modal" visible>
         <Modal.Frame>
           {header}
           <Modal.Body>{body}</Modal.Body>
           <Modal.Footer>
+            {footerStart != null && <Nav.Bar.Start>{footerStart}</Nav.Bar.Start>}
             <Nav.Bar.End>
               <Button.Button>Save</Button.Button>
             </Nav.Bar.End>
           </Modal.Footer>
         </Modal.Frame>
       </Dialog.Frame>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   const surface = page
     .getByRole("dialog")
@@ -56,7 +59,7 @@ const part = (parent: Element, block: string, element: string): Element =>
   parent.querySelector(`.${CSS.BE(block, element)}`)!;
 
 describe("Modal", () => {
-  it("should inset the header and footer by one shared amount", async () => {
+  it("should inset the header and the footer bottom by one shared amount", async () => {
     const modal = await renderModal();
     const header = part(modal, "modal", "header");
     const footer = part(modal, "modal", "footer");
@@ -65,7 +68,14 @@ describe("Modal", () => {
     expect(px(header, "padding-bottom")).toBe(inset);
     expect(px(part(header, "navbar", "content"), "padding-left")).toBe(inset);
     expect(px(footer, "padding-bottom")).toBe(inset);
-    expect(px(part(footer, "navbar", "content"), "padding-right")).toBe(inset);
+  });
+
+  it("should end the footer buttons on the content edge of the body", async () => {
+    const modal = await renderModal();
+    const body = part(modal, "modal", "body");
+    const contentEdge = body.getBoundingClientRect().right - px(body, "padding-right");
+    const save = page.getByRole("button", { name: "Save" }).element();
+    expect(save.getBoundingClientRect().right).toBe(contentEdge);
   });
 
   it("should fit the window and scroll a tall body", async () => {
@@ -78,6 +88,35 @@ describe("Modal", () => {
     const body = part(modal, "modal", "body");
     expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
     expect(computed(body, "overflow-y")).toBe("auto");
+  });
+
+  it("should start a status that leads the footer on the content edge of the body", async () => {
+    const modal = await renderModal(
+      "Body",
+      undefined,
+      <Status.Summary
+        variant="warning"
+        message="Driver not running"
+        description="Start the Driver."
+        center={false}
+      />,
+    );
+    const body = part(modal, "modal", "body");
+    const contentEdge = body.getBoundingClientRect().left + px(body, "padding-left");
+    const summary = part(modal, "status", "summary");
+    expect(summary.getBoundingClientRect().left).toBe(contentEdge);
+  });
+
+  it("should start a status with no description on the content edge of the body", async () => {
+    const modal = await renderModal(
+      "Body",
+      undefined,
+      <Status.Summary variant="error" message="Upload failed" />,
+    );
+    const body = part(modal, "modal", "body");
+    const contentEdge = body.getBoundingClientRect().left + px(body, "padding-left");
+    const text = part(modal, "status", "text");
+    expect(text.getBoundingClientRect().left).toBe(contentEdge);
   });
 
   it("should keep the close button in the header when the badge is too wide", async () => {
@@ -97,16 +136,46 @@ describe("Modal", () => {
       header.getBoundingClientRect().right,
     );
   });
+
+  it("should fade a long name before the close button and keep the last segment whole", async () => {
+    const initial = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(initial.width, initial.height));
+    await page.viewport(400, 600);
+    const modal = await renderModal(
+      "Body",
+      <Modal.Header>
+        {[
+          "skid_a_inlet_line_pressure_transducer_behind_the_strainer",
+          "Edit description",
+        ]}
+      </Modal.Header>,
+    );
+    const breadcrumb = modal.querySelector(`.${CSS.B("breadcrumb")}`);
+    assert(breadcrumb != null);
+    const [name, last] = breadcrumb.querySelectorAll(
+      `.${CSS.BE("breadcrumb", "segment")}`,
+    );
+    assert(name != null && last != null);
+    const close = page.getByRole("button", { name: "Close" }).element();
+    expect(breadcrumb.getBoundingClientRect().right).toBeLessThanOrEqual(
+      close.getBoundingClientRect().left,
+    );
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    const width = last.getBoundingClientRect().width;
+    await page.viewport(1200, 600);
+    expect(name.scrollWidth).toBe(name.clientWidth);
+    expect(last.getBoundingClientRect().width).toBe(width);
+  });
 });
 
 describe("Modal", () => {
   const renderModal = (ui: ReactNode, onVisibleChange = vi.fn()) => ({
     ...render(
-      <Triggers.Provider>
+      <Shortcut.Provider>
         <Dialog.Frame variant="modal" visible onVisibleChange={onVisibleChange}>
           {ui}
         </Dialog.Frame>
-      </Triggers.Provider>,
+      </Shortcut.Provider>,
     ),
     onVisibleChange,
   });
@@ -197,6 +266,16 @@ describe("Modal", () => {
     it("should omit the close button when hidden", () => {
       renderModal(<Modal.Header closeHidden>Title</Modal.Header>);
       expect(screen.queryByLabelText("Close")).toBeNull();
+    });
+
+    it("should not close the enclosing dialog from a disabled close button", () => {
+      const { onVisibleChange } = renderModal(
+        <Modal.Header closeDisabled>Title</Modal.Header>,
+      );
+      const close = screen.getByLabelText("Close");
+      expect(close).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(close);
+      expect(onVisibleChange).not.toHaveBeenCalled();
     });
   });
 

@@ -46,7 +46,9 @@ func holdLock(dir string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("locked")
+	if _, err = fmt.Fprintln(os.Stdout, "locked"); err != nil {
+		return err
+	}
 	if _, err = io.Copy(io.Discard, os.Stdin); err != nil {
 		return err
 	}

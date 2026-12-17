@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -32,8 +33,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	sectestutil "github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -44,6 +51,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	httpauth "github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	httpv2 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
 	httpv3 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v3"
@@ -51,6 +59,7 @@ import (
 	httpv5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
@@ -94,6 +103,7 @@ import (
 	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/confluence"
@@ -101,11 +111,13 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
@@ -139,6 +151,53 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 			)
 		}),
 	})).To(Succeed())
+}
+
+// storeRetrievePolicy stores, on a store that has not opened a layer, a policy that
+// lets a new role retrieve objects.
+func storeRetrievePolicy(
+	ctx context.Context,
+	db *gorp.DB,
+	objects ...resource.ID,
+) policy.Key {
+	GinkgoHelper()
+	chainKeys := func(chain []gorp.Migration) []string {
+		return lo.Map(chain, func(m gorp.Migration, _ int) string { return m.Key() })
+	}
+	markApplied(ctx, db, types.Name[role.Role](), chainKeys(roleversions.Migrations)...)
+	markApplied(
+		ctx,
+		db,
+		types.Name[policy.Policy](),
+		chainKeys(policyversions.Migrations)...,
+	)
+	r := role.Role{Key: uuid.New(), Name: "Operator"}
+	Expect(gorp.WrapWriter[role.Key, *role.Role](db).Set(ctx, &r)).To(Succeed())
+	p := policy.Policy{
+		Key:     uuid.New(),
+		Name:    "Retrieve",
+		Role:    r.Key,
+		Objects: objects,
+		Actions: []access.Action{access.ActionRetrieve},
+	}
+	Expect(gorp.WrapWriter[policy.Key, *policy.Policy](db).Set(ctx, &p)).To(Succeed())
+	return p.Key
+}
+
+// policyObjects returns the objects of the policy stored under key.
+func policyObjects(
+	ctx context.Context,
+	layer *service.Layer,
+	db *gorp.DB,
+	key policy.Key,
+) []resource.ID {
+	GinkgoHelper()
+	var p policy.Policy
+	Expect(layer.RBAC.Policy.NewRetrieve().
+		Where(policy.MatchKeys(key)).
+		Entry(&p).
+		Exec(ctx, db)).To(Succeed())
+	return p.Objects
 }
 
 // readConfigV4 returns an HTTP read config with one field, as Core v0.61 and v0.62
@@ -181,7 +240,7 @@ func storeReadConfigV4(
 		return err
 	}
 	cfg.Key = key
-	return gorp.WrapWriter[uuid.UUID, httpv4.ReadConfig](db).Set(ctx, cfg)
+	return gorp.WrapWriter[uuid.UUID, *httpv4.ReadConfig](db).Set(ctx, &cfg)
 }
 
 var _ = Describe("Layer", func() {
@@ -191,7 +250,7 @@ var _ = Describe("Layer", func() {
 			sectestutil.GenerateCerts(certFS)
 			certsDir := MustSucceed(certFS.Sub(cert.DefaultLoaderConfig.CertsDir))
 			n := testutil.NewNode(ctx)
-			layer := MustOpen(svctestutil.OpenLayer(ctx, n, service.LayerConfig{
+			layer := MustOpenContext(svclayer.Open(ctx, n, service.LayerConfig{
 				CA: MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: certFS})),
 				Listeners: []certificate.Listener{{
 					Address: "localhost:9090",
@@ -222,8 +281,8 @@ var _ = Describe("Layer", func() {
 		lic := svctestutil.NewLicense()
 		lic.Channels = 50
 		node := testutil.NewNode(ctx)
-		layer := MustOpen(
-			svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+		layer := MustOpenContext(
+			svclayer.Open(ctx, node, service.LayerConfig{
 				License: license.ServiceConfig{
 					Key:     signer.Sign(lic),
 					Anchors: signer.Anchors,
@@ -234,7 +293,7 @@ var _ = Describe("Layer", func() {
 		Expect(layer.Channel.NewRetrieve().Entries(&existing).Exec(ctx, node.DB)).
 			To(Succeed())
 		external := lo.CountBy(existing, func(ch channel.Channel) bool {
-			return !layer.Channel.IsBuiltIn(ch.Key()) && !ch.Virtual
+			return !layer.Channel.IsBuiltin(ch.Key()) && !ch.Virtual
 		})
 		newIndices := func(n int) []channel.Channel {
 			return lo.Times(n, func(int) channel.Channel {
@@ -258,6 +317,123 @@ var _ = Describe("Layer", func() {
 		))
 	})
 
+	Describe("Over the license's channel limit", func() {
+		var (
+			node    testutil.Node
+			layer   *service.Layer
+			created []channel.Channel
+			signer  svctestutil.Signer
+			limit   uint32
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			unlimited := MustSucceed(svclayer.Open(ctx, node))
+			created = lo.Times(5, func(int) channel.Channel {
+				return channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: 1,
+				}
+			})
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return unlimited.Channel.NewWriter(tx).CreateMany(ctx, &created)
+			})).To(Succeed())
+			// The limit fits all but four of the created channels.
+			limit = unlimited.Channel.CountLimited() - 4
+			Expect(unlimited.Close(ctx)).To(Succeed())
+			signer = svctestutil.NewSigner()
+			lic := svctestutil.NewLicense()
+			lic.Channels = limit
+			layer = svclayer.Start(ctx, node, service.LayerConfig{
+				License: license.ServiceConfig{
+					Key:     signer.Sign(lic),
+					Anchors: signer.Anchors,
+				},
+			})
+		})
+
+		limitStatus := func(ctx context.Context) []status.Status[any] {
+			GinkgoHelper()
+			var found []status.Status[any]
+			Expect(layer.Status.NewRetrieve[any]().
+				Where(status.Match(func(
+					_ gorp.Context,
+					_ status.Retrieve[any],
+					s *status.Status[any],
+				) (bool, error) {
+					return s.Message == "Channels exceed the license limit", nil
+				})).
+				Entries(&found).
+				Exec(ctx, node.DB)).To(Succeed())
+			return found
+		}
+
+		It("Should raise a warning status at start", func(ctx SpecContext) {
+			Expect(limitStatus(ctx)).To(ConsistOf(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Channels exceed the license limit"),
+				HaveField(
+					"Description",
+					ContainSubstring(fmt.Sprintf("limit is %d channels", limit)),
+				),
+			)))
+		})
+
+		It("Should delete the status when a license allows every channel",
+			func(ctx SpecContext) {
+				larger := svctestutil.NewLicense()
+				larger.Iat++
+				MustSucceed(layer.License.Activate(ctx, signer.Sign(larger)))
+				Expect(limitStatus(ctx)).To(BeEmpty())
+			})
+
+		It("Should start and read every stored channel", func(ctx SpecContext) {
+			var stored []channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(channel.KeysFromChannels(created)...)).
+				Entries(&stored).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(channel.KeysFromChannels(stored)).
+				To(ConsistOf(channel.KeysFromChannels(created)))
+		})
+
+		It("Should delete channels until the Core is under the limit",
+			func(ctx SpecContext) {
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := layer.Impact.Apply(
+						ctx,
+						tx,
+						channel.ResourceIDsFromKeys(channel.KeysFromChannels(created)),
+						impact.ApplyOptions{},
+					)
+					return err
+				})).To(Succeed())
+				Expect(limitStatus(ctx)).To(BeEmpty())
+				next := channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: 1,
+				}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &next)
+				})).To(Succeed())
+			})
+
+		It("Should refuse a new channel", func(ctx SpecContext) {
+			next := channel.Channel{
+				Name:        UniqueChannelName(),
+				DataType:    telem.TimestampT,
+				IsIndex:     true,
+				Leaseholder: 1,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &next)
+			})).To(MatchError(license.ErrTooMany))
+		})
+	})
+
 	DescribeTable(
 		"Should publish device resource changes on signal channels",
 		func(
@@ -267,7 +443,7 @@ var _ = Describe("Layer", func() {
 			remove func(context.Context, gorp.Tx, *service.Layer, uuid.UUID) error,
 		) {
 			node := testutil.NewNode(ctx)
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			StartRun(layer.Run)
 			openStreamer := func(
 				name string,
@@ -279,7 +455,7 @@ var _ = Describe("Layer", func() {
 					Entry(&ch).
 					Exec(ctx, node.DB)).To(Succeed())
 				Expect(ch.Virtual).To(BeTrue())
-				Expect(layer.Channel.IsBuiltIn(ch.Key())).To(BeTrue())
+				Expect(layer.Channel.IsBuiltin(ch.Key())).To(BeTrue())
 				streamer := MustSucceed(layer.Framer.NewStreamer(
 					ctx,
 					framer.StreamerConfig{
@@ -312,7 +488,7 @@ var _ = Describe("Layer", func() {
 			var written struct {
 				Key uuid.UUID `json:"key"`
 			}
-			for sample := range res.Frame.SeriesAt(0).Samples() {
+			for sample := range SeriesAt(res.Frame, 0).Samples() {
 				Expect(json.Unmarshal(sample, &written)).To(Succeed())
 			}
 			Expect(written.Key).To(Equal(key))
@@ -322,7 +498,7 @@ var _ = Describe("Layer", func() {
 			})).To(Succeed())
 			Eventually(deletes.Outlet(), 5*time.Second).Should(Receive(&res))
 			var removed []uuid.UUID
-			for sample := range res.Frame.SeriesAt(0).Samples() {
+			for sample := range SeriesAt(res.Frame, 0).Samples() {
 				removed = append(removed, uuid.UUID(sample))
 			}
 			Expect(removed).To(ContainElement(key))
@@ -387,7 +563,7 @@ var _ = Describe("Layer", func() {
 					Model:      labjackdevice.ModelT7,
 					Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
 				}
-				Expect(gorp.NewCreate[labjackdevice.Key, labjackdevice.Device]().
+				Expect(gorp.NewCreate[labjackdevice.Key, *labjackdevice.Device]().
 					Entry(&d).
 					Exec(ctx, tx)).To(Succeed())
 				return d.Key
@@ -398,8 +574,8 @@ var _ = Describe("Layer", func() {
 				layer *service.Layer,
 				key uuid.UUID,
 			) error {
-				return gorp.NewDelete[labjackdevice.Key, labjackdevice.Device]().
-					Where(gorp.MatchKeys[labjackdevice.Key, labjackdevice.Device](key)).
+				return gorp.NewDelete[labjackdevice.Key, *labjackdevice.Device]().
+					Where(gorp.MatchKeys[labjackdevice.Key, *labjackdevice.Device](key)).
 					Exec(ctx, tx)
 			},
 		),
@@ -414,7 +590,7 @@ var _ = Describe("Layer", func() {
 					Name:      "EtherCAT eth0",
 					Interface: "eth0",
 				}
-				Expect(gorp.NewCreate[ethercatmaster.Key, ethercatmaster.Master]().
+				Expect(gorp.NewCreate[ethercatmaster.Key, *ethercatmaster.Master]().
 					Entry(&m).
 					Exec(ctx, tx)).To(Succeed())
 				return m.Key
@@ -425,8 +601,8 @@ var _ = Describe("Layer", func() {
 				layer *service.Layer,
 				key uuid.UUID,
 			) error {
-				return gorp.NewDelete[ethercatmaster.Key, ethercatmaster.Master]().
-					Where(gorp.MatchKeys[ethercatmaster.Key, ethercatmaster.Master](key)).
+				return gorp.NewDelete[ethercatmaster.Key, *ethercatmaster.Master]().
+					Where(gorp.MatchKeys[ethercatmaster.Key, *ethercatmaster.Master](key)).
 					Exec(ctx, tx)
 			},
 		),
@@ -441,7 +617,7 @@ var _ = Describe("Layer", func() {
 					Name:      "EtherCAT eth1",
 					Interface: "eth1",
 				}
-				Expect(gorp.NewCreate[ethercatmaster.Key, ethercatmaster.Master]().
+				Expect(gorp.NewCreate[ethercatmaster.Key, *ethercatmaster.Master]().
 					Entry(&m).
 					Exec(ctx, tx)).To(Succeed())
 				s := ethercatslave.Slave{
@@ -452,7 +628,7 @@ var _ = Describe("Layer", func() {
 					ProductCode: 0x0C1E3052,
 					Master:      m.Key,
 				}
-				Expect(gorp.NewCreate[ethercatslave.Key, ethercatslave.Slave]().
+				Expect(gorp.NewCreate[ethercatslave.Key, *ethercatslave.Slave]().
 					Entry(&s).
 					Exec(ctx, tx)).To(Succeed())
 				return s.Key
@@ -463,42 +639,99 @@ var _ = Describe("Layer", func() {
 				layer *service.Layer,
 				key uuid.UUID,
 			) error {
-				return gorp.NewDelete[ethercatslave.Key, ethercatslave.Slave]().
-					Where(gorp.MatchKeys[ethercatslave.Key, ethercatslave.Slave](key)).
+				return gorp.NewDelete[ethercatslave.Key, *ethercatslave.Slave]().
+					Where(gorp.MatchKeys[ethercatslave.Key, *ethercatslave.Slave](key)).
 					Exec(ctx, tx)
 			},
 		),
 	)
 
+	Describe("Start", func() {
+		It("Should stop the Driver and its tasks, then close the Layer", func(
+			ctx SpecContext,
+		) {
+			layer := MustSucceed(svclayer.Open(ctx, testutil.NewNode(ctx)))
+			lifetimes := lifetime.NewStack()
+			serviceLife := layer.Start(ctx, lifetimes)
+			Expect(lifetimes.Await(ctx, layer.Driver.Ready(), layer.Signals.Ready())).
+				To(BeTrue())
+			Expect(serviceLife.Err()).To(Succeed())
+			Expect(lifetimes.Stop(ctx)).To(Succeed())
+			Expect(lifetimes.Closed("driver")).To(BeTrue())
+			Expect(lifetimes.Closed("service")).To(BeTrue())
+			Expect(serviceLife.Err()).To(MatchError(context.Canceled))
+		})
+
+		It("Should report a Driver that fails", func(ctx SpecContext) {
+			layer := MustSucceed(svclayer.Open(ctx, testutil.NewNode(ctx)))
+			// A second run of the Driver fails.
+			StartRun(layer.Driver.Run)()
+			lifetimes := lifetime.NewStack()
+			layer.Start(ctx, lifetimes)
+			Eventually(lifetimes.Failed()).Should(BeClosed())
+			Expect(lifetimes.Stop(ctx)).
+				To(MatchError(ContainSubstring("driver: run called twice")))
+		})
+	})
+
 	Describe("Run", func() {
 		It("Should run until its context ends", func(ctx SpecContext) {
-			layer := MustOpen(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			layer := MustOpenContext(svclayer.Open(ctx, testutil.NewNode(ctx)))
 			StartRun(layer.Run)
 		})
 		It("Should return an error when called twice", func(ctx SpecContext) {
-			layer := MustOpen(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			layer := MustOpenContext(svclayer.Open(ctx, testutil.NewNode(ctx)))
 			StartRun(layer.Run)
 			Expect(layer.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
 		})
 		It("Should not close while Run runs", func(ctx SpecContext) {
-			layer := MustOpen(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			layer := MustOpenContext(svclayer.Open(ctx, testutil.NewNode(ctx)))
 			stop := StartRun(layer.Run)
-			Expect(layer.Close()).
+			Expect(layer.Close(ctx)).
 				To(MatchError(ContainSubstring("close called while Run runs")))
 			stop()
-			Expect(layer.Close()).To(Succeed())
+			Expect(layer.Close(ctx)).To(Succeed())
 		})
 		It("Should return an error when called after Close", func(ctx SpecContext) {
-			layer := MustSucceed(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
-			Expect(layer.Close()).To(Succeed())
+			layer := MustSucceed(svclayer.Open(ctx, testutil.NewNode(ctx)))
+			Expect(layer.Close(ctx)).To(Succeed())
 			Expect(layer.Run(ctx)).
 				To(MatchError(ContainSubstring("run called after close")))
+		})
+		It("Should run the storage delete of a deleted channel", func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			StartRun(layer.Run)
+			ch := channel.Channel{
+				Name:        UniqueChannelName(),
+				DataType:    telem.TimestampT,
+				IsIndex:     true,
+				Leaseholder: 1,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).
+					Error().To(MatchError(cesium.ErrChannelNotFound))
+				var pending []channel.PendingDrop
+				g.Expect(gorp.BindValues(
+					gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](),
+					&pending,
+				).
+					Exec(ctx, node.DB)).To(Succeed())
+				g.Expect(pending).To(BeEmpty())
+			}).Should(Succeed())
 		})
 	})
 
 	It("Should refuse a framer writer on a change channel", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		var ch channel.Channel
 		Expect(layer.Channel.NewRetrieve().
 			Where(channel.MatchNames("sy_range_set")).
@@ -533,10 +766,10 @@ var _ = Describe("Layer", func() {
 			},
 		}
 		for _, t := range stored {
-			Expect(gorp.WrapWriter[taskv0.Key, taskv0.Task](legacyDB).Set(ctx, t)).
+			Expect(gorp.WrapWriter[taskv0.Key, *taskv0.Task](legacyDB).Set(ctx, &t)).
 				To(Succeed())
 		}
-		layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(layer.Task.NewRetrieve().
 			Where(task.MatchNames("Snapshot")).
 			Exists(ctx, node.DB)).To(BeFalse())
@@ -561,15 +794,15 @@ var _ = Describe("Layer", func() {
 				GinkgoHelper()
 				key := uuid.New()
 				Expect(storeTask(ctx, db, key, name, snapshot)).To(Succeed())
-				Expect(gorp.WrapWriter[uuid.UUID, pagerdutyv1.TaskConfig](db).Set(
+				Expect(gorp.WrapWriter[uuid.UUID, *pagerdutyv1.TaskConfig](db).Set(
 					ctx,
-					pagerdutyv1.TaskConfig{Key: key, RoutingKey: "rk"},
+					&pagerdutyv1.TaskConfig{Key: key, RoutingKey: "rk"},
 				)).To(Succeed())
 				return key
 			}
 			live := store("Live", false)
 			snapshot := store("Snapshot", true)
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			var secrets []secret.Secret
 			Expect(layer.Secret.NewRetrieve().Entries(&secrets).Exec(ctx, db)).
 				To(Succeed())
@@ -602,9 +835,9 @@ var _ = Describe("Layer", func() {
 				name string,
 				snapshot bool,
 			) error {
-				return gorp.WrapWriter[taskv2.Key, taskv2.Task](
+				return gorp.WrapWriter[taskv2.Key, *taskv2.Task](
 					db,
-				).Set(ctx, taskv2.Task{
+				).Set(ctx, &taskv2.Task{
 					Key:      key,
 					Name:     name,
 					Type:     pagerduty.AlertTaskType,
@@ -631,7 +864,7 @@ var _ = Describe("Layer", func() {
 				if snapshot {
 					t.Range = new(uuid.New())
 				}
-				return gorp.WrapWriter[taskv3.Key, taskv3.Task](db).Set(ctx, t)
+				return gorp.WrapWriter[taskv3.Key, *taskv3.Task](db).Set(ctx, &t)
 			},
 		),
 	)
@@ -653,9 +886,9 @@ var _ = Describe("Layer", func() {
 				GinkgoHelper()
 				key := uuid.New()
 				Expect(storeTask(ctx, db, key, name, snapshot)).To(Succeed())
-				Expect(gorp.WrapWriter[uuid.UUID, kafkav0.ReadConfig](db).Set(
+				Expect(gorp.WrapWriter[uuid.UUID, *kafkav0.ReadConfig](db).Set(
 					ctx,
-					kafkav0.ReadConfig{
+					&kafkav0.ReadConfig{
 						Key:   key,
 						Topic: "plant",
 						Records: []kafkav0.ReadRecord{{
@@ -677,15 +910,14 @@ var _ = Describe("Layer", func() {
 			if snapshotStored {
 				snapshot = store("Snapshot", true)
 			}
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			var icds []icd.ICD
 			Expect(layer.ICD.NewRetrieve().Entries(&icds).Exec(ctx, db)).To(Succeed())
 			Expect(icds).To(HaveLen(1))
 			Expect(icds[0].Name).To(Equal("Live"))
 			var cfg kafka.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, kafka.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, kafka.ReadConfig](live)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *kafka.ReadConfig](live)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			Expect(cfg.Inline).To(BeNil())
 			Expect(cfg.Topics).To(HaveLen(1))
@@ -700,8 +932,8 @@ var _ = Describe("Layer", func() {
 			Expect(upgraded.ConfigHash).
 				To(Equal(MustSucceed(layer.Kafka.Read.Hash(ctx, db, live))))
 			if snapshotStored {
-				Expect(gorp.NewRetrieve[uuid.UUID, kafka.ReadConfig]().
-					Where(gorp.MatchKeys[uuid.UUID, kafka.ReadConfig](snapshot)).
+				Expect(gorp.NewRetrieve[uuid.UUID, *kafka.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *kafka.ReadConfig](snapshot)).
 					Exists(ctx, db)).To(BeFalse())
 			}
 			for _, k := range []uuid.UUID{live, snapshot} {
@@ -728,7 +960,7 @@ var _ = Describe("Layer", func() {
 				if snapshot {
 					t.Range = new(uuid.New())
 				}
-				return gorp.WrapWriter[taskv3.Key, taskv3.Task](db).Set(ctx, t)
+				return gorp.WrapWriter[taskv3.Key, *taskv3.Task](db).Set(ctx, &t)
 			},
 			true,
 		),
@@ -742,9 +974,9 @@ var _ = Describe("Layer", func() {
 				name string,
 				_ bool,
 			) error {
-				return gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+				return gorp.WrapWriter[taskv4.Key, *taskv4.Task](db).Set(
 					ctx,
-					taskv4.Task{Key: key, Name: name, Type: kafka.ReadTaskType},
+					&taskv4.Task{Key: key, Name: name, Type: kafka.ReadTaskType},
 				)
 			},
 			false,
@@ -765,7 +997,7 @@ var _ = Describe("Layer", func() {
 			markTaskChain(ctx, db, lastApplied)
 			key := uuid.New()
 			Expect(store(ctx, db, key, config)).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			Expect(db.Get(taskv3.QuarantineKVKey(key))).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(db.Get(httpv5.StagedFieldsKVKey(key))).Error().
@@ -773,9 +1005,8 @@ var _ = Describe("Layer", func() {
 			read := func(key uuid.UUID) http.ReadEndpoint {
 				GinkgoHelper()
 				var cfg http.ReadConfig
-				Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
-					Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
-					Entry(&cfg).
+				Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *http.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *http.ReadConfig](key)), &cfg).
 					Exec(ctx, db)).To(Succeed())
 				Expect(cfg.Endpoints).To(HaveLen(1))
 				ep := cfg.Endpoints[0]
@@ -837,9 +1068,9 @@ var _ = Describe("Layer", func() {
 				key uuid.UUID,
 				config map[string]any,
 			) error {
-				return gorp.WrapWriter[taskv2.Key, taskv2.Task](
+				return gorp.WrapWriter[taskv2.Key, *taskv2.Task](
 					db,
-				).Set(ctx, taskv2.Task{
+				).Set(ctx, &taskv2.Task{
 					Key:    key,
 					Name:   "Tank farm",
 					Type:   "http_read",
@@ -859,9 +1090,9 @@ var _ = Describe("Layer", func() {
 				config map[string]any,
 			) error {
 				GinkgoHelper()
-				if err := gorp.WrapWriter[taskv3.Key, taskv3.Task](db).Set(
+				if err := gorp.WrapWriter[taskv3.Key, *taskv3.Task](db).Set(
 					ctx,
-					taskv3.Task{Key: key, Name: "Tank farm", Type: "http_read"},
+					&taskv3.Task{Key: key, Name: "Tank farm", Type: "http_read"},
 				); err != nil {
 					return err
 				}
@@ -880,9 +1111,9 @@ var _ = Describe("Layer", func() {
 				config map[string]any,
 			) error {
 				GinkgoHelper()
-				if err := gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+				if err := gorp.WrapWriter[taskv4.Key, *taskv4.Task](db).Set(
 					ctx,
-					taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
+					&taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
 				); err != nil {
 					return err
 				}
@@ -902,13 +1133,13 @@ var _ = Describe("Layer", func() {
 				"method": "TRACE",
 				"path":   "/level",
 			}}}
-			Expect(gorp.WrapWriter[taskv2.Key, taskv2.Task](db).Set(ctx, taskv2.Task{
+			Expect(gorp.WrapWriter[taskv2.Key, *taskv2.Task](db).Set(ctx, &taskv2.Task{
 				Key:    key,
 				Name:   "Tank farm",
 				Type:   "http_read",
 				Config: config,
 			})).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			_, closer := MustSucceed2(db.Get(taskv3.QuarantineKVKey(key)))
 			Expect(closer.Close()).To(Succeed())
 			By("Refusing an import of the config")
@@ -943,16 +1174,15 @@ var _ = Describe("Layer", func() {
 				},
 				map[string]any{"key": "echo", "method": "TRACE", "path": "/echo"},
 			}}
-			Expect(gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+			Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](db).Set(
 				ctx,
-				taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
+				&taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
 			)).To(Succeed())
 			Expect(storeReadConfigV4(ctx, db, key, config)).To(Succeed())
-			MustOpen(svctestutil.OpenLayer(ctx, node))
+			MustOpenContext(svclayer.Open(ctx, node))
 			var cfg http.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *http.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *http.ReadConfig](key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			Expect(cfg.Endpoints).To(HaveLen(1))
 			Expect(cfg.Endpoints[0].Messages).To(HaveLen(1))
@@ -980,13 +1210,12 @@ var _ = Describe("Layer", func() {
 			markTaskChain(ctx, db, lastApplied)
 			key := uuid.New()
 			Expect(store(ctx, db, key)).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			Expect(db.Get(httpv5.StagedWriteFieldsKVKey(key))).Error().
 				To(MatchError(query.ErrNotFound))
 			var cfg http.WriteConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, http.WriteConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, http.WriteConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *http.WriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *http.WriteConfig](key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			Expect(cfg.Endpoints).To(HaveLen(1))
 			ep := cfg.Endpoints[0]
@@ -1019,15 +1248,15 @@ var _ = Describe("Layer", func() {
 			"from Core v0.61, which stored task v3 and HTTP write v2",
 			"v61_task_range",
 			func(ctx context.Context, db *gorp.DB, key uuid.UUID) error {
-				if err := gorp.WrapWriter[taskv3.Key, taskv3.Task](db).Set(
+				if err := gorp.WrapWriter[taskv3.Key, *taskv3.Task](db).Set(
 					ctx,
-					taskv3.Task{Key: key, Name: "Valves", Type: "http_write"},
+					&taskv3.Task{Key: key, Name: "Valves", Type: "http_write"},
 				); err != nil {
 					return err
 				}
-				return gorp.WrapWriter[uuid.UUID, httpv2.WriteConfig](db).Set(
+				return gorp.WrapWriter[uuid.UUID, *httpv2.WriteConfig](db).Set(
 					ctx,
-					httpv2.WriteConfig{Key: key, Endpoints: []httpv2.WriteEndpoint{
+					&httpv2.WriteConfig{Key: key, Endpoints: []httpv2.WriteEndpoint{
 						{
 							Key:    "sp",
 							Method: httpv2.MethodPut,
@@ -1047,15 +1276,15 @@ var _ = Describe("Layer", func() {
 			"from Core v0.62, which stored task v4 and HTTP write v4",
 			"v62_task_drop_snapshot",
 			func(ctx context.Context, db *gorp.DB, key uuid.UUID) error {
-				if err := gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+				if err := gorp.WrapWriter[taskv4.Key, *taskv4.Task](db).Set(
 					ctx,
-					taskv4.Task{Key: key, Name: "Valves", Type: "http_write"},
+					&taskv4.Task{Key: key, Name: "Valves", Type: "http_write"},
 				); err != nil {
 					return err
 				}
-				return gorp.WrapWriter[uuid.UUID, httpv4.WriteConfig](db).Set(
+				return gorp.WrapWriter[uuid.UUID, *httpv4.WriteConfig](db).Set(
 					ctx,
-					httpv4.WriteConfig{Key: key, Endpoints: []httpv4.WriteEndpoint{
+					&httpv4.WriteConfig{Key: key, Endpoints: []httpv4.WriteEndpoint{
 						{
 							Key:    "sp",
 							Method: httpv4.MethodPut,
@@ -1078,15 +1307,15 @@ var _ = Describe("Layer", func() {
 			"from Core v0.62, with a channel pointer that overlaps a field",
 			"v62_task_drop_snapshot",
 			func(ctx context.Context, db *gorp.DB, key uuid.UUID) error {
-				if err := gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+				if err := gorp.WrapWriter[taskv4.Key, *taskv4.Task](db).Set(
 					ctx,
-					taskv4.Task{Key: key, Name: "Valves", Type: "http_write"},
+					&taskv4.Task{Key: key, Name: "Valves", Type: "http_write"},
 				); err != nil {
 					return err
 				}
-				return gorp.WrapWriter[uuid.UUID, httpv4.WriteConfig](db).Set(
+				return gorp.WrapWriter[uuid.UUID, *httpv4.WriteConfig](db).Set(
 					ctx,
-					httpv4.WriteConfig{Key: key, Endpoints: []httpv4.WriteEndpoint{
+					&httpv4.WriteConfig{Key: key, Endpoints: []httpv4.WriteEndpoint{
 						{
 							Key:    "sp",
 							Method: httpv4.MethodPut,
@@ -1110,17 +1339,17 @@ var _ = Describe("Layer", func() {
 					}},
 				)
 			},
-			`endpoints.0.message: message PUT /setpoint: field value "" and field unit `+
-				`"/unit" overlap: validation error`,
+			`endpoints.0.message.message: message PUT /setpoint: field value "" and `+
+				`field unit "/unit" overlap: validation error`,
 		),
 		Entry(
 			"from Core v0.56, which stored the config in the task, with a channel "+
 				"pointer that overlaps a field",
 			"v56_task_uuid_key",
 			func(ctx context.Context, db *gorp.DB, key uuid.UUID) error {
-				return gorp.WrapWriter[taskv2.Key, taskv2.Task](db).Set(
+				return gorp.WrapWriter[taskv2.Key, *taskv2.Task](db).Set(
 					ctx,
-					taskv2.Task{
+					&taskv2.Task{
 						Key:  key,
 						Name: "Valves",
 						Type: "http_write",
@@ -1145,8 +1374,8 @@ var _ = Describe("Layer", func() {
 					},
 				)
 			},
-			`endpoints.0.message: message PUT /setpoint: field value "" and field unit `+
-				`"/unit" overlap: validation error`,
+			`endpoints.0.message.message: message PUT /setpoint: field value "" and `+
+				`field unit "/unit" overlap: validation error`,
 		),
 	)
 
@@ -1156,24 +1385,24 @@ var _ = Describe("Layer", func() {
 			node := testutil.NewNode(ctx)
 			open := func(pwd string) *service.Layer {
 				GinkgoHelper()
-				return MustSucceed(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+				return MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
 					RootCredentials: auth.Credentials{Username: "root", Password: pwd},
 				}))
 			}
 			first := open("p1")
-			_, token := MustSucceed2(first.Auth.Login(ctx, auth.Proof{
+			_, token := MustSucceed2(first.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "root", Password: "p1"},
 				},
 			}))
-			Expect(first.Close()).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
 			second := open("p1")
 			MustSucceed(second.Auth.Authenticate(ctx, token))
-			Expect(second.Close()).To(Succeed())
+			Expect(second.Close(ctx)).To(Succeed())
 			third := open("p2")
 			Expect(third.Auth.Authenticate(ctx, token)).Error().
 				To(MatchError(auth.ErrInvalidToken))
-			Expect(third.Close()).To(Succeed())
+			Expect(third.Close(ctx)).To(Succeed())
 		},
 	)
 
@@ -1185,17 +1414,19 @@ var _ = Describe("Layer", func() {
 			hash := MustSucceed(
 				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
 			)
-			Expect(gorp.WrapWriter[string, ontology.Resource](node.DB).
-				Set(ctx, ontology.Resource{ID: alice.ResourceID()})).To(Succeed())
+			Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
+				Set(ctx, &ontology.Resource{ID: alice.ResourceID()})).To(Succeed())
 			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
-			Expect(gorp.WrapWriter[userv0.Key, userv0.User](legacyDB).Set(ctx, alice)).
+			Expect(
+				gorp.WrapWriter[userv0.Key, *userv0.User](legacyDB).Set(ctx, &alice),
+			).
 				To(Succeed())
-			Expect(gorp.WrapWriter[string, authv0.SecureCredentials](legacyDB).Set(
+			Expect(gorp.WrapWriter[string, *authv0.SecureCredentials](legacyDB).Set(
 				ctx,
-				authv0.SecureCredentials{Username: "alice", Password: hash},
+				&authv0.SecureCredentials{Username: "alice", Password: hash},
 			)).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
-			session, _ := MustSucceed2(layer.Auth.Login(ctx, auth.Proof{
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			session, _ := MustSucceed2(layer.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "alice", Password: "p"},
 				},
@@ -1216,14 +1447,14 @@ var _ = Describe("Layer", func() {
 			plot := defaults.Fill(lineplot.LinePlot{Key: uuid.New(), Name: "Pressures"})
 			lpKey := plot.Key.String()
 			lpID := resource.ID{Type: resource.TypeLineplot, Key: lpKey}
-			Expect(gorp.WrapWriter[string, ontology.Resource](db).
-				Set(ctx, ontology.Resource{ID: lpID})).To(Succeed())
+			Expect(gorp.WrapWriter[string, *ontology.Resource](db).
+				Set(ctx, &ontology.Resource{ID: lpID})).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
 				Namespace:  "LinePlot",
 				Migrations: lineplotversions.Migrations,
 			})).To(Succeed())
-			Expect(gorp.NewCreate[lineplot.Key, lineplot.LinePlot]().
+			Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
 				Entry(&plot).
 				Exec(ctx, db)).To(Succeed())
 			ws := projectv0.Workspace{
@@ -1256,21 +1487,21 @@ var _ = Describe("Layer", func() {
 					},
 				},
 			}
-			Expect(gorp.WrapWriter[projectv0.Key, projectv0.Workspace](db).
-				Set(ctx, ws)).To(Succeed())
+			Expect(gorp.WrapWriter[projectv0.Key, *projectv0.Workspace](db).
+				Set(ctx, &ws)).To(Succeed())
 			wsID := resource.ID{Type: "workspace", Key: ws.Key.String()}
-			Expect(gorp.WrapWriter[string, ontology.Resource](db).
-				Set(ctx, ontology.Resource{ID: wsID})).To(Succeed())
+			Expect(gorp.WrapWriter[string, *ontology.Resource](db).
+				Set(ctx, &ontology.Resource{ID: wsID})).To(Succeed())
 
-			MustOpen(svctestutil.OpenLayer(ctx, node))
+			MustOpenContext(svclayer.Open(ctx, node))
 
 			seq, closer := MustSucceed2(gorp.
-				WrapReader[panelversions.Key, panelversions.Panel](db).
+				WrapReader[panelversions.Key, *panelversions.Panel](db).
 				OpenNexter(ctx))
 			DeferClose(closer)
 			var panels []panelversions.Panel
 			for p := range seq {
-				panels = append(panels, p)
+				panels = append(panels, *p)
 			}
 			Expect(panels).To(HaveLen(1))
 			Expect(panels[0].Name).To(Equal("Main"))
@@ -1288,8 +1519,8 @@ var _ = Describe("Layer", func() {
 				Type: ontology.RelationshipTypeParentOf,
 				To:   panels[0].ResourceID(),
 			}
-			Expect(MustSucceed(gorp.NewRetrieve[string, ontology.Relationship]().
-				Where(gorp.MatchKeys[string, ontology.Relationship](rel.GorpKey())).
+			Expect(MustSucceed(gorp.NewRetrieve[string, *ontology.Relationship]().
+				Where(gorp.MatchKeys[string, *ontology.Relationship](rel.GorpKey())).
 				Exists(ctx, db))).To(BeFalse())
 		},
 	)
@@ -1304,9 +1535,9 @@ var _ = Describe("Layer", func() {
 					Resource: resource.ID{Type: t, Key: uuid.New().String()},
 				}}
 			}
-			Expect(gorp.WrapWriter[panelv0.Key, panelv0.Panel](node.DB).Set(
+			Expect(gorp.WrapWriter[panelv0.Key, *panelv0.Panel](node.DB).Set(
 				ctx,
-				panelv0.Panel{
+				&panelv0.Panel{
 					Key:  uuid.New(),
 					Name: "Main",
 					Root: panelv0.Node{Variant: panelv0.SplitNode{
@@ -1328,7 +1559,7 @@ var _ = Describe("Layer", func() {
 					}},
 				},
 			)).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			g := group.Group{Name: "Valves", Scope: resource.TypeChannel}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Group.NewWriter(tx).Create(ctx, &g)
@@ -1347,23 +1578,25 @@ var _ = Describe("Workspace-era upgrade", func() {
 			node := testutil.NewNode(ctx)
 			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
 			ws := projectv0.Workspace{Key: uuid.New(), Name: "Workspace"}
-			Expect(gorp.WrapWriter[projectv0.Key, projectv0.Workspace](legacyDB).
-				Set(ctx, ws)).To(Succeed())
+			Expect(gorp.WrapWriter[projectv0.Key, *projectv0.Workspace](legacyDB).
+				Set(ctx, &ws)).To(Succeed())
 			g := groupv0.Group{Key: uuid.New(), Name: "Group"}
-			Expect(gorp.WrapWriter[groupv0.Key, groupv0.Group](legacyDB).Set(ctx, g)).
+			Expect(gorp.WrapWriter[groupv0.Key, *groupv0.Group](legacyDB).Set(ctx, &g)).
 				To(Succeed())
 			loose := schematicv0.Schematic{Key: uuid.New(), Name: "Loose"}
 			grouped := schematicv0.Schematic{Key: uuid.New(), Name: "Grouped"}
-			Expect(gorp.WrapWriter[schematicv0.Key, schematicv0.Schematic](legacyDB).
-				Set(ctx, loose, grouped)).To(Succeed())
+			Expect(gorp.WrapWriter[schematicv0.Key, *schematicv0.Schematic](legacyDB).
+				Set(ctx, &loose, &grouped)).To(Succeed())
 			lp := lineplotv0.LinePlot{Key: uuid.New(), Name: "Line Plot"}
-			Expect(gorp.WrapWriter[lineplotv0.Key, lineplotv0.LinePlot](legacyDB).
-				Set(ctx, lp)).To(Succeed())
+			Expect(gorp.WrapWriter[lineplotv0.Key, *lineplotv0.LinePlot](legacyDB).
+				Set(ctx, &lp)).To(Succeed())
 			lg := logv0.Log{Key: uuid.New(), Name: "Log"}
-			Expect(gorp.WrapWriter[logv0.Key, logv0.Log](legacyDB).Set(ctx, lg)).
+			Expect(gorp.WrapWriter[logv0.Key, *logv0.Log](legacyDB).Set(ctx, &lg)).
 				To(Succeed())
 			tbl := tablev0.Table{Key: uuid.New(), Name: "Table"}
-			Expect(gorp.WrapWriter[tablev0.Key, tablev0.Table](legacyDB).Set(ctx, tbl)).
+			Expect(
+				gorp.WrapWriter[tablev0.Key, *tablev0.Table](legacyDB).Set(ctx, &tbl),
+			).
 				To(Succeed())
 			var (
 				wsID      = resource.ID{Type: "workspace", Key: ws.Key.String()}
@@ -1398,12 +1631,12 @@ var _ = Describe("Workspace-era upgrade", func() {
 					To:   id,
 				})
 			}
-			Expect(gorp.WrapWriter[string, ontology.Resource](node.DB).
-				Set(ctx, resources...)).To(Succeed())
-			Expect(gorp.WrapWriter[string, ontology.Relationship](node.DB).
-				Set(ctx, edges...)).To(Succeed())
+			Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
+				Set(ctx, lo.ToSlicePtr(resources)...)).To(Succeed())
+			Expect(gorp.WrapWriter[string, *ontology.Relationship](node.DB).
+				Set(ctx, lo.ToSlicePtr(edges)...)).To(Succeed())
 
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 
 			var schematics []schematic.Schematic
 			Expect(layer.Schematic.NewRetrieve().
@@ -1445,7 +1678,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 	})
 
 	DescribeTable(
@@ -1457,9 +1690,9 @@ var _ = Describe("Resource search", Ordered, func() {
 			}))
 		},
 		Entry("Arc", resource.TypeArc),
+		Entry("Calculation", resource.TypeCalculation),
 		Entry("Channel", resource.TypeChannel),
 		Entry("Color", resource.TypeColor),
-		Entry("Device", resource.TypeDevice),
 		Entry("Enumeration", resource.TypeEnumeration),
 		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
 		Entry("EtherCATSlave", resource.TypeEtherCATSlave),
@@ -1484,10 +1717,15 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Role", resource.TypeRole),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
+		Entry("SerialPort", resource.TypeSerialPort),
+		Entry("CANBus", resource.TypeCANBus),
+		Entry("WebsocketServer", resource.TypeWebsocketServer),
 		Entry("SiftEnvironment", resource.TypeSiftEnvironment),
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
 		Entry("Task", resource.TypeTask),
+		Entry("TCPServer", resource.TypeTCPServer),
+		Entry("UDPSocket", resource.TypeUDPSocket),
 		Entry("User", resource.TypeUser),
 		Entry("View", resource.TypeView),
 	)
@@ -1532,7 +1770,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Connection: conn,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[server.Key, server.Server]().
+			return gorp.NewCreate[server.Key, *server.Server]().
 				Entry(&s).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -1556,7 +1794,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Ports:      labjackdevice.Ports{Variant: labjackdevice.T4Ports{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[labjackdevice.Key, labjackdevice.Device]().
+			return gorp.NewCreate[labjackdevice.Key, *labjackdevice.Device]().
 				Entry(&d).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -1578,10 +1816,10 @@ var _ = Describe("Resource search", Ordered, func() {
 				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
 			}}},
 			Address: net.Address{Host: "pump.example.com"},
-			Auth:    httpserver.Auth{Variant: httpserver.NoneAuth{}},
+			Auth:    httpauth.Auth{Variant: httpauth.NoneAuth{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[httpserver.Key, httpserver.Server]().
+			return gorp.NewCreate[httpserver.Key, *httpserver.Server]().
 				Entry(&s).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -1607,7 +1845,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[broker.Key, broker.Broker]().
+			return gorp.NewCreate[broker.Key, *broker.Broker]().
 				Entry(&b).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -1639,8 +1877,8 @@ var _ = Describe("Resource search", Ordered, func() {
 			); err != nil {
 				return err
 			}
-			e.APIKey = apiKey.Base().Key
-			return gorp.NewCreate[environment.Key, environment.Environment]().
+			e.APIKey = new(apiKey.Base().Key)
+			return gorp.NewCreate[environment.Key, *environment.Environment]().
 				Entry(&e).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -1663,7 +1901,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[cluster.Key, cluster.Cluster]().
+			return gorp.NewCreate[cluster.Key, *cluster.Cluster]().
 				Entry(&c).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -1686,7 +1924,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[modbusserver.Key, modbusserver.Server]().
+			return gorp.NewCreate[modbusserver.Key, *modbusserver.Server]().
 				Entry(&s).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -1714,7 +1952,7 @@ var _ = Describe("Group moves", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		l = MustOpen(svctestutil.OpenLayer(ctx, node))
+		l = MustOpenContext(svclayer.Open(ctx, node))
 		src = project.Project{Name: "Source"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Project.NewWriter(tx).Create(ctx, &src)
@@ -1811,7 +2049,7 @@ var _ = Describe("LayerConfig", func() {
 		Expect(os.WriteFile(filepath.Join(dir, "token"), []byte("t"), 0o600)).
 			To(Succeed())
 		node := testutil.NewNode(ctx)
-		layer := MustOpen(svctestutil.OpenLayer(
+		layer := MustOpenContext(svclayer.Open(
 			ctx,
 			node,
 			service.LayerConfig{SecretsDir: dir},
@@ -1824,7 +2062,7 @@ var _ = Describe("LayerConfig", func() {
 			Exec(ctx, node.DB)).To(Succeed())
 		s := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Token"},
-			FileName: "token",
+			Filename: "token",
 			Rack:     coreRack.Key,
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1837,7 +2075,7 @@ var _ = Describe("LayerConfig", func() {
 
 	It("Should give the Core's rack a file browser task", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		var coreRack rack.Rack
 		Expect(layer.Rack.NewRetrieve().
 			Where(rack.MatchIntegration("file")).
@@ -1857,7 +2095,7 @@ var _ = Describe("LayerConfig", func() {
 
 	It("Should refuse a secrets folder that does not exist", func(ctx SpecContext) {
 		dir := filepath.Join(GinkgoT().TempDir(), "missing")
-		Expect(svctestutil.OpenLayer(
+		Expect(svclayer.Open(
 			ctx,
 			testutil.NewNode(ctx),
 			service.LayerConfig{SecretsDir: dir},
@@ -1900,14 +2138,54 @@ var _ = Describe("LayerConfig", func() {
 	})
 })
 
+var _ = Describe("Idempotency TTL", func() {
+	It("Should pass the TTL to the sweeper", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		Expect(svclayer.Open(ctx, node, service.LayerConfig{
+			IdempotencyTTL: -time.Hour,
+		})).Error().To(MatchError(ContainSubstring("ttl")))
+	})
+})
+
+var _ = Describe("Idempotency secret", func() {
+	open := func(ctx SpecContext, key secret.EncryptionKey) []byte {
+		GinkgoHelper()
+		node := testutil.NewNode(ctx)
+		return MustOpenContext(svclayer.Open(
+			ctx,
+			node,
+			service.LayerConfig{SecretsKey: key},
+		)).IdempotencySecret
+	}
+
+	It("Should derive the same secret from the same secrets key", func(
+		ctx SpecContext,
+	) {
+		first := open(ctx, secret.EncryptionKey{7})
+		Expect(first).To(HaveLen(32))
+		Expect(open(ctx, secret.EncryptionKey{7})).To(Equal(first))
+		key := secret.EncryptionKey{7}
+		Expect(first).ToNot(Equal(key[:]))
+	})
+
+	It("Should derive another secret from another secrets key", func(
+		ctx SpecContext,
+	) {
+		Expect(open(ctx, secret.EncryptionKey{7})).
+			ToNot(Equal(open(ctx, secret.EncryptionKey{8})))
+	})
+})
+
 var _ = Describe("Auth methods", func() {
 	DescribeTable(
 		"Should accept only the listed methods",
 		func(ctx SpecContext, listed, accepted []auth.Method) {
 			node := testutil.NewNode(ctx)
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
-				AuthMethods: listed,
-			}))
+			layer := MustOpenContext(
+				svclayer.Open(ctx, node, service.LayerConfig{
+					AuthMethods: listed,
+				}),
+			)
 			Expect(layer.Auth.Methods()).To(Equal(accepted))
 		},
 		Entry(
@@ -1932,12 +2210,15 @@ var _ = Describe("Auth methods", func() {
 		),
 	)
 	It("Should accept OIDC with a provider", func(ctx SpecContext) {
+		// a local provider, as a DNS lookup outlives the layer's close
+		idp := oidctestutil.NewProvider()
+		DeferCleanup(idp.Close)
 		node := testutil.NewNode(ctx)
-		layer := MustOpen(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+		layer := MustOpenContext(svclayer.Open(ctx, node, service.LayerConfig{
 			OIDCProviders: []oidc.Provider{{
 				Name:     "idp",
-				Issuer:   "https://idp.example.com",
-				ClientID: "synnax",
+				Issuer:   idp.Issuer(),
+				ClientID: oidctestutil.ClientID,
 			}},
 		}))
 		Expect(layer.Auth.Methods()).To(Equal([]auth.Method{
@@ -1950,7 +2231,7 @@ var _ = Describe("Auth methods", func() {
 		ctx SpecContext,
 	) {
 		node := testutil.NewNode(ctx)
-		Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+		Expect(svclayer.Open(ctx, node, service.LayerConfig{
 			AuthMethods: []auth.Method{auth.MethodOIDC},
 		})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),

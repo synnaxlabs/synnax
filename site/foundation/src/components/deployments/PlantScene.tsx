@@ -24,6 +24,7 @@ import {
   Face,
   LIGHT,
   METAL,
+  Pipe,
   type Point,
   Wire,
 } from "@/components/IndustrialGeometry";
@@ -110,23 +111,13 @@ const Column = ({
         className="scene-detail"
       />
     ))}
-    <Wire
+    <Pipe
       vertices={[
         [x, y + 20, 38],
         [x, y + 38, 38],
         [x, y + 38, 49],
         [x, 253, 49],
       ]}
-      className="scene-pipe-shadow"
-    />
-    <Wire
-      vertices={[
-        [x, y + 20, 38],
-        [x, y + 38, 38],
-        [x, y + 38, 49],
-        [x, 253, 49],
-      ]}
-      className="scene-pipe"
     />
   </g>
 );
@@ -287,22 +278,13 @@ export const PlantScene = (): ReactElement => (
         </g>
       ))}
       {[245, 253, 261].map((y) => (
-        <g key={y}>
-          <Wire
-            vertices={[
-              [176, y, 50],
-              [732, y, 50],
-            ]}
-            className="scene-pipe-shadow"
-          />
-          <Wire
-            vertices={[
-              [176, y, 50],
-              [732, y, 50],
-            ]}
-            className="scene-pipe"
-          />
-        </g>
+        <Pipe
+          key={y}
+          vertices={[
+            [176, y, 50],
+            [732, y, 50],
+          ]}
+        />
       ))}
       <Production />
       <Box x={478} y={320} width={150} depth={115} height={5} material={CONCRETE} />

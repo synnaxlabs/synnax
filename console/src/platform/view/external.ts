@@ -9,7 +9,7 @@
 
 import { UnexpectedError, view } from "@synnaxlabs/client";
 import { View as PView } from "@synnaxlabs/pluto";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useContext as useCtx, useSearchContext } from "@/platform/view/context";
 
@@ -63,3 +63,15 @@ export const useField = <T extends view.Type, F extends keyof Of<T> & string>(
 
 /** Returns the search term of the enclosing frame, which changes on each key. */
 export const useSearch = () => useSearchContext("View.useSearch");
+
+/**
+ * Shows in the search field of the enclosing frame that the open view reads the records
+ * it lists. A layout calls it while it shows.
+ */
+export const useReportLoading = (loading: boolean): void => {
+  const { setLoading } = useSearchContext("View.useReportLoading");
+  useEffect(() => {
+    setLoading(loading);
+  }, [loading]);
+  useEffect(() => () => setLoading(false), []);
+};

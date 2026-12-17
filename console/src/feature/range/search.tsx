@@ -7,45 +7,115 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ranger, type resource } from "@synnaxlabs/client";
+import { DisconnectedError, lineplot, type resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Telem } from "@synnaxlabs/lyra/telem";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Ranger, Synnax } from "@synnaxlabs/pluto";
+import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
 
+import { Card } from "@/feature/range/toolbar/card";
+import { Tree } from "@/feature/range/tree";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
-import type { Search } from "@/platform/search";
+import { Range } from "@/platform/range";
+import { Search } from "@/platform/search";
 
-const SearchListItem: Search.ListItem = (props) => {
-  const item = List.useItem<string, resource.Resource>(props.itemKey);
-  const range = Ranger.useResult(item == null ? null : { key: item.id.key }).data;
+// A result can outlive its range, so the open fails loudly instead of showing a tab for
+// a range that is gone.
+const useOpen = (): ((item: resource.Resource) => void) => {
   const client = Synnax.use();
-  const openTab = Panel.useOpenTab();
+  const open = Range.useOpen();
   const handleError = Status.useErrorHandler();
-  const handleSelect = () =>
+  return ({ id, name }) =>
     handleError(
       async () => {
-        if (item == null || client == null) return;
-        const rng = range ?? (await client.ranges.retrieve(item.id.key));
-        openTab({ variant: "resource", resource: ranger.resourceID(rng.key) });
+        if (client == null) throw new DisconnectedError();
+        open((await client.ranges.retrieve(id.key)).key);
       },
-      { message: "Failed to select range", name: item?.name ?? "" },
+      { message: "Failed to select range", name },
     );
-  if (item == null) return null;
+};
+
+/**
+ * Alt+Enter adds the range to the plot that has focus, or plots it on a new one. Like
+ * the menu, it needs the grant to create a plot. Start is in the menu only.
+ */
+const useActions = (item: resource.Resource): Palette.Action[] => {
+  const open = useOpen();
+  const [enter, beside] = Search.useOpenActions(item, open);
+  const rename = Search.useRenameAction(item, Ranger.useRename(), "Range", String);
+  const focused = Panel.useFocusedResource();
+  const plot = Range.useAddToNewPlot();
+  const addToPlot = Range.useAddToPlot();
+  const canPlot = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
+  let alt: Palette.Action | null = null;
+  if (canPlot)
+    alt =
+      focused?.type === lineplot.TYPE_RESOURCE_ID.type
+        ? {
+            slot: "alt",
+            label: "Add to plot",
+            onClick: () => addToPlot(focused.key, [item.id.key]),
+          }
+        : { slot: "alt", label: "Plot", onClick: () => plot([item.id.key]) };
+  return [enter, beside, alt, rename].filter((a) => a != null);
+};
+
+const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
+  const range = Ranger.useResult({ key: item.id.key }).data;
+  const resolve = Color.useResolve();
   return (
-    <Palette.ListItem gap="tiny" justify="between" {...props} onSelect={handleSelect}>
-      <Text.Text weight={450} gap="medium">
-        <Icon.Range />
-        {item.name}
-      </Text.Text>
-      {range != null && (
-        <Telem.Text.TimeRange level="tiny">{range.timeRange}</Telem.Text.TimeRange>
-      )}
-    </Palette.ListItem>
+    <Search.Row
+      {...rest}
+      name={item.name}
+      icon={<Icon.Range {...Icon.tint(resolve(range?.color))} />}
+    >
+      {range != null && <Tree.When range={range} />}
+    </Search.Row>
   );
 };
 
-export const SEARCH_LIST_ITEMS: Search.ListItems = { range: SearchListItem };
+const Pane = ({ item }: Search.PartProps): ReactElement => {
+  const range = Ranger.useResult({ key: item.id.key }).data;
+  const actions = useActions(item);
+  return (
+    <>
+      {range == null ? (
+        <Search.Detail icon={<Icon.Range />} title={item.name} aside="Range" />
+      ) : (
+        <Card.Card range={range} />
+      )}
+      <Palette.ActionBar actions={actions} />
+    </>
+  );
+};
+
+const REPLACED_ITEMS: readonly Range.MenuItemKey[] = ["open", "plot"];
+
+// The Plot item stays when Alt+Enter adds to the focused plot instead.
+const REPLACED_OVER_PLOT: readonly Range.MenuItemKey[] = ["open"];
+
+const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
+  const actions = useActions(item);
+  const focused = Panel.useFocusedResource();
+  return (
+    <Range.ContextMenu
+      keys={[item.id.key]}
+      primaryMenuItems={<Palette.ActionItems actions={actions} />}
+      replacedItems={
+        focused?.type === lineplot.TYPE_RESOURCE_ID.type
+          ? REPLACED_OVER_PLOT
+          : REPLACED_ITEMS
+      }
+    />
+  );
+};
+
+const ListItem = Search.createListItem({
+  useOnSelect: useOpen,
+  Content,
+  Pane,
+  ContextMenu,
+});
+
+export const SEARCH_LIST_ITEMS: Search.ListItems = { range: ListItem };

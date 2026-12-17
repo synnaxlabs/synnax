@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a legacy device. Migrations read it
+// to upgrade stored legacy devices to version 1.
 package v0
 
 import (
@@ -33,7 +35,7 @@ func newMigration(cfg MigrationConfig) gorp.Migration {
 	return migrate.New(
 		"v0.status_backfill",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			reader := gorp.WrapReader[Key, Device](tx)
+			reader := gorp.WrapReader[Key, *Device](tx)
 			iter, err := reader.OpenIterator(gorp.IterOptions{})
 			if err != nil {
 				return err

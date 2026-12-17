@@ -27,6 +27,14 @@ func jsonBase(name string) icd.JSONBaseField {
 	return icd.JSONBaseField{Key: uuid.New(), Name: name, Scale: 1, Pointer: "/" + name}
 }
 
+// states returns states that link a new enumeration with one word, text.
+func states(text string) *icd.States {
+	return &icd.States{
+		Enumeration: uuid.New(),
+		Words:       []icd.Word{{Text: text, Entry: "e"}},
+	}
+}
+
 func jsonMessage(match icd.JSONMatchVariant) icd.ICD {
 	return icd.ICD{
 		Key:  uuid.New(),
@@ -126,24 +134,18 @@ var _ = Describe("Translator", func() {
 						Fields: []icd.JSONField{
 							{Variant: icd.FloatJSONField{
 								JSONBaseField: jsonBase("float"),
-								EnumValues: []payload.FloatEntry{
-									{Label: "HIGH", Value: payload.Float(math.Inf(1))},
-								},
-								Default: new(payload.Float(1.5)),
+								States:        states("HIGH"),
+								Default:       new(payload.Float(math.Inf(1))),
 							}},
 							{Variant: icd.IntegerJSONField{
 								JSONBaseField: jsonBase("integer"),
-								EnumValues: []payload.IntegerEntry{
-									{Label: "MIN", Value: math.MinInt64},
-								},
-								Default: new(payload.Integer(-3)),
+								States:        states("MIN"),
+								Default:       new(payload.Integer(math.MinInt64)),
 							}},
 							{Variant: icd.UnsignedJSONField{
 								JSONBaseField: jsonBase("unsigned"),
-								EnumValues: []payload.UnsignedEntry{
-									{Label: "MAX", Value: math.MaxUint64},
-								},
-								Default: new(payload.Unsigned(7)),
+								States:        states("MAX"),
+								Default:       new(payload.Unsigned(math.MaxUint64)),
 							}},
 							{Variant: icd.StringJSONField{
 								JSONBaseField: jsonBase("string"),
@@ -154,10 +156,8 @@ var _ = Describe("Translator", func() {
 							}},
 							{Variant: icd.BooleanJSONField{
 								JSONBaseField: jsonBase("boolean"),
-								EnumValues: []payload.BooleanEntry{
-									{Label: "yes", Value: true},
-								},
-								Default: new(false),
+								States:        states("yes"),
+								Default:       new(false),
 							}},
 							{Variant: icd.TimestampJSONField{
 								JSONBaseField: jsonBase("timestamp"),

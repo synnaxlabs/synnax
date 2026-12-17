@@ -16,14 +16,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -31,29 +28,19 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
+		env     *racktestutil.Services
 		svc     *master.Service
-		stat    *status.Service
-		rackSvc *rack.Service
 		tx      gorp.Tx
 		rackKey rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
-		rackKey = rackSvc.EmbeddedKey
+		env = racktestutil.OpenServices(ctx)
+		rackKey = env.Rack.EmbeddedKey
 		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
-			DB:     db,
-			Status: stat,
+			DB:     env.DB,
+			Status: env.Status,
 		}))
-		tx = DeferClose(db.OpenTx())
+		tx = DeferClose(env.DB.OpenTx())
 	})
 
 	create := func(ctx context.Context, iface string) master.Master {
@@ -64,10 +51,21 @@ var _ = Describe("Service", func() {
 			Name:      "EtherCAT " + iface,
 			Interface: iface,
 		}
-		Expect(gorp.NewCreate[master.Key, master.Master]().Entry(&m).Exec(ctx, tx)).
+		Expect(gorp.NewCreate[master.Key, *master.Master]().Entry(&m).Exec(ctx, tx)).
 			To(Succeed())
 		return m
 	}
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[master.Key]{
+				Keys: []master.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
 
 	Describe("OpenService", func() {
 		It("Should reject a config missing the DB", func(ctx SpecContext) {
@@ -76,15 +74,15 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should reject a config missing the status service", func(ctx SpecContext) {
-			Expect(master.OpenService(ctx, master.ServiceConfig{DB: db})).Error().
+			Expect(master.OpenService(ctx, master.ServiceConfig{DB: env.DB})).Error().
 				To(MatchError(ContainSubstring("status: must be non-nil")))
 		})
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := master.ServiceConfig{DB: db}.
-				Override(master.ServiceConfig{Status: stat})
-			Expect(cfg.DB).To(BeIdenticalTo(db))
-			Expect(cfg.Status).To(BeIdenticalTo(stat))
+			cfg := master.ServiceConfig{DB: env.DB}.
+				Override(master.ServiceConfig{Status: env.Status})
+			Expect(cfg.DB).To(BeIdenticalTo(env.DB))
+			Expect(cfg.Status).To(BeIdenticalTo(env.Status))
 			Expect(cfg.Validate()).To(Succeed())
 		})
 	})
@@ -106,10 +104,10 @@ var _ = Describe("Service", func() {
 	Describe("Rack", func() {
 		It("Should refuse to delete a rack that holds a master", func(ctx SpecContext) {
 			r := rack.Rack{Name: "Bench"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &r)).To(Succeed())
 			rackKey = r.Key
 			m := create(ctx, "eth4")
-			Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, r.Key)).To(SatisfyAll(
+			Expect(env.Rack.NewWriter(tx).Delete(ctx, nil, r.Key)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("because ethercat_master")),
 			))
@@ -146,4 +144,44 @@ var _ = Describe("Service", func() {
 			Expect(res.Keys).To(ContainElement(m.ResourceID()))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"master",
+		func() racktestutil.Groups[master.Key, master.Action] {
+			return racktestutil.Groups[master.Key, master.Action]{
+				Tx:    tx,
+				Racks: env.Rack,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (master.Key, rack.Key, error) {
+					e := master.Master{
+						Rack:      rackKey,
+						Name:      "EtherCAT",
+						Interface: "eth0",
+					}
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return master.Key{}, 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) master.Action {
+					return master.NewSetAction(
+						master.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key master.Key) *group.Key {
+					GinkgoHelper()
+					var m master.Master
+					Expect(svc.NewRetrieve().
+						Where(master.MatchKeys(key)).
+						Entry(&m).
+						Exec(ctx, tx)).To(Succeed())
+					return m.Group
+				},
+			}
+		},
+	)
 })

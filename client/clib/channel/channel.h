@@ -29,7 +29,7 @@ extern "C" {
 /// out_index_keys, and '\n'-joined out_dtypes; NULL skips the last two. Misses return
 /// NOT_FOUND but still fill every slot, aligned to the names: key 0 and an empty dtype.
 SYNNAX_EXPORT int32_t synnax_channel_retrieve_keys(
-    SynnaxClient *client,
+    const SynnaxClient *client,
     const char *names,
     size_t name_count,
     uint32_t *out_keys,
@@ -42,7 +42,7 @@ SYNNAX_EXPORT int32_t synnax_channel_retrieve_keys(
 /// @brief creates count channels, writing their keys to out_keys. names and data_types
 /// are '\n'-delimited (count each); is_index/index/is_virtual are arrays of count.
 SYNNAX_EXPORT int32_t synnax_channel_create(
-    SynnaxClient *client,
+    const SynnaxClient *client,
     const char *names,
     const char *data_types,
     const uint8_t *is_index,

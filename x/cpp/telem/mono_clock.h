@@ -15,7 +15,7 @@
 
 namespace x::telem {
 
-using NowFunc = std::function<TimeStamp()>;
+using NowFunc = std::function<Timestamp()>;
 
 /// @brief provides monotonically increasing timestamps. On platforms with
 /// coarse clock resolution (e.g. Windows), consecutive now() calls can return
@@ -24,23 +24,23 @@ using NowFunc = std::function<TimeStamp()>;
 class MonoClock {
 public:
     /// @brief constructs a MonoClock with an optional custom time source.
-    /// If source is null or empty, defaults to TimeStamp::now. The runtime
+    /// If source is null or empty, defaults to Timestamp::now. The runtime
     /// nullptr guard (rather than a default argument) mirrors Go's
     /// MonoClock.Now nil check, so callers that forward an explicit
     /// NowFunc{nullptr} (e.g. via their own defaulted parameter) still get
     /// a valid clock instead of std::bad_function_call on the first now().
     explicit MonoClock(NowFunc source = nullptr):
-        source(source ? std::move(source) : NowFunc(TimeStamp::now)) {}
+        source(source ? std::move(source) : NowFunc(Timestamp::now)) {}
 
     /// @brief raises the floor so the next now() returns a timestamp strictly
     /// greater than ts. A caller that derives further stamps from a now() reading
     /// reports the highest one here to keep the sequence increasing.
-    void advance(const TimeStamp ts) {
+    void advance(const Timestamp ts) {
         if (ts > last) last = ts;
     }
 
     /// @brief returns a timestamp strictly greater than any previous call.
-    TimeStamp now() {
+    Timestamp now() {
         auto ts = source();
         if (ts <= last) ts = last + 1;
         last = ts;
@@ -51,7 +51,7 @@ private:
     /// @brief the underlying time source.
     NowFunc source;
     /// @brief the last timestamp returned by now().
-    TimeStamp last{0};
+    Timestamp last{0};
 };
 
 }

@@ -10,7 +10,6 @@
 import type { task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -33,13 +32,13 @@ const BLOCKED = "No EtherCAT modules found on Ethernet 2.";
 const renderFind = async (
   data: unknown,
 ): Promise<{ scanner: task.Task; statuses: () => Status.NotificationSpec[] }> => {
-  const hardware = { ...EtherCAT.Device.HARDWARE, key: uniqueName("integration") };
+  const hardware = EtherCAT.Device.HARDWARE;
   const scanner = await createWarningScanner(client, hardware, {
     description: BLOCKED,
     data,
   });
   let statuses: Status.NotificationSpec[] = [];
-  await renderModalOpener(Device.useFindModal, [{ hardware }], {
+  await renderModalOpener(Device.useFindModal, [{ hardware, rack: scanner.rack }], {
     client,
     extra: createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
   });

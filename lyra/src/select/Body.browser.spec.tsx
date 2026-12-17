@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { record } from "@synnaxlabs/x";
 import { fireEvent, render, type RenderResult } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -14,78 +15,54 @@ import { describe, expect, it, vi } from "vitest";
 import { Select } from "@/select";
 import { Status } from "@/status";
 
+// Renders an open select with no data. The props replace the defaults.
+const renderEmpty = (
+  props: Partial<
+    Omit<Select.SingleProps<string, record.Keyed<string>>, "children">
+  > = {},
+) =>
+  render(
+    <Select.Single
+      visible
+      data={[]}
+      onChange={vi.fn()}
+      resourceName="result"
+      {...props}
+    >
+      {() => <div>Hello</div>}
+    </Select.Single>,
+  );
+
 describe("Select.Single dialog body", () => {
   it("should render the default empty content when the list has no data", () => {
     const onChange = vi.fn();
-    const c = render(
-      <Select.Single visible data={[]} onChange={onChange} resourceName="result">
-        {() => <div>Hello</div>}
-      </Select.Single>,
-    );
+    const c = renderEmpty({ onChange });
     expect(c.getByText("No results found")).toBeTruthy();
   });
 
   it("should render status content when the status is not success", () => {
     const onChange = vi.fn();
-    const c = render(
-      <Select.Single
-        visible
-        data={[]}
-        onChange={onChange}
-        resourceName="result"
-        status={Status.create({ variant: "error", message: "Error" })}
-      >
-        {() => <div>Hello</div>}
-      </Select.Single>,
-    );
+    const c = renderEmpty({
+      onChange,
+      status: Status.create({ variant: "error", message: "Error" }),
+    });
     expect(c.getByText("Error")).toBeTruthy();
   });
 
   it("should accept a custom empty content", () => {
     const onChange = vi.fn();
-    const c = render(
-      <Select.Single
-        visible
-        data={[]}
-        onChange={onChange}
-        resourceName="result"
-        emptyContent={<div>Hello</div>}
-      >
-        {() => <div>Hello</div>}
-      </Select.Single>,
-    );
+    const c = renderEmpty({ onChange, emptyContent: <div>Hello</div> });
     expect(c.getByText("Hello")).toBeTruthy();
   });
 
   it("should accept a string as empty content", () => {
     const onChange = vi.fn();
-    const c = render(
-      <Select.Single
-        visible
-        data={[]}
-        onChange={onChange}
-        resourceName="result"
-        emptyContent="Hello"
-      >
-        {() => <div>Hello</div>}
-      </Select.Single>,
-    );
+    const c = renderEmpty({ onChange, emptyContent: "Hello" });
     expect(c.getByText("Hello")).toBeTruthy();
   });
 
   it("should say that no item matches a search that finds nothing", () => {
-    const c = render(
-      <Select.Single
-        visible
-        data={[]}
-        onChange={vi.fn()}
-        onSearch={vi.fn()}
-        resourceName="result"
-        emptyContent="No results discovered"
-      >
-        {() => <div>Hello</div>}
-      </Select.Single>,
-    );
+    const c = renderEmpty({ onSearch: vi.fn(), emptyContent: "No results discovered" });
     const search = c.getByPlaceholderText("Search results...");
     fireEvent.change(search, { target: { value: "STG" } });
     expect(c.getByText('No results match "STG"')).toBeTruthy();
@@ -95,22 +72,14 @@ describe("Select.Single dialog body", () => {
   });
 
   it("should not deny a match while a fixed option matches the search", () => {
-    const c = render(
-      <Select.Single
-        visible
-        data={[]}
-        onChange={vi.fn()}
-        onSearch={vi.fn()}
-        resourceName="result"
-        fixedItems={
-          <Select.Item itemKey="stage" textValue="Stage">
-            Stage
-          </Select.Item>
-        }
-      >
-        {() => <div>Hello</div>}
-      </Select.Single>,
-    );
+    const c = renderEmpty({
+      onSearch: vi.fn(),
+      fixedItems: (
+        <Select.Item itemKey="stage" textValue="Stage">
+          Stage
+        </Select.Item>
+      ),
+    });
     fireEvent.change(c.getByPlaceholderText("Search results..."), {
       target: { value: "stage" },
     });
@@ -119,18 +88,7 @@ describe("Select.Single dialog body", () => {
   });
 
   it("should ignore spaces around a search term", () => {
-    const c = render(
-      <Select.Single
-        visible
-        data={[]}
-        onChange={vi.fn()}
-        onSearch={vi.fn()}
-        resourceName="result"
-        emptyContent="No results discovered"
-      >
-        {() => <div>Hello</div>}
-      </Select.Single>,
-    );
+    const c = renderEmpty({ onSearch: vi.fn(), emptyContent: "No results discovered" });
     const search = c.getByPlaceholderText("Search results...");
     fireEvent.change(search, { target: { value: "  " } });
     expect(c.getByText("No results discovered")).toBeTruthy();
@@ -177,18 +135,7 @@ describe("Select.Single dialog body", () => {
   });
 
   describe("footer", () => {
-    const renderDialog = (footer?: ReactNode) =>
-      render(
-        <Select.Single
-          visible
-          data={[]}
-          onChange={vi.fn()}
-          resourceName="result"
-          footer={footer}
-        >
-          {() => <div>Hello</div>}
-        </Select.Single>,
-      );
+    const renderDialog = (footer?: ReactNode) => renderEmpty({ footer });
 
     it("should render the footer", () => {
       const c = renderDialog(<button type="button">Create</button>);

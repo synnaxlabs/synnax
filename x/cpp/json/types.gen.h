@@ -14,20 +14,26 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/payload/types.gen.h"
+
+#include "x/go/json/pb/json.pb.h"
 
 namespace x::json {
 
 struct InferredField;
+struct InferredContainer;
 struct Shape;
 
 /// @brief InferredField is a scalar field that inference found in a set of JSON
 /// documents.
 struct InferredField {
     /// @brief pointer is the JSON Pointer of the field, a scalar in each document.
-    std::string pointer;
+    ::x::payload::Pointer pointer;
     /// @brief kind is the kind of a payload field that holds the values of the field.
     std::string kind;
     /// @brief type is the JSON type of most values of the field.
@@ -44,9 +50,38 @@ struct InferredField {
     /// @brief sample is the start of the JSON text of the last value of the field: at
     /// most 64 bytes, cut at a rune boundary.
     std::string sample;
+    /// @brief constant is true when every document of the shape holds one value at the
+    /// field, not null, whose whole JSON text is sample. Numbers that are equal are one
+    /// value.
+    bool constant = false;
 
     static InferredField parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::json::pb::InferredField;
+    [[nodiscard]] std::pair<::x::json::pb::InferredField, x::errors::Error>
+    to_proto() const;
+    static std::pair<InferredField, x::errors::Error>
+    from_proto(const ::x::json::pb::InferredField &pb);
+};
+
+/// @brief InferredContainer is an array, or an object that holds no field or container,
+/// that inference found in a set of JSON documents.
+struct InferredContainer {
+    /// @brief pointer is the JSON Pointer of the container.
+    ::x::payload::Pointer pointer;
+    /// @brief optional is true when some documents of the shape lack the container or
+    /// hold null at it.
+    bool optional = false;
+
+    static InferredContainer parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::json::pb::InferredContainer;
+    [[nodiscard]] std::pair<::x::json::pb::InferredContainer, x::errors::Error>
+    to_proto() const;
+    static std::pair<InferredContainer, x::errors::Error>
+    from_proto(const ::x::json::pb::InferredContainer &pb);
 };
 
 /// @brief Shape is the layout of one cluster of JSON documents, from one or more
@@ -57,21 +92,26 @@ struct Shape {
     std::vector<std::string> sources;
     /// @brief fields are the fields of the documents, in the order first seen.
     std::vector<InferredField> fields;
-    /// @brief containers are the pointers of the arrays of the documents, and of the
-    /// objects that hold no field or container, in the order first seen. Inference
-    /// reads no field inside a container.
-    std::vector<std::string> containers;
+    /// @brief containers are the arrays of the documents, and the objects that hold no
+    /// field or container, in the order first seen. Inference reads no field inside a
+    /// container.
+    std::vector<InferredContainer> containers;
     /// @brief index is the pointer of the timestamp field that indexes the documents.
     /// Absent when no field can.
-    std::optional<std::string> index;
+    std::optional<::x::payload::Pointer> index;
     /// @brief present is the pointer of the field, or else of the container, that only
     /// the documents of the shape hold, among the shapes of their sources. Absent when
     /// the shape has none.
-    std::optional<std::string> present;
+    std::optional<::x::payload::Pointer> present;
     /// @brief count is the number of documents of the shape.
     std::uint32_t count = 0;
 
     static Shape parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::json::pb::Shape;
+    [[nodiscard]] std::pair<::x::json::pb::Shape, x::errors::Error> to_proto() const;
+    static std::pair<Shape, x::errors::Error>
+    from_proto(const ::x::json::pb::Shape &pb);
 };
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -120,12 +121,14 @@ type sourceRead struct {
 }
 
 // newSource returns the Source of rd, a read of ic that passes Checker.Read. channels
-// holds the channels of the bindings. A field on an index channel and the fields on its
-// data channels make one group. Each field on a virtual channel is a group of its own.
+// holds the channels of the bindings, and enumerations the enumerations that the fields
+// of ic link. A field on an index channel and the fields on its data channels make one
+// group. Each field on a virtual channel is a group of its own.
 func newSource(
 	rd Read,
 	ic icd.ICD,
 	channels map[channel.Key]icdv0.Channel,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
 ) (*Source, error) {
 	s := &Source{
 		reads:   make([]sourceRead, len(rd.Messages)),
@@ -145,10 +148,7 @@ func newSource(
 		}
 		s.format = msg.Payload.Format()
 		if len(rm.Bindings) == 0 {
-			return nil, validate.PathedError(
-				validate.Errorf("message %s binds no fields", msg.Name),
-				path...,
-			)
+			return nil, validate.PathedError(unbound(msg), path...)
 		}
 		bindings, err := s.add(r, rm, msg, channels)
 		if err != nil {
@@ -157,7 +157,10 @@ func newSource(
 		switch p := msg.Payload.Variant.(type) {
 		case icd.JSONPayload:
 			jsonMessages = append(jsonMessages, codec.JSONMessage{
-				Name: msg.Name, Payload: p, Bindings: bindings,
+				Name:         msg.Name,
+				Payload:      p,
+				Bindings:     bindings,
+				Enumerations: enumerations,
 			})
 		case icd.TextPayload:
 			textMessages = append(textMessages, codec.TextMessage{
@@ -194,6 +197,8 @@ func newSource(
 		if b, err = codec.NewBinary(binaryMessages); err == nil {
 			s.decoder = b
 		}
+	default:
+		panic(errors.Newf("read: unknown payload format %s", s.format))
 	}
 	if err != nil {
 		return nil, validate.PathedError(err, rd.Path...)

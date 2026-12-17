@@ -42,7 +42,7 @@ namespace {{.Namespace}} {
 {{- range .Serializers}}
 {{- if .IsGeneric}}
 
-template <typename {{.TypeParamNames}}>
+template <{{range $i, $p := .TypeParams}}{{if $i}}, {{end}}typename {{$p.Name}}{{end}}>
 {{.Name}}<{{.TypeParamNames}}> {{.Name}}<{{.TypeParamNames}}>::parse(x::json::Parser parser) {
     {{if .Checks}}{{.Name}}<{{.TypeParamNames}}> result{{else}}return {{.Name}}<{{.TypeParamNames}}>{{end}}{
 {{- range $j, $f := .Fields}}
@@ -54,14 +54,14 @@ template <typename {{.TypeParamNames}}>
     static const std::regex {{.PatternVar}}({{.Pattern}});
 {{- end}}
     if ({{.Invalid}})
-        parser.field_err("{{.Key}}", {{.Message}});
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
 {{- end}}
 {{- if .Checks}}
     return result;
 {{- end}}
 }
 
-template <typename {{.TypeParamNames}}>
+template <{{range $i, $p := .TypeParams}}{{if $i}}, {{end}}typename {{$p.Name}}{{end}}>
 x::json::json {{.Name}}<{{.TypeParamNames}}>::to_json() const {
     x::json::json j = x::json::json::object();
 {{- range .Fields}}
@@ -84,7 +84,7 @@ inline {{.Name}} {{.Name}}::parse(x::json::Parser parser) {
     static const std::regex {{.PatternVar}}({{.Pattern}});
 {{- end}}
     if ({{.Invalid}})
-        parser.field_err("{{.Key}}", {{.Message}});
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
 {{- end}}
     return result;
 }
@@ -112,7 +112,7 @@ inline {{.Name}} {{.Name}}::parse(x::json::Parser{{ if .Fields }} parser{{ end }
     static const std::regex {{.PatternVar}}({{.Pattern}});
 {{- end}}
     if ({{.Invalid}})
-        parser.field_err("{{.Key}}", {{.Message}});
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
 {{- end}}
 {{- if .Checks}}
     return result;

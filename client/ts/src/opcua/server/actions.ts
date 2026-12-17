@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
+import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
@@ -22,13 +22,12 @@ import {
   connectionZ,
   readZ,
   type Server,
-  type ServerTrust,
+  type Trust,
   unresolvedZ,
   writeZ,
 } from "@/opcua/server/types.gen";
 import { rack } from "@/rack";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
@@ -36,13 +35,14 @@ const documentZ = z.object({
   reads: readZ.array(),
   writes: writeZ.array(),
   unresolved: unresolvedZ.array(),
+  group: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>
   actions.applyField(state, action, documentZ);
 
 // The Core refuses a trust action on a connection without security.
-const setTrust = (state: Draft<Server>, trust: ServerTrust): HandlerResult => {
+const setTrust = (state: Draft<Server>, trust: Trust): HandlerResult => {
   const { security } = state.connection;
   if (security.mode === "none") return actions.NO_OP_RESULT;
   security.serverTrust = trust;
@@ -56,9 +56,14 @@ const handlers: Handlers = {
   pin: (state, { certificate }) => setTrust(state, { type: "pinned", certificate }),
   disableValidation: (state) => setTrust(state, { type: "validation_disabled" }),
   resetTrust: (state) => setTrust(state, { type: "first_use" }),
-  resolve: (state, { key, from, node }) => {
+  resolve: (state, { key, from, node, endpoint }) => {
     const i = state.unresolved.findIndex((u) => u.key === key);
-    if (i < 0 || state.unresolved[i].node !== from) return actions.NO_OP_RESULT;
+    if (
+      i < 0 ||
+      state.unresolved[i].node !== from ||
+      state.connection.endpoint !== endpoint
+    )
+      return actions.NO_OP_RESULT;
     const [binding] = state.unresolved.splice(i, 1);
     if (binding.kind === "read") {
       const { kind: _, ...read } = binding;

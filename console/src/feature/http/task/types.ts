@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { http, type task } from "@synnaxlabs/client";
-import { z } from "zod";
+import { http, rack, type task } from "@synnaxlabs/client";
+import * as z from "zod";
 
 import { Device } from "@/feature/http/device";
 import { Task } from "@/platform/task";
 
-export const PREFIX = "http";
+export const PREFIX = rack.integrationZ.enum.http;
 
 type Request = Pick<http.ReadEndpoint, "disabled" | "headers">;
 
@@ -48,15 +48,10 @@ export const deployReadConfigZ = http.readConfigZ.extend({
   endpoints: deployReadEndpointZ.array().check(validateRequests(true)),
 });
 
-const readStatusDataZ = z
-  .object({ running: z.boolean(), message: z.string() })
-  .nullish()
-  .optional();
-
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),
   config: readConfigZ,
-  statusData: readStatusDataZ,
+  statusData: Task.fieldErrorsZ.nullish(),
 } as const satisfies task.Schemas;
 
 export type ReadSchemas = typeof READ_SCHEMAS;

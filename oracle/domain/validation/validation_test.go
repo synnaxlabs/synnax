@@ -34,6 +34,15 @@ var _ = Describe("Parse", func() {
 		Expect(validation.IsEmpty(rules)).To(BeFalse())
 	})
 
+	It("should parse non_nil expression", func() {
+		domain := resolution.Domain{
+			Expressions: []resolution.Expression{{Name: "non_nil"}},
+		}
+		rules := validation.Parse(domain)
+		Expect(rules.NonNil).To(BeTrue())
+		Expect(validation.IsEmpty(rules)).To(BeFalse())
+	})
+
 	It("should parse skip expression", func() {
 		domain := resolution.Domain{
 			Expressions: []resolution.Expression{{Name: "skip"}},
@@ -78,9 +87,9 @@ var _ = Describe("Parse", func() {
 				IdentValue: "key",
 			}}},
 			{Name: "multiple_of", Values: []resolution.ExpressionValue{{
-				Kind:     resolution.ValueKindInt,
-				IntValue: 1_000_000_000,
-				Duration: "1s",
+				Kind:        resolution.ValueKindInt,
+				IntValue:    1_000_000_000,
+				UnitLiteral: "1s",
 			}}},
 		}}
 		rules := validation.Parse(domain)
@@ -641,6 +650,13 @@ var _ = Describe("Merge", func() {
 			To(BeTrue())
 	})
 
+	It("should keep non_nil from either side", func() {
+		Expect(validation.Merge(parse("non_nil"), &validation.Rules{}).NonNil).
+			To(BeTrue())
+		Expect(validation.Merge(&validation.Rules{}, parse("non_nil")).NonNil).
+			To(BeTrue())
+	})
+
 	It("should take a pattern from the side that sets one", func() {
 		merged := validation.Merge(&validation.Rules{}, parse(
 			"pattern",
@@ -685,5 +701,103 @@ var _ = Describe("Number", func() {
 	It("should compare an integer with a float", func() {
 		one := validation.Number{Int: 1, IsInt: true}
 		Expect(one.Compare(validation.Number{Float: 0.5})).To(Equal(1))
+	})
+})
+
+var _ = Describe("FieldMatches", func() {
+	pattern := resolution.ExpressionValue{
+		Kind:       resolution.ValueKindIdent,
+		IdentValue: "pattern",
+	}
+	str := func(v string) resolution.ExpressionValue {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindString,
+			StringValue: v,
+		}
+	}
+	newTable := func() *resolution.Table {
+		GinkgoHelper()
+		table := resolution.NewTable()
+		Expect(table.Add(resolution.Type{
+			Name:          "Pointer",
+			QualifiedName: "Pointer",
+			Form: resolution.AliasForm{
+				Target: resolution.TypeRef{Name: "string"},
+			},
+			Domains: map[string]resolution.Domain{
+				"go": rule("validate", pattern, str("^/"), str("starts with /")),
+			},
+		})).To(Succeed())
+		Expect(table.Add(resolution.Type{
+			Name:          "Path",
+			QualifiedName: "Path",
+			Form: resolution.AliasForm{
+				Target: resolution.TypeRef{Name: "Pointer"},
+			},
+		})).To(Succeed())
+		return table
+	}
+
+	It("should read the rule of the field", func() {
+		field := resolution.Field{
+			Type: resolution.TypeRef{Name: "Pointer"},
+			Domains: map[string]resolution.Domain{
+				"go": rule("validate", pattern, str("^a")),
+			},
+		}
+		Expect(validation.FieldMatches(field, newTable(), "go")).To(Equal(
+			&validation.Match{Pattern: "^a"},
+		))
+	})
+
+	It("should read the rule of the type chain", func() {
+		field := resolution.Field{Type: resolution.TypeRef{Name: "Path"}}
+		Expect(validation.FieldMatches(field, newTable(), "go")).To(Equal(
+			&validation.Match{Pattern: "^/", Message: "starts with /"},
+		))
+	})
+
+	It("should return nil when neither sets a rule", func() {
+		field := resolution.Field{Type: resolution.TypeRef{Name: "string"}}
+		Expect(validation.FieldMatches(field, newTable(), "go")).To(BeNil())
+	})
+
+	It("should only read the rule of the given language", func() {
+		field := resolution.Field{Type: resolution.TypeRef{Name: "Pointer"}}
+		Expect(validation.FieldMatches(field, newTable(), "ts")).To(BeNil())
+	})
+})
+
+var _ = Describe("TypeMatches", func() {
+	pattern := resolution.ExpressionValue{
+		Kind:       resolution.ValueKindIdent,
+		IdentValue: "pattern",
+	}
+	str := func(v string) resolution.ExpressionValue {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindString,
+			StringValue: v,
+		}
+	}
+	withRule := func(lang, regex string) resolution.Type {
+		return resolution.Type{Domains: map[string]resolution.Domain{
+			lang: rule("validate", pattern, str(regex)),
+		}}
+	}
+
+	It("should return the first rule in the chain", func() {
+		chain := []resolution.Type{{}, withRule("go", "^a"), withRule("go", "^b")}
+		Expect(validation.TypeMatches(chain, "go")).To(Equal(
+			&validation.Match{Pattern: "^a"},
+		))
+	})
+
+	It("should return nil for an empty chain", func() {
+		Expect(validation.TypeMatches(nil, "go")).To(BeNil())
+	})
+
+	It("should only read the rule of the given language", func() {
+		chain := []resolution.Type{withRule("ts", "^a")}
+		Expect(validation.TypeMatches(chain, "go")).To(BeNil())
 	})
 })

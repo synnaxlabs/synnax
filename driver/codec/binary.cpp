@@ -126,8 +126,7 @@ std::pair<IdentifierBits, x::errors::Error> identifier_bits(
                 context + ": field " + b.name + " is a float field"
             ),
         };
-    auto [bits, err] = BitRange::create(b);
-    if (err) return {IdentifierBits{}, as_config(err, context + ": field " + b.name)};
+    const auto bits = BitRange::create(b);
     if (p.length.has_value() && bits.end() > *p.length)
         return {
             IdentifierBits{},
@@ -233,8 +232,7 @@ std::pair<Binary::Field, x::errors::Error>
 Binary::Field::create(const icd::BinaryField &f, const x::telem::DataType &dt) {
     const auto &b = icd::base(f);
     if (auto err = check_scale(b.scale)) return {Field{}, err};
-    auto [bits, bits_err] = BitRange::create(b);
-    if (bits_err) return {Field{}, bits_err};
+    const auto bits = BitRange::create(b);
     Field field{
         .name = b.name,
         .bits = bits,
@@ -549,8 +547,7 @@ std::pair<BinaryEncoder::Field, x::errors::Error> BinaryEncoder::Field::create(
     const std::optional<x::telem::DataType> &dt
 ) {
     const auto &b = icd::base(f);
-    auto [bits, bits_err] = BitRange::create(b);
-    if (bits_err) return {Field{}, bits_err};
+    const auto bits = BitRange::create(b);
     auto [encoding, encoding_err] = encoding_of(f);
     if (encoding_err) return {Field{}, encoding_err};
     auto [fallback, default_err] = default_raw(f);
@@ -566,21 +563,8 @@ std::pair<BinaryEncoder::Field, x::errors::Error> BinaryEncoder::Field::create(
     };
     if (!dt.has_value()) return {std::move(field), x::errors::NIL};
     if (auto err = check_scale(b.scale)) return {Field{}, err};
-    const auto kind = kind_of(*dt);
-    if (kind == payload::KIND_FLOAT)
-        field.number = Number::FLOAT;
-    else if (kind == payload::KIND_INTEGER)
-        field.number = Number::SIGNED;
-    else if (kind != payload::KIND_UNSIGNED && kind != payload::KIND_BOOLEAN)
-        return {
-            Field{},
-            x::errors::Error(
-                CONFIG_ERROR,
-                "cannot write " + dt->name() + " channels to " +
-                    std::string(field_kind(encoding)) + " fields"
-            ),
-        };
-    if (auto err = check_scaled_channel(field.scaled, *dt)) return {Field{}, err};
+    if (auto err = check_number_channel(*dt, field_kind(encoding), field.scaled))
+        return {Field{}, err};
     return {std::move(field), x::errors::NIL};
 }
 
@@ -603,10 +587,12 @@ BinaryEncoder::Field::raw(const std::span<const x::telem::Series> samples) const
 
 std::pair<std::uint64_t, x::errors::Error>
 BinaryEncoder::Field::raw(const x::telem::SampleValue &v) const {
+    const auto [number, err] = number_of(v, this->scaled);
+    if (err) return {0, err};
     const auto n = this->bits.width();
-    if (this->number == Number::SIGNED)
+    if (number == Number::SIGNED)
         return integer_raw(this->encoding, n, x::telem::cast<std::int64_t>(v));
-    if (this->number == Number::UNSIGNED)
+    if (number == Number::UNSIGNED)
         return integer_raw(this->encoding, n, x::telem::cast<std::uint64_t>(v));
     return this->raw_float(x::telem::cast<double>(v));
 }
@@ -790,7 +776,7 @@ x::errors::Error BinaryEncoder::check(
     const std::size_t i
 ) const {
     const auto &f = this->fields[this->bound[binding]];
-    auto [r, err] = f.raw(s.at(static_cast<int>(i)));
+    auto [r, err] = f.raw(command_at(s, i));
     if (!err)
         err = check_raw_limits(
             f.base,

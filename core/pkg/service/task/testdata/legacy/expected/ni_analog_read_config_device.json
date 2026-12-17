@@ -10,7 +10,7 @@
         "type": "linear",
         "y_intercept": 1.25
       },
-      "device": "fixture-ni-config-device",
+      "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
       "disabled": false,
       "key": "ch-v0-ai-voltage",
       "name": "fixture_v0_ai_voltage",
@@ -27,7 +27,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-config-device",
+      "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
       "disabled": true,
       "hysteresis": 0.125,
       "key": "ch-v0-ai-freq",
@@ -46,7 +46,7 @@
         "port": 7,
         "source": "chan"
       },
-      "device": "fixture-ni-config-device",
+      "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
       "disabled": false,
       "key": "ch-v0-ai-tc-chan",
       "name": "fixture_v0_ai_thermocouple_chan",
@@ -64,7 +64,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-config-device",
+      "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
       "disabled": false,
       "gage_factor": 2.05,
       "initial_bridge_voltage": 0.021,
@@ -86,9 +86,9 @@
     {
       "channel": 2040,
       "cjc": {
-        "source": "built_in"
+        "source": "builtin"
       },
-      "device": "fixture-ni-channel-device",
+      "device": "76095c99-e8c0-567f-9c0f-d4a6628f1bd6",
       "disabled": false,
       "key": "ch-v0-ai-tc-builtin",
       "name": "fixture_v0_ai_thermocouple_builtin",

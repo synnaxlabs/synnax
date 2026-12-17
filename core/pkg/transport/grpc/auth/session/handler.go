@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package session serves the session routes over gRPC. Clients use them to log in and
+// log out.
 package session
 
 import (

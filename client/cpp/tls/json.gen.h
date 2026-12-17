@@ -24,7 +24,7 @@ inline TLS TLS::parse(x::json::Parser parser) {
     return TLS{
         .server_trust = parser.has("server_trust")
                           ? parse_server_trust(parser.child("server_trust"))
-                          : ServerTrust{SystemRootsServerTrust{}},
+                          : ServerTrust{std::in_place_type<SystemRootsServerTrust>},
         .client_certificate = parser.field<std::optional<::synnax::certificate::Key>>(
             "client_certificate"
         ),

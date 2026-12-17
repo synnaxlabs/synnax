@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package symbol exposes schematic symbols to clients of the Core API. Clients manage
+// custom symbols, retrieve the symbols that the Core ships, and import and export
+// symbol groups through it.
 package symbol
 
 import (
@@ -44,7 +47,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.schematic.symbol")
+	v := validate.New()
 	v.NotNil("symbol", c.Symbol)
 	return v.Error()
 }
@@ -135,7 +138,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Symbols))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -211,7 +214,7 @@ type (
 		// only supported value.
 		Encoding string `json:"encoding"`
 	}
-	// ExportGroupResponse holds the bundle's contents keyed by file name. The HTTP
+	// ExportGroupResponse holds the bundle's contents keyed by filename. The HTTP
 	// transport encodes it as a zip archive.
 	ExportGroupResponse = zip.Files
 )
@@ -245,7 +248,7 @@ func (s *Service) ExportGroup(
 }
 
 type (
-	// ImportGroupRequest holds a bundle's contents keyed by file name. The HTTP
+	// ImportGroupRequest holds a bundle's contents keyed by filename. The HTTP
 	// transport decodes it from a zip archive.
 	ImportGroupRequest = zip.Files
 	// ImportGroupResponse carries the group the import created.

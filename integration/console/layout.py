@@ -9,14 +9,17 @@
 
 import random
 import re
+import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from playwright.sync_api import (
     Locator,
     Page,
+    Response,
     TimeoutError as PlaywrightTimeoutError,
     expect,
 )
@@ -25,6 +28,7 @@ import synnax as sy
 from console.context_menu import ContextMenu
 from console.notifications import NotificationsClient, click_past
 from console.tree import Tree
+from framework.utils import escape_role_name
 
 AriaRole = Literal[
     "alert",
@@ -122,6 +126,8 @@ _SPAN_UNITS = {
     "ns": sy.TimeSpan.NANOSECOND,
 }
 _SPAN_PART = re.compile(r"(\d+(?:\.\d+)?)(min|ms|μs|ns|d|h|s)")
+# The route that applies an import. The Console sends it once for each file.
+_IMPORT_APPLY_PATH = "/impact/import/apply"
 
 
 class LayoutClient:
@@ -139,8 +145,8 @@ class LayoutClient:
     # Text.Editable carries the class whether or not it is editing; the attribute is
     # what marks the element that currently takes keystrokes.
     EDITABLE_SELECTOR = ".lyra-text--editable[contenteditable='true']"
-    # Focusing a tab collapses the mosaic to a single overlaid leaf instead of
-    # opening a modal dialog.
+    # Focusing a tab collapses the mosaic to a single overlaid leaf instead of opening a
+    # modal dialog.
     FOCUS_SELECTOR = ".pluto-panel-mosaic__overlaid-leaf"
     # Scoped to the mosaic: the top nav renders a second tab strip for panels.
     TAB_STRIP_SELECTOR = (
@@ -154,6 +160,20 @@ class LayoutClient:
         self.ctx_menu = ContextMenu(self.page)
         self.notifications = NotificationsClient(self.page)
         self.tree = Tree(self)
+
+    def download(
+        self, start: Callable[[], object], filename: str, *, timeout: float = 5000
+    ) -> str:
+        """Run start, which must start a download, and save the file in the results
+        directory as filename.
+
+        :returns: The path of the saved file.
+        """
+        with self.page.expect_download(timeout=timeout) as download:
+            start()
+        path = str(self.results_dir / filename)
+        download.value.save_as(path)
+        return path
 
     @property
     def dialog(self) -> Locator:
@@ -171,14 +191,18 @@ class LayoutClient:
         )
         return self.page.locator(".lyra-form-section").filter(has=header)
 
+    def input_item(self, scope: Locator, label: str) -> Locator:
+        """The input item in scope with the given label."""
+        name = self.page.locator(".lyra-input-label").filter(
+            has_text=re.compile(rf"^\s*{re.escape(label)}\s*$")
+        )
+        return scope.locator(".lyra-input__item").filter(has=name)
+
     def form_item(self, section: str, label: str) -> Locator:
         """The input item with the given label in the form section with the given
         title.
         """
-        name = self.page.locator(".lyra-input-label").filter(
-            has_text=re.compile(rf"^\s*{re.escape(label)}\s*$")
-        )
-        return self.form_section(section).locator(".lyra-input__item").filter(has=name)
+        return self.input_item(self.form_section(section), label)
 
     def command_palette(self, command: str) -> None:
         """Execute a command via the command palette."""
@@ -195,6 +219,63 @@ class LayoutClient:
         with self.page.expect_file_chooser() as fc_info:
             self.command_palette("Import components")
         fc_info.value.set_files(path)
+
+    def import_dialog(self, filename: str) -> Locator:
+        """The change dialog of the import of the file named ``filename``."""
+        heading = self.page.get_by_role(
+            "heading", name=f"Import {filename}", exact=True
+        )
+        return self.page.get_by_role("dialog").filter(has=heading)
+
+    def import_files(self, path: str | list[str], *, timeout: int = 30000) -> None:
+        """Import ``path`` through the "Import components" palette file chooser, and
+        press Import in the change dialog of each file that opens one.
+
+        The Console imports the files one at a time, and imports a file whose plan
+        touches nothing with no dialog. Each import ends with an apply request, so the
+        helper counts them, and returns once every file applied and no modal is left.
+        A modal that waits for its first plan draws nothing but takes Escape, so a
+        caller that pressed Escape before then would cancel the import. Callers assert
+        the import's outcome on their own surface.
+
+        :param path: Path, or list of paths, of the JSON file(s) to import.
+        :param timeout: Milliseconds to wait for each dialog and for every import.
+        :raises PlaywrightTimeoutError: If an import does not apply in time.
+        """
+        count = 1 if isinstance(path, str) else len(path)
+        applied = 0
+
+        def count_apply(response: Response) -> None:
+            nonlocal applied
+            if response.ok and urlparse(response.url).path.endswith(_IMPORT_APPLY_PATH):
+                applied += 1
+
+        modal = self.page.locator("dialog[open]")
+        button = (
+            self.page.locator(self.MODAL_SELECTOR)
+            .get_by_role("button", name="Import", exact=True, disabled=False)
+            .last
+        )
+        self.page.on("response", count_apply)
+        try:
+            self.choose_import_file(path)
+            deadline = time.monotonic() + timeout / 1000
+            while time.monotonic() < deadline:
+                if applied >= count and modal.count() == 0:
+                    return
+                if button.count() > 0:
+                    pressed = applied
+                    click_past(button)
+                    # The button stays enabled while the import applies.
+                    while applied == pressed and time.monotonic() < deadline:
+                        self.page.wait_for_timeout(100)
+                    continue
+                self.page.wait_for_timeout(100)
+        finally:
+            self.page.remove_listener("response", count_apply)
+        raise PlaywrightTimeoutError(
+            f"the Console applied {applied} of {count} imports within the timeout"
+        )
 
     def search_palette(self, query: str) -> None:
         """Search for a resource via the command palette (without > prefix)."""
@@ -244,9 +325,9 @@ class LayoutClient:
         palette_input.type(f">{command}", timeout=5000)
         entry = self.dialog.get_by_role("option").filter(has_text=command).first
         no_results = self.page.get_by_text("No commands found")
-        # A hidden command can still leave fuzzy matches in the list, in which
-        # case neither the entry nor the empty message ever shows: fall through
-        # to a plain visibility check after the wait.
+        # A hidden command can still leave fuzzy matches in the list, in which case
+        # neither the entry nor the empty message ever shows: fall through to a plain
+        # visibility check after the wait.
         try:
             entry.or_(no_results).first.wait_for(state="visible", timeout=3000)
         except PlaywrightTimeoutError:
@@ -309,7 +390,7 @@ class LayoutClient:
         drawer_class = nav_drawer.first.get_attribute("class") or ""
         is_expanded = "lyra--expanded" in drawer_class
         if is_expanded:
-            # First click: collapse from expanded to anchored
+            # The first click anchors an expanded drawer.
             active_nav_btn.click()
 
             try:
@@ -317,7 +398,6 @@ class LayoutClient:
                     ".console-nav__drawer.lyra--visible.lyra--expanded:not(.lyra--location-bottom)"
                 ).wait_for(state="hidden", timeout=2000)
             except PlaywrightTimeoutError:
-                # Retry
                 active_nav_btn.click()
                 sy.sleep(0.2)
 
@@ -325,20 +405,17 @@ class LayoutClient:
                 ".console-nav__drawer.lyra--visible:not(.lyra--expanded):not(.lyra--location-bottom)"
             )
             if anchored_drawer.count() > 0 and anchored_drawer.first.is_visible():
-                # Re-find the selected button to close anchored drawer
                 selected_btn = self.page.locator(
                     f"{self._RESOURCE_NAV_ITEMS}.lyra--selected"
                 ).first
                 if selected_btn.count() > 0:
                     selected_btn.click()
         else:
-            # Drawer is anchored (not expanded), single click closes it
             active_nav_btn.click()
 
         nav_drawer.wait_for(state="hidden", timeout=5000)
 
     def fill_input_field(self, input_label: str, value: str) -> None:
-        """Fill an input field by label."""
         input_field = (
             self.page.locator(f"text={input_label}")
             .locator("..")
@@ -381,7 +458,6 @@ class LayoutClient:
         click_past(button)
 
     def click_checkbox(self, checkbox_label: str) -> None:
-        """Click a checkbox by label."""
         checkbox = (
             self.page.locator(f"text={checkbox_label}")
             .locator("..")
@@ -476,7 +552,9 @@ class LayoutClient:
         :param exact: Match the whole item text, ignoring case, instead of a substring.
         :raises RuntimeError: If the item does not show within 5 seconds.
         """
-        name = re.compile(rf"^{re.escape(text)}$", re.IGNORECASE) if exact else text
+        name = (
+            re.compile(rf"^{escape_role_name(text)}$", re.IGNORECASE) if exact else text
+        )
         target = self.dialog.get_by_role("option", name=name)
         generic = self.dialog.locator("input[placeholder*='Search']")
         specific = (
@@ -514,17 +592,18 @@ class LayoutClient:
 
         sy.sleep(0.1)
 
-    def meta_click(self, selector: str | Locator) -> None:
-        """Click an element with platform-appropriate modifier key held.
+    def shift_click(self, selector: str | Locator) -> None:
+        """Click an element with Shift held, which adds it to a schematic selection or
+        removes it.
 
         :param selector: Either a text string to search for, or a Playwright Locator
         """
         if isinstance(selector, str):
             element = self.page.get_by_text(selector, exact=True).first
-            element.click(timeout=5000, modifiers=["ControlOrMeta"])
+            element.click(timeout=5000, modifiers=["Shift"])
         else:
             with self._bring_to_front(selector) as el:
-                el.click(timeout=5000, modifiers=["ControlOrMeta"])
+                el.click(timeout=5000, modifiers=["Shift"])
 
         sy.sleep(0.1)
 
@@ -758,7 +837,6 @@ class LayoutClient:
 
         modality = random.choice(["dblclick", "context_menu"])
 
-        # Ensure focus
         tab.click()
 
         renamed_from_menu = False
@@ -778,7 +856,6 @@ class LayoutClient:
         try:
             editable_text.wait_for(state="visible", timeout=2000)
         except PlaywrightTimeoutError:
-            # Fallback to more general selector
             editable_text = tab.locator(
                 ".lyra-text--editable[contenteditable='true']"
             ).first
@@ -846,22 +923,15 @@ class LayoutClient:
         bottom_drawer.wait_for(state="hidden", timeout=5000)
 
     def get_visualization_toolbar_title(self) -> str:
-        """Get the title from the visualization toolbar header."""
         bottom_drawer = self.page.locator(
             ".console-nav__drawer.lyra--location-bottom.lyra--visible"
         )
-        # Use combined selector to handle different page type structures
+        # Page types hold the title in a breadcrumb or in header text.
         header = bottom_drawer.locator(
             "header .lyra-breadcrumb__segment, header .lyra-header__text"
         ).first
         header.wait_for(state="visible", timeout=5000)
         return header.inner_text().strip()
-
-    # ============================================================
-    # Playwright Wrapper Methods
-    # These methods provide a consistent interface for common Playwright operations,
-    # reducing direct Playwright coupling in client code.
-    # ============================================================
 
     def wait_for_visible(self, locator: Locator) -> None:
         """Wait for a locator to become visible.
@@ -885,15 +955,12 @@ class LayoutClient:
         self.page.keyboard.press(key)
 
     def press_escape(self) -> None:
-        """Press the Escape key."""
         self.page.keyboard.press("Escape")
 
     def press_enter(self) -> None:
-        """Press the Enter key."""
         self.page.keyboard.press("Enter")
 
     def press_delete(self) -> None:
-        """Press the Delete key."""
         self.page.keyboard.press("Delete")
 
     def select_all(self) -> None:
@@ -1014,9 +1081,9 @@ class LayoutClient:
         y = box["y"] + box["height"] / 2
         cdp = self.page.context.new_cdp_session(self.page)
         try:
-            # Copy, link, and move together present as effectAllowed "all",
-            # matching a real OS file drag; a copy-only mask reads "copy" and
-            # the app does not recognize the drag as a file drag.
+            # Copy, link, and move together present as effectAllowed "all", matching a
+            # real OS file drag; a copy-only mask reads "copy" and the app does not
+            # recognize the drag as a file drag.
             data = {"items": [], "files": paths, "dragOperationsMask": 19}
 
             def send(event_type: str) -> None:
@@ -1065,8 +1132,8 @@ class LayoutClient:
         for name in names:
             item = get_item_fn(name)
             item.wait_for(state="visible", timeout=5000)
-            # List items also carry a favorite checkbox; the unlabeled one is
-            # the selection control.
+            # List items also carry a favorite checkbox; the unlabeled one is the
+            # selection control.
             checkbox = item.locator(
                 ".lyra-input__checkbox:not(:has(input[aria-label='Favorite']))"
             ).first
@@ -1108,6 +1175,34 @@ class LayoutClient:
         modal.wait_for(state="visible", timeout=5000)
         click_past(modal.get_by_role("button", name="Delete", exact=True))
         modal.wait_for(state="hidden", timeout=5000)
+
+    def confirm_change(
+        self, verb: str, landed: Callable[[], bool], *, timeout: int = 5000
+    ) -> None:
+        """Press the button of the dialog that a change opens, if one opens.
+
+        A change that plans through the Core applies with no dialog when it touches
+        nothing. A dialog shows when the change touches other records, or when its
+        plan or apply is slow. Its button is enabled only once the dialog waits for the
+        user.
+
+        :param verb: The label of the dialog's button.
+        :param landed: Returns True once the change shows in the Core or the UI.
+        :param timeout: Milliseconds to wait for the dialog or the change.
+        :raises PlaywrightTimeoutError: If neither the dialog nor the change ends.
+        """
+        modal = self.page.locator(self.MODAL_SELECTOR)
+        button = modal.get_by_role("button", name=verb, exact=True)
+        deadline = time.monotonic() + timeout / 1000
+        while time.monotonic() < deadline:
+            if button.count() > 0 and button.is_enabled():
+                click_past(button)
+                modal.wait_for(state="hidden", timeout=timeout)
+                return
+            if landed() and modal.count() == 0:
+                return
+            self.page.wait_for_timeout(100)
+        raise PlaywrightTimeoutError(f"{verb} did not end within the timeout")
 
     def delete_with_confirmation(self, item: Locator) -> None:
         """Delete an item via context menu with confirmation modal."""

@@ -404,15 +404,6 @@ type ValueWriteBinding = versions.ValueWriteBinding
 // WriteMessage sends one message of an ICD.
 type WriteMessage = versions.WriteMessage
 
-// Poll is a query that a read task sends at a fixed rate.
-type Poll = versions.Poll
-
-// ReadEntry reads the messages of one device on a serial port or a socket.
-type ReadEntry = versions.ReadEntry
-
-// WriteTarget sends one message to one device on a serial port or a socket.
-type WriteTarget = versions.WriteTarget
-
 // BinaryBaseField carries the parts every binary field shares.
 type BinaryBaseField = versions.BinaryBaseField
 
@@ -462,13 +453,17 @@ const (
 	// ImportFormatXLSX is a field table, laid out as for csv, in the first sheet of an
 	// Excel workbook. A numeric cell is read as its value, whatever its number format.
 	ImportFormatXLSX ImportFormat = "xlsx"
+	// ImportFormatXTCE is an XML Telemetric and Command Exchange (XTCE) document. Each
+	// telemetry sequence container that no other container extends or includes is one
+	// binary message.
+	ImportFormatXTCE ImportFormat = "xtce"
 )
 
 // IsValid reports whether i is one of the defined ImportFormat
 // values.
 func (i ImportFormat) IsValid() bool {
 	switch i {
-	case ImportFormatDBC, ImportFormatCSV, ImportFormatXLSX:
+	case ImportFormatDBC, ImportFormatCSV, ImportFormatXLSX, ImportFormatXTCE:
 		return true
 	default:
 		return false

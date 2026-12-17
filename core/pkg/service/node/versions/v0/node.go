@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the version 0 format of a node key, which is the current format.
+// Stored channel formats use it.
 package v0
 
 import "github.com/synnaxlabs/synnax/pkg/distribution/node"

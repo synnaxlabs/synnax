@@ -17,13 +17,15 @@ import pytest
 from websockets.exceptions import ConnectionClosedError
 from websockets.frames import Frame, Opcode
 from websockets.server import ServerProtocol
-from websockets.sync.server import ServerConnection, serve
+from websockets.sync.server import ServerConnection
 
 from freighter import EOF, URL, Empty, KeepAlive, Unreachable
 from freighter.keep_alive import Liveness
 from freighter.websocket import AsyncWebsocketClient, Message, WebsocketClient
 from x.codec import JSONCodec
 from x.exceptions import Registry
+
+from .ws_server import serve_in_thread
 
 _INTERVAL = 0.05
 _TIMEOUT = 1.0
@@ -98,12 +100,8 @@ class _Server:
 def server() -> Iterator[tuple[URL, _Server]]:
     s = _Server()
 
-    with serve(s.handle, "127.0.0.1", 0) as ws_server:
-        thread = threading.Thread(target=ws_server.serve_forever)
-        thread.start()
-        yield URL(host="127.0.0.1", port=ws_server.socket.getsockname()[1]), s
-        ws_server.shutdown()
-        thread.join()
+    with serve_in_thread(s.handle, "127.0.0.1") as url:
+        yield url, s
 
 
 def _sync(url: URL, keep_alive: KeepAlive = _KEEP_ALIVE, **kw: Any) -> WebsocketClient:
@@ -450,6 +448,45 @@ class TestAsyncStream:
                 polls += 1
         # Each poll spends at least its timeout of the grace, which holds across reads.
         assert 1 < polls <= round(STALL_GRACE / _POLL)
+
+    async def test_timeout(self, server: tuple[URL, _Server]) -> None:
+        """Should time out a healthy stream past the keep-alive deadline."""
+        url, _ = server
+        stream = await _async(url).stream("/", Empty, Empty)
+        with pytest.raises(TimeoutError):
+            await stream.receive(timeout=_TIMEOUT * 3)
+        await stream.close_send()
+
+    async def test_timeout_while_overdue(self, server: tuple[URL, _Server]) -> None:
+        """Should keep the caller's timeout on an overdue stream, and still fail it
+        within the grace period."""
+        url, s = server
+        stream = await _async(url).stream("/", Empty, Empty)
+        s.live.clear()
+        await asyncio.sleep(_TIMEOUT + 0.1)
+        polls = 0
+        with pytest.raises(Unreachable):
+            while True:
+                with pytest.raises(TimeoutError):
+                    await stream.receive(timeout=_POLL)
+                polls += 1
+        # Each poll spends at least its timeout of the grace, which holds across reads.
+        assert 1 < polls <= round(STALL_GRACE / _POLL)
+
+    async def test_timeout_keeps_held(self, server: tuple[URL, _Server]) -> None:
+        """Should return the messages that a timed-out receive held once the link shows
+        it is live."""
+        url, s = server
+        s.data_count = 10
+        stream = await _async(url).stream("/", Empty, Empty)
+        s.live.clear()
+        await asyncio.sleep(_TIMEOUT + 0.1)
+        with pytest.raises(TimeoutError):
+            await stream.receive(timeout=_POLL)
+        s.live.set()
+        for _ in range(10):
+            assert await stream.receive(timeout=1) == Empty()
+        await stream.close_send()
 
     async def test_caller_timeout(self, server: tuple[URL, _Server]) -> None:
         """Should leave a healthy stream readable after a caller timeout."""

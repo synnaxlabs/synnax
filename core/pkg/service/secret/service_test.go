@@ -42,7 +42,7 @@ type env struct {
 	db     *gorp.DB
 	grants *grant.Service
 	svc    *secret.Service
-	racks  *gorp.Table[rack.Key, rack.Rack]
+	racks  *gorp.Table[rack.Key, *rack.Rack]
 	now    telem.TimeStamp
 	// folder is the secrets folder of the Core's rack. Nil for no folder.
 	folder fs.FS
@@ -72,7 +72,7 @@ func newStore(ctx SpecContext) *env {
 	e.db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(e.db.Run)
 	e.grants = MustOpen(grant.OpenService(ctx, grant.ServiceConfig{DB: e.db}))
-	e.racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+	e.racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 		DB:   e.db,
 		Name: "rack",
 	}))
@@ -109,11 +109,11 @@ func (d *device) DecodeOrc(r *orc.Reader) (err error) {
 // openDevices opens a table of devices that use their password secret.
 func (e *env) openDevices(ctx SpecContext) {
 	GinkgoHelper()
-	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, device]{
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *device]{
 		DB:   e.db,
 		Name: "device",
-		References: []gorp.Reference[string, device]{
-			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, device, secret.Key]{
+		References: []gorp.Reference[string, *device]{
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *device, secret.Key]{
 				Name:     "password",
 				Table:    "secret",
 				OnDelete: gorp.Restrict,
@@ -140,31 +140,22 @@ func (e *env) createStored(ctx SpecContext, name, value string) secret.Secret {
 	return s
 }
 
-// createFile creates a secret that names the file fileName on the rack r.
+// createFile creates a secret that names the file filename on the rack r.
 func (e *env) createFile(
 	ctx SpecContext,
-	name, fileName string,
+	name, filename string,
 	r rack.Key,
 ) secret.Secret {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.FileSecret{
 		Base:     secret.Base{Name: name},
-		FileName: fileName,
+		Filename: filename,
 		Rack:     r,
 	}}
 	Expect(e.write(ctx, func(w secret.Writer) error {
 		return w.Create(ctx, &s, nil)
 	})).To(Succeed())
 	return s
-}
-
-// fileOn returns the file secret s, moved to the rack r.
-func (e *env) fileOn(s secret.Secret, r rack.Key) secret.Secret {
-	GinkgoHelper()
-	file, ok := s.Variant.(secret.FileSecret)
-	Expect(ok).To(BeTrue())
-	file.Rack = r
-	return secret.Secret{Variant: file}
 }
 
 // write runs fn with a writer on a new transaction.
@@ -217,10 +208,10 @@ var _ = Describe("Service", func() {
 				e := newStore(ctx)
 				old := MustSucceed(gorp.OpenTable(
 					ctx,
-					gorp.TableConfig[v0.Key, v0.Secret]{DB: e.db, Name: "secret"},
+					gorp.TableConfig[v0.Key, *v0.Secret]{DB: e.db, Name: "secret"},
 				))
 				base := v0.Base{Key: uuid.New(), Name: "Key"}
-				Expect(gorp.NewCreate[v0.Key, v0.Secret]().
+				Expect(gorp.NewCreate[v0.Key, *v0.Secret]().
 					Entry(&v0.Secret{Variant: v0.FileSecret{Base: base, FileName: "k"}}).
 					Exec(ctx, e.db)).To(Succeed())
 				Expect(old.Close()).To(Succeed())
@@ -228,7 +219,7 @@ var _ = Describe("Service", func() {
 				Expect(e.retrieve(ctx, base.Key)).To(Equal(secret.Secret{
 					Variant: secret.FileSecret{
 						Base:     base,
-						FileName: "k",
+						Filename: "k",
 						Rack:     coreRack,
 					},
 				}))
@@ -307,7 +298,7 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx)
 				s := e.createStored(ctx, "Password", "hunter2")
 				e.openDevices(ctx)
-				Expect(gorp.NewCreate[string, device]().
+				Expect(gorp.NewCreate[string, *device]().
 					Entry(&device{Key: "d1", Password: s.Base().Key}).
 					Exec(ctx, e.db)).To(Succeed())
 				Expect(e.svc.Uses(ctx, e.db, s.Base().Key)).
@@ -323,7 +314,7 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx)
 				renamed := e.createStored(ctx, "Before", "a")
 				deleted := e.createStored(ctx, "Deleted", "b")
-				var changes []gorp.EntryChange[secret.Key, secret.Secret]
+				var changes []gorp.EntryChange[secret.Key, *secret.Secret]
 				DeferCleanup(
 					e.db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
 						for ch := range e.svc.Changes(c) {
@@ -346,7 +337,10 @@ var _ = Describe("Service", func() {
 				kinds := make(map[secret.Key]gorp.ChangeKind, len(changes))
 				names := make(map[secret.Key]string, len(changes))
 				for _, ch := range changes {
-					kinds[ch.Key], names[ch.Key] = ch.Kind, ch.Value.Base().Name
+					kinds[ch.Key] = ch.Kind
+					if ch.Kind != gorp.ChangeDelete {
+						names[ch.Key] = ch.Value.Base().Name
+					}
 				}
 				Expect(kinds).To(Equal(map[secret.Key]gorp.ChangeKind{
 					created.Base().Key: gorp.ChangeCreate,
@@ -355,6 +349,36 @@ var _ = Describe("Service", func() {
 				}))
 				Expect(names[created.Base().Key]).To(Equal("Created"))
 				Expect(names[renamed.Base().Key]).To(Equal("After"))
+			},
+		)
+	})
+
+	Describe("Observe", func() {
+		It("Should notify on each committed create, replace, and delete",
+			func(ctx SpecContext) {
+				e := newEnv(ctx)
+				var kinds []gorp.ChangeKind
+				DeferCleanup(e.svc.Observe().OnChange(func(
+					_ context.Context,
+					r gorp.TxReader[secret.Key, *secret.Secret],
+				) {
+					for ch := range r {
+						kinds = append(kinds, ch.Kind)
+					}
+				}))
+				s := e.createStored(ctx, "Password", "a")
+				Expect(e.write(ctx, func(w secret.Writer) error {
+					_, err := w.Apply(ctx, s.Base().Key, secret.NewReplaceValueAction(
+						secret.ReplaceValuePayload{Value: "b"},
+					))
+					return err
+				})).To(Succeed())
+				Expect(e.write(ctx, func(w secret.Writer) error {
+					return w.Delete(ctx, s.Base().Key)
+				})).To(Succeed())
+				Expect(kinds).To(Equal([]gorp.ChangeKind{
+					gorp.ChangeCreate, gorp.ChangeUpdate, gorp.ChangeDelete,
+				}))
 			},
 		)
 	})
@@ -378,5 +402,18 @@ var _ = Describe("Service", func() {
 			Expect(secret.ResourceIDsFromSecrets([]secret.Secret{s})).
 				To(Equal([]resource.ID{s.ResourceID()}))
 		})
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		e := newEnv(ctx)
+		tx := DeferClose(e.db.OpenTx())
+		rec := gorp.IdempotencyRecord[secret.Key]{
+			Keys: []secret.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(e.svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(e.svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 	})
 })

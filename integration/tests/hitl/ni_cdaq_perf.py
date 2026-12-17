@@ -42,7 +42,7 @@ class CDAQDigitalWriteLatency(CDAQDigitalWrite):
             self.tsk.run(),
             self.client.open_streamer(_STATE) as streamer,
             self.client.open_writer(
-                sy.TimeStamp.now(),
+                sy.Timestamp.now(),
                 [_CMD, "hitl_cdaq_do_cmd_time"],
                 enable_auto_commit=True,
             ) as writer,
@@ -50,7 +50,7 @@ class CDAQDigitalWriteLatency(CDAQDigitalWrite):
             for i in range(_WARMUP + _COMMANDS):
                 value = 1 - i % 2
                 start = time.perf_counter()
-                writer.write({_CMD: value, "hitl_cdaq_do_cmd_time": sy.TimeStamp.now()})
+                writer.write({_CMD: value, "hitl_cdaq_do_cmd_time": sy.Timestamp.now()})
                 if not latency.wait_for(
                     streamer, _STATE, partial(eq, value), timeout_s=_STATE_TIMEOUT_S
                 ):

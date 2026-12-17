@@ -9,6 +9,12 @@
 
 #pragma once
 
+#include <cstddef>
+#include <limits>
+#include <mutex>
+#include <optional>
+#include <string>
+
 #include "absl/log/log.h"
 
 #include "client/cpp/task/json.gen.h"
@@ -23,6 +29,17 @@
 #include "driver/transform/transform.h"
 
 namespace driver::common {
+/// @brief the most samples a read task reads at once, summed across its channels. It
+/// bounds the size of the buffers that the task allocates for each read.
+constexpr std::size_t MAX_SAMPLES_PER_READ = 100'000'000;
+
+/// @brief returns a * b, or std::nullopt when the product does not fit in a size_t.
+inline std::optional<std::size_t>
+checked_mul(const std::size_t a, const std::size_t b) {
+    if (a != 0 && b > std::numeric_limits<std::size_t>::max() / a) return std::nullopt;
+    return a * b;
+}
+
 /// @brief common read task configuration shared across hardware acquisition tasks.
 /// Wraps the schema-generated read config (auto_start, data_saving_disabled,
 /// sample_rate, stream_rate) with the Driver-only timing options, so the field set
@@ -48,6 +65,40 @@ struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
                 "sample_rate",
                 "must be greater than or equal to stream rate"
             );
+        else if (
+            this->sample_rate.hz() / this->stream_rate.hz() >
+            static_cast<double>(MAX_SAMPLES_PER_READ)
+        )
+            cfg.field_err(
+                "sample_rate",
+                "must be at most " + std::to_string(MAX_SAMPLES_PER_READ) +
+                    " times the stream rate"
+            );
+    }
+
+    /// @brief returns the number of samples that each channel gets in one read, or 0
+    /// when the stream rate is not positive or the ratio of the rates is too large.
+    [[nodiscard]] std::size_t chan_samples_per_read() const {
+        if (this->stream_rate <= x::telem::Rate(0)) return 0;
+        const double ratio = this->sample_rate.hz() / this->stream_rate.hz();
+        if (!(ratio <= static_cast<double>(MAX_SAMPLES_PER_READ))) return 0;
+        return static_cast<std::size_t>(ratio);
+    }
+
+    /// @brief adds a field error to cfg when a read of samples_per_chan samples from
+    /// each of n_channels channels holds more than MAX_SAMPLES_PER_READ samples.
+    static void check_read_size(
+        x::json::Parser &cfg,
+        const std::size_t samples_per_chan,
+        const std::size_t n_channels
+    ) {
+        const auto total = checked_mul(samples_per_chan, n_channels);
+        if (total.has_value() && *total <= MAX_SAMPLES_PER_READ) return;
+        cfg.field_err(
+            "sample_rate",
+            "must be at most " + std::to_string(MAX_SAMPLES_PER_READ) +
+                " times the stream rate, divided by the number of channels"
+        );
     }
 };
 
@@ -118,11 +169,16 @@ struct Source {
 
 /// @brief a read task that can pull from both analog and digital channels.
 class ReadTask final : public driver::task::Task {
-    /// @brief the task context used to communicate state changes back to Synnax.
     /// @brief tare middleware used for taring values.
     driver::transform::Tare tare;
+    /// @brief orders a start against a stop, so a stop never stops the hardware of a
+    /// start that came after it. Never held while the command thread starts or stops
+    /// the pipeline, since either can wait for the pipeline thread, which takes it.
+    std::mutex run_mu;
     /// @brief handles communicating the task state back to the cluster.
     StatusHandler state;
+    /// @brief how long the task retries a Core error before it shows a warning.
+    x::telem::TimeSpan core_warning_delay;
 
     /// @brief a wrapped source that gracefully handles shutdown when a hardware
     /// read fails or the pipeline fails to write to Synnax.
@@ -133,13 +189,17 @@ class ReadTask final : public driver::task::Task {
         Warning logged_warning;
         /// @brief whether the writer opened since the task last started.
         bool writer_open = false;
+        /// @brief the wait for the Core and the warning it shows.
+        CoreWait wait;
+        /// @brief whether the status shows the warning of wait.
+        bool waiting_warned = false;
 
     public:
         /// @brief the wrapped, hardware-specific source.
         std::unique_ptr<common::Source> internal;
 
         InternalSource(ReadTask &p, std::unique_ptr<common::Source> internal):
-            p(p), internal(std::move(internal)) {}
+            p(p), wait(p.core_warning_delay), internal(std::move(internal)) {}
 
         /// @brief forgets the logged warning, so the next run logs it again.
         void forget_warning() { this->logged_warning = {}; }
@@ -148,18 +208,33 @@ class ReadTask final : public driver::task::Task {
         void begin_run() {
             this->forget_warning();
             this->writer_open = false;
+            this->wait.reset();
+            this->waiting_warned = false;
+            this->p.state.set_background_warning(common::Background::CoreWait, {});
         }
 
-        void writer_opened() override { this->writer_open = true; }
+        void writer_opened() override {
+            this->writer_open = true;
+            this->wait.opened(x::telem::Timestamp::now());
+        }
+
+        void waiting_for_core(const x::errors::Error &err) override {
+            const auto warning = this->wait.failed(err, x::telem::Timestamp::now());
+            this->waiting_warned = !warning.empty();
+            this->p.state.set_background_warning(common::Background::CoreWait, warning);
+        }
 
         void interrupt() override { this->internal->interrupt(); }
 
         void stopped_with_err(const x::errors::Error &err) override {
+            // A stop from the pipeline thread never waits for it, so the lock is held
+            // through the stop.
+            std::lock_guard lock(this->p.run_mu);
             this->p.state.error(
                 err,
                 this->writer_open ? "Failed to read data" : "Failed to start task"
             );
-            this->p.stop("", true);
+            this->p.finish_stop(this->p.pipe.stop(), "", true);
         }
 
         x::errors::Error read(
@@ -167,6 +242,11 @@ class ReadTask final : public driver::task::Task {
             x::telem::Frame &fr,
             pipeline::Authorities &authorities
         ) override {
+            if (this->waiting_warned &&
+                this->wait.recovered(x::telem::Timestamp::now())) {
+                this->waiting_warned = false;
+                this->p.state.set_background_warning(common::Background::CoreWait, {});
+            }
             auto [err, warning] = this->internal->read(breaker, fr);
             // Three cases.
             // 1. We have an error, but it's temporary, so we trigger the breaker
@@ -217,6 +297,19 @@ class ReadTask final : public driver::task::Task {
     /// Synnax.
     driver::pipeline::Acquisition pipe;
 
+    /// @brief stops the hardware of a pipeline that stopped, and answers cmd_key.
+    /// Requires run_mu.
+    bool finish_stop(
+        const bool stopped,
+        const std::string &cmd_key,
+        const bool propagate_state
+    ) {
+        if (stopped)
+            this->state.error(this->source->internal->stop(), "Failed to stop task");
+        if (propagate_state) this->state.send_stop(cmd_key);
+        return stopped;
+    }
+
 public:
     /// @brief base constructor that takes in a pipeline writer factory to allow the
     /// caller to stub cluster communication during tests.
@@ -229,6 +322,7 @@ public:
     ):
         tare(driver::transform::Tare(source->channels())),
         state(ctx, task),
+        core_warning_delay(ctx->core_warning_delay()),
         source(std::make_shared<InternalSource>(*this, std::move(source))),
         pipe(
             factory,
@@ -251,7 +345,16 @@ public:
             ctx,
             breaker_cfg,
             std::move(source),
-            bypass::pipeline::create_writer_factory(ctx)
+            bypass::pipeline::create_writer_factory(
+                ctx,
+                task.key,
+                [this](const std::string &message, const std::string &description) {
+                    this->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
+                }
+            )
         ) {}
 
     /// @brief executes the given command on the task.
@@ -274,28 +377,31 @@ public:
     /// communicating success state.
     bool stop(const std::string &cmd_key, const bool propagate_state) {
         const auto stopped = this->pipe.stop();
-        if (stopped)
-            this->state.error(this->source->internal->stop(), "Failed to stop task");
-        if (propagate_state) this->state.send_stop(cmd_key);
-        return stopped;
+        std::lock_guard lock(this->run_mu);
+        return this->finish_stop(stopped, cmd_key, propagate_state);
     }
 
     /// @brief starts the task, using the given command key as a reference for
     /// communicating task state. A task that is already running is not restarted:
     /// the command is answered with the current status.
     bool start(const std::string &cmd_key, x::breaker::Breaker &cancel) {
-        if (this->pipe.running()) {
-            this->state.ack(cmd_key, true);
-            return false;
+        bool start_ok = false;
+        {
+            std::lock_guard lock(this->run_mu);
+            if (this->pipe.running()) {
+                this->state.ack(cmd_key, true);
+                return false;
+            }
+            this->state.reset();
+            this->source->begin_run();
+            start_ok = !this->state.error(
+                this->source->internal->start(cmd_key, cancel),
+                "Failed to start task"
+            );
+            // The pipeline thread writes the status, so the start status goes out
+            // first.
+            this->state.send_start(cmd_key);
         }
-        this->state.reset();
-        this->source->begin_run();
-        const auto start_ok = !this->state.error(
-            this->source->internal->start(cmd_key, cancel),
-            "Failed to start task"
-        );
-        // The pipeline thread writes the status, so the start status goes out first.
-        this->state.send_start(cmd_key);
         if (start_ok) this->pipe.start();
         return start_ok;
     }

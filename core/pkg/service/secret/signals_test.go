@@ -24,10 +24,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -40,8 +41,7 @@ var _ = Describe("Signals", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
-		StartRun(layer.Run)
+		layer = svclayer.Start(ctx, node)
 	})
 	// receive streams the channel with the given name, runs each write and waits for
 	// the frame it makes, and returns the samples of the last frame.
@@ -72,7 +72,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 		}
 		var samples [][]byte
-		for sample := range res.Frame.SeriesAt(0).Samples() {
+		for sample := range SeriesAt(res.Frame, 0).Samples() {
 			samples = append(samples, sample)
 		}
 		return samples
@@ -86,7 +86,7 @@ var _ = Describe("Signals", Ordered, func() {
 	create := func(ctx context.Context, s *secret.Secret) {
 		GinkgoHelper()
 		write(ctx, func(w secret.Writer) error {
-			return w.Set(ctx, s, []byte("hunter2"))
+			return w.Create(ctx, s, []byte("hunter2"))
 		})
 	}
 	stored := func(name string) secret.Secret {

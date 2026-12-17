@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
@@ -64,7 +65,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("icd")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("enumeration", c.Enumeration)
@@ -73,10 +74,12 @@ func (c ServiceConfig) Validate() error {
 
 // Service creates, edits, retrieves, and deletes ICDs.
 type Service struct {
-	table   *gorp.Table[Key, ICD]
-	indexes indexes
-	state   *actions.State[Key, Action]
-	closer  xio.MultiCloser
+	table        *gorp.Table[Key, *ICD]
+	indexes      indexes
+	state        *actions.State[Key, Action]
+	enumerations *enumeration.Service
+	ins          alamos.Instrumentation
+	closer       xio.MultiCloser
 }
 
 // OpenService opens a Service with the provided configuration. The service must be
@@ -87,29 +90,35 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
+		indexes:      newIndexes(),
+		state:        actions.NewState[Key, Action](cfg.DB),
+		enumerations: cfg.Enumeration,
+		ins:          cfg.Instrumentation,
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, ICD]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *ICD]{
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: s.indexes.all(),
-		References: []gorp.Reference[Key, ICD]{
+		References: []gorp.Reference[Key, *ICD]{
 			newEnumerationReference(cfg.Enumeration),
 		},
-		OnTargetSet: map[string]func(context.Context, gorp.Tx, ICD) error{
+		OnTargetSet: map[string]func(context.Context, gorp.Tx, *ICD) error{
 			"enumeration": s.dropRemovedWords(cfg.Enumeration),
 		},
 		// An enumeration replace rewrites the ICD outside any ICD write, so the service
 		// sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, ic ICD) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, ic *ICD) error {
 			s.state.Dispatcher().
-				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: ic}))
+				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: *ic}))
 			return nil
 		},
-		Migrations:      versions.Migrations,
+		Migrations: versions.NewMigrations(versions.MigrationsConfig{
+			Intern: func(tx gorp.Tx) v1.Intern {
+				return cfg.Enumeration.NewWriter(tx).NewInterner().Intern
+			},
+		}),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -128,7 +137,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, ICD]{
+	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *ICD]{
 		Changes:     s.table.Changes,
 		Resource:    ResourceID,
 		SetDisabled: new(true),
@@ -155,6 +164,9 @@ func (s *Service) OnAction(
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
 }
+
+// Idempotency returns the idempotency index of ICDs.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a query for ICDs.
 func (s *Service) NewRetrieve() Retrieve {

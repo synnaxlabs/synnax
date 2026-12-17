@@ -8,11 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { border, box, type dimensions, primitive, xy } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { box, type dimensions, primitive, xy } from "@synnaxlabs/x";
+import { type ReactElement, useRef } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { useHasCoil } from "@/schematic/assembly/coilHosts";
+import { COIL_MIN_HEIGHT, fitCoil } from "@/schematic/assembly/geometry";
 import { Border } from "@/schematic/node/common/border";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
@@ -20,35 +22,30 @@ import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
 import type { NodeProps } from "@/schematic/node/spec";
-import { Tank } from "@/schematic/node/vessels/tank/Primitive";
+import {
+  Drawing,
+  type Geometry,
+  Tank,
+  useGeometry,
+} from "@/schematic/node/vessels/tank/Primitive";
+import { vesselBox } from "@/schematic/node/vessels/tank/shape";
+import { floor } from "@/schematic/node/vessels/tank/supports";
+import { contents, level } from "@/schematic/node/vessels/tank/wall";
+import { Tube } from "@/schematic/tube";
 import { Scale as VisScale } from "@/vis/scale";
 
-const STROKE_WIDTH = 2;
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
-const OVERLAP = STROKE_WIDTH / 2;
+const OVERLAP = Tube.WALL / 2;
+// The least height of a tank. A resize stops the node's box at it plus the supports, so
+// the bottom of a tank on supports stays put.
+const MIN_HEIGHT = 10;
 
-// Converts the tank's percentage-based CSS border radius into the pixel radii of the
-// curve the fill is clipped to, inset by the same overlap.
-const cornerRadii = (
-  borderRadius: schematic.TankNodeConfig["borderRadius"],
-  dims: dimensions.Dimensions,
-): border.Radius => {
-  const detailed = border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS);
-  const radius = (corner: xy.XY): xy.XY =>
-    xy.construct(
-      Math.max(0, (corner.x / 100) * dims.width - OVERLAP),
-      Math.max(0, (corner.y / 100) * dims.height - OVERLAP),
-    );
-  return {
-    topLeft: radius(detailed.topLeft),
-    topRight: radius(detailed.topRight),
-    bottomLeft: radius(detailed.bottomLeft),
-    bottomRight: radius(detailed.bottomRight),
-  };
-};
-
-interface BodyProps extends NodeProps<schematic.TankNodeConfig> {
+interface VesselProps extends NodeProps<schematic.TankNodeConfig> {
+  geometry: Geometry;
+}
+interface BodyProps extends VesselProps {
+  live?: boolean;
   staleIndicated: boolean;
 }
 
@@ -58,6 +55,8 @@ const Body = ({
   selected,
   config,
   staleIndicated,
+  geometry,
+  live,
 }: BodyProps): ReactElement => {
   const resolve = Color.useResolve();
   const {
@@ -65,37 +64,63 @@ const Body = ({
     fillColor,
     strokeColor,
     dimensions = Border.DEFAULT_DIMENSIONS,
-    borderRadius,
+    shape,
+    supports,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
+  // The node's box holds the supports below the tank, which keep their height.
+  const hasCoil = useHasCoil(nodeKey);
+  const below = floor(shape, supports);
+  const start = useRef({ box: dimensions, tank: dimensions });
   return (
     <Grid.Grid
       allowCenter
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
-      onResize={(dimensions) => onConfigChange({ dimensions })}
+      resizeHandles={config.jacketCoverage == null ? undefined : []}
+      keepAspectRatio={shape === "sphere"}
+      minHeight={(hasCoil ? COIL_MIN_HEIGHT : MIN_HEIGHT) + below}
+      foot={below}
+      onResizeStart={(from) => {
+        start.current = { box: from, tank: dimensions };
+      }}
+      resizeValue={dimensions}
+      onResize={({ width, height }) => {
+        // A drag that keeps the aspect keeps the aspect of the node's box, supports
+        // included, so the tank keeps its own aspect and its supports their height.
+        const { box: from, tank } = start.current;
+        const kept = width !== from.width && height !== from.height;
+        const next = {
+          width,
+          height: kept
+            ? Math.round((width * tank.height) / tank.width)
+            : height - below,
+        };
+        const size = hasCoil ? fitCoil(next, shape) : next;
+        onConfigChange({ dimensions: size });
+        return { width: size.width, height: size.height + below };
+      }}
     >
       <Label.Label config={label} onChange={onConfigChange} />
       <Indicator.Slot stale={staleIndicated} />
       {deleted && <Deleted.Item />}
-      <Tank
+      <Drawing
         strokeColor={resolve(strokeColor)}
-        dimensions={dimensions}
-        borderRadius={borderRadius}
         fillColor={resolve(fillColor)}
+        geometry={geometry}
+        live={live && !deleted}
       />
     </Grid.Grid>
   );
 };
 
 // Filled draws the level of the tank's channel and reports when it goes stale.
-const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
+const Filled = (props: VesselProps): ReactElement => {
   const { nodeKey, position, config } = props;
   const {
     channel,
     rollingAverage,
-    borderRadius,
     caretVisible,
     scaleVisible,
     dimensions: dims = Border.DEFAULT_DIMENSIONS,
@@ -106,6 +131,8 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
     caretHidden: !caretVisible,
     scaleHidden: !scaleVisible,
   });
+  const { outer, covers, coverPath } = props.geometry;
+  const origin = position ?? xy.ZERO;
   const { stale } = VisScale.use({
     ...vis,
     telem,
@@ -116,19 +143,49 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
     }),
     direction: "y",
     externalScale: true,
-    cornerRadii: cornerRadii(borderRadius, dims),
+    showSurface: true,
+    outline:
+      covers.length === 0
+        ? level(outer, dims, Tube.WALL)
+        : contents(outer, dims, Tube.WALL) + coverPath,
+    extent:
+      covers.length === 0
+        ? undefined
+        : {
+            origin,
+            box: box.translate(
+              box.bound([box.construct(xy.ZERO, dims), ...covers.map((c) => c.box)]),
+              origin,
+            ),
+          },
   });
-  return <Body {...props} staleIndicated={stale} />;
+  return <Body {...props} live={vis.showFill} staleIndicated={stale} />;
 };
 
-export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement =>
-  primitive.isNonZero(props.config.channel) ? (
-    <Filled {...props} />
+export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
+  const geometry = useGeometry(props.config);
+  return primitive.isNonZero(props.config.channel) ? (
+    <Filled {...props} geometry={geometry} />
   ) : (
-    <Body {...props} staleIndicated={false} />
+    <Body {...props} geometry={geometry} staleIndicated={false} />
   );
+};
+/**
+ * previewBox returns the box a preview draws a tank in: the default box, turned for its
+ * shape, and as wide as it is tall for a sphere. Each shape then draws its wall at one
+ * weight in a thumbnail.
+ */
+const previewBox = (shape?: schematic.VesselShape): dimensions.Dimensions => {
+  const { width, height } = Border.DEFAULT_DIMENSIONS;
+  const side = Math.max(width, height);
+  if (shape === "sphere") return { width: side, height: side };
+  return vesselBox(Border.DEFAULT_DIMENSIONS, "vertical", shape);
+};
 
-/** Renders the tank in the symbol list, with its colors resolved for the theme. */
+/**
+ * Renders the tank in the symbol list and in a thumbnail, with its colors resolved for
+ * the theme.
+ */
 export const Preview = ({
   strokeColor,
   fillColor,
@@ -137,6 +194,12 @@ export const Preview = ({
 }: schematic.TankNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
   return (
-    <Tank {...rest} strokeColor={resolve(strokeColor)} fillColor={resolve(fillColor)} />
+    <Tank
+      {...rest}
+      preview
+      dimensions={previewBox(rest.shape)}
+      strokeColor={resolve(strokeColor)}
+      fillColor={resolve(fillColor)}
+    />
   );
 };

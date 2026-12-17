@@ -19,9 +19,10 @@ import (
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
-	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
+	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -128,7 +129,7 @@ func (p *PlainReadEntry) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainReadEntry) Validate() error {
-	v := validate.New("PlainReadEntry")
+	v := validate.New()
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
 	return v.Error()
 }
@@ -249,7 +250,7 @@ func (u ReadEntry) Type() ReadEntryType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadEntry) Validate() error {
-	v := validate.New("ReadEntry")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainReadEntry:
@@ -287,8 +288,8 @@ func (u *ReadEntry) SetBase(base BaseReadEntry) {
 // tags on a broker device and writes their values to Synnax channels.
 type ReadConfig struct {
 	task.PersistConfig
-	// Device is the key of the broker device to read from.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the MQTT broker to read from, if any.
+	Device *broker.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Entries contains the topics and tags to read.
 	Entries []ReadEntry `json:"entries" msgpack:"entries"`
 	// Inline holds the plain entries of a config from before ICDs. A write moves their
@@ -299,7 +300,7 @@ type ReadConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	for i := range r.Entries {
 		v.Exec(func() error { return validate.PathedError(r.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}
@@ -387,7 +388,7 @@ func (in *InlineTarget) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineTarget) Validate() error {
-	v := validate.New("InlineTarget")
+	v := validate.New()
 	v.Ternaryf("qos", !in.Qos.IsValid(), "invalid qos: %v", in.Qos)
 	v.Exec(func() error { return validate.PathedError(in.Channel.Validate(), "channel") })
 	for i := range in.Fields {
@@ -405,7 +406,7 @@ type InlineWrite struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineWrite) Validate() error {
-	v := validate.New("InlineWrite")
+	v := validate.New()
 	for i := range in.Targets {
 		v.Exec(func() error { return validate.PathedError(in.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}
@@ -455,7 +456,7 @@ func (p *PlainWriteTarget) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainWriteTarget) Validate() error {
-	v := validate.New("PlainWriteTarget")
+	v := validate.New()
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
 	v.Exec(func() error { return validate.PathedError(p.Message.Validate(), "message") })
 	return v.Error()
@@ -490,7 +491,7 @@ func (s *SparkplugWriteTarget) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SparkplugWriteTarget) Validate() error {
-	v := validate.New("SparkplugWriteTarget")
+	v := validate.New()
 	v.Ternaryf("tag_type", !s.TagType.IsValid(), "invalid tag_type: %v", s.TagType)
 	return v.Error()
 }
@@ -585,7 +586,7 @@ func (u WriteTarget) Type() WriteTargetType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteTarget) Validate() error {
-	v := validate.New("WriteTarget")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainWriteTarget:
@@ -625,8 +626,8 @@ func (u *WriteTarget) SetBase(base BaseWriteTarget) {
 // is written to the command channel of a target.
 type WriteConfig struct {
 	task.StartConfig
-	// Device is the key of the broker device to write to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the MQTT broker to write to, if any.
+	Device *broker.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Targets contains the topics and tags to write to.
 	Targets []WriteTarget `json:"targets" msgpack:"targets"`
 	// Inline holds the plain targets of a config from before ICDs. A write moves their
@@ -637,7 +638,7 @@ type WriteConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	for i := range w.Targets {
 		v.Exec(func() error { return validate.PathedError(w.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}
@@ -655,4 +656,27 @@ type EdgeTag = v2.EdgeTag
 
 // EdgeConfig configures a Sparkplug B edge node task, which publishes Synnax channels
 // as the tags of one edge node and writes inbound tag commands to Synnax channels.
-type EdgeConfig = v2.EdgeConfig
+type EdgeConfig struct {
+	task.StartConfig
+	// Device is the key of the MQTT broker to publish to, if any.
+	Device *broker.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+	// Group is the Sparkplug group ID of the edge node.
+	Group string `json:"group" msgpack:"group"`
+	// EdgeNode is the Sparkplug edge node ID.
+	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	// Authority is the control authority, from 0 to 255, of the writes that inbound tag
+	// commands make.
+	Authority control.Authority `json:"authority" msgpack:"authority"`
+	// Tags contains the tags the edge node publishes.
+	Tags []EdgeTag `json:"tags" msgpack:"tags"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (e EdgeConfig) Validate() error {
+	v := validate.New()
+	for i := range e.Tags {
+		v.Exec(func() error { return validate.PathedError(e.Tags[i].Validate(), "tags", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}

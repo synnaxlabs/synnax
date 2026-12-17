@@ -7,11 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeTimeSpan, TimeSpan, TimeStamp } from "@/telem/telem";
+import {
+  type CrudeTimeSpan,
+  type CrudeTimeStamp,
+  TimeSpan,
+  TimeStamp,
+} from "@/telem/time";
 
 /**
  * Calculates and tracks clock skew between two systems using a midpoint synchronization
- * algorithm. Useful for distributed systems where clock synchronization is critical.
+ * algorithm.
  */
 export class ClockSkewCalculator {
   private readonly now: () => TimeStamp;
@@ -27,12 +32,18 @@ export class ClockSkewCalculator {
     this.localStartT = this.now();
   }
 
-  end(remoteMidpointT: TimeStamp): void {
+  /**
+   * Ends a measurement against the remote time at the midpoint of the round trip.
+   * @throws when remoteMidpointT is a string that does not parse as a timestamp.
+   */
+  end(remoteMidpointT: CrudeTimeStamp): void {
     const localEndT = this.now();
     this.lastRoundTrip = localEndT.span(this.localStartT);
     const halfSpan = this.lastRoundTrip.valueOf() / 2n;
     const thisMidpointT = this.localStartT.add(halfSpan);
-    this.lastSkew = new TimeSpan(thisMidpointT.valueOf() - remoteMidpointT.valueOf());
+    this.lastSkew = new TimeSpan(
+      thisMidpointT.valueOf() - new TimeStamp(remoteMidpointT).valueOf(),
+    );
   }
 
   get skew(): TimeSpan {

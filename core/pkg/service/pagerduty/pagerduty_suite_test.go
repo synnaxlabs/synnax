@@ -18,10 +18,12 @@ import (
 	"testing/fstest"
 	"uuid"
 
-	"github.com/PagerDuty/go-pagerduty"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	pd "github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -35,7 +37,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestPagerDuty(t *testing.T) {
@@ -53,30 +54,33 @@ const otherRack rack.Key = 2
 var fileRoutingKey = strings.Repeat("d", 32)
 
 var (
-	db        *gorp.DB
-	statusSvc *status.Service
-	tasks     *gorp.Table[task.Key, task.Task]
-	secretSvc *secret.Service
-	alertSvc  *pd.Service
+	db         *gorp.DB
+	statusSvc  *status.Service
+	channelSvc *channel.Service
+	tasks      *gorp.Table[task.Key, *task.Task]
+	secretSvc  *secret.Service
+	alertSvc   *pd.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	db = DeferClose(gorp.Wrap(memkv.New()))
-	StartRun(db.Run)
+	node := testutil.NewNode(ctx)
+	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
+	groupSvc := channeltestutil.OpenGroups(ctx, node.DB)
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	// Task statuses and configs reference their task, so the task table must be open.
-	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, task.Task]{
+	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, *task.Task]{
 		DB:   db,
 		Name: string(resource.TypeTask),
 	}))
 	// File secrets reference their rack, so the rack table must be open.
-	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 		DB:   db,
 		Name: "rack",
 	}))
@@ -118,7 +122,7 @@ func createFileRoutingKey(ctx context.Context, r rack.Key) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.FileSecret{
 		Base:     secret.Base{Name: "Routing key file"},
-		FileName: "routing.key",
+		Filename: "routing.key",
 		Rack:     r,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -186,7 +190,7 @@ func encodeConfig(cfg pd.TaskConfig) msgpack.EncodedJSON {
 // mockEventSender records events sent through it for test assertions.
 type mockEventSender struct {
 	mu     sync.Mutex
-	events []pagerduty.V2Event
+	events []pd.Event
 	err    error
 	// held makes each send wait until it closes.
 	held chan struct{}
@@ -200,8 +204,8 @@ func newMockSender() *mockEventSender { return &mockEventSender{} }
 
 func (m *mockEventSender) SendEvent(
 	ctx context.Context,
-	event pagerduty.V2Event,
-) (*pagerduty.V2EventResponse, error) {
+	event pd.Event,
+) (*pd.Response, error) {
 	m.mu.Lock()
 	held := m.held
 	m.mu.Unlock()
@@ -221,17 +225,17 @@ func (m *mockEventSender) SendEvent(
 		return nil, m.err
 	}
 	m.events = append(m.events, event)
-	return &pagerduty.V2EventResponse{
+	return &pd.Response{
 		Status:   "success",
 		DedupKey: event.DedupKey,
 		Message:  "Event processed",
 	}, nil
 }
 
-func (m *mockEventSender) getEvents() []pagerduty.V2Event {
+func (m *mockEventSender) getEvents() []pd.Event {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	cp := make([]pagerduty.V2Event, len(m.events))
+	cp := make([]pd.Event, len(m.events))
 	copy(cp, m.events)
 	return cp
 }

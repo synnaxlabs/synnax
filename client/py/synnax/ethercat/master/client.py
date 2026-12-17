@@ -12,6 +12,8 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.ethercat.master.actions_gen import Action
 from synnax.ethercat.master.types_gen import (
     Cursor,
     Key,
@@ -21,7 +23,8 @@ from synnax.ethercat.master.types_gen import (
     RetrieveResponse,
     Where,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.group import member as group_member
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_ethercat_master_set"
@@ -36,12 +39,8 @@ class _CreateResponse(BaseModel):
     masters: list[Master] = Field(default_factory=list)
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
 class Client:
-    """Creates, retrieves, and deletes EtherCAT masters in a Core."""
+    """Creates, retrieves, edits, and deletes EtherCAT masters in a Core."""
 
     _client: UnaryClient
 
@@ -127,7 +126,7 @@ class Client:
         :param key: Retrieves the one master with this key.
         :param where: A filter tree that the masters must also match.
         :param search_term: A fuzzy search term matched against master names.
-        :param order: Sorts the masters. With no order, they sort by key.
+        :param order: Sorts the masters. With no order, they come in no set order.
         :param limit: The maximum number of masters to retrieve.
         :param after: Retrieves the masters strictly past this position in their order.
         :param include_status: Whether to populate the status of each master.
@@ -151,10 +150,34 @@ class Client:
         res = self._client.send("/ethercat/master/retrieve", req, RetrieveResponse)
         return sole("EtherCAT master", req, res.masters) if single else res.masters
 
+    def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
+        """Applies actions to an EtherCAT master, in order, in one transaction. Each
+        action edits only its path, so fields that no action names keep their stored
+        values.
+
+        :param key: The key of the master.
+        :param actions: The actions to apply, such as ``ethercat.master.set``. Paths
+            take the snake_case form that the Core stores.
+        :raises NotFoundError: If no master has the key.
+        :raises ValidationError: If an action fails, or the result is invalid.
+        """
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
+        self._client.send("/ethercat/master/dispatch", req, Empty)
+
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes EtherCAT masters. The slaves on their buses are deleted with them.
 
         :param keys: The key of the master to delete, or a list of keys.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ethercat/master/delete", req, Empty)
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves EtherCAT masters into a group, or out of their group when group is
+        None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the EtherCAT masters into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/ethercat/master/dispatch", keys, group)

@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TEST_CREDENTIALS, testClientParams } from "@synnaxlabs/client/testutil";
+import { label } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  TEST_CREDENTIALS,
+  testClientParams,
+} from "@synnaxlabs/client/testutil";
 import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -17,6 +23,7 @@ import {
   createDesktopWrapper,
   mockSupervisor,
 } from "@/feature/embedded/testutil";
+import { createStatusConsoleWrapper } from "@/testutil";
 
 const { host, port } = testClientParams();
 const { username, password } = TEST_CREDENTIALS;
@@ -51,5 +58,23 @@ describe("Embedded.Indicator", () => {
     // The guard shows the workspace only after the client connects.
     expect(await screen.findByText("workspace")).toBeTruthy();
     expect(screen.queryByText("Reconnecting")).toBeNull();
+  });
+
+  it("should stay hidden while the Core denies the stream of changes", async () => {
+    const root = createTestClient();
+    const denied = await createTestClientWithPolicy(root, {
+      name: "test",
+      objects: [label.resourceID("")],
+      actions: ["retrieve"],
+    });
+    await expect.poll(() => denied.connection.status.details.streamDenied).toBe(true);
+    const { wrapper } = await createStatusConsoleWrapper({
+      client: null,
+      status: denied.connection.status,
+    });
+    render(<Embedded.Indicator />, { wrapper });
+    expect(screen.queryByText("Reconnecting")).toBeNull();
+    await denied.close();
+    await root.close();
   });
 });

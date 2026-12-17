@@ -22,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
@@ -88,26 +89,45 @@ var jsonBase = v0.JSONBaseField{
 	Pointer: "/value",
 }
 
-var _ = Describe("Migration", func() {
+// migrate opens the v1 table on db, which runs the v0 to v1 migration through ins with
+// the interner of a real enumeration service.
+func migrate(
+	ctx SpecContext,
+	db *gorp.DB,
+	ins alamos.Instrumentation,
+) *enumeration.Service {
+	GinkgoHelper()
+	enums := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.ICD]{
+		DB: db,
+		Migrations: []gorp.Migration{v1.NewMigration(v1.MigrationConfig{
+			Intern: func(tx gorp.Tx) v1.Intern {
+				return enums.NewWriter(tx).NewInterner().Intern
+			},
+		})},
+		Instrumentation: ins,
+	}))
+	return enums
+}
+
+var _ = Describe("NewMigration", func() {
 	It("Should lift each stored ICD", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 		field := v0Binary(payload.KindUnsigned)
 		old := v0.ICD{
 			Key:      uuid.New(),
 			Name:     "engine",
 			Messages: []v0.Message{binaryMessage(field)},
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
-			DB: db, Migrations: []gorp.Migration{v1.Migration},
-		}))
+		migrate(ctx, db, alamos.Instrumentation{})
 		var got v1.ICD
-		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v1.ICD{
 			Key:  old.Key,
 			Name: "engine",
@@ -127,7 +147,7 @@ var _ = Describe("Migration", func() {
 	It("Should lift the value of a stored field identifier", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 		field := v0Binary(payload.KindInteger)
 		m := binaryMessage(field)
 		m.Payload.Variant = v0.BinaryPayload{
@@ -139,15 +159,13 @@ var _ = Describe("Migration", func() {
 			Fields: []v0.BinaryField{field},
 		}
 		old := v0.ICD{Key: uuid.New(), Name: "engine", Messages: []v0.Message{m}}
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
-			DB: db, Migrations: []gorp.Migration{v1.Migration},
-		}))
+		migrate(ctx, db, alamos.Instrumentation{})
 		var got v1.ICD
-		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Messages[0].Payload).To(Equal(v1.Payload{
 			Variant: v1.BinaryPayload{
 				Length: new(uint16(4)),
@@ -167,7 +185,7 @@ var _ = Describe("Migration", func() {
 		func(ctx SpecContext, kind payload.Kind, bitLength uint8) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 			field := v0Binary(kind)
 			field.BitLength = bitLength
 			old := v0.ICD{
@@ -175,21 +193,17 @@ var _ = Describe("Migration", func() {
 				Name:     "engine",
 				Messages: []v0.Message{binaryMessage(field)},
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 				To(Succeed())
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
 			}))
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
-				DB:              db,
-				Migrations:      []gorp.Migration{v1.Migration},
-				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
-			}))
+			migrate(ctx, db, alamos.New("test", alamos.WithLogger(logger)))
 			var got v1.ICD
-			Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-				Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+				Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Messages[0].Payload).To(Equal(v1.Payload{
 				Variant: v1.BinaryPayload{
 					Length: new(uint16(4)),
@@ -236,7 +250,7 @@ var _ = Describe("MigrateICD", func() {
 			}
 			Expect(json.Unmarshal(MustSucceed(fs.ReadFile(v0Fixtures, path)), &f)).
 				To(Succeed())
-			Expect(icd.Check(MustSucceed(v1.MigrateICD(ctx, f.ICD)))).To(BeEmpty())
+			Expect(icd.Check(MustSucceed(v1.MigrateICD(ctx, f.ICD)), nil)).To(BeEmpty())
 		},
 		v0FixtureEntries(),
 	)

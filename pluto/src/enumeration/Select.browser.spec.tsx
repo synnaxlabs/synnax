@@ -10,6 +10,7 @@
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import {
   act,
@@ -20,7 +21,7 @@ import {
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import { Access } from "@/access";
 import { Enumeration } from "@/enumeration";
@@ -129,7 +130,7 @@ describe("Enumeration select", () => {
         />
       </Wrapper>,
     );
-    await userEvent.click(page.getByRole("button", { name: "Enumeration" }));
+    await clickInPage(page.getByRole("button", { name: "Enumeration" }));
     const option = page.getByRole("option", { name: e.name });
     await expect.element(option).toBeVisible();
     // A virtual list puts each option one item height below the last, so a taller
@@ -155,7 +156,7 @@ describe("Enumeration select", () => {
         />
       </Wrapper>,
     );
-    await userEvent.click(page.getByRole("button", { name: "Enumeration" }));
+    await clickInPage(page.getByRole("button", { name: "Enumeration" }));
     const option = page.getByRole("option", { name: created[1].name });
     await expect.element(option).toBeVisible();
     const dialog = option.element().closest<HTMLElement>(".lyra-select__dialog");
@@ -163,19 +164,49 @@ describe("Enumeration select", () => {
     await expect.poll(() => getComputedStyle(dialog).maxHeight).toBe("480px");
   });
 
-  it("should name the schematics that an edit changes", async () => {
-    const e = await client.enumerations.create({ name: id.create(), entries: [] });
+  /** Creates count schematics whose select nodes use e. */
+  const createSchematicsUsing = async (
+    e: enumeration.Enumeration,
+    count: number,
+  ): Promise<void> => {
     const project = await client.projects.create({ name: id.create() });
     const config = schematic.nodeConfigZ.parse({
       variant: "select",
       enumeration: e.key,
     });
-    for (let i = 0; i < 2; i++)
+    for (let i = 0; i < count; i++)
       await client.schematics.create({
         project: project.key,
         name: id.create(),
         nodes: [{ key: "select", position: { x: 0, y: 0 }, zIndex: 0, config }],
       });
+  };
+
+  /** Creates an ICD whose JSON field links e. */
+  const createICDUsing = async (e: enumeration.Enumeration): Promise<void> => {
+    await client.icds.create({
+      name: id.create(),
+      messages: [
+        {
+          name: "Status",
+          payload: {
+            format: "json",
+            fields: [
+              {
+                type: "integer",
+                name: "valve",
+                pointer: "/valve",
+                states: { enumeration: e.key, words: [] },
+              },
+            ],
+          },
+        },
+      ],
+    });
+  };
+
+  /** Opens the edit view of e from the option menu of a select that lists it. */
+  const openEdit = async (e: enumeration.Enumeration): Promise<RenderResult> => {
     const Harness = (): ReactElement => {
       Access.useEnsurePermissions({});
       return (
@@ -199,8 +230,34 @@ describe("Enumeration select", () => {
     if (option == null) throw new Error("expected an option");
     fireEvent.contextMenu(option);
     fireEvent.click(await c.findByRole("menuitem", { name: "Edit" }));
+    return c;
+  };
+
+  it("should name the schematics that an edit changes", async () => {
+    const e = await client.enumerations.create({ name: id.create(), entries: [] });
+    await createSchematicsUsing(e, 2);
+    const c = await openEdit(e);
     expect(
       await c.findByText("Changes every use of this enumeration, in 2 schematics."),
     ).toBeTruthy();
+  });
+
+  it("should name the schematics and ICDs that an edit changes", async () => {
+    const e = await client.enumerations.create({ name: id.create(), entries: [] });
+    await createSchematicsUsing(e, 2);
+    await createICDUsing(e);
+    const c = await openEdit(e);
+    expect(
+      await c.findByText(
+        "Changes every use of this enumeration, in 2 schematics and 1 ICD.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("should not count a single use", async () => {
+    const e = await client.enumerations.create({ name: id.create(), entries: [] });
+    await createICDUsing(e);
+    const c = await openEdit(e);
+    expect(await c.findByText("Changes every use of this enumeration.")).toBeTruthy();
   });
 });

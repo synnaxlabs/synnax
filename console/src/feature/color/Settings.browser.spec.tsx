@@ -73,13 +73,31 @@ const renderColors = async (as: Synnax = client): Promise<void> => {
   });
 };
 
-const deleted = async (retrieve: () => Promise<unknown>): Promise<boolean> => {
-  try {
-    await retrieve();
-    return false;
-  } catch (e) {
-    return NotFoundError.matches(e);
-  }
+const expectDeleted = async (retrieve: () => Promise<unknown>): Promise<void> =>
+  await expect
+    .poll(async () => {
+      try {
+        await retrieve();
+        return false;
+      } catch (e) {
+        return NotFoundError.matches(e);
+      }
+    })
+    .toBe(true);
+
+/** Deletes a palette of two colors through its context menu and the confirmation. */
+const deleteTwoColorPalette = async (palette: group.Group): Promise<void> => {
+  await openContextMenu(palette.name);
+  await clickAndSettle("Delete");
+  expect(
+    await screen.findByText(
+      "This also deletes its 2 colors. This action cannot be undone.",
+    ),
+  ).toBeTruthy();
+  const confirm = await screen.findByRole("button", { name: "Delete" });
+  await act(async () => {
+    fireEvent.click(confirm);
+  });
 };
 
 const findColor = async (name: string): Promise<HTMLElement> =>
@@ -157,28 +175,10 @@ describe("Color.Settings", () => {
     await renderColors();
     await screen.findByText(a.name);
     await screen.findByText(b.name);
-    await openContextMenu(palette.name);
-    await clickAndSettle("Delete");
-    expect(
-      await screen.findByText(
-        "This also deletes its 2 colors. This action cannot be undone.",
-      ),
-    ).toBeTruthy();
-    const confirm = await screen.findByRole("button", { name: "Delete" });
-    await act(async () => {
-      fireEvent.click(confirm);
-    });
-    await expect
-      .poll(
-        async () => await deleted(() => client.groups.retrieve({ key: palette.key })),
-      )
-      .toBe(true);
-    await expect
-      .poll(async () => await deleted(() => client.colors.retrieve(a.key)))
-      .toBe(true);
-    await expect
-      .poll(async () => await deleted(() => client.colors.retrieve(b.key)))
-      .toBe(true);
+    await deleteTwoColorPalette(palette);
+    await expectDeleted(() => client.groups.retrieve({ key: palette.key }));
+    await expectDeleted(() => client.colors.retrieve(a.key));
+    await expectDeleted(() => client.colors.retrieve(b.key));
   });
 
   it("should not offer to delete the palette of the built-in colors", async () => {
@@ -300,9 +300,7 @@ describe("Color.Settings", () => {
     await act(async () => {
       fireEvent.click(confirm);
     });
-    await expect
-      .poll(async () => await deleted(() => client.colors.retrieve(custom.key)))
-      .toBe(true);
+    await expectDeleted(() => client.colors.retrieve(custom.key));
     expect((await client.colors.retrieve(shipped.key)).key).toBe(shipped.key);
   });
 
@@ -320,20 +318,8 @@ describe("Color.Settings", () => {
     await waitFor(() =>
       expect(screen.queryByRole("option", { name: hidden.name })).toBeNull(),
     );
-    await openContextMenu(palette.name);
-    await clickAndSettle("Delete");
-    expect(
-      await screen.findByText(
-        "This also deletes its 2 colors. This action cannot be undone.",
-      ),
-    ).toBeTruthy();
-    const confirm = await screen.findByRole("button", { name: "Delete" });
-    await act(async () => {
-      fireEvent.click(confirm);
-    });
-    await expect
-      .poll(async () => await deleted(() => client.colors.retrieve(hidden.key)))
-      .toBe(true);
+    await deleteTwoColorPalette(palette);
+    await expectDeleted(() => client.colors.retrieve(hidden.key));
   });
 
   it("should keep a typed name when another color joins the palette", async () => {

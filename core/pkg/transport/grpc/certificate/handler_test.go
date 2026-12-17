@@ -48,47 +48,21 @@ var _ = Describe("Create", func() {
 		keyFile := "key.pem"
 		MustSucceed(client.Exec(ctx, &grpccertificate.CreateRequest{
 			Certificates: []*grpccertificate.Input{{
-				Name:            "Plant",
-				Source:          string(secret.SourceFile),
-				CertificatePath: "/etc/plant/cert.pem",
-				PrivateKeyFile:  &keyFile,
-				Details:         MustSucceed(certificatepb.DetailsToPB(details)),
-				Rack:            3,
+				Name:           "Plant",
+				Source:         string(secret.SourceFile),
+				Path:           "/etc/plant/cert.pem",
+				PrivateKeyFile: &keyFile,
+				Details:        MustSucceed(certificatepb.DetailsToPB(details)),
+				Rack:           3,
 			}},
 		}))
 		Expect(received.Certificates).To(Equal([]certificate.Input{{
-			Name:            "Plant",
-			Source:          secret.SourceFile,
-			CertificatePath: "/etc/plant/cert.pem",
-			PrivateKeyFile:  &keyFile,
-			Details:         &details,
-			Rack:            rack.Key(3),
-		}}))
-	})
-})
-
-var _ = Describe("Set", func() {
-	It("Should decode a stored certificate input", func(ctx SpecContext) {
-		var received certificate.SetRequest
-		transport.CertificateSet.BindHandler(func(
-			_ context.Context,
-			req certificate.SetRequest,
-		) (certificate.SetResponse, error) {
-			received = req
-			return certificate.SetResponse{}, nil
-		})
-		client := grpccertificate.NewCertificateSetServiceClient(conn)
-		MustSucceed(client.Exec(ctx, &grpccertificate.SetRequest{
-			Certificates: []*grpccertificate.Input{{
-				Name:   "Plant",
-				Source: string(secret.SourceStored),
-				Pem:    "pem",
-			}},
-		}))
-		Expect(received.Certificates).To(Equal([]certificate.Input{{
-			Name:   "Plant",
-			Source: secret.SourceStored,
-			Pem:    "pem",
+			Name:           "Plant",
+			Source:         secret.SourceFile,
+			Path:           "/etc/plant/cert.pem",
+			PrivateKeyFile: &keyFile,
+			Details:        &details,
+			Rack:           rack.Key(3),
 		}}))
 	})
 })

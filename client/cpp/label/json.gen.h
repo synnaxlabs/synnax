@@ -20,11 +20,14 @@
 namespace synnax::label {
 
 inline Label Label::parse(x::json::Parser parser) {
-    return Label{
+    Label result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
         .color = ::synnax::color::parse_ref(parser.child("color")),
     };
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
+    return result;
 }
 
 inline x::json::json Label::to_json() const {

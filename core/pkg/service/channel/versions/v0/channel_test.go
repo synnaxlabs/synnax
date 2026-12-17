@@ -24,10 +24,16 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("Channel", func() {
+	It("Should keep the stored name", func() {
+		Expect(types.Name[v0.Channel]()).To(Equal("Channel"))
+		Expect(types.Name[*v0.Channel]()).To(Equal("Channel"))
+	})
+
 	Describe("IsCalculated", func() {
 		It("Should return true when the channel has an expression", func() {
 			Expect(v0.Channel{Expression: "a + b"}.IsCalculated()).To(BeTrue())
@@ -378,14 +384,14 @@ var _ = Describe("NormalizeKeys", func() {
 				e.GorpKey(),
 				e,
 			)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Channel]{
+			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Channel]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.NormalizeKeys},
 			}))
 			var res v0.Channel
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[v0.Key, v0.Channel](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[v0.Key, *v0.Channel](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

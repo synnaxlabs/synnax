@@ -15,7 +15,7 @@ import { controls } from "./common/sample";
 
 const AUTOMATION = "Tank pressurization";
 
-const AUTOMATION_TEXT = `sequence pressurize {
+const AUTOMATION_TEXT = `sequence pressurize() {
     stage fill {
         tank_pt > 300 => hold
     }
@@ -97,7 +97,7 @@ const lastLine = async (page: Page) => {
 export default async (session: capture.CaptureSession): Promise<void> => {
   await createFixtures();
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.clearPanel(session);
   await capture.openToolbar(session, "arc");
   const lib = capture.treeItem(page, "arc_directory:", "lib");

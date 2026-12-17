@@ -11,8 +11,10 @@ package checkpoint_test
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"os"
 	"slices"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -67,7 +69,7 @@ var _ = Describe("Head", func() {
 			To(Equal(place.Head(db, generation, chunks, 1).Sum(b[chunks:])))
 		Expect(binary.LittleEndian.Uint32(b[chunks:])).
 			To(Equal(place.Head(db, generation, 4096, 1).Sum(b[4096:chunks])))
-		sizes := []uint32{48, 1, 24, 20, 32, 36, 80, 4, 4}
+		sizes := []uint32{48, 1, 24, 20, 32, 36, 96, 4, 4}
 		counts := []uint64{0, 0, 0, 3, 5, 5, 0, 2, 2}
 		for kind := 1; kind <= 9; kind++ {
 			e := b[table+uint64(kind-1)*24:]
@@ -101,6 +103,29 @@ var _ = Describe("Head", func() {
 		Expect(b[clocks : clocks+8]).To(Equal(le32(5, 7)))
 		intents, _ := section(b, 9)
 		Expect(b[intents : intents+8]).To(Equal(le32(2, 6)))
+	})
+
+	It("Should encode the segments and pointers of a snapshot to fixed bytes", func() {
+		b := MustSucceed(encode(db, generation, sample(3)))
+		segments := strings.Join([]string{
+			"0200000000000000050000001800000034120000000000000100070100000000",
+			"0c000000000000000500000078000000cdab0000010000000100070000000000",
+			"0300000000000000050000000c00000009000000040000000100040000000000",
+			"0400000000000000050000000000000000000000050000000100010100000000",
+			"1400000000000000070000000800000000000000050000000100010000000000",
+		}, "")
+		pointers := strings.Join([]string{
+			"0a000000000000001e000000000000000000000001000000000000001800000003000000",
+			"e803000000000000ec03000000000000000000000a000000000000002800000005000000",
+			"f203000000000000f603000000000000000000000b000000280000002800000005000000",
+			"fc030000000000000004000000000000000000000c000000500000002800000005000000",
+			"0a000000000000001e000000000000000000000001000000000000000c00000003000000",
+			"320000000000000032000000000000000700000002000000000000000800000001000000",
+		}, "")
+		segs, n := section(b, 5)
+		Expect(hex.EncodeToString(b[segs : segs+32*n])).To(Equal(segments))
+		ptrs, m := section(b, 6)
+		Expect(hex.EncodeToString(b[ptrs : ptrs+36*m])).To(Equal(pointers))
 	})
 
 	It("Should encode one state to the same bytes every time", func() {

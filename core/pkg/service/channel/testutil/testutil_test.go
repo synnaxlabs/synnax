@@ -18,8 +18,16 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+var _ = Describe("Names", func() {
+	It("Should return the names of the given channels in order", func() {
+		channels := []channel.Channel{{Name: "alpha"}, {Name: "beta"}}
+		Expect(Names(channels)).To(Equal([]string{"alpha", "beta"}))
+	})
+})
 
 var _ = Describe("UniqueChannelName", func() {
 	It("Should generate a name with the test channel prefix", func() {
@@ -36,7 +44,7 @@ var _ = Describe("UniqueChannelName", func() {
 	})
 })
 
-var _ = Describe("CreateVirtual", func() {
+var _ = Describe("Service helpers", func() {
 	var (
 		db  *gorp.DB
 		svc *channel.Service
@@ -47,29 +55,81 @@ var _ = Describe("CreateVirtual", func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
-		svc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-		}))
+		groupSvc := OpenGroups(ctx, node.DB)
+		svc = OpenService(ctx, node, statusSvc, groupSvc)
 	})
 
-	It("Should create virtual channels with unique names", func(ctx SpecContext) {
-		keys := MustSucceed(CreateVirtual(ctx, db, svc, 3))
-		Expect(keys).To(HaveLen(3))
-		var channels []channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(keys...)).
-			Entries(&channels).
-			Exec(ctx, db)).To(Succeed())
-		Expect(channel.KeysFromChannels(channels)).To(ConsistOf(keys))
-		Expect(channels).To(HaveEach(HaveField("Virtual", BeTrue())))
-		Expect(set.New(channel.Names(channels)...)).To(HaveLen(3))
+	Describe("CreateVirtual", func() {
+		It("Should create virtual channels with unique names", func(ctx SpecContext) {
+			keys := MustSucceed(CreateVirtual(ctx, db, svc, 3))
+			Expect(keys).To(HaveLen(3))
+			var channels []channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(keys...)).
+				Entries(&channels).
+				Exec(ctx, db)).To(Succeed())
+			Expect(channel.KeysFromChannels(channels)).To(ConsistOf(keys))
+			Expect(channels).To(HaveEach(HaveField("Virtual", BeTrue())))
+			Expect(set.New(Names(channels)...)).To(HaveLen(3))
+		})
+
+		It("Should create no channels for a zero count", func(ctx SpecContext) {
+			Expect(CreateVirtual(ctx, db, svc, 0)).To(BeEmpty())
+		})
 	})
 
-	It("Should create no channels for a zero count", func(ctx SpecContext) {
-		Expect(CreateVirtual(ctx, db, svc, 0)).To(BeEmpty())
+	Describe("Delete", func() {
+		It("Should delete the channels with keys", func(ctx SpecContext) {
+			keys := MustSucceed(CreateVirtual(ctx, db, svc, 2))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return Delete(ctx, svc, tx, keys...)
+			})).To(Succeed())
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(keys...)).
+				Exists(ctx, db)).To(BeFalse())
+		})
+
+		It("Should refuse a built-in channel", func(ctx SpecContext) {
+			builtin := channel.Channel{
+				Name:        UniqueChannelName(),
+				DataType:    telem.TimestampT,
+				IsIndex:     true,
+				Leaseholder: 1,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return Delete(ctx, svc, tx, builtin.Key())
+			})).To(MatchError(ContainSubstring("can't delete built-in channel")))
+		})
+
+		It("Should refuse a channel that another channel restricts", func(
+			ctx SpecContext,
+		) {
+			idx := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &idx)
+			})).To(Succeed())
+			data := channel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float32T,
+				LocalIndex: idx.LocalKey,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &data)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return Delete(ctx, svc, tx, idx.Key())
+			})).To(MatchError(gorp.RestrictError{
+				Target:    gorp.NewTarget("channel", idx.Key()),
+				Holder:    gorp.NewTarget("channel", data.Key()),
+				Reference: "index",
+			}))
+		})
 	})
 })

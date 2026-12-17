@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package labjack stores the LabJack devices and task configs that the Driver uses to
+// run LabJack tasks.
 package labjack
 
 import (
@@ -15,10 +17,12 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -27,6 +31,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -44,11 +49,15 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
-	// Device reads the device of a read task, whose model sets the ranges its analog
-	// channels can take.
+	// Legacy holds the devices that open moves into the device table, before the config
+	// migrations run. Nil leaves the legacy devices in place.
 	//
-	// [REQUIRED]
-	Device *legacydevice.Service
+	// [OPTIONAL]
+	Legacy *legacydevice.Service
+	// Channel checks that the channels of each legacy device still exist.
+	//
+	// [REQUIRED when Legacy is set]
+	Channel *channel.Service
 	alamos.Instrumentation
 }
 
@@ -59,17 +68,18 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
-	c.Device = override.Nil(c.Device, other.Device)
+	c.Legacy = override.Nil(c.Legacy, other.Legacy)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("labjack.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
-	v.NotNil("device", c.Device)
+	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
 	return v.Error()
 }
 
@@ -79,17 +89,17 @@ type Service struct {
 	// Devices stores LabJack devices.
 	Devices *device.Service
 	// Read stores labjack_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[ReadConfig, *ReadConfig]
 	// Write stores labjack_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores labjack_scan task configuration records.
-	Scan   *config.Service[ScanConfig]
+	Scan   *config.Service[ScanConfig, *ScanConfig]
 	closer xio.MultiCloser
 }
 
-// OpenService opens the LabJack service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the LabJack service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -106,19 +116,34 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Devices) {
 		return nil, err
 	}
+	if cfg.Legacy != nil {
+		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       "labjack_cutover",
+			Migrations: []gorp.Migration{
+				s.legacyMigration(cfg.Legacy, cfg.Status, cfg.Channel),
+			},
+		}); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig]{
+		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:              cfg.DB,
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "labjack_read",
+			Rates:           readRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ReadConfigLadder,
 			Legacy:          &legacy.Read,
 			Migrations: []gorp.Migration{
 				v3.ReadMigration,
 				v3.ReadReconcileMigration,
-				readModelRangeMigration(cfg.Device),
+				v4.ReadMigration,
+				gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
+				readModelRangeMigration(s.Devices),
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
 			PatchEntry:  (*ReadConfig).Patch,
@@ -127,19 +152,31 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				ctx context.Context,
 				snap gorp.Snapshot,
 				_ string,
-				c *ReadConfig,
+				_, c *ReadConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
-				return nil, validateRanges(ctx, snap, cfg.Device, *c)
+				model, _, err := modelOf(ctx, snap, s.Devices, *c)
+				if err != nil {
+					return nil, err
+				}
+				v := validate.New()
+				config.ValidateReadSize(
+					v,
+					c.SampleRate,
+					c.StreamRate,
+					readRegisters(*c, model),
+				)
+				v.Exec(func() error { return validateRanges(model, *c) })
+				return nil, v.Error()
 			},
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
-				v3.ReconcileReadChannels(c.Channels)
-				_, err := reconcileRanges(ctx, tx, cfg.Device, c)
+				v4.ReconcileReadChannels(c.Channels)
+				_, err := reconcileRanges(ctx, tx, s.Devices, c)
 				return err
 			},
 			ValidateEntry: func(c *ReadConfig) error {
-				v := validate.New("labjack.ReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 				for i, ch := range c.Channels {
 					v.Exec(func() error {
 						return validate.PathedError(
@@ -155,27 +192,33 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig]{
+		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			References:      writeConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "labjack_write",
+			Rates:           writeRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.WriteConfigLadder,
 			Legacy:          &legacy.Write,
-			SetEntryKey:     (*WriteConfig).SetKey,
-			PatchEntry:      (*WriteConfig).Patch,
-			HashEntry:       (*WriteConfig).HashContent,
-			ValidateEntry:   (*WriteConfig).Validate,
+			Migrations: []gorp.Migration{
+				v4.WriteMigration,
+				gorp.DanglingMigration("v63_labjack_write_dangling_devices"),
+			},
+			SetEntryKey:   (*WriteConfig).SetKey,
+			PatchEntry:    (*WriteConfig).Patch,
+			HashEntry:     (*WriteConfig).HashContent,
+			ValidateEntry: (*WriteConfig).Validate,
 		},
 	); !ok(err, s.Write) {
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "labjack_scan",
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,
@@ -224,4 +267,16 @@ func validateNegChan(ch ReadChannel) error {
 		return validate.Errorf("%s pairs only with AIN%d", port, pair)
 	}
 	return nil
+}
+
+func readRates(c *ReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func writeRates(c *WriteConfig) []*telem.Rate {
+	return []*telem.Rate{&c.StateRate}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

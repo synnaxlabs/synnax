@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
+import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -46,6 +47,52 @@ describe("app/nav/bar/Left", () => {
     it("should render the focused tab's toolbar in the bottom section", async () => {
       const { container } = await renderBar(<Bar.Left />, withActiveProject());
       await findItem(container, "component");
+    });
+  });
+
+  describe("keys", () => {
+    const pressR = () => fireEvent.keyDown(document.body, { key: "r", code: "KeyR" });
+
+    it("should open a toolbar on its key", async () => {
+      const { container, store } = await renderBar(<Bar.Left />, withActiveProject());
+      await findItem(container, "range");
+      pressR();
+      await waitFor(() => expect(left(store).selected).toBe("range"));
+      expect(left(store).hover).toBe(true);
+    });
+
+    it("should pin a toolbar on a second press within 300 ms", async () => {
+      const { container, store } = await renderBar(<Bar.Left />, withActiveProject());
+      await findItem(container, "range");
+      pressR();
+      pressR();
+      await waitFor(() => expect(left(store).selected).toBe("range"));
+      expect(left(store).hover).toBe(false);
+    });
+
+    it("should keep a toolbar pinned on a third quick press", async () => {
+      const { container, store } = await renderBar(<Bar.Left />, withActiveProject());
+      await findItem(container, "range");
+      pressR();
+      pressR();
+      pressR();
+      await waitFor(() => expect(left(store).selected).toBe("range"));
+      expect(left(store).hover).toBe(false);
+    });
+
+    it("should close a toolbar on a second press after 300 ms", async () => {
+      const { container, store } = await renderBar(<Bar.Left />, withActiveProject());
+      await findItem(container, "range");
+      pressR();
+      await waitFor(() => expect(left(store).selected).toBe("range"));
+      await sleep.sleep(TimeSpan.milliseconds(350));
+      pressR();
+      await waitFor(() => expect(left(store).selected).toBeUndefined());
+    });
+
+    it("should show each toolbar's key on its item", async () => {
+      const { container } = await renderBar(<Bar.Left />, withActiveProject());
+      expect((await findItem(container, "range")).textContent).toContain("R");
     });
   });
 

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/group"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -17,6 +18,7 @@ import "schemas/x/telem"
 
 @cpp output "client/cpp/modbus/server"
 @go output  "core/pkg/service/modbus/server"
+@pb
 @py output  "client/py/synnax/modbus/server"
 @ts output  "client/ts/src/modbus/server"
 
@@ -102,8 +104,8 @@ BaseConnection struct {
     timeout       telem.TimeSpan = 1s {
         @doc value    "is the connect and response timeout."
         @ts type      telem.NumericTimeSpan
-        @validate max 60000000000
-        @validate min 1000000
+        @validate max 1m
+        @validate min 1ms
     }
     retries       uint8 = 1 {
         @doc value    "is the number of immediate retries after a temporary error."
@@ -194,7 +196,7 @@ RequestPolicy struct {
     delay                telem.TimeSpan = 0 {
         @doc value    "is the wait between two requests."
         @ts type      telem.NumericTimeSpan
-        @validate max 5000000000
+        @validate max 5s
         @validate min 0
     }
 
@@ -317,6 +319,10 @@ WriteLocation union on table extends BaseLocation {
 }
 
 Read struct {
+    key      string = create {
+        @doc value         "uniquely identifies the binding within the server."
+        @validate required
+    }
     location Location    {
         @doc value "is the value that the channel holds."
     }
@@ -340,6 +346,10 @@ Read struct {
 }
 
 Write struct {
+    key      string = create {
+        @doc value         "uniquely identifies the binding within the server."
+        @validate required
+    }
     location WriteLocation {
         @doc value "is the value that the channel commands."
     }
@@ -421,6 +431,7 @@ Server struct {
     name           string        {
         @doc value         "is a human-readable name for the server."
         @filter
+        @index sorted
         @patch
         @search
         @validate required
@@ -445,6 +456,15 @@ Server struct {
         @doc value  "is the current connection status of the server."
         @go marshal omit
         @include
+    }
+    group          group.Key?    {
+        @cpp omit
+        @doc value     "is the group the server sits in, if any."
+        @group pinned
+        @group scope   device
+        @patch
+        @ref kind      place
+        @ref on_delete detach
     }
 
     action Create {
@@ -477,6 +497,15 @@ Where filter Server {
     key
     name
     rack
+    groups  group.Key[] {
+        @cpp omit
+        @doc value "matches the servers in any of the given groups."
+    }
+    grouped bool        {
+        @cpp omit
+        @doc value "matches the servers in a group, or in no group when false."
+        @go match  MatchHasGroup
+    }
 
     @doc value         "is a filter that selects Modbus servers."
     @go request_output "core/pkg/api/modbus/server"

@@ -11,8 +11,10 @@ package validate_test
 
 import (
 	"encoding/base64"
+	"fmt"
 	"math"
 	"runtime"
+	"testing"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,11 +31,20 @@ type testZeroable struct {
 
 func (t testZeroable) IsZero() bool { return t.value == 0 }
 
+var errHeld = errors.New("held")
+
+// heldError is a cause that wraps a sentinel, as a clash of a unique index does.
+type heldError struct{ entry int }
+
+func (e heldError) Error() string { return fmt.Sprintf("held by entry %d", e.entry) }
+
+func (heldError) Unwrap() error { return errHeld }
+
 var _ = Describe("Validate", func() {
 	var v *validate.Validator
 
 	BeforeEach(func() {
-		v = validate.New("test")
+		v = validate.New()
 	})
 
 	Describe("Exec", func() {
@@ -148,6 +159,19 @@ var _ = Describe("Validate", func() {
 			Expect(errors.CheapIs(err, validate.ErrValidation)).To(BeTrue())
 		})
 
+		It("Should let errors.As and not errors.Is reach the cause of WithCause",
+			func() {
+				cause := heldError{entry: 7}
+				err := validate.WithCause(cause, "name %q taken", "pt")
+				Expect(err).To(MatchError(`name "pt" taken`))
+				Expect(err).To(MatchError(validate.ErrValidation))
+				Expect(err).ToNot(MatchError(errHeld))
+				pathed := validate.PathedError(err, "0", "name")
+				Expect(MustBeOk(errors.AsType[heldError](pathed))).To(Equal(cause))
+				Expect(pathed).To(MatchError(validate.ErrValidation))
+				Expect(pathed).ToNot(MatchError(errHeld))
+			})
+
 		It("Should mark the Ternaryf error as a validation error", func() {
 			v.Ternaryf("field", true, "wrong: %d", 1)
 			Expect(v.Error()).To(MatchError(validate.ErrValidation))
@@ -161,7 +185,7 @@ var _ = Describe("Validate", func() {
 			Expect(decoded.Error()).To(Equal(err.Error()))
 		},
 			Entry("a Ternary failure", func() error {
-				v := validate.New("test")
+				v := validate.New()
 				v.Ternary("field", true, "100% wrong")
 				return v.Error()
 			}()),
@@ -391,6 +415,12 @@ var _ = Describe("Validate", func() {
 					Entry("emoji", "😀😀😀😀"),
 				)
 
+				It("Should allocate nothing for a value within the cap", func() {
+					Expect(testing.AllocsPerRun(100, func() {
+						v.MaxLength("field", "abcd", 1024)
+					})).To(BeZero())
+				})
+
 				DescribeTable("Should catch long strings", func(value string) {
 					Expect(v.MaxLength("field", value, 4)).To(BeTrue())
 					Expect(v.Error()).To(MatchError(ContainSubstring(
@@ -473,7 +503,10 @@ var _ = Describe("Validate", func() {
 		})
 
 		Describe("Unique", func() {
-			keys := []string{"a", "b", "a", "c", "b"}
+			var keys []string
+			BeforeEach(func() {
+				keys = []string{"a", "b", "a", "c", "b"}
+			})
 			keyOf := func(i int) any { return keys[i] }
 
 			It("Should accept items with distinct keys", func() {
@@ -508,7 +541,10 @@ var _ = Describe("Validate", func() {
 		})
 
 		Describe("Increasing", func() {
-			values := []float64{1, 2, 2, 3, 1}
+			var values []float64
+			BeforeEach(func() {
+				values = []float64{1, 2, 2, 3, 1}
+			})
 			increases := func(i int) bool { return values[i-1] < values[i] }
 
 			It("Should accept strictly increasing items", func() {

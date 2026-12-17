@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -30,7 +31,7 @@ const tableName = "labjack_device"
 // Retrieve is used to retrieve Device records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Device]
+	gorp    gorp.Retrieve[Key, *Device]
 	indexes indexes
 }
 
@@ -39,18 +40,19 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name                      *gorp.SortedIndex[Key, Device, string]
-	serial                    *gorp.LookupIndex[Key, Device, uint32]
-	rack                      *gorp.KeyReference[Key, Device, rack.Key]
-	readIndex                 *gorp.KeyReference[Key, Device, channel.Key]
-	writeStateIndex           *gorp.KeyReference[Key, Device, channel.Key]
-	portsAnalogInput          *gorp.KeyReference[Key, Device, channel.Key]
-	portsAnalogOutputCommand  *gorp.KeyReference[Key, Device, channel.Key]
-	portsAnalogOutputState    *gorp.KeyReference[Key, Device, channel.Key]
-	portsDigitalInput         *gorp.KeyReference[Key, Device, channel.Key]
-	portsDigitalOutputCommand *gorp.KeyReference[Key, Device, channel.Key]
-	portsDigitalOutputState   *gorp.KeyReference[Key, Device, channel.Key]
-	search                    *gorp.SearchIndex[Key, Device]
+	name                      *gorp.SortedIndex[Key, *Device, string]
+	serial                    *gorp.LookupIndex[Key, *Device, uint32]
+	rack                      *gorp.KeyReference[Key, *Device, rack.Key]
+	readIndex                 *gorp.KeyReference[Key, *Device, channel.Key]
+	writeStateIndex           *gorp.KeyReference[Key, *Device, channel.Key]
+	group                     *gorp.KeyReference[Key, *Device, group.Key]
+	portsAnalogInput          *gorp.KeyReference[Key, *Device, channel.Key]
+	portsAnalogOutputCommand  *gorp.KeyReference[Key, *Device, channel.Key]
+	portsAnalogOutputState    *gorp.KeyReference[Key, *Device, channel.Key]
+	portsDigitalInput         *gorp.KeyReference[Key, *Device, channel.Key]
+	portsDigitalOutputCommand *gorp.KeyReference[Key, *Device, channel.Key]
+	portsDigitalOutputState   *gorp.KeyReference[Key, *Device, channel.Key]
+	search                    *gorp.SearchIndex[Key, *Device]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -58,15 +60,15 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Device, string](
+		name: gorp.NewSortedIndex[Key, *Device, string](
 			"name",
 			func(e *Device) string { return compare.TextKey(string(e.Name)) },
 		),
-		serial: gorp.NewLookupIndex[Key, Device, uint32](
+		serial: gorp.NewLookupIndex[Key, *Device, uint32](
 			"serial",
 			func(e *Device) uint32 { return e.Serial },
 		),
-		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, rack.Key]{
+		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Restrict,
@@ -86,7 +88,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
+		readIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "read_index",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -112,7 +114,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		writeStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
+		writeStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "write_state_index",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -138,7 +140,33 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		portsAnalogInput: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Device) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Device, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
+		portsAnalogInput: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.analog_input",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -210,6 +238,31 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v26 := e.Ports.Variant.(type) {
+				case T4Ports:
+					for k27, v28 := range v26.AnalogInput {
+						if v28 == t {
+							delete(v26.AnalogInput, k27)
+						}
+					}
+					e.Ports.Variant = v26
+				case T7Ports:
+					for k29, v30 := range v26.AnalogInput {
+						if v30 == t {
+							delete(v26.AnalogInput, k29)
+						}
+					}
+					e.Ports.Variant = v26
+				case T8Ports:
+					for k31, v32 := range v26.AnalogInput {
+						if v32 == t {
+							delete(v26.AnalogInput, k31)
+						}
+					}
+					e.Ports.Variant = v26
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -245,7 +298,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		portsAnalogOutputCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
+		portsAnalogOutputCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.analog_output.command",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -295,7 +348,7 @@ func newIndexes() indexes {
 			Detach: func(e *Device, t channel.Key) {
 				switch v5 := e.Ports.Variant.(type) {
 				case T4Ports:
-					maps.DeleteFunc(v5.AnalogOutput, func(_ AnalogOutputPort, v6 CommandStatePair) bool {
+					maps.DeleteFunc(v5.AnalogOutput, func(_ AnalogOutputPort, v6 channel.CommandStatePair) bool {
 						if v6.Command == t {
 							return true
 						}
@@ -305,7 +358,7 @@ func newIndexes() indexes {
 				}
 				switch v7 := e.Ports.Variant.(type) {
 				case T7Ports:
-					maps.DeleteFunc(v7.AnalogOutput, func(_ AnalogOutputPort, v8 CommandStatePair) bool {
+					maps.DeleteFunc(v7.AnalogOutput, func(_ AnalogOutputPort, v8 channel.CommandStatePair) bool {
 						if v8.Command == t {
 							return true
 						}
@@ -315,13 +368,45 @@ func newIndexes() indexes {
 				}
 				switch v9 := e.Ports.Variant.(type) {
 				case T8Ports:
-					maps.DeleteFunc(v9.AnalogOutput, func(_ AnalogOutputPort, v10 CommandStatePair) bool {
+					maps.DeleteFunc(v9.AnalogOutput, func(_ AnalogOutputPort, v10 channel.CommandStatePair) bool {
 						if v10.Command == t {
 							return true
 						}
 						return false
 					})
 					e.Ports.Variant = v9
+				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v25 := e.Ports.Variant.(type) {
+				case T4Ports:
+					maps.DeleteFunc(v25.AnalogOutput, func(_ AnalogOutputPort, v26 channel.CommandStatePair) bool {
+						if v26.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v25
+				}
+				switch v27 := e.Ports.Variant.(type) {
+				case T7Ports:
+					maps.DeleteFunc(v27.AnalogOutput, func(_ AnalogOutputPort, v28 channel.CommandStatePair) bool {
+						if v28.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v27
+				}
+				switch v29 := e.Ports.Variant.(type) {
+				case T8Ports:
+					maps.DeleteFunc(v29.AnalogOutput, func(_ AnalogOutputPort, v30 channel.CommandStatePair) bool {
+						if v30.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v29
 				}
 			},
 			Retarget: func(
@@ -359,7 +444,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		portsAnalogOutputState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
+		portsAnalogOutputState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.analog_output.state",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -440,6 +525,38 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v26 := e.Ports.Variant.(type) {
+				case T4Ports:
+					maps.DeleteFunc(v26.AnalogOutput, func(_ AnalogOutputPort, v27 channel.CommandStatePair) bool {
+						if v27.State != nil && *v27.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v26
+				}
+				switch v28 := e.Ports.Variant.(type) {
+				case T7Ports:
+					maps.DeleteFunc(v28.AnalogOutput, func(_ AnalogOutputPort, v29 channel.CommandStatePair) bool {
+						if v29.State != nil && *v29.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v28
+				}
+				switch v30 := e.Ports.Variant.(type) {
+				case T8Ports:
+					maps.DeleteFunc(v30.AnalogOutput, func(_ AnalogOutputPort, v31 channel.CommandStatePair) bool {
+						if v31.State != nil && *v31.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v30
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -481,7 +598,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		portsDigitalInput: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
+		portsDigitalInput: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.digital_input",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -553,6 +670,31 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v26 := e.Ports.Variant.(type) {
+				case T4Ports:
+					for k27, v28 := range v26.DigitalInput {
+						if v28 == t {
+							delete(v26.DigitalInput, k27)
+						}
+					}
+					e.Ports.Variant = v26
+				case T7Ports:
+					for k29, v30 := range v26.DigitalInput {
+						if v30 == t {
+							delete(v26.DigitalInput, k29)
+						}
+					}
+					e.Ports.Variant = v26
+				case T8Ports:
+					for k31, v32 := range v26.DigitalInput {
+						if v32 == t {
+							delete(v26.DigitalInput, k31)
+						}
+					}
+					e.Ports.Variant = v26
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -588,7 +730,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		portsDigitalOutputCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
+		portsDigitalOutputCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.digital_output.command",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -638,7 +780,7 @@ func newIndexes() indexes {
 			Detach: func(e *Device, t channel.Key) {
 				switch v5 := e.Ports.Variant.(type) {
 				case T4Ports:
-					maps.DeleteFunc(v5.DigitalOutput, func(_ T4DigitalPort, v6 CommandStatePair) bool {
+					maps.DeleteFunc(v5.DigitalOutput, func(_ T4DigitalPort, v6 channel.CommandStatePair) bool {
 						if v6.Command == t {
 							return true
 						}
@@ -648,7 +790,7 @@ func newIndexes() indexes {
 				}
 				switch v7 := e.Ports.Variant.(type) {
 				case T7Ports:
-					maps.DeleteFunc(v7.DigitalOutput, func(_ T7DigitalPort, v8 CommandStatePair) bool {
+					maps.DeleteFunc(v7.DigitalOutput, func(_ T7DigitalPort, v8 channel.CommandStatePair) bool {
 						if v8.Command == t {
 							return true
 						}
@@ -658,13 +800,45 @@ func newIndexes() indexes {
 				}
 				switch v9 := e.Ports.Variant.(type) {
 				case T8Ports:
-					maps.DeleteFunc(v9.DigitalOutput, func(_ T8DigitalPort, v10 CommandStatePair) bool {
+					maps.DeleteFunc(v9.DigitalOutput, func(_ T8DigitalPort, v10 channel.CommandStatePair) bool {
 						if v10.Command == t {
 							return true
 						}
 						return false
 					})
 					e.Ports.Variant = v9
+				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v25 := e.Ports.Variant.(type) {
+				case T4Ports:
+					maps.DeleteFunc(v25.DigitalOutput, func(_ T4DigitalPort, v26 channel.CommandStatePair) bool {
+						if v26.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v25
+				}
+				switch v27 := e.Ports.Variant.(type) {
+				case T7Ports:
+					maps.DeleteFunc(v27.DigitalOutput, func(_ T7DigitalPort, v28 channel.CommandStatePair) bool {
+						if v28.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v27
+				}
+				switch v29 := e.Ports.Variant.(type) {
+				case T8Ports:
+					maps.DeleteFunc(v29.DigitalOutput, func(_ T8DigitalPort, v30 channel.CommandStatePair) bool {
+						if v30.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v29
 				}
 			},
 			Retarget: func(
@@ -702,7 +876,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		portsDigitalOutputState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
+		portsDigitalOutputState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.digital_output.state",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -783,6 +957,38 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v26 := e.Ports.Variant.(type) {
+				case T4Ports:
+					maps.DeleteFunc(v26.DigitalOutput, func(_ T4DigitalPort, v27 channel.CommandStatePair) bool {
+						if v27.State != nil && *v27.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v26
+				}
+				switch v28 := e.Ports.Variant.(type) {
+				case T7Ports:
+					maps.DeleteFunc(v28.DigitalOutput, func(_ T7DigitalPort, v29 channel.CommandStatePair) bool {
+						if v29.State != nil && *v29.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v28
+				}
+				switch v30 := e.Ports.Variant.(type) {
+				case T8Ports:
+					maps.DeleteFunc(v30.DigitalOutput, func(_ T8DigitalPort, v31 channel.CommandStatePair) bool {
+						if v31.State != nil && *v31.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v30
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -824,7 +1030,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Device](
+		search: gorp.NewSearchIndex[Key, *Device](
 			"search",
 			func(e *Device) []string {
 				return []string{e.Name}
@@ -835,8 +1041,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Device] {
-	return []gorp.Index[Key, Device]{
+func (i indexes) all() []gorp.Index[Key, *Device] {
+	return []gorp.Index[Key, *Device]{
 		i.name,
 		i.serial,
 		i.search,
@@ -845,11 +1051,12 @@ func (i indexes) all() []gorp.Index[Key, Device] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Device] {
-	return []gorp.Reference[Key, Device]{
+func (i indexes) references() []gorp.Reference[Key, *Device] {
+	return []gorp.Reference[Key, *Device]{
 		i.rack,
 		i.readIndex,
 		i.writeStateIndex,
+		i.group,
 		i.portsAnalogInput,
 		i.portsAnalogOutputCommand,
 		i.portsAnalogOutputState,
@@ -862,13 +1069,13 @@ func (i indexes) references() []gorp.Reference[Key, Device] {
 // MatchSearch matches the devices whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Device]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Device]
 
 // OrderBy walks the devices in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -876,9 +1083,9 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Device] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Device] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -890,7 +1097,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Device] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Device] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -907,27 +1114,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Device]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Device]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Device) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Device](f)
+	return gorp.MatchBound[Retrieve, Key, *Device](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Device](fs...)
+	return gorp.AndBound[Retrieve, Key, *Device](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Device](fs...)
+	return gorp.OrBound[Retrieve, Key, *Device](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Device](f)
+	return gorp.NotBound[Retrieve, Key, *Device](f)
 }
 
 // Search filters the devices to those whose text matches
@@ -945,8 +1152,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Device] {
-		return gorp.MatchKeys[Key, Device](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Device] {
+		return gorp.MatchKeys[Key, *Device](keys...)
 	}
 }
 
@@ -954,7 +1161,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Rack matches any of the provided
 // values.
 func MatchRacks(vals ...rack.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.rack.Filter(vals...)
 	}
 }
@@ -963,7 +1170,7 @@ func MatchRacks(vals ...rack.Key) Filter {
 // devices whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -982,7 +1189,7 @@ func MatchNames(vals ...string) Filter {
 // devices whose Serial matches any of the
 // provided values.
 func MatchSerials(vals ...uint32) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.serial.Filter(vals...)
 	}
 }
@@ -991,7 +1198,7 @@ func MatchSerials(vals ...uint32) Filter {
 // whose ReadIndex matches any of the provided
 // values.
 func MatchReadIndexes(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.readIndex.Filter(vals...)
 	}
 }
@@ -999,7 +1206,7 @@ func MatchReadIndexes(vals ...channel.Key) Filter {
 // MatchHasReadIndex returns a filter for devices whose
 // ReadIndex holds a target when has is true, and holds none when has is false.
 func MatchHasReadIndex(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.readIndex.FilterHolding(has)
 	}
 }
@@ -1008,7 +1215,7 @@ func MatchHasReadIndex(has bool) Filter {
 // whose WriteStateIndex matches any of the provided
 // values.
 func MatchWriteStateIndexes(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.writeStateIndex.Filter(vals...)
 	}
 }
@@ -1016,7 +1223,7 @@ func MatchWriteStateIndexes(vals ...channel.Key) Filter {
 // MatchHasWriteStateIndex returns a filter for devices whose
 // WriteStateIndex holds a target when has is true, and holds none when has is false.
 func MatchHasWriteStateIndex(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.writeStateIndex.FilterHolding(has)
 	}
 }
@@ -1025,12 +1232,44 @@ func MatchHasWriteStateIndex(has bool) Filter {
 // devices whose Model matches any of the
 // provided values.
 func MatchModels(vals ...Model) Filter {
-	return func(Retrieve) gorp.Filter[Key, Device] {
+	return func(Retrieve) gorp.Filter[Key, *Device] {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *Device) (bool, error) {
 			return want.Contains(e.Model), nil
 		})
 	}
+}
+
+// MatchGroups returns a filter for devices
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for devices whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// devices with keys to v.
+func setGroup(
+	table *gorp.Table[Key, *Device],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, *Device] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Device](keys...)).
+		Change(func(_ gorp.Context, e *Device) *Device {
+			e.Group = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve
@@ -1046,22 +1285,22 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple devices match, the first one is
 // used.
 func (r Retrieve) Entry(e *Device) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of devices as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Device) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 
 // Limit sets the maximum number of devices to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

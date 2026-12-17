@@ -20,8 +20,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -42,31 +44,27 @@ var _ = Describe("Session", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpen(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fs)))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{
 				Key:      uint32(idxA),
-				Name:     "a_time",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      uint32(dataA),
-				Name:     "a",
 				Index:    uint32(idxA),
 				DataType: telem.Int64T,
 			},
 			cesium.Channel{
 				Key:      uint32(idxB),
-				Name:     "b_time",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      uint32(dataB),
-				Name:     "b",
 				Index:    uint32(idxB),
 				DataType: telem.Int64T,
 			},
@@ -90,7 +88,7 @@ var _ = Describe("Session", func() {
 	durable := func(ctx SpecContext, key channel.Key) int64 {
 		GinkgoHelper()
 		probe := MustSucceed(cesium.Open(ctx, "db", cesium.WithFS(fs)))
-		defer func() { Expect(probe.Close()).To(Succeed()) }()
+		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
 		return MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
@@ -216,6 +214,143 @@ var _ = Describe("Session", func() {
 				Expect(visible(ctx, dataA)).To(Equal(int64(2)))
 				Expect(visible(ctx, dataB)).To(BeZero())
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			},
+		)
+	})
+
+	Describe("Persist on a shared clock", func() {
+		var tsFS *xfs.MemFS
+		BeforeEach(func(ctx SpecContext) {
+			tsFS = xfs.NewMem()
+			db = MustOpenContext(cesium.Open(
+				ctx,
+				"db",
+				cesium.WithFS(tsFS),
+				cesium.WithPointerLog(),
+			))
+			StartRun(db.Run)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key:      uint32(idxA),
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesium.Channel{
+					Key:      uint32(dataA),
+					Index:    uint32(idxA),
+					DataType: telem.Int64T,
+				},
+			)).To(Succeed())
+			svc = MustSucceed(writer.NewService(writer.ServiceConfig{
+				TS:                db,
+				Writes:            confluence.NewStream[relay.Response](100),
+				RelayStopped:      make(chan struct{}),
+				Clock:             clock,
+				PointerLogEnabled: new(true),
+			}))
+		})
+		// stored returns the number of samples of dataA that Cesium reads after a crash
+		// at this step.
+		stored := func(ctx SpecContext) int64 {
+			GinkgoHelper()
+			image := xfs.NewMem()
+			Expect(xfs.CopyDir(tsFS, image, "")).To(Succeed())
+			probe := MustSucceed(cesium.Open(
+				ctx,
+				"db",
+				cesium.WithFS(image),
+				cesium.WithPointerLog(),
+			))
+			stop := StartRun(probe.Run)
+			fr := MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(dataA)))
+			stop()
+			Expect(probe.Close(ctx)).To(Succeed())
+			return fr.Get(uint32(dataA)).Len()
+		}
+		open := func(
+			ctx SpecContext,
+			key string,
+			authority control.Authority,
+		) *writer.Writer {
+			GinkgoHelper()
+			return MustSucceed(svc.Open(ctx, writer.Config{
+				Keys:                     keysA,
+				Start:                    10 * telem.SecondTS,
+				Authorities:              []control.Authority{authority},
+				EnableAutoCommit:         new(true),
+				AutoIndexPersistInterval: 200 * telem.Millisecond,
+				Sync:                     new(true),
+				ControlSubject:           control.Subject{Key: key, Name: key},
+			}))
+		}
+		write := func(w *writer.Writer, seconds ...telem.TimeStamp) bool {
+			GinkgoHelper()
+			return MustSucceed(w.Write(frame.NewMulti(keysA, []telem.Series{
+				telem.NewSeriesSecondsTSV(seconds...),
+				telem.NewSeries(make([]int64, len(seconds))),
+			})))
+		}
+
+		It(
+			"Should make the auto commits of a session that lost its clock durable "+
+				"once its persist interval passes, before the next holder writes",
+			func(ctx SpecContext) {
+				holder := open(ctx, "holder", 100)
+				Expect(write(holder, 10, 11, 12, 13)).To(BeTrue())
+				taker := open(ctx, "taker", 200)
+				Expect(stored(ctx)).To(BeZero())
+				clock.Advance(200 * time.Millisecond)
+				Expect(write(holder, 14)).To(BeFalse())
+				Expect(stored(ctx)).To(Equal(int64(4)))
+				Expect(taker.Close()).To(Succeed())
+				Expect(holder.Close()).To(Succeed())
+			},
+		)
+	})
+
+	Describe("First error", func() {
+		It(
+			"Should answer a set authority after a failed write as authorized, with "+
+				"the error of the write",
+			func(ctx SpecContext) {
+				w := MustSucceed(svc.NewStream(ctx, writer.Config{
+					Keys:           keysA,
+					Start:          10 * telem.SecondTS,
+					Authorities:    []control.Authority{100},
+					Sync:           new(true),
+					ControlSubject: testSubject,
+				}))
+				sCtx, cancel := signal.Isolated()
+				defer cancel()
+				in, out := confluencetestutil.Attach(w, 1)
+				w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				in.Inlet() <- writer.Request{
+					Command: writer.CommandWrite,
+					Frame: frame.NewMulti(keysA, []telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](1),
+					}),
+				}
+				var res writer.Response
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
+				Expect(res.Err).To(MatchError(validate.ErrValidation))
+				in.Inlet() <- writer.Request{
+					Command: writer.CommandSetAuthority,
+					Config: writer.Config{
+						Authorities: []control.Authority{200},
+					},
+				}
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
+				Expect(res.Command).To(Equal(writer.CommandSetAuthority))
+				Expect(res.Authorized).To(BeTrue())
+				Expect(res.Err).To(MatchError(validate.ErrValidation))
+				Expect(svc.ControlStates()).To(ConsistOf(
+					HaveField("Authority", control.Authority(100)),
+					HaveField("Authority", control.Authority(100)),
+				))
+				in.Close()
+				Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
 			},
 		)
 	})

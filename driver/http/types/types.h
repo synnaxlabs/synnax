@@ -22,6 +22,8 @@
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/curl/curl.h"
+
 namespace driver::http {
 /// @brief supported HTTP methods. QUERY_METHOD is QUERY, renamed because a system
 /// header defines QUERY as a macro.
@@ -70,15 +72,13 @@ inline std::pair<Method, x::errors::Error> parse_method(const std::string &str) 
     };
 }
 
-/// @brief parses an HTTP method from a JSON string field.
-/// @param parser the JSON parser to read from.
-/// @param path the field path.
-/// @returns the parsed method.
-inline Method parse_method(x::json::Parser &parser, const std::string &path) {
-    const auto str = parser.field<std::string>(path);
-    auto [method, err] = parse_method(str);
-    if (err) parser.field_err(path, err);
-    return method;
+/// @brief names an endpoint in an error as the task tree of the Console shows it.
+/// @param method the HTTP method of the endpoint.
+/// @param path the path of the endpoint, empty for the base URL of its device.
+/// @returns "endpoint GET /a", or "new GET endpoint" for an empty path.
+inline std::string endpoint_name(const std::string &method, const std::string &path) {
+    if (path.empty()) return "new " + method + " endpoint";
+    return "endpoint " + method + " " + path;
 }
 
 /// @brief returns true if the method allows a request body.
@@ -122,6 +122,8 @@ constexpr std::int64_t DEFAULT_MAX_RESPONSE_SIZE = std::int64_t{16} * 1024 * 102
 struct Request {
     /// @brief fully resolved URL (base + path + query params).
     std::string url;
+    /// @brief url without the query parameters that carry the credentials.
+    std::string public_url;
     /// @brief device base URL, the key for the processor's in-flight cap.
     std::string base_url;
     /// @brief cap on in-flight requests sharing base_url.
@@ -132,17 +134,33 @@ struct Request {
     Method method = Method::GET;
     /// @brief request timeout.
     x::telem::TimeSpan timeout;
-    /// @brief whether to verify SSL certificates.
-    bool verify_ssl;
-    /// @brief pre-formatted headers ("Key: Value"), merged from connection-level,
-    /// per-request, and auth sources at build time.
+    /// @brief the TLS settings of an HTTPS request.
+    curl::TLSConfig tls;
+    /// @brief pre-formatted headers ("Key: Value"): the headers of the request, the
+    /// auth header, and the Content-Type of the request when no header sets one.
     std::vector<std::string> headers;
     /// @brief request body.
     std::string body;
+
+    /// @returns the method and public URL of the request, to name it in a status.
+    [[nodiscard]] std::string describe() const {
+        return std::string(to_string(this->method)) + " " + this->public_url;
+    }
 };
 
-/// @brief the most bytes of a response body that Response::body_excerpt keeps.
+/// @brief the most bytes of text that excerpt keeps.
 constexpr std::size_t MAX_BODY_EXCERPT_SIZE = 500;
+
+/// @brief returns the start of text on one line, for quoting in a status. Text over
+/// MAX_BODY_EXCERPT_SIZE bytes is cut at a UTF-8 character boundary and ends in "...".
+[[nodiscard]] inline std::string excerpt(const std::string &text) {
+    if (text.size() <= MAX_BODY_EXCERPT_SIZE)
+        return x::strings::escape_line_breaks(text);
+    auto end = MAX_BODY_EXCERPT_SIZE;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
+        end--;
+    return x::strings::escape_line_breaks(text.substr(0, end)) + "...";
+}
 
 /// @brief an HTTP response.
 struct Response {
@@ -153,30 +171,9 @@ struct Response {
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
 
-    /// @brief returns the start of the body on one line, for quoting in a status. A
-    /// body over MAX_BODY_EXCERPT_SIZE bytes is cut at a UTF-8 character boundary and
-    /// ends in "...".
-    [[nodiscard]] std::string body_excerpt() const {
-        if (this->body.size() <= MAX_BODY_EXCERPT_SIZE)
-            return x::strings::escape_line_breaks(this->body);
-        auto end = MAX_BODY_EXCERPT_SIZE;
-        while (end > 0 && (static_cast<unsigned char>(this->body[end]) & 0xC0) == 0x80)
-            end--;
-        return x::strings::escape_line_breaks(this->body.substr(0, end)) + "...";
-    }
+    /// @brief returns the excerpt of the body.
+    [[nodiscard]] std::string body_excerpt() const { return excerpt(this->body); }
 };
-
-/// @brief validates that str is a well-formed JSON Pointer, accumulating an error
-/// on parser at path when it is not.
-inline void validate_pointer(
-    const std::string &str,
-    x::json::Parser &parser,
-    const std::string &path
-) {
-    try {
-        static_cast<void>(x::json::json::json_pointer(str));
-    } catch (const x::json::json::parse_error &e) { parser.field_err(path, e.what()); }
-}
 
 /// @brief validates an endpoint's method, headers, and query parameters,
 /// accumulating errors on parser. Header and query parameter names must be

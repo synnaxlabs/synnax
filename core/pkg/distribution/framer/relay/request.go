@@ -20,6 +20,10 @@ import (
 type Request struct {
 	// Keys are the channels to stream live samples from.
 	Keys channel.Keys
+	// UntimedKeys are the keys among Keys whose samples the streamer needs with no
+	// time. A frame holds the time series of a clock only beside a series of a key
+	// outside them that names the clock.
+	UntimedKeys channel.Keys
 	// AckRequested asks the streamer for a Response with Ack set once the relay applies
 	// Keys. A write issued after the ack is delivered.
 	AckRequested bool
@@ -42,14 +46,21 @@ type Response struct {
 	// Missed marks an empty response that a streamer opened with MissedRequested
 	// sends after the relay drops frames for it. The marker follows every frame
 	// buffered before the drops. Changes in the dropped frames never arrive, so a
-	// consumer that holds state from the stream must read it again.
+	// consumer that holds state from the stream must read it again. The API layer also
+	// sends one when the subject's access changes, and maps every record channel to the
+	// zero range.
 	Missed bool `json:"missed"`
 	// MissedRanges maps each channel with samples in the frames that a missed marker
 	// reports to the time range of those samples. A channel whose dropped samples carry
 	// no time range, such as a virtual channel, maps to the zero range.
 	MissedRanges map[channel.Key]telem.TimeRange `json:"missed_ranges,omitempty"`
-	// Applied is the number of requests that list keys and that the streamer applied
-	// since its last response. The frames from this response on pass the keys of the
-	// last of them. It never leaves the Core.
+	// Applied is the total of the requests from the inlet that the streamer applied
+	// before this response. The open request is not one of them, since it reaches the
+	// streamer through its config. The frames from this response on pass the keys of
+	// the last request that the total counts. A transport stages the keys of each
+	// request after the open and applies the stages up to the total, so a layer that
+	// rewrites the keys of a request keeps the pairing, and a layer that drops or
+	// merges a response carries nothing. A response that a layer above the relay adds
+	// holds zero. It never leaves the Core.
 	Applied int `json:"-"`
 }

@@ -15,12 +15,14 @@ package api
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/alamos"
 	"github.com/synnaxlabs/freighter/recovery"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
@@ -32,13 +34,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/calculation"
+	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/config"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
-	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
@@ -47,6 +50,7 @@ import (
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
+	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
@@ -67,14 +71,20 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
+	serialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
+	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
+	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 )
 
 // LayerConfig is the configuration for opening the API layer.
@@ -83,7 +93,6 @@ type LayerConfig = config.LayerConfig
 type Transport struct {
 	// AUTH
 	AuthMethods         freighter.UnaryServer[struct{}, auth.MethodsResponse]
-	AuthChangePassword  freighter.UnaryServer[password.ChangeRequest, struct{}]
 	AuthSessionCreate   freighter.UnaryServer[session.CreateRequest, session.CreateResponse]
 	AuthSessionRenew    freighter.UnaryServer[struct{}, session.RenewResponse]
 	AuthSessionRetrieve freighter.UnaryServer[session.RetrieveRequest, session.RetrieveResponse]
@@ -91,12 +100,28 @@ type Transport struct {
 	AuthAPIKeyCreate    freighter.UnaryServer[apikey.CreateRequest, apikey.CreateResponse]
 	AuthAPIKeyRetrieve  freighter.UnaryServer[apikey.RetrieveRequest, apikey.RetrieveResponse]
 	AuthAPIKeyDelete    freighter.UnaryServer[apikey.DeleteRequest, struct{}]
+	AuthAPIKeyRotate    freighter.UnaryServer[apikey.RotateRequest, apikey.CreateResponse]
 	// AuthOIDCLink links a provider account to the caller.
 	AuthOIDCLink freighter.UnaryServer[oidc.LinkRequest, oidc.LinkResponse]
 	// AuthOIDCRetrieve lists provider links.
 	AuthOIDCRetrieve freighter.UnaryServer[oidc.RetrieveRequest, oidc.RetrieveResponse]
 	// AuthOIDCUnlink removes provider links and ends their sessions.
 	AuthOIDCUnlink freighter.UnaryServer[oidc.UnlinkRequest, struct{}]
+	// AuthOIDCInviteCreate replaces a user's invite and returns its token.
+	AuthOIDCInviteCreate freighter.UnaryServer[oidc.CreateInviteRequest, oidc.CreateInviteResponse]
+	// AuthOIDCInviteRetrieve lists live invites.
+	AuthOIDCInviteRetrieve freighter.UnaryServer[oidc.RetrieveInvitesRequest, oidc.RetrieveInvitesResponse]
+	// AuthOIDCInviteDelete revokes invites.
+	AuthOIDCInviteDelete freighter.UnaryServer[oidc.DeleteInvitesRequest, struct{}]
+	// AuthOIDCInviteRedeem links a provider account through an invite and opens a
+	// session. It needs no session.
+	AuthOIDCInviteRedeem freighter.UnaryServer[oidc.RedeemInviteRequest, session.CreateResponse]
+	// AuthOIDCInviteRedeemWithPassword gives the invited user a password through an
+	// invite and opens a session. It needs no session.
+	AuthOIDCInviteRedeemWithPassword freighter.UnaryServer[
+		oidc.RedeemInviteWithPasswordRequest,
+		session.CreateResponse,
+	]
 	// AuthPasswordCreate gives the caller or another user its first password.
 	AuthPasswordCreate freighter.UnaryServer[password.CreateRequest, struct{}]
 	// AuthPasswordRetrieve lists passwords by subject or username, without hashes.
@@ -117,7 +142,16 @@ type Transport struct {
 	// CHANNEL
 	ChannelCreate   freighter.UnaryServer[channel.CreateRequest, channel.CreateResponse]
 	ChannelRetrieve freighter.UnaryServer[channel.RetrieveRequest, channel.RetrieveResponse]
-	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, struct{}]
+	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, channel.DeleteResponse]
+	// ImpactPlan returns what a change to records, such as a delete, a move, or a
+	// rename, would do.
+	ImpactPlan freighter.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]
+	// ImpactApply carries out a change to records with the caller's picks.
+	ImpactApply freighter.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]
+	// ImpactImportPlan returns what the import of the file of its body would do.
+	ImpactImportPlan freighter.UnaryServer[apiimpact.ImportFile, apiimpact.Response]
+	// ImpactImportApply imports the file of its body with the caller's picks.
+	ImpactImportApply freighter.UnaryServer[apiimpact.ImportFile, apiimpact.Response]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
 	ChannelCountLimited freighter.UnaryServer[
@@ -127,7 +161,7 @@ type Transport struct {
 	// ChannelDispatch applies actions to a channel.
 	ChannelDispatch freighter.UnaryServer[channel.DispatchRequest, channel.DispatchResponse]
 	// CONNECTIVITY
-	ConnectivityCheck freighter.UnaryServer[struct{}, connectivity.CheckResponse]
+	ConnectivityCheck freighter.UnaryServer[connectivity.CheckRequest, connectivity.CheckResponse]
 	// LICENSE
 	LicenseRetrieve   freighter.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]
 	LicenseActivate   freighter.UnaryServer[license.ActivateRequest, license.ActivateResponse]
@@ -151,7 +185,7 @@ type Transport struct {
 	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
 	KVDelete   freighter.UnaryServer[kv.DeleteRequest, struct{}]
 	// KVDispatch applies path actions to a range key-value pair.
-	KVDispatch freighter.UnaryServer[kv.DispatchRequest, struct{}]
+	KVDispatch freighter.UnaryServer[kv.DispatchRequest, kv.DispatchResponse]
 	// RESOURCE
 	ResourceSearch   freighter.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]
 	ResourceRetrieve freighter.UnaryServer[apiresource.RetrieveRequest, apiresource.RetrieveResponse]
@@ -204,6 +238,7 @@ type Transport struct {
 	ICDCreate   freighter.UnaryServer[icd.CreateRequest, icd.CreateResponse]
 	ICDRetrieve freighter.UnaryServer[icd.RetrieveRequest, icd.RetrieveResponse]
 	ICDCheck    freighter.UnaryServer[icd.CheckRequest, icd.CheckResponse]
+	ICDShapes   freighter.UnaryServer[icd.ShapesRequest, icd.ShapesResponse]
 	ICDDispatch freighter.UnaryServer[icd.DispatchRequest, icd.DispatchResponse]
 	ICDImport   freighter.UnaryServer[icd.ImportRequest, icd.ImportResponse]
 	ICDDelete   freighter.UnaryServer[icd.DeleteRequest, struct{}]
@@ -226,6 +261,21 @@ type Transport struct {
 	ColorDispatch freighter.UnaryServer[color.DispatchRequest, color.DispatchResponse]
 	// ColorRetrieveBuiltins returns the shipped values of the built-in named colors.
 	ColorRetrieveBuiltins freighter.UnaryServer[struct{}, color.RetrieveBuiltinsResponse]
+	// CALCULATION
+	CalculationCreate freighter.UnaryServer[
+		calculation.CreateRequest,
+		calculation.CreateResponse,
+	]
+	CalculationRetrieve freighter.UnaryServer[
+		calculation.RetrieveRequest,
+		calculation.RetrieveResponse,
+	]
+	CalculationDelete freighter.UnaryServer[calculation.DeleteRequest, struct{}]
+	// CalculationDispatch applies path actions to a calculation.
+	CalculationDispatch freighter.UnaryServer[
+		calculation.DispatchRequest,
+		calculation.DispatchResponse,
+	]
 	// ENUMERATION
 	EnumerationCreate freighter.UnaryServer[
 		enumeration.CreateRequest,
@@ -258,24 +308,15 @@ type Transport struct {
 	TaskDelete   freighter.UnaryServer[task.DeleteRequest, struct{}]
 	// TaskDispatch applies path actions to a task.
 	TaskDispatch freighter.UnaryServer[task.DispatchRequest, task.DispatchResponse]
-	// DEVICE
-	DeviceCreate   freighter.UnaryServer[device.CreateRequest, device.CreateResponse]
-	DeviceRetrieve freighter.UnaryServer[device.RetrieveRequest, device.RetrieveResponse]
-	DeviceDelete   freighter.UnaryServer[device.DeleteRequest, struct{}]
-	// DeviceDispatch applies actions to a device.
-	DeviceDispatch freighter.UnaryServer[device.DispatchRequest, device.DispatchResponse]
-
 	// NI DEVICE
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
-	NIDeviceUpdate   freighter.UnaryServer[nidevice.UpdateRequest, nidevice.UpdateResponse]
 	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, nidevice.DispatchResponse]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
 	NIChassisRetrieve freighter.UnaryServer[nichassis.RetrieveRequest, nichassis.RetrieveResponse]
-	NIChassisUpdate   freighter.UnaryServer[nichassis.UpdateRequest, nichassis.UpdateResponse]
 	NIChassisDispatch freighter.UnaryServer[nichassis.DispatchRequest, nichassis.DispatchResponse]
 	NIChassisDelete   freighter.UnaryServer[nichassis.DeleteRequest, struct{}]
 
@@ -309,14 +350,12 @@ type Transport struct {
 	// ETHERCAT MASTER
 	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
 	EtherCATMasterRetrieve freighter.UnaryServer[ethercatmaster.RetrieveRequest, ethercatmaster.RetrieveResponse]
-	EtherCATMasterUpdate   freighter.UnaryServer[ethercatmaster.UpdateRequest, struct{}]
 	EtherCATMasterDispatch freighter.UnaryServer[ethercatmaster.DispatchRequest, ethercatmaster.DispatchResponse]
 	EtherCATMasterDelete   freighter.UnaryServer[ethercatmaster.DeleteRequest, struct{}]
 
 	// ETHERCAT SLAVE
 	EtherCATSlaveCreate   freighter.UnaryServer[ethercatslave.CreateRequest, ethercatslave.CreateResponse]
 	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
-	EtherCATSlaveUpdate   freighter.UnaryServer[ethercatslave.UpdateRequest, struct{}]
 	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, ethercatslave.DispatchResponse]
 	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
 
@@ -368,6 +407,66 @@ type Transport struct {
 	ModbusServerDispatch freighter.UnaryServer[modbusserver.DispatchRequest, struct{}]
 	ModbusServerDelete   freighter.UnaryServer[modbusserver.DeleteRequest, struct{}]
 
+	// TCP SERVER
+	TCPServerCreate freighter.UnaryServer[
+		tcpserver.CreateRequest,
+		tcpserver.CreateResponse,
+	]
+	TCPServerRetrieve freighter.UnaryServer[
+		tcpserver.RetrieveRequest,
+		tcpserver.RetrieveResponse,
+	]
+	TCPServerDispatch freighter.UnaryServer[tcpserver.DispatchRequest, struct{}]
+	TCPServerDelete   freighter.UnaryServer[tcpserver.DeleteRequest, struct{}]
+
+	// UDP SOCKET
+	UDPSocketCreate freighter.UnaryServer[
+		udpsocket.CreateRequest,
+		udpsocket.CreateResponse,
+	]
+	UDPSocketRetrieve freighter.UnaryServer[
+		udpsocket.RetrieveRequest,
+		udpsocket.RetrieveResponse,
+	]
+	UDPSocketDispatch freighter.UnaryServer[udpsocket.DispatchRequest, struct{}]
+	UDPSocketDelete   freighter.UnaryServer[udpsocket.DeleteRequest, struct{}]
+
+	// SERIAL PORT
+	SerialPortCreate freighter.UnaryServer[
+		serialport.CreateRequest,
+		serialport.CreateResponse,
+	]
+	SerialPortRetrieve freighter.UnaryServer[
+		serialport.RetrieveRequest,
+		serialport.RetrieveResponse,
+	]
+	SerialPortDispatch freighter.UnaryServer[serialport.DispatchRequest, struct{}]
+	SerialPortDelete   freighter.UnaryServer[serialport.DeleteRequest, struct{}]
+
+	// CAN BUS
+	CANBusCreate   freighter.UnaryServer[canbus.CreateRequest, canbus.CreateResponse]
+	CANBusRetrieve freighter.UnaryServer[
+		canbus.RetrieveRequest,
+		canbus.RetrieveResponse,
+	]
+	CANBusDispatch freighter.UnaryServer[canbus.DispatchRequest, struct{}]
+	CANBusDelete   freighter.UnaryServer[canbus.DeleteRequest, struct{}]
+
+	// WEBSOCKET SERVER
+	WebSocketServerCreate freighter.UnaryServer[
+		websocketserver.CreateRequest,
+		websocketserver.CreateResponse,
+	]
+	WebSocketServerRetrieve freighter.UnaryServer[
+		websocketserver.RetrieveRequest,
+		websocketserver.RetrieveResponse,
+	]
+	WebSocketServerDispatch freighter.UnaryServer[
+		websocketserver.DispatchRequest,
+		struct{},
+	]
+	WebSocketServerDelete freighter.UnaryServer[websocketserver.DeleteRequest, struct{}]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -386,6 +485,7 @@ type Transport struct {
 	ArcCreate            freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
 	ArcDelete            freighter.UnaryServer[arc.DeleteRequest, struct{}]
 	ArcRetrieve          freighter.UnaryServer[arc.RetrieveRequest, arc.RetrieveResponse]
+	ArcCalculations      freighter.UnaryServer[arc.CalculationsRequest, arc.CalculationsResponse]
 	ArcDispatch          freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
 	ArcUpdateTask        freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
 	ArcRetrieveDirectory freighter.UnaryServer[arcdirectory.RetrieveRequest, arcdirectory.RetrieveResponse]
@@ -399,7 +499,6 @@ type Transport struct {
 	ViewDelete   freighter.UnaryServer[view.DeleteRequest, struct{}]
 	// SECRET
 	SecretCreate   freighter.UnaryServer[secret.CreateRequest, secret.CreateResponse]
-	SecretSet      freighter.UnaryServer[secret.SetRequest, secret.SetResponse]
 	SecretRetrieve freighter.UnaryServer[secret.RetrieveRequest, secret.RetrieveResponse]
 	SecretDelete   freighter.UnaryServer[secret.DeleteRequest, struct{}]
 	// SecretDispatch applies path actions to a secret.
@@ -408,7 +507,6 @@ type Transport struct {
 	SecretResolve     freighter.UnaryServer[secret.ResolveRequest, secret.ResolveResponse]
 	// CERTIFICATE
 	CertificateCreate   freighter.UnaryServer[certificate.CreateRequest, certificate.CreateResponse]
-	CertificateSet      freighter.UnaryServer[certificate.SetRequest, certificate.SetResponse]
 	CertificateRetrieve freighter.UnaryServer[certificate.RetrieveRequest, certificate.RetrieveResponse]
 	CertificateDelete   freighter.UnaryServer[certificate.DeleteRequest, struct{}]
 	// CertificateDispatch applies path actions to a certificate.
@@ -433,6 +531,7 @@ type Layer struct {
 	User         *user.Service
 	Framer       *framer.Service
 	Channel      *channel.Service
+	Impact       *apiimpact.Service
 	Control      *control.Service
 	Connectivity *connectivity.Service
 	License      *license.Service
@@ -444,7 +543,7 @@ type Layer struct {
 	Auth         *auth.Service
 	// Session logs in and lists, renews, and ends sessions.
 	Session *session.Service
-	// APIKey creates, lists, and deletes API keys.
+	// APIKey creates, lists, rotates, and deletes API keys.
 	APIKey *apikey.Service
 	// Password creates, sets, renames, and lists passwords.
 	Password *password.Service
@@ -460,9 +559,9 @@ type Layer struct {
 	Label          *label.Service
 	Color          *color.Service
 	Enumeration    *enumeration.Service
+	Calculation    *calculation.Service
 	Rack           *rack.Service
 	Task           *task.Service
-	Device         *device.Service
 	NIDevice       *nidevice.Service
 	NIChassis      *nichassis.Service
 	ModbusServer   *modbusserver.Service
@@ -480,9 +579,15 @@ type Layer struct {
 	ImEx           *imex.Service
 	Batch          *batch.Service
 	binder         *bind.Service
+	namer          *channel.Namer
 	config         config.LayerConfig
 
 	SiftEnvironment *environment.Service
+	TCPServer       *tcpserver.Service
+	UDPSocket       *udpsocket.Service
+	SerialPort      *serialport.Service
+	CANBus          *canbus.Service
+	WebSocketServer *websocketserver.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -495,32 +600,42 @@ func (l *Layer) BindTo(t Transport) {
 		instrumentation = lo.Must(
 			alamos.Middleware(alamos.Config{Instrumentation: l.config.Instrumentation}),
 		)
-		rec      = recovery.Middleware(l.config.Instrumentation)
+		rec      = recovery.Middleware(l.config.Instrumentation, fault.Guard{})
 		gate     = license.Middleware(l.config.Service.License)
 		restrict = restrictMiddleware(
 			l.config.Distribution.DB,
 			l.config.Service.Resource,
 			l.config.Service.RBAC,
+			l.config.Service.TaskHolders,
 		)
+		names              = channelNamesMiddleware(l.namer)
 		insecureMiddleware = []freighter.Middleware{rec, instrumentation}
 		secureMiddleware   = append(slices.Clone(insecureMiddleware), tk)
-		gatedMiddleware    = append(slices.Clone(secureMiddleware), gate, restrict)
+		gatedMiddleware    = append(
+			slices.Clone(secureMiddleware),
+			gate,
+			restrict,
+			names,
+		)
 	)
 
 	freighter.UseOnAll(
 		insecureMiddleware,
 		t.AuthMethods,
 		t.AuthSessionCreate,
+		t.AuthOIDCInviteRedeem,
+		t.AuthOIDCInviteRedeemWithPassword,
 		t.ConnectivityCheck,
 	)
 
-	// Session upkeep skips the gate so a client can renew and log out of an unlicensed
-	// Core.
+	// Session and key upkeep skip the gate so a client can renew its session or key and
+	// log out of an unlicensed Core.
 	freighter.UseOnAll(
 		secureMiddleware,
 		t.AuthSessionRenew,
 		t.AuthSessionRetrieve,
 		t.AuthSessionDelete,
+		t.AuthAPIKeyRotate,
 	)
 
 	// The license endpoints skip the gate so an unlicensed Core can be activated.
@@ -535,13 +650,15 @@ func (l *Layer) BindTo(t Transport) {
 		gatedMiddleware,
 
 		// AUTH
-		t.AuthChangePassword,
 		t.AuthAPIKeyCreate,
 		t.AuthAPIKeyRetrieve,
 		t.AuthAPIKeyDelete,
 		t.AuthOIDCLink,
 		t.AuthOIDCRetrieve,
 		t.AuthOIDCUnlink,
+		t.AuthOIDCInviteCreate,
+		t.AuthOIDCInviteRetrieve,
+		t.AuthOIDCInviteDelete,
 		t.AuthPasswordCreate,
 		t.AuthPasswordRetrieve,
 		t.AuthPasswordDispatch,
@@ -557,6 +674,10 @@ func (l *Layer) BindTo(t Transport) {
 		t.ChannelCreate,
 		t.ChannelRetrieve,
 		t.ChannelDelete,
+		t.ImpactPlan,
+		t.ImpactApply,
+		t.ImpactImportPlan,
+		t.ImpactImportApply,
 		t.ChannelCountLimited,
 		t.ChannelDispatch,
 
@@ -626,6 +747,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ICDCreate,
 		t.ICDRetrieve,
 		t.ICDCheck,
+		t.ICDShapes,
 		t.ICDDispatch,
 		t.ICDImport,
 		t.ICDDelete,
@@ -661,6 +783,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.ColorDispatch,
 		t.ColorRetrieveBuiltins,
 
+		// CALCULATION
+		t.CalculationCreate,
+		t.CalculationRetrieve,
+		t.CalculationDelete,
+		t.CalculationDispatch,
+
 		// ENUMERATION
 		t.EnumerationCreate,
 		t.EnumerationRetrieve,
@@ -681,23 +809,15 @@ func (l *Layer) BindTo(t Transport) {
 		t.TaskDelete,
 		t.TaskDispatch,
 
-		// DEVICE
-		t.DeviceCreate,
-		t.DeviceRetrieve,
-		t.DeviceDelete,
-		t.DeviceDispatch,
-
 		// NI DEVICE
 		t.NIDeviceCreate,
 		t.NIDeviceRetrieve,
-		t.NIDeviceUpdate,
 		t.NIDeviceDispatch,
 		t.NIDeviceDelete,
 
 		// NI CHASSIS
 		t.NIChassisCreate,
 		t.NIChassisRetrieve,
-		t.NIChassisUpdate,
 		t.NIChassisDispatch,
 		t.NIChassisDelete,
 
@@ -738,13 +858,11 @@ func (l *Layer) BindTo(t Transport) {
 		// ETHERCAT MASTER
 		t.EtherCATMasterCreate,
 		t.EtherCATMasterRetrieve,
-		t.EtherCATMasterUpdate,
 		t.EtherCATMasterDispatch,
 		t.EtherCATMasterDelete,
 		// ETHERCAT SLAVE
 		t.EtherCATSlaveCreate,
 		t.EtherCATSlaveRetrieve,
-		t.EtherCATSlaveUpdate,
 		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
 
@@ -753,6 +871,36 @@ func (l *Layer) BindTo(t Transport) {
 		t.SiftEnvironmentRetrieve,
 		t.SiftEnvironmentDispatch,
 		t.SiftEnvironmentDelete,
+
+		// TCP SERVER
+		t.TCPServerCreate,
+		t.TCPServerRetrieve,
+		t.TCPServerDispatch,
+		t.TCPServerDelete,
+
+		// UDP SOCKET
+		t.UDPSocketCreate,
+		t.UDPSocketRetrieve,
+		t.UDPSocketDispatch,
+		t.UDPSocketDelete,
+
+		// SERIAL PORT
+		t.SerialPortCreate,
+		t.SerialPortRetrieve,
+		t.SerialPortDispatch,
+		t.SerialPortDelete,
+
+		// CAN BUS
+		t.CANBusCreate,
+		t.CANBusRetrieve,
+		t.CANBusDispatch,
+		t.CANBusDelete,
+
+		// WEBSOCKET SERVER
+		t.WebSocketServerCreate,
+		t.WebSocketServerRetrieve,
+		t.WebSocketServerDispatch,
+		t.WebSocketServerDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -777,7 +925,6 @@ func (l *Layer) BindTo(t Transport) {
 
 		// SECRET
 		t.SecretCreate,
-		t.SecretSet,
 		t.SecretRetrieve,
 		t.SecretDelete,
 		t.SecretDispatch,
@@ -786,7 +933,6 @@ func (l *Layer) BindTo(t Transport) {
 
 		// CERTIFICATE
 		t.CertificateCreate,
-		t.CertificateSet,
 		t.CertificateRetrieve,
 		t.CertificateDelete,
 		t.CertificateDispatch,
@@ -796,6 +942,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ArcCreate,
 		t.ArcDelete,
 		t.ArcRetrieve,
+		t.ArcCalculations,
 		t.ArcDispatch,
 		t.ArcUpdateTask,
 		t.ArcRetrieveDirectory,
@@ -816,55 +963,62 @@ func (l *Layer) BindTo(t Transport) {
 
 	// AUTH
 	t.AuthMethods.BindHandler(l.Auth.Methods)
-	t.AuthChangePassword.BindHandler(bind.WritePrepared(
-		l.binder,
-		l.Password.PrepareChange,
-		l.Password.Change,
-	))
 	t.AuthSessionCreate.BindHandler(l.Session.Create)
 	t.AuthSessionRenew.BindHandler(l.Session.Renew)
-	t.AuthSessionRetrieve.BindHandler(bind.Read(l.binder, func(
+	bind.Retrieve(l.binder, t.AuthSessionRetrieve, func(
 		ctx context.Context,
 		snap bind.Snapshot,
 		req session.RetrieveRequest,
 	) (session.RetrieveResponse, error) {
 		return l.Session.Retrieve(ctx, snap, req)
-	}))
+	})
 	t.AuthSessionDelete.BindHandler(bind.Write(l.binder, l.Session.Delete))
-	t.AuthAPIKeyCreate.BindHandler(bind.Write(l.binder, l.APIKey.Create))
-	t.AuthAPIKeyRetrieve.BindHandler(bind.Read(l.binder, func(
+	bind.Create(l.binder, t.AuthAPIKeyCreate, l.APIKey.Create, l.APIKey.Replay())
+	bind.Retrieve(l.binder, t.AuthAPIKeyRetrieve, func(
 		ctx context.Context,
 		snap bind.Snapshot,
 		req apikey.RetrieveRequest,
 	) (apikey.RetrieveResponse, error) {
 		return l.APIKey.Retrieve(ctx, snap, req)
-	}))
+	})
 	t.AuthAPIKeyDelete.BindHandler(bind.Write(l.binder, l.APIKey.Delete))
+	t.AuthAPIKeyRotate.BindHandler(bind.Write(l.binder, l.APIKey.Rotate))
 	t.AuthOIDCLink.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.OIDC.PrepareLink,
 		l.OIDC.Link,
 	))
-	t.AuthOIDCRetrieve.BindHandler(bind.Read(l.binder, func(
+	bind.Retrieve(l.binder, t.AuthOIDCRetrieve, func(
 		ctx context.Context,
 		snap bind.Snapshot,
 		req oidc.RetrieveRequest,
 	) (oidc.RetrieveResponse, error) {
 		return l.OIDC.Retrieve(ctx, snap, req)
-	}))
+	})
 	t.AuthOIDCUnlink.BindHandler(bind.Write(l.binder, l.OIDC.Unlink))
+	t.AuthOIDCInviteCreate.BindHandler(bind.Write(l.binder, l.OIDC.CreateInvite))
+	bind.Retrieve(l.binder, t.AuthOIDCInviteRetrieve, func(
+		ctx context.Context,
+		snap bind.Snapshot,
+		req oidc.RetrieveInvitesRequest,
+	) (oidc.RetrieveInvitesResponse, error) {
+		return l.OIDC.RetrieveInvites(ctx, snap, req)
+	})
+	t.AuthOIDCInviteDelete.BindHandler(bind.Write(l.binder, l.OIDC.DeleteInvites))
+	t.AuthOIDCInviteRedeem.BindHandler(l.OIDC.RedeemInvite)
+	t.AuthOIDCInviteRedeemWithPassword.BindHandler(l.OIDC.RedeemInviteWithPassword)
 	t.AuthPasswordCreate.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.Password.PrepareCreate,
 		l.Password.Create,
 	))
-	t.AuthPasswordRetrieve.BindHandler(bind.Read(l.binder, func(
+	bind.Retrieve(l.binder, t.AuthPasswordRetrieve, func(
 		ctx context.Context,
 		snap bind.Snapshot,
 		req password.RetrieveRequest,
 	) (password.RetrieveResponse, error) {
 		return l.Password.Retrieve(ctx, snap, snap.Allowed, req)
-	}))
+	})
 	t.AuthPasswordDispatch.BindHandler(bind.Write(l.binder, l.Password.Dispatch))
 	t.AuthPasswordSet.BindHandler(bind.WritePrepared(
 		l.binder,
@@ -873,25 +1027,40 @@ func (l *Layer) BindTo(t Transport) {
 	))
 
 	// LICENSE
-	t.LicenseRetrieve.BindHandler(bind.Read(l.binder, l.License.Retrieve))
+	bind.Retrieve(l.binder, t.LicenseRetrieve, l.License.Retrieve)
 	t.LicenseActivate.BindHandler(l.License.Activate)
 	t.LicenseDeactivate.BindHandler(l.License.Deactivate)
 
 	// USER
-	t.UserCreate.BindHandler(
-		bind.Write(l.binder, l.User.Create),
-	)
+	bind.Create(l.binder, t.UserCreate, l.User.Create, l.User.Replay())
 	t.UserDelete.BindHandler(bind.Write(l.binder, l.User.Delete))
-	t.UserRetrieve.BindHandler(bind.Read(l.binder, l.User.Retrieve))
+	bind.Retrieve(l.binder, t.UserRetrieve, l.User.Retrieve)
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
-	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
+	bind.Create(
+		l.binder,
+		t.ChannelCreate,
+		l.Channel.Create,
+		l.Channel.Replay(),
+	)
+	bind.Retrieve(l.binder, t.ChannelRetrieve, l.Channel.Retrieve)
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
-	t.ChannelCountLimited.BindHandler(bind.Read(l.binder, l.Channel.CountLimited))
-	t.ChannelDispatch.BindHandler(bind.Write(l.binder, l.Channel.Dispatch))
+	bind.RetrieveHandler(l.binder, t.ImpactPlan, l.Impact.PlanHandler(l.binder))
+	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactImportPlan,
+		l.Impact.ImportPlanHandler(l.binder),
+	)
+	t.ImpactImportApply.BindHandler(l.Impact.ImportApplyHandler(l.binder))
+	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
+	t.ChannelDispatch.BindHandler(bind.WritePrepared(
+		l.binder,
+		l.Channel.PrepareDispatch,
+		l.Channel.DispatchPrepared,
+	))
 
 	// FRAME
 	t.FrameWriter.BindHandler(l.Framer.Write)
@@ -902,57 +1071,72 @@ func (l *Layer) BindTo(t Transport) {
 	t.FrameRead.BindHandler(l.Framer.Read)
 
 	// CONTROL
-	t.ControlRetrieve.BindHandler(bind.Read(l.binder, l.Control.Retrieve))
+	bind.Retrieve(l.binder, t.ControlRetrieve, l.Control.Retrieve)
 
 	// RESOURCE
-	t.ResourceSearch.BindHandler(bind.Read(l.binder, l.Resource.Search))
-	t.ResourceRetrieve.BindHandler(bind.Read(l.binder, l.Resource.Retrieve))
+	bind.Retrieve(l.binder, t.ResourceSearch, l.Resource.Search)
+	bind.Retrieve(l.binder, t.ResourceRetrieve, l.Resource.Retrieve)
 
 	// GROUP
-	t.GroupCreate.BindHandler(bind.Write(l.binder, l.Group.Create))
+	bind.Create(l.binder, t.GroupCreate, l.Group.Create, l.Group.Replay())
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
-	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
-	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
+	t.GroupDispatch.BindHandler(
+		bind.WritePrepared(l.binder, l.Group.PrepareDispatch, l.Group.DispatchPrepared),
+	)
+	bind.Retrieve(l.binder, t.GroupRetrieve, l.Group.Retrieve)
 
 	// BATCH
-	t.Batch.BindHandler(bind.Write(l.binder, l.Batch.Exec))
+	// A group dispatch in a batch runs the text pass with no prepared pass, so every
+	// batch first brings the text index up to date, outside the transaction.
+	t.Batch.BindHandler(bind.WritePrepared(
+		l.binder,
+		func(ctx context.Context, _ batch.ExecRequest) (struct{}, error) {
+			return struct{}{}, l.config.Service.Tree.Refresh(ctx)
+		},
+		func(
+			ctx context.Context,
+			tx gorp.Tx,
+			req batch.ExecRequest,
+			_ struct{},
+		) (batch.ExecResponse, error) {
+			return l.Batch.Exec(ctx, tx, req)
+		},
+	))
 
 	// RANGE
-	t.RangeRetrieve.BindHandler(bind.Read(l.binder, l.Range.Retrieve))
-	t.RangeCreate.BindHandler(bind.Write(l.binder, l.Range.Create))
+	bind.Retrieve(l.binder, t.RangeRetrieve, l.Range.Retrieve)
+	bind.Create(l.binder, t.RangeCreate, l.Range.Create, l.Range.Replay())
 	t.RangeDelete.BindHandler(bind.Write(l.binder, l.Range.Delete))
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
 
 	// KV
 	t.KVCreate.BindHandler(bind.Write(l.binder, l.KV.Create))
-	t.KVRetrieve.BindHandler(bind.Read(l.binder, l.KV.Retrieve))
+	bind.Retrieve(l.binder, t.KVRetrieve, l.KV.Retrieve)
 	t.KVDelete.BindHandler(bind.Write(l.binder, l.KV.Delete))
 	t.KVDispatch.BindHandler(bind.Write(l.binder, l.KV.Dispatch))
 
 	// PROJECT
-	t.ProjectCreate.BindHandler(bind.Write(l.binder, l.Project.Create))
+	bind.Create(l.binder, t.ProjectCreate, l.Project.Create, l.Project.Replay())
 	t.ProjectDelete.BindHandler(bind.Write(l.binder, l.Project.Delete))
-	t.ProjectRetrieve.BindHandler(bind.Read(l.binder, l.Project.Retrieve))
+	bind.Retrieve(l.binder, t.ProjectRetrieve, l.Project.Retrieve)
 	t.ProjectDispatch.BindHandler(bind.Write(l.binder, l.Project.Dispatch))
-	t.ProjectExport.BindHandler(bind.Read(l.binder, l.Project.Export))
+	bind.Retrieve(l.binder, t.ProjectExport, l.Project.Export)
 	t.ProjectImport.BindHandler(
 		bind.WritePrepared(l.binder, l.Project.PrepareImport, l.Project.Import),
 	)
 
 	// SCHEMATIC
-	t.SchematicCreate.BindHandler(bind.Write(l.binder, l.Schematic.Create))
-	t.SchematicRetrieve.BindHandler(bind.Read(l.binder, l.Schematic.Retrieve))
+	bind.Create(l.binder, t.SchematicCreate, l.Schematic.Create, l.Schematic.Replay())
+	bind.Retrieve(l.binder, t.SchematicRetrieve, l.Schematic.Retrieve)
 	t.SchematicDelete.BindHandler(bind.Write(l.binder, l.Schematic.Delete))
 	t.SchematicDispatch.BindHandler(bind.Write(l.binder, l.Schematic.Dispatch))
 
 	// SCHEMATIC SYMBOL
 	t.SchematicSymbolCreate.BindHandler(bind.Write(l.binder, l.Symbol.Create))
-	t.SchematicSymbolRetrieve.BindHandler(bind.Read(l.binder, l.Symbol.Retrieve))
+	bind.Retrieve(l.binder, t.SchematicSymbolRetrieve, l.Symbol.Retrieve)
 	t.SchematicSymbolDelete.BindHandler(bind.Write(l.binder, l.Symbol.Delete))
 	t.SchematicSymbolDispatch.BindHandler(bind.Write(l.binder, l.Symbol.Dispatch))
-	t.SchematicSymbolExportGroup.BindHandler(
-		bind.Read(l.binder, l.Symbol.ExportGroup),
-	)
+	bind.Retrieve(l.binder, t.SchematicSymbolExportGroup, l.Symbol.ExportGroup)
 	t.SchematicSymbolImportGroup.BindHandler(
 		bind.Write(l.binder, l.Symbol.ImportGroup),
 	)
@@ -962,150 +1146,197 @@ func (l *Layer) BindTo(t Transport) {
 	t.SchematicSymbolRetrieveBuiltins.BindHandler(l.Symbol.RetrieveBuiltins)
 
 	// LINE PLOT
-	t.LinePlotCreate.BindHandler(bind.Write(l.binder, l.LinePlot.Create))
+	bind.Create(l.binder, t.LinePlotCreate, l.LinePlot.Create, l.LinePlot.Replay())
 	t.LinePlotDispatch.BindHandler(bind.Write(l.binder, l.LinePlot.Dispatch))
-	t.LinePlotRetrieve.BindHandler(bind.Read(l.binder, l.LinePlot.Retrieve))
+	bind.Retrieve(l.binder, t.LinePlotRetrieve, l.LinePlot.Retrieve)
 	t.LinePlotDelete.BindHandler(bind.Write(l.binder, l.LinePlot.Delete))
 
 	// ICD
-	t.ICDCreate.BindHandler(bind.Write(l.binder, l.ICD.Create))
-	t.ICDRetrieve.BindHandler(bind.Read(l.binder, l.ICD.Retrieve))
-	t.ICDCheck.BindHandler(bind.Read(l.binder, l.ICD.Check))
+	bind.Create(l.binder, t.ICDCreate, l.ICD.Create, l.ICD.Replay())
+	bind.Retrieve(l.binder, t.ICDRetrieve, l.ICD.Retrieve)
+	bind.Retrieve(l.binder, t.ICDCheck, l.ICD.Check)
+	t.ICDShapes.BindHandler(l.ICD.Shapes)
 	t.ICDDispatch.BindHandler(bind.Write(l.binder, l.ICD.Dispatch))
 	t.ICDImport.BindHandler(bind.Write(l.binder, l.ICD.Import))
 	t.ICDDelete.BindHandler(bind.Write(l.binder, l.ICD.Delete))
 
 	// PANEL
-	t.PanelCreate.BindHandler(bind.Write(l.binder, l.Panel.Create))
-	t.PanelRetrieve.BindHandler(bind.Read(l.binder, l.Panel.Retrieve))
+	bind.Create(l.binder, t.PanelCreate, l.Panel.Create, l.Panel.Replay())
+	bind.Retrieve(l.binder, t.PanelRetrieve, l.Panel.Retrieve)
 	t.PanelDelete.BindHandler(bind.Write(l.binder, l.Panel.Delete))
 	t.PanelDispatch.BindHandler(bind.Write(l.binder, l.Panel.Dispatch))
 
 	// LOG
-	t.LogCreate.BindHandler(bind.Write(l.binder, l.Log.Create))
-	t.LogRetrieve.BindHandler(bind.Read(l.binder, l.Log.Retrieve))
+	bind.Create(l.binder, t.LogCreate, l.Log.Create, l.Log.Replay())
+	bind.Retrieve(l.binder, t.LogRetrieve, l.Log.Retrieve)
 	t.LogDelete.BindHandler(bind.Write(l.binder, l.Log.Delete))
 	t.LogDispatch.BindHandler(bind.Write(l.binder, l.Log.Dispatch))
 
 	// TABLE
-	t.TableCreate.BindHandler(bind.Write(l.binder, l.Table.Create))
-	t.TableRetrieve.BindHandler(bind.Read(l.binder, l.Table.Retrieve))
+	bind.Create(l.binder, t.TableCreate, l.Table.Create, l.Table.Replay())
+	bind.Retrieve(l.binder, t.TableRetrieve, l.Table.Retrieve)
 	t.TableDelete.BindHandler(bind.Write(l.binder, l.Table.Delete))
 	t.TableDispatch.BindHandler(bind.Write(l.binder, l.Table.Dispatch))
 
 	// LABEL
-	t.LabelCreate.BindHandler(bind.Write(l.binder, l.Label.Create))
-	t.LabelRetrieve.BindHandler(bind.Read(l.binder, l.Label.Retrieve))
+	bind.Create(l.binder, t.LabelCreate, l.Label.Create, l.Label.Replay())
+	bind.Retrieve(l.binder, t.LabelRetrieve, l.Label.Retrieve)
 	t.LabelDelete.BindHandler(bind.Write(l.binder, l.Label.Delete))
 	t.LabelDispatch.BindHandler(bind.Write(l.binder, l.Label.Dispatch))
 
 	// COLOR
-	t.ColorCreate.BindHandler(bind.Write(l.binder, l.Color.Create))
-	t.ColorRetrieve.BindHandler(bind.Read(l.binder, l.Color.Retrieve))
+	bind.Create(l.binder, t.ColorCreate, l.Color.Create, l.Color.Replay())
+	bind.Retrieve(l.binder, t.ColorRetrieve, l.Color.Retrieve)
 	t.ColorDelete.BindHandler(bind.Write(l.binder, l.Color.Delete))
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))
 	t.ColorRetrieveBuiltins.BindHandler(l.Color.RetrieveBuiltins)
 
+	// CALCULATION
+	t.CalculationCreate.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Calculation.Create),
+	)
+	bind.Retrieve(l.binder, t.CalculationRetrieve, l.Calculation.Retrieve)
+	t.CalculationDelete.BindHandler(bind.Write(l.binder, l.Calculation.Delete))
+	t.CalculationDispatch.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Calculation.Dispatch),
+	)
+
 	// ENUMERATION
-	t.EnumerationCreate.BindHandler(bind.Write(l.binder, l.Enumeration.Create))
-	t.EnumerationRetrieve.BindHandler(bind.Read(l.binder, l.Enumeration.Retrieve))
+	bind.Create(
+		l.binder,
+		t.EnumerationCreate,
+		l.Enumeration.Create,
+		l.Enumeration.Replay(),
+	)
+	bind.Retrieve(l.binder, t.EnumerationRetrieve, l.Enumeration.Retrieve)
 	t.EnumerationDelete.BindHandler(bind.Write(l.binder, l.Enumeration.Delete))
 	t.EnumerationReplace.BindHandler(bind.Write(l.binder, l.Enumeration.Replace))
 	t.EnumerationDispatch.BindHandler(bind.Write(l.binder, l.Enumeration.Dispatch))
 	t.EnumerationRetrieveBuiltins.BindHandler(l.Enumeration.RetrieveBuiltins)
 
 	// RACK
-	t.RackCreate.BindHandler(bind.Write(l.binder, l.Rack.Create))
-	t.RackRetrieve.BindHandler(bind.Read(l.binder, l.Rack.Retrieve))
+	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
+	bind.Retrieve(l.binder, t.RackRetrieve, l.Rack.Retrieve)
 	t.RackDelete.BindHandler(bind.Write(l.binder, l.Rack.Delete))
 	t.RackDispatch.BindHandler(bind.Write(l.binder, l.Rack.Dispatch))
 
 	// TASK
-	t.TaskCreate.BindHandler(bind.Write(l.binder, l.Task.Create))
-	t.TaskRetrieve.BindHandler(bind.Read(l.binder, l.Task.Retrieve))
+	bind.Create(l.binder, t.TaskCreate, l.Task.Create, l.Task.Replay())
+	bind.Retrieve(l.binder, t.TaskRetrieve, l.Task.Retrieve)
 	t.TaskDelete.BindHandler(
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
 	)
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
 
-	// DEVICE
-	t.DeviceCreate.BindHandler(bind.Write(l.binder, l.Device.Create))
-	t.DeviceRetrieve.BindHandler(bind.Read(l.binder, l.Device.Retrieve))
-	t.DeviceDelete.BindHandler(bind.Write(l.binder, l.Device.Delete))
-	t.DeviceDispatch.BindHandler(bind.Write(l.binder, l.Device.Dispatch))
-
 	// NI DEVICE
-	t.NIDeviceCreate.BindHandler(bind.Write(l.binder, l.NIDevice.Create))
-	t.NIDeviceRetrieve.BindHandler(bind.Read(l.binder, l.NIDevice.Retrieve))
-	t.NIDeviceUpdate.BindHandler(bind.Write(l.binder, l.NIDevice.Update))
+	bind.Create(l.binder, t.NIDeviceCreate, l.NIDevice.Create, l.NIDevice.Replay())
+	bind.Retrieve(l.binder, t.NIDeviceRetrieve, l.NIDevice.Retrieve)
 	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
 
 	// NI CHASSIS
-	t.NIChassisCreate.BindHandler(bind.Write(l.binder, l.NIChassis.Create))
-	t.NIChassisRetrieve.BindHandler(bind.Read(l.binder, l.NIChassis.Retrieve))
-	t.NIChassisUpdate.BindHandler(bind.Write(l.binder, l.NIChassis.Update))
+	bind.Create(l.binder, t.NIChassisCreate, l.NIChassis.Create, l.NIChassis.Replay())
+	bind.Retrieve(l.binder, t.NIChassisRetrieve, l.NIChassis.Retrieve)
 	t.NIChassisDispatch.BindHandler(bind.Write(l.binder, l.NIChassis.Dispatch))
 	t.NIChassisDelete.BindHandler(bind.Write(l.binder, l.NIChassis.Delete))
 
 	// OPC UA SERVER
-	t.OPCUAServerCreate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Create))
-	t.OPCUAServerRetrieve.BindHandler(bind.Read(l.binder, l.OPCUAServer.Retrieve))
+	bind.Create(
+		l.binder,
+		t.OPCUAServerCreate,
+		l.OPCUAServer.Create,
+		l.OPCUAServer.Replay(),
+	)
+	bind.Retrieve(l.binder, t.OPCUAServerRetrieve, l.OPCUAServer.Retrieve)
 	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
 	// KAFKA CLUSTER
-	t.KafkaClusterCreate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Create))
-	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
+	bind.Create(
+		l.binder,
+		t.KafkaClusterCreate,
+		l.KafkaCluster.Create,
+		l.KafkaCluster.Replay(),
+	)
+	bind.Retrieve(l.binder, t.KafkaClusterRetrieve, l.KafkaCluster.Retrieve)
 	t.KafkaClusterDispatch.BindHandler(bind.Write(l.binder, l.KafkaCluster.Dispatch))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
 
 	// MODBUS SERVER
-	t.ModbusServerCreate.BindHandler(bind.Write(l.binder, l.ModbusServer.Create))
-	t.ModbusServerRetrieve.BindHandler(bind.Read(l.binder, l.ModbusServer.Retrieve))
+	bind.Create(
+		l.binder,
+		t.ModbusServerCreate,
+		l.ModbusServer.Create,
+		l.ModbusServer.Replay(),
+	)
+	bind.Retrieve(l.binder, t.ModbusServerRetrieve, l.ModbusServer.Retrieve)
 	t.ModbusServerDispatch.BindHandler(bind.Write(l.binder, l.ModbusServer.Dispatch))
 	t.ModbusServerDelete.BindHandler(bind.Write(l.binder, l.ModbusServer.Delete))
 
 	// HTTP SERVER
-	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
-	t.HTTPServerRetrieve.BindHandler(bind.Read(l.binder, l.HTTPServer.Retrieve))
+	bind.Create(
+		l.binder,
+		t.HTTPServerCreate,
+		l.HTTPServer.Create,
+		l.HTTPServer.Replay(),
+	)
+	bind.Retrieve(l.binder, t.HTTPServerRetrieve, l.HTTPServer.Retrieve)
 	t.HTTPServerDispatch.BindHandler(bind.Write(l.binder, l.HTTPServer.Dispatch))
 	t.HTTPServerDelete.BindHandler(bind.Write(l.binder, l.HTTPServer.Delete))
 
 	// LABJACK DEVICE
-	t.LabJackDeviceCreate.BindHandler(bind.Write(l.binder, l.LabJackDevice.Create))
-	t.LabJackDeviceRetrieve.BindHandler(bind.Read(l.binder, l.LabJackDevice.Retrieve))
+	bind.Create(
+		l.binder,
+		t.LabJackDeviceCreate,
+		l.LabJackDevice.Create,
+		l.LabJackDevice.Replay(),
+	)
+	bind.Retrieve(l.binder, t.LabJackDeviceRetrieve, l.LabJackDevice.Retrieve)
 	t.LabJackDeviceDispatch.BindHandler(
 		bind.Write(l.binder, l.LabJackDevice.Dispatch),
 	)
 	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
 	// MQTT BROKER
-	t.MQTTBrokerCreate.BindHandler(bind.Write(l.binder, l.MQTTBroker.Create))
-	t.MQTTBrokerRetrieve.BindHandler(bind.Read(l.binder, l.MQTTBroker.Retrieve))
+	bind.Create(
+		l.binder,
+		t.MQTTBrokerCreate,
+		l.MQTTBroker.Create,
+		l.MQTTBroker.Replay(),
+	)
+	bind.Retrieve(l.binder, t.MQTTBrokerRetrieve, l.MQTTBroker.Retrieve)
 	t.MQTTBrokerDispatch.BindHandler(bind.Write(l.binder, l.MQTTBroker.Dispatch))
 	t.MQTTBrokerDelete.BindHandler(bind.Write(l.binder, l.MQTTBroker.Delete))
 
 	// ETHERCAT MASTER
-	t.EtherCATMasterCreate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Create))
-	t.EtherCATMasterRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATMaster.Retrieve))
-	t.EtherCATMasterUpdate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Update))
+	bind.Create(
+		l.binder,
+		t.EtherCATMasterCreate,
+		l.EtherCATMaster.Create,
+		l.EtherCATMaster.Replay(),
+	)
+	bind.Retrieve(l.binder, t.EtherCATMasterRetrieve, l.EtherCATMaster.Retrieve)
 	t.EtherCATMasterDispatch.BindHandler(
 		bind.Write(l.binder, l.EtherCATMaster.Dispatch),
 	)
 	t.EtherCATMasterDelete.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Delete))
 	// ETHERCAT SLAVE
-	t.EtherCATSlaveCreate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Create))
-	t.EtherCATSlaveRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATSlave.Retrieve))
-	t.EtherCATSlaveUpdate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Update))
+	bind.Create(
+		l.binder,
+		t.EtherCATSlaveCreate,
+		l.EtherCATSlave.Create,
+		l.EtherCATSlave.Replay(),
+	)
+	bind.Retrieve(l.binder, t.EtherCATSlaveRetrieve, l.EtherCATSlave.Retrieve)
 	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
 	// SIFT ENVIRONMENT
-	t.SiftEnvironmentCreate.BindHandler(
-		bind.Write(l.binder, l.SiftEnvironment.Create),
+	bind.Create(
+		l.binder,
+		t.SiftEnvironmentCreate,
+		l.SiftEnvironment.Create,
+		l.SiftEnvironment.Replay(),
 	)
-	t.SiftEnvironmentRetrieve.BindHandler(
-		bind.Read(l.binder, l.SiftEnvironment.Retrieve),
-	)
+	bind.Retrieve(l.binder, t.SiftEnvironmentRetrieve, l.SiftEnvironment.Retrieve)
 	t.SiftEnvironmentDispatch.BindHandler(
 		bind.Write(l.binder, l.SiftEnvironment.Dispatch),
 	)
@@ -1113,31 +1344,72 @@ func (l *Layer) BindTo(t Transport) {
 		bind.Write(l.binder, l.SiftEnvironment.Delete),
 	)
 
+	// TCP SERVER
+	bind.Create(l.binder, t.TCPServerCreate, l.TCPServer.Create, l.TCPServer.Replay())
+	bind.Retrieve(l.binder, t.TCPServerRetrieve, l.TCPServer.Retrieve)
+	t.TCPServerDispatch.BindHandler(bind.Write(l.binder, l.TCPServer.Dispatch))
+	t.TCPServerDelete.BindHandler(bind.Write(l.binder, l.TCPServer.Delete))
+
+	// UDP SOCKET
+	bind.Create(l.binder, t.UDPSocketCreate, l.UDPSocket.Create, l.UDPSocket.Replay())
+	bind.Retrieve(l.binder, t.UDPSocketRetrieve, l.UDPSocket.Retrieve)
+	t.UDPSocketDispatch.BindHandler(bind.Write(l.binder, l.UDPSocket.Dispatch))
+	t.UDPSocketDelete.BindHandler(bind.Write(l.binder, l.UDPSocket.Delete))
+
+	// SERIAL PORT
+	bind.Create(
+		l.binder,
+		t.SerialPortCreate,
+		l.SerialPort.Create,
+		l.SerialPort.Replay(),
+	)
+	bind.Retrieve(l.binder, t.SerialPortRetrieve, l.SerialPort.Retrieve)
+	t.SerialPortDispatch.BindHandler(bind.Write(l.binder, l.SerialPort.Dispatch))
+	t.SerialPortDelete.BindHandler(bind.Write(l.binder, l.SerialPort.Delete))
+
+	// CAN BUS
+	t.CANBusCreate.BindHandler(bind.Write(l.binder, l.CANBus.Create))
+	bind.Retrieve(l.binder, t.CANBusRetrieve, l.CANBus.Retrieve)
+	t.CANBusDispatch.BindHandler(bind.Write(l.binder, l.CANBus.Dispatch))
+	t.CANBusDelete.BindHandler(bind.Write(l.binder, l.CANBus.Delete))
+
+	// WEBSOCKET SERVER
+	bind.Create(
+		l.binder,
+		t.WebSocketServerCreate,
+		l.WebSocketServer.Create,
+		l.WebSocketServer.Replay(),
+	)
+	bind.Retrieve(l.binder, t.WebSocketServerRetrieve, l.WebSocketServer.Retrieve)
+	t.WebSocketServerDispatch.BindHandler(
+		bind.Write(l.binder, l.WebSocketServer.Dispatch),
+	)
+	t.WebSocketServerDelete.BindHandler(bind.Write(l.binder, l.WebSocketServer.Delete))
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
-	t.AccessRetrievePolicy.BindHandler(bind.Read(l.binder, l.Policy.Retrieve))
-	t.AccessCreateRole.BindHandler(bind.Write(l.binder, l.Role.Create))
+	bind.Retrieve(l.binder, t.AccessRetrievePolicy, l.Policy.Retrieve)
+	bind.Create(l.binder, t.AccessCreateRole, l.Role.Create, l.Role.Replay())
 	t.AccessDeleteRole.BindHandler(bind.Write(l.binder, l.Role.Delete))
-	t.AccessRetrieveRole.BindHandler(bind.Read(l.binder, l.Role.Retrieve))
+	bind.Retrieve(l.binder, t.AccessRetrieveRole, l.Role.Retrieve)
 
 	// STATUS
 	t.StatusSet.BindHandler(bind.Write(l.binder, l.Status.Set))
-	t.StatusRetrieve.BindHandler(bind.Read(l.binder, l.Status.Retrieve))
+	bind.Retrieve(l.binder, t.StatusRetrieve, l.Status.Retrieve)
 	t.StatusDelete.BindHandler(bind.Write(l.binder, l.Status.Delete))
 	t.StatusDispatch.BindHandler(bind.Write(l.binder, l.Status.Dispatch))
 	t.StatusSetByKeyOrName.BindHandler(bind.Write(l.binder, l.Status.SetByKeyOrName))
 
 	// VIEW
-	t.ViewCreate.BindHandler(bind.Write(l.binder, l.View.Create))
-	t.ViewRetrieve.BindHandler(bind.Read(l.binder, l.View.Retrieve))
+	bind.Create(l.binder, t.ViewCreate, l.View.Create, l.View.Replay())
+	bind.Retrieve(l.binder, t.ViewRetrieve, l.View.Retrieve)
 	t.ViewDelete.BindHandler(bind.Write(l.binder, l.View.Delete))
 	t.ViewDispatch.BindHandler(bind.Write(l.binder, l.View.Dispatch))
 
 	// SECRET
-	t.SecretCreate.BindHandler(bind.Write(l.binder, l.Secret.Create))
-	t.SecretSet.BindHandler(bind.Write(l.binder, l.Secret.Set))
-	t.SecretRetrieve.BindHandler(bind.Read(l.binder, l.Secret.Retrieve))
+	bind.Create(l.binder, t.SecretCreate, l.Secret.Create, l.Secret.Replay())
+	bind.Retrieve(l.binder, t.SecretRetrieve, l.Secret.Retrieve)
 	t.SecretDelete.BindHandler(bind.Write(l.binder, l.Secret.Delete))
 	t.SecretDispatch.BindHandler(bind.Write(l.binder, l.Secret.Dispatch))
 	t.SecretGrantCreate.BindHandler(
@@ -1146,9 +1418,13 @@ func (l *Layer) BindTo(t Transport) {
 	t.SecretResolve.BindHandler(l.Secret.Resolve)
 
 	// CERTIFICATE
-	t.CertificateCreate.BindHandler(bind.Write(l.binder, l.Certificate.Create))
-	t.CertificateSet.BindHandler(bind.Write(l.binder, l.Certificate.Set))
-	t.CertificateRetrieve.BindHandler(bind.Read(l.binder, l.Certificate.Retrieve))
+	bind.Create(
+		l.binder,
+		t.CertificateCreate,
+		l.Certificate.Create,
+		l.Certificate.Replay(),
+	)
+	bind.Retrieve(l.binder, t.CertificateRetrieve, l.Certificate.Retrieve)
 	t.CertificateDelete.BindHandler(bind.Write(l.binder, l.Certificate.Delete))
 	t.CertificateDispatch.BindHandler(bind.Write(l.binder, l.Certificate.Dispatch))
 	t.CertificateRefresh.BindHandler(
@@ -1156,16 +1432,19 @@ func (l *Layer) BindTo(t Transport) {
 	)
 
 	// ARC
-	t.ArcCreate.BindHandler(bind.Write(l.binder, l.Arc.Create))
+	bind.Create(l.binder, t.ArcCreate, l.Arc.Create, l.Arc.Replay())
 	t.ArcDelete.BindHandler(
 		bind.WritePrepared(l.binder, l.Arc.PrepareDelete, l.Arc.Delete),
 	)
 	t.ArcRetrieve.BindHandler(l.Arc.Compiled(bind.Read(l.binder, l.Arc.Retrieve)))
+	t.ArcCalculations.BindHandler(
+		l.Arc.Calculations(bind.Read(l.binder, l.Arc.CheckCalculations)),
+	)
 	t.ArcDispatch.BindHandler(bind.Write(l.binder, l.Arc.Dispatch))
 	t.ArcUpdateTask.BindHandler(
 		bind.WritePrepared(l.binder, l.Arc.PrepareUpdateTask, l.Arc.UpdateTask),
 	)
-	t.ArcRetrieveDirectory.BindHandler(bind.Read(l.binder, l.Arc.RetrieveDirectories))
+	bind.Retrieve(l.binder, t.ArcRetrieveDirectory, l.Arc.RetrieveDirectories)
 	t.ArcCreateDirectory.BindHandler(bind.Write(l.binder, l.Arc.CreateDirectory))
 	t.ArcDispatchDirectory.BindHandler(bind.Write(l.binder, l.Arc.DispatchDirectory))
 	t.ArcDeleteDirectory.BindHandler(bind.Write(l.binder, l.Arc.DeleteDirectory))
@@ -1173,7 +1452,20 @@ func (l *Layer) BindTo(t Transport) {
 
 	// IMPORT/EXPORT
 	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
-	t.ImExExport.BindHandler(bind.Read(l.binder, l.ImEx.Export))
+	bind.Retrieve(l.binder, t.ImExExport, l.ImEx.Export)
+	l.binder.RejectKeys(t.all()...)
+}
+
+// all returns every server of t.
+func (t Transport) all() []freighter.Transport {
+	v := reflect.ValueOf(t)
+	servers := make([]freighter.Transport, 0, v.NumField())
+	for _, field := range v.Fields() {
+		if s, ok := reflect.TypeAssert[freighter.Transport](field); ok && s != nil {
+			servers = append(servers, s)
+		}
+	}
+	return servers
 }
 
 // NewLayer instantiates the server API layer using the provided Configs. This should
@@ -1185,18 +1477,23 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	l := &Layer{config: cfg}
 	if l.binder, err = bind.NewService(bind.ServiceConfig{
-		DB:          cfg.Distribution.DB,
-		RBAC:        cfg.Service.RBAC,
-		Held:        auth.HeldTables(),
-		Owned:       append(panel.OwnedTables(), certificate.OwnedTables()...),
-		OwnedPlaces: panel.OwnedPlaces(),
-		Vouched:     secret.Vouched(cfg.Service.Certificate),
+		IdempotencySecret: cfg.Service.IdempotencySecret,
+		DB:                cfg.Distribution.DB,
+		RBAC:              cfg.Service.RBAC,
+		Held:              auth.HeldTables(),
+		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
+		OwnedPlaces:       panel.OwnedPlaces(),
+		Mirrors:           svcchannel.MirrorTables(),
+		Compound:          calculation.CompoundTables(),
+		Vouched:           secret.Vouched(cfg.Service.Certificate),
+		Holders:           cfg.Service.TaskHolders,
 	}); err != nil {
 		return nil, err
 	}
 	if l.Auth, err = auth.NewService(auth.ServiceConfig{
-		Auth: cfg.Service.Auth,
-		OIDC: cfg.Service.OIDC,
+		Auth:   cfg.Service.Auth,
+		OIDC:   cfg.Service.OIDC,
+		APIKey: cfg.Service.APIKey,
 	}); err != nil {
 		return nil, err
 	}
@@ -1211,21 +1508,27 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.APIKey, err = apikey.NewService(apikey.ServiceConfig{
 		Auth:   cfg.Service.Auth,
 		APIKey: cfg.Service.APIKey,
+		Seal:   cfg.Service.IdempotencySeal,
 	}); err != nil {
 		return nil, err
 	}
 	if l.Password, err = password.NewService(password.ServiceConfig{
-		DB:       cfg.Distribution.DB,
-		Auth:     cfg.Service.Auth,
-		Password: cfg.Service.Password,
-		User:     cfg.Service.User,
-		RBAC:     cfg.Service.RBAC,
+		DB:           cfg.Distribution.DB,
+		Auth:         cfg.Service.Auth,
+		Password:     cfg.Service.Password,
+		User:         cfg.Service.User,
+		RBAC:         cfg.Service.RBAC,
+		RootUsername: cfg.RootUsername,
 	}); err != nil {
 		return nil, err
 	}
 	if l.OIDC, err = oidc.NewService(oidc.ServiceConfig{
-		Auth: cfg.Service.Auth,
-		OIDC: cfg.Service.OIDC,
+		Auth:         cfg.Service.Auth,
+		OIDC:         cfg.Service.OIDC,
+		Invite:       cfg.Service.Invite,
+		Session:      l.Session,
+		Password:     cfg.Service.Password,
+		RootUsername: cfg.RootUsername,
 	}); err != nil {
 		return nil, err
 	}
@@ -1246,11 +1549,20 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.namer, err = channel.NewNamer(channel.NamerConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.Distribution.DB,
+		Channel:         cfg.Service.Channel,
+		RBAC:            cfg.Service.RBAC,
+	}); err != nil {
+		return nil, err
+	}
 	if l.Framer, err = framer.NewService(framer.ServiceConfig{
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.Distribution.DB,
 		Framer:          cfg.Service.Framer,
 		Channel:         cfg.Service.Channel,
+		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
 		Errors:          cfg.Errors,
@@ -1258,14 +1570,29 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		APIKey:          cfg.Service.APIKey,
 		Password:        cfg.Service.Password,
 		Rack:            cfg.Service.Rack,
+		Namer:           l.namer,
+		Task:            cfg.Service.Task,
 	}); err != nil {
 		return nil, err
 	}
 	if l.Channel, err = channel.NewService(channel.ServiceConfig{
-		DB:      cfg.Distribution.DB,
-		RBAC:    cfg.Service.RBAC,
-		Channel: cfg.Service.Channel,
-		Status:  cfg.Service.Status,
+		DB:          cfg.Distribution.DB,
+		RBAC:        cfg.Service.RBAC,
+		Channel:     cfg.Service.Channel,
+		Calculation: cfg.Service.Calculation,
+		Holders:     cfg.Service.TaskHolders,
+		Impact:      cfg.Service.Impact,
+		Tree:        cfg.Service.Tree,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Impact, err = apiimpact.NewService(apiimpact.ServiceConfig{
+		RBAC:     cfg.Service.RBAC,
+		Impact:   cfg.Service.Impact,
+		Tree:     cfg.Service.Tree,
+		Channel:  cfg.Service.Channel,
+		Resource: cfg.Service.Resource,
+		ImEx:     cfg.Service.ImEx,
 	}); err != nil {
 		return nil, err
 	}
@@ -1275,8 +1602,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Connectivity, err = connectivity.NewService(connectivity.ServiceConfig{
-		Identity: cfg.Distribution.Identity,
-		License:  cfg.Service.License,
+		Identity:   cfg.Distribution.Identity,
+		License:    cfg.Service.License,
+		Replayable: l.binder.Replayable,
 	}); err != nil {
 		return nil, err
 	}
@@ -1303,13 +1631,18 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Group, err = group.NewService(group.ServiceConfig{
+		DB:    cfg.Distribution.DB,
+		RBAC:  cfg.Service.RBAC,
 		Group: cfg.Service.Group,
+		Tree:  cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}
 	if l.Project, err = project.NewService(project.ServiceConfig{
 		Project: cfg.Service.Project,
 		Bundle:  cfg.Service.Bundle,
+		DB:      cfg.Distribution.DB,
+		RBAC:    cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -1354,6 +1687,13 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.Calculation, err = calculation.NewService(calculation.ServiceConfig{
+		Calculation: cfg.Service.Calculation,
+		Status:      cfg.Service.Status,
+		RBAC:        cfg.Service.RBAC,
+	}); err != nil {
+		return nil, err
+	}
 	if l.Rack, err = rack.NewService(rack.ServiceConfig{
 		Rack:   cfg.Service.Rack,
 		Task:   cfg.Service.Task,
@@ -1368,13 +1708,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Status:  cfg.Service.Status,
 		RBAC:    cfg.Service.RBAC,
 		Stopper: cfg.Service.TaskStopper,
-	}); err != nil {
-		return nil, err
-	}
-	if l.Device, err = device.NewService(device.ServiceConfig{
-		Device: cfg.Service.Device,
-		Status: cfg.Service.Status,
-		RBAC:   cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -1394,6 +1727,38 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Slave:  cfg.Service.EtherCAT.Slaves,
 		Status: cfg.Service.Status,
 	}); err != nil {
+		return nil, err
+	}
+	if l.TCPServer, err = tcpserver.NewService(tcpserver.ServiceConfig{
+		Server: cfg.Service.TCP.Servers,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.UDPSocket, err = udpsocket.NewService(udpsocket.ServiceConfig{
+		Socket: cfg.Service.UDP.Sockets,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.SerialPort, err = serialport.NewService(serialport.ServiceConfig{
+		Port:   cfg.Service.Serial.Ports,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.CANBus, err = canbus.NewService(canbus.ServiceConfig{
+		Bus:    cfg.Service.CAN.Buses,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.WebSocketServer, err = websocketserver.NewService(
+		websocketserver.ServiceConfig{
+			Server: cfg.Service.WebSocket.Servers,
+			Status: cfg.Service.Status,
+		},
+	); err != nil {
 		return nil, err
 	}
 	if l.NIChassis, err = nichassis.NewService(nichassis.ServiceConfig{
@@ -1465,9 +1830,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Arc:             cfg.Service.Arc,
 		Status:          cfg.Service.Status,
 		Channel:         cfg.Service.Channel,
+		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
-		DispatchChannel: bind.Write(l.binder, l.Channel.Dispatch),
-		Stopper:         cfg.Service.TaskStopper,
+		DispatchChannel: bind.WritePrepared(
+			l.binder,
+			l.Channel.PrepareDispatch,
+			l.Channel.DispatchPrepared,
+		),
+		Stopper: cfg.Service.TaskStopper,
 	}); err != nil {
 		return nil, err
 	}
@@ -1477,6 +1847,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Secret, err = secret.NewService(secret.ServiceConfig{
+		Holders:     cfg.Service.TaskHolders,
 		Secret:      cfg.Service.Secret,
 		RBAC:        cfg.Service.RBAC,
 		Task:        cfg.Service.Task,
@@ -1492,7 +1863,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.ImEx, err = imex.NewService(imex.ServiceConfig{
-		ImEx: cfg.Service.ImEx,
+		ImEx:    cfg.Service.ImEx,
+		Channel: cfg.Service.Channel,
 	}); err != nil {
 		return nil, err
 	}

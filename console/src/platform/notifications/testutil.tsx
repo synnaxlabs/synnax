@@ -34,12 +34,16 @@ export const UncappedFeed = (): ReactElement => {
   );
 };
 
-interface ForwardProps {
+export interface ForwardProps {
   rules: Notifications.Rules;
   keyRules?: Notifications.KeyRules;
 }
 
-const Forward = ({ rules, keyRules = {} }: ForwardProps): ReactElement => {
+/**
+ * Runs {@link Notifications.useForward} for the rules, as the main window does, and
+ * renders {@link UncappedFeed}.
+ */
+export const Forward = ({ rules, keyRules = {} }: ForwardProps): ReactElement => {
   Notifications.useForward(rules, keyRules, Panel.useGetIsShown());
   return <UncappedFeed />;
 };

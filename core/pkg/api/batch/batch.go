@@ -26,8 +26,12 @@ import (
 // endpoint takes it.
 type Payload struct{ data []byte }
 
-// UnmarshalJSON implements json.Unmarshaler.
+// UnmarshalJSON implements json.Unmarshaler. A null payload counts as missing.
 func (p *Payload) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		p.data = nil
+		return nil
+	}
 	p.data = slices.Clone(data)
 	return nil
 }
@@ -79,7 +83,7 @@ type (
 	}
 )
 
-// Exec runs the requests in order in tx and stops at the first error, which names the
+// Exec runs the requests in order in tx, and stops at the first error, which names the
 // index of the failed request. It returns a validation error before running anything
 // when an endpoint is not one the batch accepts.
 func (s *Service) Exec(

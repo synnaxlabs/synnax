@@ -46,23 +46,21 @@ data_channel_2 = client.channels.create(
 
 # We'll start our write at the current time. This timestamp should be the same as or
 # just before the first timestamp we write.
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 
 # The rate at which we'll send samples to the cluster. sy.Loop  is a utility to help
 # regulate the timing.
 loop = sy.Loop(sy.Rate.HZ * 500)
 
-client.channels.create(
-    name="stream_write_avg",
-    expression="return (stream_write_data_1 + f32(stream_write_data_2)) / 2",
-    retrieve_if_name_exists=True,
-)
-
-client.channels.create(
-    name="stream_write_avg_squared",
-    expression="return stream_write_avg ^ 2",
-    retrieve_if_name_exists=True,
-)
+# Calculations compute channels from others as the samples arrive. Each one writes a
+# virtual channel named after it.
+calculations = {
+    "stream_write_avg": "return (stream_write_data_1 + f32(stream_write_data_2)) / 2",
+    "stream_write_avg_squared": "return stream_write_avg ^ 2",
+}
+for name, expression in calculations.items():
+    if not client.channels.retrieve([name]):
+        client.calculations.create(name=name, expression=expression)
 
 # Open the writer as a context manager. Using a context manager is recommended as the
 # context manager will automatically close the writer when we are done writing. We will
@@ -77,7 +75,7 @@ with client.open_writer(
         # Write the data to the Synnax cluster using the writer.
         writer.write(
             {
-                time_channel.key: sy.TimeStamp.now(),
+                time_channel.key: sy.Timestamp.now(),
                 data_channel_1.key: np.sin(i / 10) * 25 + 12.5,
                 data_channel_2.key: i % 2,
             }

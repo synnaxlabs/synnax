@@ -47,12 +47,19 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Reduction telem.Reduction
+	// UntimedKeys are the keys among Keys that the iterator sends with no time. Each
+	// series of another data channel comes with the stamps of its index for the same
+	// alignments, unless Keys holds the index. A requested index sends each of its
+	// samples once, and they can come in another frame than the series that they time.
+	//
+	// [OPTIONAL]
+	UntimedKeys channel.Keys
 }
 
 // Validate ensures that Keys is non-empty and contains no free channels, which cannot
 // be iterated over as they have no underlying storage.
 func (cfg Config) Validate() error {
-	v := validate.New("distribution.framer.iterator")
+	v := validate.New()
 	if v.NotEmptySlice("keys", cfg.Keys) {
 		return v.Error()
 	}
@@ -83,16 +90,16 @@ type ServiceConfig struct {
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
-// Override implements Config.
+// Override implements config.Config.
 func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.TS = override.Nil(cfg.TS, other.TS)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
 }
 
-// Validate implements Config.
+// Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("distribution.framer.iterator")
+	v := validate.New()
 	v.NotNil("ts", cfg.TS)
 	return v.Error()
 }
@@ -150,10 +157,10 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 // StreamIterator is a confluence.Segment that uses a channel-based interface, where
 // requests are sent through an input stream, and responses are received through an
 // output stream.
-func (s *Service) NewStream(_ context.Context, cfg Config) (StreamIterator, error) {
+func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamIterator, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	cfg.Keys = cfg.Keys.Unique()
-	return s.newStorage(cfg)
+	return s.newStorage(ctx, cfg)
 }

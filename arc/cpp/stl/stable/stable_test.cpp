@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -23,18 +24,11 @@
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/stable/stable.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::stable {
 namespace {
-runtime::node::Context make_context() {
-    return runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = runtime::node::RunReason::TimerTick},
-        .mark_changed = [](size_t) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using testutil::make_context;
 
 /// @brief Builds an IR with an upstream source node connected to a stable_for node.
 struct TestSetup {
@@ -45,13 +39,7 @@ struct TestSetup {
         const int64_t duration_ns,
         const types::Kind kind = types::Kind::U8
     ):
-        ir(build_ir(duration_ns, kind)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(duration_ns, kind)), state(testutil::open_state(ir)) {}
 
     runtime::state::Node make_stable_node() {
         return ASSERT_NIL_P(this->state->node("stable"));
@@ -59,6 +47,15 @@ struct TestSetup {
 
     runtime::state::Node make_source_node() {
         return ASSERT_NIL_P(this->state->node("source"));
+    }
+
+    /// @returns a stable_for node with the duration of the IR.
+    StableFor make_node() {
+        return StableFor(
+            ASSERT_NIL_P(StableForInputs::create(this->ir.nodes[1].inputs)),
+            this->make_stable_node(),
+            0
+        );
     }
 
 private:
@@ -118,6 +115,18 @@ void write_source(
     source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(timestamps);
     source.mark_fresh(0);
 }
+
+/// @brief writes data stamped ts to the upstream source output, and moves the cycle
+/// time of ctx to ts.
+void write_source_at(
+    runtime::state::Node &source,
+    const std::vector<uint8_t> &data,
+    const int64_t ts,
+    runtime::node::Context &ctx
+) {
+    write_source(source, data, {ts});
+    ctx.cycle.now = x::telem::Timestamp(ts);
+}
 }
 
 TEST(StableForInputsTest, CreatesInputsFromValidParams) {
@@ -164,14 +173,21 @@ TEST(StableForModuleTest, CreatesStableForNode) {
     ASSERT_NE(node, nullptr);
 }
 
+/// @brief it should create the deprecated bare stable_for through a MultiFactory.
+TEST(StableForModuleTest, CreatesNodeWithBareTypeViaMultiFactory) {
+    TestSetup setup(x::telem::SECOND.nanoseconds());
+    auto module = std::make_shared<Module>();
+    runtime::node::MultiFactory multi({module});
+    auto node = ASSERT_NIL_P(multi.create(
+        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_stable_node())
+    ));
+    ASSERT_NE(node, nullptr);
+}
+
 /// @brief Does not emit before the duration elapses.
 TEST(StableForTest, DoesNotEmitBeforeDuration) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -184,7 +200,7 @@ TEST(StableForTest, DoesNotEmitBeforeDuration) {
     EXPECT_FALSE(changed);
 
     // Advance to 500ms — still not enough.
-    ctx.cycle.now = x::telem::TimeStamp(500 * x::telem::MILLISECOND.nanoseconds());
+    ctx.cycle.now = x::telem::Timestamp(500 * x::telem::MILLISECOND.nanoseconds());
     ASSERT_NIL(node.next(ctx));
     EXPECT_FALSE(changed);
 }
@@ -192,11 +208,7 @@ TEST(StableForTest, DoesNotEmitBeforeDuration) {
 /// @brief Emits when the value has been stable for the configured duration.
 TEST(StableForTest, EmitsWhenStableForDuration) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -207,8 +219,7 @@ TEST(StableForTest, EmitsWhenStableForDuration) {
 
     // A sample of the same value stamped start + 1s shows the hold.
     const auto emit_ns = start_ns + x::telem::SECOND.nanoseconds();
-    write_source(source, {5}, {emit_ns});
-    ctx.cycle.now = x::telem::TimeStamp(emit_ns);
+    write_source_at(source, {5}, emit_ns, ctx);
     std::vector<size_t> marked;
     ctx.mark_changed = [&](size_t i) { marked.push_back(i); };
     ASSERT_NIL(node.next(ctx));
@@ -228,11 +239,7 @@ TEST(StableForTest, EmitsWhenStableForDuration) {
 /// @brief A value change resets the stability timer using the new sample's timestamp.
 TEST(StableForTest, ResetsTimerOnValueChange) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -243,14 +250,12 @@ TEST(StableForTest, ResetsTimerOnValueChange) {
     // Change to value 10 with timestamp 500ms — resets timer.
     auto source2 = setup.make_source_node();
     const auto ts_500ms = 500 * x::telem::MILLISECOND.nanoseconds();
-    write_source(source2, {10}, {ts_500ms});
-    ctx.cycle.now = x::telem::TimeStamp(ts_500ms);
+    write_source_at(source2, {10}, ts_500ms, ctx);
     ASSERT_NIL(node.next(ctx));
 
     // At 1s, only 500ms since the change at 500ms — should NOT emit.
     bool changed = false;
-    write_source(source2, {10}, {x::telem::SECOND.nanoseconds()});
-    ctx.cycle.now = x::telem::TimeStamp(x::telem::SECOND.nanoseconds());
+    write_source_at(source2, {10}, x::telem::SECOND.nanoseconds(), ctx);
     ctx.mark_changed = [&](size_t) { changed = true; };
     ASSERT_NIL(node.next(ctx));
     EXPECT_FALSE(changed);
@@ -258,8 +263,7 @@ TEST(StableForTest, ResetsTimerOnValueChange) {
     // At 1.5s, 1s since the change — should emit.
     const auto ts_1500ms = x::telem::SECOND.nanoseconds() +
                            500 * x::telem::MILLISECOND.nanoseconds();
-    write_source(source2, {10}, {ts_1500ms});
-    ctx.cycle.now = x::telem::TimeStamp(ts_1500ms);
+    write_source_at(source2, {10}, ts_1500ms, ctx);
     ASSERT_NIL(node.next(ctx));
     EXPECT_TRUE(changed);
 
@@ -270,11 +274,7 @@ TEST(StableForTest, ResetsTimerOnValueChange) {
 /// @brief The same stable value is not emitted twice.
 TEST(StableForTest, DoesNotEmitSameValueTwice) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -283,14 +283,12 @@ TEST(StableForTest, DoesNotEmitSameValueTwice) {
     ASSERT_NIL(node.next(ctx));
 
     // First emission after stable duration.
-    write_source(source, {5}, {start_ns + x::telem::SECOND.nanoseconds()});
-    ctx.cycle.now = x::telem::TimeStamp(start_ns + x::telem::SECOND.nanoseconds());
+    write_source_at(source, {5}, start_ns + x::telem::SECOND.nanoseconds(), ctx);
     ASSERT_NIL(node.next(ctx));
 
     // Second call later — same value, should NOT emit again.
     int call_count = 0;
-    write_source(source, {5}, {start_ns + 2 * x::telem::SECOND.nanoseconds()});
-    ctx.cycle.now = x::telem::TimeStamp(start_ns + 2 * x::telem::SECOND.nanoseconds());
+    write_source_at(source, {5}, start_ns + 2 * x::telem::SECOND.nanoseconds(), ctx);
     ctx.mark_changed = [&](size_t) { call_count++; };
     ASSERT_NIL(node.next(ctx));
     EXPECT_EQ(call_count, 0);
@@ -299,11 +297,7 @@ TEST(StableForTest, DoesNotEmitSameValueTwice) {
 /// @brief A new different value emits after stabilizing.
 TEST(StableForTest, EmitsDifferentValueAfterStablePeriod) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     // First value 5 stabilizes.
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
@@ -311,21 +305,18 @@ TEST(StableForTest, EmitsDifferentValueAfterStablePeriod) {
     write_source(source1, {5}, {start_ns});
     auto ctx = make_context();
     ASSERT_NIL(node.next(ctx));
-    write_source(source1, {5}, {start_ns + x::telem::SECOND.nanoseconds()});
-    ctx.cycle.now = x::telem::TimeStamp(start_ns + x::telem::SECOND.nanoseconds());
+    write_source_at(source1, {5}, start_ns + x::telem::SECOND.nanoseconds(), ctx);
     ASSERT_NIL(node.next(ctx));
 
     // Change to 10 with timestamp 2s.
     auto source2 = setup.make_source_node();
     const auto ts_2s = 2 * x::telem::SECOND.nanoseconds();
-    write_source(source2, {10}, {ts_2s});
-    ctx.cycle.now = x::telem::TimeStamp(ts_2s);
+    write_source_at(source2, {10}, ts_2s, ctx);
     ASSERT_NIL(node.next(ctx));
 
     // At 3s, value 10 should emit.
     bool changed = false;
-    write_source(source2, {10}, {3 * x::telem::SECOND.nanoseconds()});
-    ctx.cycle.now = x::telem::TimeStamp(3 * x::telem::SECOND.nanoseconds());
+    write_source_at(source2, {10}, 3 * x::telem::SECOND.nanoseconds(), ctx);
     ctx.mark_changed = [&](size_t) { changed = true; };
     ASSERT_NIL(node.next(ctx));
     EXPECT_TRUE(changed);
@@ -337,11 +328,7 @@ TEST(StableForTest, EmitsDifferentValueAfterStablePeriod) {
 /// @brief Multiple values in a single input batch track the last change timestamp.
 TEST(StableForTest, HandlesMultipleValuesInSingleInput) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     // Write batch: [5, 10, 10] with timestamps [100ms, 200ms, 300ms].
     // Value changes from nil->5 at 100ms, then 5->10 at 200ms.
@@ -352,8 +339,7 @@ TEST(StableForTest, HandlesMultipleValuesInSingleInput) {
     ASSERT_NIL(node.next(ctx));
 
     // last_changed is at 200ms (when 5->10 occurred). A sample at 1.2s shows the hold.
-    write_source(source, {10}, {1200 * ms});
-    ctx.cycle.now = x::telem::TimeStamp(1200 * ms);
+    write_source_at(source, {10}, 1200 * ms, ctx);
     bool changed = false;
     ctx.mark_changed = [&](size_t) { changed = true; };
     ASSERT_NIL(node.next(ctx));
@@ -366,24 +352,19 @@ TEST(StableForTest, HandlesMultipleValuesInSingleInput) {
 /// @brief Reset clears all tracking state.
 TEST(StableForTest, ResetClearsState) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source = setup.make_source_node();
     write_source(source, {5}, {start_ns});
     auto ctx = make_context();
     ASSERT_NIL(node.next(ctx));
-    write_source(source, {5}, {start_ns + x::telem::SECOND.nanoseconds()});
-    ctx.cycle.now = x::telem::TimeStamp(start_ns + x::telem::SECOND.nanoseconds());
+    write_source_at(source, {5}, start_ns + x::telem::SECOND.nanoseconds(), ctx);
     ASSERT_NIL(node.next(ctx));
 
     node.reset(ctx);
     bool changed = false;
-    ctx.cycle.now = x::telem::TimeStamp(5 * x::telem::SECOND.nanoseconds());
+    ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND.nanoseconds());
     ctx.mark_changed = [&](size_t) { changed = true; };
     ASSERT_NIL(node.next(ctx));
     EXPECT_FALSE(changed);
@@ -392,11 +373,7 @@ TEST(StableForTest, ResetClearsState) {
 /// @brief Values written while the stage was inactive do not fire after reset.
 TEST(StableForTest, ResetIgnoresDataWrittenWhileInactive) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     auto source = setup.make_source_node();
     write_source(source, {5}, {x::telem::SECOND.nanoseconds()});
@@ -408,7 +385,7 @@ TEST(StableForTest, ResetIgnoresDataWrittenWhileInactive) {
     node.reset(ctx);
 
     bool changed = false;
-    ctx.cycle.now = x::telem::TimeStamp(10 * x::telem::SECOND.nanoseconds());
+    ctx.cycle.now = x::telem::Timestamp(10 * x::telem::SECOND.nanoseconds());
     ctx.mark_changed = [&](size_t) { changed = true; };
     ASSERT_NIL(node.next(ctx));
     EXPECT_FALSE(changed);
@@ -417,15 +394,11 @@ TEST(StableForTest, ResetIgnoresDataWrittenWhileInactive) {
 /// @brief Empty input doesn't crash or emit.
 TEST(StableForTest, HandlesEmptyInput) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     bool changed = false;
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(x::telem::SECOND);
     ctx.mark_changed = [&](size_t) { changed = true; };
     ASSERT_NIL(node.next(ctx));
     EXPECT_FALSE(changed);
@@ -434,11 +407,7 @@ TEST(StableForTest, HandlesEmptyInput) {
 /// @brief is_output_truthy delegates to state.
 TEST(StableForTest, IsOutputTruthyDelegatesToState) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     EXPECT_FALSE(node.is_output_truthy(0));
 
@@ -447,8 +416,7 @@ TEST(StableForTest, IsOutputTruthyDelegatesToState) {
     write_source(source, {1}, {start_ns});
     auto ctx = make_context();
     ASSERT_NIL(node.next(ctx));
-    write_source(source, {1}, {start_ns + x::telem::SECOND.nanoseconds()});
-    ctx.cycle.now = x::telem::TimeStamp(start_ns + x::telem::SECOND.nanoseconds());
+    write_source_at(source, {1}, start_ns + x::telem::SECOND.nanoseconds(), ctx);
     ASSERT_NIL(node.next(ctx));
 
     EXPECT_TRUE(node.is_output_truthy(0));
@@ -457,11 +425,7 @@ TEST(StableForTest, IsOutputTruthyDelegatesToState) {
 /// @brief Same value repeated in input uses the first occurrence for stability.
 TEST(StableForTest, HandlesSameValueRepeatedInInput) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     // Send same value [5, 5, 5, 5] — last_changed stays at first sample's time.
     const auto ms = x::telem::MILLISECOND.nanoseconds();
@@ -471,8 +435,7 @@ TEST(StableForTest, HandlesSameValueRepeatedInInput) {
     ASSERT_NIL(node.next(ctx));
 
     // last_changed at 100ms. A sample at 1.1s shows the hold.
-    write_source(source, {5}, {1100 * ms});
-    ctx.cycle.now = x::telem::TimeStamp(1100 * ms);
+    write_source_at(source, {5}, 1100 * ms, ctx);
     bool changed = false;
     ctx.mark_changed = [&](size_t) { changed = true; };
     ASSERT_NIL(node.next(ctx));
@@ -485,32 +448,25 @@ TEST(StableForTest, HandlesSameValueRepeatedInInput) {
 /// @brief After reset, the same value can be emitted again.
 TEST(StableForTest, ResetAllowsSameValueToEmitAgain) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
-    StableFor node(
-        ASSERT_NIL_P(StableForInputs::create(setup.ir.nodes[1].inputs)),
-        setup.make_stable_node(),
-        0
-    );
+    auto node = setup.make_node();
 
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source1 = setup.make_source_node();
     write_source(source1, {5}, {start_ns});
     auto ctx = make_context();
     ASSERT_NIL(node.next(ctx));
-    write_source(source1, {5}, {start_ns + x::telem::SECOND.nanoseconds()});
-    ctx.cycle.now = x::telem::TimeStamp(start_ns + x::telem::SECOND.nanoseconds());
+    write_source_at(source1, {5}, start_ns + x::telem::SECOND.nanoseconds(), ctx);
     ASSERT_NIL(node.next(ctx));
 
     node.reset(ctx);
 
     const auto ts_2s = 2 * x::telem::SECOND.nanoseconds();
     auto source2 = setup.make_source_node();
-    write_source(source2, {5}, {ts_2s});
-    ctx.cycle.now = x::telem::TimeStamp(ts_2s);
+    write_source_at(source2, {5}, ts_2s, ctx);
     ASSERT_NIL(node.next(ctx));
 
     bool changed = false;
-    write_source(source2, {5}, {3 * x::telem::SECOND.nanoseconds()});
-    ctx.cycle.now = x::telem::TimeStamp(3 * x::telem::SECOND.nanoseconds());
+    write_source_at(source2, {5}, 3 * x::telem::SECOND.nanoseconds(), ctx);
     ctx.mark_changed = [&](size_t) { changed = true; };
     ASSERT_NIL(node.next(ctx));
     EXPECT_TRUE(changed);
@@ -536,33 +492,20 @@ TEST(StableModuleTest, CreatesNodeWithQualifiedTypeViaMultiFactory) {
 /// @brief A stable_for node carrying its duration config but missing the data
 /// input must fail at construction.
 TEST(StableConstructionTest, ErrorsWhenInputMissing) {
-    types::Param duration;
-    duration.name = "duration";
-    duration.type = types::Type{.kind = types::Kind::I64};
-    duration.value = 5 * x::telem::SECOND.nanoseconds();
-    types::Param out;
-    out.name = ir::default_output_param;
-    out.type = types::Type{.kind = types::Kind::U8};
-    ir::Node n;
-    n.key = "stable";
-    n.type = "stable_for";
-    n.inputs.push_back(duration);
-    n.outputs.push_back(out);
-    ir::IR ir;
-    ir.nodes.push_back(n);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
+    const auto f = testutil::fixture_of(
+        testutil::make_node(
+            "stable",
+            "stable_for",
+            {testutil::param(
+                "duration",
+                types::Kind::I64,
+                5 * x::telem::SECOND.nanoseconds()
+            )},
+            {testutil::param(ir::default_output_param, types::Kind::U8)}
         )
     );
     Module module;
-    ASSERT_OCCURRED_AS_P(
-        module.create(
-            runtime::node::Config(ir, ir.nodes[0], ASSERT_NIL_P(state->node("stable")))
-        ),
-        x::errors::NOT_FOUND
-    );
+    ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::NOT_FOUND);
 }
 
 /// @brief wires source -> stable with a var-bound duration: value holds the declared
@@ -573,7 +516,7 @@ class VarDuration {
     std::shared_ptr<runtime::state::State> state;
 
 public:
-    x::telem::TimeStamp current_time{0};
+    x::telem::Timestamp current_time{0};
     StableFor node;
 
     explicit VarDuration(
@@ -582,12 +525,7 @@ public:
         const std::optional<types::Unit> &to = std::nullopt
     ):
         prog(build_ir(initial, from, to)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = prog, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )),
+        state(testutil::open_state(prog)),
         node(
             ASSERT_NIL_P(StableForInputs::create(this->prog.nodes[2].inputs)),
             ASSERT_NIL_P(this->state->node("stable")),
@@ -602,7 +540,7 @@ public:
         *v.output(0) = x::telem::Series(d.nanoseconds());
     }
 
-    void ingest(const uint8_t v, const x::telem::TimeStamp at) {
+    void ingest(const uint8_t v, const x::telem::Timestamp at) {
         auto source = ASSERT_NIL_P(this->state->node("source"));
         write_source(source, {v}, {at.nanoseconds()});
     }
@@ -680,13 +618,13 @@ private:
 
 TEST(StableForVarDurationTest, HonorsTheDeclaredInitialBeforeAnyWrite) {
     VarDuration t(x::telem::SECOND);
-    t.ingest(5, x::telem::TimeStamp(x::telem::SECOND));
-    t.current_time = x::telem::TimeStamp(x::telem::SECOND);
+    t.ingest(5, x::telem::Timestamp(x::telem::SECOND));
+    t.current_time = x::telem::Timestamp(x::telem::SECOND);
     EXPECT_FALSE(t.next());
-    t.current_time = x::telem::TimeStamp(x::telem::SECOND + x::telem::SECOND / 2);
+    t.current_time = x::telem::Timestamp(x::telem::SECOND + x::telem::SECOND / 2);
     t.ingest(5, t.current_time);
     EXPECT_FALSE(t.next());
-    t.current_time = x::telem::TimeStamp(2 * x::telem::SECOND);
+    t.current_time = x::telem::Timestamp(2 * x::telem::SECOND);
     t.ingest(5, t.current_time);
     EXPECT_TRUE(t.next());
 }
@@ -702,57 +640,57 @@ TEST(StableForVarDurationTest, ConvertsALiveDurationToTheUnitOfTheInput) {
     VarDuration t(x::telem::SECOND, s, ns);
     // The variable holds 2 in seconds.
     t.set_duration(x::telem::TimeSpan(2));
-    t.ingest(5, x::telem::TimeStamp(x::telem::SECOND));
-    t.current_time = x::telem::TimeStamp(x::telem::SECOND);
+    t.ingest(5, x::telem::Timestamp(x::telem::SECOND));
+    t.current_time = x::telem::Timestamp(x::telem::SECOND);
     EXPECT_FALSE(t.next());
-    t.current_time = x::telem::TimeStamp(2 * x::telem::SECOND + x::telem::SECOND / 2);
+    t.current_time = x::telem::Timestamp(2 * x::telem::SECOND + x::telem::SECOND / 2);
     t.ingest(5, t.current_time);
     EXPECT_FALSE(t.next());
-    t.current_time = x::telem::TimeStamp(3 * x::telem::SECOND);
+    t.current_time = x::telem::Timestamp(3 * x::telem::SECOND);
     t.ingest(5, t.current_time);
     EXPECT_TRUE(t.next());
 }
 
 TEST(StableForVarDurationTest, AdoptsAShorteningWriteAtTheNextWindowNotMidWindow) {
     VarDuration t(10 * x::telem::SECOND);
-    t.ingest(5, x::telem::TimeStamp(x::telem::SECOND));
-    t.current_time = x::telem::TimeStamp(x::telem::SECOND);
+    t.ingest(5, x::telem::Timestamp(x::telem::SECOND));
+    t.current_time = x::telem::Timestamp(x::telem::SECOND);
     EXPECT_FALSE(t.next());
     t.set_duration(x::telem::SECOND);
     // The in-flight window completes under its starting 10s.
-    t.current_time = x::telem::TimeStamp(2 * x::telem::SECOND);
+    t.current_time = x::telem::Timestamp(2 * x::telem::SECOND);
     t.ingest(5, t.current_time);
     EXPECT_FALSE(t.next());
-    t.current_time = x::telem::TimeStamp(11 * x::telem::SECOND);
+    t.current_time = x::telem::Timestamp(11 * x::telem::SECOND);
     t.ingest(5, t.current_time);
     EXPECT_TRUE(t.next());
     // The next window latches the shortened 1s.
-    t.ingest(7, x::telem::TimeStamp(12 * x::telem::SECOND));
-    t.current_time = x::telem::TimeStamp(12 * x::telem::SECOND);
+    t.ingest(7, x::telem::Timestamp(12 * x::telem::SECOND));
+    t.current_time = x::telem::Timestamp(12 * x::telem::SECOND);
     EXPECT_FALSE(t.next());
-    t.current_time = x::telem::TimeStamp(13 * x::telem::SECOND);
+    t.current_time = x::telem::Timestamp(13 * x::telem::SECOND);
     t.ingest(7, t.current_time);
     EXPECT_TRUE(t.next());
 }
 
 TEST(StableForVarDurationTest, AdoptsALengtheningWriteAtTheNextWindowNotMidWindow) {
     VarDuration t(x::telem::SECOND);
-    t.ingest(5, x::telem::TimeStamp(x::telem::SECOND));
-    t.current_time = x::telem::TimeStamp(x::telem::SECOND);
+    t.ingest(5, x::telem::Timestamp(x::telem::SECOND));
+    t.current_time = x::telem::Timestamp(x::telem::SECOND);
     EXPECT_FALSE(t.next());
     t.set_duration(10 * x::telem::SECOND);
     // The in-flight window completes under its starting 1s.
-    t.current_time = x::telem::TimeStamp(2 * x::telem::SECOND);
+    t.current_time = x::telem::Timestamp(2 * x::telem::SECOND);
     t.ingest(5, t.current_time);
     EXPECT_TRUE(t.next());
     // The next window latches the lengthened 10s.
-    t.ingest(7, x::telem::TimeStamp(3 * x::telem::SECOND));
-    t.current_time = x::telem::TimeStamp(3 * x::telem::SECOND);
+    t.ingest(7, x::telem::Timestamp(3 * x::telem::SECOND));
+    t.current_time = x::telem::Timestamp(3 * x::telem::SECOND);
     EXPECT_FALSE(t.next());
-    t.current_time = x::telem::TimeStamp(4 * x::telem::SECOND);
+    t.current_time = x::telem::Timestamp(4 * x::telem::SECOND);
     t.ingest(7, t.current_time);
     EXPECT_FALSE(t.next());
-    t.current_time = x::telem::TimeStamp(13 * x::telem::SECOND);
+    t.current_time = x::telem::Timestamp(13 * x::telem::SECOND);
     t.ingest(7, t.current_time);
     EXPECT_TRUE(t.next());
     const auto output = t.handle("stable").output(0);
@@ -766,7 +704,7 @@ struct SampleTime {
     TestSetup setup;
     StableFor node;
     runtime::state::Node source;
-    x::telem::TimeStamp current_time{x::telem::SECOND};
+    x::telem::Timestamp current_time{x::telem::SECOND};
 
     explicit SampleTime(
         const int64_t duration_ns = 10 * x::telem::MILLISECOND.nanoseconds()
@@ -847,7 +785,7 @@ TEST(StableForSampleTimeTest, DoesNotCloseOnACycleWithNoNewInput) {
     SampleTime t;
     t.ingest({1}, {t.ms(0)});
     EXPECT_FALSE(t.next());
-    t.current_time = x::telem::TimeStamp(100 * x::telem::SECOND);
+    t.current_time = x::telem::Timestamp(100 * x::telem::SECOND);
     EXPECT_FALSE(t.next());
 }
 
@@ -1008,7 +946,7 @@ TEST_P(StableForTypePreservationTest, DebouncesAndEmitsFullWidthValue) {
     ASSERT_NIL(node.next(ctx));
     EXPECT_FALSE(fired);
 
-    ctx.cycle.now = x::telem::TimeStamp(2 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(2 * x::telem::SECOND);
     auto held = x::telem::Series(p.dt, 1);
     held.resize(1);
     std::memcpy(held.data(), p.bytes.data(), p.bytes.size());

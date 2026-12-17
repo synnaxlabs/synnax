@@ -26,12 +26,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -124,12 +126,14 @@ var _ = Describe("Codec", func() {
 				Key:    "test_1",
 				Source: v14.Handle{Node: "test_3", Param: "test_4"},
 				Target: v14.Handle{Node: "test_6", Param: "test_7"},
+				ZIndex: 9,
 				Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 			}),
 			Entry("zero values", v14.Edge{
 				Key:    "",
 				Source: v14.Handle{Node: "", Param: ""},
 				Target: v14.Handle{Node: "", Param: ""},
+				ZIndex: 0,
 				Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{
 					SegmentedEdgeConfig: v14.SegmentedEdgeConfig{
 						StrokeColor: nil,
@@ -262,6 +266,7 @@ var _ = Describe("Codec", func() {
 					StrokeWidth:  new(uint8(16)),
 				}},
 				Parent: new(string("test_16")),
+				Locked: true,
 			}),
 			Entry("zero values", v14.Node{
 				Key:      "",
@@ -286,6 +291,7 @@ var _ = Describe("Codec", func() {
 					StrokeWidth:  nil,
 				}},
 				Parent: nil,
+				Locked: false,
 			}),
 		)
 	})
@@ -322,7 +328,7 @@ var _ = Describe("Codec", func() {
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
 				}}),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(9)),
+					Authority:       new(control.Authority(9)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -371,7 +377,7 @@ var _ = Describe("Codec", func() {
 				InlineSize:   11,
 				OnClickDelay: telem.TimeSpan(12),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(14)),
+					Authority:       new(control.Authority(14)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
@@ -422,7 +428,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     false,
 				OnClickDelay: telem.TimeSpan(10),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(12)),
+					Authority:       new(control.Authority(12)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
@@ -450,7 +456,7 @@ var _ = Describe("Codec", func() {
 				InlineSize:   12,
 				OnClickDelay: telem.TimeSpan(13),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(15)),
+					Authority:       new(control.Authority(15)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -579,44 +585,104 @@ var _ = Describe("Codec", func() {
 					BottomLeft:  spatial.XY{X: 37.5, Y: 38.5},
 					BottomRight: spatial.XY{X: 40.5, Y: 41.5},
 				}),
-				CaretVisible: false,
-				ScaleVisible: true,
-				Side:         spatial.OuterLocation("top"),
-			}}),
-			Entry("group_box variant", v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{Locked: true}}),
-			Entry("symbol variant", v14.NodeConfig{Variant: v14.SymbolNodeConfig{
-				LabeledConfig:   fullyPopulatedLabeledConfig,
-				ScaledConfig:    fullyPopulatedScaledConfig,
-				StalenessConfig: fullyPopulatedStalenessConfig,
-				Spec:            symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_2"}},
-				Color: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
-				}}),
-				Disabled:       true,
-				MotionDisabled: false,
-				OnClickDelay:   telem.TimeSpan(8),
-				States: []v14.StateBinding{
-					{
-						Units:       new(string("test_9")),
-						Precision:   new(uint8(11)),
-						Notation:    new(notation.Notation("standard")),
-						Key:         "test_12",
-						Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(15)), Command: new(channel.Key(16))}}),
-						Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
-						Match:       new(symbol.Matcher{Variant: symbol.ExactMatcher{}}),
-						Bounds:      new(spatial.ClosedBounds{Lower: 19.5, Upper: 20.5}),
-						Default:     new(float64(21.5)),
+				Shape:    new(v14.VesselShape("vertical")),
+				Heads:    new(v14.VesselHeads("flat")),
+				Supports: new(v14.VesselSupports("legs")),
+				Nozzles: map[string]v14.Nozzle{
+					"test_45": {
+						Edge:  spatial.OuterLocation("top"),
+						At:    47.5,
+						Blind: false,
+						Ends:  new(v14.Ends("plain")),
 					},
 				},
-				Commands: []v14.CommandBinding{{Key: "test_23", Channel: channel.Key(25)}},
-				Control: new(v14.ControlStateConfig{
-					Authority:       new(uint8(27)),
-					Hidden:          true,
-					ChipHidden:      false,
-					IndicatorHidden: true,
-					Orientation:     spatial.Location("top"),
+				CaretVisible:   false,
+				ScaleVisible:   true,
+				Side:           spatial.OuterLocation("top"),
+				JacketCoverage: new(float64(53.5)),
+				Ends:           new(v14.Ends("plain")),
+			}}),
+			Entry("group_box variant", v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{
+				Assembly: new(bool(true)),
+				Name:     "test_2",
+				Wall: new(v14.Wall{
+					Kind:       v14.WallKind("sealed"),
+					Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_6"}},
+					Dimensions: spatial.Dimensions{Width: 8.5, Height: 9.5},
 				}),
 			}}),
+			Entry("symbol variant", v14.NodeConfig{Variant: v14.SymbolNodeConfig{
+				LabeledConfig:    fullyPopulatedLabeledConfig,
+				ScaledConfig:     fullyPopulatedScaledConfig,
+				StalenessConfig:  fullyPopulatedStalenessConfig,
+				ShaftLength:      new(float64(1.5)),
+				ImpellerDiameter: new(float64(2.5)),
+				ImpellerSpacing:  new(float64(3.5)),
+				ProbeDepth:       new(float64(4.5)),
+				ImpellerHeight:   new(float64(5.5)),
+				StackHeight:      new(float64(6.5)),
+				PortSpacing:      new(float64(7.5)),
+				MountingHeight:   new(float64(8.5)),
+				CoilDepth:        new(float64(9.5)),
+				CoilSpan:         new(float64(10.5)),
+				Turns:            new(uint8(12)),
+				TubeSize:         new(uint8(13)),
+				Spec:             symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_14"}},
+				Ends:             new(v14.Ends("plain")),
+				Color: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
+				}}),
+				Disabled:       false,
+				MotionDisabled: true,
+				OnClickDelay:   telem.TimeSpan(21),
+				States: []v14.StateBinding{
+					{
+						Units:       new(string("test_22")),
+						Precision:   new(uint8(24)),
+						Notation:    new(notation.Notation("standard")),
+						Key:         "test_25",
+						Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(28)), Command: new(channel.Key(29))}}),
+						Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
+						Match:       new(symbol.Matcher{Variant: symbol.ExactMatcher{}}),
+						Bounds:      new(spatial.ClosedBounds{Lower: 32.5, Upper: 33.5}),
+						Default:     new(float64(34.5)),
+					},
+				},
+				Commands: []v14.CommandBinding{{Key: "test_36", Channel: channel.Key(38)}},
+				Control: new(v14.ControlStateConfig{
+					Authority:       new(control.Authority(40)),
+					Hidden:          false,
+					ChipHidden:      true,
+					IndicatorHidden: false,
+					Orientation:     spatial.Location("top"),
+				}),
+				Mirrored: false,
+			}}),
+		)
+	})
+	Describe("Nozzle", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.Nozzle) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.Nozzle
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v14.Nozzle{
+				Edge:  spatial.OuterLocation("top"),
+				At:    2.5,
+				Blind: true,
+				Ends:  new(v14.Ends("plain")),
+			}),
+			Entry("zero values", v14.Nozzle{
+				Edge:  spatial.OuterLocation(""),
+				At:    0,
+				Blind: false,
+				Ends:  nil,
+			}),
 		)
 	})
 	Describe("ScaleIndicatorConfig", func() {
@@ -683,18 +749,21 @@ var _ = Describe("Codec", func() {
 							StrokeWidth:  new(uint8(19)),
 						}},
 						Parent: new(string("test_19")),
+						Locked: false,
 					},
 				},
 				Edges: []v14.Edge{
 					{
-						Key:    "test_21",
-						Source: v14.Handle{Node: "test_23", Param: "test_24"},
-						Target: v14.Handle{Node: "test_26", Param: "test_27"},
+						Key:    "test_22",
+						Source: v14.Handle{Node: "test_24", Param: "test_25"},
+						Target: v14.Handle{Node: "test_27", Param: "test_28"},
+						ZIndex: 30,
 						Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 					},
 				},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781e"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+				Ends:    new(v14.Ends("plain")),
 			}),
 			Entry("zero values", v14.Schematic{
 				Key:     uuid.Nil(),
@@ -703,6 +772,7 @@ var _ = Describe("Codec", func() {
 				Edges:   []v14.Edge{},
 				Group:   nil,
 				Project: nil,
+				Ends:    nil,
 			}),
 			Entry("empty collections", v14.Schematic{
 				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -711,8 +781,13 @@ var _ = Describe("Codec", func() {
 				Edges:   []v14.Edge{},
 				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				Ends:    new(v14.Ends("plain")),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v14.Schematic]()).To(Equal("Schematic"))
+			Expect(types.Name[*v14.Schematic]()).To(Equal("Schematic"))
+		})
 	})
 	Describe("SegmentedEdgeConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -817,6 +892,29 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 	})
+	Describe("Wall", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.Wall) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.Wall
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v14.Wall{
+				Kind:       v14.WallKind("sealed"),
+				Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_3"}},
+				Dimensions: spatial.Dimensions{Width: 5.5, Height: 6.5},
+			}),
+			Entry("zero values", v14.Wall{
+				Kind:       v14.WallKind(""),
+				Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: ""}},
+				Dimensions: spatial.Dimensions{Width: 0, Height: 0},
+			}),
+		)
+	})
 })
 
 func BenchmarkEncodeDecodeCommandBinding(b *testing.B) {
@@ -841,6 +939,7 @@ func BenchmarkEncodeDecodeEdge(b *testing.B) {
 		Key:    "test_1",
 		Source: v14.Handle{Node: "test_3", Param: "test_4"},
 		Target: v14.Handle{Node: "test_6", Param: "test_7"},
+		ZIndex: 9,
 		Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 	}
 	w := orc.NewWriter(0)
@@ -952,6 +1051,7 @@ func BenchmarkEncodeDecodeNode(b *testing.B) {
 			StrokeWidth:  new(uint8(16)),
 		}},
 		Parent: new(string("test_16")),
+		Locked: true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -989,6 +1089,28 @@ func BenchmarkEncodeDecodeNodeConfig(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v14.NodeConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeNozzle(b *testing.B) {
+	seed := v14.Nozzle{
+		Edge:  spatial.OuterLocation("top"),
+		At:    2.5,
+		Blind: true,
+		Ends:  new(v14.Ends("plain")),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.Nozzle
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -1035,18 +1157,21 @@ func BenchmarkEncodeDecodeSchematic(b *testing.B) {
 					StrokeWidth:  new(uint8(19)),
 				}},
 				Parent: new(string("test_19")),
+				Locked: false,
 			},
 		},
 		Edges: []v14.Edge{
 			{
-				Key:    "test_21",
-				Source: v14.Handle{Node: "test_23", Param: "test_24"},
-				Target: v14.Handle{Node: "test_26", Param: "test_27"},
+				Key:    "test_22",
+				Source: v14.Handle{Node: "test_24", Param: "test_25"},
+				Target: v14.Handle{Node: "test_27", Param: "test_28"},
+				ZIndex: 30,
 				Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 			},
 		},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781e"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+		Ends:    new(v14.Ends("plain")),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1141,6 +1266,27 @@ func BenchmarkEncodeDecodeStateBinding(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeWall(b *testing.B) {
+	seed := v14.Wall{
+		Kind:       v14.WallKind("sealed"),
+		Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_3"}},
+		Dimensions: spatial.Dimensions{Width: 5.5, Height: 6.5},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.Wall
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func FuzzDecodeCommandBinding(f *testing.F) {
 	{
 		seed := v14.CommandBinding{Key: "test_1", Channel: channel.Key(3)}
@@ -1186,6 +1332,7 @@ func FuzzDecodeEdge(f *testing.F) {
 			Key:    "test_1",
 			Source: v14.Handle{Node: "test_3", Param: "test_4"},
 			Target: v14.Handle{Node: "test_6", Param: "test_7"},
+			ZIndex: 9,
 			Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 		}
 		w := orc.NewWriter(0)
@@ -1199,6 +1346,7 @@ func FuzzDecodeEdge(f *testing.F) {
 			Key:    "",
 			Source: v14.Handle{Node: "", Param: ""},
 			Target: v14.Handle{Node: "", Param: ""},
+			ZIndex: 0,
 			Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{
 				SegmentedEdgeConfig: v14.SegmentedEdgeConfig{
 					StrokeColor: nil,
@@ -1500,6 +1648,7 @@ func FuzzDecodeNode(f *testing.F) {
 				StrokeWidth:  new(uint8(16)),
 			}},
 			Parent: new(string("test_16")),
+			Locked: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1531,6 +1680,7 @@ func FuzzDecodeNode(f *testing.F) {
 				StrokeWidth:  nil,
 			}},
 			Parent: nil,
+			Locked: false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1591,7 +1741,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
 			}}),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(9)),
+				Authority:       new(control.Authority(9)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -1661,7 +1811,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			InlineSize:   11,
 			OnClickDelay: telem.TimeSpan(12),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(14)),
+				Authority:       new(control.Authority(14)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
@@ -1740,7 +1890,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Disabled:     false,
 			OnClickDelay: telem.TimeSpan(10),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(12)),
+				Authority:       new(control.Authority(12)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
@@ -1782,7 +1932,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			InlineSize:   12,
 			OnClickDelay: telem.TimeSpan(13),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(15)),
+				Authority:       new(control.Authority(15)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -1953,9 +2103,22 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				BottomLeft:  spatial.XY{X: 37.5, Y: 38.5},
 				BottomRight: spatial.XY{X: 40.5, Y: 41.5},
 			}),
-			CaretVisible: false,
-			ScaleVisible: true,
-			Side:         spatial.OuterLocation("top"),
+			Shape:    new(v14.VesselShape("vertical")),
+			Heads:    new(v14.VesselHeads("flat")),
+			Supports: new(v14.VesselSupports("legs")),
+			Nozzles: map[string]v14.Nozzle{
+				"test_45": {
+					Edge:  spatial.OuterLocation("top"),
+					At:    47.5,
+					Blind: false,
+					Ends:  new(v14.Ends("plain")),
+				},
+			},
+			CaretVisible:   false,
+			ScaleVisible:   true,
+			Side:           spatial.OuterLocation("top"),
+			JacketCoverage: new(float64(53.5)),
+			Ends:           new(v14.Ends("plain")),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1964,7 +2127,15 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{Locked: true}}
+		seed := v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{
+			Assembly: new(bool(true)),
+			Name:     "test_2",
+			Wall: new(v14.Wall{
+				Kind:       v14.WallKind("sealed"),
+				Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_6"}},
+				Dimensions: spatial.Dimensions{Width: 8.5, Height: 9.5},
+			}),
+		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1973,37 +2144,51 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 	}
 	{
 		seed := v14.NodeConfig{Variant: v14.SymbolNodeConfig{
-			LabeledConfig:   fullyPopulatedLabeledConfig,
-			ScaledConfig:    fullyPopulatedScaledConfig,
-			StalenessConfig: fullyPopulatedStalenessConfig,
-			Spec:            symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_2"}},
+			LabeledConfig:    fullyPopulatedLabeledConfig,
+			ScaledConfig:     fullyPopulatedScaledConfig,
+			StalenessConfig:  fullyPopulatedStalenessConfig,
+			ShaftLength:      new(float64(1.5)),
+			ImpellerDiameter: new(float64(2.5)),
+			ImpellerSpacing:  new(float64(3.5)),
+			ProbeDepth:       new(float64(4.5)),
+			ImpellerHeight:   new(float64(5.5)),
+			StackHeight:      new(float64(6.5)),
+			PortSpacing:      new(float64(7.5)),
+			MountingHeight:   new(float64(8.5)),
+			CoilDepth:        new(float64(9.5)),
+			CoilSpan:         new(float64(10.5)),
+			Turns:            new(uint8(12)),
+			TubeSize:         new(uint8(13)),
+			Spec:             symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_14"}},
+			Ends:             new(v14.Ends("plain")),
 			Color: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 			}}),
-			Disabled:       true,
-			MotionDisabled: false,
-			OnClickDelay:   telem.TimeSpan(8),
+			Disabled:       false,
+			MotionDisabled: true,
+			OnClickDelay:   telem.TimeSpan(21),
 			States: []v14.StateBinding{
 				{
-					Units:       new(string("test_9")),
-					Precision:   new(uint8(11)),
+					Units:       new(string("test_22")),
+					Precision:   new(uint8(24)),
 					Notation:    new(notation.Notation("standard")),
-					Key:         "test_12",
-					Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(15)), Command: new(channel.Key(16))}}),
-					Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+					Key:         "test_25",
+					Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(28)), Command: new(channel.Key(29))}}),
+					Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
 					Match:       new(symbol.Matcher{Variant: symbol.ExactMatcher{}}),
-					Bounds:      new(spatial.ClosedBounds{Lower: 19.5, Upper: 20.5}),
-					Default:     new(float64(21.5)),
+					Bounds:      new(spatial.ClosedBounds{Lower: 32.5, Upper: 33.5}),
+					Default:     new(float64(34.5)),
 				},
 			},
-			Commands: []v14.CommandBinding{{Key: "test_23", Channel: channel.Key(25)}},
+			Commands: []v14.CommandBinding{{Key: "test_36", Channel: channel.Key(38)}},
 			Control: new(v14.ControlStateConfig{
-				Authority:       new(uint8(27)),
-				Hidden:          true,
-				ChipHidden:      false,
-				IndicatorHidden: true,
+				Authority:       new(control.Authority(40)),
+				Hidden:          false,
+				ChipHidden:      true,
+				IndicatorHidden: false,
 				Orientation:     spatial.Location("top"),
 			}),
+			Mirrored: false,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2023,6 +2208,55 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.NodeConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeNozzle(f *testing.F) {
+	{
+		seed := v14.Nozzle{
+			Edge:  spatial.OuterLocation("top"),
+			At:    2.5,
+			Blind: true,
+			Ends:  new(v14.Ends("plain")),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.Nozzle{
+			Edge:  spatial.OuterLocation(""),
+			At:    0,
+			Blind: false,
+			Ends:  nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.Nozzle
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.Nozzle
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -2112,18 +2346,21 @@ func FuzzDecodeSchematic(f *testing.F) {
 						StrokeWidth:  new(uint8(19)),
 					}},
 					Parent: new(string("test_19")),
+					Locked: false,
 				},
 			},
 			Edges: []v14.Edge{
 				{
-					Key:    "test_21",
-					Source: v14.Handle{Node: "test_23", Param: "test_24"},
-					Target: v14.Handle{Node: "test_26", Param: "test_27"},
+					Key:    "test_22",
+					Source: v14.Handle{Node: "test_24", Param: "test_25"},
+					Target: v14.Handle{Node: "test_27", Param: "test_28"},
+					ZIndex: 30,
 					Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 				},
 			},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781e"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+			Ends:    new(v14.Ends("plain")),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2139,6 +2376,7 @@ func FuzzDecodeSchematic(f *testing.F) {
 			Edges:   []v14.Edge{},
 			Group:   nil,
 			Project: nil,
+			Ends:    nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2154,6 +2392,7 @@ func FuzzDecodeSchematic(f *testing.F) {
 			Edges:   []v14.Edge{},
 			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
 			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+			Ends:    new(v14.Ends("plain")),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2379,6 +2618,53 @@ func FuzzDecodeStateBinding(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.StateBinding
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeWall(f *testing.F) {
+	{
+		seed := v14.Wall{
+			Kind:       v14.WallKind("sealed"),
+			Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_3"}},
+			Dimensions: spatial.Dimensions{Width: 5.5, Height: 6.5},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.Wall{
+			Kind:       v14.WallKind(""),
+			Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: ""}},
+			Dimensions: spatial.Dimensions{Width: 0, Height: 0},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.Wall
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.Wall
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

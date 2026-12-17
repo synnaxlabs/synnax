@@ -8,9 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { HTTPClient, type UnaryClient, WebSocketClient } from "@synnaxlabs/freighter";
-import { binary, control, DataType, Series, TimeSpan, url } from "@synnaxlabs/x";
+import {
+  binary,
+  control,
+  DataType,
+  record,
+  Series,
+  TimeSpan,
+  url,
+} from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { batch } from "@/batch";
 import { channel } from "@/channel";
@@ -18,7 +26,6 @@ import { framer } from "@/framer";
 import { group } from "@/group";
 import { ValidationError } from "@/index";
 import { query } from "@/query";
-import { status } from "@/status";
 import { PushStreamer, testCoreAddress } from "@/testutil";
 
 const RENAMED: channel.Payload = {
@@ -29,10 +36,10 @@ const RENAMED: channel.Payload = {
   isIndex: false,
   index: 0,
   virtual: true,
-  builtIn: false,
-  expression: "",
-  operations: [],
+  builtin: false,
+  calculated: false,
   concurrency: control.Concurrency.exclusive,
+  description: "",
 };
 const OTHER: channel.Payload = { ...RENAMED, key: 2, name: "other" };
 const SENTINEL: channel.Payload = { ...RENAMED, key: 3, name: "sentinel" };
@@ -49,9 +56,8 @@ const CREATED: channel.Stored = {
   localIndex: 5,
   virtual: false,
   concurrency: control.Concurrency.exclusive,
-  operations: undefined,
-  expression: "",
   group: undefined,
+  description: "",
 };
 
 /** Returns a frame of another client's create of the channel. */
@@ -83,6 +89,7 @@ const createStreamedClient = async ({
   answered,
 }: StreamedClientParams = {}) => {
   const dispatchKeys: string[] = [];
+  const usesRetrieves: channel.Key[][] = [];
   const unary: UnaryClient = {
     use: () => {},
     send: async <RQ extends z.ZodType, RS extends z.ZodType = RQ>(
@@ -91,8 +98,16 @@ const createStreamedClient = async ({
       _: RQ,
       resSchema: RS,
     ): Promise<z.infer<RS>> => {
-      if (target === "/channel/retrieve")
+      if (target === "/channel/retrieve") {
+        const { includeUses, where } = channel.retrieveRequestZ.parse(req);
+        const keys = where?.key?.in;
+        if (includeUses === true && keys != null) {
+          usesRetrieves.push(keys);
+          const used = [RENAMED, OTHER, SENTINEL].filter((p) => keys.includes(p.key));
+          return resSchema.parse({ channels: used.map((p) => ({ ...p, uses: [] })) });
+        }
         return resSchema.parse({ channels: [RENAMED, OTHER, SENTINEL] });
+      }
       if (target === "/channel/dispatch") {
         dispatchKeys.push(channel.dispatchReqZ.parse(req).dispatchKey);
         await answered;
@@ -121,14 +136,21 @@ const createStreamedClient = async ({
     file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     retrieveChannels: async () => [],
   });
+  const moveNothing = (): batch.Request[] => {
+    throw new Error("no spec here moves a member into a group");
+  };
   const channels = new channel.Client({
     framer: frames,
     unary,
     writer: new channel.Writer(unary),
-    statuses: new status.Client({ unary, cache }),
     cache,
     batch: batches,
-    usesChannels: [],
+    groups: new group.Client({
+      unary,
+      cache,
+      batch: batches,
+      setGroup: record.map(group.MEMBER_RULES, () => moveNothing),
+    }),
   });
   await cache.ensureStreaming();
   // Frames apply in order, so the delete applies after the late echo.
@@ -150,7 +172,7 @@ const createStreamedClient = async ({
     await expect.poll(() => channels.store.has(SENTINEL.key)).toBe(false);
   };
   await channels.retrieve([RENAMED.key, OTHER.key, SENTINEL.key]);
-  return { stream, channels, batches, dispatchKeys, pushLateEcho };
+  return { stream, channels, batches, dispatchKeys, usesRetrieves, pushLateEcho };
 };
 
 describe("channel.Client", () => {
@@ -216,11 +238,109 @@ describe("channel.Client", () => {
       const { channels } = await createStreamedClient({
         added: [channel.set({ path: ["dataType"], value: DataType.INT64.toString() })],
       });
-      await channels.dispatch(
-        RENAMED.key,
-        channel.set({ path: ["expression"], value: "return 1" }),
-      );
+      await channels.dispatch(RENAMED.key, channel.rename({ name: "second" }));
       expect(channels.store.get(RENAMED.key)?.dataType).toEqual(DataType.INT64);
+    });
+  });
+
+  describe("a reference change", () => {
+    it("should refetch the watched uses of only the channels it names", async () => {
+      const { stream, channels, usesRetrieves } = await createStreamedClient();
+      const q = { where: { key: { in: [RENAMED.key, OTHER.key] } }, includeUses: true };
+      const list = channels.watch(q);
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      expect(usesRetrieves).toEqual([[RENAMED.key, OTHER.key]]);
+      stream.push(
+        new framer.Frame({
+          [query.REFERENCE_CHANGE_CHANNEL_NAME]: new Series([
+            `${channel.TYPE_RESOURCE_ID.type}:${RENAMED.key}`,
+            `secret:${OTHER.key}`,
+          ]),
+        }),
+      );
+      await expect.poll(() => usesRetrieves.length).toBe(2);
+      expect(usesRetrieves[1]).toEqual([RENAMED.key]);
+    });
+  });
+
+  describe("the calculated flag", () => {
+    const RENAMED_STORED: channel.Stored = {
+      ...CREATED,
+      name: RENAMED.name,
+      leaseholder: 0,
+      localKey: RENAMED.key,
+      localIndex: 0,
+      virtual: true,
+    };
+    // pushActions pushes acts as another client's dispatch on key, then a rename of
+    // OTHER that it waits for, since frames apply in order.
+    let seq = 0;
+    const pushActions = async (
+      { stream, channels }: Awaited<ReturnType<typeof createStreamedClient>>,
+      key: channel.Key,
+      ...acts: channel.Action[]
+    ) => {
+      seq++;
+      const mark = `mark-${seq}`;
+      stream.push(
+        new framer.Frame({
+          [channel.ACTION_CHANNEL_NAME]: new Series([
+            { key, dispatchKey: `other-${seq}`, seq, actions: acts },
+            {
+              key: OTHER.key,
+              dispatchKey: `other-${seq}`,
+              seq,
+              actions: [channel.rename({ name: mark })],
+            },
+          ]),
+        }),
+      );
+      await expect.poll(() => channels.store.get(OTHER.key)?.name).toEqual(mark);
+    };
+    const setOf = (path: string, value: unknown): channel.Action =>
+      channel.set({ path: [path], value });
+
+    it("should not mark a virtual channel calculated by its create", async () => {
+      const client = await createStreamedClient();
+      await pushActions(client, CREATED_KEY, {
+        type: "create",
+        create: { channel: { ...CREATED, virtual: true } },
+      });
+      const created = client.channels.store.get(CREATED_KEY);
+      expect(created?.calculated).toBe(false);
+    });
+
+    it("should mark and unmark a channel only when the Core sets calculated", async () => {
+      const client = await createStreamedClient();
+      const calculated = () => client.channels.store.get(RENAMED.key)?.calculated;
+      await pushActions(client, RENAMED.key, setOf("calculated", true));
+      expect(calculated()).toBe(true);
+      await pushActions(client, RENAMED.key, setOf("data_type", "float64"));
+      expect(calculated()).toBe(true);
+      await pushActions(client, RENAMED.key, setOf("calculated", false));
+      expect(calculated()).toBe(false);
+    });
+
+    it("should keep the calculation fields through other sets and a create", async () => {
+      const client = await createStreamedClient();
+      const calculation = "9d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f60";
+      await pushActions(
+        client,
+        RENAMED.key,
+        setOf("calculated", true),
+        setOf("calculation", calculation),
+      );
+      await pushActions(
+        client,
+        RENAMED.key,
+        setOf("group", G1),
+        setOf("data_type", "float64"),
+        { type: "create", create: { channel: RENAMED_STORED } },
+      );
+      const next = client.channels.store.get(RENAMED.key);
+      expect(next?.payload.calculation).toEqual(calculation);
+      expect(next?.calculated).toBe(true);
     });
   });
 
@@ -262,10 +382,7 @@ describe("channel.Client", () => {
       stream.push(createdFrame(1));
       await expect.poll(() => channels.store.has(CREATED_KEY)).toBe(true);
       const before = channels.store.get(CREATED_KEY);
-      const sent = channels.dispatch(
-        CREATED_KEY,
-        channel.set({ path: ["expression"], value: "return 1" }),
-      );
+      const sent = channels.dispatch(CREATED_KEY, channel.rename({ name: "second" }));
       stream.push(createdFrame(2));
       stream.push(
         new framer.Frame({

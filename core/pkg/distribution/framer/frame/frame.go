@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package frame defines the distribution layer frame: a map of channel keys to
+// telemetry series.
 package frame
 
 import (
@@ -43,19 +45,6 @@ func NewMulti(keys []channel.Key, series []telem.Series) Frame {
 // expected number of series is known.
 func Alloc(capacity int) Frame { return Frame{telem.AllocFrame[channel.Key](capacity)} }
 
-// SplitFree splits the frame into the series of channels that have storage and the
-// series of free channels.
-func (f Frame) SplitFree() (stored, free Frame) {
-	for key, series := range f.Entries() {
-		if key.Free() {
-			free = free.Append(key, series)
-		} else {
-			stored = stored.Append(key, series)
-		}
-	}
-	return stored, free
-}
-
 // Extend appends the keys and series from another frame to this frame.
 func (f Frame) Extend(frame Frame) Frame { return Frame{f.Frame.Extend(frame.Frame)} }
 
@@ -69,6 +58,13 @@ func (f Frame) ToStorage() cesium.Frame {
 // set. The original frame is not modified.
 func (f Frame) KeepKeys(keys set.Set[channel.Key]) Frame {
 	return Frame{Frame: f.Frame.KeepKeys(keys)}
+}
+
+// KeepTimed returns a new frame containing only the series of keys and the time series
+// that they name as their clock, unless untimed holds their key. The original frame is
+// not modified.
+func (f Frame) KeepTimed(keys, untimed set.Set[channel.Key]) Frame {
+	return Frame{Frame: f.Frame.KeepTimed(keys, untimed)}
 }
 
 func (f Frame) ExcludeKeys(keys channel.Keys) Frame {

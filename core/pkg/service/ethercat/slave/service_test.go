@@ -17,9 +17,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -39,7 +39,7 @@ var _ = Describe("Service", func() {
 		m       master.Master
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -64,11 +64,11 @@ var _ = Describe("Service", func() {
 			Name:      "EtherCAT eth0",
 			Interface: "eth0",
 		}
-		Expect(gorp.NewCreate[master.Key, master.Master]().Entry(&m).Exec(ctx, tx)).
+		Expect(gorp.NewCreate[master.Key, *master.Master]().Entry(&m).Exec(ctx, tx)).
 			To(Succeed())
 	})
 
-	create := func(ctx context.Context, serial uint32) slave.Slave {
+	create := func(ctx context.Context, serial uint64) slave.Slave {
 		GinkgoHelper()
 		s := slave.Slave{
 			Key:         uuid.New(),
@@ -79,10 +79,21 @@ var _ = Describe("Service", func() {
 			ProductCode: 0x0C1E3052,
 			Master:      m.Key,
 		}
-		Expect(gorp.NewCreate[slave.Key, slave.Slave]().Entry(&s).Exec(ctx, tx)).
+		Expect(gorp.NewCreate[slave.Key, *slave.Slave]().Entry(&s).Exec(ctx, tx)).
 			To(Succeed())
 		return s
 	}
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[slave.Key]{
+				Keys: []slave.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
 
 	Describe("OpenService", func() {
 		It("Should reject a config missing the DB", func(ctx SpecContext) {
@@ -120,6 +131,20 @@ var _ = Describe("Service", func() {
 			Expect(got[0].Key).To(Equal(s.Key))
 		})
 
+		It("Should store and match a serial wider than 32 bits", func(ctx SpecContext) {
+			const wide = 1<<40 + 1
+			s := create(ctx, wide)
+			create(ctx, 1)
+			var got []slave.Slave
+			Expect(svc.NewRetrieve().
+				Where(slave.MatchSerials(wide)).
+				Entries(&got).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(got).To(HaveLen(1))
+			Expect(got[0].Key).To(Equal(s.Key))
+			Expect(got[0].Serial).To(Equal(uint64(wide)))
+		})
+
 		It("Should match the slaves of a master", func(ctx SpecContext) {
 			s := create(ctx, 1003)
 			var got []slave.Slave
@@ -137,7 +162,7 @@ var _ = Describe("Service", func() {
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
 			s := create(ctx, 1007)
 			s.Rack = r.Key
-			Expect(gorp.NewCreate[slave.Key, slave.Slave]().Entry(&s).Exec(ctx, tx)).
+			Expect(gorp.NewCreate[slave.Key, *slave.Slave]().Entry(&s).Exec(ctx, tx)).
 				To(Succeed())
 			Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, r.Key)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),

@@ -19,7 +19,11 @@
 
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/resource/id.h"
+#include "client/cpp/resource/proto.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.gen.h"
+#include "x/cpp/json/proto.gen.h"
 #include "x/cpp/payload/json.gen.h"
 #include "x/cpp/payload/proto.gen.h"
 #include "x/cpp/pb/pb.h"
@@ -57,7 +61,10 @@ checksum_algorithm_from_pb(::service::icd::pb::ChecksumAlgorithm pb) {
         default:
             return {
                 {},
-                x::errors::Error("unrecognized ChecksumAlgorithm protobuf value")
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized ChecksumAlgorithm protobuf value"
+                )
             };
     }
 }
@@ -82,7 +89,13 @@ byte_order_from_pb(::service::icd::pb::ByteOrder pb) {
         case ::service::icd::pb::BYTE_ORDER_BIG_ENDIAN:
             return {BYTE_ORDER_BIG_ENDIAN, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized ByteOrder protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized ByteOrder protobuf value"
+                )
+            };
     }
 }
 
@@ -103,7 +116,13 @@ order_field_from_pb(::api::icd::pb::OrderField pb) {
         case ::api::icd::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -131,7 +150,13 @@ length_size_from_pb(::service::icd::pb::LengthSize pb) {
         case ::service::icd::pb::LENGTH_SIZE_FOUR:
             return {LENGTH_SIZE_FOUR, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized LengthSize protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized LengthSize protobuf value"
+                )
+            };
     }
 }
 
@@ -360,6 +385,14 @@ inline std::pair<::service::icd::pb::ICD, x::errors::Error> ICD::to_proto() cons
         if (err) return {{}, err};
         *pb.mutable_framing() = v;
     }
+    if (this->uses.has_value()) {
+        auto *wrapper = pb.mutable_uses();
+        for (const auto &item: *this->uses) {
+            auto [v, err] = item.to_proto();
+            if (err) return {{}, err};
+            *wrapper->add_values() = v;
+        }
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -378,6 +411,14 @@ ICD::from_proto(const ::service::icd::pb::ICD &pb) {
         auto [v, err] = ::synnax::icd::framing_from_proto(pb.framing());
         if (err) return {{}, err};
         cpp.framing = v;
+    }
+    if (pb.has_uses()) {
+        cpp.uses.emplace();
+        if (auto err = x::pb::from_proto_repeated<::synnax::resource::ID>(
+                *cpp.uses,
+                pb.uses().values()
+            ))
+            return {{}, err};
     }
     return {cpp, x::errors::NIL};
 }
@@ -534,6 +575,78 @@ States::from_proto(const ::service::icd::pb::States &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::api::icd::pb::Sample, x::errors::Error> Sample::to_proto() const {
+    ::api::icd::pb::Sample pb;
+    {
+        auto [v, err] = ::x::payload::format_to_pb(this->format);
+        if (err) return {{}, err};
+        pb.set_format(v);
+    }
+    pb.set_payload(this->payload);
+    pb.set_truncated(this->truncated);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Sample, x::errors::Error>
+Sample::from_proto(const ::api::icd::pb::Sample &pb) {
+    Sample cpp;
+    {
+        auto [v, err] = ::x::payload::format_from_pb(pb.format());
+        if (err) return {{}, err};
+        cpp.format = v;
+    }
+    cpp.payload = pb.payload();
+    cpp.truncated = pb.truncated();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::api::icd::pb::ShapesRequest, x::errors::Error>
+ShapesRequest::to_proto() const {
+    ::api::icd::pb::ShapesRequest pb;
+    for (const auto &item: this->documents) {
+        pb.add_documents(item.data(), item.size());
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<ShapesRequest, x::errors::Error>
+ShapesRequest::from_proto(const ::api::icd::pb::ShapesRequest &pb) {
+    ShapesRequest cpp;
+    for (const auto &item: pb.documents()) {
+        cpp.documents.emplace_back(item.begin(), item.end());
+    }
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::api::icd::pb::ShapesResponse, x::errors::Error>
+ShapesResponse::to_proto() const {
+    ::api::icd::pb::ShapesResponse pb;
+    for (const auto &item: this->samples) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_samples() = v;
+    }
+    for (const auto &item: this->shapes) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_shapes() = v;
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<ShapesResponse, x::errors::Error>
+ShapesResponse::from_proto(const ::api::icd::pb::ShapesResponse &pb) {
+    ShapesResponse cpp;
+    if (auto err = x::pb::from_proto_repeated<Sample>(cpp.samples, pb.samples()))
+        return {{}, err};
+    if (auto err = x::pb::from_proto_repeated<::x::json::Shape>(
+            cpp.shapes,
+            pb.shapes()
+        ))
+        return {{}, err};
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::api::icd::pb::Cursor, x::errors::Error> Cursor::to_proto() const {
     ::api::icd::pb::Cursor pb;
     pb.set_key(this->key.to_string());
@@ -596,6 +709,7 @@ RetrieveRequest::to_proto() const {
         *pb.mutable_after() = v;
     }
     if (this->limit.has_value()) pb.set_limit(*this->limit);
+    pb.set_include_uses(this->include_uses);
     return {pb, x::errors::NIL};
 }
 
@@ -619,6 +733,7 @@ RetrieveRequest::from_proto(const ::api::icd::pb::RetrieveRequest &pb) {
         cpp.after = v;
     }
     if (pb.has_limit()) cpp.limit = pb.limit();
+    cpp.include_uses = pb.include_uses();
     return {cpp, x::errors::NIL};
 }
 
@@ -630,6 +745,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_icds() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -638,6 +754,7 @@ RetrieveResponse::from_proto(const ::api::icd::pb::RetrieveResponse &pb) {
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<ICD>(cpp.icds, pb.icds()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 
@@ -779,7 +896,7 @@ ConstantTimestampDefault::from_proto(
     const ::service::icd::pb::TimestampDefaultConstantPayload &pb
 ) {
     ConstantTimestampDefault cpp;
-    cpp.value = ::x::telem::TimeStamp::from_proto(pb.value());
+    cpp.value = ::x::telem::Timestamp::from_proto(pb.value());
     return {cpp, x::errors::NIL};
 }
 
@@ -830,11 +947,6 @@ RandomUUIDDefault::from_proto(const ::service::icd::pb::UUIDDefaultRandomPayload
 inline std::pair<::service::icd::pb::JSONFieldFloatPayload, x::errors::Error>
 FloatJSONField::to_proto() const {
     ::service::icd::pb::JSONFieldFloatPayload pb;
-    for (const auto &item: this->enum_values) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_enum_values() = v;
-    }
     if (this->states.has_value()) {
         auto [v, err] = this->states->to_proto();
         if (err) return {{}, err};
@@ -847,11 +959,6 @@ FloatJSONField::to_proto() const {
 inline std::pair<FloatJSONField, x::errors::Error>
 FloatJSONField::from_proto(const ::service::icd::pb::JSONFieldFloatPayload &pb) {
     FloatJSONField cpp;
-    if (auto err = x::pb::from_proto_repeated<::x::payload::FloatEntry>(
-            cpp.enum_values,
-            pb.enum_values()
-        ))
-        return {{}, err};
     if (pb.has_states()) {
         auto [v, err] = States::from_proto(pb.states());
         if (err) return {{}, err};
@@ -865,11 +972,6 @@ FloatJSONField::from_proto(const ::service::icd::pb::JSONFieldFloatPayload &pb) 
 inline std::pair<::service::icd::pb::JSONFieldIntegerPayload, x::errors::Error>
 IntegerJSONField::to_proto() const {
     ::service::icd::pb::JSONFieldIntegerPayload pb;
-    for (const auto &item: this->enum_values) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_enum_values() = v;
-    }
     if (this->states.has_value()) {
         auto [v, err] = this->states->to_proto();
         if (err) return {{}, err};
@@ -882,11 +984,6 @@ IntegerJSONField::to_proto() const {
 inline std::pair<IntegerJSONField, x::errors::Error>
 IntegerJSONField::from_proto(const ::service::icd::pb::JSONFieldIntegerPayload &pb) {
     IntegerJSONField cpp;
-    if (auto err = x::pb::from_proto_repeated<::x::payload::IntegerEntry>(
-            cpp.enum_values,
-            pb.enum_values()
-        ))
-        return {{}, err};
     if (pb.has_states()) {
         auto [v, err] = States::from_proto(pb.states());
         if (err) return {{}, err};
@@ -900,11 +997,6 @@ IntegerJSONField::from_proto(const ::service::icd::pb::JSONFieldIntegerPayload &
 inline std::pair<::service::icd::pb::JSONFieldUnsignedPayload, x::errors::Error>
 UnsignedJSONField::to_proto() const {
     ::service::icd::pb::JSONFieldUnsignedPayload pb;
-    for (const auto &item: this->enum_values) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_enum_values() = v;
-    }
     if (this->states.has_value()) {
         auto [v, err] = this->states->to_proto();
         if (err) return {{}, err};
@@ -917,11 +1009,6 @@ UnsignedJSONField::to_proto() const {
 inline std::pair<UnsignedJSONField, x::errors::Error>
 UnsignedJSONField::from_proto(const ::service::icd::pb::JSONFieldUnsignedPayload &pb) {
     UnsignedJSONField cpp;
-    if (auto err = x::pb::from_proto_repeated<::x::payload::UnsignedEntry>(
-            cpp.enum_values,
-            pb.enum_values()
-        ))
-        return {{}, err};
     if (pb.has_states()) {
         auto [v, err] = States::from_proto(pb.states());
         if (err) return {{}, err};
@@ -959,11 +1046,6 @@ StringJSONField::from_proto(const ::service::icd::pb::JSONFieldStringPayload &pb
 inline std::pair<::service::icd::pb::JSONFieldBooleanPayload, x::errors::Error>
 BooleanJSONField::to_proto() const {
     ::service::icd::pb::JSONFieldBooleanPayload pb;
-    for (const auto &item: this->enum_values) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_enum_values() = v;
-    }
     if (this->states.has_value()) {
         auto [v, err] = this->states->to_proto();
         if (err) return {{}, err};
@@ -976,11 +1058,6 @@ BooleanJSONField::to_proto() const {
 inline std::pair<BooleanJSONField, x::errors::Error>
 BooleanJSONField::from_proto(const ::service::icd::pb::JSONFieldBooleanPayload &pb) {
     BooleanJSONField cpp;
-    if (auto err = x::pb::from_proto_repeated<::x::payload::BooleanEntry>(
-            cpp.enum_values,
-            pb.enum_values()
-        ))
-        return {{}, err};
     if (pb.has_states()) {
         auto [v, err] = States::from_proto(pb.states());
         if (err) return {{}, err};
@@ -1412,7 +1489,7 @@ identifier_from_proto(const ::service::icd::pb::Identifier &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Identifier: no variant set")
+                x::errors::Error(x::errors::DECODE, "Identifier: no variant set")
             };
     }
 }
@@ -1486,7 +1563,7 @@ binary_field_from_proto(const ::service::icd::pb::BinaryField &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "BinaryField: no variant set")
+                x::errors::Error(x::errors::DECODE, "BinaryField: no variant set")
             };
     }
 }
@@ -1542,7 +1619,7 @@ text_field_from_proto(const ::service::icd::pb::TextField &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "TextField: no variant set")
+                x::errors::Error(x::errors::DECODE, "TextField: no variant set")
             };
     }
 }
@@ -1582,10 +1659,7 @@ timestamp_default_from_proto(const ::service::icd::pb::TimestampDefault &pb) {
         default:
             return {
                 {},
-                x::errors::Error(
-                    x::errors::VALIDATION,
-                    "TimestampDefault: no variant set"
-                )
+                x::errors::Error(x::errors::DECODE, "TimestampDefault: no variant set")
             };
     }
 }
@@ -1625,7 +1699,7 @@ uuid_default_from_proto(const ::service::icd::pb::UUIDDefault &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "UUIDDefault: no variant set")
+                x::errors::Error(x::errors::DECODE, "UUIDDefault: no variant set")
             };
     }
 }
@@ -1765,7 +1839,7 @@ json_field_from_proto(const ::service::icd::pb::JSONField &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "JSONField: no variant set")
+                x::errors::Error(x::errors::DECODE, "JSONField: no variant set")
             };
     }
 }
@@ -1869,7 +1943,7 @@ json_match_from_proto(const ::service::icd::pb::JSONMatch &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "JSONMatch: no variant set")
+                x::errors::Error(x::errors::DECODE, "JSONMatch: no variant set")
             };
     }
 }
@@ -1914,10 +1988,7 @@ payload_from_proto(const ::service::icd::pb::Payload &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Payload: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Payload: no variant set")};
     }
 }
 
@@ -1975,10 +2046,7 @@ framing_from_proto(const ::service::icd::pb::Framing &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Framing: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Framing: no variant set")};
     }
 }
 
@@ -2017,7 +2085,7 @@ raw_value_from_proto(const ::service::icd::pb::RawValue &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "RawValue: no variant set")
+                x::errors::Error(x::errors::DECODE, "RawValue: no variant set")
             };
     }
 }

@@ -39,15 +39,17 @@ import (
 // channel does not exist, or when an earlier field writes that channel. The index of a
 // read is the field that writes an index channel, and it takes no fill value. Any other
 // fill value becomes the default of its field, and an optional float field with no fill
-// value takes the default NaN. An endpoint whose fields are all disabled becomes
-// disabled. note receives the path and each change. ResolveReadConfig returns an error
-// when a staged endpoint is not an endpoint of cfg.
+// value takes the default NaN. A number or boolean field with enum values then gets
+// states through intern, as icdv1.InternStates gives them. An endpoint whose fields are
+// all disabled becomes disabled. note receives the path and each change.
+// ResolveReadConfig returns an error when a staged endpoint is not an endpoint of cfg.
 func ResolveReadConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channels icdv0.Channels,
 	name string,
 	cfg *ReadConfig,
+	intern icdv1.Intern,
 	note func(path, change string),
 ) (icdv1.ICD, bool, error) {
 	if cfg.Inline == nil {
@@ -111,7 +113,10 @@ func ResolveReadConfig(
 	if err != nil {
 		return icdv1.ICD{}, false, err
 	}
-	liftFills(ic, staged, inline, paths, indexes, note)
+	liftFills(ic, lifted, staged, inline, paths, indexes, note)
+	if err = icdv1.InternStates(ctx, &ic, lifted, paths, intern, note); err != nil {
+		return icdv1.ICD{}, false, err
+	}
 	cfg.Inline = nil
 	return ic, true, nil
 }
@@ -173,13 +178,16 @@ func readFields(
 }
 
 // liftFills turns the fill value of each field of staged into the default of its field
-// in ic, whose messages hold the endpoints of staged in order, at paths. It drops the
-// fill value of the field that indexes names for each endpoint, and lifts each optional
-// field with no fill value through liftOptional. inline holds the fields that
-// readFields returns for each endpoint. note receives the path of each fill value that
-// it drops, and of each field that a read decodes but liftOptional gives no default.
+// in ic, whose messages hold the endpoints of staged in order, at paths. ic is old
+// lifted to v1, and a fill value reads through the enum labels of its field in old. It
+// drops the fill value of the field that indexes names for each endpoint, and lifts
+// each optional field with no fill value through liftOptional. inline holds the fields
+// that readFields returns for each endpoint. note receives the path of each fill value
+// that it drops, and of each field that a read decodes but liftOptional gives no
+// default.
 func liftFills(
 	ic icdv1.ICD,
+	old icdv0.ICD,
 	staged []InlineEndpoint,
 	inline [][]icdv0.InlineField,
 	paths []string,
@@ -188,7 +196,8 @@ func liftFills(
 ) {
 	for i, e := range staged {
 		p, ok := ic.Messages[i].Payload.Variant.(icdv1.JSONPayload)
-		if !ok {
+		oldPayload, oldOK := old.Messages[i].Payload.Variant.(icdv0.JSONPayload)
+		if !ok || !oldOK {
 			panic("lifted message " + ic.Messages[i].Name + " is not a JSON message")
 		}
 		for j, f := range e.Fields {
@@ -206,7 +215,8 @@ func liftFills(
 			case indexes[i] != "" && f.Key == indexes[i]:
 				note(at, "fill value was dropped, because the index takes no default")
 			default:
-				if err := liftFill(&p.Fields[j], *f.FillValue); err != nil {
+				err := liftFill(&p.Fields[j], oldPayload.Fields[j], *f.FillValue)
+				if err != nil {
 					note(at, "fill value was dropped: "+err.Error())
 				}
 			}
@@ -240,15 +250,16 @@ func toInline(f ReadField, _ int) icdv0.InlineField {
 	}
 }
 
-// liftFill sets the default of field to fill, read as a response value through the enum
-// labels and the time format of field. It returns an error when fill does not convert
-// to the kind of field, or when it is an infinite float, which no default holds.
-func liftFill(field *icdv1.JSONField, fill any) error {
+// liftFill sets the default of field, old lifted to v1, to fill, read as a response
+// value through the enum labels and the time format of old. It returns an error when
+// fill does not convert to the kind of field, or when it is an infinite float, which no
+// default holds.
+func liftFill(field *icdv1.JSONField, old icdv0.JSONField, fill any) error {
 	raw, err := json.Marshal(fill)
 	if err != nil {
 		return err
 	}
-	d, err := xjson.NewDecoder(fillField(*field))
+	d, err := xjson.NewDecoder(fillField(old))
 	if err != nil {
 		return err
 	}
@@ -265,23 +276,23 @@ func liftFill(field *icdv1.JSONField, fill any) error {
 }
 
 // fillField returns the decoder field that reads a fill value into the kind of field.
-func fillField(field icdv1.JSONField) xjson.Field {
+func fillField(field icdv0.JSONField) xjson.Field {
 	switch v := field.Variant.(type) {
-	case icdv1.FloatJSONField:
+	case icdv0.FloatJSONField:
 		return xjson.Field{
 			DataType: telem.Float64T,
 			Enums: lo.Map(v.EnumValues, func(e payload.FloatEntry, _ int) xjson.Enum {
 				return xjson.NewEnum(e.Label, float64(e.Value))
 			}),
 		}
-	case icdv1.IntegerJSONField:
+	case icdv0.IntegerJSONField:
 		return xjson.Field{
 			DataType: telem.Int64T,
 			Enums: lo.Map(v.EnumValues, func(e payload.IntegerEntry, _ int) xjson.Enum {
 				return xjson.NewEnum(e.Label, int64(e.Value))
 			}),
 		}
-	case icdv1.UnsignedJSONField:
+	case icdv0.UnsignedJSONField:
 		return xjson.Field{
 			DataType: telem.Uint64T,
 			Enums: lo.Map(
@@ -291,22 +302,22 @@ func fillField(field icdv1.JSONField) xjson.Field {
 				},
 			),
 		}
-	case icdv1.BooleanJSONField:
+	case icdv0.BooleanJSONField:
 		return xjson.Field{
 			DataType: telem.BooleanT,
 			Enums: lo.Map(v.EnumValues, func(e payload.BooleanEntry, _ int) xjson.Enum {
 				return xjson.NewEnum(e.Label, boolSample(e.Value))
 			}),
 		}
-	case icdv1.StringJSONField:
+	case icdv0.StringJSONField:
 		return xjson.Field{DataType: telem.StringT}
-	case icdv1.TimestampJSONField:
+	case icdv0.TimestampJSONField:
 		return xjson.Field{DataType: telem.TimestampT, TimeFormat: v.TimeFormat}
-	case icdv1.JSONJSONField:
+	case icdv0.JSONJSONField:
 		return xjson.Field{DataType: telem.JSONT}
-	case icdv1.UUIDJSONField:
+	case icdv0.UUIDJSONField:
 		return xjson.Field{DataType: telem.UUIDT}
-	case icdv1.BytesJSONField:
+	case icdv0.BytesJSONField:
 		return xjson.Field{DataType: telem.BytesT}
 	default:
 		panic("no default for JSON field " + field.Base().Name)

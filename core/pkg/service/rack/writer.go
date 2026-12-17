@@ -35,7 +35,7 @@ type Writer struct {
 	// statuses retrieves the status that a rack holds.
 	statuses *status.Service
 	// table is the Gorp table for rack entries.
-	table *gorp.Table[Key, Rack]
+	table *gorp.Table[Key, *Rack]
 	// driverRole is the role each new rack receives.
 	driverRole role.Key
 	// deletableEmbedded is the one embedded rack that Delete accepts: the rack of a
@@ -55,9 +55,12 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // storedDetails returns the details of a stored rack status. A stored status can hold
 // any details, and details without a running flag read as not running.
 func storedDetails(details any) StatusDetails {
-	fields, _ := details.(map[string]any)
-	running, _ := fields["running"].(bool)
-	return StatusDetails{Running: running}
+	fields, ok := details.(map[string]any)
+	if !ok {
+		return StatusDetails{}
+	}
+	running, ok := fields["running"].(bool)
+	return StatusDetails{Running: ok && running}
 }
 
 // resolveStatus returns the status to persist for r. The owner selects the status, so a
@@ -69,7 +72,7 @@ func resolveStatus(r *Rack) *Status {
 			Name:    r.Name,
 			Time:    telem.Now(),
 			Variant: status.VariantWarning,
-			Message: "Rack status unknown",
+			Message: "Driver status unknown",
 		}
 	}
 	stat := *r.Status
@@ -195,9 +198,8 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // query.ErrNotFound when no rack has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev Rack
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Rack](key)).
-		Entry(&prev).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Rack](key)), &prev).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -235,23 +237,23 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // Delete racks through task.Writer.DeleteRacks, which keeps the tasks of users.
 func (w Writer) Delete(
 	ctx context.Context,
-	guard gorp.GuardFunc[Key, Rack],
+	guard gorp.GuardFunc[Key, *Rack],
 	keys ...Key,
 ) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Rack](keys...)).
+		Where(gorp.MatchKeys[Key, *Rack](keys...)).
 		Guard(w.guardEmbedded).
 		Guard(guard).
 		Exec(ctx, w.tx)
 }
 
-func (w Writer) guardEmbedded(_ gorp.Context, r Rack) error {
+func (w Writer) guardEmbedded(_ gorp.Context, r *Rack) error {
 	if !r.Embedded || r.Key == w.deletableEmbedded {
 		return nil
 	}
 	return errors.Wrapf(
 		validate.ErrValidation,
-		"cannot delete embedded rack %s",
+		"cannot delete embedded Driver %s",
 		r.Name,
 	)
 }

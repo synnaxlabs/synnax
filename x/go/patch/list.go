@@ -39,8 +39,9 @@ func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 			return moveEntry[T, P](dst, c)
 		case kindSet, kindRemove:
 			return whole(dst, c)
+		default:
+			panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 		}
-		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
 	key := c.Segment()
 	next := c.Next()
@@ -50,7 +51,7 @@ func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	list := *dst
 	i := entryAt[T, P](list, key)
 	if i < 0 {
-		return nil
+		return c.missing()
 	}
 	if next.Done() {
 		switch c.kind {
@@ -60,8 +61,9 @@ func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 			return removeEntry[T, P](dst, key, c)
 		case kindInsert, kindMove:
 			return c.notList()
+		default:
+			panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 		}
-		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
 	entries := make([]T, len(list))
 	copy(entries, list)
@@ -130,13 +132,9 @@ func insertEntry[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	if err := c.unguarded(); err != nil {
 		return err
 	}
-	key := keyOf(c.value)
-	if key == "" {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"%s: the entry must be a string or an object with a string key",
-			format(c.path),
-		)
+	key, err := c.entryKey()
+	if err != nil {
+		return err
 	}
 	list := *dst
 	if entryAt[T, P](list, key) >= 0 {
@@ -212,14 +210,15 @@ func Values[T any](dst *[]T, c Cursor) error {
 			return moveValue(dst, keys, c)
 		case kindSet, kindRemove:
 			return whole(dst, c)
+		default:
+			panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 		}
-		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
 	key := c.Segment()
 	i := slices.Index(keys, key)
 	if !c.Next().Done() {
 		if i < 0 {
-			return nil
+			return c.missing()
 		}
 		return notContainer(c.path[:c.depth+1])
 	}
@@ -304,11 +303,7 @@ func moveValue[T any](dst *[]T, keys []string, c Cursor) error {
 func decodeValue[T any](c Cursor) (keyedValue[T], error) {
 	raw, ok := c.value.(string)
 	if !ok || raw == "" {
-		return keyedValue[T]{}, errors.Wrapf(
-			validate.ErrValidation,
-			"%s: the entry must be a string or an object with a string key",
-			format(c.path),
-		)
+		return keyedValue[T]{}, noKey(c.path)
 	}
 	var v T
 	if err := decode(&v, c); err != nil {

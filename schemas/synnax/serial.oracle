@@ -7,9 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/channel"
-import "schemas/synnax/device"
-import "schemas/synnax/icd"
+import "schemas/synnax/bus"
 import "schemas/synnax/serial_port"
 import "schemas/synnax/task"
 
@@ -18,44 +16,13 @@ import "schemas/synnax/task"
 @py output  "client/py/synnax/serial"
 @ts output  "client/ts/src/serial"
 
-Properties struct extends serial_port.Line {
-    port string                    {
-        @doc value           "is the path of the port, such as /dev/ttyUSB0 or COM3."
-        @validate min_length 1
-    }
-    read map<string, ReadChannels> = {} {
-        @doc value        """
-            holds the channels that deploying read tasks made for each message, keyed by
-            the key of the read entry and the key of the message joined as
-            <entry>#<message>. A retried deploy reuses them.
-        """
-        @ts preserve_keys
-    }
-
-    @doc value "configures the serial port of a serial device."
-}
-
-ReadChannels struct {
-    index    channel.Key = 0 {
-        @doc value "is the index channel of the message's fields."
-    }
-    channels map<string, channel.Key> = {} {
-        @doc value        """
-            maps the JSON Pointer of each field to the channel that holds it.
-        """
-        @ts preserve_keys
-    }
-
-    @doc value "holds the channels that a deploy made for one message."
-}
-
 ReadConfig struct extends task.PersistConfig {
-    device  device.Key = "" {
-        @doc value     "is the key of the serial device to read from."
+    device  serial_port.Key? {
+        @doc value     "is the key of the serial port to read from, if any."
         @ref kind      use
         @ref on_delete restrict
     }
-    entries icd.ReadEntry[] {
+    entries bus.ReadEntry[]  {
         @doc value "contains the devices on the port and the messages each one sends."
     }
 
@@ -72,12 +39,12 @@ ReadConfig struct extends task.PersistConfig {
 }
 
 WriteConfig struct extends task.StartConfig {
-    device  device.Key = "" {
-        @doc value     "is the key of the serial device to write to."
+    device  serial_port.Key?  {
+        @doc value     "is the key of the serial port to write to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
-    targets icd.WriteTarget[] {
+    targets bus.WriteTarget[] {
         @doc value "contains the messages the task sends on the port."
     }
 

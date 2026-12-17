@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.modbus.server")
+	v := validate.New()
 	v.NotNil("server", c.Server)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Servers are the servers to store. A nil key mints a new one.
 		Servers []server.Server `json:"servers" msgpack:"servers"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
 	}
 	// CreateResponse carries the created servers with their keys.
 	CreateResponse struct {
@@ -82,20 +85,59 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Servers, func(e server.Server, _ int) resource.ID {
+		return server.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the Modbus servers of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, server.Key] {
+	return bind.Replay[CreateResponse, server.Key]{
+		Index: s.cfg.Server.Idempotency(),
+		Keys: func(res CreateResponse) []server.Key {
+			return lo.Map(
+				res.Servers,
+				func(e server.Server, _ int) server.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[server.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Server.NewRetrieve().
+				Where(server.MatchKeys(rec.Keys...)).
+				Entries(&res.Servers).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Servers {
+				res.Servers[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given servers.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Server.NewWriter(tx)
+	w := s.cfg.Server.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Servers {
 		req.Servers[i].Status = nil
 		if err := w.Create(ctx, &req.Servers[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Servers: req.Servers}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to one server. DispatchKey is a
@@ -147,7 +189,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.cfg.Server.NewRetrieve().Entries(&res.Servers))
 	if err != nil {
 		return RetrieveResponse{}, err

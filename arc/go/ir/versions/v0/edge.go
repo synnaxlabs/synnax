@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of the Arc IR types. Migrations read it
+// to upgrade stored graphs and functions.
 package v0
 
 import (
@@ -17,7 +19,7 @@ import (
 )
 
 // Arrow returns the Arc operator for the kind: "->" for continuous, "=>" for
-// conditional, and "?>" for any other kind.
+// conditional, "?>" for unspecified, and an invalid marker for any other kind.
 func (k EdgeKind) Arrow() string {
 	switch k {
 	case EdgeKindContinuous:
@@ -25,8 +27,10 @@ func (k EdgeKind) Arrow() string {
 	case EdgeKindConditional:
 		return "=>"
 	case EdgeKindUnspecified:
+		return "?>"
+	default:
+		return fmt.Sprintf("<invalid edge kind %d>", k)
 	}
-	return "?>"
 }
 
 // String returns the string representation of the edge. Format: "source.param ->

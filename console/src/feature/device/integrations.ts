@@ -9,6 +9,7 @@
 
 import type { ComponentType } from "react";
 
+import { CAN } from "@/feature/can";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -21,81 +22,64 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
+import { WebSocket } from "@/feature/websocket";
 import type { Device as PlatformDevice } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
 /**
- * The menu items of an integration. Its device items call its tasks, whose forms use
- * its descriptor, so the descriptor cannot hold them.
+ * The menu items of an integration. Its rack items call its tasks, whose forms use its
+ * descriptor, so the descriptor cannot hold them.
  */
 interface Menus {
-  /** The items it adds to the context menu of one of its devices. */
-  ContextMenuItems: ComponentType<PlatformDevice.ContextMenuItemsProps>;
   /** The items it adds to the context menu of a rack whose Driver runs it. */
   RackMenuItems?: ComponentType<PlatformDevice.RackMenuItemsProps>;
 }
 
 export interface Network extends PlatformDevice.Network, Menus {}
 
-export interface Hardware extends PlatformDevice.Hardware, Menus {
+/** Hardware that the connect picker finds, configures, and creates tasks for. */
+export interface Findable extends PlatformDevice.Hardware {
   useCreateRead: Task.UseCreate;
   /** Creates a write task, for an integration whose devices can have outputs. */
   useCreateWrite?: Task.UseCreate;
 }
 
+export interface Hardware extends PlatformDevice.Hardware, Menus {}
+
 export type Integration = Network | Hardware;
 
 export const NETWORK: Network[] = [
-  {
-    ...(FLAGS.typedOPCUAServers ? OPCUA.Server.NETWORK : OPCUA.Device.NETWORK),
-    ContextMenuItems: OPCUA.ContextMenuItems,
-    RackMenuItems: OPCUA.Device.RackMenuItems,
-  },
-  { ...Modbus.Device.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
-  { ...HTTP.Device.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
-  { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
-  { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
-  { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
-  ...(FLAGS.bus
-    ? [
-        { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
-        { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
-        { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
-      ]
-    : []),
+  { ...OPCUA.Server.NETWORK, RackMenuItems: OPCUA.Device.RackMenuItems },
+  Modbus.Server.NETWORK,
+  HTTP.Server.NETWORK,
+  Kafka.Cluster.NETWORK,
+  MQTT.Broker.NETWORK,
+  Sift.Environment.NETWORK,
+  Serial.Port.NETWORK,
+  TCP.Server.NETWORK,
+  UDP.Socket.NETWORK,
+  WebSocket.Server.NETWORK,
+  CAN.Bus.NETWORK,
 ];
 
-const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
-  ...hardware,
-  ContextMenuItems: NI.ContextMenuItems,
+const NI_HARDWARE: Hardware = {
+  ...NI.Device.HARDWARE,
   RackMenuItems: NI.RackMenuItems,
-  useCreateRead: NI.Task.useCreateAnalogRead,
-});
+};
 
-const NI_HARDWARE = withNIMenus(NI.Device.HARDWARE);
+const ETHERCAT_HARDWARE: Findable = {
+  ...EtherCAT.Device.HARDWARE,
+  useCreateRead: EtherCAT.Task.useCreateRead,
+  useCreateWrite: EtherCAT.Task.useCreateWrite,
+};
 
-export const HARDWARE: Hardware[] = [
-  NI_HARDWARE,
-  {
-    ...LabJack.Device.HARDWARE,
-    ContextMenuItems: LabJack.ContextMenuItems,
-    useCreateRead: LabJack.Task.useCreateRead,
-  },
-  {
-    ...EtherCAT.Device.HARDWARE,
-    ContextMenuItems: EtherCAT.ContextMenuItems,
-    useCreateRead: EtherCAT.Task.useCreateRead,
-    useCreateWrite: EtherCAT.Task.useCreateWrite,
-  },
-];
+const HARDWARE: Hardware[] = [NI_HARDWARE, ETHERCAT_HARDWARE];
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 
-/**
- * The hardware that the connect picker finds and configures. With `typedNIDevices` on,
- * NI lists and configures the typed device table.
- */
-export const FIND_HARDWARE: Hardware[] = FLAGS.typedNIDevices
-  ? HARDWARE.map((h) => (h === NI_HARDWARE ? withNIMenus(NI.Device.TYPED_HARDWARE) : h))
-  : HARDWARE;
+/** The hardware that the connect picker finds and configures. */
+export const FIND_HARDWARE: Findable[] = [
+  { ...NI.Device.HARDWARE, useCreateRead: NI.Task.useCreateAnalogRead },
+  { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
+  ETHERCAT_HARDWARE,
+];

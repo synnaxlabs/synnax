@@ -14,9 +14,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Device", func() {
@@ -32,5 +34,26 @@ var _ = Describe("Device", func() {
 			Type: resource.TypeNIDevice,
 			Key:  key.String(),
 		}))
+	})
+
+	Describe("DigitalOutputChannels", func() {
+		It("Should accept a line with a command and no state", func() {
+			ch := v2.DigitalOutputChannels{
+				Lines: map[uint8]channel.CommandStatePair{0: {Command: 1}},
+			}
+			Expect(ch.Validate()).To(Succeed())
+		})
+
+		It("Should reject a line with no command", func() {
+			ch := v2.DigitalOutputChannels{
+				Lines: map[uint8]channel.CommandStatePair{
+					3: {State: new(channel.Key(2))},
+				},
+			}
+			Expect(ch.Validate()).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("lines.3.command")),
+			))
+		})
 	})
 })

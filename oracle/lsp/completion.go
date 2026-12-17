@@ -217,6 +217,11 @@ var (
 			),
 		},
 		{
+			Label:  "request",
+			Kind:   protocol.CompletionItemKindProperty,
+			Detail: protocol.NewOptional("A bool option of a filter's retrieve"),
+		},
+		{
 			Label:  "go",
 			Kind:   protocol.CompletionItemKindProperty,
 			Detail: protocol.NewOptional("Go output configuration"),
@@ -310,6 +315,11 @@ var (
 			Label:  "finite",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Refuse NaN and infinite floats"),
+		},
+		{
+			Label:  "non_nil",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Refuse the nil UUID, also when optional"),
 		},
 	}
 

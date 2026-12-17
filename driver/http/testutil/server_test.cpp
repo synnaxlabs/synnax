@@ -27,16 +27,25 @@
 
 using namespace driver::http;
 
-TEST(MockServerTest, ServesGETRoute) {
+namespace {
+/// @returns the config of a server with one route that answers the method and path
+/// with the text body.
+testutil::ServerConfig
+text_config(const Method method, const std::string &path, const std::string &body) {
     testutil::ServerConfig cfg;
     cfg.routes = {{
-        .method = Method::GET,
-        .path = "/ping",
+        .method = method,
+        .path = path,
         .status_code = 200,
-        .response_body = "pong",
+        .response_body = body,
         .content_type = "text/plain",
     }};
-    testutil::Server server(cfg);
+    return cfg;
+}
+}
+
+TEST(MockServerTest, ServesGETRoute) {
+    testutil::Server server(text_config(Method::GET, "/ping", "pong"));
     ASSERT_NIL(server.start());
     EXPECT_TRUE(server.base_url().find("http://") == 0);
 
@@ -70,15 +79,7 @@ TEST(MockServerTest, ServesPOSTRoute) {
 }
 
 TEST(MockServerTest, ServesPUTRoute) {
-    testutil::ServerConfig cfg;
-    cfg.routes = {{
-        .method = Method::PUT,
-        .path = "/update",
-        .status_code = 200,
-        .response_body = "updated",
-        .content_type = "text/plain",
-    }};
-    testutil::Server server(cfg);
+    testutil::Server server(text_config(Method::PUT, "/update", "updated"));
     ASSERT_NIL(server.start());
 
     httplib::Client cli(server.base_url());
@@ -110,15 +111,7 @@ TEST(MockServerTest, ServesDELETERoute) {
 }
 
 TEST(MockServerTest, ServesPATCHRoute) {
-    testutil::ServerConfig cfg;
-    cfg.routes = {{
-        .method = Method::PATCH,
-        .path = "/patch",
-        .status_code = 200,
-        .response_body = "patched",
-        .content_type = "text/plain",
-    }};
-    testutil::Server server(cfg);
+    testutil::Server server(text_config(Method::PATCH, "/patch", "patched"));
     ASSERT_NIL(server.start());
 
     httplib::Client cli(server.base_url());
@@ -406,15 +399,7 @@ TEST(MockServerTest, QUERYRouteRegistrationErrors) {
 
 /// @brief it should serve requests after a stop and restart on the same port.
 TEST(MockServerTest, RestartReusesSamePort) {
-    testutil::ServerConfig cfg;
-    cfg.routes = {{
-        .method = Method::GET,
-        .path = "/ping",
-        .status_code = 200,
-        .response_body = "pong",
-        .content_type = "text/plain",
-    }};
-    testutil::Server server(cfg);
+    testutil::Server server(text_config(Method::GET, "/ping", "pong"));
     ASSERT_NIL(server.start());
 
     const auto url = server.base_url();
@@ -441,15 +426,7 @@ TEST(MockServerTest, RestartReusesSamePort) {
 
 /// @brief it should accumulate requests across restarts unless cleared.
 TEST(MockServerTest, RestartAccumulatesRequests) {
-    testutil::ServerConfig cfg;
-    cfg.routes = {{
-        .method = Method::POST,
-        .path = "/data",
-        .status_code = 200,
-        .response_body = "ok",
-        .content_type = "text/plain",
-    }};
-    testutil::Server server(cfg);
+    testutil::Server server(text_config(Method::POST, "/data", "ok"));
     ASSERT_NIL(server.start());
 
     httplib::Client cli(server.base_url());
@@ -473,15 +450,7 @@ TEST(MockServerTest, RestartAccumulatesRequests) {
 
 /// @brief it should clear all recorded requests.
 TEST(MockServerTest, ClearRequests) {
-    testutil::ServerConfig cfg;
-    cfg.routes = {{
-        .method = Method::GET,
-        .path = "/ping",
-        .status_code = 200,
-        .response_body = "pong",
-        .content_type = "text/plain",
-    }};
-    testutil::Server server(cfg);
+    testutil::Server server(text_config(Method::GET, "/ping", "pong"));
     ASSERT_NIL(server.start());
 
     httplib::Client cli(server.base_url());
@@ -501,15 +470,7 @@ TEST(MockServerTest, ClearRequests) {
 
 /// @brief it should clear requests across a restart cycle.
 TEST(MockServerTest, ClearRequestsAcrossRestart) {
-    testutil::ServerConfig cfg;
-    cfg.routes = {{
-        .method = Method::POST,
-        .path = "/data",
-        .status_code = 200,
-        .response_body = "ok",
-        .content_type = "text/plain",
-    }};
-    testutil::Server server(cfg);
+    testutil::Server server(text_config(Method::POST, "/data", "ok"));
     ASSERT_NIL(server.start());
 
     httplib::Client cli(server.base_url());

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -124,6 +125,7 @@ var _ = Describe("JSON", func() {
 			// The open ack is the barrier: once it arrives, the relay has applied the
 			// streamer's demand, so any update after it reaches the outlet.
 			Eventually(responses.Outlet()).Should(Receive())
+			StartRun(sigs.Run)
 		})
 		AfterEach(func() {
 			requests.Close()
@@ -134,7 +136,7 @@ var _ = Describe("JSON", func() {
 			func() {
 				Expect(ch.Virtual).To(BeTrue())
 				Expect(ch.Free()).To(BeTrue())
-				Expect(channelSvc.IsBuiltIn(ch.Key())).To(BeTrue())
+				Expect(channelSvc.IsBuiltin(ch.Key())).To(BeTrue())
 				Expect(ch.DataType).To(Equal(telem.JSONT))
 			},
 		)
@@ -147,7 +149,7 @@ var _ = Describe("JSON", func() {
 			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 			Expect(res.Frame.KeysSlice()).To(ConsistOf(ch.Key()))
 			samples := make([]jsonPayload, 0, 1)
-			for sample := range res.Frame.SeriesAt(0).Samples() {
+			for sample := range SeriesAt(res.Frame, 0).Samples() {
 				var decoded jsonPayload
 				Expect(json.Unmarshal(sample, &decoded)).To(Succeed())
 				samples = append(samples, decoded)

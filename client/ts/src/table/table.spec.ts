@@ -13,7 +13,7 @@ import { describe, expect, it, test } from "vitest";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { table } from "@/table";
-import { createTestClient, expectDeleted } from "@/testutil";
+import { createTestClient, expectDeleted, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -923,11 +923,54 @@ describe("store", () => {
       project: project.key,
       name: `table-${id.create()}`,
     });
+    await waitForStreamLive(client.connection);
     await client.tables.delete(created.key);
     await expect
       .poll(() => query.Deleted.matches(client.tables.watch(created.key).getCached()))
       .toBe(true);
     const cached = expectDeleted(client.tables.watch(created.key).getCached());
     expect(cached.corpse.name).toEqual(created.name);
+  });
+
+  describe("cache", () => {
+    it("should report a table that another client deletes", async () => {
+      const created = await client.tables.create({
+        project: (await client.projects.create({ name: "Table" })).key,
+        name: "Table",
+      });
+      const other = createTestClient();
+      await other.tables.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.tables.onDelete((key) => deleted.push(key));
+      await client.tables.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
+  });
+});
+
+describe("valueCellConfigZ", () => {
+  const parse = (fields: object) =>
+    table.valueCellConfigZ.safeParse({ variant: "value", ...fields }).success;
+
+  test.each([0, 17])("accepts a precision of %d", (precision) => {
+    expect(parse({ precision })).toBe(true);
+  });
+
+  test.each([-1, 18, 1.5])("rejects a precision of %d", (precision) => {
+    expect(parse({ precision })).toBe(false);
+  });
+
+  test("accepts an absent precision", () => {
+    expect(parse({})).toBe(true);
+  });
+
+  test.each([1, 65535])("accepts a rolling average of %d", (rollingAverage) => {
+    expect(parse({ rollingAverage })).toBe(true);
+  });
+
+  test.each([0, -1, 65536])("rejects a rolling average of %d", (rollingAverage) => {
+    expect(parse({ rollingAverage })).toBe(false);
   });
 });

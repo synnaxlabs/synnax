@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from synnax.cli import connect
-from synnax.config import Clusters, File
+from synnax.config import Clusters, File, PartialOptions
 from tests.cli.scripted import Scripted
 from tests.memory_keyring import MemoryKeyring
 
@@ -57,19 +57,19 @@ class TestPromptedConnection:
         self, clusters: Clusters, closed_port: int
     ) -> None:
         """Should connect to the host and port from the answers."""
-        user = Scripted("127.0.0.1", closed_port, "admin", "secret", "n")
-        assert not connect.login(user.prompt, clusters)
+        user = Scripted("127.0.0.1", closed_port, "admin", "secret", "y")
+        assert not connect.log_in(user.prompt, clusters)
         assert not any("CA certificate" in q for q in user.questions)
-        assert user.err.getvalue().splitlines()[-1] == (
-            f"Cannot reach Core at 127.0.0.1:{closed_port}"
-        )
+        line = user.err.getvalue().splitlines()[-1]
+        assert line.startswith(f"Cannot reach Core at 127.0.0.1:{closed_port}: ")
+        assert line.count("Cannot reach Core") == 1
         assert clusters.get() is None
 
     def test_no_response(self, clusters: Clusters, silent_port: int) -> None:
         """Should say that the server sent no response when it does not respond in
         time."""
-        user = Scripted("127.0.0.1", silent_port, "admin", "secret", "n")
-        assert not connect.login(user.prompt, clusters)
+        user = Scripted("127.0.0.1", silent_port, "admin", "secret", "y")
+        assert not connect.log_in(user.prompt, clusters)
         assert user.err.getvalue().splitlines()[-1] == (
             f"No response from Core at 127.0.0.1:{silent_port}"
         )
@@ -77,32 +77,72 @@ class TestPromptedConnection:
 
     def test_defaults(self, clusters: Clusters) -> None:
         """Should use the default host, port, and username for empty answers."""
-        user = Scripted("", "", "", "secret", "")
-        assert not connect.login(user.prompt, clusters)
+        user = Scripted("", "", "", "secret", "", "")
+        assert not connect.log_in(user.prompt, clusters)
         assert user.questions == [
             "Host [localhost]: ",
             "Port [9090]: ",
             "Username [synnax]: ",
             "Password: ",
-            "Secure connection? [y/N]: ",
+            "Connect without TLS? [y/N]: ",
+            "CA certificate path (empty for system roots): ",
         ]
+
+    def test_asks_only_for_what_is_not_given(
+        self, clusters: Clusters, closed_port: int
+    ) -> None:
+        """Should not ask for the options that the flags give."""
+        user = Scripted("admin", "secret")
+        given = PartialOptions(host="127.0.0.1", port=closed_port, insecure=True)
+        assert not connect.log_in(user.prompt, clusters, given)
+        assert user.questions == ["Username [synnax]: ", "Password: "]
+        assert f"127.0.0.1:{closed_port}" in user.err.getvalue()
+
+    def test_given_ca_cert_means_tls(self, clusters: Clusters, tmp_path: Path) -> None:
+        """Should ask no TLS question when a CA certificate is given."""
+        user = Scripted("admin", "secret")
+        ca_cert = str(tmp_path / "missing.crt")
+        given = PartialOptions(host="127.0.0.1", port=1, ca_cert=ca_cert)
+        assert not connect.log_in(user.prompt, clusters, given)
+        assert user.questions == ["Username [synnax]: ", "Password: "]
+        assert "Cannot load the CA certificate" in user.err.getvalue()
+
+    def test_api_key_asks_nothing(self, clusters: Clusters, closed_port: int) -> None:
+        """Should ask nothing with an API key, and use TLS when no flag turns it off."""
+        user = Scripted()
+        given = PartialOptions(host="127.0.0.1", port=closed_port, api_key="syk_k")
+        assert not connect.log_in(user.prompt, clusters, given)
+        assert user.questions == []
+        assert f"127.0.0.1:{closed_port}" in user.err.getvalue()
+        assert clusters.get() is None
 
     def test_asks_again_for_a_port_that_is_not_an_integer(
         self, clusters: Clusters, closed_port: int
     ) -> None:
         """Should ask for the port again until the answer is an integer."""
-        user = Scripted("127.0.0.1", "abc", closed_port, "admin", "secret", "n")
-        assert not connect.login(user.prompt, clusters)
+        user = Scripted("127.0.0.1", "abc", closed_port, "admin", "secret", "y")
+        assert not connect.log_in(user.prompt, clusters)
         assert user.questions.count("Port [9090]: ") == 2
         assert "'abc' is not an integer." in user.err.getvalue()
+
+    @pytest.mark.parametrize("answer", ["0", "-1", "65536", "70000"])
+    def test_asks_again_for_a_port_out_of_range(
+        self, clusters: Clusters, closed_port: int, answer: str
+    ) -> None:
+        """Should ask for the port again until the answer is from 1 to 65535."""
+        user = Scripted("127.0.0.1", answer, closed_port, "admin", "secret", "y")
+        assert not connect.log_in(user.prompt, clusters)
+        assert user.questions.count("Port [9090]: ") == 2
+        assert f"{answer} is not a port from 1 to 65535." in user.err.getvalue()
+        assert f"127.0.0.1:{closed_port}" in user.err.getvalue()
 
     def test_asks_again_for_an_unknown_yes_or_no(
         self, clusters: Clusters, closed_port: int
     ) -> None:
-        """Should ask the secure question again until the answer is yes or no."""
-        user = Scripted("127.0.0.1", closed_port, "admin", "secret", "maybe", "n")
-        assert not connect.login(user.prompt, clusters)
-        assert user.questions.count("Secure connection? [y/N]: ") == 2
+        """Should ask the TLS question again until the answer is yes or no."""
+        user = Scripted("127.0.0.1", closed_port, "admin", "secret", "maybe", "y")
+        assert not connect.log_in(user.prompt, clusters)
+        assert user.questions.count("Connect without TLS? [y/N]: ") == 2
 
     @pytest.mark.parametrize("contents", [None, "not a certificate"])
     def test_bad_ca_cert(
@@ -119,7 +159,7 @@ class TestPromptedConnection:
         if contents is not None:
             ca_cert.write_text(contents)
         monkeypatch.chdir(tmp_path)
-        user = Scripted("127.0.0.1", closed_port, "admin", "secret", "y", "ca.crt")
-        assert not connect.login(user.prompt, clusters)
+        user = Scripted("127.0.0.1", closed_port, "admin", "secret", "n", "ca.crt")
+        assert not connect.log_in(user.prompt, clusters)
         assert user.questions[-1] == "CA certificate path (empty for system roots): "
         assert str(ca_cert.resolve()) in user.err.getvalue().splitlines()[-1]

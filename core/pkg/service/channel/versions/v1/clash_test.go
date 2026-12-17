@@ -15,12 +15,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -61,9 +63,17 @@ var _ = Describe("NewClashMigration", func() {
 		folders ...groupv1.Group,
 	) (map[v1.LocalKey]string, map[uuid.UUID]string) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, channels...)).
+		Expect(
+			gorp.WrapWriter[v1.Key, *v1.Channel](
+				db,
+			).Set(ctx, lo.ToSlicePtr(channels)...),
+		).
 			To(Succeed())
-		Expect(gorp.WrapWriter[groupv1.Key, groupv1.Group](db).Set(ctx, folders...)).
+		Expect(
+			gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+				db,
+			).Set(ctx, lo.ToSlicePtr(folders)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -71,17 +81,19 @@ var _ = Describe("NewClashMigration", func() {
 			Migrations: chain,
 		})).To(Succeed())
 		var storedChannels []v1.Channel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-			Entries(&storedChannels).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Channel](), &storedChannels).
+				Exec(ctx, db),
+		).To(Succeed())
 		channelNames := make(map[v1.LocalKey]string, len(storedChannels))
 		for _, c := range storedChannels {
 			channelNames[c.LocalKey] = c.Name
 		}
 		var storedFolders []groupv1.Group
-		Expect(gorp.NewRetrieve[groupv1.Key, groupv1.Group]().
-			Entries(&storedFolders).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group](), &storedFolders).
+				Exec(ctx, db),
+		).To(Succeed())
 		folderNames := make(map[uuid.UUID]string, len(storedFolders))
 		for _, f := range storedFolders {
 			folderNames[f.Key] = f.Name
@@ -104,16 +116,16 @@ var _ = Describe("NewClashMigration", func() {
 				first:  "Rigs_2",
 				second: "pt_2",
 			}))
-			Expect(MustSucceed(resource.StagedRenames(db))).To(ConsistOf(
-				resource.Rename{
+			Expect(MustSucceed(v1.StagedRenames(db))).To(ConsistOf(
+				v1.StagedRename{
 					ID:     folder(first, "", nil).ResourceID(),
 					From:   "Rigs",
-					Reason: resource.ReasonClash,
+					Reason: v1.ReasonClash,
 				},
-				resource.Rename{
+				v1.StagedRename{
 					ID:     folder(second, "", nil).ResourceID(),
 					From:   "pt",
-					Reason: resource.ReasonClash,
+					Reason: v1.ReasonClash,
 				},
 			))
 		})
@@ -129,7 +141,7 @@ var _ = Describe("NewClashMigration", func() {
 			)
 			Expect(channels[1]).To(Equal("pt"))
 			Expect(folders[second]).To(Equal("pt"))
-			Expect(MustSucceed(resource.StagedRenames(db))).To(BeEmpty())
+			Expect(MustSucceed(v1.StagedRenames(db))).To(BeEmpty())
 		})
 
 	It("Should rename a folder that holds the name of a channel only after NFC",
@@ -146,12 +158,12 @@ var _ = Describe("NewClashMigration", func() {
 	It("Should rename a channel that a name pass renamed and not the folder",
 		func(ctx SpecContext) {
 			ch := channel(1, "a_b", nil)
-			Expect(resource.StageRename(
+			Expect(v1.StageRename(
 				ctx,
 				db,
 				ch.ResourceID(),
 				"a.b",
-				resource.ReasonSeparator,
+				v1.ReasonSeparator,
 			)).To(Succeed())
 			channels, folders := migrate(
 				ctx,
@@ -161,11 +173,11 @@ var _ = Describe("NewClashMigration", func() {
 			)
 			Expect(channels[1]).To(Equal("a_b_2"))
 			Expect(folders[first]).To(Equal("a_b"))
-			Expect(MustSucceed(resource.StagedRenames(db))).To(ConsistOf(
-				resource.Rename{
+			Expect(MustSucceed(v1.StagedRenames(db))).To(ConsistOf(
+				v1.StagedRename{
 					ID:     ch.ResourceID(),
 					From:   "a.b",
-					Reason: resource.ReasonSeparator,
+					Reason: v1.ReasonSeparator,
 				},
 			))
 		})
@@ -175,11 +187,11 @@ var _ = Describe("NewClashMigration", func() {
 			channels, folders := migrate(
 				ctx,
 				clash,
-				[]v1.Channel{channel(1, groupv1.MetricsFolder, nil)},
-				folder(first, groupv1.MetricsFolder, nil),
+				[]v1.Channel{channel(1, v1.MetricsFolder, nil)},
+				folder(first, v1.MetricsFolder, nil),
 			)
-			Expect(channels[1]).To(Equal(groupv1.MetricsFolder + "_2"))
-			Expect(folders[first]).To(Equal(groupv1.MetricsFolder))
+			Expect(channels[1]).To(Equal(v1.MetricsFolder + "_2"))
+			Expect(folders[first]).To(Equal(v1.MetricsFolder))
 		})
 
 	It("Should rename a top-level channel named for the metrics folder when no "+
@@ -187,9 +199,9 @@ var _ = Describe("NewClashMigration", func() {
 		channels, _ := migrate(
 			ctx,
 			clash,
-			[]v1.Channel{channel(1, groupv1.MetricsFolder, nil)},
+			[]v1.Channel{channel(1, v1.MetricsFolder, nil)},
 		)
-		Expect(channels[1]).To(Equal(groupv1.MetricsFolder + "_2"))
+		Expect(channels[1]).To(Equal(v1.MetricsFolder + "_2"))
 	})
 
 	It("Should keep the name on the metrics folder that holds the metrics index of "+
@@ -200,12 +212,12 @@ var _ = Describe("NewClashMigration", func() {
 			ctx,
 			clash,
 			[]v1.Channel{index},
-			folder(first, groupv1.MetricsFolder, nil),
-			folder(second, groupv1.MetricsFolder, nil),
+			folder(first, v1.MetricsFolder, nil),
+			folder(second, v1.MetricsFolder, nil),
 		)
 		Expect(folders).To(Equal(map[uuid.UUID]string{
-			first:  groupv1.MetricsFolder + "_2",
-			second: groupv1.MetricsFolder,
+			first:  v1.MetricsFolder + "_2",
+			second: v1.MetricsFolder,
 		}))
 	})
 
@@ -217,12 +229,12 @@ var _ = Describe("NewClashMigration", func() {
 				ctx,
 				clash,
 				[]v1.Channel{index},
-				folder(second, groupv1.MetricsFolder, nil),
-				folder(first, groupv1.MetricsFolder, nil),
+				folder(second, v1.MetricsFolder, nil),
+				folder(first, v1.MetricsFolder, nil),
 			)
 			Expect(folders).To(Equal(map[uuid.UUID]string{
-				first:  groupv1.MetricsFolder,
-				second: groupv1.MetricsFolder + "_2",
+				first:  v1.MetricsFolder,
+				second: v1.MetricsFolder + "_2",
 			}))
 		})
 
@@ -232,13 +244,13 @@ var _ = Describe("NewClashMigration", func() {
 				ctx,
 				clash,
 				[]v1.Channel{
-					channel(1, groupv1.MetricsFolder, nil),
-					channel(2, groupv1.MetricsFolder+"_2", &second),
+					channel(1, v1.MetricsFolder, nil),
+					channel(2, v1.MetricsFolder+"_2", &second),
 				},
-				folder(first, groupv1.MetricsFolder, nil),
-				folder(second, groupv1.MetricsFolder+"_3", nil),
+				folder(first, v1.MetricsFolder, nil),
+				folder(second, v1.MetricsFolder+"_3", nil),
 			)
-			Expect(channels[1]).To(Equal(groupv1.MetricsFolder + "_4"))
+			Expect(channels[1]).To(Equal(v1.MetricsFolder + "_4"))
 		})
 
 	Describe("CalculationTextMigration", func() {
@@ -250,9 +262,9 @@ var _ = Describe("NewClashMigration", func() {
 		expressionOf := func(ctx context.Context, local v1.LocalKey) string {
 			GinkgoHelper()
 			var c v1.Channel
-			Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-				Where(gorp.MatchKeys[v1.Key, v1.Channel](channel(local, "", nil).Key())).
-				Entry(&c).
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Channel]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Channel](channel(local, "", nil).Key())),
+				&c).
 				Exec(ctx, db)).To(Succeed())
 			return c.Expression
 		}
@@ -264,13 +276,13 @@ var _ = Describe("NewClashMigration", func() {
 				migrate(
 					ctx,
 					text,
-					[]v1.Channel{channel(1, groupv1.MetricsFolder, nil), calc},
-					folder(first, groupv1.MetricsFolder, nil),
+					[]v1.Channel{channel(1, v1.MetricsFolder, nil), calc},
+					folder(first, v1.MetricsFolder, nil),
 				)
 				Expect(
 					expressionOf(ctx, 2),
 				).To(Equal("// Metrics\nreturn Metrics_2 * 2"))
-				Expect(resource.StagedTextSites(db)).To(BeEmpty())
+				Expect(v1.StagedTextSites(db)).To(BeEmpty())
 			})
 
 		It("Should leave a calculation that a v0.62 Core could not parse, and stage it",
@@ -282,13 +294,13 @@ var _ = Describe("NewClashMigration", func() {
 				migrate(
 					ctx,
 					text,
-					[]v1.Channel{channel(1, groupv1.MetricsFolder, nil), calc},
-					folder(first, groupv1.MetricsFolder, nil),
+					[]v1.Channel{channel(1, v1.MetricsFolder, nil), calc},
+					folder(first, v1.MetricsFolder, nil),
 				)
 				Expect(expressionOf(ctx, 2)).To(Equal(calc.Expression))
-				Expect(resource.StagedTextSites(db)).To(ConsistOf(resource.TextSite{
+				Expect(v1.StagedTextSites(db)).To(ConsistOf(v1.TextSite{
 					Holder:  calc.ResourceID(),
-					Name:    groupv1.MetricsFolder,
+					Name:    v1.MetricsFolder,
 					NewName: "Metrics_2",
 					Line:    1,
 					Column:  7,
@@ -297,9 +309,9 @@ var _ = Describe("NewClashMigration", func() {
 
 		It("Should write the new name of a renamed channel in a folder that Arc "+
 			"cannot read bare yet", func(ctx SpecContext) {
-			// A v0.62 Core bound "pt" to the user's channel, the higher key, which the
-			// built-in of the name in its folder takes from it. Until a bare name reads
-			// the top level, Arc reaches pt_2 in any folder.
+			// "pt" reads the user's channel, the higher key, and the built-in of the
+			// name in its folder takes the name from it. Until a bare name reads the
+			// top level, Arc reaches pt_2 in any folder.
 			builtin := channel(1, "pt", &first)
 			builtin.Internal = true
 			calc := channel(3, "doubled", nil)
@@ -312,7 +324,7 @@ var _ = Describe("NewClashMigration", func() {
 			)
 			Expect(channels[2]).To(Equal("pt_2"))
 			Expect(expressionOf(ctx, 3)).To(Equal("return pt_2 * 2"))
-			Expect(resource.StagedTextSites(db)).To(BeEmpty())
+			Expect(v1.StagedTextSites(db)).To(BeEmpty())
 		})
 
 		It("Should leave a name that a channel still holds", func(ctx SpecContext) {
@@ -342,10 +354,10 @@ var _ = Describe("TextRename", func() {
 		}
 		return channels
 	}
-	stage := func(ctx SpecContext, renames ...resource.Rename) {
+	stage := func(ctx SpecContext, renames ...v1.StagedRename) {
 		GinkgoHelper()
 		for _, r := range renames {
-			Expect(resource.StageRename(ctx, db, r.ID, r.From, resource.ReasonRepeat)).
+			Expect(v1.StageRename(ctx, db, r.ID, r.From, v1.ReasonRepeat)).
 				To(Succeed())
 		}
 	}
@@ -354,8 +366,8 @@ var _ = Describe("TextRename", func() {
 		func(ctx SpecContext) {
 			stage(
 				ctx,
-				resource.Rename{ID: id(7), From: "Metrics"},
-				resource.Rename{ID: id(3), From: "Metrics"},
+				v1.StagedRename{ID: id(7), From: "Metrics"},
+				v1.StagedRename{ID: id(3), From: "Metrics"},
 			)
 			rename := MustSucceed(v1.TextRename(
 				db,
@@ -368,10 +380,10 @@ var _ = Describe("TextRename", func() {
 			Expect(ok).To(BeFalse())
 		})
 
-	It("Should map no name when the channel that v0.62 bound keeps it", func(
+	It("Should map no name when the channel with the highest key keeps it", func(
 		ctx SpecContext,
 	) {
-		stage(ctx, resource.Rename{ID: id(3), From: "Metrics"})
+		stage(ctx, v1.StagedRename{ID: id(3), From: "Metrics"})
 		rename := MustSucceed(v1.TextRename(
 			db,
 			named(map[v1.Key]string{3: "Metrics_2", 7: "Metrics"}),
@@ -384,7 +396,7 @@ var _ = Describe("TextRename", func() {
 		func(ctx SpecContext) {
 			// v0.62 bound the NFD form to the channel that held it, which the upgrade
 			// renamed. The NFC form reads the channel that keeps it.
-			stage(ctx, resource.Rename{ID: id(3), From: "cafe\u0301"})
+			stage(ctx, v1.StagedRename{ID: id(3), From: "cafe\u0301"})
 			rename := MustSucceed(v1.TextRename(
 				db,
 				named(map[v1.Key]string{3: "cafe_2", 7: "café"}),
@@ -397,13 +409,19 @@ var _ = Describe("TextRename", func() {
 		})
 
 	It("Should map no name that only a folder held", func(ctx SpecContext) {
-		stage(ctx, resource.Rename{
+		stage(ctx, v1.StagedRename{
 			ID:   resource.ID{Type: resource.TypeGroup, Key: uuid.New().String()},
 			From: "Rigs",
 		})
 		rename := MustSucceed(v1.TextRename(db, named(map[v1.Key]string{3: "pt"})))
 		_, ok := rename.Rename("Rigs")
 		Expect(ok).To(BeFalse())
+	})
+
+	It("Should find no channel by key", func(ctx SpecContext) {
+		stage(ctx, v1.StagedRename{ID: id(3), From: "pt"})
+		rename := MustSucceed(v1.TextRename(db, named(map[v1.Key]string{3: "pt_2"})))
+		Expect(rename.ResolveKey(ctx, 3)).Error().To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should return no rename when the upgrade staged none", func() {
@@ -413,7 +431,7 @@ var _ = Describe("TextRename", func() {
 	It("Should fail on a staged rename of a channel that has no record", func(
 		ctx SpecContext,
 	) {
-		stage(ctx, resource.Rename{ID: id(3), From: "pt"})
+		stage(ctx, v1.StagedRename{ID: id(3), From: "pt"})
 		Expect(v1.TextRename(db, named(map[v1.Key]string{}))).Error().
 			To(MatchError(ContainSubstring("names no record")))
 	})

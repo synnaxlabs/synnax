@@ -56,6 +56,10 @@ var _ = Describe("MustOpen", func() {
 
 type fakeContextCloser struct{ closed bool }
 
+var _ interface {
+	Close(ctx context.Context) error
+} = (*fakeContextCloser)(nil)
+
 func (f *fakeContextCloser) Close(ctx context.Context) error {
 	f.closed = ctx.Done() != nil
 	return nil
@@ -79,6 +83,15 @@ var _ = Describe("MustOpenContext", func() {
 			MustOpenContext(&fakeContextCloser{}, errors.New("boom"))
 		})
 		Expect(failures).ToNot(BeEmpty())
+	})
+})
+
+var _ = Describe("DeferCloseContext", func() {
+	It("should register a cleanup that closes the value under a ctx", func() {
+		fc := &fakeContextCloser{}
+		DeferCleanup(func() { Expect(fc.closed).To(BeTrue()) })
+		Expect(DeferCloseContext(fc)).To(BeIdenticalTo(fc))
+		Expect(fc.closed).To(BeFalse())
 	})
 })
 

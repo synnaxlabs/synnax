@@ -13,7 +13,7 @@ import type { Drift } from "@synnaxlabs/drift";
 import { Viewport } from "@synnaxlabs/pluto";
 import { lineplot as etherLineplot } from "@synnaxlabs/pluto/ether";
 import { array, box, deep, dimensions, xy } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import { Window } from "@/session/window";
 
@@ -91,7 +91,6 @@ const stateZ = z.object({
   isolation: isolationZ.nullable().default(null),
 });
 export interface State extends z.infer<typeof stateZ> {}
-export interface NewState extends z.input<typeof stateZ> {}
 
 export const ZERO_STATE = stateZ.parse({});
 
@@ -120,8 +119,6 @@ export interface StoreState extends Drift.StoreState {
 export interface KeyedPayload extends Window.OptionalKeyParams {
   key: lineplot.Key;
 }
-
-export interface CreatePayload extends KeyedPayload, NewState {}
 
 export interface SetViewportPayload
   extends KeyedPayload, Partial<Omit<ViewportState, "renderTrigger">> {}
@@ -188,7 +185,6 @@ export interface SetOfTasksPayload {
 }
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
-const initializeDocument = Window.createDocumentInitializer(stateZ);
 
 // resetView moves the plot to its home view with every break closed. It bumps the
 // render trigger, so a mounted plot applies the view.
@@ -206,7 +202,6 @@ export const { actions, reducer } = createSlice({
   name: SLICE_NAME,
   initialState: ZERO_SLICE_STATE,
   reducers: {
-    create: initializeDocument<CreatePayload, SliceState>,
     setViewport: withSelectedState<SetViewportPayload, SliceState>(
       (state, { payload }) => {
         const { key: _key, windowKey: _windowKey, ...rest } = payload;
@@ -306,7 +301,6 @@ export const { actions, reducer } = createSlice({
 });
 
 export const {
-  create,
   setViewport,
   storeViewport,
   setSelection,
@@ -341,7 +335,6 @@ export const PERSIST_EXCLUDE = [purgeSliceState];
 
 export const MIDDLEWARE = [
   Window.createInjectKeyMiddleware([
-    create,
     setViewport,
     storeViewport,
     setSelection,

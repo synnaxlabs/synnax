@@ -9,15 +9,14 @@
 
 import vm from "node:vm";
 
-import { describe, expect, it, type Mock, test, vi } from "vitest";
-import { z } from "zod";
+import { describe, expect, it, test, vi } from "vitest";
+import * as z from "zod";
 
 import { caseconv } from "@/caseconv";
 import {
   type CrudeDataType,
   type CrudeSeries,
   DataType,
-  type GLBufferController,
   MultiSeries,
   Series,
   Size,
@@ -25,86 +24,6 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@/telem";
-
-// WebGL copies data whether it is a buffer or a view.
-const viewBytes = (data: AllowSharedBufferSource): Uint8Array =>
-  ArrayBuffer.isView(data)
-    ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-    : new Uint8Array(data);
-
-/** A controller that is also the GL context it hands to a series. */
-class MockGLBufferController implements GLBufferController {
-  readonly gl: GLBufferController["gl"] = this;
-  generation: number = 0;
-  ARRAY_BUFFER: number = 1;
-  STATIC_DRAW: number = 2;
-  DYNAMIC_DRAW: number = 3;
-
-  targets: Record<number, number> = {};
-  counter: number = 0;
-  buffers: Record<number, ArrayBuffer> = {};
-
-  createBufferMock: Mock<() => WebGLBuffer | null> = vi.fn();
-  bufferDataMock: Mock<(a: number, b: ArrayBufferLike | number, c: number) => void> =
-    vi.fn();
-  bufferSubDataMock: Mock<(a: number, b: number, c: ArrayBufferLike) => void> = vi.fn();
-  bindBufferMock: Mock<(a: number, b: WebGLBuffer | null) => void> = vi.fn();
-  deleteBufferMock: Mock<(a: WebGLBuffer | null) => void> = vi.fn();
-
-  deleteBuffer(buffer: WebGLBuffer | null): void {
-    if (buffer != null) delete this.buffers[buffer as number];
-    this.deleteBufferMock(buffer);
-  }
-
-  createBuffer(): WebGLBuffer | null {
-    this.createBufferMock();
-    const v = ++this.counter;
-    this.buffers[v] = new ArrayBuffer(0);
-    return v;
-  }
-
-  /** @returns the bytes of the buffer with the given key. */
-  buffer(key: number): ArrayBuffer {
-    const buffer = this.buffers[key];
-    if (buffer == null) throw new Error(`no buffer with key ${key}`);
-    return buffer;
-  }
-
-  private bound(target: number): number {
-    const key = this.targets[target];
-    if (key == null) throw new Error(`no buffer bound to target ${target}`);
-    return key;
-  }
-
-  bufferData(
-    target: number,
-    dataOrSize: AllowSharedBufferSource | number,
-    usage: number,
-  ): void {
-    if (typeof dataOrSize === "number")
-      this.buffers[this.bound(target)] = new ArrayBuffer(dataOrSize);
-    else this.buffers[this.bound(target)] = viewBytes(dataOrSize).slice().buffer;
-
-    this.bufferDataMock(target, dataOrSize as ArrayBuffer, usage);
-  }
-
-  bindBuffer(target: number, buffer: WebGLBuffer | null): void {
-    if (buffer === 0) throw new Error("Cannot bind to 0");
-    this.targets[target] = buffer as number;
-    this.bindBufferMock(target, buffer);
-  }
-
-  bufferSubData(target: number, offset: number, data: AllowSharedBufferSource): void {
-    let buffer = this.buffers[this.bound(target)];
-    if (buffer == null) {
-      buffer = new ArrayBuffer(offset + data.byteLength);
-      this.buffers[target] = buffer;
-    }
-    const view = new Uint8Array(buffer);
-    view.set(viewBytes(data), offset);
-    this.bufferSubDataMock(target, offset, data as ArrayBuffer);
-  }
-}
 
 // More items than a call takes as arguments.
 const MANY = 200_000;
@@ -198,6 +117,31 @@ describe("Series", () => {
         });
         expect(s.length).toEqual(1);
         expect(s.at(0)).toEqual(3.25);
+      });
+
+      it("should read only the strings inside a view past the buffer start", () => {
+        const backing = new Uint8Array(new Series(["a", "bc", "def"]).buffer);
+        const s = new Series({ data: backing.subarray(5), dataType: "string" });
+        expect(s.length).toEqual(2);
+        expect(s.toStrings()).toEqual(["bc", "def"]);
+        expect(Array.from(s)).toEqual(["bc", "def"]);
+        expect(s.at(1)).toEqual("def");
+      });
+
+      it("should read only the strings inside a Node Buffer past its pool start", () => {
+        const bytes = new Uint8Array(new Series(["a", "bc", "def"]).buffer);
+        const backing = Buffer.concat([Buffer.from([1, 2, 3]), bytes]);
+        const data = backing.subarray(3 + 5);
+        expect(data.byteOffset).toBeGreaterThan(0);
+        const s = new Series({ data, dataType: "string" });
+        expect(s.toStrings()).toEqual(["bc", "def"]);
+      });
+
+      it("should write a string view past the buffer start", () => {
+        const backing = new Uint8Array(new Series(["a", "bc"]).buffer);
+        const s = Series.alloc({ capacity: 64, dataType: "string" });
+        s.write(new Series({ data: backing.subarray(5), dataType: "string" }));
+        expect(s.toStrings()).toEqual(["bc"]);
       });
     });
 
@@ -381,6 +325,36 @@ describe("Series", () => {
       expect(a.dataType.toString()).toBe(DataType.JSON.toString());
     });
 
+    it("should keep the text of a JSON string value", () => {
+      const a = new Series({ data: ["foo_bar"], dataType: DataType.JSON });
+      expect(a.at(0)).toBe("foo_bar");
+    });
+
+    it("should encode UUID strings as sixteen bytes each", () => {
+      const uuids = [
+        "123e4567-e89b-40d3-8056-426614174000",
+        "8d4f2e3a-1b2c-4d5e-8f90-a1b2c3d4e5f6",
+      ];
+      const s = new Series({ data: uuids, dataType: DataType.UUID });
+      expect(s.length).toEqual(2);
+      expect(s.byteLength.valueOf()).toEqual(32);
+      expect(Array.from(s)).toEqual(uuids);
+      const single = new Series({ data: uuids[0], dataType: DataType.UUID });
+      expect(single.at(0)).toEqual(uuids[0]);
+    });
+
+    it("should throw when a UUID series gets a string that is not a UUID", () => {
+      expect(() => new Series({ data: ["apple"], dataType: DataType.UUID })).toThrow();
+    });
+
+    it("should convert timestamps to numbers when the data type is not a bigint type", () => {
+      const s = new Series({
+        data: [new TimeStamp(5n), new TimeStamp(7n)],
+        dataType: DataType.FLOAT64,
+      });
+      expect(Array.from(s)).toEqual([5, 7]);
+    });
+
     it("should convert a numeric value to a BigInt when data type is int64, timestamp, or uint64", () => {
       const a = new Series({ data: 12, dataType: DataType.INT64 });
       expect(a.dataType.toString()).toBe(DataType.INT64.toString());
@@ -423,10 +397,43 @@ describe("Series", () => {
       expect(a.data).toEqual(new BigInt64Array([13n]));
     });
 
-    it("should convert encoded keys to snake_case", () => {
-      const a = new Series({ data: [{ aB: 1, bC: "apple" }], dataType: DataType.JSON });
-      expect(a.length).toEqual(1);
-      expect(a.at(0)).toEqual({ aB: 1, bC: "apple" });
+    it("should keep the keys of JSON samples", () => {
+      const data = [{ aB: 1, b_c: { DeepKey: [{ x_y: 2, "z-Z": 3 }] } }];
+      const a = new Series({ data, dataType: DataType.JSON });
+      expect(a.toStrings()).toEqual([JSON.stringify(data[0])]);
+      expect(a.at(0)).toEqual(data[0]);
+      expect(Array.from(a)).toEqual(data);
+      expect(Array.from(new MultiSeries([a]))).toEqual(data);
+    });
+
+    it("should keep a null JSON sample", () => {
+      const a = new Series({ data: [null, undefined], dataType: DataType.JSON });
+      expect(a.toStrings()).toEqual(["null", "null"]);
+      expect(Array.from(a)).toEqual([null, null]);
+    });
+
+    it("should write JSON values that JSON has no form for as text or arrays", () => {
+      const a = new Series({
+        data: [
+          {
+            big: 2n ** 60n,
+            inf: -Infinity,
+            bytes: new Uint8Array([1, 2]),
+            floats: new Float32Array([1.5]),
+            bigs: new BigInt64Array([2n ** 60n]),
+            unsignedBigs: new BigUint64Array([2n ** 63n]),
+          },
+        ],
+        dataType: DataType.JSON,
+      });
+      expect(a.at(0)).toEqual({
+        big: "1152921504606846976",
+        inf: "-Infinity",
+        bytes: "AQI=",
+        floats: [1.5],
+        bigs: ["1152921504606846976"],
+        unsignedBigs: ["9223372036854775808"],
+      });
     });
 
     it("should throw an error when an empty JS array is provided and no data type is provided", () => {
@@ -443,15 +450,6 @@ describe("Series", () => {
       }).toThrow(
         "cannot infer data type of symbol when constructing a Series from a JS array",
       );
-    });
-
-    it("should decode keys from snake_case to camelCase", () => {
-      const a = new Series({
-        data: [{ a_b: 1, b_c: "apple" }],
-        dataType: DataType.JSON,
-      });
-      const obj = a.at(0);
-      expect(obj).toEqual({ aB: 1, bC: "apple" });
     });
 
     it("should correctly separate strings", () => {
@@ -614,13 +612,13 @@ describe("Series", () => {
       expect(result).toEqual('{"a_b":1,"c_d":"apple"}');
     });
 
-    it("should preserve raw snake_case keys while at() converts them to camelCase", () => {
+    it("should return the stored keys from both asString and at", () => {
       const series = new Series({
         data: [{ user_id: 1, first_name: "alice" }],
         dataType: DataType.JSON,
       });
       expect(series.asString(0, true)).toEqual('{"user_id":1,"first_name":"alice"}');
-      expect(series.at(0, true)).toEqual({ userId: 1, firstName: "alice" });
+      expect(series.at(0, true)).toEqual({ user_id: 1, first_name: "alice" });
     });
 
     it("should decode UTF-8 bytes for a BYTES series", () => {
@@ -1143,220 +1141,79 @@ describe("Series", () => {
     });
   });
 
-  describe("webgl buffering", () => {
-    it("should correctly buffer a new lazy array", () => {
-      const series = new Series({
-        data: new Float32Array([1, 2, 3]),
-        dataType: DataType.FLOAT32,
-      });
-      const controller = new MockGLBufferController();
-      series.updateGLBuffer(controller);
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(1);
-      expect(controller.bindBufferMock).toHaveBeenCalledTimes(1);
-      expect(controller.bufferDataMock).toHaveBeenCalledTimes(1);
-      expect(controller.bufferSubDataMock).not.toHaveBeenCalled();
-      const buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(12);
-      expect(buf).toEqual(new Float32Array([1, 2, 3]).buffer);
+  describe("data", () => {
+    const store = new Float32Array([1, 2]);
+    it.each([
+      [
+        "an ArrayBuffer",
+        () => new Series({ data: store.slice().buffer, dataType: DataType.FLOAT32 }),
+      ],
+      ["a typed array", () => new Series(store.slice())],
+    ])("should give the same view of a full series backed by %s", (_, create) => {
+      const s = create();
+      const view = s.data;
+      expect(s.data).toBe(view);
+      expect(s.buffer).toBe(view.buffer);
+      expect(view).toEqual(new Float32Array([1, 2]));
     });
 
-    it("should correctly update a buffer when writing to an allocated array", () => {
-      const series = Series.alloc({ capacity: 10, dataType: DataType.FLOAT32 });
-      const controller = new MockGLBufferController();
-      series.updateGLBuffer(controller);
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(1);
-      expect(controller.bindBufferMock).not.toHaveBeenCalled();
-      expect(controller.bufferDataMock).not.toHaveBeenCalled();
-      expect(controller.bufferSubDataMock).not.toHaveBeenCalled();
-      let buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(0);
-      const writeOne = new Series({ data: new Float32Array([1]) });
-      series.write(writeOne);
-      series.updateGLBuffer(controller);
-      expect(controller.bufferDataMock).toHaveBeenCalledTimes(1);
-      expect(controller.bufferSubDataMock).toHaveBeenCalledTimes(1);
-      buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(series.byteCapacity.valueOf());
-      expect(new Float32Array(buf)[0]).toEqual(1);
-      const writeTwo = new Series({ data: new Float32Array([2, 3]) });
-      series.write(writeTwo);
-      series.updateGLBuffer(controller);
-      expect(controller.bufferDataMock).not.toHaveBeenCalledTimes(2);
-      expect(controller.bufferSubDataMock).toHaveBeenCalledTimes(2);
-      buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(series.byteCapacity.valueOf());
-      expect(new Float32Array(buf)[0]).toEqual(1);
-      expect(new Float32Array(buf)[1]).toEqual(2);
-      expect(new Float32Array(buf)[2]).toEqual(3);
-    });
-    it("should correctly de-allocate the buffer when the reference counter drops to 0", () => {
-      const series = new Series({
-        data: new Float32Array([1, 2, 3]),
-        dataType: DataType.FLOAT32,
-      });
-      const controller = new MockGLBufferController();
-      series.acquire(controller);
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(1);
-      series.release();
-      expect(controller.deleteBufferMock).toHaveBeenCalledTimes(1);
-      expect(() => series.glBuffer).toThrow();
-      expect(Object.keys(controller.buffers)).toHaveLength(0);
-    });
-    it("should allocate the buffer again when the reference counter goes back up from 0", () => {
-      const series = new Series({
-        data: new Float32Array([1, 2, 3]),
-        dataType: DataType.FLOAT32,
-      });
-      const controller = new MockGLBufferController();
-      series.acquire(controller);
-      series.release();
-      series.acquire(controller);
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(2);
-      const buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(series.byteCapacity.valueOf());
-    });
-
-    it("should buffer a float64 series as float32", () => {
-      const series = new Series({ data: new Float64Array([1.5, 2.5, 3.5]) });
-      const controller = new MockGLBufferController();
-      series.updateGLBuffer(controller);
-      const buf = controller.buffer(series.glBuffer as number);
-      expect(new Float32Array(buf)).toEqual(new Float32Array([1.5, 2.5, 3.5]));
-      expect(series.dataType).toEqual(DataType.FLOAT64);
-    });
-
-    it("should buffer a bigint series relative to its first sample", () => {
-      const first = TimeStamp.seconds(1_750_000_000).valueOf();
-      const series = new Series({
-        data: new BigInt64Array([first, first + 1000n, first + 2000n]),
-        dataType: DataType.TIMESTAMP,
-      });
-      const controller = new MockGLBufferController();
-      series.updateGLBuffer(controller);
-      const buf = controller.buffer(series.glBuffer as number);
-      expect(new Float32Array(buf)).toEqual(new Float32Array([0, 1000, 2000]));
-      expect(series.glOffset).toEqual(first);
-      expect(series.at(2)).toEqual(first + 2000n);
-    });
-
-    it("should buffer only the samples written since the last update", () => {
-      const series = Series.alloc({ capacity: 10, dataType: DataType.INT64 });
-      const controller = new MockGLBufferController();
-      series.write(new Series({ data: new BigInt64Array([100n, 101n]) }));
-      series.updateGLBuffer(controller);
-      series.write(new Series({ data: new BigInt64Array([105n]) }));
-      series.updateGLBuffer(controller);
-      expect(controller.bufferSubDataMock).toHaveBeenCalledTimes(2);
-      expect(controller.bufferSubDataMock.mock.calls[1]?.[1]).toEqual(8);
-      const buf = controller.buffer(series.glBuffer as number);
-      expect(buf.byteLength).toEqual(40);
-      expect(new Float32Array(buf).subarray(0, 3)).toEqual(new Float32Array([0, 1, 5]));
-      expect(series.glOffset).toEqual(100n);
-    });
-
-    it("should throw when buffering a variable length series", () => {
-      const series = new Series({ data: ["a", "b"] });
-      const controller = new MockGLBufferController();
-      expect(() => series.updateGLBuffer(controller)).toThrow(
-        "variable length series cannot be used in WebGL",
-      );
-    });
-
-    describe("after the context is restored", () => {
-      it("should upload every written sample to a new buffer", () => {
-        const series = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32 });
-        series.write(new Series({ data: new Float32Array([1, 2]) }));
-        const controller = new MockGLBufferController();
-        series.updateGLBuffer(controller);
-        const lost = series.glBuffer;
-        controller.generation++;
-        series.updateGLBuffer(controller);
-        expect(controller.createBufferMock).toHaveBeenCalledTimes(2);
-        expect(series.glBuffer).not.toEqual(lost);
-        const buf = controller.buffer(series.glBuffer as number);
-        expect(new Float32Array(buf)).toEqual(new Float32Array([1, 2, 0, 0]));
-      });
-
-      it("should not delete a buffer made before the restore", () => {
-        const series = new Series({
-          data: new Float32Array([1, 2, 3]),
-          dataType: DataType.FLOAT32,
-        });
-        const controller = new MockGLBufferController();
-        series.acquire(controller);
-        controller.generation++;
-        series.release();
-        expect(controller.deleteBufferMock).not.toHaveBeenCalled();
-        expect(() => series.glBuffer).toThrow("gl buffer not initialized");
-      });
+    it("should give the same view of a partly written series until a write", () => {
+      const s = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32 });
+      s.write(new Series(new Float32Array([1])));
+      const first = s.data;
+      expect(s.data).toBe(first);
+      s.write(new Series(new Float32Array([2, 3])));
+      const second = s.data;
+      expect(second).not.toBe(first);
+      expect(s.data).toBe(second);
+      expect(second).toEqual(new Float32Array([1, 2, 3]));
+      expect(second.buffer).toBe(s.buffer);
     });
   });
 
-  describe("glDataType", () => {
-    it("should be UINT8 for a UINT8 series", () => {
-      const series = new Series({ data: new Uint8Array([1]) });
-      expect(series.glDataType).toEqual(DataType.UINT8);
+  describe("onRelease", () => {
+    it("should call the handler when the last reference is released", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      const f = vi.fn();
+      s.onRelease(f);
+      s.acquire();
+      s.acquire();
+      s.release();
+      expect(f).not.toHaveBeenCalled();
+      s.release();
+      expect(f).toHaveBeenCalledOnce();
     });
 
-    it("should be FLOAT32 for every other numeric series", () => {
-      const types = [
-        DataType.FLOAT64,
-        DataType.INT16,
-        DataType.BOOLEAN,
-        DataType.INT64,
-      ];
-      types.forEach((dataType) =>
-        expect(new Series({ data: [1], dataType }).glDataType).toEqual(
-          DataType.FLOAT32,
-        ),
-      );
-    });
-  });
-
-  describe("glData", () => {
-    it("should return the data of a series that does not use bigints", () => {
-      const series = new Series({ data: new Int32Array([1, 2]), sampleOffset: 3 });
-      expect(series.glData).toBe(series.data);
-      expect(series.glOffset).toEqual(3);
+    it("should call the handler only once", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      const f = vi.fn();
+      s.onRelease(f);
+      s.acquire();
+      s.release();
+      s.acquire();
+      s.release();
+      expect(f).toHaveBeenCalledOnce();
     });
 
-    it("should return a float32 copy of a bigint series", () => {
-      const series = new Series({ data: new BigUint64Array([7n, 9n]) });
-      expect(series.glData).toEqual(new Float32Array([0, 2]));
-      expect(series.glOffset).toEqual(7n);
-    });
-
-    it("should add the sample offset of a bigint series to its offset", () => {
-      const series = new Series({
-        data: new BigInt64Array([7n, 9n]),
-        sampleOffset: 3n,
-      });
-      expect(series.glData).toEqual(new Float32Array([0, 2]));
-      expect(series.glOffset).toEqual(10n);
-      expect(series.at(1)).toEqual(12n);
-    });
-
-    it("should keep the copy until the last reference is released", () => {
-      const series = new Series({ data: new BigInt64Array([7n, 9n]) });
-      series.acquire();
-      const copy = series.glData.buffer;
-      expect(series.glData.buffer).toBe(copy);
-      series.release();
-      expect(series.glData.buffer).not.toBe(copy);
+    it("should not call a handler that was stopped", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      const f = vi.fn();
+      const stop = s.onRelease(f);
+      stop();
+      s.acquire();
+      s.release();
+      expect(f).not.toHaveBeenCalled();
     });
   });
 
   describe("acquire", () => {
-    it("should increase the reference count and buffer gl data", () => {
+    it("should increase the reference count until a release", () => {
       const s = new Series({ data: new Float32Array([1, 2, 3]) });
       expect(s.refCount).toEqual(0);
-      const control = new MockGLBufferController();
-      s.acquire(control);
+      s.acquire();
       expect(s.refCount).toEqual(1);
-      expect(control.createBufferMock).toHaveBeenCalled();
       s.release();
       expect(s.refCount).toEqual(0);
-      expect(control.deleteBufferMock).toHaveBeenCalled();
     });
   });
 
@@ -1405,6 +1262,41 @@ describe("Series", () => {
       const writtenTwo = s.write(writeTwo);
       expect(writtenTwo).toEqual(0);
     });
+
+    it("should read samples between writes", () => {
+      const s = Series.alloc({ capacity: 100, dataType: DataType.STRING });
+      s.write(new Series(["apple"]));
+      expect(s.at(-1)).toEqual("apple");
+      s.write(new Series(["", "banana"]));
+      expect(s.at(1)).toEqual("");
+      expect(s.at(-1)).toEqual("banana");
+      expect(s.length).toEqual(3);
+      expect(s.at(3)).toBeUndefined();
+    });
+
+    it("should read only the samples that fit after a partial write", () => {
+      const s = Series.alloc({ capacity: 15, dataType: DataType.STRING });
+      expect(s.write(new Series(["apple", "banana"]))).toEqual(1);
+      expect(s.length).toEqual(1);
+      expect(s.at(0)).toEqual("apple");
+      expect(s.at(1)).toBeUndefined();
+    });
+
+    it("should read a sample of a wire buffer before its length is known", () => {
+      const src = new Series(["apple", "banana", "carrot"]);
+      const s = new Series({ data: src.buffer, dataType: DataType.STRING });
+      expect(s.at(2)).toEqual("carrot");
+      expect(s.at(-3)).toEqual("apple");
+      expect(s.at(-4)).toBeUndefined();
+      expect(() => s.at(3, true)).toThrow();
+    });
+
+    it("should read every sample of a large series in order", () => {
+      const data = Array.from({ length: 1000 }, (_, i) => `line ${i} ✓`);
+      const s = new Series(data);
+      for (let i = 0; i < data.length; i++)
+        expect(s.asString(i, true)).toEqual(data[i]);
+    });
   });
 
   describe("JSON series", () => {
@@ -1424,6 +1316,28 @@ describe("Series", () => {
         { a: 2, b: "banana" },
         { a: 3, b: "carrot" },
       ]);
+    });
+
+    it("should parse snake_case keys with a snake_case schema", () => {
+      const s = new Series([{ sensor_id: 1, nested: { unit_name: "psi" } }]);
+      const schema = z.object({
+        sensor_id: z.number(),
+        nested: z.object({ unit_name: z.string() }),
+      });
+      const expected = [{ sensor_id: 1, nested: { unit_name: "psi" } }];
+      expect(s.parseJSON(schema)).toEqual(expected);
+      expect(new MultiSeries([s]).parseJSON(schema)).toEqual(expected);
+    });
+
+    it("should parse camelCase keys with a camelCase schema", () => {
+      const s = new Series([{ sensorId: 1, nested: { unitName: "psi" } }]);
+      const schema = z.object({
+        sensorId: z.number(),
+        nested: z.object({ unitName: z.string() }),
+      });
+      const expected = [{ sensorId: 1, nested: { unitName: "psi" } }];
+      expect(s.parseJSON(schema)).toEqual(expected);
+      expect(new MultiSeries([s]).parseJSON(schema)).toEqual(expected);
     });
 
     it("should handle a single JSON value", () => {
@@ -1570,6 +1484,12 @@ describe("Series", () => {
       ]);
     });
 
+    it("should construct a JS array from a JSON series of non-object values", () => {
+      const values = [[1, 2], "foo_bar", 3, true];
+      const s = new Series({ data: values, dataType: DataType.JSON });
+      expect(Array.from(s)).toEqual(values);
+    });
+
     it("should construct a JS array from a UUID series", () => {
       const s = new Series({ data: SAMPLE_UUID_BYTES, dataType: DataType.UUID });
       const arr = Array.from(s);
@@ -1648,7 +1568,6 @@ describe("Series", () => {
 
     describe("property preservation during conversion", () => {
       it("should preserve all properties when converting a series with .as()", () => {
-        // Create a series with all possible properties set
         const timeRange = new TimeRange(TimeStamp.seconds(100), TimeStamp.seconds(200));
         const original = new Series({
           data: new Float32Array([1, 2, 3, 4, 5]),
@@ -1660,10 +1579,8 @@ describe("Series", () => {
           key: "test-series-key",
         });
 
-        // Convert to number type using .as()
         const converted = original.as("number");
 
-        // Verify all properties are preserved
         expect(converted.dataType).toEqual(original.dataType);
         expect(converted.timeRange).toBe(original.timeRange);
         expect(converted.sampleOffset).toBe(10);
@@ -1673,17 +1590,14 @@ describe("Series", () => {
         expect(converted.length).toBe(5);
         expect(converted.alignmentBounds).toEqual({ lower: 100n, upper: 125n });
 
-        // Verify data is still accessible and correct with offset applied
         expect(converted.at(0)).toBe(11); // 1 + sampleOffset(10)
         expect(converted.at(1)).toBe(12); // 2 + sampleOffset(10)
         expect(converted.at(4)).toBe(15); // 5 + sampleOffset(10)
 
-        // Verify alignment access still works
         expect(converted.atAlignment(100n)).toBe(11);
         expect(converted.atAlignment(105n)).toBe(12);
         expect(converted.atAlignment(120n)).toBe(15);
 
-        // Verify buffer is the same (no copy)
         expect(converted.buffer).toBe(original.buffer);
       });
 
@@ -1740,7 +1654,6 @@ describe("Series", () => {
 
         const stringConverted = uuidSeries.as("string");
 
-        // All non-data properties should be preserved
         expect(stringConverted.dataType).toEqual(DataType.UUID);
         expect(stringConverted.timeRange).toBe(timeRange);
         expect(stringConverted.alignment).toBe(1000n);
@@ -1749,7 +1662,6 @@ describe("Series", () => {
         expect(stringConverted.length).toBe(2);
         expect(stringConverted.alignmentBounds).toEqual({ lower: 1000n, upper: 1200n });
 
-        // Verify data access still works
         expect(stringConverted.at(0)).toBe("123e4567-e89b-40d3-8056-426614174000");
         expect(stringConverted.atAlignment(1000n)).toBe(
           "123e4567-e89b-40d3-8056-426614174000",
@@ -1771,21 +1683,18 @@ describe("Series", () => {
           key: "original-key",
         });
 
-        // Create new series from existing one
         const copy = new Series(original);
 
-        // All properties should be preserved
         expect(copy.dataType).toEqual(original.dataType);
         expect(copy.timeRange).toBe(original.timeRange);
         expect(copy.sampleOffset).toBe(0.5);
         expect(copy.alignment).toBe(15n);
         expect(copy.alignmentMultiple).toBe(2n);
-        expect(copy.key).toBe("original-key"); // Key is preserved when creating from existing series
+        expect(copy.key).toBe("original-key");
         expect(copy.length).toBe(3);
         expect(copy.alignmentBounds).toEqual({ lower: 15n, upper: 21n });
-        expect(copy.buffer).toBe(original.buffer); // Should share buffer
+        expect(copy.buffer).toBe(original.buffer);
 
-        // Data access with offset
         expect(copy.at(0)).toBe(2); // 1.5 + 0.5
         expect(copy.at(1)).toBe(3); // 2.5 + 0.5
         expect(copy.at(2)).toBe(4); // 3.5 + 0.5
@@ -3063,23 +2972,17 @@ describe("MultiSeries", () => {
         dataType: DataType.FLOAT32,
       });
       const multi = new MultiSeries([a, b]);
-      const controller = new MockGLBufferController();
-
-      multi.acquire(controller);
+      multi.acquire();
       expect(a.refCount).toEqual(1);
       expect(b.refCount).toEqual(1);
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(2);
-
       multi.release();
       expect(a.refCount).toEqual(0);
       expect(b.refCount).toEqual(0);
-      expect(controller.deleteBufferMock).toHaveBeenCalledTimes(2);
     });
 
     it("should handle empty multi-series", () => {
       const multi = new MultiSeries();
-      const controller = new MockGLBufferController();
-      multi.acquire(controller);
+      multi.acquire();
       multi.release();
     });
   });
@@ -3101,62 +3004,6 @@ describe("MultiSeries", () => {
     it("should return 0 for empty multi-series", () => {
       const multi = new MultiSeries();
       expect(multi.byteLength).toEqual(Size.bytes(0));
-    });
-  });
-
-  describe("updateGLBuffer", () => {
-    it("should update GL buffers for all series", () => {
-      const a = new Series({
-        data: new Float32Array([1, 2, 3]),
-        dataType: DataType.FLOAT32,
-      });
-      const b = new Series({
-        data: new Float32Array([4, 5, 6]),
-        dataType: DataType.FLOAT32,
-      });
-      const multi = new MultiSeries([a, b]);
-      const controller = new MockGLBufferController();
-
-      multi.updateGLBuffer(controller);
-
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(2);
-      expect(controller.bindBufferMock).toHaveBeenCalledTimes(2);
-      expect(controller.bufferDataMock).toHaveBeenCalledTimes(2);
-    });
-
-    it("should handle empty multi-series", () => {
-      const multi = new MultiSeries();
-      const controller = new MockGLBufferController();
-
-      multi.updateGLBuffer(controller);
-
-      expect(controller.createBufferMock).not.toHaveBeenCalled();
-      expect(controller.bindBufferMock).not.toHaveBeenCalled();
-      expect(controller.bufferDataMock).not.toHaveBeenCalled();
-    });
-
-    it("should throw for a variable length series", () => {
-      const multi = new MultiSeries([new Series({ data: ["a"] })]);
-      const controller = new MockGLBufferController();
-      expect(() => multi.updateGLBuffer(controller)).toThrow(
-        "variable length series cannot be used in WebGL",
-      );
-    });
-
-    it("should handle series with different buffer states", () => {
-      const a = new Series({
-        data: new Float32Array([1, 2, 3]),
-        dataType: DataType.FLOAT32,
-      });
-      const b = Series.alloc({ capacity: 10, dataType: DataType.FLOAT32 });
-      const multi = new MultiSeries([a, b]);
-      const controller = new MockGLBufferController();
-
-      multi.updateGLBuffer(controller);
-
-      expect(controller.createBufferMock).toHaveBeenCalledTimes(2);
-      expect(controller.bindBufferMock).toHaveBeenCalledTimes(1);
-      expect(controller.bufferDataMock).toHaveBeenCalledTimes(1);
     });
   });
 

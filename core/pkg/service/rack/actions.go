@@ -10,6 +10,8 @@
 package rack
 
 import (
+	"slices"
+
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/patch"
@@ -23,36 +25,36 @@ func (CreatePayload) Handle(Rack) (Rack, error) {
 
 // Handle applies the set to the rack's document.
 func (p SetPayload) Handle(r Rack) (Rack, error) {
-	return edit(r, patch.Set(p).Apply)
+	return edit(r, patch.Set(p))
 }
 
 // Handle applies the remove to the rack's document.
 func (p RemovePayload) Handle(r Rack) (Rack, error) {
-	return edit(r, patch.Remove(p).Apply)
+	return edit(r, patch.Remove(p))
 }
 
 // Handle applies the insert to the rack's document.
 func (p InsertPayload) Handle(r Rack) (Rack, error) {
-	return edit(r, patch.Insert(p).Apply)
+	return edit(r, patch.Insert(p))
 }
 
 // Handle applies the move to the rack's document.
 func (p MovePayload) Handle(r Rack) (Rack, error) {
-	return edit(r, patch.Move(p).Apply)
+	return edit(r, patch.Move(p))
 }
 
 // document is the part of a rack that path actions edit: its name, integrations, Driver
 // version, and group.
 type document struct {
-	Name         string     `json:"name"`
-	Integrations []string   `json:"integrations"`
-	Version      *string    `json:"version,omitzero"`
-	Group        *group.Key `json:"group,omitzero"`
+	Name         string        `json:"name"`
+	Integrations []Integration `json:"integrations"`
+	Version      *string       `json:"version,omitzero"`
+	Group        *group.Key    `json:"group,omitzero"`
 }
 
-// edit applies a path action to a copy of the rack's document. A document that gains a
-// member it does not declare, such as a path to the rack's role, is rejected.
-func edit(r Rack, apply func(map[string]any) error) (Rack, error) {
+// edit applies a path action to a copy of the rack's document. An action outside the
+// document, such as a path to the rack's role, is rejected.
+func edit(r Rack, a patch.Action) (Rack, error) {
 	d, err := patch.Edit(
 		document{
 			Name:         r.Name,
@@ -60,12 +62,16 @@ func edit(r Rack, apply func(map[string]any) error) (Rack, error) {
 			Version:      r.Version,
 			Group:        r.Group,
 		},
-		apply,
+		a,
 	)
 	if err != nil {
 		return Rack{}, err
 	}
-	r.Name, r.Integrations = d.Name, d.Integrations
+	r.Name = d.Name
+	// A newer Driver can report an integration that this Core does not know.
+	r.Integrations = slices.DeleteFunc(d.Integrations, func(i Integration) bool {
+		return !i.IsValid()
+	})
 	r.Version, r.Group = d.Version, d.Group
 	return r, nil
 }

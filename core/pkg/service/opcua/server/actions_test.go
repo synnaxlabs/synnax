@@ -107,12 +107,12 @@ var _ = Describe("Actions", func() {
 
 	Describe("Server trust", func() {
 		cert := uuid.New()
-		pinned := server.ServerTrust{
-			Variant: server.PinnedServerTrust{Certificate: cert},
+		pinned := server.Trust{
+			Variant: server.PinnedTrust{Certificate: cert},
 		}
-		firstUse := server.ServerTrust{Variant: server.FirstUseServerTrust{}}
+		firstUse := server.Trust{Variant: server.FirstUseTrust{}}
 		DescribeTable("Should refuse a path action that changes the trust",
-			func(trust server.ServerTrust, a server.Action) {
+			func(trust server.Trust, a server.Action) {
 				base.Connection.Security = signed(trust)
 				Expect(server.Reduce(base, a)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -183,13 +183,13 @@ var _ = Describe("Actions", func() {
 			)
 		})
 
-		disabled := server.ServerTrust{
-			Variant: server.ValidationDisabledServerTrust{},
+		disabled := server.Trust{
+			Variant: server.ValidationDisabledTrust{},
 		}
 		disable := server.NewDisableValidationAction(server.DisableValidationPayload{})
 		reset := server.NewResetTrustAction(server.ResetTrustPayload{})
 		DescribeTable("Should change the trust with a trust action",
-			func(from server.ServerTrust, a server.Action, to server.ServerTrust) {
+			func(from server.Trust, a server.Action, to server.Trust) {
 				base.Connection.Security = signed(from)
 				res := MustSucceed(server.Reduce(base, a))
 				Expect(res.Connection.Security).To(Equal(signed(to)))
@@ -312,9 +312,10 @@ var _ = Describe("Actions", func() {
 		})
 		resolve := func(key, from string) server.Action {
 			return server.NewResolveAction(server.ResolvePayload{
-				Key:  key,
-				From: from,
-				Node: "nsu=urn:plc;s=X",
+				Key:      key,
+				From:     from,
+				Node:     "nsu=urn:plc;s=X",
+				Endpoint: base.Connection.Endpoint,
 			})
 		}
 
@@ -341,6 +342,15 @@ var _ = Describe("Actions", func() {
 			Entry("a removed binding", "8", "ns=2;s=A"),
 			Entry("an edited node", "6", "ns=2;s=C"),
 		)
+
+		It("Should keep the server when its endpoint changed", func() {
+			Expect(server.Reduce(base, server.NewResolveAction(server.ResolvePayload{
+				Key:      "6",
+				From:     "ns=2;s=A",
+				Node:     "nsu=urn:plc;s=X",
+				Endpoint: "opc.tcp://moved:4840",
+			}))).To(Equal(base))
+		})
 	})
 
 	It("Should reject a path past the rack", func() {

@@ -202,7 +202,15 @@ type Base struct {
 	// source is the Arc's source code, written as text or drawn as a graph.
 	Source *Source `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
 	// directory is the key of the directory that holds the Arc.
-	Directory     *string `protobuf:"bytes,4,opt,name=directory,proto3,oneof" json:"directory,omitempty"`
+	Directory *string `protobuf:"bytes,4,opt,name=directory,proto3,oneof" json:"directory,omitempty"`
+	// reads are the channels that the Arc reads, as the last compile of its source that
+	// succeeded found them. A graph holds only the channels its functions read, since
+	// each node config holds its own.
+	Reads []uint32 `protobuf:"varint,5,rep,packed,name=reads,proto3" json:"reads,omitempty"`
+	// writes are the channels that the Arc writes, as the last compile of its source that
+	// succeeded found them. A graph holds only the channels its functions write, since
+	// each node config holds its own.
+	Writes        []uint32 `protobuf:"varint,6,rep,packed,name=writes,proto3" json:"writes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -263,6 +271,20 @@ func (x *Base) GetDirectory() string {
 		return *x.Directory
 	}
 	return ""
+}
+
+func (x *Base) GetReads() []uint32 {
+	if x != nil {
+		return x.Reads
+	}
+	return nil
+}
+
+func (x *Base) GetWrites() []uint32 {
+	if x != nil {
+		return x.Writes
+	}
+	return nil
 }
 
 // Change is one difference between an automation's content and what its task last ran.
@@ -714,10 +736,7 @@ type ArcAutomationPayload struct {
 	// program is the compiled module output including IR and WebAssembly bytecode.
 	Program *pb1.Program `protobuf:"bytes,1,opt,name=program,proto3,oneof" json:"program,omitempty"`
 	// changes is what changed in the automation since its task was deployed.
-	Changes []*Change `protobuf:"bytes,4,rep,name=changes,proto3" json:"changes,omitempty"`
-	// calculations are the calculated channels that the program reads, nested ones
-	// included. Dependencies come before the channels that read them.
-	Calculations  []*Calculation `protobuf:"bytes,3,rep,name=calculations,proto3" json:"calculations,omitempty"`
+	Changes       []*Change `protobuf:"bytes,4,rep,name=changes,proto3" json:"changes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -762,13 +781,6 @@ func (x *ArcAutomationPayload) GetProgram() *pb1.Program {
 func (x *ArcAutomationPayload) GetChanges() []*Change {
 	if x != nil {
 		return x.Changes
-	}
-	return nil
-}
-
-func (x *ArcAutomationPayload) GetCalculations() []*Calculation {
-	if x != nil {
-		return x.Calculations
 	}
 	return nil
 }
@@ -997,12 +1009,14 @@ var File_core_pkg_service_arc_pb_arc_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\n" +
-	"!core/pkg/service/arc/pb/arc.proto\x12\x0eservice.arc.pb\x1a\x1barc/go/graph/pb/graph.proto\x1a\x1farc/go/program/pb/program.proto\x1a\x19arc/go/text/pb/text.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\x8d\x01\n" +
+	"!core/pkg/service/arc/pb/arc.proto\x12\x0eservice.arc.pb\x1a\x1barc/go/graph/pb/graph.proto\x1a\x1farc/go/program/pb/program.proto\x1a\x19arc/go/text/pb/text.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xbb\x01\n" +
 	"\x04Base\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12.\n" +
 	"\x06source\x18\x03 \x01(\v2\x16.service.arc.pb.SourceR\x06source\x12!\n" +
-	"\tdirectory\x18\x04 \x01(\tH\x00R\tdirectory\x88\x01\x01B\f\n" +
+	"\tdirectory\x18\x04 \x01(\tH\x00R\tdirectory\x88\x01\x01\x12\x14\n" +
+	"\x05reads\x18\x05 \x03(\rR\x05reads\x12\x16\n" +
+	"\x06writes\x18\x06 \x03(\rR\x06writesB\f\n" +
 	"\n" +
 	"_directory\"v\n" +
 	"\x06Change\x12(\n" +
@@ -1033,13 +1047,12 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\x11SourceTextPayload\x12%\n" +
 	"\x04text\x18\x01 \x01(\v2\x11.arc.text.pb.TextR\x04text\"?\n" +
 	"\x12SourceGraphPayload\x12)\n" +
-	"\x05graph\x18\x01 \x01(\v2\x13.arc.graph.pb.GraphR\x05graph\"\xd3\x01\n" +
+	"\x05graph\x18\x01 \x01(\v2\x13.arc.graph.pb.GraphR\x05graph\"\x98\x01\n" +
 	"\x14ArcAutomationPayload\x126\n" +
 	"\aprogram\x18\x01 \x01(\v2\x17.arc.program.pb.ProgramH\x00R\aprogram\x88\x01\x01\x120\n" +
-	"\achanges\x18\x04 \x03(\v2\x16.service.arc.pb.ChangeR\achanges\x12?\n" +
-	"\fcalculations\x18\x03 \x03(\v2\x1b.service.arc.pb.CalculationR\fcalculationsB\n" +
+	"\achanges\x18\x04 \x03(\v2\x16.service.arc.pb.ChangeR\achangesB\n" +
 	"\n" +
-	"\b_programJ\x04\b\x02\x10\x03\"U\n" +
+	"\b_programJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"U\n" +
 	"\x10ArcModulePayload\x126\n" +
 	"\x06status\x18\x01 \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01B\t\n" +
 	"\a_status\"\x88\x01\n" +
@@ -1125,18 +1138,17 @@ var file_core_pkg_service_arc_pb_arc_proto_depIdxs = []int32{
 	19, // 13: service.arc.pb.SourceGraphPayload.graph:type_name -> arc.graph.pb.Graph
 	17, // 14: service.arc.pb.ArcAutomationPayload.program:type_name -> arc.program.pb.Program
 	4,  // 15: service.arc.pb.ArcAutomationPayload.changes:type_name -> service.arc.pb.Change
-	9,  // 16: service.arc.pb.ArcAutomationPayload.calculations:type_name -> service.arc.pb.Calculation
-	20, // 17: service.arc.pb.ArcModulePayload.status:type_name -> service.status.pb.Status
-	10, // 18: service.arc.pb.Source.text:type_name -> service.arc.pb.SourceTextPayload
-	11, // 19: service.arc.pb.Source.graph:type_name -> service.arc.pb.SourceGraphPayload
-	3,  // 20: service.arc.pb.Arc.base:type_name -> service.arc.pb.Base
-	12, // 21: service.arc.pb.Arc.automation:type_name -> service.arc.pb.ArcAutomationPayload
-	13, // 22: service.arc.pb.Arc.module:type_name -> service.arc.pb.ArcModulePayload
-	23, // [23:23] is the sub-list for method output_type
-	23, // [23:23] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	20, // 16: service.arc.pb.ArcModulePayload.status:type_name -> service.status.pb.Status
+	10, // 17: service.arc.pb.Source.text:type_name -> service.arc.pb.SourceTextPayload
+	11, // 18: service.arc.pb.Source.graph:type_name -> service.arc.pb.SourceGraphPayload
+	3,  // 19: service.arc.pb.Arc.base:type_name -> service.arc.pb.Base
+	12, // 20: service.arc.pb.Arc.automation:type_name -> service.arc.pb.ArcAutomationPayload
+	13, // 21: service.arc.pb.Arc.module:type_name -> service.arc.pb.ArcModulePayload
+	22, // [22:22] is the sub-list for method output_type
+	22, // [22:22] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_arc_pb_arc_proto_init() }

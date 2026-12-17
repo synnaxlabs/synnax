@@ -9,16 +9,15 @@
 
 import { arc } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Access } from "@synnaxlabs/pluto";
-import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Arc } from "@/feature/arc";
 import { renderPalette } from "@/feature/command/testutil";
-import { findCommand } from "@/platform/command/testutil";
+import { expectOffered, expectWithheld } from "@/platform/command/testutil";
 import { Session } from "@/session";
-import { renderHookWithConsole, resolveFocusedTab } from "@/testutil";
+import { resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -58,25 +57,19 @@ describe("Arc Commands", () => {
 
 describe("Arc Commands permissions", () => {
   it("should offer Create an Arc automation to an engineer", async () => {
-    const gate = findCommand(Arc.COMMANDS, "Create Arc automation").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Engineer"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(
+      Arc.COMMANDS,
+      "Create Arc automation",
+      await roles.get("Engineer"),
+    );
   });
 
   it("should withhold Create an Arc automation from a viewer", async () => {
-    const gate = findCommand(Arc.COMMANDS, "Create Arc automation").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(
-      () => ({
-        visible: gate(),
-        readable: Access.useRetrieveGranted(arc.TYPE_RESOURCE_ID),
-      }),
-      { client: await roles.get("Viewer") },
+    await expectWithheld(
+      Arc.COMMANDS,
+      "Create Arc automation",
+      await roles.get("Viewer"),
+      arc.TYPE_RESOURCE_ID,
     );
-    await waitFor(() => expect(result.current.readable).toBe(true));
-    expect(result.current.visible).toBe(false);
   });
 });

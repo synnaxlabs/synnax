@@ -13,7 +13,14 @@ import type { z } from "zod";
 
 import { icd } from "@/icd";
 import { NotCachedError, NotFoundError, PathError, ValidationError } from "@/index";
-import { createTestClient } from "@/testutil";
+import { task } from "@/task";
+import {
+  createTestClient,
+  expectLive,
+  expectUsesFetchOnlyOnMatch,
+  RECONCILE_RETRY,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -168,7 +175,7 @@ describe("icd", () => {
         format: "json",
         match,
         fields: [
-          { type: "float", pointer: "/temp", scale: 0.1, enumValues: [] },
+          { type: "float", pointer: "/temp", scale: 0.1 },
           { type: "integer", pointer: "/delta" },
           { type: "unsigned", pointer: "/count" },
           { type: "string", pointer: "/state", scale: 1 },
@@ -181,27 +188,26 @@ describe("icd", () => {
       });
     });
 
-    it("should keep the enum values and defaults of JSON fields", async () => {
+    it("should keep the states, enum values, and defaults of JSON fields", async () => {
+      const armed = await client.enumerations.create({
+        name: `armed-${id.create()}`,
+        entries: [
+          { key: "off", value: 0, name: "Off" },
+          { key: "on", value: 1, name: "On" },
+        ],
+      });
       const fields: z.input<typeof icd.jsonFieldZ>[] = [
-        {
-          type: "float",
-          name: "level",
-          pointer: "/level",
-          enumValues: [{ label: "FULL", value: 100.5 }],
-          default: -1.5,
-        },
+        { type: "float", name: "level", pointer: "/level", default: -1.5 },
         {
           type: "integer",
           name: "delta",
           pointer: "/delta",
-          enumValues: [{ label: "MIN", value: "-9223372036854775808" }],
           default: "9223372036854775807",
         },
         {
           type: "unsigned",
           name: "count",
           pointer: "/count",
-          enumValues: [{ label: "MAX", value: "18446744073709551615" }],
           default: "18446744073709551614",
         },
         {
@@ -215,7 +221,13 @@ describe("icd", () => {
           type: "boolean",
           name: "armed",
           pointer: "/armed",
-          enumValues: [{ label: "yes", value: true }],
+          states: {
+            enumeration: armed.key,
+            words: [
+              { text: "yes", entry: "on" },
+              { text: "no", entry: "off" },
+            ],
+          },
           default: false,
         },
         {
@@ -266,28 +278,21 @@ describe("icd", () => {
       expect(retrieved.messages[0].payload).toMatchObject({ format: "json", fields });
     });
 
-    it("should keep the non-finite enum values of a float field", async () => {
-      const enumValues = [
-        { label: "UNKNOWN", value: NaN },
-        { label: "HIGH", value: Infinity },
-        { label: "LOW", value: -Infinity },
-      ];
+    it("should keep the NaN default of a float field", async () => {
+      const level: z.input<typeof icd.jsonFieldZ> = {
+        type: "float",
+        name: "level",
+        pointer: "/level",
+        default: NaN,
+      };
       const ic = await client.icds.create({
-        name: "Non-finite",
-        messages: [
-          {
-            name: "Reading",
-            payload: {
-              format: "json",
-              fields: [{ type: "float", name: "level", pointer: "/level", enumValues }],
-            },
-          },
-        ],
+        name: "NaN default",
+        messages: [{ name: "Reading", payload: { format: "json", fields: [level] } }],
       });
-      const retrieved = await client.icds.retrieve(ic.key);
-      expect(retrieved.messages[0].payload).toMatchObject({
+      const stored = await createTestClient().icds.retrieve(ic.key);
+      expect(stored.messages[0].payload).toMatchObject({
         format: "json",
-        fields: [{ enumValues }],
+        fields: [{ default: NaN }],
       });
     });
 
@@ -572,6 +577,93 @@ describe("icd", () => {
     });
   });
 
+  describe("uses", () => {
+    const createJSON = async (c = client): Promise<icd.ICD> =>
+      await c.icds.create({
+        name: "Plant",
+        messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
+      });
+
+    it("should retrieve empty uses for an ICD that no task uses", async () => {
+      const ic = await createJSON();
+      expect(
+        (await client.icds.retrieve({ key: ic.key, includeUses: true })).uses,
+      ).toEqual([]);
+      expect((await client.icds.retrieve(ic.key)).uses).toBeUndefined();
+    });
+
+    it("should update the uses of an ICD as a task uses it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const ic = await createJSON(c);
+      const q = { key: ic.key, includeUses: true };
+      const off = c.icds.watch(q).onChange(() => {});
+      try {
+        expect((await c.icds.retrieve(q)).uses).toEqual([]);
+        const rack = await c.racks.create({ name: "uses" });
+        const t = await rack.createTask({
+          name: "Setpoints",
+          type: "kafka_write",
+          config: {
+            targets: [
+              {
+                key: "plant",
+                topic: "plant",
+                icd: ic.key,
+                message: { message: ic.messages[0].key },
+              },
+            ],
+          },
+        });
+        await expect
+          .poll(() => expectLive(c.icds.watch(q).getCached()).uses)
+          .toEqual([task.resourceID(t.key)]);
+        await c.tasks.delete(t.key);
+        await expect
+          .poll(() => expectLive(c.icds.watch(q).getCached()).uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
+    it("should list an ICD in a query for uses before its batch commits", async () => {
+      const list = client.icds.watch({ includeUses: true });
+      const off = list.onChange(() => {});
+      try {
+        await list.retrieve();
+        const create = client.icds.createRequest({ name: id.create(), messages: [] });
+        const [{ key }] = create.payload.icds;
+        await client.batch.send([create], {
+          onOptimistic: async () =>
+            await expect
+              .poll(() => list.getCached()?.records.find((i) => i.key === key)?.uses)
+              .toEqual([]),
+        });
+      } finally {
+        off();
+      }
+    });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign ICD it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const [key, otherKey] = [uuid.create(), uuid.create()];
+        const create = async (k: string) =>
+          (await client.icds.create({ key: k, name: id.create(), messages: [] })).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/icd/retrieve",
+          watchMatched: (c) =>
+            c.icds.watch({ where: { key: { in: [key] } }, includeUses: true }),
+          watchForeign: (c) => c.icds.watch({ where: { key: { in: [otherKey] } } }),
+          createMatched: async () => await create(key),
+          createForeign: async () => await create(otherKey),
+        });
+      },
+    );
+  });
+
   describe("rename", () => {
     it("should rename an ICD", async () => {
       const ic = await client.icds.create(createNew());
@@ -638,7 +730,7 @@ describe("icd", () => {
       const ic = await client.icds.create(createNew());
       await expect(
         client.icds.dispatch(ic.key, icd.set({ path: ["key"], value: uuid.create() })),
-      ).rejects.toThrow('unknown object member name "key"');
+      ).rejects.toThrow("[key]: the path names no editable field");
       expect((await client.icds.retrieve(ic.key)).key).toEqual(ic.key);
     });
 
@@ -699,12 +791,13 @@ describe("icd", () => {
           ),
         ])
         .catch((e: unknown) => e);
-      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
       expect(err).toBeInstanceOf(PathError);
       expect(err).toMatchObject({
         path: ["requests", "2"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(/^requests\.2: decoding document: /),
+        message: expect.stringMatching(
+          /^requests\.2: \[key\]: the path names no editable field/,
+        ),
       });
       for (const c of [client, createTestClient()]) {
         await expect(c.icds.retrieve(key)).rejects.toThrow(

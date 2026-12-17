@@ -7,6 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { label } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -22,5 +27,24 @@ describe("Connection.Target", () => {
     render(<Connection.Target />, { wrapper });
     expect(await screen.findAllByText("Unlicensed")).not.toHaveLength(0);
     expect(screen.queryByText("Unreachable")).toBeNull();
+  });
+
+  it("should label a Core that denies the stream of changes", async () => {
+    const root = createTestClient();
+    const denied = await createTestClientWithPolicy(root, {
+      name: "test",
+      objects: [label.resourceID("")],
+      actions: ["retrieve"],
+    });
+    await expect.poll(() => denied.connection.status.details.streamDenied).toBe(true);
+    const { wrapper } = await createStatusConsoleWrapper({
+      client: null,
+      status: denied.connection.status,
+    });
+    render(<Connection.Target />, { wrapper });
+    expect(await screen.findAllByText("No live updates")).not.toHaveLength(0);
+    expect(screen.queryByText("Reconnecting")).toBeNull();
+    await denied.close();
+    await root.close();
   });
 });

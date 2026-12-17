@@ -15,38 +15,30 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/node/types.gen.h"
 #include "client/cpp/resource/id.h"
-#include "client/cpp/status/types.gen.h"
 #include "x/cpp/control/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 #include "core/pkg/api/channel/pb/channel.pb.h"
 #include "core/pkg/service/channel/pb/channel.pb.h"
 
 namespace synnax::channel {
 
+struct CommandStatePair;
 struct Where;
-struct Cursor;
-struct Operation;
-struct Order;
 struct Channel;
-struct RetrieveRequest;
+struct Cursor;
+struct Order;
 struct RetrieveResponse;
-
-constexpr const char *OPERATION_TYPE_MIN = "min";
-constexpr const char *OPERATION_TYPE_MAX = "max";
-constexpr const char *OPERATION_TYPE_AVG = "avg";
-constexpr const char *OPERATION_TYPE_NONE = "none";
-constexpr const char *OPERATION_TYPE_DERIVATIVE = "derivative";
+struct RetrieveRequest;
 
 constexpr const char *ORDER_FIELD_NAME = "name";
 
@@ -57,7 +49,22 @@ using Key = std::uint32_t;
 
 using Name = std::string;
 
-using Status = ::synnax::status::Status<std::monostate>;
+/// @brief CommandStatePair is the pair of channels that writes to one port.
+struct CommandStatePair {
+    /// @brief command is the channel that commands the port.
+    Key command = 0;
+    /// @brief state is the channel that holds the state of the port.
+    std::optional<Key> state;
+
+    static CommandStatePair parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::channel::pb::CommandStatePair;
+    [[nodiscard]] std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
+    to_proto() const;
+    static std::pair<CommandStatePair, x::errors::Error>
+    from_proto(const ::service::channel::pb::CommandStatePair &pb);
+};
 
 /// @brief Where is a filter that selects channels.
 struct Where {
@@ -75,14 +82,15 @@ struct Where {
     ::x::filter::Field<::x::filter::Set<::synnax::node::Key>> leaseholder;
     /// @brief data_type selects by data_type.
     ::x::filter::Field<::x::filter::Set<::x::telem::DataType>> data_type;
-    /// @brief is_index selects by is_index.
+    /// @brief is_index matches the index channels, or every other channel when false.
     ::x::filter::Field<::x::filter::Bool> is_index;
-    /// @brief built_in matches the built-in channels, or every other channel when
-    /// false.
-    ::x::filter::Field<::x::filter::Bool> built_in;
-    /// @brief virtual_ matches virtual channels that are not calculated, or every other
-    /// channel when false.
+    /// @brief builtin matches the built-in channels, or every other channel when false.
+    ::x::filter::Field<::x::filter::Bool> builtin;
+    /// @brief virtual_ matches virtual channels, or every other channel when false.
     std::optional<bool> virtual_;
+    /// @brief path matches the channels at full paths: the names of the folders from
+    /// the top, then the channel's name, joined by '.'.
+    ::x::filter::Field<::x::filter::Set<std::string>> path;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -119,66 +127,6 @@ struct Where {
     from_proto(const ::service::channel::pb::Where &pb);
 };
 
-/// @brief Cursor is a position in an order of channels: the sort value and the key of a
-/// channel.
-struct Cursor {
-    /// @brief key is the key of the channel at the position.
-    Key key = 0;
-    /// @brief name is the name of the channel at the position, when the order sorts by
-    /// it.
-    std::optional<Name> name;
-
-    static Cursor parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::api::channel::pb::Cursor;
-    [[nodiscard]] std::pair<::api::channel::pb::Cursor, x::errors::Error>
-    to_proto() const;
-    static std::pair<Cursor, x::errors::Error>
-    from_proto(const ::api::channel::pb::Cursor &pb);
-};
-
-/// @brief Operation defines an aggregation operation applied to channel data.
-/// Operations calculate min, max, average, or derivative values over a time duration or
-/// triggered by a reset channel.
-struct Operation {
-    /// @brief type is the aggregation operation type: min, max, avg, derivative, or
-    /// none.
-    std::string type;
-    /// @brief reset_channel is the key of a channel that resets the aggregation when it
-    /// receives a sample. If 0, no reset channel is used.
-    Key reset_channel = Key(0);
-    /// @brief duration is the interval at which the aggregation resets. If 0, the
-    /// aggregation is not reset on a timer.
-    ::x::telem::TimeSpan duration = ::x::telem::TimeSpan(0);
-
-    static Operation parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::channel::pb::Operation;
-    [[nodiscard]] std::pair<::service::channel::pb::Operation, x::errors::Error>
-    to_proto() const;
-    static std::pair<Operation, x::errors::Error>
-    from_proto(const ::service::channel::pb::Operation &pb);
-};
-
-/// @brief Order is a sort of channels.
-struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
-    std::string field;
-    /// @brief descending sorts from the greatest value to the least.
-    bool descending = false;
-
-    static Order parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::api::channel::pb::Order;
-    [[nodiscard]] std::pair<::api::channel::pb::Order, x::errors::Error>
-    to_proto() const;
-    static std::pair<Order, x::errors::Error>
-    from_proto(const ::api::channel::pb::Order &pb);
-};
-
 /// @brief Channel is a logical collection of samples emitted by or representing values
 /// from a single source. Channels are the fundamental unit of telemetry storage and
 /// streaming in Synnax.
@@ -204,20 +152,17 @@ struct Channel {
     /// @brief is_virtual is true if this channel does not store data in the database
     /// but can still be used for streaming purposes.
     bool is_virtual = false;
-    /// @brief built_in is true for a channel that a Core service makes for its own
-    /// work.
-    bool built_in = false;
-    /// @brief expression is an Arc expression for calculated channels. If set, the
-    /// channel is automatically configured as virtual.
-    std::string expression = "";
-    /// @brief operations contains optional aggregation operations (min, max, avg,
-    /// derivative) applied to channel data over time or triggered by a reset channel.
-    std::vector<Operation> operations = {};
+    /// @brief builtin is true for a channel that a Core service makes for its own work.
+    bool builtin = false;
     /// @brief concurrency sets the policy for concurrent writes to the channel's data.
     /// Only virtual channels can have a policy of shared concurrency.
     ::x::control::Concurrency concurrency = ::x::control::Concurrency::Exclusive;
-    /// @brief status is the current operational status of the channel.
-    std::optional<Status> status;
+    /// @brief path is the names of the channel's folders from the top, then its name,
+    /// joined by '.'. It is filled only when a retrieve request asks for it, and only
+    /// when the caller can retrieve every folder on it.
+    std::optional<std::string> path;
+    /// @brief description is free text that says what the channel holds.
+    std::string description = "";
 
     static Channel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -229,18 +174,79 @@ struct Channel {
     from_proto(const ::api::channel::pb::Channel &pb);
 };
 
+/// @brief Cursor is a position in an order of channels: the sort value and the key of a
+/// channel.
+struct Cursor {
+    /// @brief key is the key of the channel at the position.
+    Key key = 0;
+    /// @brief name is the name of the channel at the position, when the order sorts by
+    /// it.
+    std::optional<Name> name;
+
+    static Cursor parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::channel::pb::Cursor;
+    [[nodiscard]] std::pair<::api::channel::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::channel::pb::Cursor &pb);
+};
+
+/// @brief Order is a sort of channels.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
+
+    static Order parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::channel::pb::Order;
+    [[nodiscard]] std::pair<::api::channel::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::channel::pb::Order &pb);
+};
+
+/// @brief RetrieveResponse holds the channels a RetrieveRequest selects.
+struct RetrieveResponse {
+    /// @brief channels are the channels the request selects.
+    std::vector<Channel> channels;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
+
+    static RetrieveResponse parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::channel::pb::RetrieveResponse;
+    [[nodiscard]] std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveResponse, x::errors::Error>
+    from_proto(const ::api::channel::pb::RetrieveResponse &pb);
+};
+
 /// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
 struct RetrieveOptions {
     /// @brief search_term keeps the channels that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the channels. An absent order sorts them by key.
+    /// @brief order sorts the channels. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the channels strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most channels to return.
     std::optional<std::uint32_t> limit;
-    /// @brief include_status includes the status of each record.
-    bool include_status = false;
+    /// @brief include_path includes the path of each record.
+    bool include_path = false;
+    /// @brief strict looks up each key, name, and path of the where as the Core does: a
+    /// name is the channel of that name at the top level, and a missing one fails as
+    /// not found. A strict where holds only key, name, and path matches, at the top
+    /// level or as the branches of one or. A strict retrieve takes no search term,
+    /// order, cursor, or limit.
+    bool strict = false;
 };
 
 /// @brief RetrieveRequest is a request to retrieve channels.
@@ -250,14 +256,20 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the channels that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the channels. An absent order sorts them by key.
+    /// @brief order sorts the channels. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the channels strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most channels to return.
     std::optional<std::uint32_t> limit;
-    /// @brief include_status includes the status of each record.
-    bool include_status = false;
+    /// @brief include_path includes the path of each record.
+    bool include_path = false;
+    /// @brief strict looks up each key, name, and path of the where as the Core does: a
+    /// name is the channel of that name at the top level, and a missing one fails as
+    /// not found. A strict where holds only key, name, and path matches, at the top
+    /// level or as the branches of one or. A strict retrieve takes no search term,
+    /// order, cursor, or limit.
+    bool strict = false;
 
     /// @brief returns a request for the records that where selects.
     static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
@@ -267,7 +279,8 @@ struct RetrieveRequest {
             .order = options.order,
             .after = options.after,
             .limit = options.limit,
-            .include_status = options.include_status,
+            .include_path = options.include_path,
+            .strict = options.strict,
         };
     }
 
@@ -279,21 +292,6 @@ struct RetrieveRequest {
     to_proto() const;
     static std::pair<RetrieveRequest, x::errors::Error>
     from_proto(const ::api::channel::pb::RetrieveRequest &pb);
-};
-
-/// @brief RetrieveResponse holds the channels a RetrieveRequest selects.
-struct RetrieveResponse {
-    /// @brief channels are the channels the request selects.
-    std::vector<Channel> channels;
-
-    static RetrieveResponse parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::api::channel::pb::RetrieveResponse;
-    [[nodiscard]] std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error>
-    to_proto() const;
-    static std::pair<RetrieveResponse, x::errors::Error>
-    from_proto(const ::api::channel::pb::RetrieveResponse &pb);
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("channel", "");

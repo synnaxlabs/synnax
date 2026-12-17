@@ -30,6 +30,7 @@ class Spec(NamedTuple):
 POOLS: dict[Pool, Spec] = {
     "windows-build-bot": Spec(title="Windows Build", channel="win_build"),
     "ubuntu-build-bot": Spec(title="Ubuntu Build", channel="ubuntu_build"),
+    "ubuntu-cpp-bot": Spec(title="Ubuntu C++", channel="ubuntu_cpp"),
     "windows-test-bot": Spec(title="Windows Test", channel="win_test"),
     "ubuntu-test-bot": Spec(title="Ubuntu Test", channel="ubuntu_test"),
     "macos-build-bot": Spec(title="macOS Build", channel="macos_build", scaled=False),

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, icd, kafka, type Synnax, task } from "@synnaxlabs/client";
+import { icd, kafka, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -18,7 +18,6 @@ import { treatment } from "@synnaxlabs/lyra/styletest";
 import {
   array,
   DataType,
-  deep,
   type json,
   payload,
   TimeSpan,
@@ -34,19 +33,23 @@ import { Kafka } from "@/feature/kafka";
 import {
   browseOf,
   createInferredField,
-  createKafkaDevice,
+  createKafkaCluster,
   createScanTask,
   listTopic,
   sampleOfTopic,
 } from "@/feature/kafka/testutil";
-import { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 import {
   createFirstKey,
+  createICDClient,
   createICDReaderClient,
   createSecondKey,
+  holdBatches,
+  pickMessage as pickNamedMessage,
   pickMessageFormat,
   pickNewMessage,
+  retrieveNames,
+  retrieveStoredStates,
   retype,
   searchMessageFormats,
 } from "@/platform/icd/testutil";
@@ -55,13 +58,16 @@ import {
   answerCommandsUntil,
   awaitCommand,
   clickDeploy,
+  clickListButton,
   type CommandAnswer,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
@@ -72,7 +78,7 @@ const REFUSED = "unable to dial: dial tcp 127.0.0.1:9092: connect: connection re
 const TLS_HINT =
   "Check that the TLS and SASL settings match the listener of the broker.";
 
-preloadForms(Kafka.Task.FORMS);
+await preloadForms(Kafka.Task.FORMS);
 
 const TOPIC = "oven";
 
@@ -109,7 +115,7 @@ interface RenderParams extends Partial<RecordParams> {
    * Runs after the task is saved, before the form opens. The Core saves no task that an
    * ICD edit here would make invalid.
    */
-  beforeRender?: (dev: device.Device) => Promise<unknown>;
+  beforeRender?: (dev: kafka.cluster.Cluster) => Promise<unknown>;
   /** The client the form runs as. */
   as?: Synnax;
 }
@@ -155,7 +161,7 @@ const renderRead = async ({
   beforeRender,
   as,
 }: RenderParams = {}) => {
-  const dev = await createKafkaDevice(client);
+  const dev = await createKafkaCluster(client);
   const first =
     fields == null
       ? []
@@ -269,25 +275,55 @@ const addMessage = async (
 
 const KIND_MATCH: icd.JSONMatch = { type: "string", pointer: "/kind", value: "status" };
 
-/** @returns the key under which the device stores the first message of rec. */
+/** @returns the key under which the cluster stores the first message of rec. */
 const storedKeyOf = ({ recordKey, messages }: Kafka.Task.ReadRecord) =>
   `${TOPIC}#${recordKey}#${messages[0].message}`;
 
-/** @returns the channels that the device stores for the first message of rec. */
-const retrieveStored = async (key: string, rec: Kafka.Task.ReadRecord) =>
-  (await client.devices.retrieve({ key, schemas: Kafka.Device.SCHEMAS })).properties
-    .read[storedKeyOf(rec)];
+/** @returns the channels that the cluster stores for the first message of rec. */
+const retrieveStored = async (key: kafka.cluster.Key, rec: Kafka.Task.ReadRecord) =>
+  Kafka.Task.storedOf(await client.kafka.clusters.retrieve({ key }))[storedKeyOf(rec)];
 
-/** Stores channels on the device for the first message of rec, as a deploy does. */
+/**
+ * Stores reads on the cluster for the first message of rec, as a deploy does. A read
+ * needs an index and a channel, so a zero index gets a new one, and no channels get one
+ * new channel at the pointer /stored.
+ */
 const storeChannels = async (
-  key: string,
+  key: kafka.cluster.Key,
   rec: Kafka.Task.ReadRecord,
   props: { index: number; channels: Record<string, number> },
 ) => {
-  const dev = await client.devices.retrieve({ key, schemas: Kafka.Device.SCHEMAS });
-  const before = deep.copy(dev.properties);
-  dev.properties.read[storedKeyOf(rec)] = props;
-  await Device.setProperties(client, dev, before, Kafka.Device.SCHEMAS);
+  const index = props.index === 0 ? (await createTimeChannel()).key : props.index;
+  let { channels } = props;
+  if (Object.keys(channels).length === 0) {
+    const ch = await client.channels.create({
+      name: uniqueName("stored"),
+      dataType: DataType.FLOAT64,
+      index,
+    });
+    channels = { "/stored": ch.key };
+  }
+  const { message } = rec.messages[0];
+  const recordKey = rec.recordKey === "" ? undefined : rec.recordKey;
+  const cluster = await client.kafka.clusters.retrieve({ key });
+  const kept = cluster.reads.filter(
+    (r) =>
+      r.topic !== TOPIC ||
+      (r.recordKey ?? "") !== rec.recordKey ||
+      r.message !== message,
+  );
+  const added = Object.entries(channels).map(([pointer, channel]) => ({
+    topic: TOPIC,
+    recordKey,
+    message,
+    pointer,
+    index,
+    channel,
+  }));
+  await client.kafka.clusters.dispatch(
+    key,
+    kafka.cluster.set({ path: ["reads"], value: [...kept, ...added] }),
+  );
 };
 
 const createTimeChannel = async () =>
@@ -328,7 +364,7 @@ const createSampledRecord = (offset: number, value: object) => ({
 
 /** Clicks Add data. @returns queries scoped to the dialog. */
 const clickAddData = async () => {
-  fireEvent.click(await findListButton("Add data"));
+  await clickListButton("Add data");
   return within(await screen.findByRole("dialog"));
 };
 
@@ -340,10 +376,8 @@ const getMessageSelect = (key: string) =>
 const messageOf = (key: string) => getMessageSelect(key).textContent;
 
 /** Picks option in the select of the message of the shape of key. */
-const pickMessage = async (key: string, option: string) => {
-  fireEvent.click(await waitFor(() => getMessageSelect(key)));
-  fireEvent.click(await screen.findByRole("option", { name: option }));
-};
+const pickMessage = async (key: string, option: string) =>
+  await pickNamedMessage(new RegExp(`^Message of ${key} `), option);
 
 /**
  * Opens the Add data dialog of the task on dev, answers its browse with browse, then
@@ -352,7 +386,7 @@ const pickMessage = async (key: string, option: string) => {
  * @returns queries scoped to the dialog.
  */
 const openAddData = async (
-  dev: device.Device,
+  dev: kafka.cluster.Cluster,
   answer: Omit<CommandAnswer, "type"> = {},
   topic = TOPIC,
   browse = browseOf(listTopic(topic)),
@@ -364,8 +398,8 @@ const openAddData = async (
   });
   const dialog = await clickAddData();
   const [listed, sampled] = await answered;
-  expect(listed).toMatchObject({ type: "browse", args: { device: dev.key } });
-  expect(sampled.args).toEqual({ device: dev.key, topics: [topic] });
+  expect(listed).toMatchObject({ type: "browse", args: { cluster: dev.key } });
+  expect(sampled.args).toEqual({ cluster: dev.key, topics: [topic] });
   return dialog;
 };
 
@@ -752,7 +786,7 @@ describe("Kafka read form", () => {
         await dialog.findByRole("checkbox", { name: "Record /temperature" }),
       );
       const scan = await client.tasks.retrieve({
-        type: Kafka.Device.SCAN_TYPE,
+        type: Kafka.Cluster.SCAN_TYPE,
         rack: dev.rack,
         one: true,
       });
@@ -802,7 +836,7 @@ describe("Kafka read form", () => {
           await dialog.findByRole("checkbox", { name: `Record ${pointer}` }),
         );
       const scan = await client.tasks.retrieve({
-        type: Kafka.Device.SCAN_TYPE,
+        type: Kafka.Cluster.SCAN_TYPE,
         rack: dev.rack,
         one: true,
       });
@@ -885,7 +919,9 @@ describe("Kafka read form", () => {
         fields: [createField("temperature", "float")],
       });
       fireEvent.click(await screen.findByRole("treeitem", { name: /Topic.*oven/ }));
-      const input = await screen.findByPlaceholderText("sensor-readings");
+      // The task name comes first, so the details name is the last one.
+      const input = (await screen.findAllByRole("textbox", { name: /^Name/ })).at(-1);
+      if (input == null) throw new Error("no topic name");
       fireEvent.change(input, { target: { value: "kiln" } });
       fireEvent.blur(input);
       await waitFor(async () =>
@@ -914,11 +950,11 @@ describe("Kafka read form", () => {
     it("should not offer to remove a topic chosen with a record", async () => {
       await renderRead({ fields: [createField("temperature", "float")] });
       fireEvent.click(await screen.findByRole("treeitem", { name: /Topic.*oven/ }));
-      fireEvent.keyDown(window, { code: "Shift" });
+      fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
       fireEvent.click(screen.getByRole("treeitem", { name: /JSON.*Any key/ }), {
         shiftKey: true,
       });
-      fireEvent.keyUp(window, { code: "Shift" });
+      fireEvent.keyUp(window, { key: "Shift" });
       fireEvent.contextMenu(screen.getByRole("treeitem", { name: /JSON.*Any key/ }));
       await screen.findByText("Reload Console");
       expect(screen.queryByText("Remove")).toBeNull();
@@ -1241,6 +1277,66 @@ describe("Kafka read form", () => {
         expect(screen.queryByText("5")).toBeNull();
       });
 
+      it("should mark the part of a field in the payload of its record", async () => {
+        const records = [sampledRecord("", 1, "text", "$LN,21.7,ok")];
+        await openRecord(
+          {
+            ...TEXT,
+            fields: [
+              icd.textFieldZ.parse({
+                key: uuid.create(),
+                name: "temperature",
+                encoding: "delimited",
+                position: 1,
+              }),
+              icd.textFieldZ.parse({
+                key: uuid.create(),
+                name: "status",
+                encoding: "delimited",
+                position: 2,
+              }),
+            ],
+          },
+          sampledOf({ records }),
+        );
+        await screen.findByText("21.7");
+        // The fields share the read of their record, so each shows the payload at once.
+        fireEvent.click(screen.getByRole("treeitem", { name: /temperature/ }));
+        await screen.findByText("Last value 21.7");
+        expect(screen.getByText("21.7").parentElement?.className).toContain(
+          "console--marked",
+        );
+        fireEvent.click(screen.getByRole("treeitem", { name: /status/ }));
+        await screen.findByText("Last value ok");
+        expect(screen.getByText("ok").parentElement?.className).toContain(
+          "console--marked",
+        );
+      });
+
+      it("should read only the whole parts of a cut record", async () => {
+        // The Core cut the record value inside its last part.
+        const records = [
+          { ...sampledRecord("", 1, "text", "$LN,21.7,o"), truncated: true },
+        ];
+        await openRecord(
+          {
+            ...TEXT,
+            fields: [
+              icd.textFieldZ.parse({
+                key: uuid.create(),
+                name: "status",
+                encoding: "delimited",
+                position: 2,
+              }),
+            ],
+          },
+          sampledOf({ records }),
+        );
+        await screen.findByText("Shows the start of the payload.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /status/ }));
+        await screen.findByText("This field reads part 2, past the whole parts shown.");
+      });
+
       it("should show the bytes of a schema registry record", async () => {
         const records = [sampledRecord("", 1, "schema_registry", "000000002a0b")];
         await openRecord({ format: "binary", fields: [] }, sampledOf({ records }));
@@ -1339,6 +1435,20 @@ describe("Kafka read form", () => {
   });
 
   describe("adding data", () => {
+    it("should focus the tree on the first record that an add makes", async () => {
+      const { dev } = await renderRead();
+      const dialog = await openAddData(dev, { data: sampleOf(OVEN_SHAPE) });
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record /temperature" }),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const item = await screen.findByRole("treeitem", { name: /JSON.*oven-1/ });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole("tree")),
+      );
+      expect(item.getAttribute("aria-selected")).toBe("true");
+    });
+
     it("should add a message of the picked fields and a record for each key", async () => {
       const { draft, dev } = await renderRead();
       const dialog = await openAddData(dev, { data: sampleOf(OVEN_SHAPE) });
@@ -1395,6 +1505,15 @@ describe("Kafka read form", () => {
       index: "/time",
       count: 2,
       present: pointers[0],
+    });
+
+    /** @returns the kind with a string field at /state that holds labels. */
+    const withState = (kind: ReturnType<typeof createKind>, labels: string[]) => ({
+      ...kind,
+      fields: [
+        ...kind.fields,
+        { ...createInferredField("/state", "string", "string"), enumLabels: labels },
+      ],
     });
 
     it("should read each record kind of a key in its own message of one record", async () => {
@@ -1465,6 +1584,36 @@ describe("Kafka read form", () => {
       expect(record.messages.map(({ bindings }) => bindings.length)).toEqual([3, 2]);
     });
 
+    it("should link a new enumeration from a field with labels in the message of a new kind", async () => {
+      const time = createTimeField();
+      const rec = await createRecord({
+        fields: [time, createField("rpm", "float")],
+        recordKey: "pump",
+        index: time.key,
+        match: { type: "present", pointer: "/rpm" },
+      });
+      const { draft, dev } = await renderRead({ records: [rec] });
+      const dialog = await openAddData(dev, {
+        data: sampleOf(
+          createKind("/rpm"),
+          withState(createKind("/fault"), ["OK", "TRIP"]),
+        ),
+      });
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      await waitFor(async () =>
+        expect((await retrieveRecords(draft.key))[0].messages).toHaveLength(2),
+      );
+      const { name } = await client.icds.retrieve(rec.icd);
+      expect(await retrieveStoredStates(rec.icd, "/state", 1)).toEqual({
+        name: `${name}: state`,
+        entries: [
+          { name: "OK", value: 0, words: ["OK"] },
+          { name: "TRIP", value: 1, words: ["TRIP"] },
+        ],
+      });
+    });
+
     /** Creates a record of recordKey that reads the kind of /rpm. */
     const createRpmRecord = async (recordKey = "pump") => {
       const time = createTimeField();
@@ -1496,6 +1645,142 @@ describe("Kafka read form", () => {
         insert: icd.insert({ path: ["messages"], value: message, after }),
       };
     };
+
+    it("should start no read of a held message that is removed while the add saves", async () => {
+      const rec = await createRpmRecord();
+      const fault = createFault(rec.messages[0].message);
+      const { draft, dev } = await renderRead({
+        records: [rec],
+        beforeRender: async () => await client.icds.dispatch(rec.icd, fault.insert),
+      });
+      const { held, release } = holdBatches(client);
+      const dialog = await openAddData(dev, {
+        data: sampleOf(
+          createKind("/rpm", "/flow"),
+          withState(createKind("/fault"), ["OK", "TRIP"]),
+        ),
+      });
+      await waitFor(() => expect(messageOf("pump")).toMatch(/^fault of format/));
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+      await waitFor(() => expect(held).toHaveBeenCalled());
+      // One change, so the form holds the removal once the marker shows.
+      const marker = createField("marker", "float");
+      await client.icds.dispatch(rec.icd, [
+        icd.remove({ path: ["messages"], key: fault.message.key }),
+        icd.insert({
+          path: ["messages", rec.messages[0].message, "payload", "fields"],
+          value: marker,
+        }),
+      ]);
+      await screen.findByRole("treeitem", { name: /^marker/ });
+      release();
+      const [record] = await waitFor(async () => {
+        const next = await retrieveRecords(draft.key);
+        expect(next[0].messages[0].bindings).toHaveLength(3);
+        return next;
+      });
+      expect(record.messages).toHaveLength(1);
+    });
+
+    it("should bind no field of a pointer that a held message gains while the add saves", async () => {
+      const rec = await createRpmRecord();
+      const { draft, dev } = await renderRead({ records: [rec] });
+      const { held, release } = holdBatches(client);
+      const dialog = await openAddData(dev, {
+        data: sampleOf(
+          createKind("/rpm", "/temp"),
+          withState(createKind("/fault"), ["OK", "TRIP"]),
+        ),
+      });
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+      await waitFor(() => expect(held).toHaveBeenCalled());
+      const temp = createField("temp", "float");
+      await client.icds.dispatch(
+        rec.icd,
+        icd.insert({
+          path: ["messages", rec.messages[0].message, "payload", "fields"],
+          value: temp,
+        }),
+      );
+      await screen.findByRole("treeitem", { name: /^temp/ });
+      release();
+      const [record] = await waitFor(async () => {
+        const next = await retrieveRecords(draft.key);
+        expect(next[0].messages).toHaveLength(2);
+        return next;
+      });
+      expect(record.messages[0].bindings).toEqual(rec.messages[0].bindings);
+      const { messages } = await client.icds.retrieve(rec.icd);
+      expect(
+        ICD.jsonFields(messages[0]).filter(({ pointer }) => pointer === "/temp"),
+      ).toEqual([temp]);
+    });
+
+    it("should index a new read of a held message by the time field that the message gains while the add saves", async () => {
+      const rec = await createRpmRecord();
+      const untimed: icd.Message = {
+        key: uuid.create(),
+        name: "fault",
+        payload: {
+          format: "json",
+          match: { type: "present", pointer: "/fault" },
+          fields: [createField("fault", "float")],
+        },
+      };
+      const { draft, dev } = await renderRead({
+        records: [rec],
+        beforeRender: async () =>
+          await client.icds.dispatch(
+            rec.icd,
+            icd.insert({
+              path: ["messages"],
+              value: untimed,
+              after: rec.messages[0].message,
+            }),
+          ),
+      });
+      const { held, release } = holdBatches(client);
+      const dialog = await openAddData(dev, {
+        data: sampleOf(
+          createKind("/rpm"),
+          withState(createKind("/fault"), ["OK", "TRIP"]),
+        ),
+      });
+      await waitFor(() => expect(messageOf("pump")).toMatch(/^fault of format/));
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: /^Add \d+ fields?$/ }));
+      await waitFor(() => expect(held).toHaveBeenCalled());
+      // One change, so the form holds the time field once the marker shows.
+      const time = createTimeField();
+      await client.icds.dispatch(rec.icd, [
+        icd.insert({
+          path: ["messages", untimed.key, "payload", "fields"],
+          value: time,
+        }),
+        icd.insert({
+          path: ["messages", rec.messages[0].message, "payload", "fields"],
+          value: createField("marker", "float"),
+        }),
+      ]);
+      await screen.findByRole("treeitem", { name: /^marker/ });
+      release();
+      const [record] = await waitFor(async () => {
+        const next = await retrieveRecords(draft.key);
+        expect(next[0].messages).toHaveLength(2);
+        return next;
+      });
+      const [, read] = record.messages;
+      expect(read.index).toBe(time.key);
+      expect(read.bindings.map(({ field }) => field)).toContain(time.key);
+      const { messages } = await client.icds.retrieve(rec.icd);
+      const message = messages.find(({ key }) => key === untimed.key);
+      if (message == null) throw new Error("The fault message is gone");
+      expect(
+        ICD.jsonFields(message).filter(({ pointer }) => pointer === "/time"),
+      ).toEqual([time]);
+    });
 
     it("should read a message of the ICD of a record that fits a new kind", async () => {
       const rec = await createRpmRecord();
@@ -1791,7 +2076,7 @@ describe("Kafka read form", () => {
       expect(valve.messages.map(({ message }) => message)).toEqual([fault.message.key]);
     });
 
-    it("should give a field that two kinds of one held message share the labels of both", async () => {
+    it("should link a field that two kinds of one held message share to one new enumeration of the labels of both", async () => {
       const time = createTimeField();
       const rec = await createRecord({
         fields: [time, createField("rpm", "float")],
@@ -1799,13 +2084,6 @@ describe("Kafka read form", () => {
         index: time.key,
       });
       const { draft, dev } = await renderRead({ records: [rec] });
-      const withState = (kind: ReturnType<typeof createKind>, labels: string[]) => ({
-        ...kind,
-        fields: [
-          ...kind.fields,
-          { ...createInferredField("/state", "string", "string"), enumLabels: labels },
-        ],
-      });
       const dialog = await openAddData(dev, {
         data: sampleOf(
           withState(createKind("/rpm"), ["OFF", "ON"]),
@@ -1820,18 +2098,23 @@ describe("Kafka read form", () => {
         expect(ICD.jsonFields(messages[0])).toMatchObject([
           { pointer: "/time" },
           { pointer: "/rpm" },
-          {
-            pointer: "/state",
-            type: "integer",
-            enumValues: [
-              { label: "FAULT", value: "0" },
-              { label: "OFF", value: "1" },
-              { label: "ON", value: "2" },
-            ],
-          },
+          { pointer: "/state", type: "integer" },
           { pointer: "/fault" },
         ]);
       });
+      const { name: icdName } = await client.icds.retrieve(rec.icd);
+      const name = `${icdName}: state`;
+      // The form saves the field only after the batch creates its enumeration.
+      await waitFor(async () =>
+        expect(await retrieveStoredStates(rec.icd, "/state")).toEqual({
+          name,
+          entries: [
+            { name: "FAULT", value: 0, words: ["FAULT"] },
+            { name: "OFF", value: 1, words: ["OFF"] },
+            { name: "ON", value: 2, words: ["ON"] },
+          ],
+        }),
+      );
     });
 
     it("should offer a field of a kind that only the message of another kind reads", async () => {
@@ -1945,7 +2228,7 @@ describe("Kafka read form", () => {
       });
     });
 
-    it("should add a string field with enum labels as an integer with a value for each label", async () => {
+    it("should add a string field with enum labels as an integer that links a new enumeration of them", async () => {
       const { draft, dev } = await renderRead();
       const pump = {
         sources: ["pump"],
@@ -1971,15 +2254,13 @@ describe("Kafka read form", () => {
       });
       const { messages } = await client.icds.retrieve(rec.icd);
       expect(messages[0].payload).toMatchObject({
-        fields: [
-          {
-            pointer: "/state",
-            type: "integer",
-            enumValues: [
-              { label: "OFF", value: "0" },
-              { label: "ON", value: "1" },
-            ],
-          },
+        fields: [{ pointer: "/state", type: "integer" }],
+      });
+      expect(await retrieveStoredStates(rec.icd, "/state")).toEqual({
+        name: `${dev.name}: state`,
+        entries: [
+          { name: "OFF", value: 0, words: ["OFF"] },
+          { name: "ON", value: 1, words: ["ON"] },
         ],
       });
     });
@@ -2093,6 +2374,137 @@ describe("Kafka read form", () => {
       );
       const { messages } = await client.icds.retrieve(records[0].icd);
       expect(messages.map(({ name }) => name)).toEqual(["oven-1"]);
+    });
+
+    describe("while the add saves", () => {
+      /**
+       * Renders oven-1 reading /time and /temperature, and starts an add of oven-2 that
+       * reuses its message and gains /pressure and /state. The batch of the add waits
+       * for release.
+       */
+      const startReuse = async () => {
+        const time = createTimeField();
+        const temperature = createField("temperature", "float");
+        const rendered = await renderRead({
+          fields: [time, temperature],
+          recordKey: "oven-1",
+          index: time.key,
+        });
+        await screen.findByRole("treeitem", { name: /^temperature/ });
+        const [oven] = await retrieveRecords(rendered.draft.key);
+        const { held, release } = holdBatches(client);
+        const state = createInferredField("/state", "string", "string");
+        const shape = {
+          ...OVEN_SHAPE,
+          sources: ["oven-2"],
+          fields: [
+            ...OVEN_SHAPE.fields.slice(0, 2),
+            createInferredField("/pressure", "float", "number"),
+            { ...state, enumLabels: ["OFF", "ON"] },
+          ],
+        };
+        const dialog = await openAddData(rendered.dev, { data: sampleOf(shape) });
+        await dialog.findByText(/^oven-1 of format/);
+        fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+        await waitFor(() => expect(held).toHaveBeenCalled());
+        return { ...rendered, oven, time, temperature, held, release };
+      };
+
+      it("should bind no field of a pointer that the reused message gains", async () => {
+        const { draft, oven, time, temperature, release } = await startReuse();
+        const pressure = createField("pressure", "float");
+        await client.icds.dispatch(
+          oven.icd,
+          icd.insert({
+            path: ["messages", oven.messages[0].message, "payload", "fields"],
+            value: pressure,
+            after: temperature.key,
+          }),
+        );
+        await screen.findByRole("treeitem", { name: /^pressure/ });
+        release();
+        const records = await waitFor(async () => {
+          const next = await retrieveRecords(draft.key);
+          expect(next).toHaveLength(2);
+          return next;
+        });
+        const { messages } = await client.icds.retrieve(oven.icd);
+        const fields = ICD.jsonFields(messages[0]);
+        expect(fields.map(({ key }) => key).slice(0, 3)).toEqual([
+          time.key,
+          temperature.key,
+          pressure.key,
+        ]);
+        expect(fields.map(({ pointer }) => pointer)).toEqual([
+          "/time",
+          "/temperature",
+          "/pressure",
+          "/state",
+        ]);
+        expect(records[1].messages[0].bindings.map(({ field }) => field)).toEqual([
+          time.key,
+          temperature.key,
+          fields[3].key,
+        ]);
+      });
+
+      it("should index a new key by the time field that the reused message gains", async () => {
+        const temperature = createField("temperature", "float");
+        const { draft, dev } = await renderRead({
+          fields: [temperature],
+          recordKey: "oven-1",
+        });
+        await screen.findByRole("treeitem", { name: /^temperature/ });
+        const [oven] = await retrieveRecords(draft.key);
+        const { held, release } = holdBatches(client);
+        const state = createInferredField("/state", "string", "string");
+        const shape = {
+          ...OVEN_SHAPE,
+          sources: ["oven-2"],
+          fields: [
+            ...OVEN_SHAPE.fields.slice(0, 2),
+            { ...state, enumLabels: ["OFF", "ON"] },
+          ],
+        };
+        const dialog = await openAddData(dev, { data: sampleOf(shape) });
+        await dialog.findByText(/^oven-1 of format/);
+        fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+        fireEvent.click(dialog.getByRole("button", { name: /^Add \d+ fields?$/ }));
+        await waitFor(() => expect(held).toHaveBeenCalled());
+        const time = createTimeField();
+        await client.icds.dispatch(
+          oven.icd,
+          icd.insert({
+            path: ["messages", oven.messages[0].message, "payload", "fields"],
+            value: time,
+          }),
+        );
+        await screen.findByRole("treeitem", { name: /^time/ });
+        release();
+        const records = await waitFor(async () => {
+          const next = await retrieveRecords(draft.key);
+          expect(next).toHaveLength(2);
+          return next;
+        });
+        const [read] = records[1].messages;
+        expect(read.index).toBe(time.key);
+        expect(read.bindings.map(({ field }) => field)).toContain(time.key);
+      });
+
+      it("should add no record for a new key whose reused message is removed", async () => {
+        const { oven, held, release, statuses } = await startReuse();
+        await removeMessage(oven);
+        await screen.findByText("Message not found");
+        release();
+        await act(async () => {
+          await Promise.allSettled(held.mock.results.map(({ value }) => value));
+        });
+        expect(statuses).not.toContainEqual(
+          expect.objectContaining({ message: "Failed to add data" }),
+        );
+        expect(screen.queryByRole("treeitem", { name: /oven-2/ })).toBeNull();
+      });
     });
 
     it("should add a field that a held message lacks for a new key", async () => {
@@ -2259,6 +2671,12 @@ describe("Kafka read form", () => {
         optional: true,
       });
 
+      /** A boolean field at pointer that some records lack. */
+      const flag = (pointer: string) => ({
+        ...createInferredField(pointer, "boolean", "boolean"),
+        optional: true,
+      });
+
       type Dialog = Awaited<ReturnType<typeof clickAddData>>;
 
       /** Types text in the Default input of the field at pointer. */
@@ -2374,6 +2792,35 @@ describe("Kafka read form", () => {
           return next;
         });
         expect(await defaultsOf(rec.icd, "/flow")).toEqual([undefined, 2]);
+      });
+
+      it("should give a field with words the value of the entry whose word its Default input holds", async () => {
+        const { draft, dev } = await renderRead({
+          fields: [createField("temperature", "float")],
+          recordKey: "oven-1",
+        });
+        await screen.findByRole("treeitem", { name: /^temperature/ });
+        const state = {
+          ...createInferredField("/state", "string", "string"),
+          optional: true,
+          enumLabels: ["OFF", "ON"],
+        };
+        const shape = { sources: ["oven-2"], fields: [state], count: 1 };
+        const dialog = await openAddData(dev, { data: sampleOf(shape) });
+        await dialog.findByText("Missing from some records");
+        fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+        // A number that is no word is refused, though it spells the value of ON.
+        await typeDefault(dialog, "/state", "1");
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        await expectFocused(dialog, "/state");
+        await typeDefault(dialog, "/state", "ON");
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        const [rec] = await waitFor(async () => {
+          const next = await retrieveRecords(draft.key);
+          expect(next).toHaveLength(2);
+          return next;
+        });
+        expect(await defaultsOf(rec.icd, "/state")).toEqual([undefined, "1"]);
       });
 
       it("should give a field that a held record adds the default of its Default input", async () => {
@@ -2542,7 +2989,7 @@ describe("Kafka read form", () => {
         });
         const { draft, dialog } = await openTwins(
           [mode("float", "number")],
-          [mode("string", "string"), createInferredField("/door", "string", "string")],
+          [mode("integer", "number"), createInferredField("/door", "string", "string")],
         );
         expect(
           dialog.getAllByRole("textbox", { name: "Default of /mode" }),
@@ -2559,9 +3006,9 @@ describe("Kafka read form", () => {
       it("should check a Default input against the field that the add builds", async () => {
         const { draft, dialog } = await openTwins(
           [createInferredField("/level", "integer", "number")],
-          [optional("/level"), createInferredField("/door", "string", "string")],
+          [flag("/level"), createInferredField("/door", "string", "string")],
         );
-        await typeDefault(dialog, "/level", "2.5");
+        await typeDefault(dialog, "/level", "true");
         fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
         await expectFocused(dialog, "/level");
         const [rec] = await retrieveRecords(draft.key);
@@ -2577,7 +3024,7 @@ describe("Kafka read form", () => {
         });
         await screen.findByRole("treeitem", { name: /^temperature/ });
         const temperature = createInferredField("/temperature", "float", "number");
-        // The record of oven-1 reads both shapes, and the extension takes the integer.
+        // The record of oven-1 reads both shapes, and the extension takes an integer.
         const door = {
           sources: ["oven-1"],
           fields: [
@@ -2587,15 +3034,15 @@ describe("Kafka read form", () => {
           ],
           count: 1,
         };
-        // oven-2 has no record, so the add also makes it one with its own float.
+        // oven-2 has no record, so the add also makes it one with its own boolean.
         const tank = {
           sources: ["oven-1", "oven-2"],
-          fields: [temperature, optional("/level")],
+          fields: [temperature, flag("/level")],
           count: 2,
         };
         const dialog = await openAddData(dev, { data: sampleOf(door, tank) });
         fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
-        await typeDefault(dialog, "/level", "2.5");
+        await typeDefault(dialog, "/level", "true");
         fireEvent.click(await dialog.findByRole("button", { name: "Add 4 fields" }));
         await expectFocused(dialog, "/level");
         expect(await retrieveRecords(draft.key)).toHaveLength(1);
@@ -3215,10 +3662,17 @@ describe("Kafka read form", () => {
         match: { type: "string", pointer: "/kind", value: "reading" },
       });
       await screen.findByRole("treeitem", { name: /^temperature/ });
-      const kind = createInferredField("/kind", "string", "string");
-      const shapeOf = (field: json.InferredField) => ({
+      // Each shape holds one record, so its /kind holds one value.
+      const shapeOf = (kind: string, field: json.InferredField) => ({
         sources: ["oven-2"],
-        fields: [kind, field],
+        fields: [
+          {
+            ...createInferredField("/kind", "string", "string"),
+            sample: JSON.stringify(kind),
+            constant: true,
+          },
+          field,
+        ],
         count: 1,
         present: field.pointer,
       });
@@ -3227,8 +3681,8 @@ describe("Kafka read form", () => {
         key: "oven-2",
       });
       const shapes = [
-        shapeOf(createInferredField("/temperature", "float", "number")),
-        shapeOf(createInferredField("/code", "string", "string")),
+        shapeOf("reading", createInferredField("/temperature", "float", "number")),
+        shapeOf("status", createInferredField("/code", "string", "string")),
       ];
       const records = [
         recordOf(1, { kind: "reading", temperature: 21 }),
@@ -3253,7 +3707,7 @@ describe("Kafka read form", () => {
       /** The fields of twin. */
       fields?: icd.JSONField[];
       beforeRender?: (
-        dev: device.Device,
+        dev: kafka.cluster.Cluster,
         rec: Kafka.Task.ReadRecord,
         twin: icd.Message,
       ) => Promise<unknown>;
@@ -3292,9 +3746,9 @@ describe("Kafka read form", () => {
       return { ...rendered, rec, twin };
     };
 
-    /** Stores channels on dev at the key oven-2 for twin, a message of rec's ICD. */
+    /** Stores a read on dev at the key oven-2 for twin, a message of rec's ICD. */
     const storeTwin = async (
-      dev: device.Device,
+      dev: kafka.cluster.Cluster,
       rec: Kafka.Task.ReadRecord,
       twin: icd.Message,
     ) => {
@@ -3646,9 +4100,8 @@ describe("Kafka read form", () => {
     });
 
     it("should add to a found ICD with no new ICD when the task holds no records", async () => {
-      const fresh = createTestClient();
-      onTestFinished(async () => await fresh.close());
-      const create = vi.spyOn(fresh.icds, "create");
+      // The Core refuses this client a new ICD, so the add works only if it makes none.
+      const fresh = await createICDClient(client, ["retrieve", "update"]);
       const { draft, dev, twin, elsewhere } = await renderStored(
         [],
         [createField("temperature", "float")],
@@ -3665,16 +4118,38 @@ describe("Kafka read form", () => {
       });
       expect(records[0].icd).toBe(elsewhere.key);
       expect(records[0].messages.map(({ message }) => message)).toEqual([twin.key]);
-      expect(create).not.toHaveBeenCalled();
     });
 
-    it("should leave a found ICD as it was when a later step of the add fails", async () => {
-      const fresh = createTestClient();
-      onTestFinished(async () => await fresh.close());
-      // With no records, the new message of plant needs a new ICD.
-      const create = vi
-        .spyOn(fresh.icds, "create")
-        .mockRejectedValue(new Error("The Core refuses the new ICD"));
+    it("should link a new enumeration, named after a found ICD, from a field with labels that the ICD gains", async () => {
+      const { draft, dev, elsewhere } = await renderStored(
+        [],
+        [createField("temperature", "float")],
+      );
+      const state = {
+        ...createInferredField("/state", "string", "string"),
+        enumLabels: ["OFF", "ON"],
+      };
+      const shape = { ...OVEN_2_SHAPE, fields: [...OVEN_2_SHAPE.fields, state] };
+      const dialog = await openAddData(dev, { data: sampleOf(shape) });
+      await dialog.findByText(`twin of ${elsewhere.name}`);
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: /^Add \d+ field/ }));
+      await waitFor(async () =>
+        expect(await retrieveRecords(draft.key)).toHaveLength(1),
+      );
+      expect(await retrieveStoredStates(elsewhere.key, "/state")).toEqual({
+        name: `${elsewhere.name}: state`,
+        entries: [
+          { name: "OFF", value: 0, words: ["OFF"] },
+          { name: "ON", value: 1, words: ["ON"] },
+        ],
+      });
+    });
+
+    it("should leave a found ICD as it was when the Core refuses the add", async () => {
+      // The Core refuses this client a new ICD, which the new message of plant needs
+      // with no records, so it refuses the whole add.
+      const fresh = await createICDClient(client, ["retrieve", "update"]);
       const { dev, statuses, elsewhere } = await renderStored(
         [],
         [createField("temperature", "float")],
@@ -3700,7 +4175,6 @@ describe("Kafka read form", () => {
           expect.objectContaining({ message: "Failed to add data" }),
         ),
       );
-      expect(create).toHaveBeenCalled();
       const [twin] = (await client.icds.retrieve(elsewhere.key)).messages;
       expect(ICD.jsonFields(twin).map(({ pointer }) => pointer)).toEqual([
         "/temperature",
@@ -3930,7 +4404,7 @@ describe("Kafka read form", () => {
       fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
       await dialog.findByText("1 field selected");
       const scan = await client.tasks.retrieve({
-        type: Kafka.Device.SCAN_TYPE,
+        type: Kafka.Cluster.SCAN_TYPE,
         rack: dev.rack,
         one: true,
       });
@@ -4647,7 +5121,7 @@ describe("Kafka read form", () => {
       await expectFieldUndone(added);
     });
 
-    it("should undo a read that the Core refuses after a slow ICD edit", async () => {
+    it("should drop the read of a field whose slow ICD edit fails after the read saves", async () => {
       const temperature = createField("temperature", "float");
       const reader = await createICDReaderClient(client);
       const held = Promise.withResolvers<void>();
@@ -4661,6 +5135,7 @@ describe("Kafka read form", () => {
             await held.promise;
             return await tx.commit();
           },
+          settled: async () => await tx.settled(),
         };
       });
       const { draft, statuses } = await renderRead({
@@ -4681,10 +5156,7 @@ describe("Kafka read form", () => {
       held.resolve();
       await waitFor(() =>
         expect(statuses).toContainEqual(
-          expect.objectContaining({
-            message: "Failed to save change",
-            description: expect.stringContaining("does not exist in message"),
-          }),
+          expect.objectContaining({ message: "Failed to save change" }),
         ),
       );
       await expectFieldUndone({
@@ -4758,7 +5230,7 @@ describe("Kafka read form", () => {
       );
     });
 
-    it("should unbind a channel that the kind of its field no longer converts to", async () => {
+    it("should keep a channel that the kind of its field no longer converts to, and replace it on deploy", async () => {
       const ch = await client.channels.create({
         name: uniqueName("count"),
         dataType: DataType.INT64,
@@ -4769,7 +5241,7 @@ describe("Kafka read form", () => {
         fields: [count],
         bound: { [count.key]: ch.key },
       });
-      const { draft } = await renderRead({
+      const { container, dev, draft } = await renderRead({
         records: [rec],
         beforeRender: () =>
           retype(
@@ -4779,11 +5251,17 @@ describe("Kafka read form", () => {
             "float",
           ),
       });
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
+      await selectField("count");
+      await screen.findByDisplayValue(ch.name);
+      expect(await retrieveBindings(draft.key)).toEqual([
+        { field: count.key, channel: ch.key },
+      ]);
+      await deploy(container, draft.key);
+      const replaced = await client.channels.retrieve(
+        (await retrieveStored(dev.key, rec)).channels["/count"],
       );
+      expect(replaced.key).not.toBe(ch.key);
+      expect(replaced.dataType.toString()).toBe("float64");
     });
   });
 
@@ -5027,19 +5505,20 @@ describe("Kafka read form", () => {
 
     /** @returns a record that a deploy bound to a float channel for /temperature. */
     const createBoundRecord = async () => {
+      const index = await createTimeChannel();
       const ch = await client.channels.create({
         name: uniqueName("temperature"),
         dataType: DataType.FLOAT64,
-        virtual: true,
+        index: index.key,
       });
       const temperature = createField("temperature", "float");
       const rec = await createRecord({
         fields: [temperature],
         bound: { [temperature.key]: ch.key },
       });
-      const beforeRender = async (dev: device.Device) =>
+      const beforeRender = async (dev: kafka.cluster.Cluster) =>
         await storeChannels(dev.key, rec, {
-          index: 0,
+          index: index.key,
           channels: { "/temperature": ch.key },
         });
       return { ch, rec, beforeRender };
@@ -5191,6 +5670,22 @@ describe("Kafka read form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should name the ICD of each record of each topic in the redeploy tooltip", async () => {
+      const first = await createRecord({
+        fields: [createField("temperature", "float")],
+      });
+      const second = await createRecord({ fields: [createField("pressure", "float")] });
+      const { draft } = await renderRead({
+        records: [first],
+        topics: [kafka.readTopicZ.parse({ name: "press", records: [second] })],
+      });
+      const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
+      await reportTaskRunning(client, draft, "stale");
+      await expectRedeployTooltip(
+        `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      );
+    });
+
     it("should preview the stored channel of a field that binds none", async () => {
       const index = await createTimeChannel();
       const ch = await client.channels.create({
@@ -5302,17 +5797,12 @@ describe("Kafka read form", () => {
       );
       expect(oven.ch.name).toBe(`${dev.name}_oven_temperature`);
       expect(plant.ch.name).toBe(`${dev.name}_plant_temperature`);
-      const { properties } = await client.devices.retrieve({
-        key: dev.key,
-        schemas: Kafka.Device.SCHEMAS,
-      });
-      expect(properties.read[storedKeyOf(oven.rec)].channels["/temperature"]).toBe(
-        oven.ch.key,
+      const stored = Kafka.Task.storedOf(
+        await client.kafka.clusters.retrieve({ key: dev.key }),
       );
+      expect(stored[storedKeyOf(oven.rec)].channels["/temperature"]).toBe(oven.ch.key);
       expect(
-        properties.read[`plant##${plant.rec.messages[0].message}`].channels[
-          "/temperature"
-        ],
+        stored[`plant##${plant.rec.messages[0].message}`].channels["/temperature"],
       ).toBe(plant.ch.key);
     });
 

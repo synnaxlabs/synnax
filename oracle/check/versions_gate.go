@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// VersionsGate verifies the explicitly managed version chains: the live file's
+// versionsGate verifies the explicitly managed version chains: the live file's
 // version-owned content matches chain resolution (the merged projection), every
 // redeclaration differs structurally from its resolved predecessor, and no version file
 // changes a stored shape that Env.Shipped shipped.
@@ -61,6 +61,7 @@ func (g versionsGate) Run(
 	for _, livePath := range slices.Sorted(maps.Keys(chains)) {
 		checkChain(&r, res, env, resolver, chains[livePath])
 	}
+	checkRemovedMigrations(&r, env.RepoRoot, resolver, chains)
 	return r
 }
 
@@ -147,7 +148,7 @@ func checkLiveDrift(r *GateReport, env Env, chain versions.Chain, merged []byte)
 		),
 	}
 	if env.IncludeDiffs {
-		finding.Diff = unifiedDiff(filePath, string(merged), string(onDisk), 200)
+		finding.Diff = unifiedDiff(filePath, string(onDisk), string(merged), 200)
 	}
 	r.fail(finding)
 }
@@ -540,8 +541,16 @@ func (w pinWalker) visit(livePath string, n int, name string) {
 	if !ok {
 		return
 	}
-	stored := make(set.Set[string])
-	locals := storedRefs(f, t, stored)
+	// Only the declarations t reaches count: another declaration of f that the current
+	// surface does not reach may keep a lagging pin.
+	own := reachedDecls(f, t)
+	stored, _ := classifyDeps(own)
+	var locals []string
+	for _, d := range own.Defined {
+		for _, ref := range persistedRefs(d) {
+			locals = append(locals, localRefNames(ref)...)
+		}
+	}
 	for _, l := range locals {
 		depNS, depName, defined := w.resolver.Definer(livePath, n, l)
 		if !defined {
@@ -557,10 +566,10 @@ func (w pinWalker) visit(livePath string, n int, name string) {
 				continue
 			}
 			depChain, ok := w.chains[depLive]
-			if !ok || !w.checkPin(f, ns, depLive, pv, depChain) {
+			if !ok || !w.checkPin(own, ns, depLive, pv, depChain) {
 				continue
 			}
-			for _, member := range membersOf(f, ns, false) {
+			for _, member := range membersOf(own, ns, false) {
 				w.visit(depLive, pv, member)
 			}
 		}
@@ -712,43 +721,97 @@ func omittedOnlyMembers(members *versions.File, ns string) []string {
 	return omitted
 }
 
-// storedRefs collects one declaration's stored foreign namespaces into stored and
-// returns the local names its persisted references reach.
-func storedRefs(
-	f *versions.File, t resolution.Type, stored set.Set[string],
-) []string {
-	sub := &versions.File{Chain: f.Chain, N: f.N, Defined: []resolution.Type{t}}
-	s, _ := classifyDeps(sub)
-	for ns := range s {
-		stored.Add(ns)
-	}
-	// Local names come from a targeted walk: classifyDeps scopes its closure to the one
-	// declaration, so its visited locals are exactly the decl's same-chain references.
-	var locals []string
+// persistedRefs returns the type references through which t's stored bytes reach
+// other types. It follows the same forms as depWalker.decl, so the pin walk and the
+// stored namespaces agree.
+func persistedRefs(t resolution.Type) []resolution.TypeRef {
+	var refs []resolution.TypeRef
 	switch form := t.Form.(type) {
 	case resolution.StructForm:
 		for _, fd := range form.Fields {
 			if domain.GetStringFromField(fd, "go", "marshal") == "omit" {
 				continue
 			}
-			locals = append(locals, localRefNames(fd.Type)...)
+			refs = append(refs, fd.Type)
 		}
-		for _, e := range form.Extends {
-			locals = append(locals, localRefNames(e)...)
+		refs = append(refs, form.Extends...)
+		for _, p := range form.TypeParams {
+			if p.Constraint != nil {
+				refs = append(refs, *p.Constraint)
+			}
+			if p.Default != nil {
+				refs = append(refs, *p.Default)
+			}
+		}
+	case resolution.EnumForm:
+		refs = append(refs, form.Extends...)
+		if form.Narrows() {
+			refs = append(refs, form.Superset)
 		}
 	case resolution.UnionForm:
 		for _, v := range form.Variants {
-			locals = append(locals, localRefNames(v.Type)...)
+			refs = append(refs, v.Type)
 		}
+		refs = append(refs, form.Extends...)
+		refs = append(refs, form.Included...)
 		if form.BorrowsEnum() {
-			locals = append(locals, localRefNames(form.Enum)...)
+			refs = append(refs, form.Enum)
 		}
 	case resolution.DistinctForm:
-		locals = localRefNames(form.Base)
+		refs = append(refs, form.Base)
 	case resolution.AliasForm:
-		locals = localRefNames(form.Target)
+		refs = append(refs, form.Target)
 	}
-	return locals
+	return refs
+}
+
+// reachedDecls returns the declarations of f that t's stored bytes reach without
+// leaving f: t, the same-file types it names without a qualifier, and the payloads of
+// its inline union variants, each transitively.
+func reachedDecls(f *versions.File, t resolution.Type) *versions.File {
+	own := &versions.File{Chain: f.Chain, N: f.N, Pins: f.Pins}
+	seen := make(set.Set[string])
+	var add func(t resolution.Type)
+	add = func(t resolution.Type) {
+		if seen.Contains(t.Name) {
+			return
+		}
+		seen.Add(t.Name)
+		own.Defined = append(own.Defined, t)
+		if u, ok := t.Form.(resolution.UnionForm); ok {
+			for _, v := range u.Variants {
+				name := v.Type.Name[strings.LastIndex(v.Type.Name, ".")+1:]
+				if p, ok := versions.DefinedType(f, name); ok && v.Inline {
+					add(p)
+				}
+			}
+		}
+		for _, ref := range persistedRefs(t) {
+			for _, name := range unqualifiedRefNames(ref) {
+				if d, ok := versions.DefinedType(f, name); ok {
+					add(d)
+				}
+			}
+		}
+	}
+	add(t)
+	return own
+}
+
+// unqualifiedRefNames returns the type names a reference reaches without a namespace.
+func unqualifiedRefNames(ref resolution.TypeRef) []string {
+	var names []string
+	var walk func(ref resolution.TypeRef)
+	walk = func(ref resolution.TypeRef) {
+		if ref.TypeParam == nil && ref.Name != "" && !strings.Contains(ref.Name, ".") {
+			names = append(names, ref.Name)
+		}
+		for _, a := range ref.TypeArgs {
+			walk(a)
+		}
+	}
+	walk(ref)
+	return names
 }
 
 // localRefNames returns the same-chain type names a reference reaches.
@@ -771,12 +834,11 @@ func localRefNames(ref resolution.TypeRef) []string {
 	return names
 }
 
-// membersOf lists the member names a file's declarations reference in the given foreign
-// namespace. pinAliasCurrent reports whether every referenced member of a lagging pin
-// resolves to the same defining version at both the pinned and current versions of the
-// dependency chain. When it does, the pinned and current shapes are one declaration and
-// the lag is nominal. It skips a member that the pinned version does not carry, since
-// another import of the namespace declares it.
+// pinAliasCurrent reports whether every referenced member of a lagging pin resolves to
+// the same defining version at both the pinned and current versions of the dependency
+// chain. When it does, the pinned and current shapes are one declaration and the lag is
+// nominal. It skips a member that the pinned version does not carry, since another
+// import of the namespace declares it.
 func pinAliasCurrent(
 	resolver *versions.Resolver,
 	depLive string,
@@ -816,6 +878,14 @@ func membersOf(f *versions.File, ns string, omitted bool) []string {
 				walkRef(fd.Type)
 			}
 			walkRef(form.Extends...)
+			for _, p := range form.TypeParams {
+				if p.Constraint != nil {
+					walkRef(*p.Constraint)
+				}
+				if p.Default != nil {
+					walkRef(*p.Default)
+				}
+			}
 		case resolution.EnumForm:
 			walkRef(form.Extends...)
 			if form.Narrows() {
@@ -825,6 +895,8 @@ func membersOf(f *versions.File, ns string, omitted bool) []string {
 			for _, v := range form.Variants {
 				walkRef(v.Type)
 			}
+			walkRef(form.Extends...)
+			walkRef(form.Included...)
 			if form.BorrowsEnum() {
 				walkRef(form.Enum)
 			}
@@ -1036,6 +1108,9 @@ func ruleDrift(live, frozen resolution.Type, goRules bool) []string {
 	if goRules && goRulesKey(live) != goRulesKey(frozen) {
 		drift = append(drift, "@go method rules on "+live.Name)
 	}
+	if goValidateKey(live.Domains) != goValidateKey(frozen.Domains) {
+		drift = append(drift, "@go validate on "+live.Name)
+	}
 	for _, d := range []string{"validate", "default"} {
 		if exprsKey(live.Domains[d].Expressions) !=
 			exprsKey(frozen.Domains[d].Expressions) {
@@ -1068,17 +1143,17 @@ func ruleDrift(live, frozen resolution.Type, goRules bool) []string {
 				drift = append(drift, "@"+d+" on "+live.Name+"."+f.Name)
 			}
 		}
-		if goValidateKey(f) != goValidateKey(fr) {
+		if goValidateKey(f.Domains) != goValidateKey(fr.Domains) {
 			drift = append(drift, "@go validate on "+live.Name+"."+f.Name)
 		}
 	}
 	return drift
 }
 
-// goValidateKey returns a comparable key of f's `@go validate` rules.
-func goValidateKey(f resolution.Field) string {
+// goValidateKey returns a comparable key of the `@go validate` rules in domains.
+func goValidateKey(domains map[string]resolution.Domain) string {
 	return exprsKey(lo.Filter(
-		f.Domains["go"].Expressions,
+		domains["go"].Expressions,
 		func(e resolution.Expression, _ int) bool { return e.Name == "validate" },
 	))
 }

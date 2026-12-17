@@ -54,6 +54,7 @@ inline StatusDetails StatusDetails::parse(x::json::Parser parser) {
     return StatusDetails{
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .port = parser.field<Key>("port"),
+        .connected = parser.field<bool>("connected", false),
     };
 }
 
@@ -61,11 +62,12 @@ inline x::json::json StatusDetails::to_json() const {
     x::json::json j = x::json::json::object();
     j["rack"] = this->rack;
     j["port"] = this->port.to_json();
+    j["connected"] = this->connected;
     return j;
 }
 
 inline Port Port::parse(x::json::Parser parser) {
-    return Port{
+    Port result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
@@ -73,6 +75,9 @@ inline Port Port::parse(x::json::Parser parser) {
         .line = parser.field<Line>("line"),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("path") && result.path.empty())
+        parser.field_err("path", "This field is required");
+    return result;
 }
 
 inline x::json::json Port::to_json() const {
@@ -113,12 +118,28 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
+        .name = parser.field<std::optional<std::string>>("name"),
     };
 }
 
 inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    if (this->name.has_value()) j["name"] = *this->name;
+    return j;
+}
+
+inline Order Order::parse(x::json::Parser parser) {
+    return Order{
+        .field = parser.field<std::string>("field"),
+        .descending = parser.field<bool>("descending", false),
+    };
+}
+
+inline x::json::json Order::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["field"] = this->field;
+    j["descending"] = this->descending;
     return j;
 }
 
@@ -126,6 +147,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
     return RetrieveRequest{
         .where = parser.field<std::optional<Where>>("where"),
         .search_term = parser.field<std::string>("search_term", ""),
+        .order = parser.field<std::optional<Order>>("order"),
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_status = parser.field<bool>("include_status", false),
@@ -136,6 +158,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     x::json::json j = x::json::json::object();
     if (this->where.has_value()) j["where"] = this->where->to_json();
     j["search_term"] = this->search_term;
+    if (this->order.has_value()) j["order"] = this->order->to_json();
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_status"] = this->include_status;
@@ -145,12 +168,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .ports = parser.field<std::vector<Port>>("ports", std::vector<Port>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["ports"] = x::json::to_array(this->ports);
+    j["seq"] = this->seq;
     return j;
 }
 

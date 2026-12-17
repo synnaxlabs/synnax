@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package control lets clients of the Core API retrieve the control state of channels.
 package control
 
 import (
@@ -44,7 +45,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.control")
+	v := validate.New()
 	v.NotNil("control", c.Control)
 	return v.Error()
 }

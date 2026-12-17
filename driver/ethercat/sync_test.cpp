@@ -17,6 +17,7 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -40,6 +41,14 @@ Env create_env() {
     // A Core never reuses a rack key, so the key of the fresh rack is a unique serial.
     const auto serial = rack.key;
     return {std::move(client), std::move(rack), serial};
+}
+
+common::Sync<MasterResource> masters_sync(const Env &env) {
+    return {std::make_unique<MasterStore>(env.client), env.rack.key, ""};
+}
+
+common::Sync<SlaveResource> slaves_sync(const Env &env) {
+    return {std::make_unique<SlaveStore>(env.client), env.rack.key, ""};
 }
 
 MasterResource found_master(const synnax::rack::Key rack) {
@@ -75,11 +84,7 @@ MasterResource sync_master(const Env &env, common::Sync<MasterResource> &sync) {
 /// @brief it should create the master that a scan finds, with a present status.
 TEST(Sync, CreatesFoundMaster) {
     auto env = create_env();
-    common::Sync<MasterResource> sync(
-        std::make_unique<MasterStore>(env.client),
-        env.rack.key,
-        ""
-    );
+    auto sync = masters_sync(env);
     const auto got = sync_master(env, sync);
     ASSERT_EQ(got.interface, "eth0");
     ASSERT_EQ(got.status.value().message, "Device present");
@@ -89,11 +94,7 @@ TEST(Sync, CreatesFoundMaster) {
 /// @brief it should write a changed network name and keep the name that a user wrote.
 TEST(Sync, KeepsMasterConfigurationOnRescan) {
     auto env = create_env();
-    common::Sync<MasterResource> sync(
-        std::make_unique<MasterStore>(env.client),
-        env.rack.key,
-        ""
-    );
+    auto sync = masters_sync(env);
     const auto stored = sync_master(env, sync);
     ASSERT_NIL(env.client->ethercat.masters.dispatch(
         stored.key,
@@ -111,16 +112,8 @@ TEST(Sync, KeepsMasterConfigurationOnRescan) {
 /// that a user wrote on a rescan.
 TEST(Sync, CreatesAndKeepsSlaves) {
     auto env = create_env();
-    common::Sync<MasterResource> masters(
-        std::make_unique<MasterStore>(env.client),
-        env.rack.key,
-        ""
-    );
-    common::Sync<SlaveResource> slaves(
-        std::make_unique<SlaveStore>(env.client),
-        env.rack.key,
-        ""
-    );
+    auto masters = masters_sync(env);
+    auto slaves = slaves_sync(env);
     const auto m = sync_master(env, masters);
     auto found = found_slave(m, env.serial);
     ASSERT_NIL(slaves.sync({found}));
@@ -146,16 +139,8 @@ TEST(Sync, CreatesAndKeepsSlaves) {
 /// its position in that order on a rescan.
 TEST(Sync, MatchesZeroSerialSlaveByBusOrder) {
     auto env = create_env();
-    common::Sync<MasterResource> masters(
-        std::make_unique<MasterStore>(env.client),
-        env.rack.key,
-        ""
-    );
-    common::Sync<SlaveResource> slaves(
-        std::make_unique<SlaveStore>(env.client),
-        env.rack.key,
-        ""
-    );
+    auto masters = masters_sync(env);
+    auto slaves = slaves_sync(env);
     const MasterStore store(env.client);
     auto m = sync_master(env, masters);
     std::vector found{found_slave(m, 0, 1), found_slave(m, 0, 2)};
@@ -181,16 +166,8 @@ TEST(Sync, MatchesZeroSerialSlaveByBusOrder) {
 /// @brief it should mark a slave that a scan no longer finds as disconnected.
 TEST(Sync, MarksMissingSlave) {
     auto env = create_env();
-    common::Sync<MasterResource> masters(
-        std::make_unique<MasterStore>(env.client),
-        env.rack.key,
-        ""
-    );
-    common::Sync<SlaveResource> slaves(
-        std::make_unique<SlaveStore>(env.client),
-        env.rack.key,
-        ""
-    );
+    auto masters = masters_sync(env);
+    auto slaves = slaves_sync(env);
     const auto m = sync_master(env, masters);
     ASSERT_NIL(slaves.sync({found_slave(m, env.serial)}));
     ASSERT_NIL(slaves.sync({}));
@@ -205,11 +182,7 @@ TEST(Sync, MarksMissingSlave) {
 /// @brief it should keep the bus order when a rescan writes the identity of a master.
 TEST(Sync, KeepsBusOrderOnMasterRescan) {
     auto env = create_env();
-    common::Sync<MasterResource> sync(
-        std::make_unique<MasterStore>(env.client),
-        env.rack.key,
-        ""
-    );
+    auto sync = masters_sync(env);
     const MasterStore store(env.client);
     const auto stored = sync_master(env, sync);
     const std::vector order{x::uuid::create(), x::uuid::create()};
@@ -228,11 +201,7 @@ TEST(Sync, StoresSameSerialSlaveOnEachRack) {
     auto env = create_env();
     synnax::rack::Rack other{.name = "ethercat_store_other_rack"};
     ASSERT_NIL(env.client->racks.create(other));
-    common::Sync<MasterResource> masters(
-        std::make_unique<MasterStore>(env.client),
-        env.rack.key,
-        ""
-    );
+    auto masters = masters_sync(env);
     common::Sync<SlaveResource> slaves(
         std::make_unique<SlaveStore>(env.client),
         env.rack.key,
@@ -260,11 +229,7 @@ TEST(Sync, FindsSlaveOnlyOnScanRack) {
     auto env = create_env();
     synnax::rack::Rack other{.name = "ethercat_store_other_rack"};
     ASSERT_NIL(env.client->racks.create(other));
-    common::Sync<MasterResource> masters(
-        std::make_unique<MasterStore>(env.client),
-        env.rack.key,
-        ""
-    );
+    auto masters = masters_sync(env);
     const auto m = sync_master(env, masters);
     auto elsewhere = found_slave(m, env.serial);
     elsewhere.rack = other.key;
@@ -277,16 +242,8 @@ TEST(Sync, FindsSlaveOnlyOnScanRack) {
 /// @brief it should store each of two slaves on one bus that share a serial number.
 TEST(Sync, KeepsSlavesWithRepeatedSerial) {
     auto env = create_env();
-    common::Sync<MasterResource> masters(
-        std::make_unique<MasterStore>(env.client),
-        env.rack.key,
-        ""
-    );
-    common::Sync<SlaveResource> slaves(
-        std::make_unique<SlaveStore>(env.client),
-        env.rack.key,
-        ""
-    );
+    auto masters = masters_sync(env);
+    auto slaves = slaves_sync(env);
     const auto m = sync_master(env, masters);
     std::vector found{found_slave(m, env.serial), found_slave(m, env.serial)};
     assign_bus_keys(found, m, {}, found);
@@ -303,16 +260,8 @@ TEST(Sync, KeepsSlavesWithRepeatedSerial) {
 /// that leave out an entry that a binding addresses.
 TEST(Sync, KeepsBoundPDOsOnRescan) {
     auto env = create_env();
-    common::Sync<MasterResource> masters(
-        std::make_unique<MasterStore>(env.client),
-        env.rack.key,
-        ""
-    );
-    common::Sync<SlaveResource> slaves(
-        std::make_unique<SlaveStore>(env.client),
-        env.rack.key,
-        ""
-    );
+    auto masters = masters_sync(env);
+    auto slaves = slaves_sync(env);
     const auto m = sync_master(env, masters);
     const synnax::ethercat::slave::InputEntry bound{
         synnax::ethercat::slave::PDOEntry{

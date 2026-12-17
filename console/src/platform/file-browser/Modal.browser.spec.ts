@@ -21,6 +21,7 @@ await vi.hoisted(async () => {
   pinOS("Windows");
 });
 
+import { Command } from "@/platform/command";
 import { createRunningRack } from "@/platform/device/testutil";
 import { FileBrowser } from "@/platform/file-browser";
 import {
@@ -31,6 +32,8 @@ import {
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 
 const client = createTestClient();
+
+const BINDINGS = Command.createBindings(FileBrowser.COMMANDS);
 
 afterEach(() => cleanup());
 
@@ -124,13 +127,14 @@ const dir = (path: string, name: string) =>
 const openBrowser = async (
   listings: ReturnType<typeof createListing>[],
   path?: string,
+  missing?: (path: string) => string,
 ) => {
   const files = await createFileRack(client);
-  const served = await serveListings(client, files, listings);
+  const served = await serveListings(client, files, listings, missing);
   const handle = await renderModalOpener(
     FileBrowser.useModal,
     [{ rack: files.rack.key, path }],
-    { client },
+    { client, bindings: BINDINGS },
   );
   return { ...handle, rack: files.rack, served };
 };
@@ -157,10 +161,7 @@ const pressEnter = (): void => {
 };
 
 const pressSave = (): void => {
-  fireEvent.keyDown(window, { code: "ControlLeft" });
-  fireEvent.keyDown(window, { code: "Enter" });
-  fireEvent.keyUp(window, { code: "Enter" });
-  fireEvent.keyUp(window, { code: "ControlLeft" });
+  fireEvent.keyDown(document.body, { key: "Enter", code: "Enter", ctrlKey: true });
 };
 
 const entryNames = (): string[] =>
@@ -483,7 +484,7 @@ describe("FileBrowser.useModal", () => {
 
     it.each([
       ["Alt", { altKey: true }, "ArrowLeft", "ArrowRight"],
-      ["Cmd", { metaKey: true }, "[", "]"],
+      ["Mod", { ctrlKey: true }, "[", "]"],
     ])("should go up, back, and forward on %s keys", async (_, mod, back, forward) => {
       await openBrowser(LISTINGS);
       await openEtc();
@@ -1178,6 +1179,12 @@ describe("FileBrowser.useModal", () => {
       listings.push(ETC);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await findEntry("client.crt", true)).toBeDefined();
+    });
+
+    it("should show code in the description of a failed folder as code", async () => {
+      await openBrowser([TOP, ROOT], "/etc/client.crt", (p) => `Check \`${p}\`.`);
+      const code = await screen.findByText("/etc", { selector: "code" });
+      expect(code.parentElement?.textContent).toBe("Check /etc.");
     });
 
     it("should list the places that failed again on Try again", async () => {

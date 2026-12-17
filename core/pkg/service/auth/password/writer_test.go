@@ -31,7 +31,10 @@ var _ = Describe("Writer", func() {
 		name  string
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		alice = subject()
 		name = uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -94,6 +97,34 @@ var _ = Describe("Writer", func() {
 				return svc.NewWriter(tx).Set(ctx, other, name, hash(svc, "p"))
 			})).
 				To(MatchError(auth.ErrRepeatedUsername))
+		})
+		It("Should give a new username to one of two concurrent sets", func(
+			ctx SpecContext,
+		) {
+			claimed := uuid.New().String()
+			h := hash(svc, "p")
+			type result struct{ err error }
+			results := make(chan result, 2)
+			for range 2 {
+				s := subject()
+				go func() {
+					results <- result{db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Set(ctx, s, claimed, h)
+					})}
+				}()
+			}
+			errs := make([]error, 2)
+			for i := range errs {
+				var r result
+				Eventually(results).Should(Receive(&r))
+				errs[i] = r.err
+			}
+			Expect(errs).To(ConsistOf(
+				BeNil(),
+				MatchError(auth.ErrRepeatedUsername),
+			))
+			Expect(svc.NewRetrieve().Where(password.MatchUsernames(claimed)).
+				Count(ctx, db)).To(Equal(1))
 		})
 		It("Should reject an empty username", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

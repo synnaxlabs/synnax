@@ -40,7 +40,7 @@ type ServiceConfig struct {
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 func (c ServiceConfig) Validate() error {
-	v := validate.New("distribution.channel")
+	v := validate.New()
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("kv", c.KV)
 	return v.Error()
@@ -53,11 +53,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	return c
 }
 
-// Service is the distribution-layer channel allocator. It assigns local channel keys.
+// Service is the distribution-layer channel allocator. It assigns local channel keys,
+// and the clock keys that a ClockLease gives.
 type Service struct {
 	cfg           ServiceConfig
 	leasedCounter *counter
 	freeCounter   *counter
+	clockCounter  *counter
 }
 
 // NewService opens the distribution-layer channel service.
@@ -70,13 +72,20 @@ func NewService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	leasedCounterKey := []byte(
 		cfg.HostKey.String() + ".distribution.channel.leasedCounter",
 	)
-	if s.leasedCounter, err = newCounter(ctx, cfg.KV, leasedCounterKey); err != nil {
+	if s.leasedCounter, err = newLocalCounter(
+		ctx,
+		cfg.KV,
+		leasedCounterKey,
+	); err != nil {
 		return nil, err
 	}
 	freeCounterKey := []byte(
 		cfg.HostKey.String() + ".distribution.channel.counter.free",
 	)
-	if s.freeCounter, err = newCounter(ctx, cfg.KV, freeCounterKey); err != nil {
+	if s.freeCounter, err = newLocalCounter(ctx, cfg.KV, freeCounterKey); err != nil {
+		return nil, err
+	}
+	if s.clockCounter, err = newClockCounter(ctx, cfg.KV, cfg.HostKey); err != nil {
 		return nil, err
 	}
 	return s, nil

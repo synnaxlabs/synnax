@@ -67,10 +67,14 @@ or generator logic and schemas disagree.
   empty v(N+1).oracle (header and a comment only) records that everything was removed at
   N+1. An ended chain keeps every earlier version frozen (packages, codecs, fixture
   tests keep regenerating), has no current version, and its live file goes back to being
-  hand-owned — sync no longer projects it. Nothing current may hold a stored reference
-  into an ended chain; `oracle migrate` refuses it; declare members in a new version
-  file to revive it. Example: arc `Program` ended at v1 — arc v0 records embed its v0
-  bytes, and arc v1+ resolve the live shape at read time.
+  hand-owned — sync no longer projects it. To delete the live file, put its `@go output`
+  line in the tombstone, which then names the frozen packages' Go root. Delete the
+  outputs that the live file generated too: `oracle check` fails until you do, on each
+  file with an Oracle header that no schema generates. Delete it only when no schema
+  imports it: an import of a deleted live file fails analysis. Nothing current may hold
+  a stored reference into an ended chain; `oracle migrate` refuses it; declare members
+  in a new version file to revive it. Example: arc `Program` ended at v1 — arc v0
+  records embed its v0 bytes, and arc v1+ resolve the live shape at read time.
 - **A resource whose stored data the Core deletes is removed whole.** Delete its live
   file, every version file, and its generated outputs (sync leaves them), and add a Core
   migration that deletes its stored entries. Leave an empty `removed` file as the only
@@ -96,6 +100,15 @@ or generator logic and schemas disagree.
   then convert the changed types to full declarations and run `oracle sync`. A version
   is shipped when the shipped release holds its file: the newest stable Core tag
   (`core/vX.Y.Z`) on the X.Y train of the newest stable tag that HEAD descends from.
+- **Removing a stored enum member** is a rule change too: delete it from the current vN
+  file in place and declare `@removed <member> "<migration key>"` on the enum, naming
+  each Core migration that deletes or rewrites the stored values. No version is minted,
+  so no pin goes stale. The `versions` gate passes the shipped file without the member,
+  and fails a key that no non-test Core Go file holds as a string literal. A
+  `@pb legacy_numbers` string enum also declares `@pb reserved <n>` with the member's
+  old position, so later members keep their numbers. The analyzer refuses `@removed` on
+  an enum that a union borrows or that an `@go imex` type reaches through a stored
+  field: no Core migration rewrites an export file, so mint a new version there.
 - `oracle check`'s blocking `versions` gate enforces: live-file consistency (on-disk
   live file == merged projection), import placement, stored-pin currency, and delta
   minimality (a redeclaration structurally identical to its resolved predecessor must be
@@ -152,10 +165,14 @@ or generator logic and schemas disagree.
   `versions/imex.go` files route `> legacy.LastVersion` envelopes to the ladder and keep
   only frozen Console-era decoding, which builds the first exported shape and enters the
   ladder through the generated `liftFirst`, so a version bump never edits it.
-  `@go imex body` marks a type another resource exports, such as a task config inside a
-  task file: no `Export`, several types may share a package, and each gets an exported
-  `<Type>Ladder` (`imex.Ladder`) over body blobs. A version that redeclares a marked
-  type must declare its exported `Migrate<Type>` step.
+  `@go imex hand` emits the same files but no `Export`. Use it when the file is more
+  than the encoded record: it carries other records, such as the enumerations that an
+  ICD links, or the record changes first, as a graph Arc sets a channel key on each
+  channel input. The service writes `Export` by hand. `@go imex body` marks a type
+  another resource exports, such as a task config inside a task file: no `Export`,
+  several types may share a package, and each gets an exported `<Type>Ladder`
+  (`imex.Ladder`) over body blobs. A version that redeclares a marked type must declare
+  its exported `Migrate<Type>` step.
 - `@go entry` on a struct or union in a version file emits `entry.gen.go` in every
   `versions/vN` package that declares the type: `GorpKey` from its `@key` field, own or
   inherited (a union reads its shared base), and `ResourceID` when it has
@@ -194,13 +211,26 @@ a behavior, not "not applicable"). A sentinel claims the question was answered w
 was not, and it makes the "did you forget" check impossible to write. Never add a value
 to a type so that it can mean absence.
 
-An `@ref` scalar with a zero default (`= 0`, `= ""`) holds no target while it is zero.
-This is the "not applicable" default above, so use it only where no valid key is zero. A
-`detach` reference needs `X?`, an array, or a zero default. A required field in an array
-element or a map value also detaches: the detach drops the element or the entry. The
-same rules hold for top-level and nested fields. A nested `map<K, Key>` holds one target
-per value, and its detach drops the entry. A walk also reaches through the values of a
-map of structs.
+A key that can be absent, such as a draft task's rack, is `X?`, with a rule on the field
+(not on the key type) that refuses the zero of the key type: `@validate min 1` on a
+number key, `@validate min_length 1` on a string key, and `@validate non_nil` on a UUID
+key. The rule refuses a zero key from an old client loudly. Go, Zod, and Pydantic check
+`non_nil` on an `X?` UUID when it is present; `required` checks nothing there, so the
+analyzer rejects it, and it rejects `non_nil` on a type. `min` is a number rule: on a
+string or UUID key, no language checks it and the analyzer does not reject it. Never
+give a new `@ref` key a zero default (`= 0`, `= ""`) to mean "no target". Clear an
+optional key with a patch remove, never with a write of `0`. Old fields with a zero
+default keep it until they move to `X?`. A key where `0` asks the Core to assign one,
+such as a new channel's key, is not absence and keeps its zero. A `detach` reference
+needs `X?`, an array, or (on an old field only) a zero default. A required field in an
+array element or a map value also detaches: the detach drops the element or the entry.
+When the field is in a union variant and the field that holds the union defaults to an
+empty variant (`command Command = none`), the detach resets the union to that default
+and keeps the element. An array or map between the union and the field still drops its
+own element. The same rules hold for top-level and nested fields. A nested `map<K, Key>`
+holds one target per value, and its detach drops the entry. A walk also reaches through
+the values of a map of structs. A walk skips a `@go marshal omit` field, because no
+stored entry holds it. Drop the `@ref` of a field that only such a field reaches.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
@@ -215,13 +245,15 @@ its own doc in place of the struct's. Generators keep the `SetPayload` name as a
 (in Go, a defined type that can carry `Handle`). The target must be a struct with no
 type parameters, and no two actions of a type may share one.
 
-## Duration defaults
+## Unit literals
 
-A field's own `telem.TimeSpan` default takes Go-style units: `ns`, `us`, `ms`, `s`, `m`,
-`h`, and compounds such as `1m30s`. Write `staleness_timeout telem.TimeSpan = 5s`, never
-`= 5000000000`. Struct and array literals take no units. The analyzer stores
-nanoseconds, so generated code does not change. It rejects a unit on any other type and
-a value that is not whole nanoseconds.
+A `telem.TimeSpan` default or `@validate` value takes Go-style units: `ns`, `us`, `ms`,
+`s`, `m`, `h`, and compounds such as `1m30s`. Write
+`staleness_timeout telem.TimeSpan = 5s`, never `= 5000000000`. A `telem.Rate` value
+takes `Hz`, `kHz`, or `MHz`: `sample_rate telem.Rate = 1kHz`. Struct and array literals
+take no units. The analyzer stores nanoseconds and Hz, so generated code does not
+change. It rejects a unit on any other type and a duration that is not whole
+nanoseconds.
 
 ## Union discriminators
 
@@ -249,6 +281,21 @@ parsing, Pydantic, and Go validation reject a value outside the subset, and a ne
 member never joins it silently. Use a subset instead of a hand copy of part of a shared
 enum. An enum can narrow or extend, never both. `Kept enum of Base omit { ... }` keeps
 every member of `Base` except the ones its body names, so a new `Base` member joins it.
+
+## Enums that drop unknown values
+
+`@unknown drop` on a string enum makes every reader of a list of it drop each value that
+no member has: Zod, Pydantic, the C++ JSON and protobuf readers, the Go protobuf
+translator, the Go stored codec, and a generated migration from a string list. Use it
+when a newer writer can add a member that an older reader does not know, such as the
+integrations a newer Driver reports to an older Core. Protobuf holds the values as
+strings, and the shipped check reads a `string` that becomes such an enum as the same
+bytes. The analyzer refuses the enum anywhere but as the element of a `T[]` field or as
+the type argument of a filter operator, such as `filter.Contains<Tag>` in a `filter`
+type. An operator holds query values, and a reader matches an unknown value against
+nothing. It refuses the enum as a union discriminator too. It also refuses `@validate`
+rules on such a list, since a reader can drop elements after a writer checked them. The
+domain is version-owned, so write it in the version file.
 
 ## Union bases
 
@@ -295,8 +342,11 @@ is not a `{n}`, `{n,}`, or `{n,m}` repeat, `[[:`, `[[.`, `[[=`, `[]`, `[^`, an u
 lookaround or backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit
 whitespace sets. Use it for a format that every client must refuse, such as a host.
 `@go validate pattern` is the same rule for Go only, so clients still read a stored
-value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
-compile.
+value that breaks it. Use it for a format that a portable regex cannot state, such as a
+JSON Pointer. On an alias or a distinct string type, such as `payload.Pointer`, it
+applies to every field of that type. The analyzer rejects a field or type with both
+rules, a regex Go cannot compile, and a Go pattern on a field or type whose type already
+sets one.
 
 `{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
 without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such
@@ -310,8 +360,8 @@ pattern or with one that is not a single `^...$` match, and a cycle. Escapes suc
 `@validate min_length <n>` on a `T[]` field requires at least `n` items, so an absent
 list fails and the analyzer refuses a default. `@validate increasing` on a number list,
 or `@validate increasing <field>` on a struct list with a required number field,
-requires each item to be greater than the item before it. Go, Zod, and Pydantic check
-both. C++ checks only that a list with a positive `min_length` is present.
+requires each item to be greater than the item before it. Go, Zod, Pydantic, and C++
+check both.
 
 ## Contextual validation
 
@@ -386,10 +436,23 @@ fields that a document reaches outside a list fails generation.
 ## Filters and sorted indexes
 
 A typed line of a `filter` calls `Match<Line>` in the Go package of its target, with the
-line's value. A typed line of an operator type (`internal filter.Bool`) reads as a bare
+line's value. A typed line of an operator type (`builtin filter.Bool`) reads as a bare
 line in every client, and Go calls `Match<Line>` once per value of the operator.
 `@go match <Func>` on a typed line calls an existing matcher instead, such as
 `nested bool { @go match MatchHasParent }`. A bare line cannot carry it.
+
+`@request <name> "<doc>"` on a filter adds a retrieve option to its request: a bool that
+is false by default, with doc as its doc comment.
+
+`@search secondary` on a field puts its text in a second text function: a match in it
+ranks below the same match in the other `@search` fields, and an empty value indexes
+nothing. A type needs one `@search` field that is not secondary.
+
+`@search` can go on a field below the top-level fields, through struct fields, optional
+structs, and arrays of structs, such as `Message.name` in `ICD.messages`. Its text joins
+the text of the entry. The type still needs a top-level `@search` field, because only
+that gives the retrieve request a search term. A `@search` field below a map, a union,
+or a recursive type fails generation.
 
 `@index sorted` with several values on a struct field declares one sorted index per
 sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStart` and

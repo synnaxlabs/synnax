@@ -14,7 +14,12 @@ import { NotFoundError } from "@/index";
 import { lineplot } from "@/lineplot";
 import { project } from "@/project";
 import { query } from "@/query";
-import { createTestClient, expectDeleted, expectLive } from "@/testutil";
+import {
+  createTestClient,
+  expectDeleted,
+  expectLive,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -180,6 +185,7 @@ describe("store", () => {
       parent: project.resourceID(proj.key),
       name: "Line Plot",
     });
+    await waitForStreamLive(client.connection);
     await client.batch.send(client.lineplots.setGroupRequest(plot.key, g.key));
     await expect
       .poll(() => expectLive(client.lineplots.watch(plot.key).getCached()).group)
@@ -208,6 +214,7 @@ describe("store", () => {
   it("tombstones deletes from live delete signals", async () => {
     await client.connect();
     const plot = await seedPlot();
+    await waitForStreamLive(client.connection);
     await client.lineplots.delete(plot.key);
     await expect
       .poll(() => query.Deleted.matches(client.lineplots.watch(plot.key).getCached()))
@@ -224,6 +231,7 @@ describe("store", () => {
     try {
       await remote.connect();
       await client.connect();
+      await waitForStreamLive(remote.connection);
       const plot = await seedPlot();
       await expect
         .poll(() => query.isLive(remote.lineplots.watch(plot.key).getCached()))
@@ -249,6 +257,7 @@ describe("store", () => {
       channels: { y1: [ch.key] },
     });
     expect(plot.lines).toHaveLength(1);
+    await waitForStreamLive(client.connection);
     await client.channels.delete(ch.key);
     await expect
       .poll(() => expectLive(client.lineplots.watch(plot.key).getCached()).channels.y1)
@@ -264,5 +273,22 @@ describe("store", () => {
       lineplot.set({ path: ["name"], value: name }),
     ]);
     await expect.poll(() => cachedName(plot.key)).toBe(name);
+  });
+
+  describe("cache", () => {
+    it("should report a line plot that another client deletes", async () => {
+      const created = await client.lineplots.create({
+        project: (await client.projects.create({ name: "Line Plot" })).key,
+        name: "Line Plot",
+      });
+      const other = createTestClient();
+      await other.lineplots.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.lineplots.onDelete((key) => deleted.push(key));
+      await client.lineplots.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

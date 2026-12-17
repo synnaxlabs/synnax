@@ -10,36 +10,41 @@
 import type { status } from "@synnaxlabs/client";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { page, server } from "vitest/browser";
 
 import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import {
   findButton,
   pressEscape,
-  pressSaveTrigger,
+  pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import type { Rack } from "@/platform/rack";
 
 interface FooterParams {
   variant: status.Variant;
-  onBack: () => void;
+  message?: string;
+  onBack?: () => void;
   onConnect?: () => void;
   reason?: Rack.BlockedReason;
 }
 
 const Footer: Modals.Content<FooterParams, void> = ({
   variant,
+  message,
   onBack,
   onConnect = () => {},
   reason,
   close,
 }) => (
   <Modal.Frame>
+    <Modal.Body>Content</Modal.Body>
     <Device.ConnectFooter
       reason={reason ?? null}
       variant={variant}
+      message={message}
       onConnect={onConnect}
       onCancel={() => close()}
       onBack={onBack}
@@ -70,12 +75,40 @@ describe("ConnectFooter", () => {
     expect(screen.getByText("Start the Driver on Node 1.")).toBeTruthy();
   });
 
+  it("should show code in the message of a failed connection as code", async () => {
+    await renderModalOpener(useOpen, [
+      { variant: "error", message: "Cannot reach `opc.tcp://host:4840`." },
+    ]);
+    const code = await screen.findByText("opc.tcp://host:4840");
+    expect(code.tagName).toBe("CODE");
+  });
+
+  it("should start the blocked reason and its description on the content edge of the body", async () => {
+    const reason = {
+      message: "No running Driver has OPC UA enabled",
+      description: "Start a Driver.",
+    };
+    const { width, height } = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(width, height));
+    await page.viewport(1200, 800);
+    await renderModalOpener(useOpen, [{ variant: "success", reason }]);
+    const message = await screen.findByText(reason.message);
+    const description = screen.getByText(reason.description);
+    const body = screen.getByText("Content");
+    const contentEdge =
+      body.getBoundingClientRect().left +
+      parseFloat(getComputedStyle(body).paddingLeft);
+    const summary = message.parentElement!.getBoundingClientRect();
+    expect(summary.left).toBe(contentEdge);
+    expect(description.getBoundingClientRect().left).toBe(summary.left);
+  });
+
   it("should connect on the save shortcut", async () => {
     const onConnect = vi.fn();
     await renderModalOpener(useOpen, [
       { variant: "success", onBack: vi.fn(), onConnect },
     ]);
-    await act(async () => pressSaveTrigger());
+    await act(async () => pressSubmit());
     expect(onConnect).toHaveBeenCalledOnce();
   });
 

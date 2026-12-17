@@ -26,7 +26,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	aead       cipher.AEAD
-	table      *gorp.Table[Key, Secret]
+	table      *gorp.Table[Key, *Secret]
 	now        func() telem.TimeStamp
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -44,32 +44,12 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // validate.ErrValidation when a secret with the key exists. The commit carries a create
 // action that holds the secret without its value.
 func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
-	return w.write(ctx, s, value, true)
-}
-
-// Set creates the secret, or replaces the secret with the same key. It takes the same
-// arguments as Create. A replace must keep the source of the secret, and the rack of a
-// file secret that anything uses.
-func (w Writer) Set(ctx context.Context, s *Secret, value []byte) error {
-	return w.write(ctx, s, value, false)
-}
-
-func (w Writer) write(
-	ctx context.Context,
-	s *Secret,
-	value []byte,
-	exclusive bool,
-) error {
 	if err := validateSecret(*s, value); err != nil {
 		return err
 	}
 	base := s.Base()
 	if base.Key == uuid.Nil() {
 		base.Key = uuid.New()
-	} else if !exclusive {
-		if err := w.checkReplace(ctx, *s); err != nil {
-			return err
-		}
 	}
 	base.Updated = w.now()
 	s.SetBase(base)
@@ -77,11 +57,7 @@ func (w Writer) write(
 		stored.Value = w.aead.Seal(nil, nil, value, base.Key[:])
 		s.Variant = stored
 	}
-	q := w.table.NewCreate().Entry(s)
-	if exclusive {
-		q = q.Exclusive()
-	}
-	if err := q.Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(s).Exclusive().Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	created := *s
@@ -91,39 +67,6 @@ func (w Writer) write(
 	}
 	w.dispatcher.Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Secret: created}))
 	return nil
-}
-
-// checkReplace returns a validation error when s replaces a secret of another source,
-// and a gorp.RestrictError when it moves a file secret that anything uses to another
-// rack.
-func (w Writer) checkReplace(ctx context.Context, s Secret) error {
-	key := s.Base().Key
-	var prev []Secret
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Secret](key)).
-		SkipMissingKeys().
-		Entries(&prev).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	v := validate.New("secret")
-	for _, p := range prev {
-		v.Ternaryf(
-			"source",
-			p.Source() != s.Source(),
-			"cannot change from %s to %s",
-			p.Source(),
-			s.Source(),
-		)
-		prevFile, wasFile := p.Variant.(FileSecret)
-		file, isFile := s.Variant.(FileSecret)
-		if wasFile && isFile && prevFile.Rack != file.Rack {
-			if err := w.table.RestrictChange(ctx, w.tx, key, "rack"); err != nil {
-				return err
-			}
-		}
-	}
-	return v.Error()
 }
 
 // Apply applies the actions to the secret with the given key and attaches them to the
@@ -138,27 +81,32 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	broadcast := slices.Clone(acts)
 	var added []Action
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Secret](key)).
-		ChangeErr(func(_ gorp.Context, s Secret) (Secret, error) {
-			var err error
+		Where(gorp.MatchKeys[Key, *Secret](key)).
+		ChangeErr(func(_ gorp.Context, s *Secret) (*Secret, error) {
+			var (
+				next Secret
+				err  error
+			)
 			added = nil
 			for i, a := range acts {
 				if a.Type == ActionTypeReplaceValue && a.ReplaceValue != nil {
-					if s, err = w.replaceValue(s, *a.ReplaceValue); err != nil {
-						return Secret{}, err
+					if next, err = w.replaceValue(*s, *a.ReplaceValue); err != nil {
+						return nil, err
 					}
+					*s = next
 					broadcast[i] = NewValueChangedAction(
 						ValueChangedPayload{Updated: s.Base().Updated},
 					)
 					added = append(added, broadcast[i])
 					continue
 				}
-				if s, err = Reduce(s, a); err != nil {
-					return Secret{}, err
+				if next, err = Reduce(*s, a); err != nil {
+					return nil, err
 				}
+				*s = next
 			}
 			if err = s.Validate(); err != nil {
-				return Secret{}, err
+				return nil, err
 			}
 			return s, nil
 		}).
@@ -172,7 +120,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 // replaceValue encrypts the value into the stored secret s and sets Updated.
 func (w Writer) replaceValue(s Secret, p ReplaceValuePayload) (Secret, error) {
 	stored, ok := s.Variant.(StoredSecret)
-	v := validate.New("secret")
+	v := validate.New()
 	v.Ternary("source", !ok, "must be stored to replace the value")
 	v.Ternary("value", p.Value == "", "required")
 	if err := v.Error(); err != nil {
@@ -199,14 +147,14 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // anything uses one of them. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Secret](keys...)).
+		Where(gorp.MatchKeys[Key, *Secret](keys...)).
 		Exec(ctx, w.tx)
 }
 
-// ValidateFileName adds an error to v at field unless name is a file name, so a rack
+// ValidateFilename adds an error to v at field unless name is a filename, so a rack
 // that joins it to a folder stays in that folder. A colon starts a Windows drive, such
 // as C:key.pem.
-func ValidateFileName(v *validate.Validator, field, name string) {
+func ValidateFilename(v *validate.Validator, field, name string) {
 	if name == "" {
 		v.Ternary(field, true, "required")
 		return
@@ -214,17 +162,17 @@ func ValidateFileName(v *validate.Validator, field, name string) {
 	v.Ternary(
 		field,
 		name == "." || name == ".." || strings.ContainsAny(name, `/\:`),
-		"must be a file name, not a path",
+		"must be a filename, not a path",
 	)
 }
 
 func validateSecret(s Secret, value []byte) error {
-	v := validate.New("secret")
+	v := validate.New()
 	switch variant := s.Variant.(type) {
 	case StoredSecret:
 		v.Ternary("value", len(value) == 0, "required")
 	case FileSecret:
-		ValidateFileName(v, "file_name", variant.FileName)
+		ValidateFilename(v, "filename", variant.Filename)
 		v.Ternary("value", len(value) != 0, "must be empty for a file secret")
 	default:
 		v.Ternary("source", true, "required")

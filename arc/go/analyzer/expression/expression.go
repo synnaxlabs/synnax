@@ -13,6 +13,7 @@ package expression
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -171,11 +172,12 @@ func getEqualityOperator(ctx antlr.ParserRuleContext) string {
 
 func getAdditiveOperator(ctx antlr.ParserRuleContext) string {
 	if addCtx, ok := ctx.(parser.IAdditiveExpressionContext); ok {
-		if len(addCtx.AllPLUS()) > 0 {
-			return "+"
-		}
+		// A chain that mixes the operators reports '-', which takes fewer types.
 		if len(addCtx.AllMINUS()) > 0 {
 			return "-"
+		}
+		if len(addCtx.AllPLUS()) > 0 {
+			return "+"
 		}
 	}
 	return "additive"
@@ -227,7 +229,7 @@ func validateType[T, N antlr.ParserRuleContext](
 	first := infer(ctx.Child(items[0]))
 	firstType := first.Unwrap()
 
-	// If first operand is Invalid, skip validation - we can't check types we don't know
+	// An invalid operand has no known type to check.
 	if firstType.Kind == basetypes.KindInvalid {
 		return
 	}
@@ -248,15 +250,12 @@ func validateType[T, N antlr.ParserRuleContext](
 		next := infer(ctx.Child(items[i]).WithTypeHint(firstType))
 		nextType := next.Unwrap()
 
-		// Skip if this operand is Invalid - we can't check types we don't know
 		if nextType.Kind == basetypes.KindInvalid {
 			continue
 		}
 
-		// Check dimensional compatibility first if either operand has units This must
-		// be checked even for type variables since the unit is known at parse time
-		// Note: Power operations (^) are handled separately in analyzePower via
-		// ValidatePowerOp.
+		// Check the units also for a type variable, because its unit is known at parse
+		// time. analyzePower checks the units of '^'.
 		if firstType.Unit != nil || nextType.Unit != nil {
 			if !units.ValidateBinaryOp(ctx, opName, firstType, nextType) ||
 				!CheckOperandUnits(ctx, first, next) {
@@ -336,6 +335,9 @@ func analyzeEquality(ctx context.Context[parser.IEqualityExpressionContext]) {
 	for _, relational := range relExpressions {
 		analyzeRelational(ctx.Child(relational))
 	}
+	if chainedComparison(ctx, len(relExpressions)) {
+		return
+	}
 	validateType(
 		ctx,
 		relExpressions,
@@ -346,19 +348,34 @@ func analyzeEquality(ctx context.Context[parser.IEqualityExpressionContext]) {
 	checkNaNComparison(ctx, relExpressions, getEqualityOperator(ctx.AST))
 }
 
+// chainedComparison rejects a comparison with more than two operands, such as
+// a < b < c, and reports whether it did.
+func chainedComparison[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	operands int,
+) bool {
+	if operands <= 2 {
+		return false
+	}
+	ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+		ctx.AST,
+		"comparisons cannot be chained, join each comparison with 'and'",
+	))
+	return true
+}
+
 // checkNaNComparison rejects a comparison with operator op that has the NaN constant as
-// one of the operands the compiler runs, the first two of a chain. Such a comparison
-// always has the same result. The error names the constant as the code wrote it, and
-// the module's is_nan when the module has one.
+// an operand. Such a comparison always has the same result. The error names the
+// constant as the code wrote it, and the module's is_nan when the module has one.
 func checkNaNComparison[T, O antlr.ParserRuleContext](
 	ctx context.Context[T],
 	operands []O,
 	op string,
 ) {
-	if len(operands) < 2 {
+	if len(operands) != 2 {
 		return
 	}
-	for i, operand := range operands[:2] {
+	for i, operand := range operands {
 		if value, ok := ctx.FloatConstant(operand); !ok || !math.IsNaN(value) {
 			continue
 		}
@@ -382,7 +399,7 @@ func checkNaNComparison[T, O antlr.ParserRuleContext](
 			op == "!=",
 			check,
 		)
-		if imported && len(operands) == 2 && (op == "==" || op == "!=") {
+		if imported && (op == "==" || op == "!=") {
 			d = d.WithFix(ctx.AST, check+"("+sourceText(operands[1-i])+")")
 		}
 		ctx.Diagnostics.Add(d)
@@ -394,6 +411,9 @@ func analyzeRelational(ctx context.Context[parser.IRelationalExpressionContext])
 	additives := ctx.AST.AllAdditiveExpression()
 	for _, additive := range additives {
 		analyzeAdditive(ctx.Child(additive))
+	}
+	if chainedComparison(ctx, len(additives)) {
+		return
 	}
 	validateType(
 		ctx,
@@ -410,7 +430,7 @@ func analyzeAdditive(ctx context.Context[parser.IAdditiveExpressionContext]) {
 	for _, multiplicative := range mults {
 		analyzeMultiplicative(ctx.Child(multiplicative))
 	}
-	// Determine the operator - strings are only allowed for + (concatenation)
+	// Only '+' accepts strings.
 	op := getAdditiveOperator(ctx.AST)
 	want := numericOperand
 	if op == "+" {
@@ -433,6 +453,40 @@ func analyzeMultiplicative(
 		types.InferFromUnaryExpression,
 		numericOperand,
 	)
+	checkMixedModulo(ctx, unaries)
+}
+
+// checkMixedModulo checks the dimensions of each '%' in a chain that also has '*' or
+// '/'. The left operand of such a '%' has the unit of the chain to its left.
+func checkMixedModulo(
+	ctx context.Context[parser.IMultiplicativeExpressionContext],
+	unaries []parser.IUnaryExpressionContext,
+) {
+	others := len(ctx.AST.AllSTAR()) + len(ctx.AST.AllSLASH())
+	if len(ctx.AST.AllPERCENT()) == 0 || others == 0 {
+		return
+	}
+	left := types.InferFromUnaryExpression(ctx.Child(unaries[0])).Unwrap()
+	i := 0
+	for _, child := range ctx.AST.GetChildren() {
+		op, ok := child.(antlr.TerminalNode)
+		if !ok {
+			continue
+		}
+		i++
+		right := types.InferFromUnaryExpression(ctx.Child(unaries[i])).Unwrap()
+		switch op.GetSymbol().GetTokenType() {
+		case parser.ArcLexerPERCENT:
+			if !units.ValidateBinaryOp(ctx, "%", left, right) {
+				return
+			}
+			left.Unit = basetypes.CommonUnit(left.Unit, right.Unit)
+		case parser.ArcLexerSLASH:
+			left.Unit = basetypes.QuotientUnit(left.Unit, right.Unit)
+		default:
+			left.Unit = basetypes.ProductUnit(left.Unit, right.Unit)
+		}
+	}
 }
 
 func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
@@ -445,19 +499,24 @@ func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
 	}
 
 	if ctx.AST.CARET() != nil && exponent != nil {
-		baseType := types.InferPostfix(ctx.Child(ctx.AST.PostfixExpression())).
-			Unwrap()
-		expType := types.InferFromUnaryExpression(ctx.Child(exponent)).Unwrap()
-		for _, t := range []basetypes.Type{baseType, expType} {
-			if t.IsValid() && !t.IsNumeric() {
-				ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
-					ctx.AST,
-					"cannot use %s in ^ operation",
-					t,
-				))
-				return
+		base := types.InferPostfix(ctx.Child(ctx.AST.PostfixExpression())).UnwrapChan()
+		exp := types.InferFromUnaryExpression(ctx.Child(exponent)).UnwrapChan()
+		for _, t := range []basetypes.Type{base, exp} {
+			invalid := t.Unwrap()
+			// The runtimes have no element-wise power.
+			if invalid.IsNumeric() && t.Kind == basetypes.KindSeries {
+				invalid = t
+			} else if !invalid.IsValid() || invalid.IsNumeric() {
+				continue
 			}
+			ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+				ctx.AST,
+				"cannot use %s in ^ operation",
+				invalid,
+			))
+			return
 		}
+		baseType, expType := base.Unwrap(), exp.Unwrap()
 
 		if baseType.Unit != nil || expType.Unit != nil {
 			_, isLiteral := getSignedIntegerLiteral(exponent)
@@ -572,7 +631,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	primary := ctx.AST.PrimaryExpression()
 	name := parser.PrimaryName(primary)
 	funcName := name.String()
-	scope, err := ctx.ResolveQualified(name.Head, name.Tail)
+	scope, err := ctx.ResolveCallee(name.Head, name.Tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, primary))
 		return
@@ -586,6 +645,9 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 		))
 		return
 	}
+	if RejectNamedArguments(ctx, funcCalls[0], funcName) {
+		return
+	}
 	AnalyzeCallSite(
 		ctx,
 		scope,
@@ -594,6 +656,23 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 		symbol.CallArguments(funcCalls[0]),
 		funcCalls[0],
 	)
+}
+
+// RejectNamedArguments reports a call of the function name that names its arguments.
+func RejectNamedArguments[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	call parser.IFunctionCallSuffixContext,
+	name string,
+) bool {
+	values := call.NamedInputValues()
+	if values == nil {
+		return false
+	}
+	// SY-4390 adds named arguments for a function in an expression.
+	ctx.Diagnostics.Add(codes.NotCallable.Atf(
+		values, "function '%s' cannot take named arguments in an expression", name,
+	).WithNote("pass the arguments by position"))
+	return true
 }
 
 // nonFunctionCall returns the first call in postfix whose callee is not a name, and the
@@ -647,6 +726,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 		// and arity are checked here.
 		bindArguments(
 			ctx,
+			"func",
 			funcName,
 			fnType,
 			args,
@@ -664,6 +744,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	default:
 		AnalyzeCall(
 			ctx,
+			"func",
 			funcName,
 			fnType,
 			args,
@@ -720,6 +801,9 @@ func analyzeNamedPrimary(
 		)
 	}
 	if tracksChannelRead(resolved) {
+		if !ctx.KeyOnly {
+			types.CheckChannel(ctx, resolved)
+		}
 		recordChannelRead(ctx.Scope, resolved)
 	}
 }
@@ -766,15 +850,30 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 	if typeCast := ctx.AST.TypeCast(); typeCast != nil {
 		if expr := typeCast.Expression(); expr != nil {
 			Analyze(ctx.Child(expr))
-			// Validate that the cast is allowed
 			sourceType := types.InferFromExpression(ctx.Child(expr)).UnwrapChan()
 			if typeCtx := typeCast.Type_(); typeCtx != nil {
 				// bool casting is not allowed. User should explicitly define their
 				// numeric comparison. E.g. `x != 0` or `y == 1.0001`
 				if prim := typeCtx.PrimitiveType(); prim != nil && prim.BOOL() != nil {
-					ctx.Diagnostics.Add(codes.InvalidCast.Atf(ctx.AST,
+					d := codes.InvalidCast.Atf(ctx.AST,
 						"boolean conversions are not supported; define the "+
-							"comparison explicitly, e.g. x != 0 or abs(x - 1) < 0.01"))
+							"comparison explicitly")
+					if sourceType.IsNumeric() {
+						fix := func(text string) diagnostics.Diagnostic {
+							if !wholeExpression(ctx.AST) {
+								text = "(" + text + ")"
+							}
+							return d.WithFix(ctx.AST, text)
+						}
+						d = fix(sourceText(expr) + " != 0")
+						if sourceType.IsFloat() {
+							abs, imports := ctx.ModuleMember("math", "abs")
+							d = fix(abs + "(" + sourceText(expr) + " - 1) < 0.01")
+							last := &d.Fixes[len(d.Fixes)-1]
+							last.Edits = slices.Concat(imports, last.Edits)
+						}
+					}
+					ctx.Diagnostics.Add(d)
 					return
 				}
 				targetType, err := types.InferFromTypeContext(typeCtx)
@@ -962,7 +1061,20 @@ func TruthyCondition(
 	).WithFix(condition, fix), true
 }
 
-// sourceText returns the source code of node.
+// wholeExpression reports whether node is all of the expression that holds it.
+func wholeExpression(node antlr.Tree) bool {
+	for {
+		parent := node.GetParent()
+		if parent == nil || parent.GetChildCount() != 1 {
+			return false
+		}
+		if _, ok := parent.(parser.IExpressionContext); ok {
+			return true
+		}
+		node = parent
+	}
+}
+
 func sourceText(node antlr.ParserRuleContext) string {
 	start, stop := node.GetStart(), node.GetStop()
 	return start.GetInputStream().GetText(start.GetStart(), stop.GetStop())

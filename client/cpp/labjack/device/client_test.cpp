@@ -160,4 +160,41 @@ TEST(Client, RejectsLimitOnRetrieveOne) {
         x::errors::VALIDATION
     );
 }
+
+/// @brief it should sort devices by name and page past a name cursor.
+TEST(Client, PagesByName) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "labjack_device_order_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    std::vector<Device> devices;
+    for (const auto *name: {"b", "c", "a"})
+        devices.push_back(
+            Device{
+                .rack = r.key,
+                .name = name,
+                .serial = new_serial(),
+                .connection = CONNECTION_USB,
+                .model = MODEL_T_7,
+                .ports = T7Ports{},
+            }
+        );
+    ASSERT_NIL(client.labjack.devices.create(devices));
+    const auto order = Order{.field = ORDER_FIELD_NAME};
+    const auto first = ASSERT_NIL_P(client.labjack.devices.retrieve(
+        Where{.rack = r.key},
+        RetrieveOptions{.order = order, .limit = 2}
+    ));
+    ASSERT_EQ(first.size(), 2);
+    ASSERT_EQ(first[0].name, "a");
+    ASSERT_EQ(first[1].name, "b");
+    const auto rest = ASSERT_NIL_P(client.labjack.devices.retrieve(
+        Where{.rack = r.key},
+        RetrieveOptions{
+            .order = order,
+            .after = Cursor{.key = first[1].key, .name = first[1].name},
+        }
+    ));
+    ASSERT_EQ(rest.size(), 1);
+    ASSERT_EQ(rest[0].name, "c");
+}
 }

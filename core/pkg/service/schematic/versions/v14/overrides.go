@@ -106,7 +106,9 @@ func (o *overrides) node(
 	}
 	var state symbol.EnumerationState
 	if len(src.Data.States) > 0 {
-		state, _ = src.Data.States[0].Variant.(symbol.EnumerationState)
+		if s, ok := src.Data.States[0].Variant.(symbol.EnumerationState); ok {
+			state = s
+		}
 	}
 	if state.Enumeration != nil && !o.retrievable(
 		enumeration.Enumeration{Key: *state.Enumeration}.ResourceID(),
