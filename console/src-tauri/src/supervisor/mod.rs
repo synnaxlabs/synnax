@@ -330,6 +330,8 @@ enum Outcome {
     /// The Core exited without a stop request.
     Exited {
         uptime: Duration,
+        /// Whether the Core passed the readiness probe.
+        ready: bool,
         reason: Reason,
         message: String,
         code: Option<i32>,
@@ -412,10 +414,11 @@ impl Task {
                 } if FINAL_CODES.contains(&code) => self.give_up(reason, message),
                 Outcome::Exited {
                     uptime,
+                    ready,
                     reason,
                     message,
                     ..
-                } => match policy.decide(uptime) {
+                } => match policy.decide(if ready { uptime } else { Duration::ZERO }) {
                     restart::Decision::Restart(backoff) => {
                         self.status.send_replace(Status::Restarting);
                         if self.backoff(backoff).await {
@@ -513,6 +516,7 @@ impl Task {
             message,
             code,
             frames,
+            ..
         } = &outcome
         {
             self.record_exit(Exit {
@@ -528,13 +532,15 @@ impl Task {
     }
 
     async fn supervise(&mut self, started: Instant) -> Outcome {
-        let exited = |reason: Reason, message: String, code: Option<i32>| Outcome::Exited {
-            uptime: started.elapsed(),
-            reason,
-            message,
-            code,
-            frames: Vec::new(),
-        };
+        let exited =
+            |ready: bool, reason: Reason, message: String, code: Option<i32>| Outcome::Exited {
+                uptime: started.elapsed(),
+                ready,
+                reason,
+                message,
+                code,
+                frames: Vec::new(),
+            };
         let cfg = self.cfg.clone();
         let sweep = move || {
             // A directory that a reset retired holds no live data, so one that cannot be
@@ -545,6 +551,7 @@ impl Task {
         };
         if let Err(err) = tokio::task::spawn_blocking(sweep).await {
             return exited(
+                false,
                 Reason::FailedToStart,
                 format!("failed to remove erased data: {err}"),
                 None,
@@ -554,6 +561,7 @@ impl Task {
             Ok(v) => v,
             Err(err) => {
                 return exited(
+                    false,
                     Reason::FailedToStart,
                     format!("failed to start: {err}"),
                     None,
@@ -585,12 +593,14 @@ impl Task {
                             match status.code().and_then(|_| self.exit_cause()) {
                                 Some(cause) => Outcome::Exited {
                                     uptime: started.elapsed(),
+                                    ready,
                                     reason: Reason::Crashed,
                                     message: cause.message,
                                     code: status.code(),
                                     frames: cause.frames,
                                 },
                                 None => exited(
+                                    ready,
                                     Reason::Crashed,
                                     format!("exited with {status}"),
                                     status.code(),
@@ -598,6 +608,7 @@ impl Task {
                             }
                         }
                         Err(err) => exited(
+                            ready,
                             Reason::Crashed,
                             format!("failed to wait for exit: {err}"),
                             None,
@@ -629,6 +640,7 @@ impl Task {
                 _ = &mut deadline, if !ready => {
                     kill(&mut child).await;
                     return exited(
+                        false,
                         Reason::NotReady,
                         format!("not ready after {:?}", self.cfg.start_timeout),
                         None,
@@ -673,6 +685,7 @@ impl Task {
                         // Built before the stop, or its wait would count as uptime
                         // and a Core that hangs after each start would look healthy.
                         let outcome = exited(
+                            true,
                             Reason::Unresponsive,
                             format!(
                                 "stopped answering after {missed} probes, slowest {} ms",
@@ -1270,6 +1283,23 @@ while true; do sleep 1; done
                 message: "not ready after 50ms".to_string()
             }
         );
+    }
+
+    #[tokio::test]
+    async fn gives_up_on_a_core_that_is_never_ready_within_the_healthy_uptime() {
+        let mut f = Fixture::new(OBEDIENT, always(false));
+        f.cfg.start_timeout = Duration::from_millis(50);
+        f.cfg.restart.healthy_uptime = f.cfg.start_timeout;
+        let sup = Supervisor::open(f.cfg.clone()).unwrap();
+        let status = wait_for(&sup, |s| matches!(s, Status::Failed { .. })).await;
+        assert!(matches!(
+            status,
+            Status::Failed {
+                reason: Reason::NotReady,
+                ..
+            }
+        ));
+        assert_eq!(sup.history().starts, 3);
     }
 
     #[tokio::test]
