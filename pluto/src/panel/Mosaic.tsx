@@ -137,6 +137,8 @@ const EXIT_FOCUS_TOOLTIP = (
 );
 
 interface CreateTabProps {
+  /** The key of the leaf that holds the button. */
+  nodeKey: number;
   /** The leaf's own selected tab, absent when the leaf holds none. */
   selected?: panel.TabKey;
   onAdd: () => void;
@@ -147,13 +149,15 @@ interface CreateTabProps {
  * selection head re-renders the button alone: focus moving between leaves must not
  * re-render either leaf's tabs.
  */
-const CreateTab = ({ selected, onAdd }: CreateTabProps): ReactElement => {
+const CreateTab = ({ nodeKey, selected, onAdd }: CreateTabProps): ReactElement => {
   // Create acts on the panel's focused tab, so only the leaf holding that tab may
   // advertise the shortcut. An empty leaf holds none, and "" matches no tab.
   const { head } = Select.useItemState(selected ?? "");
   const bound = Shortcut.useContext().bindings(CREATE_TAB_COMMAND).length > 0;
+  const dropProps = Base.useCreateDropTarget({ nodeKey });
   return (
     <Button.Button
+      {...dropProps}
       variant="text"
       size="small"
       onClick={onAdd}
@@ -199,7 +203,7 @@ const Leaf = memo(
                 justify="center"
                 className={CSS.BE("panel-mosaic", "cap")}
               >
-                <CreateTab selected={selected} onAdd={handleAdd} />
+                <CreateTab nodeKey={nodeKey} selected={selected} onAdd={handleAdd} />
               </Flex.Box>
             )}
           </Tabs.Selector>
