@@ -182,7 +182,7 @@ export const openPlotMenu = (): void => {
   fireEvent.contextMenu(getBySelector(document.body, ".pluto-line-plot"));
 };
 
-/** Opens the context menu of the range strip of the plot that renderLinePlot rendered. */
+/** Opens the context menu of the range strip of the plot that renderLinePlot drew. */
 export const openRangeStripMenu = (): void => {
   fireEvent.contextMenu(getBySelector(document.body, ".pluto-lineplot-range-provider"));
 };

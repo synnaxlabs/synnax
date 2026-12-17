@@ -43,7 +43,7 @@ const createDataChannel = async () => {
 };
 
 describe("LinePlot context menu", () => {
-  it("should open the download dialog on the selected region with the plotted channels", async () => {
+  it("should download the selected region with the plotted channels", async () => {
     const data = await createDataChannel();
     const name = uniqueName("plot");
     await renderLinePlot(ContentInPointer, {
@@ -65,7 +65,7 @@ describe("LinePlot context menu", () => {
     expect(await screen.findByText(data.name)).toBeDefined();
   });
 
-  it("should open the download dialog on a range of the strip with the plotted channels", async () => {
+  it("should download a range of the strip with the plotted channels", async () => {
     const data = await createDataChannel();
     const range = await client.ranges.create({
       name: uniqueName("lp_menu_range"),
