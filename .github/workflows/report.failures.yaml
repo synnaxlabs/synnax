@@ -32,6 +32,7 @@ on:
       - Agent - Bug hunt
       - Agent - Recording triage
       - Agent - Shepherd
+      - Cancel - Lost runners
       - Check - Go exports
       - Check - Rulesets
       - CodeQL

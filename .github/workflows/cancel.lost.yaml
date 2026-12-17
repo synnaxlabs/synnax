@@ -1,0 +1,83 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# A runner stops a step at its timeout-minutes, but when GitHub loses the runner, the
+# job stays in progress for about 50 minutes. This cancels the run of a job whose step
+# ran past its limit, so the run ends in minutes. cancel_lost.py holds the rules.
+
+name: Cancel - Lost runners
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cancel-lost
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    name: Cancel
+    runs-on: [self-hosted, control]
+    # Cancels runs and starts Merge - Rerun, as Fail fast does.
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            .github/scripts
+            .github/workflows
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Cancel the runs with a lost runner
+        # An explicit bash sets pipefail, so tee keeps the script's exit code.
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          uv run --no-project --with pyyaml==6.0.3 python -I \
+            .github/scripts/cancel_lost.py .github/workflows |
+            tee "$RUNNER_TEMP/lines.txt"
+
+      # The author of a cancelled pull request run must start it again.
+      - name: Post the lines to Slack
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+        run: |
+          lines=$(cat "$RUNNER_TEMP/lines.txt" 2> /dev/null || true)
+          [ -n "$lines" ] || exit 0
+          jq --null-input --arg text "$lines" '{text: $text}' |
+            curl --fail --silent --show-error \
+              --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+  relay-failure:
+    name: Relay the failure
+    needs: cancel
+    if:
+      always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      report: true
