@@ -11,7 +11,9 @@ package surface_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -221,6 +223,42 @@ func main() {}
 		write(head, "other/other.go", "package other\n\nvar x = 1\n")
 		Expect(affected(ctx, "other/other.go")).To(Equal("other/other.go"))
 	})
+
+	It("Should return a file in a module that a local replace points to",
+		func(ctx SpecContext) {
+			for _, root := range []string{base, head} {
+				write(root, "go.mod", "module example.com/m\n\ngo 1.22\n\n"+
+					"require example.com/sib v0.0.0\n\n"+
+					"replace example.com/sib => ./sib\n")
+				write(root, "sib/go.mod", "module example.com/sib\n\ngo 1.22\n")
+				write(root, "sib/sib.go", "package sib\n")
+				write(root, "app/main.go", `package main
+
+import _ "example.com/sib"
+
+func main() {}
+`)
+			}
+			write(head, "sib/sib.go", "package sib\n\nvar x = 1\n")
+			Expect(affected(ctx, "sib/sib.go")).To(Equal("sib/sib.go"))
+		})
+
+	It("Should skip the standard library without resolving its links",
+		func(ctx SpecContext) {
+			if runtime.GOOS == "windows" {
+				Skip("the fake go command is a shell script")
+			}
+			goBin := MustSucceed(exec.LookPath("go"))
+			bin := GinkgoT().TempDir()
+			goroot := filepath.Join(bin, "goroot")
+			Expect(os.Symlink(filepath.Join(bin, "missing"), goroot)).To(Succeed())
+			write(bin, "go", "#!/bin/sh\n\""+goBin+"\" \"$@\" || exit $?\n"+
+				`echo '{"Dir": "`+filepath.Join(goroot, "src", "fmt")+
+				`", "Standard": true}'`+"\n")
+			Expect(os.Chmod(filepath.Join(bin, "go"), 0o755)).To(Succeed())
+			GinkgoT().Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			Expect(affected(ctx, "lib/lib.go")).To(BeEmpty())
+		})
 
 	It("Should fail when a checkout does not build the package", func(ctx SpecContext) {
 		Expect(os.RemoveAll(filepath.Join(base, "app"))).To(Succeed())

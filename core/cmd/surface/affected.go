@@ -104,7 +104,8 @@ func affects(
 }
 
 // addInputs adds the directory of each package that pkg imports from inside root to
-// dirs, and each file those packages embed to embeds.
+// dirs, and each file those packages embed to embeds. It skips the standard library and
+// the module cache without resolving their links, which can fail on Windows.
 func addInputs(
 	ctx context.Context,
 	root, pkg string,
@@ -114,7 +115,14 @@ func addInputs(
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-json=Dir,EmbedFiles", ".")
+	cmd := exec.CommandContext(
+		ctx,
+		"go",
+		"list",
+		"-deps",
+		"-json=Dir,EmbedFiles,Module",
+		".",
+	)
 	cmd.Dir = filepath.Join(root, filepath.FromSlash(pkg))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -127,18 +135,22 @@ func addInputs(
 		var p struct {
 			Dir        string
 			EmbedFiles []string
+			Module     *module
 		}
 		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
 			return nil
 		} else if err != nil {
 			return err
 		}
+		if !p.Module.local() {
+			continue
+		}
 		dir, err := filepath.EvalSymlinks(p.Dir)
 		if err != nil {
 			return err
 		}
-		// On Windows, GOROOT and the module cache can sit on another drive than the
-		// root, and Rel fails across drives.
+		// A replace can point outside root, on Windows even to another drive, where Rel
+		// fails.
 		rel, err := filepath.Rel(root, dir)
 		if err != nil {
 			continue
@@ -152,6 +164,18 @@ func addInputs(
 			embeds.Add(path.Join(rel, f))
 		}
 	}
+}
+
+// module is the module of a package as go list prints it.
+type module struct {
+	Main    bool
+	Replace *struct{ Version string }
+}
+
+// local reports whether m is a main module or one replaced by a local directory. A
+// package of the standard library has no module.
+func (m *module) local() bool {
+	return m != nil && (m.Main || m.Replace != nil && m.Replace.Version == "")
 }
 
 type lexeme struct {
