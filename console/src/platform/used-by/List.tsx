@@ -70,7 +70,7 @@ const group = <T,>(
     })),
   ].filter(({ items }) => items.length > 0);
 
-export interface ResolvedUse {
+interface ResolvedUse {
   resource: resource.Resource;
   direction?: Direction;
 }

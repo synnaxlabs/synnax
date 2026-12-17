@@ -55,6 +55,7 @@ import type {
   TreeState,
 } from "@/platform/tree/types";
 import { useCopy } from "@/platform/tree/useCopy";
+import type { ResourceSource } from "@/platform/tree/useResource";
 
 interface InternalProps
   extends Pick<List.ScrollProps, "ref" | "onKeyDown">, Pick<TreeProps, "Selection"> {
@@ -515,7 +516,7 @@ const Answer = ({
 };
 
 export interface SelectionProps {
-  state: TreeState;
+  state: ResourceSource;
   ids: resource.ID[];
   /** Reads the visible selection again before acting on it. */
   current: () => resource.ID[];

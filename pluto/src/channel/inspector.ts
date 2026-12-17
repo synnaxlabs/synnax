@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, resource, Synnax as Client } from "@synnaxlabs/client";
+import { type channel, resource, type Synnax as Client } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useLayoutEffect, useState } from "react";
 
@@ -88,7 +88,7 @@ export const useInspector = (
       const { direction, id } = target;
       return result.rows.find(
         ({ direction: d, resource: r }) =>
-          d === direction && r.id.type === id.type && r.id.key === id.key,
+          d === direction && resource.idsEqual(r.id, id),
       );
     };
     if (visit == null || resolve(current) == null) return;

@@ -133,7 +133,7 @@ describe("channel inspector", () => {
     const client = createTestClient();
     const ch = await newVirtualChannel(client);
     const { wrapper } = await createConsoleWrapper({ client });
-    const order: string[] = [];
+    const order = vi.fn();
     const item = Tree.createItem({
       useOnSelect: () => {
         throw new Error("The override must not mount the tree action");
@@ -144,14 +144,14 @@ describe("channel inspector", () => {
         <UsedBy.List
           kind="channel"
           uses={[{ id: channel.resourceID(ch.key) }]}
-          onSelect={() => order.push("select")}
-          selects={{ channel: (key) => order.push(key) }}
+          onSelect={() => order("select")}
+          selects={{ channel: order }}
         />
       </Tree.Provider>,
       { wrapper },
     );
     fireEvent.click(await screen.findByText(ch.name));
-    expect(order).toEqual(["select", String(ch.key)]);
+    expect(order.mock.calls).toEqual([["select"], [String(ch.key)]]);
   });
 
   it.each(["tree", "list"] as const)(
