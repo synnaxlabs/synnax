@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { TimeStamp } from "@synnaxlabs/x";
 import { fireEvent, screen } from "@testing-library/react";
@@ -15,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Task } from "@/platform/task";
 import {
+  createRegistry,
   createTaskStatus,
   expectButtonTooltip,
   expectRedeployTooltip,
@@ -96,6 +98,42 @@ describe("Controls disabled reason", () => {
       />,
     );
     await expectButtonTooltip("Start", reason);
+  });
+
+  it("should show the reason in the tooltip of a drifted, disabled Redeploy", async () => {
+    const reason = "No Driver selected. Select a Driver to run the automation.";
+    await renderWithConsole(
+      <Task.Controls.Bar
+        status={createTaskStatus()}
+        running
+        drifted
+        redeployTooltip="Configuration changed since deploy. Redeploy to apply."
+        disabledReason={reason}
+      />,
+    );
+    await expectRedeployTooltip(reason);
+  });
+
+  it("should join the message and description of a block on every rack", async () => {
+    // No spec starts a rack with EtherCAT enabled.
+    const acme: Task.Integration = {
+      prefix: "ethercat",
+      name: "Acme",
+      icon: <Icon.Task />,
+      selectables: [],
+    };
+    await renderInTaskFormWithClient(
+      <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
+      {
+        client,
+        values: { key: "1", type: "ethercat_read" },
+        registry: createRegistry({ integrations: [acme] }),
+      },
+    );
+    await expectButtonTooltip(
+      "Start",
+      "No running Driver has Acme enabled. Start a Driver with Acme enabled.",
+    );
   });
 
   it("should say that a stopped task configures while it deploys", async () => {
