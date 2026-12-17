@@ -14,6 +14,8 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -361,7 +363,11 @@ void HangupServer::stop() {
             sizeof(addr)
         );
         httplib::detail::close_socket(wake);
-        if (rc != 0) throw std::runtime_error("failed to wake the hangup server");
+        // stop runs in the destructor, so it fails loudly without a throw.
+        if (rc != 0) {
+            std::fputs("failed to wake the hangup server\n", stderr);
+            std::abort();
+        }
     }
     this->impl->thread.join();
     httplib::detail::close_socket(this->impl->listener);
