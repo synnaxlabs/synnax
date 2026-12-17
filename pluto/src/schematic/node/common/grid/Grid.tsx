@@ -262,9 +262,6 @@ const EditableSlot = ({ loc, nodeKey, items, style }: SlotProps) => {
       preview: <Haul.Copy of={event.currentTarget} />,
       anchor: "grab",
     });
-    // The onDragEnd handler will not fire if the element is dragged into a
-    // different grid slot before being released; this listener cleans up.
-    document.addEventListener("mousemove", onDragEnd, { once: true });
   };
   const filtered = items.filter((i) => i.location === loc);
   return (
