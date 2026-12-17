@@ -128,12 +128,13 @@ public:
         this->on_push = std::move(fn);
     }
 
-    /// @brief filters, applies alignment and clock, and pushes a frame. Returns true if
-    /// any channel matched (frame was delivered).
+    /// @brief filters, applies alignment and clock, and pushes a frame published at at.
+    /// Returns true if any channel matched (frame was delivered).
     bool filter_and_push(
         const x::telem::Frame &frame,
         const std::vector<x::telem::Alignment> &alignments,
-        const std::vector<std::uint32_t> &clocks
+        const std::vector<std::uint32_t> &clocks,
+        const std::chrono::steady_clock::time_point at
     ) {
         const auto keys = this->current_keys();
         bool all_match = true;
@@ -149,7 +150,7 @@ public:
                 copy.series->at(i).alignment = alignments[i];
                 copy.series->at(i).clock = clocks[i];
             }
-            this->push(std::move(copy));
+            this->push(std::move(copy), at);
             return true;
         }
         x::telem::Frame filtered;
@@ -165,11 +166,16 @@ public:
             }
         }
         if (!any_match) return false;
-        this->push(std::move(filtered));
+        this->push(std::move(filtered), at);
         return true;
     }
 
-    void push(x::telem::Frame frame) {
+    /// @brief queues a frame published at at.
+    void push(
+        x::telem::Frame frame,
+        const std::chrono::steady_clock::time_point at =
+            std::chrono::steady_clock::now()
+    ) {
         std::lock_guard lock(this->mu);
         while (this->queue.size() >= this->cap) {
             const auto &oldest = this->queue.front().frame;
@@ -181,7 +187,7 @@ public:
                 << (oldest.empty() ? 0 : oldest.channels->front());
             this->queue.pop_front();
         }
-        this->queue.push_back({std::move(frame), std::chrono::steady_clock::now()});
+        this->queue.push_back({std::move(frame), at});
         this->cv.notify_one();
         if (this->on_push) this->on_push();
     }
@@ -248,6 +254,7 @@ public:
         thread_local std::vector<std::uint32_t> clocks;
         bool aligned = false;
         bool has_expired = false;
+        std::chrono::steady_clock::time_point at;
         {
             std::shared_lock lock(this->mu);
             for (auto &weak_sub: this->subscribers) {
@@ -275,9 +282,10 @@ public:
                         ));
                         clocks[i] = stamp.clock;
                     }
+                    at = std::chrono::steady_clock::now();
                     aligned = true;
                 }
-                if (sub->filter_and_push(frame, alignments, clocks)) {
+                if (sub->filter_and_push(frame, alignments, clocks, at)) {
                     VLOG(1) << "[bus] routing frame with " << frame.size()
                             << " channels to subscription";
                 }
