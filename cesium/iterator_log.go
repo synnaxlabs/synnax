@@ -692,6 +692,8 @@ func (c *logCursor) live() {
 // load loads the visible Channel of the key from the view. A data cursor moves its use
 // to the load that the Channel came from.
 func (c *logCursor) load() {
+	// An empty read returns no samples, so it must not fail on a damaged part. An index
+	// lookup of an empty range still needs its domain.
 	if c.err != nil || (!c.src.clock && c.bounds.Start == c.bounds.End) {
 		c.ch, c.win = nil, nil
 		return
