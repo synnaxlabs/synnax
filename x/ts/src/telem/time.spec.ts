@@ -527,6 +527,13 @@ describe("TimeStamp", () => {
     expect(ts.isZero).toBe(true);
   });
 
+  test("isMax", () => {
+    expect(TimeStamp.MAX.isMax).toBe(true);
+    expect(new TimeStamp(Infinity).isMax).toBe(true);
+    expect(new TimeStamp(math.MAX_INT64 - 1n).isMax).toBe(false);
+    expect(TimeStamp.ZERO.isMax).toBe(false);
+  });
+
   test("after", () => {
     const ts = new TimeStamp(0);
     expect(ts.after(new TimeStamp(-1))).toBe(true);
@@ -1852,6 +1859,13 @@ describe("TimeRange", () => {
     expect(tr.isZero).toBe(true);
     const tr2 = new TimeRange(new TimeStamp(0), new TimeStamp(1000));
     expect(tr2.isZero).toBe(false);
+  });
+
+  test("isOpenEnded", () => {
+    expect(TimeRange.MAX.isOpenEnded).toBe(true);
+    expect(new TimeRange(TimeStamp.MAX, TimeStamp.MAX).isOpenEnded).toBe(true);
+    expect(new TimeRange(0, math.MAX_INT64 - 1n).isOpenEnded).toBe(false);
+    expect(TimeRange.ZERO.isOpenEnded).toBe(false);
   });
 
   test("swap", () => {

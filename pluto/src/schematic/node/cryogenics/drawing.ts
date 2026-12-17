@@ -16,7 +16,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
 import { Tube } from "@/schematic/tube";
 
-type Point = [x: number, y: number];
+type Point = Sketch.Point;
 
 const { WALL } = Tube;
 /** STUB is how far a blind nozzle stands out of its wall, to the seam of its blind
@@ -60,11 +60,7 @@ const GAS_CLASS = "pluto-cryogenic__gas";
 /** READING marks the segments of a display that light up to the value read. */
 const READING = "pluto-cryogenic__reading";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
-
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
+const { round: n, dot, polyline, xy, part, front: F } = Sketch;
 
 /** rect is a rectangle from (x0, y0) to (x1, y1), with corners of radius r. */
 const rect = (x0: number, y0: number, x1: number, y1: number, r: number = 0): string =>
@@ -76,20 +72,12 @@ const rect = (x0: number, y0: number, x1: number, y1: number, r: number = 0): st
     Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2),
   );
 
-/** dot is a circle of radius r at (x, y). */
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
-
 /** solid draws d filled with fill and edged in edge, w wide. */
 const solid = (d: string, fill: string, edge: string, w: number = 1): string =>
   `<path d="${d}" fill="${fill}" stroke="${edge}" stroke-width="${n(w)}" ` +
   `stroke-linejoin="round" />`;
 
 const plate = Sketch.plate;
-
-/** F paints shapes in the steel in front. */
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /** walls strokes d in the node's color: the walls of what holds a medium. */
 const walls = (d: string, w: number = WALL, cap: "round" | "butt" = "round"): string =>
@@ -1118,12 +1106,6 @@ const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: ACTIVE,
   values: [value],
-});
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
 });
 
 /** SHOWN_WHILE_ON are the parts that show only while their part is on. */

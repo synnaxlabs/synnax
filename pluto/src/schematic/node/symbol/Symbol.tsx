@@ -15,7 +15,8 @@ import { type ReactElement, type RefCallback, useState } from "react";
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { labelInside } from "@/schematic/node/builtins";
+import { useFittedCoils } from "@/schematic/assembly/coilHosts";
+import { labelInside, scalable } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Deleted } from "@/schematic/node/common/deleted";
@@ -299,6 +300,7 @@ export const Node = ({
     if (click != null) partClicks[interaction.part] = click;
   }
   const unmatched = Custom.useUnmatched(bound.spec, value);
+  const fitted = useFittedCoils().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
   const minimum = NodeForm.minimumScale(config);
   const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
@@ -315,7 +317,7 @@ export const Node = ({
           : (placed.frame.height * minimum) / size
       }
       allowCenter={inside}
-      {...scaleResize}
+      {...(scalable(config, fitted) ? scaleResize : {})}
     >
       <Label.Label config={label} onChange={onConfigChange} />
       <Control.State

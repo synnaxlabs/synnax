@@ -12,7 +12,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
-type Point = [x: number, y: number];
+type Point = Sketch.Point;
 
 /** WIRE is the width of a line with no tube. A conductor in a device draws at it, so a
  * wire meets the device with no step. */
@@ -46,17 +46,7 @@ const CHARGED = "pluto-power__charge";
 /** FRONT marks the line along the front of a battery's charge, which moves with it. */
 const FRONT = "pluto-power__front";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
-
-/** polyline is a path through pts. */
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
-
-/** dot is a circle of radius r at (x, y). */
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
+const { round: n, dot, polyline, xy, part, front: F } = Sketch;
 
 /** path draws d filled in c and edged in e, w wide, with its ends round when round is
  * set. */
@@ -93,8 +83,6 @@ const lit = (
 /** show wraps body in a group of the class, which shows only in one state. */
 const show = (className: string, body: string): string =>
   Sketch.group(` class="${className}"`, body);
-
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /** box is a steel case w by h centered on (x, y), with corners of radius r. */
 const box = (x: number, y: number, w: number, h: number, r: number = 3): Sketch.Shape =>
@@ -920,12 +908,6 @@ const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: ACTIVE,
   values: [value],
-});
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
 });
 
 /**

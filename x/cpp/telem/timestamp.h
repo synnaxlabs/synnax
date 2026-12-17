@@ -110,6 +110,11 @@ public:
         return Timestamp(std::numeric_limits<int64_t>::max());
     }
 
+    /// @brief returns true if the timestamp is Timestamp::max().
+    [[nodiscard]] constexpr bool is_max() const {
+        return this->value == std::numeric_limits<int64_t>::max();
+    }
+
     /// @brief the minimum representable timestamp.
     static constexpr Timestamp min() {
         return Timestamp(std::numeric_limits<int64_t>::min());
