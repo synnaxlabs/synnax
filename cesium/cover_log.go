@@ -153,8 +153,8 @@ type cover struct {
 	// time an unlink ends.
 	unlinking map[ChannelKey]int
 	unlinked  chan struct{}
-	// dropped holds the keys that a Drop took out of the state and whose directory has
-	// not gone.
+	// dropped holds the keys that a Drop took out of the state and whose directory
+	// removal has not ended.
 	dropped set.Set[ChannelKey]
 	// failed holds the dropped keys whose directory a removal on the executor failed to
 	// remove, until removeDeleted marks them torn.
