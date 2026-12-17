@@ -458,8 +458,8 @@ class WriteFrameAdapter:
         return frame
 
     def _expand_time(self, frame: Frame) -> Frame:
-        """Returns the frame with its time under each clock of its channels. A channel
-        whose index channel is in the frame has its time already.
+        """Puts the time of frame under each clock of its channels, and returns frame. A
+        channel whose index channel is in the frame has its time already.
 
         :raises ValidationError: If the time is the time of no channel.
         """
@@ -489,7 +489,10 @@ class WriteFrameAdapter:
                     if clock in self._channels
                     else self._clock_time(clock, time)
                 )
-        return Frame(channels, series)
+        # A new Frame would build each series again.
+        frame.channels = [*channels]
+        frame.series = series
+        return frame
 
     def _clock_time(self, clock: channel.Key, time: Series) -> Series:
         """Returns time as the time of a clock that is no channel of the writer. The
