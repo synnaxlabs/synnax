@@ -11,6 +11,7 @@ import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
   binary,
+  caseconv,
   type CrudeTimeSpan,
   deep,
   type destructor,
@@ -1112,7 +1113,8 @@ const writeCommands = async (
 ): Promise<void> => {
   const w = await frameClient.openWriter(COMMAND_CHANNEL_NAME);
   try {
-    await w.write(COMMAND_CHANNEL_NAME, commands);
+    // The Driver reads snake_case keys, in args too, which commandZ would preserve.
+    await w.write(COMMAND_CHANNEL_NAME, caseconv.camelToSnake(commands));
   } catch (e) {
     // The write error is the cause; a close error would only hide it.
     await w.close().catch(() => {});

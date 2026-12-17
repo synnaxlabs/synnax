@@ -311,7 +311,7 @@ describe("Arc queries", () => {
       expect(arcTasks.map((t) => t.key)).toEqual([first.key]);
     });
 
-    it("clears the rack with a zero rack, deleting the task", async () => {
+    it("unbinds the arc, deleting its task", async () => {
       const testRack = await client.racks.create({ name: `rack_${id.create()}` });
       const created = await client.arcs.create({
         name: `arc_undeploy_${id.create()}`,
@@ -327,7 +327,7 @@ describe("Arc queries", () => {
       assert(tsk != null);
 
       await act(async () => {
-        await result.current.updateAsync({ key: created.key, rack: 0 });
+        await result.current.updateAsync({ key: created.key, unbind: true });
       });
       await waitFor(() => {
         expect(result.current.variant).toEqual("success");

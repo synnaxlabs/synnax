@@ -190,6 +190,13 @@ class TestTimestamp:
         ts = sy.Timestamp(timedelta(days=19045, microseconds=123457))
         assert ts == 1645488000123457000
 
+    def test_is_max(self) -> None:
+        """Should return True only for Timestamp.MAX"""
+        assert sy.Timestamp.MAX.is_max
+        assert sy.Timestamp(2**63 - 1).is_max
+        assert not sy.Timestamp(2**63 - 2).is_max
+        assert not sy.Timestamp.ZERO.is_max
+
     def test_after_false(self) -> None:
         """Should return true if the timestamp is after the given timestamp"""
         ts = sy.Timestamp(1000)
@@ -318,6 +325,13 @@ class TestTimestamp:
 
 @pytest.mark.telem
 class TestTimeRange:
+    def test_is_open_ended(self) -> None:
+        """Should return True only when the end is Timestamp.MAX"""
+        assert sy.TimeRange.MAX.is_open_ended
+        assert sy.TimeRange(sy.Timestamp.MAX, sy.Timestamp.MAX).is_open_ended
+        assert not sy.TimeRange(0, 2**63 - 2).is_open_ended
+        assert not sy.TimeRange.ZERO.is_open_ended
+
     def test_construction_from_datetime(self) -> None:
         """Should initialize a sy.TimeRange from a datetime"""
         dt = datetime(2020, 1, 1, 0, 0, 0).astimezone()

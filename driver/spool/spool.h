@@ -389,9 +389,14 @@ class Spool {
     x::errors::Error remove_files(std::uint64_t key);
     x::errors::Error recover(const std::filesystem::path &path);
     void forget(std::uint64_t key);
+    /// @brief forget for a caller that holds mu.
+    void forget_locked(std::uint64_t key);
+    /// @param key the closed segment to forget in the same lock that lists the segment
+    /// in bad_segments(), so no caller sees it in both.
     x::errors::Error set_aside_files(
         const std::filesystem::path &segment,
-        const x::errors::Error &cause
+        const x::errors::Error &cause,
+        std::optional<std::uint64_t> key = std::nullopt
     );
     [[nodiscard]] x::errors::Error remove_temp_files() const;
     [[nodiscard]] x::errors::Error remove_orphan_offsets() const;
