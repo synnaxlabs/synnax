@@ -176,7 +176,7 @@ struct Options {
     x::telem::TimeSpan timeout = x::telem::SECOND;
     std::size_t max_concurrent_requests = DEFAULT_MAX_CONCURRENT_REQUESTS;
     std::map<std::string, std::string> auth_query_params;
-    x::telem::TimeSpan stalled_warning_delay = STALLED_INDEX_WARNING_DELAY;
+    x::telem::TimeSpan stalled_warning_delay = driver::icd::STALL_WARNING_DELAY;
 };
 
 /// @brief builds the source of cfg against the server at base_url the way
