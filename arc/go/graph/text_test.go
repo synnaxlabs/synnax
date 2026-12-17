@@ -34,6 +34,7 @@ var textChannels = StaticResolver{
 	{Name: "alarm", Kind: symbol.KindChannel, Type: types.Chan(types.U8()), ID: 5},
 	{Name: "ok", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 6},
 	{Name: "fault", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 7},
+	{Name: "negate", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 8},
 }
 
 func textRoot() *symbol.Symbol { return NewRoot(textChannels) }
@@ -311,23 +312,26 @@ var _ = Describe("ToText", func() {
 					edge("c", "output", "d", "input"),
 				},
 				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
-				nodeSpec{key: "b", typ: "constant", cfg: map[string]any{"value": 10}},
+				nodeSpec{key: "b", typ: "on", cfg: map[string]any{"channel": 3}},
 				nodeSpec{key: "c", typ: "gt"},
 				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 6}},
 			),
 			"edges feed 2 params of node c (gt)",
 		),
-		Entry("a negation, whose name is a keyword",
-			flow(
-				[]graph.Edge{
-					edge("a", "output", "b", "input"),
-					edge("b", "output", "c", "input"),
+		Entry("a negation whose helper has the name of a function of the graph",
+			withFunctions(
+				sensorTo("not", "input", nil),
+				ir.Function{
+					Key:     "negate",
+					Outputs: f32Params("output"),
+					Body:    ir.Body{Raw: "{ return 1 }"},
 				},
-				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 6}},
-				nodeSpec{key: "b", typ: "not"},
-				nodeSpec{key: "c", typ: "write", cfg: map[string]any{"channel": 7}},
 			),
-			"node b (not) names a function that text cannot call",
+			"function negate of the graph has the name that not needs",
+		),
+		Entry("a negation whose helper has the name of a channel",
+			sensorTo("not", "input", nil),
+			"negate has the name that not needs",
 		),
 		Entry("a function whose param has the name of a function",
 			func() graph.Graph {

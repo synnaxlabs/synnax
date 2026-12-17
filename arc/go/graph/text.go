@@ -12,6 +12,7 @@ package graph
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -42,6 +43,7 @@ func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
 		root:    root,
 		nodes:   make(map[string]*textNode, len(g.Nodes)),
 		imports: make(set.Set[string]),
+		helpers: make(set.Set[string]),
 	}
 	w.resolveNodes()
 	w.resolveFunctions()
@@ -99,6 +101,7 @@ type textWriter struct {
 	root      *symbol.Symbol
 	nodes     map[string]*textNode
 	imports   set.Set[string]
+	helpers   set.Set[string]
 	functions []string
 	flows     []string
 	problems  []string
@@ -156,10 +159,13 @@ func (w *textWriter) resolveNodes() {
 		if sym.Deprecated != nil {
 			sym = sym.Deprecated
 		}
-		tn := &textNode{key: n.Key, inputs: inputs, sym: sym, name: typ}
+		tn := &textNode{key: n.Key, inputs: maps.Clone(inputs), sym: sym, name: typ}
 		if sym.Parent != nil && sym.Parent.Kind == symbol.KindModule {
 			tn.name = sym.QualifiedName()
 			w.imports.Add(sym.Parent.Name)
+		}
+		if h, ok := logicHelpers[typ]; ok && !w.isFunction(typ) {
+			tn.name = w.helper(typ, h)
 		}
 		w.nodes[n.Key] = tn
 	}
@@ -172,6 +178,67 @@ func (w *textWriter) resolveNodes() {
 		src.out = append(src.out, e)
 		tgt.in = append(tgt.in, e)
 	}
+	w.inlineConstants()
+}
+
+// inlineConstants writes each constant that an edge carries into a param other than
+// the trigger of a node as the value of that param, as in gt(b=500).
+func (w *textWriter) inlineConstants() {
+	for _, key := range w.order() {
+		n := w.nodes[key]
+		trigger := n.sym.Trigger.Target
+		if trigger == "" {
+			continue
+		}
+		n.in = slices.DeleteFunc(n.in, func(e Edge) bool {
+			src := w.nodes[e.Source.Node]
+			if src.name != "constant" || e.Target.Param == trigger ||
+				e.Kind == ir.EdgeKindConditional {
+				return false
+			}
+			n.inputs[e.Target.Param] = src.inputs["value"]
+			src.out = slices.DeleteFunc(src.out, func(o Edge) bool {
+				return o.Key == e.Key
+			})
+			return true
+		})
+	}
+}
+
+// logicHelper is a function that text declares for an operator whose name is a
+// keyword that text cannot call.
+type logicHelper struct {
+	name string
+	decl string
+}
+
+var logicHelpers = map[string]logicHelper{
+	"not": {name: "negate", decl: "() {input bool} bool {\n\treturn not input\n}"},
+}
+
+func (w *textWriter) isFunction(name string) bool {
+	return slices.ContainsFunc(w.g.Functions, func(fn ir.Function) bool {
+		return fn.Key == name
+	})
+}
+
+// helper declares h for the operator op once, and returns its name.
+func (w *textWriter) helper(op string, h logicHelper) string {
+	if w.helpers.Contains(h.name) {
+		return h.name
+	}
+	w.helpers.Add(h.name)
+	if w.isFunction(h.name) {
+		w.failf("function %s of the graph has the name that %s needs", h.name, op)
+		return h.name
+	}
+	if _, err := w.root.Resolve(w.ctx, h.name); err == nil {
+		w.failf("%s has the name that %s needs", h.name, op)
+	} else if !missing(err) && w.err == nil {
+		w.err = err
+	}
+	w.functions = append(w.functions, "func "+h.name+h.decl)
+	return h.name
 }
 
 // resolveFunctions writes the declaration of each function of the graph. The trigger
@@ -543,9 +610,7 @@ func (w *textWriter) channel(n *textNode, param string) (string, bool) {
 // it.
 func (w *textWriter) names(name string, key uint32) bool {
 	if token(name) != parser.ArcLexerIDENTIFIER || w.imports.Contains(name) ||
-		slices.ContainsFunc(w.g.Functions, func(fn ir.Function) bool {
-			return fn.Key == name
-		}) {
+		w.isFunction(name) {
 		return false
 	}
 	sym, err := w.root.Resolve(w.ctx, name)
