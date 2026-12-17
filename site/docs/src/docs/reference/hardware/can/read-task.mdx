@@ -184,11 +184,9 @@ await task.start();
 
 | Field                  | Default | Notes                                                     |
 | ---------------------- | ------- | --------------------------------------------------------- |
-| `device`               |         | The key of the bus.                                       |
-| `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| `auto_start`           | Off     | Starts the task each time the Driver starts.              |
-
-TypeScript uses camel case, such as `autoStart`.
+| `device`               |         | **CAN bus** in the Console. The key of the bus.           |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
 
 Entry settings:
 
@@ -196,7 +194,7 @@ Entry settings:
 | ---------- | ------- | ---------------------------------------------------- |
 | `icd`      |         | The ICD that holds the messages.                     |
 | `messages` |         | The messages to read, and the channel of each field. |
-| `disabled` | Off     | The task skips a disabled entry.                     |
+| `disabled` | `false` | The task skips a disabled entry.                     |
 
 <Divider.Divider x />
 

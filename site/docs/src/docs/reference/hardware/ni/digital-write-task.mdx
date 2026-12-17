@@ -137,8 +137,8 @@ await task.start();
 | ---------------------- | ------- | --------------------------------------------------------------------- |
 | `state_rate`           | 10 Hz   | How often the task writes the state channels.                         |
 | `execution_rate`       | 0 Hz    | 0 writes each command at once. See [execution rate](#execution-rate). |
-| `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).             |
-| `auto_start`           | Off     | Starts the task each time the Driver starts.                          |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).             |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                          |
 
 ### Execution rate
 
@@ -160,8 +160,7 @@ all its outputs as one DAQmx task.
 
 ## Channel reference
 
-Each channel has a `cmd_channel` and a `state_channel`. The table shows the Console
-label of each setting, with its Python field under it.
+Each channel has a `cmd_channel` and a `state_channel`.
 
 | Field    | Default | Notes                     |
 | -------- | ------- | ------------------------- |

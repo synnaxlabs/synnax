@@ -97,17 +97,15 @@ tasks keep running, and the Driver tries again to open the interface.
 
 ## Bus settings
 
-| Field               | Default     | Notes                                                    |
-| ------------------- | ----------- | -------------------------------------------------------- |
-| `adapter.interface` |             |                                                          |
-| `adapter.backend`   | `socketcan` | Only SocketCAN.                                          |
-| `rack`              |             |                                                          |
-| `bitrate`           | `500000`    | The nominal bitrate, in bits per second.                 |
-| `fd`                | Off         |                                                          |
-| `fd.data_bitrate`   | `2000000`   | The bitrate of the CAN FD data phase.                    |
-| `listen_only`       | Off         | The Driver never sends a frame. Only read tasks can run. |
-
-TypeScript uses camel case, such as `listenOnly` and `fd.dataBitrate`.
+| Field               | Default       | Notes                                                    |
+| ------------------- | ------------- | -------------------------------------------------------- |
+| `adapter.interface` |               |                                                          |
+| `adapter.backend`   | `"socketcan"` | Only SocketCAN.                                          |
+| `rack`              |               | **Connect from** in the Console.                         |
+| `bitrate`           | `500000`      | The nominal bitrate, in bits per second.                 |
+| `fd`                |               | Unset means classic CAN.                                 |
+| `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                    |
+| `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks can run. |
 
 The settings must match the interface. If they do not, a task fails to start, and its
 message gives the `ip link` command that fixes the interface. On a virtual `vcan`
@@ -138,8 +136,7 @@ await client.can.buses.delete(bus.key);
   </Fragment>
 </Client.Tabs>
 
-For the status of a bus, pass `include_status=True` in Python or `includeStatus: true`
-in TypeScript.
+For the status of a bus, pass `include_status=True`.
 
 <Divider.Divider x />
 

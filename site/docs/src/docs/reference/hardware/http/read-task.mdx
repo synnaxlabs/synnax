@@ -248,8 +248,8 @@ be running.
 | Field                  | Default | Notes                                                            |
 | ---------------------- | ------- | ---------------------------------------------------------------- |
 | `rate`                 | 1 Hz    | Requests per second to each endpoint. One sample for each field. |
-| `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).        |
-| `auto_start`           | Off     | Starts the task each time the Driver starts.                     |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).        |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                     |
 
 A missing or invalid field skips every field that shares its endpoint and index channel.
 Turn on **NaN fill** (`nan_fill_enabled`) to write `NaN` for a missing or invalid float
@@ -263,15 +263,13 @@ to the Core at once.
 
 ## Endpoint reference
 
-Each setting shows its Console label, then its Python field.
-
 | Field             | Default | Notes                                                                                                             |
 | ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
-| `method`          | `GET`   | `GET` or `POST` in the Console. Code also takes `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `QUERY`.          |
+| `method`          | `"GET"` | `GET` or `POST` in the Console. Code also takes `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `QUERY`.          |
 | `path`            |         | Added to the base address of the server.                                                                          |
-| `query_params`    | None    | A list of `{parameter, value}`.                                                                                   |
-| `headers`         | None    | A list of `{name, value}`.                                                                                        |
-| `body`            | Empty   | Sent only with methods that take a body, as `application/json`, unless a `Content-Type` header sets another type. |
+| `query_params`    | `[]`    | A list of `{parameter, value}`.                                                                                   |
+| `headers`         | `[]`    | A list of `{name, value}`.                                                                                        |
+| `body`            | `""`    | Sent only with methods that take a body, as `application/json`, unless a `Content-Type` header sets another type. |
 | `icd`, `messages` |         | The ICD of the endpoint, the messages of it that the endpoint reads, and the channel of each field.               |
 
 The [ICD reference](/reference/hardware/icds/reference) describes the settings of a

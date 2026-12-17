@@ -236,9 +236,7 @@ send one.
 
 | Field        | Default | Notes                                      |
 | ------------ | ------- | ------------------------------------------ |
-| `auto_start` | Off     | Starts the task each time the Core starts. |
-
-In TypeScript, the field is `autoStart`.
+| `auto_start` | `false` | Starts the task each time the Core starts. |
 
 <Divider.Divider x />
 
@@ -246,19 +244,19 @@ In TypeScript, the field is `autoStart`.
 
 A plain target has these settings:
 
-| Field      | Default       | Notes                                                      |
-| ---------- | ------------- | ---------------------------------------------------------- |
-| `topic`    |               | The topic to publish to. No wildcards.                     |
-| `qos`      | At least once | At most once (0), at least once (1), or exactly once (2).  |
-| `retained` | Off           | Asks the broker to keep the message for later subscribers. |
-| `icd`      |               | The ICD that holds the message.                            |
-| `message`  |               | The message to publish, and the bindings of its fields.    |
+| Field      | Default           | Notes                                                                                            |
+| ---------- | ----------------- | ------------------------------------------------------------------------------------------------ |
+| `topic`    |                   | The topic to publish to. No wildcards.                                                           |
+| `qos`      | `"at_least_once"` | **Quality of service** in the Console. At most once (0), at least once (1), or exactly once (2). |
+| `retained` | `false`           | Asks the broker to keep the message for later subscribers.                                       |
+| `icd`      |                   | The ICD that holds the message.                                                                  |
+| `message`  |                   | The message to publish, and the bindings of its fields.                                          |
 
 A binding fills one field of the message from a command channel or a fixed value:
 
 | Field     | Default | Notes                                                               |
 | --------- | ------- | ------------------------------------------------------------------- |
-| `type`    |         | `channel` or `value`.                                               |
+| `type`    |         | **Source** in the Console. `"channel"` or `"value"`.                |
 | `field`   |         | The field to fill.                                                  |
 | `channel` |         | Channel bindings only. The command channel whose commands it sends. |
 | `value`   |         | Value bindings only. The fixed value that it sends.                 |

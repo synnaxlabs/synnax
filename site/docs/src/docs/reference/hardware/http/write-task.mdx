@@ -215,18 +215,17 @@ each time the Driver starts.
 
 ## Endpoint reference
 
-Each table shows the Console label of a setting, with its Python field under it. An
-endpoint has these settings:
+An endpoint has these settings:
 
-| Field          | Default | Notes                                                |
-| -------------- | ------- | ---------------------------------------------------- |
-| `method`       | `POST`  | `POST`, `PUT`, or `PATCH` in the Console.            |
-| `path`         |         | Added to the base address of the server.             |
-| `query_params` | None    | A list of `{parameter, value}`.                      |
-| `headers`      | None    | A list of `{name, value}`.                           |
-| `disabled`     | `false` | Leaves the endpoint out of the task.                 |
-| `icd`          |         | The ICD that holds the message.                      |
-| `message`      |         | The message to send, and the bindings of its fields. |
+| Field          | Default  | Notes                                                |
+| -------------- | -------- | ---------------------------------------------------- |
+| `method`       | `"POST"` | `POST`, `PUT`, or `PATCH` in the Console.            |
+| `path`         |          | Added to the base address of the server.             |
+| `query_params` | `[]`     | A list of `{parameter, value}`.                      |
+| `headers`      | `[]`     | A list of `{name, value}`.                           |
+| `disabled`     | `false`  | Leaves the endpoint out of the task.                 |
+| `icd`          |          | The ICD that holds the message.                      |
+| `message`      |          | The message to send, and the bindings of its fields. |
 
 A binding fills one field of the message from a command channel or a fixed value. A
 field with no binding sends its default.

@@ -135,7 +135,6 @@ The task has the option **Auto start**. See
 ## Channel reference
 
 Each channel has an `address`, from 0 to 65535, and a `channel`, the command channel.
-Each table shows the Console label of a setting, with its Python field under it.
 
 The Console also accepts a six-digit Modicon address, such as 400001 for holding
 register 0. The first digit is the table: 0 for coils and 4 for holding registers. The
@@ -161,10 +160,10 @@ Writes a coil. A command of 0 turns the coil off. Any other value turns it on.
 
 Writes a number to one or more holding registers.
 
-| Field                            | Default     | Notes                                                                                           |
-| -------------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| `data_type`                      | `uint16`    | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
-| `bytes_swapped`, `words_swapped` | From device | See [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order).            |
+| Field                            | Default    | Notes                                                                                                              |
+| -------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| `data_type`                      | `"uint16"` | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`.                    |
+| `bytes_swapped`, `words_swapped` |            | Absent uses the server order. See [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order). |
 
 </Channel.Type>
 

@@ -123,19 +123,19 @@ result as the server status in the devices toolbar. For the messages, see
 
 ## Connection options
 
-| Field                     | Default | Notes                                                                          |
-| ------------------------- | ------- | ------------------------------------------------------------------------------ |
-| `address`                 |         | No scheme. An empty port is 443 for TLS and 80 for plain text.                 |
-| `base_path`               | None    | A path, such as `/v2`, that starts the path of each request.                   |
-| `transport`               | TLS     | Set `transport` to `tls.PlaintextTransport()` for plain HTTP. See [TLS](#tls). |
-| `rack`                    |         | The key of the rack that runs the Driver.                                      |
-| `auth`                    | None    | See [authentication](#authentication).                                         |
-| `health_check`            |         | See [health check](#health-check).                                             |
-| `timeout`                 | 1 s     | In the **Requests** section. The time the Driver waits for each response.      |
-| `max_concurrent_requests` | 6       | In the **Requests** section. The most requests open to the server at once.     |
+| Field                     | Default            | Notes                                                                                                |
+| ------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `address`                 |                    | **Host** and **Port** in the Console. No scheme. An empty port is 443 for TLS and 80 for plain text. |
+| `base_path`               | `""`               | A path, such as `/v2`, that starts the path of each request.                                         |
+| `transport`               | `{"type": "tls"}`  | Set `transport` to `tls.PlaintextTransport()` for plain HTTP. See [TLS](#tls).                       |
+| `rack`                    |                    | **Connect from** in the Console. The key of the rack that runs the Driver.                           |
+| `auth`                    | `{"type": "none"}` | See [authentication](#authentication).                                                               |
+| `health_check`            |                    | Unset sends a `GET` to the base address. See [health check](#health-check).                          |
+| `timeout`                 | 1 s                | In the **Requests** section. The time the Driver waits for each response.                            |
+| `max_concurrent_requests` | `6`                | In the **Requests** section. The most requests open to the server at once.                           |
 
-`timeout` is from 10 ms to 1 hour. In code, it is a `sy.TimeSpan`. TypeScript uses the
-same fields in camel case, such as `basePath`, and the timeout is in nanoseconds.
+`timeout` is from 10 ms to 1 hour. In Python, it is a `sy.TimeSpan`. In TypeScript, it
+is a number of nanoseconds.
 
 <Divider.Divider x />
 

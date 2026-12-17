@@ -254,15 +254,13 @@ rules in [timestamps](#timestamps), so it can be written again.
 
 ## Task options
 
-| Field                  | Default | Notes                                                     |
-| ---------------------- | ------- | --------------------------------------------------------- |
-| `topics`               |         | See [topic reference](#topic-record-and-field-reference). |
-| `group`                | Empty   | Empty uses `kafka-<task key>`.                            |
-| `start_offset`         | Latest  | See [start offset](#consumer-group-and-start-offset).     |
-| `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| `auto_start`           | Off     | Starts the task each time the Core starts.                |
-
-TypeScript uses the same fields in camel case, such as `startOffset`.
+| Field                  | Default    | Notes                                                     |
+| ---------------------- | ---------- | --------------------------------------------------------- |
+| `topics`               |            | See [topic reference](#topic-record-and-field-reference). |
+| `group`                | `""`       | Empty uses `kafka-<task key>`.                            |
+| `start_offset`         | `"latest"` | See [start offset](#consumer-group-and-start-offset).     |
+| `data_saving_disabled` | `false`    | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false`    | Starts the task each time the Core starts.                |
 
 <Divider.Divider x />
 
@@ -273,23 +271,23 @@ A topic has these settings:
 | Field     | Default | Notes                                                 |
 | --------- | ------- | ----------------------------------------------------- |
 | `name`    |         | The name of the Kafka topic. One topic for each name. |
-| `records` |         | The records of the topic. One record for each key.    |
+| `records` | `[]`    | The records of the topic. One record for each key.    |
 
 A record has these settings:
 
-| Field        | Default | Notes                                                  |
-| ------------ | ------- | ------------------------------------------------------ |
-| `record_key` | Any key | The Kafka key of the records. One record for each key. |
-| `icd`        |         | The ICD that holds the messages of the records.        |
-| `messages`   |         | The messages that the records carry.                   |
+| Field        | Default | Notes                                                                                                                |
+| ------------ | ------- | -------------------------------------------------------------------------------------------------------------------- |
+| `record_key` | `""`    | The Kafka key of the records. One record for each key. Empty reads each key that no other record of the topic names. |
+| `icd`        |         | The ICD that holds the messages of the records.                                                                      |
+| `messages`   | `[]`    | The messages that the records carry.                                                                                 |
 
 Each message of a record has these settings:
 
-| Field      | Default         | Notes                                                    |
-| ---------- | --------------- | -------------------------------------------------------- |
-| `message`  |                 | The key of the message in the ICD.                       |
-| `index`    | Kafka timestamp | The key of the timestamp field. Absent is Kafka time.    |
-| `bindings` |                 | The fields to read. A field with no binding is not read. |
+| Field      | Default | Notes                                                                                       |
+| ---------- | ------- | ------------------------------------------------------------------------------------------- |
+| `message`  |         | The key of the message in the ICD.                                                          |
+| `index`    |         | **Source** in the Console. The key of the timestamp field. Absent uses the Kafka timestamp. |
+| `bindings` | `[]`    | The fields to read. A field with no binding is not read.                                    |
 
 A binding has a `field`, the key of a field of the message, and a `channel`, the channel
 that records the value. The field itself is part of the ICD. A JSON field has these
@@ -297,14 +295,14 @@ settings, and [text fields](/reference/hardware/icds/reference#text-field-proper
 and [binary fields](/reference/hardware/icds/reference#binary-field-properties) have
 their own:
 
-| Field         | Default | Notes                                                                                                     |
-| ------------- | ------- | --------------------------------------------------------------------------------------------------------- |
-| `pointer`     | Empty   | The JSON pointer to the value. Empty reads all of it.                                                     |
-| `type`        |         | Must convert to the data type of the channel.                                                             |
-| `time_format` |         | Required for a `timestamp` field.                                                                         |
-| `states`      | None    | Links a number or boolean field to an enumeration. See [words](/reference/hardware/icds/reference#words). |
-| `enum_values` | None    | Maps text labels in the record to the values of a string field.                                           |
-| `default`     | None    | Written when the record value has nothing at the pointer. A read ignores a now or random default.         |
+| Field         | Default | Notes                                                                                                                                                        |
+| ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pointer`     | `""`    | The JSON pointer to the value. Empty reads all of it.                                                                                                        |
+| `type`        |         | Must convert to the data type of the channel.                                                                                                                |
+| `time_format` |         | Required for a `timestamp` field.                                                                                                                            |
+| `states`      |         | **Enumeration** in the Console. Links a number or boolean field to an enumeration. Absent links none. See [words](/reference/hardware/icds/reference#words). |
+| `enum_values` | `[]`    | Maps text labels in the record to the values of a string field.                                                                                              |
+| `default`     |         | Written when the record value has nothing at the pointer. A read ignores a now or random default.                                                            |
 
 The bound channels of a message can be on more than one index channel. The timestamp
 field stamps only its own index channel, and the other index channels take the Kafka

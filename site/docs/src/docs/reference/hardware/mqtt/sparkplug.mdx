@@ -388,20 +388,19 @@ higher authority on the channel keeps control, so the command is dropped with a 
 
 A tag in a read task has these settings:
 
-| Field       | Default   | Notes                                  |
-| ----------- | --------- | -------------------------------------- |
-| `group`     |           | See [identify a tag](#identify-a-tag). |
-| `edge_node` |           | See [identify a tag](#identify-a-tag). |
-| `device`    | Empty     | Empty for a tag of the edge node.      |
-| `tag`       |           | The name of the tag.                   |
-| `channel`   |           | The channel that records the value.    |
-| `data_type` | `float64` | The data type of the channel.          |
+| Field       | Default     | Notes                                  |
+| ----------- | ----------- | -------------------------------------- |
+| `group`     |             | See [identify a tag](#identify-a-tag). |
+| `edge_node` |             | See [identify a tag](#identify-a-tag). |
+| `device`    | `""`        | Empty for a tag of the edge node.      |
+| `tag`       |             | The name of the tag.                   |
+| `channel`   |             | The channel that records the value.    |
+| `data_type` | `"float64"` | The data type of the channel.          |
 
 In Python, a tag to read is a `SparkplugReadEntry`, and a tag to command is a
-`SparkplugWriteTarget`. In TypeScript, each is a plain object of type `"sparkplug"`,
-with fields in camel case, such as `edgeNode`. A tag to command has the same identity
-fields, a command `channel`, and a **Sparkplug B type** (`tag_type`, or `tagType` in
-TypeScript), which is `double` by default.
+`SparkplugWriteTarget`. In TypeScript, each is a plain object of type `"sparkplug"`. A
+tag to command has the same identity fields, a command `channel`, and a **Sparkplug B
+type** (`tag_type`), which is `"double"` by default.
 
 The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 
@@ -409,16 +408,13 @@ The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 | ------------ | ------- | -------------------------------------------------- |
 | `group`      |         | The group ID of the edge node.                     |
 | `edge_node`  |         | The edge node ID.                                  |
-| `authority`  | 0       | 0 to 255. The authority of the writes of commands. |
-| `auto_start` | Off     | Starts the task each time the Core starts.         |
+| `authority`  | `0`     | 0 to 255. The authority of the writes of commands. |
+| `auto_start` | `false` | Starts the task each time the Core starts.         |
 
-TypeScript uses the same fields in camel case, such as `edgeNode`.
-
-Each of its tags has a `name`, a `channel`, a `tag_type` (`double` by default), and a
+Each of its tags has a `name`, a `channel`, a `tag_type` (`"double"` by default), and a
 `command_channel` (0 rejects commands). In Python, a tag is an `EdgeTag`. In TypeScript,
-it is a plain object, and these fields are `tagType` and `commandChannel`. Every birth
-declares the tags `bdSeq` and `Node Control/Rebirth`, so no tag of the task can use
-these names.
+it is a plain object. Every birth declares the tags `bdSeq` and `Node Control/Rebirth`,
+so no tag of the task can use these names.
 
 ### Data types
 

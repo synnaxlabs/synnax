@@ -213,18 +213,15 @@ them, pass the name of the PDO that holds the entry as the third argument.
 | ---------------------- | ------- | --------------------------------------------------------- |
 | `execution_rate`       | 1000 Hz | The lowest rate of the network on the port. Up to 10 kHz. |
 | `state_rate`           | 25 Hz   | How often the task writes the state channels.             |
-| `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| `auto_start`           | Off     | Starts the task each time the Driver starts.              |
-
-TypeScript uses the same fields in camel case, such as `executionRate`.
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
 
 <Divider.Divider x />
 
 ## Channel reference
 
 Each channel has a `device`, the key of the module (**Device**), a `cmd_channel`, and a
-`state_channel`. A `state_channel` of 0 means no state channel. Each table shows the
-Console label of a setting, with its Python field under it.
+`state_channel`. A `state_channel` of 0 means no state channel.
 
 <Channel.Types>
 
@@ -236,11 +233,11 @@ Console label of a setting, with its Python field under it.
 
 Writes one output entry at its CoE address.
 
-| Field                | Default | Notes                                          |
-| -------------------- | ------- | ---------------------------------------------- |
-| `index`, `sub_index` |         | The CoE address, such as `0x7000:01`.          |
-| `data_type`          |         | A number type of the same size as the entry.   |
-| `stop_value`         | 0       | The value the entry takes when the task stops. |
+| Field                | Default | Notes                                                           |
+| -------------------- | ------- | --------------------------------------------------------------- |
+| `index`, `sub_index` |         | **Entry** in the Console. The CoE address, such as `0x7000:01`. |
+| `data_type`          |         | A number type of the same size as the entry.                    |
+| `stop_value`         | `0`     | The value the entry takes when the task stops.                  |
 
 </Channel.Type>
 
