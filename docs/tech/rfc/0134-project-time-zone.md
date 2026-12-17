@@ -50,10 +50,10 @@ and a Core-wide setting forces one zone on teams that watch different sites. A t
 watches two sites in their own zones splits the project. A new project has no zone,
 because the creator's zone is wrong when the creator is not at the site.
 
-The type's validation runs on every create and set. It rejects an unknown, blank, or
-non-canonical name (`america/chicago`), instead of a rewrite, because `Writer.Apply`
+The `Writer` calls the zone's `Validate` (§4.4) after `Reduce` in `Create` and `Apply`,
+and skips it for a Remove. It rejects instead of a rewrite, because `Writer.Apply`
 broadcasts the client's own actions and a rewrite would differ from what client caches
-reduce. A Remove clears the zone without a check.
+reduce.
 
 Project v4 adds the field with the generated `autoMigrateProject`. The clients set it
 with `patch.Set`, and Phase 2 adds `time_zone` to the hand-written path action documents
@@ -102,14 +102,22 @@ time zone", with a description that names the zone.
 
 `telem.TimeZone` (`schemas/x/telem.oracle:365`) becomes the one zone type: an Oracle
 named string, like `Name` in `schemas/synnax/channel.oracle:45`, that holds an IANA
-name. The type validates itself with `x/go/tz` in Go and `Intl` in TypeScript. Unset
-means the computer's zone, so `"local"` is not a value. The zone-aware methods of
-`TimeStamp` take it. Phase 1 gives the log schema its own copy of the old
-`"local" | "UTC"` enum, and after Phase 9 the enum lives only in the versioned log
-schemas that the migration reads. Formatting and offsets use `Intl.DateTimeFormat` with
-`timeZone`, cached per zone and format, because a new formatter costs 22 to 35 µs. No
-zone library is added: `Intl` covers all IANA zones, and the cost is that ticks and
-offsets are our code.
+name. Unset means the computer's zone, so `"local"` is not a value. The zone-aware
+methods of `TimeStamp` take it. Oracle rules cannot call a function, so the check is
+hand-written beside the type. In Go, `TimeZone.Validate` opens its own `tz.Database`,
+which is not safe for concurrent use, and rejects a blank, unknown, or non-canonical
+name (`america/chicago`), because `Load` ignores case. In TypeScript, the type parses as
+a plain string, and a `TimeZone` helper checks it with `Intl` in the zone source and the
+picker, so a zone that only newer tzdata knows reaches the §4.3 fallback instead of
+failing the project parse.
+
+The enum-to-string change alters a shipped shape, so Phase 1 mints telem v1 with
+`oracle migrate telem` and re-pins every current version file that imports telem v0. The
+log's current version file keeps the enum as its own `log.TimeZone`, with the same
+shape, until Phase 9 drops the fields. Log v2 to v5 keep their telem v0 pin. Formatting
+and offsets use `Intl.DateTimeFormat` with `timeZone`, cached per zone and format,
+because a new formatter costs 22 to 35 µs. No zone library is added: `Intl` covers all
+IANA zones, and the cost is that ticks and offsets are our code.
 
 ### 4.5 Line plots
 
@@ -207,7 +215,7 @@ after the setting exists.
 
 | Phase | Scope                                    | Touches                                                                                                                                                                         | Depends on       |
 | ----- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| 1     | Format times in any IANA zone in `x`     | `schemas/x/telem.oracle`, `schemas/synnax/log.oracle`, `x/go/telem`, `x/ts/src/telem`                                                                                           | -                |
+| 1     | Format times in any IANA zone in `x`     | `schemas/x`, `schemas/synnax/versions`, `x/go/telem`, `x/ts/src/telem`                                                                                                          | -                |
 | 2     | Add an optional time zone to projects    | `schemas/synnax/project.oracle`, `core/pkg/service/project`, `core/pkg/service/imex`, `client/ts/src/project`, `client/py/synnax/project`                                       | -                |
 | 3     | Add a display zone provider              | `lyra/src`, `pluto/src/telem`, `console/src/app/pluto`                                                                                                                          | 1                |
 | 4     | Draw line plot times in the display zone | `pluto/src/vis/axis`, `pluto/src/lineplot`                                                                                                                                      | 3                |
