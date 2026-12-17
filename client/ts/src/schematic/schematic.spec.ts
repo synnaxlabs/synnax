@@ -86,13 +86,30 @@ describe("Schematic", () => {
       const parts = [
         node("vessel", tank({ channel: liquid.key })),
         node("jacket", tank({ channel: coolant.key, jacketCoverage: 70 })),
-        node("coil", symbol("immersion_coil", { turns: 3, tubeSize: 2 })),
+        node(
+          "coil",
+          symbol("immersion_coil", {
+            turns: 3,
+            tubeSize: 2,
+            coilDepth: 44,
+            coilSpan: 77,
+          }),
+        ),
         node(
           "drive",
           symbol("two_impeller_agitator", {
             shaftLength: 145,
             impellerDiameter: 42,
             impellerSpacing: 50,
+          }),
+        ),
+        node("paddle", symbol("paddle_agitator", { impellerHeight: 27 })),
+        node("stack", symbol("vent_stack", { stackHeight: 180 })),
+        node(
+          "gauge",
+          symbol("differential_pressure_transmitter", {
+            mountingHeight: 48,
+            portSpacing: 92,
           }),
         ),
         node("sensor", symbol("temperature_transmitter", { probeDepth: 12 })),
@@ -640,6 +657,29 @@ describe("Schematic", () => {
       expect(
         (await client.schematics.retrieve(schem.key)).nodes[0].parent,
       ).toBeUndefined();
+    });
+
+    test("patches and clears a dimension without changing another", async () => {
+      const { schem } = await newProjectSchematic(client);
+      const base = nodeCfg({
+        variant: "symbol",
+        spec: { type: "builtin", name: "differential_pressure_transmitter" },
+        portSpacing: 90,
+      });
+      const next = nodeCfg({ ...base, mountingHeight: 50 });
+      await client.schematics.dispatch(schem.key, [
+        schematic.setNode({ node: node("dpt", base) }),
+      ]);
+      const update = async (from: schematic.NodeConfig, to: schematic.NodeConfig) => {
+        await client.schematics.dispatch(
+          schem.key,
+          schematic.setChanged({ key: "dpt", base: from, next: to }),
+        );
+        const doc = await client.schematics.retrieve(schem.key);
+        expect(doc.nodes[0].config).toEqual(to);
+      };
+      await update(base, next);
+      await update(next, base);
     });
 
     test("setChanged keeps a concurrent edit to another field", async () => {

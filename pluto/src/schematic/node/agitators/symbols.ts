@@ -10,7 +10,12 @@
 import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
-import { type Box, type KindName, sized } from "@/schematic/node/agitators/drawing";
+import {
+  type Box,
+  hasBladeHeight,
+  type KindName,
+  sized,
+} from "@/schematic/node/agitators/drawing";
 import type { Names } from "@/schematic/node/builtins";
 import type { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -61,10 +66,14 @@ const boxOf = ([, width, height, x, y]: Kept): Box => ({
   at: { x, y },
 });
 
+const KEPT = { ...OLD, ...NEW };
+
 /** SIZED maps the name of each agitator and mixer to how it draws for the width of its
  * pipe, inside the box it keeps. */
-export const SIZED: Record<keyof typeof OLD | keyof typeof NEW, Custom.Sized> =
-  record.map({ ...OLD, ...NEW }, (kept: Kept) => sized(kept[0], boxOf(kept)));
+export const SIZED: Record<keyof typeof KEPT, Custom.Sized> = record.map(
+  KEPT,
+  (kept: Kept) => sized(kept[0], boxOf(kept)),
+);
 
 /** BUILTINS maps the name of each agitator and mixer to its spec, drawn for a pipe of
  * the default width. */
@@ -77,6 +86,10 @@ export const BUILTINS: Record<keyof typeof SIZED, schematic.symbol.Spec> = recor
  * draws the flange it stands on, so a pipe draws no ends where it meets it. */
 export const MOUNTED: ReadonlySet<string> = new Set(
   Object.keys(BUILTINS).filter((name) => name !== "rotary_mixer"),
+);
+
+export const HAS_BLADE_HEIGHT: ReadonlySet<string> = new Set(
+  record.keys(KEPT).filter((name) => hasBladeHeight(KEPT[name][0])),
 );
 
 /** NAMES maps the name of each agitator and mixer to its names. */

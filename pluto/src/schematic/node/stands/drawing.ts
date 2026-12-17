@@ -817,6 +817,8 @@ const STACK = { height: 300, size: 14, tee: 34 };
 interface StackOptions {
   /** flare draws a flare with a tip and a pilot, and a flame while it is lit. */
   flare?: boolean;
+  height?: number;
+  inletRadius?: number;
 }
 
 /**
@@ -824,16 +826,21 @@ interface StackOptions {
  * the side over a drain leg. A vent ends open. A flare ends in a tip with a pilot, and
  * a flame stands on the tip while it is lit. The base is the origin.
  */
-const stack = ({ flare = false }: StackOptions, width: Sketch.Width): Sketch.Sketch => {
-  const { height, size, tee } = STACK;
+const stack = (
+  { flare = false, height = STACK.height, inletRadius }: StackOptions,
+  width: Sketch.Width,
+): Sketch.Sketch => {
+  const { size, tee } = STACK;
   const a = size / 2 - WALL / 2;
   const top = -height;
   // A vent's inlet tees in from the left, a flare's from the right, where its pilot
   // line runs.
   const k = flare ? 1 : -1;
   const p = (width("1") - WALL) / 2;
-  const y0 = -6;
   const inlet = -tee;
+  // At small scales the pipe can reach the foot. Extend the drain leg below it.
+  const foot = Math.max(-8, inlet + (inletRadius ?? p + WALL / 2) + Sketch.FILLET);
+  const y0 = foot + 2;
   const end = flare ? top + 3 : top;
   // The wall on the inlet's side opens for the inlet's pipe, through fillets.
   const opened =
@@ -853,8 +860,8 @@ const stack = ({ flare = false }: StackOptions, width: Sketch.Width): Sketch.Ske
   let shapes =
     tint(tube, GAS) +
     wall(`M${n(-k * a)} ${y0}V${n(end)}${opened}`) +
-    F(Sketch.plate(-13, -8, 26, 6, 1.5)) +
-    B(Sketch.plate(-26, -2, 52, 9, 1.5));
+    F(Sketch.plate(-13, foot, 26, 6, 1.5)) +
+    B(Sketch.plate(-26, foot + 6, 52, 9, 1.5));
   const ports: Sketch.Handle[] = [
     ["1", flare ? "right" : "left", [k * (a + Sketch.FILLET), inlet]],
   ];
@@ -886,7 +893,15 @@ const stack = ({ flare = false }: StackOptions, width: Sketch.Width): Sketch.Ske
     y = f0 - H - 0.5;
     padding = { top: H, right: 0, bottom: 0, left: 0, effects: true };
   }
-  return { shapes, x0: -26.5, x1: 26.5, y0: y, y1: 7.5, handles: ports, padding };
+  return {
+    shapes,
+    x0: -26.5,
+    x1: 26.5,
+    y0: y,
+    y1: foot + 15.5,
+    handles: ports,
+    padding,
+  };
 };
 
 /** TRAVEL is how far an actuator's rod moves each way from its middle. */
@@ -1613,8 +1628,71 @@ export const drawFixed = (
   return build(Sketch.layout(sketch), sketch.shapes, behavior);
 };
 
-export const sized = (kind: FixedKindName, behavior: Behavior): Custom.Sized =>
-  Sketch.sized(
+// Hold the inlet at its saved position. Only the straight section above it changes.
+const sizedStack = (flare: boolean, behavior: Behavior): Custom.Sized => {
+  const initial = stack({ flare }, () => Tube.DEFAULT_WIDTH);
+  const dimensions = {
+    width: initial.x1 - initial.x0,
+    height: initial.y1 - initial.y0,
+  };
+  const inlet = -STACK.tee - initial.y0;
+  const anchor = {
+    x: (initial.handles![0][2][0] - initial.x0) / dimensions.width,
+    y: inlet / dimensions.height,
+  };
+  const measure = (
+    config?: schematic.SymbolNodeConfig,
+    tubes?: Custom.Tubes,
+    scale = config?.scale,
+  ) => {
+    const px = Primitive.resolveScale(scale);
+    const pipe = tubes?.get("1");
+    const width = pipe == null ? Tube.DEFAULT_WIDTH : (pipe - WALL) / px + WALL;
+    const inletRadius = pipe == null ? Tube.DEFAULT_WIDTH / 2 : pipe / (2 * px);
+    const min = Math.max(24, inletRadius + Sketch.FILLET + (flare ? 6 : 1));
+    const value = Math.max(min, config?.stackHeight ?? STACK.height - STACK.tee);
+    return { value, min, width, inletRadius };
+  };
+  const cache = new Map<string, schematic.symbol.Spec>();
+  return {
+    frame: { dimensions, anchor, mount: "1" },
+    dimensions: (config, tubes) => {
+      const { value, min } = measure(config, tubes);
+      return [
+        {
+          key: "stackHeight",
+          label: "Stack height",
+          min,
+          max: 10000,
+          value,
+          at: { x: dimensions.width / 2, y: inlet - value },
+          axis: "y",
+          multiplier: -1,
+        },
+      ];
+    },
+    draw: (tubes, scale, config) => {
+      const { value, width, inletRadius } = measure(config, tubes, scale);
+      const key = [value, width, inletRadius].join("/");
+      const cached = cache.get(key);
+      if (cached != null) return cached;
+      const sketch = stack(
+        { flare, height: STACK.tee + value, inletRadius },
+        () => width,
+      );
+      const spec = build(Sketch.layout(sketch), sketch.shapes, behavior);
+      const oldest = cache.keys().next();
+      if (cache.size >= 32 && !oldest.done) cache.delete(oldest.value);
+      cache.set(key, spec);
+      return spec;
+    },
+  };
+};
+
+export const sized = (kind: FixedKindName, behavior: Behavior): Custom.Sized => {
+  if (kind === "vent" || kind === "flare")
+    return sizedStack(kind === "flare", behavior);
+  return Sketch.sized(
     FIXED[kind],
     (layout, shapes) => build(layout, shapes, behavior),
     // Keep the saved origin at the left end and center the drawing on its axis.
@@ -1622,3 +1700,4 @@ export const sized = (kind: FixedKindName, behavior: Behavior): Custom.Sized =>
       ? { dimensions: { width: 64.8, height: 33.6 }, anchor: { x: 0, y: 0.5 } }
       : undefined,
   );
+};

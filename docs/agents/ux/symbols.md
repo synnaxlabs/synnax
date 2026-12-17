@@ -682,6 +682,18 @@
   Menu key open the menu at the selection, or at the center of the canvas when nothing
   is selected. They also open the menu in view mode.
 - Shift-click adds an item to the selection or removes it. Cmd-click does not.
+- A dimension grip edits one length. The Style tab shows that length in pixels at the
+  current scale. In a selection, a drag adds the same distance to each eligible symbol
+  until one reaches a limit. A typed value sets each length within its limits.
+- Keep the mount in place when changing blade height, the inlet in place when changing
+  stack height and the pipe in place when raising a sensor. Space the ports of a
+  differential pressure transmitter about its center. Adjust the span and depth of an
+  immersion coil inside its frame, with both ports fixed. A tank sets the scale of a
+  fitted coil. A detached coil or one in an ordinary group has its own Scale control.
+- Junctions, vents, caps, drains, flanges, unions and instrument taps take their size
+  from the pipe. Omit Scale for these symbols, including in a mixed selection and when
+  pasting style. Preserve the scale of existing drawings. Changing another symbol into a
+  fitting resets its scale to 100%.
 - A symbol clicked in the Symbols tab lands at the view center on the grid, selected,
   and the tab stays open. The next one lands right of it by its width plus 24 px, center
   aligned, while it has not moved. At the edge of the view, the next one starts a new

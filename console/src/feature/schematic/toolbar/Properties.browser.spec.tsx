@@ -989,6 +989,82 @@ describe("Schematic toolbar Properties", () => {
       },
     );
 
+    it("lets a fitted coil change its winding while the tank sets its scale", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["assembly", "tank", "coil"],
+        parents: { tank: "assembly", coil: "assembly" },
+        sessionState: { selected: ["coil"] },
+        createConfig: (key) => {
+          if (key === "assembly") return { variant: "group_box", assembly: true };
+          if (key === "tank")
+            return { ...createTankConfig(), dimensions: { width: 125, height: 160 } };
+          return createCoilConfig();
+        },
+      });
+      await openTab("Style");
+      await screen.findByText("Coil depth");
+      expect(screen.queryByText("Scale")).toBeNull();
+      expect(screen.getByText(/enlarge the tank/)).toBeDefined();
+      const input = getInputByItemLabel(result.container, "Coil depth");
+      fireEvent.change(input, { target: { value: "75" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => await retrieveConfig(key, "coil"))
+        .toMatchObject({
+          coilDepth: 75,
+          scale: 1,
+        });
+    });
+
+    it("scales the ordinary group's coil without rescaling a fitted coil", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["assembly", "tank", "fitted", "group", "loose"],
+        parents: { tank: "assembly", fitted: "assembly", loose: "group" },
+        sessionState: { selected: ["fitted", "loose"] },
+        createConfig: (key) => {
+          if (key === "assembly" || key === "group")
+            return { variant: "group_box", assembly: key === "assembly" };
+          if (key === "tank")
+            return { ...createTankConfig(), dimensions: { width: 125, height: 160 } };
+          return { ...createCoilConfig(), scale: key === "loose" ? 2 : 1 };
+        },
+      });
+      await openTab("Style");
+      await screen.findByText("Scale");
+      const input = getInputByItemLabel(result.container, "Scale");
+      expect(input.value).toBe("200");
+      fireEvent.change(input, { target: { value: "150" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "loose")).scale)
+        .toBe(1.5);
+      expect((await retrieveConfig(key, "fitted")).scale).toBe(1);
+    });
+
+    it("excludes pipe fittings from both scale limits and edits", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["coil", "vent"],
+        createConfig: (k) =>
+          k === "coil"
+            ? createCoilConfig()
+            : schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                spec: { type: "builtin", name: "vent" },
+                scale: 2,
+              }),
+      });
+      await openTab("Style");
+      await screen.findByText("Scale");
+      const input = getInputByItemLabel(result.container, "Scale");
+      expect(input.value).toBe("100");
+      fireEvent.change(input, { target: { value: "5" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "coil")).scale)
+        .toBe(0.28);
+      expect((await retrieveConfig(key, "vent")).scale).toBe(2);
+    });
+
     it("limits only the coil when scaling a mixed selection in one edit", async () => {
       const nodeKeys = ["coil", "valve", "tank"];
       const { key, result } = await renderProperties({
