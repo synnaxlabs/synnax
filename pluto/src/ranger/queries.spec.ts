@@ -495,7 +495,7 @@ describe("queries", () => {
       expect(result.current.form.value().key).toBeUndefined();
       expect(result.current.form.value().labels).toEqual([]);
       expect(result.current.form.value().parent).toEqual("");
-      expect(result.current.form.value().timeRange).toEqual({ start: 0, end: 0 });
+      expect(result.current.form.value().timeRange).toEqual({ start: "0", end: "0" });
     });
 
     it("should handle complex range operations", async () => {
