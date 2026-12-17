@@ -103,6 +103,66 @@ def _assert_authority_change(
 
 @pytest.mark.framer
 @pytest.mark.writer
+class TestWriteTime:
+    """The time of a write, against a live Core. No index channel is named time."""
+
+    def test_writer_with_index(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should store the time of a write in the index channel of the writer."""
+        idx, data = indexed_pair
+        stamps = seconds_linspace(1, count=3)
+        with client.open_writer(1 * sy.TimeSpan.SECOND, [idx.key, data.key]) as w:
+            w.write({"time": stamps, data.key: [1.0, 2.0, 3.0]})
+            w.commit()
+        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+        assert list(data.read(sy.TimeRange.MAX)) == [1.0, 2.0, 3.0]
+
+    def test_writer_without_index(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should store the time of a write in the index channel of a data channel when
+        the writer opens on the data channel alone."""
+        idx, data = indexed_pair
+        stamps = seconds_linspace(1, count=3)
+        with client.open_writer(1 * sy.TimeSpan.SECOND, data.key) as w:
+            w.write({"time": stamps, data.key: [1.0, 2.0, 3.0]})
+            w.commit()
+        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+        assert list(data.read(sy.TimeRange.MAX)) == [1.0, 2.0, 3.0]
+
+    def test_two_indexes(self, client: sy.Synnax) -> None:
+        """Should store one time in the index channel of each channel of a write."""
+        idx_a, a = create_indexed(client, sy.DataType.FLOAT64)
+        idx_b, b = create_indexed(client, sy.DataType.FLOAT64)
+        stamps = seconds_linspace(1, count=2)
+        with client.open_writer(1 * sy.TimeSpan.SECOND, [a.key, b.key]) as w:
+            w.write({"time": stamps, a.key: [1.0, 2.0], b.key: [3.0, 4.0]})
+            w.commit()
+        assert list(idx_a.read(sy.TimeRange.MAX)) == stamps
+        assert list(idx_b.read(sy.TimeRange.MAX)) == stamps
+
+    def test_one_call(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should store the time of a one-call write that names no index channel."""
+        idx, data = indexed_pair
+        stamps = seconds_linspace(1, count=3)
+        client.write(stamps[0], {"time": stamps, data.key: [1.0, 2.0, 3.0]})
+        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+
+    def test_one_call_dataframe(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should store the time column of a DataFrame in a one-call write."""
+        idx, data = indexed_pair
+        stamps = seconds_linspace(1, count=2)
+        client.write(stamps[0], pd.DataFrame({"time": stamps, data.name: [1.0, 2.0]}))
+        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+
+
+@pytest.mark.framer
+@pytest.mark.writer
 class TestWriter:
     def test_basic_write(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax

@@ -354,6 +354,11 @@ class Writer:
             6. A dictionary of channel ids to a single
             numeric value. Synnax will convert this into a series for you.
 
+        In each format, "time" holds the time of the samples. It goes to the index
+        channel of each channel in the write, except an index channel that the write
+        holds. When the writer opened on a channel named "time", "time" is that
+        channel.
+
         There are a few important rules to keep in mind when writing data to a Synnax
         cluster:
 
@@ -364,6 +369,7 @@ class Writer:
             channels, unless auto_index is on.
             3. The values of an index channel increase monotonically.
 
+        :raises ValidationError: If "time" is the time of no channel in the write.
         :raises: If the writer has accumulated an error. Once write throws,
         all subsequent calls to write and/or commit will also fail. At this point,
         the writer must be closed and re-opened in order to continue writing.

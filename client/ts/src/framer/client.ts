@@ -143,7 +143,8 @@ export class Client {
 
   /**
    * Writes telemetry to the given channels, starting at the given timestamp. It commits
-   * and closes before it returns, so the samples land on disk.
+   * and closes before it returns, so the samples land on disk. `time` in the data holds
+   * the time of the samples, never a channel of that name.
    *
    * @param start - The timestamp of the first sample.
    * @throws {NotFoundError} if a channel does not exist.

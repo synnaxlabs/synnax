@@ -369,6 +369,12 @@ class Client:
         *,
         strict: bool = False,
     ) -> None:
+        """Writes the data in one call, starting at start. Takes the formats, and
+        follows the rules, of Writer.write, but "time" is always the time of the
+        samples, never a channel of that name.
+
+        :raises ValidationError: If "time" is the time of no channel in the write.
+        """
         with self.open_writer(
             start=start,
             channels=channels_of_write(channels),
