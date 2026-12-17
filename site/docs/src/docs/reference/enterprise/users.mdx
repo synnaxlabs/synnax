@@ -110,7 +110,7 @@ An invite lets a person log in as a user for the first time, through a provider 
 a new password. The Core makes invites when it accepts provider login, or when it
 accepts passwords and the user has no password yet.
 
-<Client.Tabs exclude={["python"]}>
+<Client.Tabs>
 
   <Fragment slot="console">
 
@@ -122,6 +122,32 @@ accepts passwords and the user has no password yet.
 The dialog shows when the invite expires. Click **Replace invite** to make a new invite,
 or click **Revoke** to end it. The Console gives only a code, with no link, when the
 Core has a loopback address, uses CNSA 2.0, or has no TLS and does not accept passwords.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+# The search ranks users by the closest match, so check the result.
+found = client.users.retrieve(search_term="Jane Doe", limit=1)
+if not found or found[0].name != "Jane Doe":
+    raise ValueError("no user Jane Doe")
+jane = found[0]
+token, invite = client.auth.oidc.invites.create(jane.key)
+print(f"Send this code to Jane: {token}")
+print(f"The invite expires at {invite.expiry}")
+
+# To see the live invite of the user:
+[live] = client.auth.oidc.invites.retrieve([sy.user.resource_id(jane.key)])
+
+# To revoke the invite:
+client.auth.oidc.invites.delete(invite.key)
+```
+
+The token is the invite code, and `create` returns the only copy. A retrieved invite
+holds no token.
 
   </Fragment>
 
@@ -152,7 +178,7 @@ holds no token.
 </Client.Tabs>
 
 An invite works one time and expires 24 hours after it is made. A new invite of a user
-ends the old one. The Python client cannot make invites.
+ends the old one.
 
 ### Create an API key
 
@@ -305,7 +331,11 @@ await client.auth.oidc.unlink(...links.map((l) => l.key));
 </Client.Tabs>
 
 Removing a link ends its sessions. Leave out the subjects to list your own invites or
-links. A person links an account in a browser, so the Python client has no call for it.
+links. A person usually links an account in a browser. A program that has the
+authorization code from the provider can call `client.auth.oidc.link(credentials)` in
+Python or TypeScript. It raises `ProviderLinked` in Python, or `ProviderLinkedError` in
+TypeScript, when you already have an account of the provider linked, and
+`AccountLinked`, or `AccountLinkedError`, when the account is linked to another user.
 
 You cannot delete a role that a user holds. First give its users a different role.
 

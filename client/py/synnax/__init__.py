@@ -94,6 +94,7 @@ from synnax.channel import Channel
 from synnax.control import Controller
 from synnax.exceptions import (
     AccessDenied,
+    AccountLinked,
     AuthError,
     Busy,
     ConfigurationError,
@@ -111,6 +112,7 @@ from synnax.exceptions import (
     MultipleFoundError,
     NotFoundError,
     PathError,
+    ProviderLinked,
     QueryError,
     RouteError,
     SessionEnded,
@@ -190,6 +192,7 @@ __all__ = [
     "AUTO_SPAN",
     "ICD",
     "AccessDenied",
+    "AccountLinked",
     "Aggregation",
     "Alignment",
     "Arc",
@@ -249,6 +252,7 @@ __all__ = [
     "Position",
     "PostQuantumTLSWarning",
     "Project",
+    "ProviderLinked",
     "QueryError",
     "Rack",
     "Range",
