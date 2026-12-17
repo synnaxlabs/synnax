@@ -92,7 +92,7 @@ func Middleware(configs ...Config) (freighter.Middleware, error) {
 		}
 
 		if *cfg.EnableTracing {
-			ctx.Context, span = cfg.T.Trace(ctx.Context, ctx.Target.String(), cfg.Level)
+			ctx.Context, span = cfg.T.Trace(ctx.Context, ctx.Target, cfg.Level)
 		}
 
 		if *cfg.EnablePropagation && ctx.Role == freighter.RoleClient {
@@ -158,10 +158,10 @@ func log(ctx freighter.Context, err error, cfg Config) {
 	// consider it anomalous and don't log it.
 	if errors.Skip(err, context.Canceled) != nil {
 		cfg.L.Warn(
-			ctx.Target.String(),
+			ctx.Target,
 			append(args, zap.String("error", err.Error()))...,
 		)
 	} else {
-		cfg.L.Debug(ctx.Target.String(), args...)
+		cfg.L.Debug(ctx.Target, args...)
 	}
 }

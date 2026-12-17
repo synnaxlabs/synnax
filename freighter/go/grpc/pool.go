@@ -65,7 +65,7 @@ type factory struct {
 
 func (f *factory) Open(addr string) (*ClientConn, error) {
 	c, err := grpc.NewClient(
-		passthroughScheme+path.Join(f.targetPrefix.String(), addr.String()),
+		passthroughScheme+path.Join(f.targetPrefix, addr),
 		f.dialOpts...,
 	)
 	if err != nil {

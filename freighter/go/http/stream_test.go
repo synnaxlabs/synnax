@@ -74,7 +74,7 @@ var _ = Describe("Stream", Ordered, func() {
 				headers.Set("Content-Type", contentType)
 				_, res, err := (&ws.Dialer{}).DialContext(
 					ctx,
-					"ws://"+addr.String()+"/",
+					"ws://"+addr+"/",
 					headers,
 				)
 				Expect(err).To(MatchError(ws.ErrBadHandshake))
@@ -89,7 +89,7 @@ var _ = Describe("Stream", Ordered, func() {
 			"should return 426 Upgrade Required when the request is not a websocket upgrade",
 			func() {
 				req := MustSucceed(http.NewRequest(
-					http.MethodGet, "http://"+addr.String()+"/", nil,
+					http.MethodGet, "http://"+addr+"/", nil,
 				))
 				req.Close = true
 				res := MustSucceed(http.DefaultClient.Do(req))
@@ -348,7 +348,7 @@ var _ = Describe("Stream", Ordered, func() {
 				headers := http.Header{}
 				headers.Set("Content-Type", contentType)
 				conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-					ctx, "ws://"+ownAddr.String()+"/", headers,
+					ctx, "ws://"+ownAddr+"/", headers,
 				))
 				Expect(res.Body.Close()).To(Succeed())
 				var got context.Context
@@ -401,7 +401,7 @@ var _ = Describe("Stream", Ordered, func() {
 			headers.Set("Content-Type", "application/json")
 			dialer := &ws.Dialer{Subprotocols: subprotocols}
 			conn, res := MustSucceed2(dialer.DialContext(
-				ctx, "ws://"+ownAddr.String()+"/"+query, headers,
+				ctx, "ws://"+ownAddr+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			Expect(res.Body.Close()).To(Succeed())
@@ -476,7 +476,7 @@ var _ = Describe("Stream", func() {
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")
 			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+ownAddr.String()+"/"+query, headers,
+				ctx, "ws://"+ownAddr+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			Expect(res.Body.Close()).To(Succeed())
@@ -605,7 +605,7 @@ var _ = Describe("Stream", func() {
 			headers.Set("Content-Type", "application/json")
 			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
 				ctx,
-				"ws://"+ownAddr.String()+"/?freighterctxkeep_alive=1000000000",
+				"ws://"+ownAddr+"/?freighterctxkeep_alive=1000000000",
 				headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
@@ -676,7 +676,7 @@ var _ = Describe("Stream", func() {
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")
 			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+addr.String()+"/"+query, headers,
+				ctx, "ws://"+addr+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			Expect(res.Body.Close()).To(Succeed())
@@ -881,7 +881,7 @@ var _ = Describe("Stream", func() {
 				headers := http.Header{}
 				headers.Set("Content-Type", "application/json")
 				conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-					ctx, "ws://"+ownAddr.String()+"/", headers,
+					ctx, "ws://"+ownAddr+"/", headers,
 				))
 				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 				Expect(res.Body.Close()).To(Succeed())

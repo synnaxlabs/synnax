@@ -119,7 +119,7 @@ var _ = Describe("Unary", func() {
 				Error().
 				To(SatisfyAll(
 					MatchError(confluence.ErrTargetNotFound),
-					MatchError(ContainSubstring(target.String())),
+					MatchError(ContainSubstring(target)),
 				))
 		},
 		Entry("when no server hosts the target", "localhost:2", true),

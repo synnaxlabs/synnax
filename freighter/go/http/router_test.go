@@ -380,7 +380,7 @@ var _ = Describe("Router", func() {
 					return testutil.Response(req), nil
 				})
 				addr := serveRouter(router)
-				conn = MustOpen((&net.Dialer{}).DialContext(ctx, "tcp", addr.String()))
+				conn = MustOpen((&net.Dialer{}).DialContext(ctx, "tcp", addr))
 				reader = bufio.NewReader(conn)
 			})
 
@@ -671,7 +671,7 @@ var _ = Describe("Router", func() {
 				req := MustSucceed(http.NewRequestWithContext(
 					ctx,
 					method,
-					"http://"+addr.String()+path,
+					"http://"+addr+path,
 					bytes.NewReader(body),
 				))
 				req.Header.Set("Content-Type", "application/json")

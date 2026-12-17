@@ -127,7 +127,7 @@ func (c *plainUnaryClient) Send(
 			httpReq, err := http.NewRequestWithContext(
 				fCtx,
 				http.MethodPost,
-				"http://"+target.String(),
+				"http://"+target,
 				bytes.NewReader(body),
 			)
 			if err != nil {
@@ -204,7 +204,7 @@ func (c *plainStreamClient) Stream(
 			header.Set("Content-Type", json.Codec.ContentType())
 			conn, res, err := (&ws.Dialer{}).DialContext(
 				fCtx,
-				"ws://"+target.String(),
+				"ws://"+target,
 				header,
 			)
 			if err != nil {
