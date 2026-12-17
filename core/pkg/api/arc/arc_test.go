@@ -46,6 +46,7 @@ import (
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // scopedAction is a short local alias for the Arc action envelope.
@@ -1572,8 +1573,8 @@ var _ = Describe("Service", func() {
 			grantUpdateOn(ctx, author.ResourceID(), testRack.ResourceID())
 			res := MustSucceed(
 				updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
-					Key:  a.Base().Key,
-					Rack: new(rack.Key(0)),
+					Key:    a.Base().Key,
+					Unbind: true,
 				}),
 			)
 			Expect(res.Task).To(BeNil())
@@ -1594,10 +1595,32 @@ var _ = Describe("Service", func() {
 					testRack.ResourceID(),
 				)
 				Expect(updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
-					Key:  a.Base().Key,
-					Rack: new(rack.Key(0)),
+					Key:    a.Base().Key,
+					Unbind: true,
 				})).Error().To(MatchError(access.ErrDenied))
 			},
+		)
+
+		DescribeTable(
+			"Should reject a malformed request with a validation error",
+			func(ctx SpecContext, req apiarc.UpdateTaskRequest, msg string) {
+				a := createArc(ctx, "malformed-"+msg)
+				req.Key = a.Base().Key
+				Expect(updateTask(AuthedCtx(ctx, author), req)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(msg)),
+				))
+			},
+			Entry(
+				"rack of 0",
+				apiarc.UpdateTaskRequest{Rack: new(rack.Key(0))},
+				"rack: must be a rack, not 0",
+			),
+			Entry(
+				"unbind with a rack",
+				apiarc.UpdateTaskRequest{Unbind: true, Rack: new(rack.Key(1))},
+				"rack: must be empty when unbinding",
+			),
 		)
 
 		It(

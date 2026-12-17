@@ -1092,7 +1092,10 @@ A Node.js script does not exit until you close the client.
 </Field.Item>
 
 <Field.Item name="max_retries" id="python-max-retries" type="int" default="3">
-  How many times to retry a request that fails to reach the Core.
+  How many times to retry a request that fails to reach the Core. When the connection
+  does not open, the client waits 1 second before each retry, so by default a refused
+  connection fails after about 3 seconds. This includes the login when you create the
+  client. Use 0 to fail at once.
 </Field.Item>
 
 <Field.Item

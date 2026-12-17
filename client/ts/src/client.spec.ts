@@ -148,6 +148,17 @@ describe("constructor in an edge runtime", () => {
   });
 });
 
+describe("constructor without crypto", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("should name the polyfill that React Native needs", () => {
+    vi.stubGlobal("crypto", undefined);
+    const construct = () => new Synnax({ host: "localhost", port: 9090 });
+    expect(construct).toThrow(UnsupportedRuntimeError);
+    expect(construct).toThrow("install react-native-get-random-values");
+  });
+});
+
 describe.skipIf(process.platform === "win32")("constructor with Synnax Desktop", () => {
   let home: string;
 
