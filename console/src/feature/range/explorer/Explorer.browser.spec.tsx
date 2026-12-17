@@ -445,6 +445,15 @@ describe("range/explorer/Explorer", () => {
   });
 
   describe("search", () => {
+    it("should keep the top-level drop space while ranges show and drop it once none match", async () => {
+      await createRange(uniqueName("shown"));
+      await renderExplorer();
+      await screen.findByRole("group", { name: "Top level" });
+      await search(uniqueToken());
+      await screen.findByText("No ranges match");
+      expect(screen.queryByRole("group", { name: "Top level" })).toBeNull();
+    });
+
     it("should show a match under its parent and leave out the other children", async () => {
       const token = uniqueToken();
       const parent = await createRange(uniqueName("parent"));
