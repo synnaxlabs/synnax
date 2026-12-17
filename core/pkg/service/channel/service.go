@@ -171,8 +171,7 @@ type Service struct {
 	builtins atomic.Pointer[builtinSet]
 	// builtinFilters holds the filters of MatchBuiltin.
 	builtinFilters builtinFilters
-	// calculatedFilters holds the filters of MatchCalculated.
-	calculatedFilters calculatedFilters
+	filters        queryFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
@@ -210,12 +209,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	s.builtins.Store(&builtinSet{})
 	s.builtinFilters = newBuiltinFilters(&s.builtins)
-	s.calculatedFilters = newCalculatedFilters(cfg.Outputs)
+	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
 		return nil, err
 	}
+	s.filters.used = newUsedFilters(s.table)
 	if s.pendingDrops, err = gorp.OpenTable(
 		ctx,
 		gorp.TableConfig[uuid.UUID, *PendingDrop]{
@@ -285,12 +285,12 @@ func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idem
 // NewRetrieve opens a retrieve query for channels.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
-		gorp:       s.table.NewRetrieve(),
-		indexes:    s.indexes,
-		folders:    &folderAccess{},
-		builtin:    &s.builtinFilters,
-		calculated: &s.calculatedFilters,
-		groups:     s.cfg.Group,
+		gorp:    s.table.NewRetrieve(),
+		indexes: s.indexes,
+		folders: &folderAccess{},
+		builtin: &s.builtinFilters,
+		filters: &s.filters,
+		groups:  s.cfg.Group,
 	}
 }
 

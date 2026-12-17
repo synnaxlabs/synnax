@@ -1,9 +1,0 @@
-[
-  {
-    "module": "gorp",
-    "package": "github.com/synnaxlabs/gorp",
-    "receiver": "Table",
-    "name": "FilterReferenced",
-    "caller": "https://github.com/synnaxlabs/synnax/pull/12215"
-  }
-]
