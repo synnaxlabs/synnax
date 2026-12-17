@@ -13,8 +13,9 @@
 # installs start-runner.sh, the job-started.sh hook and the go-cache-floor.sh it calls,
 # github-runner.service for the runner name prefix and labels of the runner's pool,
 # swap compressed in RAM, and runner-disk-floor.service, which keeps 5 GB free on the
-# disk between jobs. A running GitHub runner keeps running until its next start. With
-# --no-runner <name>, it installs the agent alone.
+# disk between jobs. It sets the labels of the registered runner at once. A running
+# GitHub runner keeps running until its next start. With --no-runner <name>, it
+# installs the agent alone.
 
 set -euo pipefail
 
@@ -145,6 +146,11 @@ Restart=always
 WantedBy=multi-user.target
 EOF
     systemctl daemon-reload
+    # A runner that is up keeps its old labels until its next start, and a busy one is
+    # never drained, so the labels change now.
+    RUNNER_PREFIX=$prefix RUNNER_LABELS=$labels \
+        GITHUB_PAT=$(sed -n 's/^GITHUB_PAT=//p' /etc/github-runner.env) \
+        "$runner/start-runner.sh" --labels
     if ! systemctl enable --now zram-swap.service; then
         journalctl --unit zram-swap.service --boot --no-pager --lines 20
         exit 1
