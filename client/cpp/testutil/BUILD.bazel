@@ -25,7 +25,10 @@ cc_library(
     deps = [
         "//client/cpp:synnax",
         "//x/cpp/env",
+        "//x/cpp/errors",
+        "//x/cpp/json",
         "//x/cpp/testutil",
+        "@cpp-httplib//:cpp-httplib",
         "@googletest//:gtest",
     ],
 )
