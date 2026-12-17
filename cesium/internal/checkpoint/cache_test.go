@@ -637,7 +637,9 @@ var _ = Describe("Part cache", func() {
 			})
 		})
 
-		Describe("Next", func() {
+		Describe("Next in a part that is "+budget.name, func() {
+			BeforeEach(func() { open(budget.size, noFailure) })
+
 			// next returns what Next returns for key 5 in the parts of the head of
 			// generation from part 1 on.
 			next := func(
@@ -783,7 +785,9 @@ var _ = Describe("Part cache", func() {
 			})
 		})
 
-		Describe("Scan", func() {
+		Describe("Scan in a part that is "+budget.name, func() {
+			BeforeEach(func() { open(budget.size, noFailure) })
+
 			type record struct {
 				key uint32
 				id  uint64
@@ -1117,7 +1121,10 @@ var _ = Describe("Part cache", func() {
 			Expect(read(uint64(i+1), uint64(i), 1)).To(HaveLen(600))
 		}
 		Expect(fs.Remove(partFile)).To(Succeed())
-		Expect(read(2, 1, 1)).Error().To(MatchError(os.ErrNotExist))
+		Expect(read(2, 1, 1)).Error().To(SatisfyAll(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("part 1 is missing")),
+		))
 	})
 
 	It("Should read a key larger than a shard without retaining it", func() {
@@ -1126,7 +1133,10 @@ var _ = Describe("Part cache", func() {
 		switchTo(2, s)
 		Expect(read(2, 1, 1)).To(Equal(records(s.Channels[0])))
 		Expect(fs.Remove(partFile)).To(Succeed())
-		Expect(read(2, 1, 1)).Error().To(MatchError(os.ErrNotExist))
+		Expect(read(2, 1, 1)).Error().To(SatisfyAll(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("part 1 is missing")),
+		))
 	})
 
 	Context("With a small budget", func() {
