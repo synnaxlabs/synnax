@@ -233,7 +233,7 @@ jobs:
       - name: Install the agent CLIs
         run: |
           cp -R .github/agents/cli "$RUNNER_TEMP/cli"
-          npm ci --prefix "$RUNNER_TEMP/cli"
+          pnpm install --frozen-lockfile --dir "$RUNNER_TEMP/cli"
           echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
 
       # "PR shape" in AGENTS.md links a stacked PR with `gh stack`, a gh extension.
