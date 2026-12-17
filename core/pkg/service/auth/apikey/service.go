@@ -280,11 +280,12 @@ func (s *Service) verify(
 }
 
 // rehash stores the current hash of secret for the key, unless its hash changed after
-// the check.
+// the check. It returns auth.ErrInvalidCredentials when the key was deleted after the
+// check.
 func (s *Service) rehash(ctx context.Context, key Key, checked, secret []byte) error {
 	hash := auth.HashSecret(secret)
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
+		err := s.table.NewUpdate().
 			Where(gorp.MatchKeys[Key, *APIKey](key)).
 			Change(func(_ gorp.Context, k *APIKey) *APIKey {
 				if bytes.Equal(k.Hash, checked) {
@@ -293,6 +294,10 @@ func (s *Service) rehash(ctx context.Context, key Key, checked, secret []byte) e
 				return k
 			}).
 			Exec(ctx, tx)
+		if errors.Is(err, query.ErrNotFound) {
+			return auth.ErrInvalidCredentials
+		}
+		return err
 	})
 }
 
