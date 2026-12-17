@@ -32,7 +32,7 @@ func (t *Table[K, E]) register(named bool) error {
 	names := make(set.Set[string], len(t.references))
 	for i, r := range t.references {
 		err := r.validate(t.name)
-		if err == nil && names.Contains(r.referenceName()) {
+		if err == nil && names.Contains(r.Name()) {
 			err = validate.PathedError(
 				errors.Wrap(
 					validate.ErrValidation,
@@ -44,7 +44,7 @@ func (t *Table[K, E]) register(named bool) error {
 		if err != nil {
 			return validate.PathedError(err, t.name, "references", strconv.Itoa(i))
 		}
-		names.Add(r.referenceName())
+		names.Add(r.Name())
 		r.bind(t.name, i)
 	}
 	if err := t.db.registry.register(t.name, t.keyPrefix, t); err != nil {
@@ -263,7 +263,7 @@ func (t *Table[K, E]) detach(
 				k,
 				op.target.Table,
 				op.target.Key,
-				ref.referenceName(),
+				ref.Name(),
 				call,
 			)
 		}
@@ -411,7 +411,7 @@ func (t *Table[K, E]) callHeld(
 // referenceIndex implements registeredTable.
 func (t *Table[K, E]) referenceIndex(name string) (int, bool) {
 	i := slices.IndexFunc(t.references, func(r Reference[K, E]) bool {
-		return r.referenceName() == name
+		return r.Name() == name
 	})
 	return i, i >= 0
 }
@@ -498,7 +498,7 @@ func PlacedIn(ctx context.Context, tx Tx, target Target) ([]Target, error) {
 			return nil, err
 		}
 		for _, k := range keys {
-			out = append(out, Target{Table: ref.ownerTable(), Key: k})
+			out = append(out, Target{Table: ref.referenceID().Table, Key: k})
 		}
 	}
 	return out, nil

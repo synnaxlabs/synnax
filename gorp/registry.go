@@ -70,8 +70,7 @@ type registeredTable interface {
 
 // registeredReference is the part of a Reference that the delete walk reaches.
 type registeredReference interface {
-	ownerTable() string
-	referenceName() string
+	referenceID() ReferenceID
 	index() int
 	onDeletePolicy() OnDelete
 	canDetach() bool
@@ -251,10 +250,11 @@ func checkIssues(ref registeredReference, name string, table registeredTable) er
 	if ref.onDeletePolicy() != Weak || table.issues() {
 		return nil
 	}
+	id := ref.referenceID()
 	return errors.Newf(
 		"[gorp] - weak reference %s of table %q points at table %q, which has no Issued",
-		ref.referenceName(),
-		ref.ownerTable(),
+		id.Name,
+		id.Table,
 		name,
 	)
 }
@@ -272,7 +272,7 @@ func (r *registry) unregister(name string, prefix []byte, leave func(*registry))
 	for target, refs := range r.referencing {
 		kept := refs[:0]
 		for _, ref := range refs {
-			if ref.ownerTable() != name {
+			if ref.referenceID().Table != name {
 				kept = append(kept, ref)
 			}
 		}
@@ -339,11 +339,12 @@ func (r *registry) dependents(
 		}
 	}
 	for _, f := range all {
+		id := f.ref.referenceID()
 		for i, held := range f.holders {
 			for _, k := range held {
 				out[i] = append(out[i], Dependent{
-					Holder:    Target{Table: f.ref.ownerTable(), Key: k},
-					Reference: f.ref.referenceName(),
+					Holder:    Target{Table: id.Table, Key: k},
+					Reference: id.Name,
 					Kind:      f.ref.linkKind(),
 					Tag:       f.ref.referenceTag(),
 				})
@@ -398,7 +399,7 @@ func (r *registry) planWatch(table string) watchPlan {
 					continue
 				}
 				edges = append(edges, edge{target: target, ref: ref})
-				if owner := ref.ownerTable(); !reached.Contains(owner) {
+				if owner := ref.referenceID().Table; !reached.Contains(owner) {
 					reached.Add(owner)
 					next = append(next, owner)
 				}
@@ -419,7 +420,8 @@ func (r *registry) planWatch(table string) watchPlan {
 	for grew := true; grew; {
 		grew = false
 		for _, e := range edges {
-			if useful.Contains(e.ref.ownerTable()) && !useful.Contains(e.target) {
+			if useful.Contains(e.ref.referenceID().Table) &&
+				!useful.Contains(e.target) {
 				useful.Add(e.target)
 				grew = true
 			}
@@ -427,7 +429,7 @@ func (r *registry) planWatch(table string) watchPlan {
 	}
 	refs := make(map[string][]registeredReference)
 	for _, e := range edges {
-		if useful.Contains(e.ref.ownerTable()) {
+		if useful.Contains(e.ref.referenceID().Table) {
 			refs[e.target] = append(refs[e.target], e.ref)
 		}
 	}
@@ -454,7 +456,7 @@ func (r *registry) targetSet(
 					return err
 				}
 				for _, k := range keys {
-					h := Target{Table: ref.ownerTable(), Key: k}
+					h := Target{Table: ref.referenceID().Table, Key: k}
 					if !seen.Contains(h) {
 						seen.Add(h)
 						holders = append(holders, h)
@@ -603,7 +605,7 @@ func (r *registry) walk(ctx context.Context, snap Snapshot, w *planWalk) error {
 				return err
 			}
 			for _, k := range deps {
-				dep := Target{Table: ref.ownerTable(), Key: k}
+				dep := Target{Table: ref.referenceID().Table, Key: k}
 				if err := w.visit(ref, dep, target); err != nil {
 					return err
 				}
@@ -694,7 +696,7 @@ func (rs restriction) err() error {
 	return RestrictError{
 		Target:    rs.target,
 		Holder:    rs.dependent,
-		Reference: rs.ref.referenceName(),
+		Reference: rs.ref.referenceID().Name,
 	}
 }
 
