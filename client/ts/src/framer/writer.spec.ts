@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { EOF, type WebSocketClient } from "@synnaxlabs/freighter";
+import {
+  EOF,
+  type FileTransport,
+  type UnaryClient,
+  type WebSocketClient,
+} from "@synnaxlabs/freighter";
 import {
   DataType,
   id,
@@ -378,6 +383,123 @@ describe("Writer", () => {
       const granted = await low.commitResult();
       expect(granted.authorized).toBe(true);
       expect(granted.end).toEqual(TimeStamp.seconds(6).add(1));
+    });
+
+    describe("time options", () => {
+      interface TimeOptions {
+        timeGroups?: channel.Params[];
+        arrivalTimed?: boolean;
+        timeOf?: channel.Key | channel.Name;
+      }
+
+      const channels = ["a", "b", "source"].map((name, i) =>
+        channel.payloadZ.parse({
+          key: i + 1,
+          name,
+          dataType: DataType.FLOAT64,
+          index: 9,
+        }),
+      );
+
+      // A client over a transport that keeps what each writer sends. It replies to each
+      // command that is not a write, as the Core does.
+      const createRecorder = () => {
+        const sent: Array<Record<string, any>> = [];
+        const openStream = () => {
+          let pending = 0;
+          return {
+            send: (req: Record<string, any>) => {
+              sent.push(req);
+              if (req.command !== framer.WriterCommand.Write) pending++;
+            },
+            closeSend: () => {},
+            received: () => false,
+            receive: async () => {
+              if (pending === 0) throw new EOF();
+              pending--;
+              const { command } = sent[sent.length - 1];
+              return { command, end: TimeStamp.ZERO, authorized: true };
+            },
+          };
+        };
+        const transport = {
+          withCodec: () => transport,
+          stream: async () => openStream(),
+        };
+        const recorder = new framer.Client({
+          stream: transport as unknown as WebSocketClient,
+          unary: {} as UnaryClient,
+          file: {} as FileTransport,
+          retrieveChannels: async (params) =>
+            params.map((lookup) => {
+              const ch = channels.find((c) => c.key === lookup || c.name === lookup);
+              if (ch == null) throw new NotFoundError(`no channel ${lookup}`);
+              return ch;
+            }),
+        });
+        return { recorder, sent };
+      };
+
+      it.each<[string, TimeOptions, object]>([
+        ["none", {}, { arrivalTimed: false }],
+        [
+          "groups of names and keys",
+          { timeGroups: [["a"], [2]] },
+          { arrivalTimed: false, timeGroups: [[1], [2]] },
+        ],
+        [
+          "groups of channels, timed on arrival",
+          { timeGroups: [channels.slice(0, 2)], arrivalTimed: true },
+          { arrivalTimed: true, timeGroups: [[1, 2]] },
+        ],
+        ["a source name", { timeOf: "source" }, { arrivalTimed: false, timeOf: 3 }],
+        ["a source key", { timeOf: 3 }, { arrivalTimed: false, timeOf: 3 }],
+      ])("should open with %s", async (_, options, expected) => {
+        const { recorder, sent } = createRecorder();
+        await recorder.openWriter({ channels: ["a", "b"], ...options });
+        const { keys, timeGroups, arrivalTimed, timeOf } = sent[0].config;
+        expect(keys).toEqual([1, 2]);
+        expect({ timeGroups, arrivalTimed, timeOf }).toEqual(expected);
+      });
+
+      it("should refuse a group with an unknown name before the stream opens", async () => {
+        const { recorder, sent } = createRecorder();
+        await expect(
+          recorder.openWriter({ channels: ["a"], timeGroups: [["nope"]] }),
+        ).rejects.toThrow(NotFoundError);
+        expect(sent).toEqual([]);
+      });
+
+      it.each<[string, (c: framer.Client) => Promise<void>, channel.Key[]]>([
+        ["one channel", (c) => c.write(1, "a", [1], { arrivalTimed: true }), [1]],
+        [
+          "a list",
+          (c) => c.write(1, ["a", "b"], [[1], [2]], { arrivalTimed: true }),
+          [1, 2],
+        ],
+        [
+          "a record",
+          (c) => c.write(1, { a: [1], b: [2] }, { arrivalTimed: true }),
+          [1, 2],
+        ],
+      ])("should write %s timed on arrival", async (_, write, keys) => {
+        const { recorder, sent } = createRecorder();
+        await write(recorder);
+        expect(sent[0].config).toMatchObject({ keys, arrivalTimed: true });
+        expect(sent[1].frame.keys).toEqual(keys);
+      });
+
+      it("should refuse time beside a list of channels", async () => {
+        const { recorder, sent } = createRecorder();
+        const opts: framer.WriteChannelOptions = { time: [1] };
+        await expect(recorder.write(1, ["a"], [[1]], opts)).rejects.toThrow(
+          "time is only for a write of one channel",
+        );
+        await expect(recorder.write(1, { a: [1] }, opts)).rejects.toThrow(
+          ValidationError,
+        );
+        expect(sent).toEqual([]);
+      });
     });
 
     describe("after the stream ends", () => {
