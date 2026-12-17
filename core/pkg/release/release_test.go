@@ -368,12 +368,19 @@ var _ = Describe("Download", func() {
 	Describe("Stall", func() {
 		data := []byte("0123456789ab")
 
+		// statementDelay is how long the server waits before it sends a statement.
+		var statementDelay time.Duration
+		BeforeEach(func() { statementDelay = 0 })
+
 		// serve points cfg at a server that sends the signatures of data and runs file
 		// for the file.
 		serve := func(file http.HandlerFunc) {
 			server := httptest.NewServer(http.HandlerFunc(
 				func(w http.ResponseWriter, r *http.Request) {
 					defer GinkgoRecover()
+					if !strings.HasSuffix(r.URL.Path, name) {
+						time.Sleep(statementDelay)
+					}
 					if strings.HasSuffix(r.URL.Path, ".ed25519") {
 						MustSucceed(
 							w.Write(signer.SignEd25519("1", name, "0.61.0", data)),
@@ -393,6 +400,18 @@ var _ = Describe("Download", func() {
 			cfg.URL = server.URL
 			cfg.StallTimeout = 500 * time.Millisecond
 		}
+
+		It(
+			"Should not count the wait for the statements against the file",
+			func(ctx SpecContext) {
+				statementDelay = 400 * time.Millisecond
+				serve(func(w http.ResponseWriter, _ *http.Request) {
+					MustSucceed(w.Write(data))
+				})
+				Expect(download(ctx)).To(Succeed())
+				Expect(os.ReadFile(filepath.Clean(dst))).To(Equal(data))
+			},
+		)
 
 		It("Should keep a download that receives data slowly", func(ctx SpecContext) {
 			serve(func(w http.ResponseWriter, _ *http.Request) {

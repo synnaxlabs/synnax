@@ -330,7 +330,8 @@ func fetchSignature(
 	return b, nil
 }
 
-// fetch returns the body of url. The request fails when no data arrives for stall.
+// fetch returns the body of url. The request fails when no response arrives for stall,
+// or when no data arrives for stall after a read of the body starts.
 func fetch(
 	ctx context.Context,
 	url string,
@@ -352,6 +353,8 @@ func fetch(
 	if r.ReadCloser, err = body(res, url); err != nil {
 		return nil, errors.Combine(err, r.Close())
 	}
+	// The caller may wait before its first read, so the wait for data starts there.
+	r.timer.Stop()
 	return r, nil
 }
 
@@ -373,12 +376,17 @@ func body(res *http.Response, url string) (io.ReadCloser, error) {
 // stall.
 type stallReader struct {
 	io.ReadCloser
-	cancel context.CancelCauseFunc
-	timer  *time.Timer
-	stall  time.Duration
+	cancel  context.CancelCauseFunc
+	timer   *time.Timer
+	stall   time.Duration
+	reading bool
 }
 
 func (r *stallReader) Read(p []byte) (int, error) {
+	if !r.reading {
+		r.reading = true
+		r.timer.Reset(r.stall)
+	}
 	n, err := r.ReadCloser.Read(p)
 	if n > 0 {
 		r.timer.Reset(r.stall)
