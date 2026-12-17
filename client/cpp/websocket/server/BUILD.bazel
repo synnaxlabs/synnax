@@ -30,7 +30,7 @@ cc_library(
         "//client/cpp/tls",
         "//core/pkg/api/websocket/server:server_grpc",
         "//core/pkg/service/websocket/server:server_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:websocket_server_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

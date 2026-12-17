@@ -25,7 +25,7 @@ cc_library(
         "//client/cpp/node",
         "//client/cpp/resource",
         "//core/pkg/service/channel:channel_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:channel_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
         "//x/cpp/control",

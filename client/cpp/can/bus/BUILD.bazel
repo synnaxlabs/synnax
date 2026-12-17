@@ -28,7 +28,7 @@ cc_library(
         "//client/cpp/status",
         "//core/pkg/api/can/bus:bus_grpc",
         "//core/pkg/service/can/bus:bus_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:can_bus_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

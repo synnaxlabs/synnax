@@ -28,7 +28,7 @@ cc_library(
         "//client/cpp/status",
         "//core/pkg/api/ni/chassis:chassis_grpc",
         "//core/pkg/service/ni/chassis:chassis_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:ni_chassis_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

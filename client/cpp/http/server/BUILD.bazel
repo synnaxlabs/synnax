@@ -32,7 +32,7 @@ cc_library(
         "//client/cpp/tls",
         "//core/pkg/api/http/server:server_grpc",
         "//core/pkg/service/http/server:server_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:http_server_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

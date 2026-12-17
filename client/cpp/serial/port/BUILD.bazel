@@ -28,7 +28,7 @@ cc_library(
         "//client/cpp/status",
         "//core/pkg/api/serial/port:port_grpc",
         "//core/pkg/service/serial/port:port_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:serial_port_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

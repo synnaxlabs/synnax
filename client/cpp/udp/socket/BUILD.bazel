@@ -28,7 +28,7 @@ cc_library(
         "//client/cpp/status",
         "//core/pkg/api/udp/socket:socket_grpc",
         "//core/pkg/service/udp/socket:socket_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:udp_socket_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

@@ -28,7 +28,7 @@ cc_library(
         "//client/cpp/secret",
         "//core/pkg/api/certificate:certificate_grpc",
         "//core/pkg/service/certificate:certificate_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:certificate_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

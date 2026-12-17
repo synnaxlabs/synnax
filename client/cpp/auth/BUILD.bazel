@@ -16,7 +16,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/resource",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:auth_grpc",
     ],
 )
 
@@ -33,7 +33,7 @@ cc_library(
         ":subject",
         "//client/cpp/auth/apikey",
         "//client/cpp/resource",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:auth_grpc",
         "//freighter/cpp/grpc",
         "//x/cpp/json",
         "//x/cpp/telem",
@@ -47,7 +47,7 @@ cc_test(
     srcs = ["auth_test.cpp"],
     deps = [
         "//client/cpp/auth",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:auth_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
         "//freighter/cpp/testutil",
