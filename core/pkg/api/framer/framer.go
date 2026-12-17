@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
@@ -120,6 +121,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Namer *apichannel.Namer
+	// Task finds the task of each command that a writer sends on the task command
+	// channel.
+	//
+	// [REQUIRED]
+	Task *task.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -139,6 +145,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Password = override.Nil(c.Password, other.Password)
 	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Namer = override.Nil(c.Namer, other.Namer)
+	c.Task = override.Nil(c.Task, other.Task)
 	return c
 }
 
@@ -156,6 +163,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("password", c.Password)
 	v.NotNil("rack", c.Rack)
 	v.NotNil("namer", c.Namer)
+	v.NotNil("task", c.Task)
 	return v.Error()
 }
 
@@ -172,6 +180,9 @@ type Service struct {
 	password    *password.Service
 	rack        *rack.Service
 	namer       *apichannel.Namer
+	task        *task.Service
+	// commandChannel is the key of the task command channel.
+	commandChannel channel.Key
 	alamos.Instrumentation
 }
 
@@ -194,6 +205,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		password:        cfg.Password,
 		rack:            cfg.Rack,
 		namer:           cfg.Namer,
+		task:            cfg.Task,
+		commandChannel:  cfg.Task.CommandChannelKey(),
 	}, nil
 }
 
@@ -1002,8 +1015,16 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 	}
 
 	receiver := &freightfluence.TransformReceiver[framer.WriterRequest, WriterRequest]{
-		Receiver:  stream,
-		Transform: translateWriterRequest,
+		Receiver: stream,
+		Transform: func(
+			ctx context.Context,
+			req WriterRequest,
+		) (framer.WriterRequest, bool, error) {
+			if err := s.checkCommands(ctx, subject, req.Frame); err != nil {
+				return framer.WriterRequest{}, false, err
+			}
+			return translateWriterRequest(ctx, req)
+		},
 	}
 	sender := &freightfluence.TransformSender[framer.WriterResponse, WriterResponse]{
 		Sender: freighter.SenderNopCloser[WriterResponse]{StreamSender: stream},

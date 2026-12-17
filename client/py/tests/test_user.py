@@ -154,6 +154,14 @@ class TestUserClient:
         retrieved = client.users.retrieve(key=user.key)
         assert retrieved.name == "Thomas Jefferson"
 
+    def test_dispatch(self, client: sy.Synnax, new_user: sy.user.User) -> None:
+        """Should apply actions to a user."""
+        user = client.users.create(user=new_user)
+        client.users.dispatch(
+            user.key, sy.user.set(sy.user.SetPayload(path=["name"], value="J. Adams"))
+        )
+        assert client.users.retrieve(key=user.key).name == "J. Adams"
+
     def test_retrieve_not_found(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError for a single user that does not exist."""
         key = uuid()

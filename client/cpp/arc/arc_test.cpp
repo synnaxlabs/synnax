@@ -336,7 +336,7 @@ TEST(TestArc, testIntervalNodeCompiles) {
 
     Arc arc = AutomationArc{{.name = random_arc_name("interval_test")}};
     std::get<AutomationArc>(arc).source = TextSource{.text = {.raw = R"(
-sequence main {
+sequence main() {
     stage initial {
         interval(period=5s) => next
     }
@@ -344,7 +344,7 @@ sequence main {
     }
 }
 
-true => main
+true => main()
 )"}};
 
     ASSERT_NIL(client.arcs.create(arc));
