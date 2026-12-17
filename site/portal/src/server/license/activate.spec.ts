@@ -605,12 +605,11 @@ describe("activate", () => {
       );
       const oldOrg = await createOrganization(old, { kind: "team" });
       const lic = await createLicense(old, { organization: oldOrg.key });
-      const [{ key }] = (
-        await old.query.execute<{ key: string }>(
-          sql`INSERT INTO activation (license, fingerprint)
-            VALUES (${lic.key}, ARRAY[${HASH_A}]) RETURNING key`,
-        )
-      ).rows;
+      const key = uuid.create();
+      await old.query.execute(
+        sql`INSERT INTO activation (key, license, fingerprint)
+          VALUES (${key}, ${lic.key}, ARRAY[${HASH_A}])`,
+      );
       await old.query.execute(sql.raw(await readFile(MIGRATION, "utf8")));
       const result = await reissue(old, signer, {
         activationKey: key,
