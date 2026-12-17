@@ -86,7 +86,9 @@ class Clusters:
         self.keyring = keyring
 
     def get(self, key: str = "default") -> Cluster | None:
-        """Returns the saved options, or None when no API key is saved with them."""
+        """Returns the saved options. Their API key is empty when a CLI before 0.61
+        saved them.
+        """
         c = self.internal.get(f"clusters.{key}")
         if c is None:
             return None
@@ -102,20 +104,18 @@ class Clusters:
                 + KEYCHAIN_UNAVAILABLE_MSG
             ) from e
 
-    def _get(self, key: str, stored: dict[str, Any]) -> Cluster | None:
+    def _get(self, key: str, stored: dict[str, Any]) -> Cluster:
         opts = from_stored(stored["options"])
         api_key = self.keyring.get_password(
             _API_KEY_SERVICE, _api_key_entry(key, opts["host"], opts["port"])
         )
-        if not api_key:
-            return None
         return Cluster(
             options=Options(
                 host=opts["host"],
                 port=opts["port"],
                 insecure=opts["insecure"],
                 ca_cert=opts.get("ca_cert"),
-                api_key=api_key,
+                api_key=api_key or "",
             ),
             created_api_key_id=stored.get("created_api_key_id"),
         )

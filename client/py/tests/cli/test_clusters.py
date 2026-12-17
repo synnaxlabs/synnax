@@ -222,7 +222,9 @@ class TestClustersConfig:
         with pytest.raises((IsADirectoryError, PermissionError)):
             clusters.set(Cluster(options=Options(host="h", port=1, api_key="k")))
         assert keyring.values == {("synnax", "default"): "p"}
-        assert clusters.get() is None
+        got = clusters.get()
+        assert got is not None
+        assert got.options == Options(host="h", port=1)
 
     @pytest.mark.parametrize("insecure", [True, False])
     def test_set_saves_both_tls_fields(
@@ -248,10 +250,12 @@ class TestClustersConfig:
     def test_get_ignores_legacy_password(
         self, clusters: Clusters, keyring: MemoryKeyring
     ) -> None:
-        """Should read no login from a password that a CLI before 0.61 saved."""
+        """Should read no credentials from a password that a CLI before 0.61 saved."""
         opts = Options(host="h", port=1, username="u", password="p")
         save_legacy_password(clusters, keyring, opts)
-        assert clusters.get() is None
+        got = clusters.get()
+        assert got is not None
+        assert got.options == Options(host="h", port=1)
 
 
 def delete_new_keys(client: sy.Synnax, before: set[UUID]) -> None:
