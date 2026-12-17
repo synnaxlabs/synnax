@@ -124,29 +124,8 @@ func handoff(
 	if _, err := old.commitVisible(ctx, nil); err != nil {
 		return refuse(from.fail(err))
 	}
-	// A writer of data that takes the clock logs its commits after their stamps.
-	takes := whole && next.stamps != nil
-	if takes {
-		if _, err := next.commitVisible(ctx, nil); err != nil {
-			return to.fail(err)
-		}
-		takes = len(next.logged) > 0
-	}
-	if !whole || takes {
-		err := old.syncStored(ctx)
-		if errors.Is(err, state.ErrStampsNotDurable) {
-			return err
-		} else if err != nil {
-			return refuse(from.fail(err))
-		}
-	}
-	if takes {
-		err := next.syncStored(ctx)
-		if errors.Is(err, state.ErrStampsNotDurable) {
-			return err
-		} else if err != nil {
-			return to.fail(err)
-		}
+	if err := syncMove(ctx, from, to, old, next, whole); err != nil {
+		return err
 	}
 	if !whole {
 		old.dropUnstamped(moved)
@@ -160,6 +139,42 @@ func handoff(
 		"the writer of clock %d is bounded",
 		old.clock,
 	))
+}
+
+// syncMove makes durable the records that a move from old to next needs before it, as
+// handoff does. A part move syncs old first. A whole move to a writer of data that
+// takes the clock commits next and syncs both, since next logs its commits after their
+// stamps. It returns an error that wraps state.ErrStampsNotDurable while a sync has to
+// wait for stamps, and marks a failure of from with ErrHandoffRefused.
+func syncMove(
+	ctx context.Context,
+	from, to *Writer,
+	old, next *logWriter,
+	whole bool,
+) error {
+	takes := whole && next.stamps != nil
+	if takes {
+		if _, err := next.commitVisible(ctx, nil); err != nil {
+			return to.fail(err)
+		}
+		takes = len(next.logged) > 0
+	}
+	if !whole || takes {
+		err := old.syncStored(ctx)
+		if errors.Is(err, state.ErrStampsNotDurable) {
+			return err
+		} else if err != nil {
+			return errors.Mark(from.fail(err), ErrHandoffRefused)
+		}
+	}
+	if !takes {
+		return nil
+	}
+	err := next.syncStored(ctx)
+	if errors.Is(err, state.ErrStampsNotDurable) {
+		return err
+	}
+	return to.fail(err)
 }
 
 // waitStamps waits until the stamps that the commits of g need are durable, with the

@@ -222,11 +222,11 @@ func (e *clockEntry) syncMoved(ctx context.Context, m *clockMember) error {
 // of to on the clock that the write holds and does not skip. It moves them from each
 // member that holds them, the clock's holder first. A part move first commits the
 // stamps of the clock's holder, so that the commit of the move stores the data against
-// them. A holder that no member is, such as a writer that only persists, returns held.
-// It returns the ready channel of a member whose writer did not open yet, so the
-// caller waits for it with no lock held and writes again. A handoff that the writer
-// from refuses closes from, whose session then fails, and the next write of to claims
-// the keys. The caller holds mu.
+// them. It returns false when a holder is no member, such as a writer that only
+// persists, and the write keeps its refusal. It returns the ready channel of a member
+// whose writer did not open yet, so the caller waits for it with no lock held and
+// writes again. A handoff that the writer from refuses closes from, whose session then
+// fails, and the next write of to claims the keys. The caller holds mu.
 func (e *clockEntry) handOff(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -234,33 +234,13 @@ func (e *clockEntry) handOff(
 	held cesium.HeldError,
 	keys []cesium.ChannelKey,
 ) (<-chan struct{}, bool, error) {
-	froms := make([]*clockMember, 0, len(held.Holders))
-	for _, h := range held.Holders {
-		s, ok := h.(control.Subject)
-		if !ok {
-			return nil, false, nil
-		}
-		from := e.members[s.Key]
-		switch {
-		case from == nil:
-			return nil, false, nil
-		case from == to:
-			continue
-		case from.w == nil:
-			return from.ready, true, nil
-		}
-		froms = append(froms, from)
+	froms, wait, members := e.holders(held, to)
+	if wait != nil || !members {
+		return wait, members, nil
 	}
-	holder := e.holder.Load()
-	slices.SortFunc(froms, func(a, b *clockMember) int {
-		if a == holder || b == holder {
-			return boolOrder(b == holder) - boolOrder(a == holder)
-		}
-		return strings.Compare(a.subject.Key, b.subject.Key)
-	})
 	whole := slices.Contains(keys, e.clock)
 	for _, from := range froms {
-		holder = e.holder.Load()
+		holder := e.holder.Load()
 		if !whole && holder != nil && holder != from && holder != to {
 			_, _, err := holder.w.Commit(ctx, func(k cesium.ChannelKey) bool {
 				return k != e.clock
@@ -293,6 +273,40 @@ func (e *clockEntry) handOff(
 		}
 	}
 	return nil, true, nil
+}
+
+// holders returns the members other than to whose claims held names, the clock's
+// holder first, then in order of subject. It returns false when a holder is no member,
+// and the ready channel of a member whose writer did not open yet.
+func (e *clockEntry) holders(
+	held cesium.HeldError,
+	to *clockMember,
+) ([]*clockMember, <-chan struct{}, bool) {
+	froms := make([]*clockMember, 0, len(held.Holders))
+	for _, h := range held.Holders {
+		s, ok := h.(control.Subject)
+		if !ok {
+			return nil, nil, false
+		}
+		from := e.members[s.Key]
+		switch {
+		case from == nil:
+			return nil, nil, false
+		case from == to:
+			continue
+		case from.w == nil:
+			return nil, from.ready, true
+		}
+		froms = append(froms, from)
+	}
+	holder := e.holder.Load()
+	slices.SortFunc(froms, func(a, b *clockMember) int {
+		if a == holder || b == holder {
+			return boolOrder(b == holder) - boolOrder(a == holder)
+		}
+		return strings.Compare(a.subject.Key, b.subject.Key)
+	})
+	return froms, nil, true
 }
 
 // boolOrder returns 1 for true and 0 for false.
