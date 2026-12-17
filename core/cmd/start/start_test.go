@@ -10,6 +10,7 @@
 package start_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -65,7 +66,13 @@ var _ = Describe("Core", func() {
 			viper.Set(start.FlagSecretsKeyFile, keyFile)
 			core := newCore(cfgs...)
 			errs := runCore(ctx, core)
-			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			select {
+			case <-core.Ready():
+			case err := <-errs:
+				Fail(fmt.Sprintf("the Core stopped before it was ready: %v", err))
+			case <-time.After(startTimeout):
+				Fail("the Core did not become ready")
+			}
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 		}

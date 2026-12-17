@@ -1000,21 +1000,22 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Password) {
 		return nil, err
 	}
-	// The root user is provisioned after the clear, so it logs in with its password
-	// from the start settings.
-	if resetPending {
-		if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Password.NewWriter(tx).ClearHashes(ctx)
-		}); !ok(err, nil) {
-			return nil, err
-		}
-	}
 	if l.User, err = user.OpenService(ctx, user.ServiceConfig{
 		Instrumentation: cfg.Child("user"),
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 	}); !ok(err, l.User) {
 		return nil, err
+	}
+	// A write to a password checks its reference to the user table, so the clear runs
+	// after the user table opens. The root user is provisioned after the clear, so it
+	// logs in with its password from the start settings.
+	if resetPending {
+		if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Password.NewWriter(tx).ClearHashes(ctx)
+		}); !ok(err, nil) {
+			return nil, err
+		}
 	}
 	if err = l.Signals.PublishActions(
 		ctx,
