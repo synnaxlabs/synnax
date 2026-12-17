@@ -1153,7 +1153,7 @@ var _ = Describe("Writer", func() {
 			cfg := idle(false)
 			cfg.Inheriting = true
 			w := open(cfg)
-			Expect(first.HandTo(ctx, w)).To(BeTrue())
+			Expect(first.HandTo(ctx, w, []uint32{5})).To(BeTrue())
 			Expect(open(clockWriter(200, true, 5)).Close()).To(Succeed())
 			Expect(w.ClaimFrom(ctx, 150)).To(Succeed())
 			Expect(s.OpenWriter(ctx, clockWriter(200, true, 5))).Error().To(held(
@@ -2078,7 +2078,7 @@ var _ = Describe("Writer", func() {
 			"writer", func(ctx SpecContext) {
 			first := committed(false, 5)
 			w := next(120, 5)
-			Expect(first.HandTo(ctx, w)).To(BeTrue())
+			Expect(first.HandTo(ctx, w, []uint32{5})).To(BeTrue())
 			Expect(w.Unclaimed(5)).To(Succeed())
 			Expect(first.Unclaimed(5)).To(held(
 				5,
@@ -2103,28 +2103,38 @@ var _ = Describe("Writer", func() {
 			))
 		})
 
+		It("Should move one key to a writer that does not list it, and keep the others",
+			func(ctx SpecContext) {
+				first := committed(false, 5, 6)
+				w := open(state.WriterConfig{
+					Keys:       []state.WriterKey{{Key: 5, DataType: 4}},
+					Clock:      5,
+					Start:      120,
+					Inheriting: true,
+					Holder:     "next",
+				})
+				Expect(first.HandTo(ctx, w, []uint32{6})).To(BeTrue())
+				Expect(first.Unclaimed(5)).To(Succeed())
+				Expect(first.Unclaimed(6)).To(MatchError(
+					ContainSubstring("held by another writer"),
+				))
+				Expect(w.Unclaimed(5)).To(MatchError(
+					ContainSubstring("held by another writer"),
+				))
+				Expect(w.HandTo(ctx, first, []uint32{6})).To(BeTrue())
+				Expect(first.Unclaimed(6)).To(Succeed())
+			})
+
 		DescribeTable(
 			"Should move nothing",
 			func(ctx SpecContext, setup func() (*state.Writer, *state.Writer)) {
 				first, w := setup()
-				Expect(first.HandTo(ctx, w)).To(BeFalse())
+				Expect(first.HandTo(ctx, w, []uint32{5})).To(BeFalse())
 				Expect(first.Unclaimed(5)).To(Succeed())
 			},
-			Entry(
-				"from a writer that holds a pin",
+			Entry("from a writer that does not claim the key",
 				func() (*state.Writer, *state.Writer) {
-					first := open(state.WriterConfig{
-						Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
-						Clock: 5,
-						Start: 100,
-					})
-					Expect(first.TakeClock(context.Background(), 120, 4)).To(Succeed())
-					return first, next(130, 5, 6)
-				},
-			),
-			Entry("to a writer that does not write a key of the writer",
-				func() (*state.Writer, *state.Writer) {
-					return committed(false, 5, 6), next(120, 5)
+					return committed(false, 6), next(120, 5)
 				},
 			),
 			Entry("to a writer that claims a key of the writer",
@@ -2139,12 +2149,6 @@ var _ = Describe("Writer", func() {
 					return committed(true, 5), next(120, 5)
 				},
 			),
-			Entry(
-				"with a segment that does not end before the start of the next writer",
-				func() (*state.Writer, *state.Writer) {
-					return committed(false, 5), next(50, 5)
-				},
-			),
 		)
 
 		DescribeTable(
@@ -2156,21 +2160,8 @@ var _ = Describe("Writer", func() {
 				refusal types.GomegaMatcher,
 			) {
 				first, w := setup()
-				Expect(first.HandTo(ctx, w)).Error().To(refusal)
+				Expect(first.HandTo(ctx, w, []uint32{5})).Error().To(refusal)
 			},
-			Entry("a start inside stored data that the writer committed after the "+
-				"open of the next writer", func() (*state.Writer, *state.Writer) {
-				first := committed(false, 5)
-				w := next(120, 5)
-				Expect(
-					first.Commit(nil, commit(2, n, 2, 115, 125, slot(id, 32))),
-				).Error().
-					To(Succeed())
-				return first, w
-			}, SatisfyAll(
-				conflict(),
-				MatchError(ContainSubstring("inside its stored data from 100 to 125")),
-			)),
 			Entry(
 				"a key with a live delete intent",
 				func() (*state.Writer, *state.Writer) {
@@ -2194,12 +2185,115 @@ var _ = Describe("Writer", func() {
 			moved := make(chan bool, 1)
 			go func() {
 				defer GinkgoRecover()
-				moved <- MustSucceed(first.HandTo(ctx, w))
+				moved <- MustSucceed(first.HandTo(ctx, w, []uint32{5}))
 			}()
 			Consistently(moved, 50*time.Millisecond).ShouldNot(Receive())
 			Expect(d.Release()).To(Succeed())
 			Eventually(moved).Should(Receive(BeTrue()))
 		})
+	})
+
+	Describe("ClaimFree", func() {
+		BeforeEach(func() { start(head(5, 3)) })
+		inheriting := func(start int64, keys ...uint32) *state.Writer {
+			GinkgoHelper()
+			cfg := clockWriter(start, false, keys...)
+			cfg.Inheriting = true
+			return open(cfg)
+		}
+
+		It("Should claim a key that its holder released, with its open segment, from "+
+			"the end of the last commit of the holder", func(ctx SpecContext) {
+			first := open(clockWriter(100, false, 5))
+			w := inheriting(100, 5)
+			id := MustSucceed(first.NewSegment(5))
+			n := MustSucceed(first.NewAlignment())
+			Expect(first.Commit(nil, commit(2, n, 0, 100, 110, slot(id, 16)))).Error().
+				To(Succeed())
+			Expect(first.Close()).To(Succeed())
+			Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+			Expect(w.Unclaimed(5)).To(Succeed())
+			seg := MustBeOk(MustSucceed2(w.Held(5)))
+			Expect(seg.ID).To(Equal(id))
+			Expect(s.OpenWriter(ctx, clockWriter(200, false, 5))).Error().To(held(
+				5,
+				telem.TimeRange{Start: 111, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+				false,
+				BeNil(),
+			))
+		})
+
+		It("Should leave a key that another writer holds, with its refusal", func(
+			ctx SpecContext,
+		) {
+			first := clockWriter(100, false, 5, 6)
+			first.Holder = "first"
+			holder := open(first)
+			w := inheriting(120, 5, 6)
+			Expect(holder.HandTo(ctx, w, []uint32{6})).To(BeTrue())
+			Expect(w.ClaimFree(ctx, []uint32{5})).To(BeEmpty())
+			Expect(w.Unclaimed(5)).To(held(
+				5,
+				telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 120, End: telem.TimeStampMax},
+				false,
+				"first",
+			))
+		})
+
+		It("Should wait for a delete that the claim reaches", func(ctx SpecContext) {
+			first := open(clockWriter(100, false, 5))
+			w := inheriting(50, 5)
+			Expect(first.Close()).To(Succeed())
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 60, 70))
+			claimed := make(chan []uint32, 1)
+			go func() {
+				defer GinkgoRecover()
+				claimed <- MustSucceed(w.ClaimFree(ctx, []uint32{5}))
+			}()
+			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			Eventually(claimed).Should(Receive(Equal([]uint32{5})))
+		})
+
+		It("Should refuse a key with a live delete intent", func(ctx SpecContext) {
+			first := open(clockWriter(100, false, 5))
+			w := inheriting(120, 5)
+			Expect(first.Close()).To(Succeed())
+			durable(&log.Intent{Key: 5})
+			Expect(w.ClaimFree(ctx, []uint32{5})).Error().To(SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(ContainSubstring("key 5 has a delete intent")),
+			))
+		})
+	})
+
+	Describe("ClockHeld", func() {
+		It(
+			"Should return the refusal of a take of the clock only while another writer "+
+				"holds it",
+			func() {
+				start(head(5, 3))
+				cfg := clockWriter(100, false, 5)
+				cfg.Holder = "clock"
+				clock := open(cfg)
+				data := open(state.WriterConfig{
+					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock: 5,
+					Start: 100,
+				})
+				Expect(MustSucceed(data.ClockHeld(120))).To(held(
+					5,
+					telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+					telem.TimeRange{Start: 120, End: telem.TimeStampMax},
+					false,
+					"clock",
+				))
+				Expect(clock.Close()).To(Succeed())
+				Expect(data.ClockHeld(120)).To(Succeed())
+			},
+		)
 	})
 
 	Describe("TakeClock", func() {

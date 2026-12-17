@@ -1940,7 +1940,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				Holder:     "next",
 				Inheriting: true,
 			}))
-			Expect(db.Handoff(ctx, w, next)).To(Succeed())
+			Expect(db.Handoff(ctx, idx, w, next)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
 			tr := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, tr)).

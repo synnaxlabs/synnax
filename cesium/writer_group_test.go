@@ -120,7 +120,7 @@ var _ = Describe("Writer groups", func() {
 		cfg.Start = 10*telem.SecondTS + 1
 		cfg.Inheriting = true
 		to := MustSucceed(db.OpenWriter(ctx, cfg))
-		Expect(db.Handoff(ctx, from, to)).To(Succeed())
+		Expect(db.Handoff(ctx, index, from, to)).To(Succeed())
 		Expect(from.Close(ctx)).To(Succeed())
 		write(to, 11, 2)
 		Expect(to.Close(ctx)).To(Succeed())
@@ -396,15 +396,38 @@ var _ = Describe("Writer groups", func() {
 				To(Equal(telem.NewSeriesV[int64](-1, -2).Data))
 		})
 
-		It("Should refuse a handoff", func(ctx SpecContext) {
-			from := MustSucceed(db.OpenWriter(ctx, both()))
-			cfg := both()
-			cfg.Inheriting = true
-			to := MustSucceed(db.OpenWriter(ctx, cfg))
-			Expect(db.Handoff(ctx, from, to)).
-				To(beMarked(cesium.ErrHandoffRefused))
-			Expect(to.Close(ctx)).To(Succeed())
-			Expect(from.Close(ctx)).To(Succeed())
-		})
+		It("Should hand off one clock, and keep the uncommitted samples of the other",
+			func(ctx SpecContext) {
+				from := MustSucceed(db.OpenWriter(ctx, both()))
+				mustWrite(ctx, from, telem.MultiFrame(
+					[]cesium.ChannelKey{index, data, index2, data2},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10),
+						telem.NewSeriesV[int64](1),
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](-1, -2),
+					},
+				))
+				cfg := both()
+				cfg.Inheriting = true
+				to := MustSucceed(db.OpenWriter(ctx, cfg))
+				Expect(db.Handoff(ctx, index, from, to)).To(Succeed())
+				Expect(read(ctx, data)).To(Equal(telem.NewSeriesV[int64](1).Data))
+				Expect(read(ctx, data2)).To(BeEmpty())
+				mustWrite(ctx, to, telem.MultiFrame(
+					[]cesium.ChannelKey{index, data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(12),
+						telem.NewSeriesV[int64](2),
+					},
+				))
+				MustSucceed2(to.Commit(ctx, nil))
+				MustSucceed2(from.Commit(ctx, nil))
+				Expect(from.Close(ctx)).To(Succeed())
+				Expect(to.Close(ctx)).To(Succeed())
+				Expect(read(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+				Expect(read(ctx, data2)).
+					To(Equal(telem.NewSeriesV[int64](-1, -2).Data))
+			})
 	})
 })
