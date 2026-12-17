@@ -59,7 +59,7 @@ func (f OldFS) Stat(name string) (xfs.FileInfo, error) {
 // N.domain exists, because Open then reads N.domain, and N.domain_temp can hold the
 // only copy of bytes that an undo of the conversion needs.
 func (f OldFS) Remove(name string) error {
-	ok, err := f.FS.Exists(name)
+	ok, err := f.Exists(name)
 	if err != nil {
 		return err
 	}
