@@ -11,6 +11,7 @@ import "@/schematic/DimensionGrips.css";
 
 import { schematic } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
+import { Tooltip as LyraTooltip } from "@synnaxlabs/lyra/tooltip";
 import { box, direction, xy } from "@synnaxlabs/x";
 import {
   Position,
@@ -36,6 +37,7 @@ import {
   usePinned,
   useSingleDispatch,
 } from "@/schematic/queries";
+import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
 
 interface Target extends Measurement {
@@ -119,30 +121,33 @@ const Grip = ({
   const { x, y } = node.internals.positionAbsolute;
   const label = Grid.resizeLabel(target);
   return (
-    <div
-      className={CSS.cls(
-        CSS.B("dimension-grip"),
-        Cursor.DRAG_CLASS,
-        "nodrag",
-        "nopan",
-        highlighted && CSS.BM("dimension-grip", "highlighted"),
-      )}
-      data-dimension-node={key}
-      data-dimension={grip.key}
-      title={dragging ? undefined : label}
-      style={{
-        left: dx + zoom * (x + (width * at.left) / 100),
-        top: dy + zoom * (y + (height * at.top) / 100),
-        cursor: horizontal ? "ew-resize" : "ns-resize",
-      }}
-      onPointerEnter={() => onHover(grip.key)}
-      onPointerLeave={() => {
-        if (!dragging) onHover();
-      }}
-      onPointerDown={start}
-    >
-      {dragging && <Grid.Readout anchor={anchor} label={label} />}
-    </div>
+    <LyraTooltip.Dialog hide={dragging}>
+      <Tooltip.ReadoutText label={label} />
+      <div
+        className={CSS.cls(
+          CSS.B("dimension-grip"),
+          Cursor.DRAG_CLASS,
+          "nodrag",
+          "nopan",
+          highlighted && CSS.BM("dimension-grip", "highlighted"),
+        )}
+        data-dimension-node={key}
+        data-dimension={grip.key}
+        aria-label={label}
+        style={{
+          left: dx + zoom * (x + (width * at.left) / 100),
+          top: dy + zoom * (y + (height * at.top) / 100),
+          cursor: horizontal ? "ew-resize" : "ns-resize",
+        }}
+        onPointerEnter={() => onHover(grip.key)}
+        onPointerLeave={() => {
+          if (!dragging) onHover();
+        }}
+        onPointerDown={start}
+      >
+        {dragging && <Grid.Readout anchor={anchor} label={label} />}
+      </div>
+    </LyraTooltip.Dialog>
   );
 };
 

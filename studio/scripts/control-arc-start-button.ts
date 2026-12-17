@@ -16,7 +16,7 @@ import { AUTOMATION, channels, createTankIndex } from "./common/press-sequence";
 
 const PROGRAM = `import time
 
-sequence press {
+sequence press() {
     stage pressurize {
         1 -> press_stage
         1 -> press_vlv_cmd
@@ -34,7 +34,7 @@ sequence press {
     0 -> press_stage
 }
 
-start_cmd == 1 => press
+start_cmd == 1 => press()
 `;
 
 const STAGES = ["Idle", "Pressurizing", "Holding", "Venting"];

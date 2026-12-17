@@ -108,10 +108,13 @@ line.
   `edition`: order and edition come from the nav.
 - Docs for an unreleased feature merge to `main` and show only on the `next` site.
 - Every page is in the nav. `check-site` fails an orphan page.
-- Tabs: `Client.Tabs` (slots `console`, `python`, `typescript`, `arc`; `exclude` to drop
-  one), `Platform.Tabs` (slots `Linux`, `Windows`, `macOS`, `Docker`). The Arc tab shows
-  only in blocks that fill its `arc` slot. A page with an Arc tab lists `arc` in its
-  `clients` front matter.
+- Tabs: `Client.Tabs` (slots `console`, `python`, `typescript`, `arc`), `Platform.Tabs`
+  (slots `Linux`, `Windows`, `macOS`, `Docker`). The Arc tab shows only in blocks that
+  fill its `arc` slot. The page picker offers the clients that the slots of a page fill,
+  so a page has no `clients` front matter. A `Client.Tabs` block that leaves out
+  Console, Python, or TypeScript gives the reason with
+  `unavailable={{ console: "The Console cannot import samples." }}`, not `exclude`.
+  `check-site` warns on a block that leaves one out with no reason.
 - OS tabs always use `Platform.Tabs` or `Driver.Tabs`, never a hand-built `Tabs` with OS
   names.
 - `Note.Note` variants are `info`, `warning`, and `error` only. Use notes rarely.

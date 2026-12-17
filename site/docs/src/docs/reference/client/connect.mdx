@@ -4,7 +4,6 @@ description:
   "Connect and authenticate a Python or TypeScript client with a Synnax Core: connect to
   Synnax Desktop, log in with arguments, an API key, or sy login, use TLS or a proxy,
   and close the client."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -624,19 +623,19 @@ const client = new Synnax({
 });
 ```
 
-In Node.js and Bun, the client then trusts only that CA. In Node.js, a certificate that
-the operating system trusts needs no `caCert`. Bun and Deno do not read the operating
-system store.
+In Node.js and Bun, the client then trusts only that CA. In Deno, the client also trusts
+the default certificates of Deno. In Node.js, a certificate that the operating system
+trusts needs no `caCert`. Bun and Deno do not read the operating system store.
 
-`caCert` works in Node.js and Bun. In Deno, leave out `caCert` and give Deno the CA file
-with `--cert /path/to/ca.crt` or `DENO_CERT`. In Deno, `SYNNAX_CLIENT_CA_CERT` turns on
-TLS, but the client does not read the file. Set `DENO_CERT` to the same file. Deno does
-not expand `~`, so give both variables an absolute path:
+In Deno, `caCert` needs Deno 2.5.1 or later. To let the client read the file at
+`SYNNAX_CLIENT_CA_CERT`, give Deno the `--allow-read` flag:
 
 ```bash
 export SYNNAX_CLIENT_CA_CERT="$HOME/ca.crt"
-export DENO_CERT="$SYNNAX_CLIENT_CA_CERT"
+deno run --allow-net --allow-env --allow-read="$SYNNAX_CLIENT_CA_CERT" app.ts
 ```
+
+Without the flag, the client throws a `ValidationError` that names it.
 
 A browser or an Electron renderer cannot use `caCert`, and the client throws a
 `ValidationError` there.
@@ -898,6 +897,26 @@ The two processes share its connections, and requests fail.
 
 <Divider.Divider x />
 
+## Package a Python app with PyInstaller
+
+[PyInstaller](https://pyinstaller.org) turns a script that uses the Python client into
+an app that runs on a computer with no Python:
+
+```bash
+pip install pyinstaller
+pyinstaller app.py
+```
+
+The client needs no hidden imports, metadata flags, or hooks. Build the app on each
+operating system that it must run on.
+
+The app finds its Core in the same way as a script. On a computer with no saved login,
+set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY`, or pass the options to
+`sy.Synnax()`. Do not put an API key in the code of an app that you share: a person who
+has the app can read it.
+
+<Divider.Divider x />
+
 ## Python warnings and errors
 
 The Python client reports problems in three ways.
@@ -949,6 +968,9 @@ except sy.Unreachable as e:
 except sy.Timeout as e:
     print(f"The Core did not answer: {e}")
 ```
+
+An async iterator raises `sy.StreamClosed` when you read from it after it closes. See
+[Iterate with asyncio in Python](/reference/client/read-data#iterate-with-asyncio-in-python).
 
 <Divider.Divider x />
 
@@ -1072,7 +1094,10 @@ A Node.js script does not exit until you close the client.
 </Field.Item>
 
 <Field.Item name="max_retries" id="python-max-retries" type="int" default="3">
-  How many times to retry a request that fails to reach the Core.
+  How many times to retry a request that fails to reach the Core. When the connection
+  does not open, the client waits 1 second before each retry, so by default a refused
+  connection fails after about 3 seconds. This includes the login when you create the
+  client. Use 0 to fail at once.
 </Field.Item>
 
 <Field.Item
@@ -1163,9 +1188,9 @@ A Node.js script does not exit until you close the client.
 <Field.Item name="caCert" id="typescript-ca-cert" type="string">
   The PEM text of the CA certificate that signs the certificate of the Core. With
   `caCert` and `insecure` set to true, the client throws an error. In Node.js and Bun,
-  the client trusts only that CA. With no `caCert` and no `insecure`, the default is the
-  text of the file at `SYNNAX_CLIENT_CA_CERT`. Node.js and Bun only. In Deno, use
-  `--cert` or `DENO_CERT`.
+  the client trusts only that CA. In Deno, it also trusts the default certificates of
+  Deno. With no `caCert` and no `insecure`, the default is the text of the file at
+  `SYNNAX_CLIENT_CA_CERT`. Not for a browser or an Electron renderer.
 </Field.Item>
 
 <Field.Item name="tlsProxy" id="typescript-tls-proxy" type="string">
