@@ -123,8 +123,6 @@ class AuthoritySchematicOverride(ArcCase, ConsoleCase):
 
     def teardown(self) -> None:
         if self._schematic_controlled and self._schematic is not None:
-            try:
+            with self._try_to("release schematic control"):
                 self._schematic.release_control()
-            except Exception as e:
-                self.fail(f"Failed to release schematic control: {e}")
         super().teardown()
