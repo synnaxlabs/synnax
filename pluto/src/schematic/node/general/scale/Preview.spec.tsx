@@ -7,13 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { schematic } from "@synnaxlabs/client";
+import { color } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { assert, describe, expect, it } from "vitest";
 
-import { Scale } from "@/schematic/node/general/scale/Primitive";
+import { Scale } from "@/schematic/node/general/scale";
 
-const renderScale = (levelHidden?: boolean): SVGSVGElement => {
-  const { container } = render(<Scale levelHidden={levelHidden} axisColor="#FF0000" />);
+const renderPreview = (levelHidden: boolean): SVGSVGElement => {
+  const config = schematic.scaleNodeConfigZ.parse({
+    variant: "scale",
+    levelHidden,
+    axisColor: { type: "fixed", value: color.construct("#FF0000") },
+  });
+  const { container } = render(<Scale.spec.Preview {...config} />);
   const svg = container.querySelector("svg");
   assert(svg != null);
   return svg;
@@ -24,15 +31,15 @@ const axisLines = (svg: SVGSVGElement): Element[] =>
     (l) => l.getAttribute("x1") === l.getAttribute("x2"),
   );
 
-describe("Scale", () => {
+describe("Scale.spec.Preview", () => {
   it("should draw the bar and its level when the level shows", () => {
-    const svg = renderScale();
+    const svg = renderPreview(false);
     expect(svg.querySelectorAll("rect")).toHaveLength(2);
     expect(axisLines(svg)).toHaveLength(0);
   });
 
   it("should draw only an axis line in the axis color when the level is hidden", () => {
-    const svg = renderScale(true);
+    const svg = renderPreview(true);
     expect(svg.querySelectorAll("rect")).toHaveLength(0);
     const axis = axisLines(svg);
     expect(axis).toHaveLength(1);
