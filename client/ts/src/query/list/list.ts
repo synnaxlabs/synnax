@@ -13,7 +13,6 @@ import {
   errors,
   map,
   type record,
-  timer,
   type TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
@@ -22,7 +21,13 @@ import { DisconnectedError, InternalError, ValidationError } from "@/errors";
 import { isOffline } from "@/query/offline";
 import { hash, type Trigger } from "@/query/query";
 import { Retries } from "@/query/retry";
-import { membership, type Predicate, project, type Projected } from "@/query/selection";
+import {
+  membership,
+  type Predicate,
+  project,
+  type Projected,
+  Selection,
+} from "@/query/selection";
 import { space } from "@/query/space";
 import {
   type Answer,
@@ -152,43 +157,6 @@ interface Seen {
   versions: number[];
   /** Null while the stream does not maintain the tables. */
   epoch: number | null;
-}
-
-// The Core can answer before a link changes and deliver the page after the change.
-class Selection {
-  invalid = false;
-  readonly stop = new AbortController();
-  readonly signal: AbortSignal;
-
-  constructor(
-    readonly growing: boolean,
-    signal?: AbortSignal,
-  ) {
-    this.signal =
-      signal == null ? this.stop.signal : AbortSignal.any([signal, this.stop.signal]);
-  }
-
-  static async wait<T>(result: Promise<T>, signal: AbortSignal): Promise<T> {
-    const { promise, reject } = Promise.withResolvers<never>();
-    const abort = () => reject(signal.reason);
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort);
-    try {
-      return await Promise.race([result, promise]);
-    } finally {
-      signal.removeEventListener("abort", abort);
-      signal.throwIfAborted();
-    }
-  }
-
-  async delay(): Promise<void> {
-    const pause = timer.start(space.DEFAULT_DEBOUNCE);
-    try {
-      await Selection.wait(pause.expired, this.signal);
-    } finally {
-      pause.cancel();
-    }
-  }
 }
 
 interface Entry<Q, K extends record.Key, D extends Data, V, C> {
@@ -566,7 +534,7 @@ export class Lists<
         if (pending?.invalid === true) {
           if (background) return this.scheduleRefetch(entry);
           // The explicit read owns the queue. Coalesce each wave before asking again.
-          await pending.delay();
+          await pending.delay(space.DEFAULT_DEBOUNCE);
           pending.invalid = false;
           after = null;
           continue;

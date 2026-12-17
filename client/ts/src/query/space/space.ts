@@ -20,6 +20,7 @@ import {
 
 import {
   AuthError,
+  DisconnectedError,
   ExpiredLicenseError,
   InternalError,
   MissingLicenseError,
@@ -35,7 +36,14 @@ import {
   type Trigger,
 } from "@/query/query";
 import { Retries } from "@/query/retry";
-import { membership, type Predicate, project, type Projected } from "@/query/selection";
+import {
+  type Attempt,
+  membership,
+  type Predicate,
+  project,
+  type Projected,
+  Selection,
+} from "@/query/selection";
 import { isChange, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 
@@ -219,6 +227,7 @@ interface Query<
   pendingRechecks?: Set<K>;
   /** Counts fetches and resets. A refetch applies only while it is the newest. */
   generation: number;
+  attempt?: Attempt;
   /** Keys rechecked while a refetch is in flight, replayed over its answer. Set only
    *  while the refetch of the current generation is in flight. */
   refetchRechecks?: Set<K>;
@@ -276,7 +285,9 @@ export class Space<
     object,
     Map<string, { versions: number[]; value: D }>
   >();
-  private readonly config: Config<P, D, K, V>;
+  private readonly config: Config<P, D, K, V> & {
+    fetch: (params: P, options?: FetchOptions, attempt?: Attempt) => Promise<K[]>;
+  };
   private readonly hooks: Hooks & {
     onError: NonNullable<Hooks["onError"]>;
   };
@@ -490,6 +501,8 @@ export class Space<
       query.refetchOnSettle = false;
       query.refetchRechecks = undefined;
       query.retries.reset();
+      if (query.attempt != null) query.attempt.invalid = true;
+      query.attempt = undefined;
       query.state = { variant: "unfetched" };
       query.composed = undefined;
       query.generation++;
@@ -517,6 +530,7 @@ export class Space<
       this.sweepTimer = undefined;
     }
     this.queries.forEach((query) => {
+      query.attempt?.stop.abort(new DisconnectedError("The client is closed."));
       this.teardownQuery(query);
       query.handlers.clear();
     });
@@ -789,6 +803,13 @@ export class Space<
     );
   }
 
+  private begin(query: Query<P, K, D, V>, options?: FetchOptions): Attempt | undefined {
+    if (this.config.single !== true || !this.selected(query.params)) return;
+    if (query.attempt != null) query.attempt.invalid = true;
+    query.attempt = new Selection(false, options?.signal);
+    return query.attempt;
+  }
+
   private fetch(query: Query<P, K, D, V>, options?: FetchOptions): Promise<D> {
     // This fetch covers what a pending refetch would confirm, and a refetch that fails
     // during this fetch would replace its loading state.
@@ -800,35 +821,66 @@ export class Space<
     query.refetchRechecks = undefined;
     const basis = this.basis();
     query.generation++;
-    const promise = this.config.fetch(query.params, options).then(
-      (keys) => {
-        if (query.state !== loading && this.selected(query.params)) {
-          if (query.state.variant === "loading") return query.state.promise;
-          if (query.state.variant === "error") throw query.state.error;
+    const attempt = this.begin(query, options);
+    const fail = (reason: unknown): never => {
+      const error = errors.fromUnknown(reason);
+      this.settle(query, loading, { variant: "error", error }, basis);
+      if (attempt != null && query.attempt === attempt) {
+        query.attempt = undefined;
+        if (attempt.signal.aborted && query.handlers.size > 0)
+          this.scheduleRefetch(query);
+      }
+      attempt?.signal.throwIfAborted();
+      throw error;
+    };
+    const current = (): D | Promise<D> => {
+      const { state } = query;
+      if (state !== loading) {
+        if (state.variant === "loading") return state.promise;
+        if (state.variant === "error") throw state.error;
+        if (state.variant === "ready") return this.composedOf(query, state.keys);
+      }
+      return this.fetch(query, options);
+    };
+    const read =
+      attempt == null
+        ? this.config.fetch(query.params, options)
+        : Selection.wait(
+            this.config.fetch(query.params, options, attempt),
+            attempt.signal,
+          );
+    const promise = read.then((keys) => {
+      if (query.state !== loading && this.selected(query.params)) {
+        if (attempt != null) return current();
+        if (query.state.variant === "loading") return query.state.promise;
+        if (query.state.variant === "error") throw query.state.error;
+      }
+      if (attempt != null) {
+        if (attempt.invalid) return attempt.delay(DEFAULT_DEBOUNCE).then(current, fail);
+        query.attempt = undefined;
+        try {
+          attempt.check?.();
+        } catch (error) {
+          return fail(error);
         }
-        query.retries.reset();
-        if (this.deletedWhileFetched(keys)) {
-          this.settle(query, loading, { variant: "deleted", key: keys[0] }, basis);
-          throw new NotFoundError(`${this.config.name} was deleted`);
-        }
-        if (query.state === loading && this.missedWhileFetched(keys)) {
-          query.state = { variant: "unfetched" };
-          return this.fetch(query, options);
-        }
-        this.settle(query, loading, { variant: "ready", keys }, basis);
-        // The settle drains membership changes that raced the fetch, so the answer
-        // comes off the query: the keys the fetch returned are already stale. A drain
-        // that leaves the query unfetched asks the server again.
-        const { state } = query;
-        if (state.variant === "unfetched") return this.fetch(query, options);
-        return this.composedOf(query, state.variant === "ready" ? state.keys : keys);
-      },
-      (reason: unknown) => {
-        const error = errors.fromUnknown(reason);
-        this.settle(query, loading, { variant: "error", error }, basis);
-        throw error;
-      },
-    );
+      }
+      query.retries.reset();
+      if (this.deletedWhileFetched(keys)) {
+        this.settle(query, loading, { variant: "deleted", key: keys[0] }, basis);
+        throw new NotFoundError(`${this.config.name} was deleted`);
+      }
+      if (query.state === loading && this.missedWhileFetched(keys)) {
+        query.state = { variant: "unfetched" };
+        return this.fetch(query, options);
+      }
+      this.settle(query, loading, { variant: "ready", keys }, basis);
+      // The settle drains membership changes that raced the fetch, so the answer
+      // comes off the query: the keys the fetch returned are already stale. A drain
+      // that leaves the query unfetched asks the server again.
+      const { state } = query;
+      if (state.variant === "unfetched") return this.fetch(query, options);
+      return this.composedOf(query, state.variant === "ready" ? state.keys : keys);
+    }, fail);
     const loading: QueryState<K, D> = { variant: "loading", promise, basis };
     query.state = loading;
     return promise;
@@ -874,10 +926,27 @@ export class Space<
     const generation = ++query.generation;
     const rechecks = new Set<K>();
     query.refetchRechecks = rechecks;
+    const attempt = this.begin(query);
     let keys: K[];
     try {
-      keys = await this.config.fetch(query.params);
+      keys =
+        attempt == null
+          ? await this.config.fetch(query.params)
+          : await this.config.fetch(query.params, undefined, attempt);
+      if (attempt != null) {
+        if (query.attempt !== attempt || this.closed) return;
+        query.attempt = undefined;
+        if (attempt.invalid) {
+          query.refetchRechecks = undefined;
+          query.refetchOnSettle = false;
+          if (query.handlers.size === 0) this.markStale(query);
+          else this.scheduleRefetch(query);
+          return;
+        }
+        attempt.check?.();
+      }
     } catch (reason) {
+      if (attempt != null && query.attempt === attempt) query.attempt = undefined;
       if (query.refetchRechecks === rechecks) query.refetchRechecks = undefined;
       if (query.generation !== generation) return;
       const error = errors.fromUnknown(reason);
@@ -1115,12 +1184,16 @@ export class Space<
           );
         }),
       );
-      triggers?.forEach((t) =>
+      triggers?.forEach((t: Trigger<P, K> & Predicate<P>) =>
         teardown.push(
           t.attach(
             params,
             (result) => {
-              if (result === "refetch") return this.scheduleRefetch(query);
+              if (result === "refetch") {
+                if (query.attempt != null && t[membership]?.(params) === true)
+                  query.attempt.invalid = true;
+                return this.scheduleRefetch(query);
+              }
               if (t.contentOnly !== true) this.scheduleRefetch(query);
               this.touchMembers(query, result);
             },

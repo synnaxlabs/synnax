@@ -14,7 +14,7 @@ import { NotFoundError, ValidationError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import type { list } from "@/query/list";
 import type { Live, Retrieves, Trigger } from "@/query/query";
-import { project, type Projected } from "@/query/selection";
+import { type Attempt, project, type Projected } from "@/query/selection";
 import { type Answer, answerOf, type Keyed, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 import { util } from "@/util";
@@ -429,22 +429,26 @@ export abstract class Retriever<
     const oneSpace: Retrieves<z.output<Z>, D> = cache.queries<z.output<Z>, D, K, V>({
       name,
       table,
-      fetch: async (query, options) => {
+      fetch: async (query, options, attempt?: Attempt) => {
         const answer = await table.track(async (since) => {
           const result = answerOf(await fetch(query, options));
-          table.ingest(result.records, { since, seq: result.seq });
+          if (!attempt?.invalid && !attempt?.signal.aborted)
+            table.ingest(result.records, { since, seq: result.seq });
           return result;
         });
         const { where, searchTerm } = narrow.isObject(query) ? query : {};
-        util.checkForMultipleOrNoResults(
-          name,
-          {
-            where: narrow.isObject(where) ? where : undefined,
-            searchTerm: typeof searchTerm === "string" ? searchTerm : undefined,
-          },
-          answer.records,
-          true,
-        );
+        const check = () =>
+          util.checkForMultipleOrNoResults(
+            name,
+            {
+              where: narrow.isObject(where) ? where : undefined,
+              searchTerm: typeof searchTerm === "string" ? searchTerm : undefined,
+            },
+            answer.records,
+            true,
+          );
+        if (attempt == null) check();
+        else attempt.check = check;
         return memberKeys<K, V>(answer);
       },
       compose: (records, q) => compose(records[0], q),
