@@ -98,10 +98,11 @@ var _ = Describe("Committed.Cut", func() {
 	createStrings := func() (segment.Committed, []byte) {
 		GinkgoHelper()
 		// An empty sample precedes the pointer. Its second length straddles two blocks.
-		data := make([]byte, block-2)
+		data := make([]byte, block+5)
 		binary.LittleEndian.PutUint32(data[4:], block-10)
-		data = binary.LittleEndian.AppendUint32(data, 3)
-		return createSegment(telem.StringT, append(data, "abc"...))
+		binary.LittleEndian.PutUint32(data[block-2:], 3)
+		copy(data[block+2:], "abc")
+		return createSegment(telem.StringT, data)
 	}
 
 	It("stops before a split length without reading the missing block", func() {

@@ -356,9 +356,9 @@ func (e *engine) retryRestart(
 			timer.Stop()
 			return nil
 		case <-wake:
-			if ctx.Err() != nil {
-				return nil
-			}
+		}
+		if ctx.Err() != nil {
+			break
 		}
 		if err := p.r.restart(p.records); err != nil {
 			if errors.Is(err, log.ErrSyncFailed) || errors.Is(err, errRestartSize) {

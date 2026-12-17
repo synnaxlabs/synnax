@@ -74,7 +74,7 @@ var _ = Describe("Checking committed tail damage", func() {
 			s, data := createTail(dt, size)
 			r := &firstTailFault{ReaderAt: bytes.NewReader(data), offset: offset}
 			from, damaged, fullFailed, err := s.Damage(segment.NewReader(nil), r)
-			Expect(err).To(Succeed())
+			Expect(err).NotTo(HaveOccurred())
 			Expect(damaged).To(BeFalse())
 			Expect(fullFailed).To(BeFalse())
 			Expect(from).To(BeZero())
@@ -97,7 +97,7 @@ var _ = Describe("Checking committed tail damage", func() {
 				segment.NewReader(nil),
 				bytes.NewReader(data),
 			)
-			Expect(err).To(Succeed())
+			Expect(err).NotTo(HaveOccurred())
 			Expect(damaged).To(BeTrue())
 			Expect(start).To(Equal(int64(from)))
 			Expect(fullFailed).To(Equal(preceding))
@@ -116,7 +116,7 @@ var _ = Describe("Checking committed tail damage", func() {
 			segment.NewReader(nil),
 			bytes.NewReader(data),
 		)
-		Expect(err).To(Succeed())
+		Expect(err).NotTo(HaveOccurred())
 		Expect(damaged).To(BeTrue())
 		Expect(fullFailed).To(BeTrue())
 		Expect(from).To(BeZero())
@@ -129,7 +129,7 @@ var _ = Describe("Checking committed tail damage", func() {
 			segment.NewReader(nil),
 			bytes.NewReader(data),
 		)
-		Expect(err).To(Succeed())
+		Expect(err).NotTo(HaveOccurred())
 		Expect(damaged).To(BeFalse())
 		Expect(fullFailed).To(BeFalse())
 	})

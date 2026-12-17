@@ -216,8 +216,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 			db := MustSucceed(cesium.Open(ctx, "db", opts...))
 			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
 			read(ctx, db)
-			_, err := db.OpenWriter(ctx, cfg)
-			Expect(err).To(MatchError(syscall.ENOSPC))
+			Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.ENOSPC))
 			Expect(db.Delete(keys)).To(MatchError(syscall.ENOSPC))
 			Expect(db.DeleteTimeRange(ctx, keys, tr)).To(MatchError(syscall.ENOSPC))
 			invalid := telem.TimeRange{Start: 20, End: 10}

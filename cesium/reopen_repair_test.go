@@ -215,8 +215,8 @@ var _ = Describe("Repair of a short data segment", func() {
 			for _, key := range []uint32{2, 1} {
 				record, ok := MustSucceed2(dec.Next())
 				Expect(ok).To(BeTrue())
-				Expect(record).To(BeAssignableToTypeOf(&log.Tombstone{}))
-				cut := record.(*log.Tombstone)
+				cut, isCut := record.(*log.Tombstone)
+				Expect(isCut).To(BeTrue())
 				Expect(cut.Key).To(Equal(key))
 				Expect(cut.Start).To(Equal(int64(kept + 1)))
 				Expect(cut.End).To(Equal(int64(kept + 2)))
