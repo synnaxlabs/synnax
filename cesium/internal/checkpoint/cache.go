@@ -307,12 +307,16 @@ func (c *Cache) header(f xfs.File, p *namedPart, sector []byte) (Header, error) 
 	return h, nil
 }
 
-func (c *Cache) loadPacked(p *namedPart) (_ []channel, err error) {
+func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 	f, err := c.fs.Open(p.name, os.O_RDONLY)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
+	defer func() {
+		if err = errors.Join(err, f.Close()); err != nil {
+			channels = nil
+		}
+	}()
 	c.mu.Lock()
 	buf := c.mu.spare
 	c.mu.spare = decodeBuffer{}
@@ -356,7 +360,11 @@ func (c *Cache) loadLayout(p *namedPart) (l *partLayout, err error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
+	defer func() {
+		if err = errors.Join(err, f.Close()); err != nil {
+			l = nil
+		}
+	}()
 	sector := make([]byte, sectorSize)
 	l = &partLayout{}
 	if l.h, err = c.header(f, p, sector); err != nil {
@@ -439,7 +447,11 @@ func (c *Cache) loadRecords(
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
+	defer func() {
+		if err = errors.Join(err, f.Close()); err != nil {
+			segs = nil
+		}
+	}()
 	// The record after the last one of key gives the end of its pointer records.
 	next := min(end+1, ss.count)
 	sb, err := c.read(f, l, ss.off+first*segSize, ss.off+next*segSize)
