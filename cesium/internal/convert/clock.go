@@ -754,9 +754,15 @@ func (s *splitter) place(d pointer) (spot, uint32, error) {
 // equal stamps t puts its first samples on t, 1 ns below the start of d and right after
 // the last sample of the pointer before d. So the count from a sure pointer before d
 // that ends where d starts proves the place of d, inside the group or at from. Else d
-// starts at from, and only a stamp at its start makes that sure.
+// starts at from, and that is sure when a stamp is at its start, or when d is whole and
+// starts where index pointer from.k starts, as one write that opened before its first
+// stamp leaves them.
 func (s *splitter) repeats(d pointer, from spot) (placed, error) {
 	at := placed{k: from.k, pos: from.pos, sure: from.first == d.start}
+	if from.pos == 0 && from.k < len(s.c.ptrs) && d.tear == 0 &&
+		d.start == s.c.ptrs[from.k].start {
+		at.sure = true
+	}
 	prev := s.prev
 	if at.sure || from.k == len(s.c.ptrs) || d.start == 0 || !prev.sure ||
 		!prev.counted || prev.filled || prev.d.cut || prev.d.tear > 0 ||

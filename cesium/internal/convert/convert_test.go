@@ -1784,9 +1784,11 @@ var _ = Describe("Read", func() {
 					HaveField("Samples", uint32(2)),
 				)))
 				Expect(warned(onRepeats)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("channel", "data"),
 					HaveKeyWithValue("file", "2/2.domain"),
 					HaveKeyWithValue("samples", uint32(2)),
 					HaveKeyWithValue("bytes", cut),
+					HaveKeyWithValue("stamp", telem.TimeStamp(30).String()),
 				)))
 				Expect(warned(noStamps)).To(BeEmpty())
 			},
@@ -1811,14 +1813,33 @@ var _ = Describe("Read", func() {
 				make([]byte, 4*16),
 				uint32(32),
 			),
-			Entry(
-				"text",
-				telem.StringT,
-				strs("a", "b", "c"),
-				strs("d", "e", "f", "g"),
-				uint32(10),
-			),
 		)
+
+		It("Should read a text file that a write goes on in inside a group of equal "+
+			"stamps as the old layout does", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+			root.pointers(1, old{10, 51, 1, 0, 56})
+			root.channel(data(telem.StringT))
+			// Text has no count without a walk of every sample, so the samples of file
+			// 2 take the stamps from its start on, as v0.62.1 reads them.
+			first, second := strs("a", "b", "c"), strs("d", "e", "f", "g")
+			root.file(2, 1, first)
+			root.file(2, 2, second)
+			root.pointers(
+				2,
+				old{10, 31, 1, 0, uint32(len(first))},
+				old{31, 51, 2, 0, uint32(len(second))},
+			)
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(40)),
+				HaveField("Last", telem.TimeStamp(50)),
+				HaveField("Offset", uint32(0)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(warned(onRepeats)).To(BeEmpty())
+		})
 
 		It("Should start a data file inside a group of equal stamps right after the "+
 			"samples of the file before it when the write started before its first "+

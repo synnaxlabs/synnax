@@ -1782,8 +1782,10 @@ update backup of RFC 0102.
    full clock file, since `core/v0.62.0` refuses the next commit that ends on that
    stamp. A data file can end inside a group of equal stamps at another place than its
    clock file. Its next data pointer then takes the position right after the last sample
-   of the pointer before it, not the first stamp of the group, so no data sample goes
-   and each keeps its stamp.
+   of the pointer before it, not the first stamp of the group. The samples of the next
+   file that lie on that stamp go, with a warning, and the rest keep their own stamps. A
+   text file has no count without a walk of every sample, so its next file takes the
+   stamps from its start on, as `core/v0.62.1` reads it.
 
    The samples of lost stamps at the end of an index pointer go. When the old file gives
    the number of those stamps, the data after them goes on at its own place. A data
