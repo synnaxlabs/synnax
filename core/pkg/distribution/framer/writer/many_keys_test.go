@@ -15,8 +15,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
@@ -182,4 +184,113 @@ var _ = Describe("Clocks of many channels", func() {
 		}
 		Expect(stored(ctx, last)).To(BeZero())
 	})
+})
+
+var _ = Describe("Relayed frames of several clocks", func() {
+	for _, pointerLog := range []bool{false, true} {
+		layout := "the old layout"
+		if pointerLog {
+			layout = "the pointer log"
+		}
+		Context("On "+layout, func() {
+			var (
+				db     *testDB
+				clockA channel.Keys
+				clockB channel.Keys
+			)
+			BeforeEach(func(ctx SpecContext) {
+				db = openTestDB(ctx, fs.NewMem(), pointerLog, alamos.Instrumentation{})
+				newClock := func(data int) channel.Keys {
+					idx := channel.Key(GenerateChannelKey())
+					Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
+					keys := channel.Keys{idx}
+					for range data {
+						key := channel.Key(GenerateChannelKey())
+						Expect(db.CreateChannel(ctx, dataChannel(key, idx))).
+							To(Succeed())
+						keys = append(keys, key)
+					}
+					return keys
+				}
+				clockA, clockB = newClock(2), newClock(2)
+			})
+			open := func(
+				ctx SpecContext,
+				name string,
+				keys channel.Keys,
+				auth control.Authority,
+			) *writer.Writer {
+				GinkgoHelper()
+				w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+					ControlSubject:   control.Subject{Key: name, Name: name},
+					Keys:             keys,
+					Start:            10 * telem.SecondTS,
+					Authorities:      []control.Authority{auth},
+					EnableAutoCommit: new(false),
+					Sync:             new(true),
+				}))
+				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+				return w
+			}
+			// interleaved returns a frame at the stamp s whose keys alternate between
+			// the clocks, with the value of each data channel set to its key.
+			interleaved := func(s telem.TimeStamp) frame.Frame {
+				keys := channel.Keys{
+					clockB[1], clockA[0], clockA[2], clockB[0], clockA[1], clockB[2],
+				}
+				series := make([]telem.Series, len(keys))
+				for i, key := range keys {
+					if key == clockA[0] || key == clockB[0] {
+						series[i] = telem.NewSeriesSecondsTSV(s)
+					} else {
+						series[i] = telem.NewSeriesV(int64(key))
+					}
+				}
+				return frame.NewMulti(keys, series)
+			}
+			relayed := func(ctx SpecContext) frame.Frame {
+				GinkgoHelper()
+				var res relay.Response
+				Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
+				return res.Frame
+			}
+
+			It("Should relay each series of a write of several clocks in the order "+
+				"of the frame", func(ctx SpecContext) {
+				w := open(ctx, "w", append(clockA, clockB...), 100)
+				fr := interleaved(10)
+				Expect(w.Write(fr)).To(BeTrue())
+				out := relayed(ctx)
+				Expect(out.KeysSlice()).To(Equal(fr.KeysSlice()))
+				for i, series := range out.SeriesSlice() {
+					Expect(series.Data).To(Equal(fr.SeriesSlice()[i].Data))
+				}
+				Expect(out.Get(clockA[1]).Series[0].TimeRange.Start).
+					To(Equal(10 * telem.SecondTS))
+			})
+
+			It("Should relay a write of several clocks without the channels of a "+
+				"clock that another session controls", func(ctx SpecContext) {
+				open(ctx, "holder", clockB, 200)
+				w := open(ctx, "w", append(clockA, clockB...), 100)
+				Expect(w.Write(interleaved(10))).To(BeFalse())
+				Expect(relayed(ctx).KeysSlice()).To(Equal(channel.Keys{
+					clockA[0], clockA[2], clockA[1],
+				}))
+			})
+
+			It("Should relay a write that holds one of several clocks", func(
+				ctx SpecContext,
+			) {
+				w := open(ctx, "w", append(clockA, clockB...), 100)
+				fr := frame.NewMulti(clockB, []telem.Series{
+					telem.NewSeriesSecondsTSV(10),
+					telem.NewSeriesV[int64](1),
+					telem.NewSeriesV[int64](2),
+				})
+				Expect(w.Write(fr)).To(BeTrue())
+				Expect(relayed(ctx).KeysSlice()).To(Equal(clockB))
+			})
+		})
+	}
 })
