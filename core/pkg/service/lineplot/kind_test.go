@@ -145,9 +145,8 @@ var _ = Describe("X1 kind", func() {
 				Name:     "unreadable",
 				Channels: lineplot.Channels{X1: &x},
 			}))
-			err := svc.NewWriter(tx).Create(ctx, &plot)
-			Expect(err).To(HaveOccurred())
-			Expect(err).ToNot(MatchError(ContainSubstring("axes.x1.kind")))
+			Expect(svc.NewWriter(tx).Create(ctx, &plot)).
+				To(MatchError(ContainSubstring(undecodable)))
 		})
 
 		It("Should fail a sync whose x1 channel cannot be read", func(
@@ -156,7 +155,8 @@ var _ = Describe("X1 kind", func() {
 			x, _ := createX(ctx)
 			tx := DeferClose(db.OpenTx())
 			corrupt[channel.Key, *channel.Channel](ctx, tx, x)
-			Expect(svc.NewWriter(tx).SyncKinds(ctx, x)).To(HaveOccurred())
+			Expect(svc.NewWriter(tx).SyncKinds(ctx, x)).
+				To(MatchError(ContainSubstring(undecodable)))
 		})
 
 		It("Should fail a sync of all plots when a plot cannot be read", func(
@@ -165,7 +165,8 @@ var _ = Describe("X1 kind", func() {
 			_, plot := createX(ctx)
 			tx := DeferClose(db.OpenTx())
 			corrupt[lineplot.Key, *lineplot.LinePlot](ctx, tx, plot.Key)
-			Expect(svc.NewWriter(tx).SyncAllKinds(ctx)).To(HaveOccurred())
+			Expect(svc.NewWriter(tx).SyncAllKinds(ctx)).
+				To(MatchError(ContainSubstring(undecodable)))
 		})
 	})
 
@@ -265,6 +266,9 @@ var _ = Describe("X1 kind", func() {
 		})
 	})
 })
+
+// undecodable is in the error of a read of a record that corrupt overwrote.
+const undecodable = "all codecs failed to decode"
 
 // corrupt overwrites the stored record of the entry with key in tx, so that a read of
 // the entry fails to decode it.
