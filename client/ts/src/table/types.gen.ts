@@ -92,13 +92,13 @@ const valueCellConfigZSchema = z.object({
   variant: z.literal("value"),
   /** channel is the channel whose value the cell displays. */
   channel: channel.keyZ.default(0),
-  /** rollingAverage is the sample window for rolling-average smoothing. */
-  rollingAverage: z.int32().min(1).default(1),
   /**
-   * precision is the number of decimal places shown. When absent the formatter picks
-   * the precision; zero shows whole numbers.
+   * rollingAverage is the number of samples in the rolling average. 1 shows each sample
+   * as it arrives.
    */
-  precision: z.int32().optional(),
+  rollingAverage: zod.uint16.min(1).default(1),
+  /** precision is the number of decimal places shown, from 0 to 17. Absent shows 2. */
+  precision: zod.uint8.max(17).optional(),
   /** notation is the numeric notation used to format the value. */
   notation: notation.notationZ.default("standard"),
   /** redline is the threshold band mapping applied to the background. */

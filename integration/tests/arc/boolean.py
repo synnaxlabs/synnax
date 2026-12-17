@@ -163,9 +163,9 @@ bool_sel0_in -> select() -> {
 
 // ─────────────────────── bool transition guard ──────────────────────
 
-start_boolean_cmd => bool_seq
+start_boolean_cmd => bool_seq()
 
-sequence bool_seq {
+sequence bool_seq() {
     stage first {
         1 -> bool_seq_ready
         bool_gate => second

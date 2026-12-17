@@ -251,14 +251,25 @@ const edgeRuntime = (): string | undefined => {
   return undefined;
 };
 
+const hasSecureRandom = (): boolean => {
+  const crypto: unknown = Reflect.get(globalThis, "crypto");
+  return typeof crypto === "object" && crypto !== null && "getRandomValues" in crypto;
+};
+
 const checkRuntime = (): void => {
   const edge = edgeRuntime();
-  if (edge == null) return;
-  throw new UnsupportedRuntimeError(
-    `${edge} cannot run the Synnax client. The client keeps a connection open after ` +
-      "a request ends, and this runtime stops that work. Run the client in Node.js, " +
-      `Bun, Deno, or a browser. See ${SUPPORT_DOCS}`,
-  );
+  if (edge != null)
+    throw new UnsupportedRuntimeError(
+      `${edge} cannot run the Synnax client. The client keeps a connection open after ` +
+        "a request ends, and this runtime stops that work. Run the client in Node.js, " +
+        `Bun, Deno, or a browser. See ${SUPPORT_DOCS}`,
+    );
+  if (!hasSecureRandom())
+    throw new UnsupportedRuntimeError(
+      "This runtime has no crypto.getRandomValues, which the Synnax client needs to " +
+        "make keys. In React Native, install react-native-get-random-values and " +
+        "import it before you create the client.",
+    );
 };
 
 /**
@@ -484,7 +495,9 @@ export default class Synnax extends framer.Client {
    * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
    * SYNNAX_CLIENT_INSECURE, SYNNAX_CLIENT_CA_CERT, their deprecated names, and Synnax
    * Desktop do not set insecure or the CA.
-   * @throws {UnsupportedRuntimeError} In Cloudflare Workers or the Vercel Edge runtime.
+   * @throws {UnsupportedRuntimeError} In Cloudflare Workers or the Vercel Edge runtime,
+   * or if the runtime has no crypto.getRandomValues, as in React Native without a
+   * polyfill.
    * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
    * SYNNAX_CLIENT_PORT, SYNNAX_CLIENT_INSECURE, or a deprecated name it reads is not
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
@@ -779,8 +792,12 @@ export default class Synnax extends framer.Client {
    * Awaits the connection becoming usable: success, or warning when the cluster refuses
    * live updates. Idempotent: resolves immediately when already connected.
    * @throws {AuthError} on a definitive credential rejection.
-   * @throws {DisconnectedError} when the cluster cannot be reached after the configured
-   * retry budget, or when the client is closed while waiting.
+   * @throws {Unreachable} when the cluster cannot be reached after the configured retry
+   * budget.
+   * @throws {NoTLS | RequiresTLS | UntrustedCertificate | KeyExchangeRefused} when the
+   * TLS connection to the cluster fails.
+   * @throws {DisconnectedError} when the client is closed before an attempt fails. A
+   * close after a failed attempt throws the error of that attempt.
    * @throws {Error} if the timeout elapses first.
    */
   async connect({ timeout }: ConnectOptions = {}): Promise<connection.Status> {

@@ -251,6 +251,8 @@
 - A port opens a vessel's wall through 5 px fillets, as a tank's does. A flanged port
   meets its line at the seam of its flange pair, as a radar does. A blind port stands 12
   px out of the wall to the seam of its blind flange, as a tank's does.
+- Pipe ends apply to the helium fittings on a cryopump and the nitrogen neck on a cold
+  trap. Both symbols draw their own flanges on the vacuum ports.
 - A cryopump, an ion pump, a leak detector, and a cold head read the pump enumeration
   and click to start and stop. While one runs, a cryopump's arrays frost, an ion pump's
   cells glow, and the leak detector's turbo and the cold head's displacer draw in the
@@ -712,7 +714,8 @@
   comes first, then the handle nearest the grab point.
 - In Partner mode, a handle within one grid step of the line through the handle at the
   other end of its line snaps to that line, off the grid if necessary. A dashed guide
-  shows the match during the drag.
+  shows the match during the drag. For a straight chain of tees, the guide follows the
+  pipe through the tees to the far port.
 - With snap on, an arrow key moves the selection to the next grid line and ⇧ with an
   arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
   key moves one grid step.
@@ -739,9 +742,13 @@
   copy.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
-- A junction shows only its tee grip: a ring on hover, a filled dot when selected. A
-  drag on the tee moves the junction, and every arm stays square. Hover on a tee tints
-  the lines that follow it, in the hover blue of a line.
+- A loose tee shows open pipe arms. Drag it by its body. The first two pipes replace the
+  arms they join. The third pipe hides any unused arm on a block tee.
+- A loose cross shows four open arms. Once a pipe joins it, the cross shows only
+  connected arms, just like a junction formed on a line.
+- The tee grip shows a ring on hover and a filled dot when selected. A drag on the grip
+  moves the junction and keeps the arms square. Hover on a tee tints the lines that
+  follow it in the hover blue of a line.
 - A selected line's end grip sits 16 px back from a tee, so the tee grip shows beside
   it. A drag on the end grip pulls the end off the tee.
 - A pulled end starts from the corners the line shows. A pulled end let go on empty
