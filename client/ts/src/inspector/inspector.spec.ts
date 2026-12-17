@@ -45,6 +45,7 @@ const createVisit = () => {
   const names = vi.fn<inspector.Config["resources"]["read"]>(async () => [holder]);
   const config: inspector.Config = {
     cache,
+    cacheEnabled: true,
     closing: closing.signal,
     bind: (_, notify) => ({ read, close: links.onChange(notify) }),
     resources: { changes, read: names },
@@ -73,6 +74,24 @@ const createVisit = () => {
 };
 
 describe("Channel inspection", () => {
+  it("explains how to inspect a channel when the client cache is disabled", async () => {
+    const { config, notify, read, names } = createVisit();
+    const cache = new query.Cache({ openStreamer: null });
+    onTestFinished(async () => await cache.close());
+    const tools = inspector.createTools({ ...config, cache, cacheEnabled: false });
+    const h = tools.inspectChannel(1, notify);
+    await expect.poll(() => h.current).toBeInstanceOf(Error);
+    const message = "Enable the client cache to inspect channel uses.";
+    expect(h.current).toMatchObject({ message });
+    expect(await h.refresh()).toBeUndefined();
+    expect(await h.refresh(task)).toBeUndefined();
+    expect(h.current).toMatchObject({ message });
+    expect(read).not.toHaveBeenCalled();
+    expect(names).not.toHaveBeenCalled();
+    h.close();
+    expect(h.current).toBeUndefined();
+  });
+
   it("reads both parts on open and replaces even an equal answer on refresh", async () => {
     const { visit, names, read } = createVisit();
     const h = visit();
