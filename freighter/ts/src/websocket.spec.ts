@@ -625,15 +625,20 @@ describe("local server", () => {
     test("should fail a stalled stream with Unreachable", async () => {
       const sent = sendTimedKeepAliveFirst();
       const stream = await dial({}, undefined, keepAlive);
+      const dialed = performance.now();
       await expect(stream.receive()).rejects.toSatisfy(
         (err) =>
           Unreachable.matches(err) &&
           err.message === `stream received no keep-alive for ${TIMEOUT.toString()}` &&
           err.url.port === (server.address() as AddressInfo).port,
       );
-      const elapsed = performance.now() - (await sent);
-      expect(elapsed).toBeGreaterThanOrEqual(TIMEOUT.milliseconds - 50);
-      expect(elapsed).toBeLessThan(TIMEOUT.milliseconds + DETECT_MARGIN.milliseconds);
+      const failed = performance.now();
+      expect(failed - (await sent)).toBeGreaterThanOrEqual(TIMEOUT.milliseconds - 50);
+      // The client gets the keep-alive before dial resolves, so the deadline starts
+      // before dialed.
+      expect(failed - dialed).toBeLessThan(
+        TIMEOUT.milliseconds + DETECT_MARGIN.milliseconds,
+      );
       await expect(stream.send({ id: 0 })).rejects.toThrow(EOF);
     });
 
