@@ -822,7 +822,14 @@ func (p *Plugin) processStruct(
 	} else {
 		p.processFlatFields(&sd, entry, form, table, data)
 	}
-	sd.Refines = lessThanRefines(entry, table) + samplesPerReadRefine(entry)
+	sd.Refines = refines(entry, table)
+	// Zod refuses to omit from a schema with refinements, so a struct that overrides
+	// a field of such a parent replaces the field in place.
+	sd.SafeExtend = sd.HasExtends && len(sd.OmittedFields) > 0 &&
+		lo.SomeBy(form.Extends, func(ref resolution.TypeRef) bool {
+			parent, _, ok := resolution.Dealias(ref, table)
+			return ok && refined(parent, table)
+		})
 	if sd.CoalesceTypeParams {
 		computeCoalescedTypes(&sd)
 	}
@@ -832,6 +839,42 @@ func (p *Plugin) processStruct(
 		data.sharedWhere = data.sharedWhere || sd.Shared == sharedWhere
 	}
 	return sd
+}
+
+// refines returns the Zod refinements and overwrites of the struct t, appended to its
+// object schema. A clamp comes first, so the checks after it see the clamped value.
+func refines(t resolution.Type, table *resolution.Table) string {
+	return clampOverwrites(t, table) + lessThanRefines(t, table) +
+		samplesPerReadRefine(t)
+}
+
+// refined reports whether the schema of the struct t holds a refinement or an
+// overwrite, its own or one it takes from a parent.
+func refined(t resolution.Type, table *resolution.Table) bool {
+	form, ok := t.Form.(resolution.StructForm)
+	if !ok {
+		return false
+	}
+	return refines(t, table) != "" ||
+		lo.SomeBy(form.Extends, func(ref resolution.TypeRef) bool {
+			parent, _, ok := resolution.Dealias(ref, table)
+			return ok && refined(parent, table)
+		})
+}
+
+// clampOverwrites returns the Zod overwrites of the clamp_max rules on the fields of
+// t, inherited fields included.
+func clampOverwrites(t resolution.Type, table *resolution.Table) string {
+	var b strings.Builder
+	for _, c := range validation.Clamps(t, table) {
+		field, max := FieldName(c.Field), FieldName(c.Max)
+		fmt.Fprintf(
+			&b,
+			".overwrite((v) => (v.%s > v.%s ? { ...v, %s: v.%s } : v))",
+			field, max, field, max,
+		)
+	}
+	return b.String()
 }
 
 // lessThanRefines returns the Zod refinements of the `@ts validate lt` rules on the
@@ -4022,9 +4065,12 @@ type structData struct {
 	// unknown keys, so a stale field fails instead of selecting every record. Each
 	// leaves its defaults to the Core, so the cache sees only the fields a caller set.
 	Strict bool
-	// Refines holds the Zod refinements of the struct's lt rules, appended to its
-	// object schema.
-	Refines            string
+	// Refines holds the Zod refinements and overwrites of the struct's rules, appended
+	// to its object schema.
+	Refines string
+	// SafeExtend is true when the struct overrides a field of a parent schema with
+	// refinements, which Zod cannot omit from.
+	SafeExtend         bool
 	IsAlias            bool
 	IsSingleParam      bool
 	IsGeneric          bool
@@ -4257,14 +4303,14 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ $p.
 {{- end }}
 {{- if .HasExtends }}
   {{ range $i, $p := .ExtendsParents }}{{ if $i }}.extend({{ end }}{{ $p.Schema }}{{ if $i }}.shape){{ end }}{{ end }}
-{{- if .OmittedFields }}
+{{- if and .OmittedFields (not .SafeExtend) }}
     .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
 {{- if .PartialFields }}
     .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
-    .extend({
+    .{{ if .SafeExtend }}safeExtend{{ else }}extend{{ end }}({
 {{- range .ExtendFields }}
 {{- if .IsSelfRef }}
       get {{ .TSName }}(): {{ .ZodSchemaType }} {
@@ -4331,14 +4377,14 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ if 
 {{- end }}
 {{- if .HasExtends }}
   {{ range $i, $p := .ExtendsParents }}{{ if $i }}.extend({{ end }}{{ $p.Schema }}{{ if $i }}.shape){{ end }}{{ end }}
-{{- if .OmittedFields }}
+{{- if and .OmittedFields (not .SafeExtend) }}
     .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
 {{- if .PartialFields }}
     .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
-    .extend({
+    .{{ if .SafeExtend }}safeExtend{{ else }}extend{{ end }}({
 {{- range .ExtendFields }}
 {{- if .IsSelfRef }}
       get {{ .TSName }}(): {{ .ZodSchemaType }} {
@@ -4423,14 +4469,14 @@ export type {{ .TSName }}<{{ range $i, $p := .TypeParams }}{{ if $i }}, {{ end }
 {{- $named := not (hasGetter .ExtendFields) }}
 
 {{ if $named }}const {{ camelCase .TSName }}ZSchema{{ else }}export const {{ camelCase .TSName }}Z{{ end }} = {{ range $i, $p := .ExtendsParents }}{{ if $i }}.extend({{ end }}{{ $p.Schema }}{{ if $i }}.shape){{ end }}{{ end }}
-{{- if .OmittedFields }}
+{{- if and .OmittedFields (not .SafeExtend) }}
   .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
 {{- if .PartialFields }}
   .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
-  .extend({
+  .{{ if .SafeExtend }}safeExtend{{ else }}extend{{ end }}({
 {{- range .ExtendFields }}
 {{- if .IsSelfRef }}
     get {{ .TSName }}(): {{ .ZodSchemaType }} {

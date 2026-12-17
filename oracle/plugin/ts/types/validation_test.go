@@ -1210,6 +1210,42 @@ var _ = Describe("Validation Rules", func() {
 		)
 	})
 
+	It("Should clamp a field to its bound in each struct that holds it", func() {
+		source := `
+			@ts output "out"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 { @validate clamp_max sample_rate }
+			}
+
+			Child struct extends Base {
+				sample_rate float64 = 50
+				stream_rate float64 = 25
+			}
+
+			Other struct extends Base {
+				name string
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, p)
+		const clamp = `.overwrite((v) => (v.streamRate > v.sampleRate ? ` +
+			`{ ...v, streamRate: v.sampleRate } : v))`
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`streamRate: z.number().default(5),
+})`+clamp+`;`,
+			`const childZSchema = baseZ
+  .safeExtend({
+    sampleRate: z.number().default(50),
+    streamRate: z.number().default(25),
+  })`+clamp+`;`,
+			`const otherZSchema = baseZ
+  .extend({
+    name: z.string(),
+  })`+clamp+`;`,
+		).ToNotContain(".omit(")
+	})
+
 	Describe("Restated fields", func() {
 		const base = `
 			@ts output "out"

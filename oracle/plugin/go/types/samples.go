@@ -106,3 +106,29 @@ func goSamplesPerRead(t resolution.Type, data *templateData) *samplesPerReadData
 	}
 	return d
 }
+
+// clampData is the template view of a clamp_max rule on a field of a struct.
+type clampData struct {
+	// Field and Max are the Go names of the clamped field and of the field that bounds
+	// it.
+	Field, Max string
+}
+
+// goClamps returns the clamp_max rules on the fields of the struct t, inherited fields
+// included.
+func goClamps(t resolution.Type, data *templateData) []clampData {
+	clamps := validation.Clamps(t, data.table)
+	if len(clamps) == 0 {
+		return nil
+	}
+	fields := lo.KeyBy(
+		resolution.UnifiedFields(t, data.table),
+		func(f resolution.Field) string { return f.Name },
+	)
+	return lo.Map(clamps, func(c validation.Clamp, _ int) clampData {
+		return clampData{
+			Field: naming.GetFieldName(fields[c.Field]),
+			Max:   naming.GetFieldName(fields[c.Max]),
+		}
+	})
+}
