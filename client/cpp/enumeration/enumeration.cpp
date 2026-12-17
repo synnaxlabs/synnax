@@ -14,6 +14,8 @@
 #include "client/cpp/enumeration/proto.gen.h"
 #include "client/cpp/errors/errors.h"
 
+#include "core/pkg/api/enumeration/pb/enumeration.pb.h"
+
 namespace synnax::enumeration {
 std::pair<Enumeration, x::errors::Error> Client::retrieve(const Key &key) const {
     const Where where{.key = key};

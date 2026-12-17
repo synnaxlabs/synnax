@@ -18,6 +18,9 @@
 #include "client/cpp/ranger/proto.gen.h"
 #include "client/cpp/ranger/ranger.h"
 
+#include "core/pkg/api/ranger/pb/ranger.pb.h"
+#include "core/pkg/transport/grpc/ranger/ranger.pb.h"
+
 namespace synnax::ranger {
 namespace {
 /// @brief returns an integer timestamp as a string of its nanoseconds. The Core decodes

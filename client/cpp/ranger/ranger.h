@@ -24,8 +24,20 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/telem/telem.h"
 
-#include "core/pkg/api/ranger/pb/ranger.pb.h"
-#include "core/pkg/transport/grpc/ranger/ranger.pb.h"
+namespace api::ranger::pb {
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::ranger {
+class CreateRequest;
+class CreateResponse;
+class DispatchRequest;
+class RetrieveRequest;
+}
 
 namespace synnax::ranger {
 /// @brief the transport used to retrieve ranges.
