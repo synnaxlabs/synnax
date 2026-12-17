@@ -85,4 +85,19 @@ describe("HexText", () => {
     expect(onChange).toHaveBeenCalledOnce();
     expect(color.hex(onChange.mock.calls[0][0])).toEqual("#0000ff");
   });
+
+  it("should keep a held opaque paste opaque when alpha changes before Enter", () => {
+    const onChange = vi.fn();
+    const props = { onChange, onlyChangeOnBlur: true, alpha: 1 };
+    const c = renderHexText(props);
+    fireEvent.paste(textOf(c), {
+      clipboardData: { getData: () => "rgb(0, 0, 255)" },
+    });
+    c.rerender(
+      <Color.HexText aria-label="Color" text="ff0000" {...props} alpha={0.5} />,
+    );
+    fireEvent.keyDown(textOf(c), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(color.hex(onChange.mock.calls[0][0])).toEqual("#0000ff");
+  });
 });
