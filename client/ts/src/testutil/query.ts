@@ -12,6 +12,7 @@ import { expect, onTestFinished } from "vitest";
 
 import type Synnax from "@/client";
 import { query } from "@/query";
+import type { resource } from "@/resource";
 import { countRequests, createTestClient } from "@/testutil/client";
 import { waitForStreamLive } from "@/testutil/connection";
 
@@ -32,6 +33,22 @@ export const expectDeleted = <D extends query.Data>(
 ): query.Deleted<D> => {
   if (!query.Deleted.matches<D>(value)) throw new Error("expected a deleted answer");
   return value;
+};
+
+/**
+ * Watches the resource search and keeps the list subscribed until the test finishes.
+ * Resolves once the list holds its first fetch and the client's change stream is live,
+ * so the stream delivers each later change to the list.
+ */
+export const subscribeSearch = async (
+  client: Synnax,
+  params: resource.SearchParams,
+): Promise<query.list.List<resource.Resource, string>> => {
+  const list = client.resources.watch(params);
+  onTestFinished(list.onChange(() => {}));
+  await list.retrieve();
+  await waitForStreamLive(client.connection);
+  return list;
 };
 
 interface NameOrder {

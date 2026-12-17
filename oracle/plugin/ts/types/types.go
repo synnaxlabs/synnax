@@ -3008,8 +3008,8 @@ func (p *Plugin) applyValidation(
 	if isString {
 		zodType = applyStringRules(zodType, rules, fieldName, data)
 	}
-	if effectiveType == "uuid" && refusesZero {
-		zodType = refuseNilUUID(zodType, rules, fieldName)
+	if effectiveType == "uuid" {
+		zodType = refuseNilUUID(zodType, rules, fieldName, refusesZero)
 	}
 	if effectiveType == "bytes" {
 		zodType = applyBytesRules(zodType, rules, fieldName, data)
@@ -3020,6 +3020,7 @@ func (p *Plugin) applyValidation(
 			rules,
 			fieldName,
 			isBigInt(typeRef, table, tsTypeOverride),
+			tsTypeOverride == "" && reachesToNumber(typeRef, table),
 		)
 	}
 	// A hand-written number schema such as telem.numericTimeSpanZ, used directly or
@@ -3177,18 +3178,25 @@ func refusesZero(field resolution.Field) bool {
 // nilUUID is the UUID with every bit zero, which a required UUID refuses.
 const nilUUID = "00000000-0000-0000-0000-000000000000"
 
-// refuseNilUUID refuses the nil UUID for a required UUID. The string rules refuse an
-// empty one first, so a form that starts the field at "" reports it as required.
-func refuseNilUUID(zodType string, rules *validation.Rules, fieldName string) string {
-	if !rules.Required {
+// refuseNilUUID refuses the nil UUID for a required UUID that refusesZero allows, and
+// for a UUID with a non_nil rule, which an optional UUID checks when present. The
+// string rules refuse an empty one first, so a form that starts the field at "" reports
+// it as required.
+func refuseNilUUID(
+	zodType string,
+	rules *validation.Rules,
+	fieldName string,
+	refusesZero bool,
+) string {
+	message := casing.Label(fieldName) + " is required"
+	switch {
+	case rules.Required && refusesZero:
+	case rules.NonNil:
+		message = casing.Label(fieldName) + " must not be the nil UUID"
+	default:
 		return zodType
 	}
-	return fmt.Sprintf(
-		"%s.refine((v) => v !== %q, %q)",
-		zodType,
-		nilUUID,
-		casing.Label(fieldName)+" is required",
-	)
+	return fmt.Sprintf("%s.refine((v) => v !== %q, %q)", zodType, nilUUID, message)
 }
 
 func applyStringRules(
@@ -3288,11 +3296,24 @@ func regexLiteral(pattern string) string {
 	return b.String()
 }
 
+// reachesToNumber reports whether typeRef reaches a type that carries the to_number ts
+// expression. Its schema is a union that also parses a string, so it has no .min.
+func reachesToNumber(typeRef resolution.TypeRef, table *resolution.Table) bool {
+	return slices.ContainsFunc(
+		validation.TypeChain(typeRef, table),
+		func(t resolution.Type) bool {
+			toNumber, _ := typeDefConversions(t)
+			return toNumber
+		},
+	)
+}
+
 func applyNumberRules(
 	zodType string,
 	rules *validation.Rules,
 	fieldName string,
 	bigInt bool,
+	union bool,
 ) string {
 	suffix := ""
 	if bigInt {
@@ -3305,6 +3326,9 @@ func applyNumberRules(
 			suffix,
 			casing.Label(fieldName),
 		)
+	}
+	if union {
+		return applyUnionBoundChecks(zodType, rules, suffix)
 	}
 	if rules.Min != nil {
 		zodType = numberBoundCall(zodType, "min", *rules.Min, suffix)
@@ -3319,6 +3343,33 @@ func applyNumberRules(
 		zodType = numberBoundCall(zodType, "multipleOf", *rules.MultipleOf, suffix)
 	}
 	return zodType
+}
+
+// applyUnionBoundChecks appends the numeric bounds of rules as zod checks, for a
+// schema that is a union and so has no number methods. suffix follows each bound, such
+// as "n" for a bigint.
+func applyUnionBoundChecks(
+	zodType string,
+	rules *validation.Rules,
+	suffix string,
+) string {
+	var checks []string
+	add := func(check string, n *validation.Number) {
+		if n != nil {
+			checks = append(
+				checks,
+				fmt.Sprintf("z.%s(%s%s)", check, boundLiteral(*n), suffix),
+			)
+		}
+	}
+	add("gte", rules.Min)
+	add("gt", rules.GT)
+	add("lte", rules.Max)
+	add("multipleOf", rules.MultipleOf)
+	if len(checks) == 0 {
+		return zodType
+	}
+	return fmt.Sprintf("%s.check(%s)", zodType, strings.Join(checks, ", "))
 }
 
 // numberBoundCall appends a call to the zod number method with the bound n. suffix
