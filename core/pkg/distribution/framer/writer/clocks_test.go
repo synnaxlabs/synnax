@@ -40,7 +40,8 @@ var _ = Describe("Clocks of many channels", func() {
 		newClock := func(data int) channel.Keys {
 			idx := channel.Key(GenerateChannelKey())
 			Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
-			keys := channel.Keys{idx}
+			keys := make(channel.Keys, 0, 1+data)
+			keys = append(keys, idx)
 			for range data {
 				key := channel.Key(GenerateChannelKey())
 				Expect(db.CreateChannel(ctx, dataChannel(key, idx))).To(Succeed())
@@ -206,7 +207,8 @@ var _ = Describe("Relayed frames of several clocks", func() {
 				newClock := func(data int) channel.Keys {
 					idx := channel.Key(GenerateChannelKey())
 					Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
-					keys := channel.Keys{idx}
+					keys := make(channel.Keys, 0, 1+data)
+					keys = append(keys, idx)
 					for range data {
 						key := channel.Key(GenerateChannelKey())
 						Expect(db.CreateChannel(ctx, dataChannel(key, idx))).
