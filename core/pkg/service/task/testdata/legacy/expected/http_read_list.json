@@ -44,7 +44,8 @@
           "parameter": "verbose",
           "value": "false"
         }
-      ]
+      ],
+      "response_headers": []
     },
     {
       "body": "{\"deviceId\": \"fixture-43\"}",
@@ -70,7 +71,8 @@
           "parameter": "limitCount",
           "value": "50"
         }
-      ]
+      ],
+      "response_headers": []
     }
   ],
   "nan_fill_enabled": false,
