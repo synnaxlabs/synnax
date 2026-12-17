@@ -452,21 +452,17 @@ class TestAsyncStreamer:
     ) -> None:
         """Should read every frame in order while reads time out between them."""
         read: list[float] = []
-        timeouts = 0
         with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
             async with await client.open_async_streamer(virtual_channel.key) as s:
-                assert await s.read(timeout=0.1) is None
                 async with asyncio.timeout(READ_TIMEOUT):
                     for sample in SAMPLES:
+                        assert await s.read(timeout=0.0001) is None
                         w.write({virtual_channel.key: [sample]})
                         while len(read) == 0 or read[-1] != sample:
                             frame = await s.read(timeout=0.0001)
-                            if frame is None:
-                                timeouts += 1
-                            else:
+                            if frame is not None:
                                 read.extend(frame[virtual_channel.key].to_numpy())
         assert read == SAMPLES
-        assert timeouts > 0
 
     @pytest.mark.asyncio
     async def test_update_channels(
