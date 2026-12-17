@@ -121,9 +121,29 @@ export class Unreachable extends /* @__PURE__ */ FreighterError.sub("unreachable
   }
 }
 
+/**
+ * Why a runtime does not trust a certificate: it does not trust the issuer, the
+ * certificate expired or is not valid yet, or it does not name the host of the target.
+ */
+export type CertificateProblem = "issuer" | "expired" | "not_yet_valid" | "hostname";
+
+/** Options for constructing an UntrustedCertificate error. */
+export interface UntrustedCertificateOptions extends ErrorOptions {
+  problem?: CertificateProblem;
+}
+
 /** Thrown when the runtime does not trust the certificate of a target. */
 export class UntrustedCertificate
-  extends /* @__PURE__ */ FreighterError.sub("untrusted_certificate") {}
+  extends /* @__PURE__ */ FreighterError.sub("untrusted_certificate")
+{
+  /** Undefined when the runtime does not say, as in a browser. */
+  readonly problem?: CertificateProblem;
+
+  constructor(message?: string, options?: UntrustedCertificateOptions) {
+    super(message, options);
+    this.problem = options?.problem;
+  }
+}
 
 /**
  * Thrown when the target refuses every TLS key exchange group that the runtime offers,
@@ -141,16 +161,25 @@ export class NoTLS extends /* @__PURE__ */ FreighterError.sub("no_tls") {}
  */
 export class RequiresTLS extends /* @__PURE__ */ FreighterError.sub("requires_tls") {}
 
-// Node and Bun give an OpenSSL code. Deno gives only a message.
-const UNTRUSTED_CODES = new Set([
-  "CERT_UNTRUSTED",
-  "DEPTH_ZERO_SELF_SIGNED_CERT",
-  "SELF_SIGNED_CERT_IN_CHAIN",
-  "UNABLE_TO_GET_ISSUER_CERT",
-  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+// Node and Bun give a code.
+const CERTIFICATE_CODES = new Map<string, CertificateProblem>([
+  ["CERT_UNTRUSTED", "issuer"],
+  ["DEPTH_ZERO_SELF_SIGNED_CERT", "issuer"],
+  ["SELF_SIGNED_CERT_IN_CHAIN", "issuer"],
+  ["UNABLE_TO_GET_ISSUER_CERT", "issuer"],
+  ["UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "issuer"],
+  ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "issuer"],
+  ["CERT_HAS_EXPIRED", "expired"],
+  ["CERT_NOT_YET_VALID", "not_yet_valid"],
+  ["ERR_TLS_CERT_ALTNAME_INVALID", "hostname"],
 ]);
-const UNTRUSTED_MESSAGE = "invalid peer certificate: UnknownIssuer";
+// Deno gives only a message.
+const CERTIFICATE_MESSAGES: Array<[string, CertificateProblem]> = [
+  ["invalid peer certificate: UnknownIssuer", "issuer"],
+  ["invalid peer certificate: certificate expired", "expired"],
+  ["invalid peer certificate: certificate not valid yet", "not_yet_valid"],
+  ["invalid peer certificate: certificate not valid for name", "hostname"],
+];
 // OpenSSL codes for a TLS client that reads plain bytes as a TLS record. Node 22.22
 // reports an HTTP/1.1 response as a record that is too long.
 const NO_TLS_CODES = new Set([
@@ -170,11 +199,28 @@ const causedBy = (err: unknown, matches: (err: object) => boolean): boolean => {
   return matches(err) || ("cause" in err && causedBy(err.cause, matches));
 };
 
-const isUntrusted = (err: object): boolean =>
-  ("code" in err && typeof err.code === "string" && UNTRUSTED_CODES.has(err.code)) ||
-  ("message" in err &&
-    typeof err.message === "string" &&
-    err.message.includes(UNTRUSTED_MESSAGE));
+// Returns the certificate problem that the error, or a cause of it, names.
+const certificateProblem = (err: unknown): CertificateProblem | undefined => {
+  if (typeof err !== "object" || err === null) return undefined;
+  if ("code" in err && typeof err.code === "string") {
+    const problem = CERTIFICATE_CODES.get(err.code);
+    if (problem != null) return problem;
+  }
+  if ("message" in err && typeof err.message === "string") {
+    const { message } = err;
+    const match = CERTIFICATE_MESSAGES.find(([text]) => message.includes(text));
+    if (match != null) return match[1];
+  }
+  return "cause" in err ? certificateProblem(err.cause) : undefined;
+};
+
+const describeProblem = (problem: CertificateProblem, host: string): string =>
+  ({
+    issuer: "is not trusted",
+    expired: "has expired",
+    not_yet_valid: "is not valid yet",
+    hostname: `is not valid for ${host}`,
+  })[problem];
 
 const isNoTLS = (err: object): boolean =>
   "code" in err && typeof err.code === "string" && NO_TLS_CODES.has(err.code);
@@ -201,14 +247,15 @@ export const asTLSFailure = (
   proxied: boolean = false,
   missingGroups?: string,
 ): UntrustedCertificate | NoTLS | RequiresTLS | KeyExchangeRefused | null => {
-  if (causedBy(err, isUntrusted)) {
+  const problem = certificateProblem(err);
+  if (problem != null) {
     // A WebSocket does not follow redirects, so only an http target was redirected.
     // Through a proxy, the certificate can be the proxy's.
     const redirected = target.protocol === "http" && !proxied;
     const secure = redirected ? target.replace({ protocol: "https" }) : target;
     const untrusted = new UntrustedCertificate(
-      `The certificate of ${secure.toString()} is not trusted`,
-      { cause: err },
+      `The certificate of ${secure.toString()} ${describeProblem(problem, target.host)}`,
+      { cause: err, problem },
     );
     if (!redirected) return untrusted;
     return new RequiresTLS(`${target.toString()} uses TLS`, { cause: untrusted });

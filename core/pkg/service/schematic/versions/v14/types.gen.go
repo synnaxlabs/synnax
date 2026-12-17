@@ -1916,6 +1916,20 @@ type SymbolNodeConfig struct {
 	ImpellerSpacing *float64 `json:"impeller_spacing,omitzero" msgpack:"impeller_spacing,omitempty"`
 	// ProbeDepth is the probe insertion depth in pixels at unit scale.
 	ProbeDepth *float64 `json:"probe_depth,omitzero" msgpack:"probe_depth,omitempty"`
+	// ImpellerHeight is the blade height in pixels at unit scale.
+	ImpellerHeight *float64 `json:"impeller_height,omitzero" msgpack:"impeller_height,omitempty"`
+	// StackHeight is the stack height above its inlet in pixels at unit scale.
+	StackHeight *float64 `json:"stack_height,omitzero" msgpack:"stack_height,omitempty"`
+	// PortSpacing is the distance between the two pressure ports in pixels at unit
+	// scale.
+	PortSpacing *float64 `json:"port_spacing,omitzero" msgpack:"port_spacing,omitempty"`
+	// MountingHeight is the height from the mount to the sensor head in pixels at unit
+	// scale.
+	MountingHeight *float64 `json:"mounting_height,omitzero" msgpack:"mounting_height,omitempty"`
+	// CoilDepth is the depth of the coil winding in pixels at unit scale.
+	CoilDepth *float64 `json:"coil_depth,omitzero" msgpack:"coil_depth,omitempty"`
+	// CoilSpan is the width of the coil winding in pixels at unit scale.
+	CoilSpan *float64 `json:"coil_span,omitzero" msgpack:"coil_span,omitempty"`
 	// Turns is the number of turns of an immersion coil.
 	Turns *uint8 `json:"turns,omitzero" msgpack:"turns,omitempty"`
 	// TubeSize is the pipe size of an immersion coil.
@@ -1974,6 +1988,30 @@ func (s SymbolNodeConfig) Validate() error {
 	if s.ProbeDepth != nil {
 		v.GreaterThanEq("probe_depth", *s.ProbeDepth, 0.1)
 		v.LessThanEq("probe_depth", *s.ProbeDepth, 10000)
+	}
+	if s.ImpellerHeight != nil {
+		v.GreaterThanEq("impeller_height", *s.ImpellerHeight, 0.1)
+		v.LessThanEq("impeller_height", *s.ImpellerHeight, 10000)
+	}
+	if s.StackHeight != nil {
+		v.GreaterThanEq("stack_height", *s.StackHeight, 0.1)
+		v.LessThanEq("stack_height", *s.StackHeight, 10000)
+	}
+	if s.PortSpacing != nil {
+		v.GreaterThanEq("port_spacing", *s.PortSpacing, 0.1)
+		v.LessThanEq("port_spacing", *s.PortSpacing, 10000)
+	}
+	if s.MountingHeight != nil {
+		v.GreaterThanEq("mounting_height", *s.MountingHeight, 0.1)
+		v.LessThanEq("mounting_height", *s.MountingHeight, 10000)
+	}
+	if s.CoilDepth != nil {
+		v.GreaterThanEq("coil_depth", *s.CoilDepth, 0.1)
+		v.LessThanEq("coil_depth", *s.CoilDepth, 10000)
+	}
+	if s.CoilSpan != nil {
+		v.GreaterThanEq("coil_span", *s.CoilSpan, 0.1)
+		v.LessThanEq("coil_span", *s.CoilSpan, 10000)
 	}
 	if s.Turns != nil {
 		v.GreaterThanEq("turns", *s.Turns, 1)

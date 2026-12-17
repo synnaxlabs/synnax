@@ -943,9 +943,9 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     };
     ASSERT_NIL(client.channels.create(count_ch));
 
-    const std::string source = "sequence main {\n    r := " + count_ch.name +
+    const std::string source = "sequence main() {\n    r := " + count_ch.name +
                                " + 1\n    r = " + count_ch.name +
-                               " + 2\n}\ntrue => main";
+                               " + 2\n}\ntrue => main()";
     auto mod = testutil::compile_text(client, source);
     auto str_st = std::make_shared<stl::strings::State>();
     auto channel_st = std::make_shared<stl::channels::State>(

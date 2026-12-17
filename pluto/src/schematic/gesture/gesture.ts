@@ -12,6 +12,9 @@ import { schematic } from "@synnaxlabs/client";
 import { Edge } from "@/schematic/edge";
 import type { Diagram as Base } from "@/vis/diagram";
 
+export const inside = (root: HTMLElement | null, event: Event): boolean =>
+  event.target instanceof Node && root?.contains(event.target) === true;
+
 export const nodeChangesToActions = (
   changes: Base.NodeChange[],
 ): schematic.Action[] => {

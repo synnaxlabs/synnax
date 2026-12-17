@@ -455,11 +455,11 @@ const deviceZSchema = z.object({
    */
   identifier: z.string().default(""),
   /** readIndex is the index channel of the channels that the device reads into. */
-  readIndex: channel.keyZ.optional(),
+  readIndex: zod.nullToUndefined(channel.keyZ),
   /**
    * writeStateIndex is the index channel of the state channels of the device's outputs.
    */
-  writeStateIndex: channel.keyZ.optional(),
+  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   /** status is the current operational status of the device. */
   status: statusZ.optional(),
   /** model is the model of the device. It selects the ports the device has. */
@@ -467,7 +467,7 @@ const deviceZSchema = z.object({
   /** ports holds the channel maps and the accessories of the device's model. */
   ports: portsZ,
   /** group is the group the device sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type DeviceZSchema = typeof deviceZSchema;
 export interface DeviceZ extends DeviceZSchema {}

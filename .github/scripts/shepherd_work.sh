@@ -22,10 +22,11 @@ set -euo pipefail
 PR=${1:?usage: shepherd_work.sh <pr>}
 REPO=${GITHUB_REPOSITORY:-synnaxlabs/synnax}
 HERE=$(dirname "$0")
+GH_API="$HERE/gh_api.sh"
 
 # GitHub computes the mergeable state on the first read after a change.
 for _ in 1 2 3; do
-    PULL=$(gh api "repos/${REPO}/pulls/${PR}" \
+    PULL=$("$GH_API" "repos/${REPO}/pulls/${PR}" \
         --jq '"\(.head.sha) \(.mergeable_state) \(.base.ref)"')
     read -r SHA STATE BASE <<< "$PULL"
     [ "$STATE" = unknown ] || break
@@ -37,11 +38,11 @@ fi
 
 RUNS="repos/${REPO}/actions/workflows/ci.yaml/runs"
 QUERY="head_sha=${SHA}&event=pull_request&per_page=1"
-read -r RUN CONCLUSION < <(gh api "${RUNS}?${QUERY}" \
+read -r RUN CONCLUSION < <("$GH_API" "${RUNS}?${QUERY}" \
     --jq '.workflow_runs[0] | "\(.id) \(.conclusion)"')
 # CI wakes the shepherd from inside the run, once its OK job fails.
 if [ "$RUN" != null ] && [ "$CONCLUSION" = null ]; then
-    CONCLUSION=$(gh api "repos/${REPO}/actions/runs/${RUN}/jobs?per_page=100" \
+    CONCLUSION=$("$GH_API" "repos/${REPO}/actions/runs/${RUN}/jobs?per_page=100" \
         --paginate --jq '.jobs[] | select(.name == "OK") | .conclusion')
 fi
 if [ "$CONCLUSION" = failure ]; then
@@ -53,12 +54,12 @@ fi
 # waits for the head's scan, and it can hold alerts the pull request did not add.
 SCANS="repos/${REPO}/actions/workflows/codeql.yaml/runs?${QUERY}"
 CHECKS="repos/${REPO}/commits/${SHA}/check-runs?check_name=CodeQL"
-if [ "$(gh api "$SCANS" --jq '.workflow_runs[0].status')" = completed ] \
-    && [ "$(gh api "$CHECKS" --jq '.check_runs[0].conclusion')" = failure ]; then
+if [ "$("$GH_API" "$SCANS" --jq '.workflow_runs[0].status')" = completed ] \
+    && [ "$("$GH_API" "$CHECKS" --jq '.check_runs[0].conclusion')" = failure ]; then
     ALERTS="code-scanning/alerts?ref=refs/pull/${PR}/merge&state=open&per_page=100"
     # The main ruleset blocks security alerts of medium or higher and other errors.
     # shellcheck disable=SC2016 # The jq program uses jq variables.
-    gh api "repos/${REPO}/${ALERTS}" --paginate --jq '.[]
+    "$GH_API" "repos/${REPO}/${ALERTS}" --paginate --jq '.[]
         | select(.rule | if .security_severity_level != null
             then .security_severity_level | IN("medium", "high", "critical")
             else .severity == "error" end)
@@ -71,10 +72,10 @@ fi
 # lines the pull request did not change. GitHub keeps only 10 of its annotations, so
 # this repeats its comparison against the last analyzed merge commit.
 GATE="repos/${REPO}/commits/${SHA}/check-runs?check_name=CodeQL%20gate"
-if [ "$(gh api "$GATE" --jq '.check_runs[0].conclusion')" = failure ]; then
+if [ "$("$GH_API" "$GATE" --jq '.check_runs[0].conclusion')" = failure ]; then
     MERGE_REF="refs/pull/${PR}/merge"
     ANALYSES="code-scanning/analyses?ref=${MERGE_REF}&tool_name=CodeQL&per_page=1"
-    MERGE=$(gh api "repos/${REPO}/${ANALYSES}" --jq '.[0].commit_sha')
+    MERGE=$("$GH_API" "repos/${REPO}/${ANALYSES}" --jq '.[0].commit_sha')
     python3 "$HERE/codeql_new_alerts.py" --work "$MERGE_REF" "refs/heads/${BASE}" \
         "$MERGE"
 fi
@@ -83,7 +84,7 @@ fi
 # no new enqueue followed. A removal by a bot counts too: pull_unmergeable.py removes a
 # failed entry before the queue does.
 # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
-SPAN=$(gh api graphql -F p="$PR" -f o="${REPO%/*}" -f r="${REPO#*/}" -f query='
+SPAN=$("$GH_API" graphql -F p="$PR" -f o="${REPO%/*}" -f r="${REPO#*/}" -f query='
 query($o: String!, $r: String!, $p: Int!) {
   repository(owner: $o, name: $r) {
     pullRequest(number: $p) {
@@ -110,8 +111,8 @@ query($o: String!, $r: String!, $p: Int!) {
     | "\($head)..\($removal.createdAt)"')
 # The removal cancels the runs of its merge group, so a failed run can end cancelled.
 if [ -n "$SPAN" ]; then
-    GROUP_RUNS=$(gh api "repos/${REPO}/actions/runs?event=merge_group&created=${SPAN}" \
-        --paginate --jq ".workflow_runs[]
+    GROUPS_API="repos/${REPO}/actions/runs?event=merge_group&created=${SPAN}"
+    GROUP_RUNS=$("$GH_API" "$GROUPS_API" --paginate --jq ".workflow_runs[]
             | select(.head_branch | test(\"^gh-readonly-queue/.+/pr-${PR}-\"))
             | \"\(.conclusion) \(.id)\"")
     GROUP=$(grep -m1 '^failure ' <<< "$GROUP_RUNS" \

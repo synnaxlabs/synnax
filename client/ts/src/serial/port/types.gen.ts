@@ -193,7 +193,7 @@ const portZSchema = z.object({
   /** status is the current status of the port. */
   status: statusZ.optional(),
   /** group is the group the port sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type PortZSchema = typeof portZSchema;
 export interface PortZ extends PortZSchema {}
