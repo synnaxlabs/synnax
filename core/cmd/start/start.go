@@ -74,6 +74,7 @@ type CoreConfig struct {
 	memBacked            *bool
 	noDriver             *bool
 	updateBackupDisabled *bool
+	resetSecretsKey      bool
 	alamos.Instrumentation
 	dataPath             string
 	secretsKeyFile       string
@@ -232,7 +233,12 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.secretsKey != secret.EncryptionKey{},
 		),
 		secretsKeyFile: override.String(c.secretsKeyFile, other.secretsKeyFile),
-		secretsDir:     override.String(c.secretsDir, other.secretsDir),
+		resetSecretsKey: override.If(
+			c.resetSecretsKey,
+			other.resetSecretsKey,
+			other.resetSecretsKey,
+		),
+		secretsDir: override.String(c.secretsDir, other.secretsDir),
 		slowConsumerTimeout: override.Numeric(
 			c.slowConsumerTimeout,
 			other.slowConsumerTimeout,
@@ -635,9 +641,17 @@ func (b *boot) openService(ctx context.Context) (err error) {
 		},
 		ValidateChannelNames:   b.cfg.validateChannelNames,
 		SecretsKey:             b.secretsKey,
+		ResetSecretsKey:        b.cfg.resetSecretsKey,
 		SecretsDir:             b.cfg.secretsDir,
 		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),
 	})
+	if errors.Is(err, secret.ErrKeyMismatch) {
+		err = errors.Wrapf(
+			err,
+			"if the secrets key is lost, start the Core with --%s",
+			FlagResetSecretsKey,
+		)
+	}
 	return err
 }
 

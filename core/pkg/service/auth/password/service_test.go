@@ -119,6 +119,25 @@ func createHash(
 	).To(Succeed())
 }
 
+// createCleared plants a password whose hash a reset of the secrets key cleared.
+func createCleared(
+	ctx context.Context,
+	db *gorp.DB,
+	subject resource.ID,
+	username string,
+) {
+	GinkgoHelper()
+	Expect(
+		gorp.WrapWriter[password.Key, *password.Password](
+			db,
+		).Set(ctx, &password.Password{
+			Key:      uuid.New(),
+			Subject:  subject,
+			Username: username,
+		}),
+	).To(Succeed())
+}
+
 var _ = Describe("ServiceConfig", func() {
 	var cfg password.ServiceConfig
 	BeforeEach(func() {
@@ -299,7 +318,20 @@ var _ = Describe("Service", func() {
 			Entry("for an unknown username", func(context.Context) string {
 				return "nobody"
 			}),
+			Entry("for a cleared hash", func(ctx context.Context) string {
+				name := uuid.New().String()
+				createCleared(ctx, db, subject(), name)
+				return name
+			}),
 		)
+		It("Should reject each password for a cleared hash", func(ctx SpecContext) {
+			name := uuid.New().String()
+			createCleared(ctx, db, subject(), name)
+			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(svc.Authenticate(ctx, proof(name, ""))).Error().
+				To(MatchError(validate.ErrValidation))
+		})
 		DescribeTable(
 			"Should reject a wrong password and keep the hash of each algorithm",
 			func(ctx SpecContext, stored func() []byte) {
