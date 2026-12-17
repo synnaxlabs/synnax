@@ -4001,6 +4001,34 @@ var _ = Describe("Task", func() {
 			)
 
 			It(
+				"Should keep its clock when a device ahead of it repeats a time",
+				func(ctx SpecContext) {
+					stamp := telem.Now()
+					ahead := stamp + 5*telem.SecondTS
+					otherIdx, other := createIndexed(ctx, "forward_other")
+					responses, closeStreamer := openTestStreamer(
+						ctx, channel.Keys{other.Key()}, 1,
+					)
+					DeferCleanup(closeStreamer)
+					t, _, idx, out := forward(
+						ctx,
+						"func f() {x u8} {\n\t"+other.Name+" = x\n}\n"+
+							"SRC_1 -> OUT\nSRC_2 -> OUT\nSRC_3 -> f()",
+						2, ahead, ahead, stamp,
+					)
+					Eventually(responses).Should(Receive())
+					Expect(t.Stop(ctx)).To(Succeed())
+					_, stamps := readStored(ctx, idx, out)
+					Expect(stamps).To(Equal([]telem.TimeStamp{ahead, ahead + 1}))
+					values, stamps := readStored(ctx, otherIdx, other)
+					Expect(values).To(Equal([]uint8{3}))
+					Expect(stamps).To(HaveLen(1))
+					Expect(stamps[0]).To(BeNumerically(">=", stamp))
+					Expect(stamps[0]).To(BeNumerically("<", ahead))
+				},
+			)
+
+			It(
 				"Should stop on a stamp that falls below the last one",
 				func(ctx SpecContext) {
 					stamp := telem.Now()

@@ -1643,16 +1643,25 @@ TEST(ChannelStateTest, RepeatedStamps_DoesNotCountAStampMadeAtZeroAsSupplied) {
     EXPECT_EQ(highest.nanoseconds(), 0);
 }
 
-/// @brief it should not return a repeat of a device whose clock is ahead.
+/// @brief it should not return a repeat of a device whose clock is ahead, so a body
+/// write to another index keeps the time of its cycle.
 TEST(ChannelStateTest, RepeatedStamps_DoesNotReturnARepeatAheadOfNow) {
     const auto ahead = (FLUSH_NOW + 5 * x::telem::SECOND).nanoseconds();
-    auto state = alone_on_index();
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 4}
+        }
+    );
     for (int64_t i = 0; i < 2; i++) {
+        const auto now = FLUSH_NOW + i * x::telem::SECOND;
         write_stamped(state, 1, 1.0f, ahead);
+        state.write_channel_f32(3, 2.0f);
         x::telem::Frame out;
-        const auto highest = state.flush_into(out, FLUSH_NOW);
+        const auto highest = state.flush_into(out, now);
         EXPECT_EQ(out.at<int64_t>(2, 0), ahead + i);
-        EXPECT_EQ(highest.nanoseconds(), 0);
+        EXPECT_EQ(out.at<int64_t>(4, 0), now.nanoseconds());
+        EXPECT_EQ(highest, now);
     }
 }
 
