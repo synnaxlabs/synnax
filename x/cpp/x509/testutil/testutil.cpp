@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <string>
+#include <string_view>
 
 #include "gtest/gtest.h"
 
@@ -147,6 +148,97 @@ std::string create_printable_named(
         pem.assign(data, static_cast<size_t>(len));
     }();
     BIO_free(out);
+    X509_NAME_free(name);
+    EVP_PKEY_free(pk);
+    X509_free(crt);
+    return pem;
+}
+
+std::string create_invalid_utf8_named(const std::string &cert, const std::string &key) {
+    // OpenSSL refuses to encode a name that is not valid UTF-8, so the name is made
+    // valid, its DER is changed, and the changed TBS certificate is signed again.
+    constexpr std::string_view PLACEHOLDER = "bad?utf8";
+    BIO *cert_bio = BIO_new_mem_buf(cert.data(), static_cast<int>(cert.size()));
+    X509 *crt = PEM_read_bio_X509(cert_bio, nullptr, nullptr, nullptr);
+    BIO_free(cert_bio);
+    BIO *key_bio = BIO_new_mem_buf(key.data(), static_cast<int>(key.size()));
+    EVP_PKEY *pk = PEM_read_bio_PrivateKey(key_bio, nullptr, nullptr, nullptr);
+    BIO_free(key_bio);
+    X509_NAME *name = X509_NAME_new();
+    EVP_MD_CTX *md = EVP_MD_CTX_new();
+    BIO *out = BIO_new(BIO_s_mem());
+    std::string pem;
+    [&] {
+        ASSERT_NE(crt, nullptr);
+        ASSERT_NE(pk, nullptr);
+        ASSERT_EQ(
+            X509_NAME_add_entry_by_txt(
+                name,
+                "CN",
+                V_ASN1_UTF8STRING,
+                reinterpret_cast<const unsigned char *>(PLACEHOLDER.data()),
+                static_cast<int>(PLACEHOLDER.size()),
+                -1,
+                0
+            ),
+            1
+        );
+        ASSERT_EQ(X509_set_subject_name(crt, name), 1);
+        ASSERT_EQ(X509_set_issuer_name(crt, name), 1);
+        ASSERT_GT(X509_sign(crt, pk, EVP_sha256()), 0);
+        unsigned char *raw = nullptr;
+        const int len = i2d_X509(crt, &raw);
+        ASSERT_GT(len, 0);
+        std::string der(reinterpret_cast<const char *>(raw), len);
+        OPENSSL_free(raw);
+        for (auto at = der.find(PLACEHOLDER); at != std::string::npos;
+             at = der.find(PLACEHOLDER, at + 1))
+            der[at + 3] = static_cast<char>(0xFF);
+        // The TBS certificate follows the 4-byte header of the outer SEQUENCE.
+        const auto tbs_len = (static_cast<unsigned char>(der[6]) << 8) |
+                             static_cast<unsigned char>(der[7]);
+        const std::string_view tbs(der.data() + 4, 4 + tbs_len);
+        ASSERT_EQ(EVP_DigestSignInit(md, nullptr, EVP_sha256(), nullptr, pk), 1);
+        size_t sig_len = 0;
+        ASSERT_EQ(
+            EVP_DigestSign(
+                md,
+                nullptr,
+                &sig_len,
+                reinterpret_cast<const unsigned char *>(tbs.data()),
+                tbs.size()
+            ),
+            1
+        );
+        std::string sig(sig_len, '\0');
+        ASSERT_EQ(
+            EVP_DigestSign(
+                md,
+                reinterpret_cast<unsigned char *>(sig.data()),
+                &sig_len,
+                reinterpret_cast<const unsigned char *>(tbs.data()),
+                tbs.size()
+            ),
+            1
+        );
+        // An RSA signature has the size of the modulus, so it ends the DER in place.
+        der.replace(der.size() - sig_len, sig_len, sig.data(), sig_len);
+        ASSERT_GT(
+            PEM_write_bio(
+                out,
+                "CERTIFICATE",
+                "",
+                reinterpret_cast<const unsigned char *>(der.data()),
+                static_cast<long>(der.size())
+            ),
+            0
+        );
+        char *data = nullptr;
+        const long pem_len = BIO_get_mem_data(out, &data);
+        pem.assign(data, static_cast<size_t>(pem_len));
+    }();
+    BIO_free(out);
+    EVP_MD_CTX_free(md);
     X509_NAME_free(name);
     EVP_PKEY_free(pk);
     X509_free(crt);

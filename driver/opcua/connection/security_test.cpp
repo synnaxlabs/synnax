@@ -282,6 +282,36 @@ TEST_F(SecurityTest, ValidationDisabledNameGoRefuses) {
     ASSERT_EQ(server_certificate(client.get()), id.certificate);
 }
 
+/// @brief it should fail to open a secure channel with a server whose certificate name
+/// is not valid UTF-8.
+TEST_F(SecurityTest, ServerNameNotUtf8) {
+    auto id = ASSERT_NIL_P(
+        certificate::create(
+            testutil::SERVER_APPLICATION_URI,
+            "Server",
+            "localhost",
+            x::telem::DAY
+        )
+    );
+    id.certificate = ASSERT_NIL_P(
+        x::x509::Certificate::parse(
+            x::x509::testutil::create_invalid_utf8_named(
+                id.certificate.pem(),
+                id.private_key
+            )
+        )
+    );
+    ASSERT_EQ(id.certificate.subject(), "");
+    this->start_server(id);
+    auto cfg = config();
+    cfg.certificate_validation_disabled = true;
+    // open62541 parses the certificate with OpenSSL, which refuses the name, so the
+    // server offers no secure policy.
+    const auto [client, err] = connect(cfg, security(), "test");
+    ASSERT_TRUE(err) << "connected to a server whose name is not valid UTF-8";
+    ASSERT_FALSE(activated(client.get()));
+}
+
 /// @brief it should reject a trusted server certificate that is not valid at the
 /// Driver's time.
 TEST_F(SecurityTest, ExpiredCertificate) {
