@@ -87,9 +87,8 @@ with no details.
      Paste the spec's failure output from before the fix. List the siblings you checked,
      and say which had the bug.
    - Add one review tier label, as the "Review tiers" table in `CONTRIBUTING.md` says:
-     `review/human` when the fix changes a user-facing interface, else `review/bot`. For
-     `review/human`, also request a review from the reviewer the prompt names
-     (`gh pr edit <n> --add-reviewer <login>`).
+     `review/human` when the fix changes a user-facing interface, else `review/bot`.
+     Request no reviewer: CI requests one when the PR is ready.
    - Never add a co-author line or a "Generated with" footer.
 
 Keep each PR small, with one bug. When the fix needs a design decision or a large

@@ -605,6 +605,17 @@ describe("Writer", () => {
       expect([...(await data2.read(TimeRange.MAX))]).toEqual(samples);
     });
 
+    test("write and read JSON data with its keys unchanged", async () => {
+      const [index, data] = await newIndexedPair(client, DataType.JSON);
+      const samples = [{ sensor_id: 1 }, { sensorId: 2, Unit: "psi" }];
+      await writeAndCommit([index, data], {
+        [index.key]: secondsLinspace(1, 2),
+        [data.key]: new Series({ data: samples, dataType: DataType.JSON }),
+      });
+      const f = await data.read(TimeRange.MAX);
+      expect(Array.from(f as Iterable<unknown>)).toEqual(samples);
+    });
+
     test("write mixed fixed and variable channels", async () => {
       const [index, floatCh] = await newIndexedPair(client, DataType.FLOAT64);
       const strCh = await client.channels.create({
