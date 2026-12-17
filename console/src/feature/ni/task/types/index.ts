@@ -106,14 +106,20 @@ const tableScaleZ = ni.tableScaleZ
     }
   });
 
+const polynomialScaleZ = ni.polynomialScaleZ.refine(
+  ({ reverseCoeffs }) => reverseCoeffs.length > 0,
+  { message: "Reverse coefficients are required", path: ["reverseCoeffs"] },
+);
+
 export const SCALE_SCHEMAS = {
   ...ni.SCALE_SCHEMAS,
   map: mapScaleZ,
+  polynomial: polynomialScaleZ,
   table: tableScaleZ,
 } as Record<ScaleType, z.ZodType<Scale>>;
 
 export const createScale = (type: ScaleType): Scale =>
-  SCALE_SCHEMAS[type].parse({ type });
+  (ni.SCALE_SCHEMAS as Record<ScaleType, z.ZodType<Scale>>)[type].parse({ type });
 
 const validateScales = ({
   value: channels,

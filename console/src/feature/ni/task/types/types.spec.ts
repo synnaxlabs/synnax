@@ -80,6 +80,14 @@ describe("scales", () => {
       },
       result: false,
     },
+    { scale: NI.Task.createScale("polynomial"), result: false },
+    {
+      scale: {
+        ...NI.Task.createScale("polynomial"),
+        reverseCoeffs: [0, 1],
+      } as NI.Task.Scale,
+      result: true,
+    },
   ];
 
   expectations.forEach(({ scale, result }) => {
