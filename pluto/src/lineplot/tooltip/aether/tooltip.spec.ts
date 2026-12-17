@@ -37,13 +37,14 @@ class Requestor extends aether.Composite<typeof Requestor.stateZ> {
   }
 }
 
-const FOUND: line.FindResult = {
+const FOUND: line.DrawnFindResult = {
   key: "line",
   position: { x: 0.5, y: 0.5 },
   value: { x: 1, y: 2 },
   color: color.construct("#ff0000"),
   label: "line",
   bounds: { lower: 0, upper: 4 },
+  near: true,
 };
 
 const strokeStyles = (recorder: canvasTest.Recorder): string[] =>
@@ -99,7 +100,7 @@ const mount = (
 // noBreak finds no closed break under the cursor.
 const noBreak = () => null;
 
-const found = (key: string, y: number): line.FindResult => ({
+const found = (key: string, y: number): line.DrawnFindResult => ({
   ...FOUND,
   key,
   label: key,
@@ -127,11 +128,11 @@ describe("Tooltip", () => {
       expect(component.state.hovered).toBeNull();
     });
 
-    it("should mark only the values whose x is nearest the pointer", () => {
+    it("should mark only the values of the lines near the pointer", () => {
       const { component } = mount();
       const near = found("near", 1);
       // A gap puts this line's nearest sample far from the pointer, at the same height.
-      const gap = { ...found("gap", 1), position: { x: 0.1, y: 0.5 } };
+      const gap = { ...found("gap", 1), position: { x: 0.1, y: 0.5 }, near: false };
       const layout = component.layout({ ...CTX, findByXDecimal: () => [gap, near] });
       expect(layout.values.map(({ key }) => key)).toEqual(["gap", "near"]);
       expect(layout.marked.map(({ key }) => key)).toEqual(["near"]);
@@ -163,7 +164,7 @@ describe("Tooltip", () => {
 
   it("should not move its rule or mark a line with a gap under the cursor", () => {
     const { recorder, component } = mount();
-    const gap = { ...found("gap", 3), position: { x: 0.1, y: 0.2 } };
+    const gap = { ...found("gap", 3), position: { x: 0.1, y: 0.2 }, near: false };
     frame(component, {
       hiddenAt: noBreak,
       findByXDecimal: () => [found("near", 2), gap],
@@ -178,6 +179,48 @@ describe("Tooltip", () => {
       region: REGION,
     });
     expect(arcs(recorder)).toBe(arcs(nearOnly.recorder));
+  });
+
+  it("should mark sparse lines whose samples are far from the cursor", () => {
+    const { recorder, component } = mount();
+    const a = { ...found("a", 1), position: { x: 0.3, y: 0.2 } };
+    const b = { ...found("b", 2), position: { x: 0.7, y: 0.8 } };
+    frame(component, {
+      hiddenAt: noBreak,
+      findByXDecimal: () => [a, b],
+      region: REGION,
+    });
+    const one = mount();
+    frame(one.component, {
+      hiddenAt: noBreak,
+      findByXDecimal: () => [a],
+      region: REGION,
+    });
+    expect(arcs(recorder)).toBe(2 * arcs(one.recorder));
+  });
+
+  it("should take the time of the heading from the marked values only", () => {
+    const { recorder, component } = mount({ relative: true });
+    const near = { ...FOUND, key: "near", value: { x: 1e9, y: 2 } };
+    const gap = { ...FOUND, key: "gap", value: { x: 5e9, y: 2 }, near: false };
+    frame(component, {
+      hiddenAt: noBreak,
+      findByXDecimal: () => [near, gap],
+      region: REGION,
+    });
+    expect(texts(recorder)).toContain("T+1.000 s");
+  });
+
+  it("should draw nothing when no line is near the cursor", () => {
+    const { recorder, component } = mount();
+    frame(component, {
+      hiddenAt: noBreak,
+      findByXDecimal: () => [{ ...FOUND, near: false }],
+      region: REGION,
+    });
+    expect(ruleXs(recorder)).toEqual([]);
+    expect(arcs(recorder)).toBe(0);
+    expect(texts(recorder)).toEqual([]);
   });
 
   it("should list a non-finite value without a dot", () => {
@@ -241,7 +284,11 @@ describe("Tooltip", () => {
 
   it("should list each range under its channel, from the highest value", () => {
     const { recorder, component } = mount({ relative: true });
-    const entry = (channel: string, range: string, y: number): line.FindResult => ({
+    const entry = (
+      channel: string,
+      range: string,
+      y: number,
+    ): line.DrawnFindResult => ({
       ...found(`${channel}/${range}`, y),
       label: channel,
       tooltipGroup: channel,
@@ -270,7 +317,7 @@ describe("Tooltip", () => {
 
   it("should keep two lines that share a label under their own headings", () => {
     const { recorder, component } = mount({ relative: true });
-    const entry = (line: string, range: string, y: number): line.FindResult => ({
+    const entry = (line: string, range: string, y: number): line.DrawnFindResult => ({
       ...found(`${line}/${range}`, y),
       label: "pressure",
       tooltipGroup: line,

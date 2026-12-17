@@ -122,7 +122,7 @@ interface InternalState {
 }
 
 export interface TooltipProps {
-  findByXDecimal: (position: number) => line.FindResult[];
+  findByXDecimal: (position: number) => line.DrawnFindResult[];
   /**
    * @returns the values that a closed break at a decimal position across the region
    * hides, or null.
@@ -142,7 +142,7 @@ export interface Layout {
   hidden: bounds.Bounds | null;
   /** The values of the lines at the pointer, with finite x. */
   values: line.FindResult[];
-  /** The values whose x is nearest the pointer. The tooltip marks only these. */
+  /** The values of the lines near the pointer. The tooltip marks only these. */
   marked: line.FindResult[];
   hovered: Hovered | null;
 }
@@ -150,20 +150,6 @@ export interface Layout {
 /** The pass that every line tooltip draws in. */
 export const PASS: render.Pass = { key: "tooltips", canvas: "upper2d" };
 const PASSES = [PASS];
-
-// nearestInX returns the results whose x is within line.HOVER_DISTANCE pixels of the
-// result nearest the cursor in x, so a line with a gap under the cursor is not marked.
-const nearestInX = (
-  results: line.FindResult[],
-  toPixels: scale.XY,
-  cursor: xy.XY,
-): line.FindResult[] => {
-  const distances = results.map((r) =>
-    Math.abs(toPixels.x.pos(r.position.x) - cursor.x),
-  );
-  const min = Math.min(...distances);
-  return results.filter((_, i) => distances[i] - min <= line.HOVER_DISTANCE);
-};
 
 // nearest returns the line whose value is nearest the cursor, or null when no value is
 // within line.HOVER_DISTANCE.
@@ -236,13 +222,13 @@ export class Tooltip
     if (hidden != null) return { ...none, cursor, hidden };
     const values = findByXDecimal(x).filter((c) => Number.isFinite(c.value.x));
     const toPixels = scale.XY.scale(box.DECIMAL).scale(region);
-    const m = nearestInX(values, toPixels, cursor);
+    const marked = values.filter((r) => r.near);
     return {
       ...none,
       cursor,
       values,
-      marked: m,
-      hovered: nearest(m, toPixels, cursor),
+      marked,
+      hovered: nearest(marked, toPixels, cursor),
     };
   }
 
