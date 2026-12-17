@@ -91,7 +91,9 @@ before the start time. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to download
   tab, or a carriage return has a `'` in front of it and is in quotes, so a spreadsheet
   does not run it as a formula. A value that starts with `'` gets one more `'` when
   formula text follows its `'` characters. A value that is only a number, such as
-  `-12.5`, does not change. Code that reads the file must remove the first `'`.
+  `-12.5`, does not change. Code that reads the file must remove one `'` from a cell
+  that starts with `'` only when formula text follows its `'` characters. A cell such as
+  `'abc` or `'-12.5` holds that exact text.
 
 <Divider.Divider x />
 
