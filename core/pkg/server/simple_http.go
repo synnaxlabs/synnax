@@ -18,6 +18,7 @@ import (
 
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
 	"go.uber.org/zap"
 )
@@ -93,12 +94,9 @@ func (s *httpServers) shutdown(ctx context.Context, ins alamos.Instrumentation) 
 	for _, srv := range s.servers {
 		if err := srv.Shutdown(ctx); err != nil {
 			ins.L.Warn(
-				"closing http connections that did not finish in time",
-				zap.Error(err),
+				"closed http connections that did not finish in time",
+				zap.Error(errors.Combine(err, srv.Close())),
 			)
-			if err := srv.Close(); err != nil {
-				ins.L.Error("failed to close http server", zap.Error(err))
-			}
 		}
 	}
 }
