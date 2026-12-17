@@ -191,10 +191,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: append(
 				slices.Clip(readMigrations),
 				gorp.DanglingMigration(danglingServers),
+				readSamplesMigration,
 			),
 			SetEntryKey:   (*ReadConfig).SetKey,
 			PatchEntry:    (*ReadConfig).Patch,
 			HashEntry:     (*ReadConfig).HashContent,
+			UpgradeEntry:  fitRead,
 			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {

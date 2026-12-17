@@ -2194,8 +2194,7 @@ TEST_F(SpoolTest, MarksTheChannelsOfItsSegments) {
     ASSERT_TRUE(order.blocked(b, {1}, x::telem::Timestamp(11)));
     ASSERT_FALSE(order.blocked(b, {2}, x::telem::Timestamp(11)));
     spool->share(first);
-    ASSERT_TRUE(order.blocked(a, {1}, x::telem::Timestamp(11), true));
-    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(11)));
+    ASSERT_TRUE(order.blocked(a, {1}, x::telem::Timestamp(11)));
     const auto claimed = spool->claim(
         [&](const Header &h) { return h.task == header.task; },
         b
@@ -2215,6 +2214,35 @@ TEST_F(SpoolTest, MarksTheChannelsOfItsSegments) {
     ASSERT_EQ(keys.size(), 1);
     ASSERT_NIL(spool->set_aside(keys.front(), x::errors::Error(CORRUPT, "test")));
     ASSERT_TRUE(order.empty());
+}
+
+/// @brief it should mark the segments that it opens with for the drainer at their next
+/// frame, and give the marks of a claimed segment to the claimer.
+TEST_F(SpoolTest, MarksTheSegmentsItOpensWith) {
+    const auto header = header_of(1);
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header));
+        ASSERT_NIL(writer->write(stamped_at(1, 10)));
+        ASSERT_NIL(writer->write(stamped_at(2, 20)));
+        ASSERT_NIL(writer->close());
+        auto reader = ASSERT_NIL_P(spool->open_reader(spool->segments().front()));
+        ASSERT_NIL_P(reader->read());
+        ASSERT_NIL(reader->commit());
+    }
+    const auto spool = this->open_spool();
+    auto &order = spool->order();
+    const auto a = order.owner();
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(20)));
+    ASSERT_TRUE(order.blocked(a, {1}, x::telem::Timestamp(21)));
+    ASSERT_FALSE(order.first_forwarder({1}).has_value());
+    const auto claimed = spool->claim(
+        [&](const Header &h) { return h.task == header.task; },
+        a
+    );
+    ASSERT_EQ(claimed.size(), 1);
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(21)));
+    ASSERT_EQ(order.first_forwarder({1}), x::telem::Timestamp(20));
 }
 
 /// @brief it should find one past the last timestamp of a frame in its index channels,

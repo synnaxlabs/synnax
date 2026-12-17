@@ -2611,6 +2611,155 @@ Node union on variant {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 		})
 
+		It(
+			"Should accept a max_samples_per_read rule on struct and union items",
+			func() {
+				table, diag := Analyze(`
+				Base struct {
+					disabled bool = false
+					port     uint16
+				}
+				Chan union on type extends Base {
+					a {}
+					b { -port }
+				}
+				Item struct { enabled bool }
+				Config struct {
+					sample_rate float64
+					stream_rate float64
+					channels    Chan[]
+					items       Item[]
+
+					@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+				}
+				Other struct {
+					sample_rate float64
+					stream_rate float64
+					items       Item[]
+
+					@validate max_samples_per_read 100 sample_rate stream_rate items if enabled
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				config := MustBeOk(table.Get("test.Config"))
+				Expect(validation.SamplesPerReadOf(config)).To(Equal(
+					&validation.SamplesPerRead{
+						Max:        100,
+						SampleRate: "sample_rate",
+						StreamRate: "stream_rate",
+						Items:      "channels",
+						Flag:       "disabled",
+					},
+				))
+				other := MustBeOk(table.Get("test.Other"))
+				Expect(validation.SamplesPerReadOf(other).Counted).To(BeTrue())
+			},
+		)
+
+		DescribeTable(
+			"Should reject a max_samples_per_read rule that cannot apply",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("on a field", `
+				Entry struct {
+					rate float64 { @validate max_samples_per_read 1 a b c }
+				}
+			`, "test.Entry.rate has a max_samples_per_read rule, but only a struct"),
+			Entry("on a type that is not a struct", `
+				Rate float64 { @validate max_samples_per_read 1 a b c }
+			`, "test.Rate has a max_samples_per_read rule, but only a struct"),
+			Entry("with too few values", `
+				Entry struct {
+					items float64[]
+					@validate max_samples_per_read 1 a b
+				}
+			`, "must be max_samples_per_read <max>"),
+			Entry("with a max that is not positive", `
+				Entry struct {
+					items float64[]
+					@validate max_samples_per_read 0 a b items
+				}
+			`, "its max must be a positive integer"),
+			Entry("with a word other than if or unless", `
+				Entry struct {
+					items float64[]
+					@validate max_samples_per_read 1 a b items when on
+				}
+			`, "must be max_samples_per_read <max>"),
+			Entry("with an unknown rate", `
+				Entry struct {
+					sample_rate float64
+					items       float64[]
+					@validate max_samples_per_read 1 sample_rate stream_rate items
+				}
+			`, "test.Entry has no field stream_rate"),
+			Entry("with a rate that is not a number", `
+				Entry struct {
+					sample_rate float64
+					stream_rate string
+					items       float64[]
+					@validate max_samples_per_read 1 sample_rate stream_rate items
+				}
+			`, "its rate stream_rate is not a required number field"),
+			Entry("with an optional rate", `
+				Entry struct {
+					sample_rate float64?
+					stream_rate float64
+					items       float64[]
+					@validate max_samples_per_read 1 sample_rate stream_rate items
+				}
+			`, "its rate sample_rate is not a required number field"),
+			Entry("with items that are not a list", `
+				Entry struct {
+					sample_rate float64
+					stream_rate float64
+					items       float64
+					@validate max_samples_per_read 1 sample_rate stream_rate items
+				}
+			`, "its items items are not a required T[] field"),
+			Entry("with a flag on items that are not structs", `
+				Entry struct {
+					sample_rate float64
+					stream_rate float64
+					items       float64[]
+					@validate max_samples_per_read 1 sample_rate stream_rate items if on
+				}
+			`, "the items of items are not structs or unions"),
+			Entry("with a flag that the items lack", `
+				Item struct { on bool }
+				Entry struct {
+					sample_rate float64
+					stream_rate float64
+					items       Item[]
+					@validate max_samples_per_read 1 sample_rate stream_rate items if off
+				}
+			`, "test.Item does not give each item a required bool field off"),
+			Entry("with a flag that is not a bool", `
+				Item struct { on string }
+				Entry struct {
+					sample_rate float64
+					stream_rate float64
+					items       Item[]
+					@validate max_samples_per_read 1 sample_rate stream_rate items if on
+				}
+			`, "test.Item does not give each item a required bool field on"),
+			Entry("with a flag that one union variant lacks", `
+				Chan union on type {
+					a { on bool }
+					b { port uint16 }
+				}
+				Entry struct {
+					sample_rate float64
+					stream_rate float64
+					items       Chan[]
+					@validate max_samples_per_read 1 sample_rate stream_rate items if on
+				}
+			`, "test.Chan does not give each item a required bool field on"),
+		)
+
 		DescribeTable(
 			"Should reject a length rule on a field that is not a string or bytes",
 			func(source string) {

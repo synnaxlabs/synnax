@@ -13,7 +13,6 @@ package slave
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -23,9 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ethercat/slave/pb"
 	svcslave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	slavepb "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/pb"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -72,21 +70,13 @@ var (
 	_ grpc.BackwardTranslator[slave.DeleteRequest, *DeleteRequest]        = deleteRequestTranslator{}
 )
 
-// invalid types a request parse error as a validation error at path.
-func invalid(err error, path ...string) error {
-	return validate.PathedError(
-		errors.Wrap(validate.ErrValidation, err.Error()),
-		path...,
-	)
-}
-
 func (createRequestTranslator) Backward(
 	_ context.Context,
 	req *CreateRequest,
 ) (slave.CreateRequest, error) {
 	list, err := slavepb.SlavesFromPB(req.Slaves)
 	if err != nil {
-		return slave.CreateRequest{}, invalid(err, "slaves")
+		return slave.CreateRequest{}, common.Invalid(err, "slaves")
 	}
 	return slave.CreateRequest{Slaves: list}, nil
 }
@@ -108,7 +98,7 @@ func (retrieveRequestTranslator) Backward(
 ) (slave.RetrieveRequest, error) {
 	r, err := pb.RetrieveRequestFromPB(req)
 	if err != nil {
-		return slave.RetrieveRequest{}, invalid(err)
+		return slave.RetrieveRequest{}, common.Invalid(err)
 	}
 	return r, nil
 }
@@ -119,13 +109,11 @@ func (dispatchRequestTranslator) Backward(
 ) (slave.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return slave.DispatchRequest{}, invalid(err, "key")
+		return slave.DispatchRequest{}, common.Invalid(err, "key")
 	}
-	acts := make([]svcslave.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return slave.DispatchRequest{}, invalid(err, "actions", strconv.Itoa(i))
-		}
+	acts, err := common.DecodeActions[svcslave.Action](req.Actions)
+	if err != nil {
+		return slave.DispatchRequest{}, err
 	}
 	return slave.DispatchRequest{
 		Key:         key,
@@ -142,7 +130,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return slave.DeleteRequest{}, invalid(err, "keys")
+		return slave.DeleteRequest{}, common.Invalid(err, "keys")
 	}
 	return slave.DeleteRequest{Keys: keys}, nil
 }

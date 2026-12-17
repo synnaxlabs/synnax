@@ -541,6 +541,10 @@ ci_scripts:
   - scripts/agent/**
   - scripts/common/**
 
+release_notes:
+  - scripts/release_notes.py
+  - site/docs/src/releases/**
+
 scripts:
   - *py
   - .github/workflows/ci.yaml

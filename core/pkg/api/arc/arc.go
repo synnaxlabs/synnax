@@ -261,9 +261,7 @@ func (s *Service) Delete(
 }
 
 // DispatchRequest carries a sequence of collaborative-edit actions to relay to the
-// other clients editing a single arc. DispatchKey is the originating client's batch
-// identifier, echoed verbatim on the broadcast so the sender can recognize its own
-// edits.
+// other clients editing a single arc.
 type DispatchRequest = actions.DispatchRequest[arc.Key, arc.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as
