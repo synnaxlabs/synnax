@@ -4,6 +4,6 @@
     "package": "github.com/synnaxlabs/gorp",
     "receiver": "Table",
     "name": "FilterReferenced",
-    "caller": "sy-6533-filter-channels-by-stored-links"
+    "caller": "https://github.com/synnaxlabs/synnax/pull/12215"
   }
 ]
