@@ -319,6 +319,25 @@ class TestShepherdMergeAuto:
     def test_should_flag_merge_auto_when_the_agents_stop(self, tmp_path: Path) -> None:
         assert self.outputs(tmp_path, "stop", self.REVIEW) == ["merge=true"]
 
+    def test_should_flag_merge_auto_when_the_agents_stop_on_other_work(
+        self, tmp_path: Path
+    ) -> None:
+        assert self.outputs(tmp_path, "stop", "threads 2\\n") == ["merge=true"]
+
+    def test_should_start_no_agent_for_a_removal_by_the_review_gate(
+        self, tmp_path: Path
+    ) -> None:
+        assert self.outputs(tmp_path, "run 1", "queue-gate\\n") == ["merge=true"]
+
+    def test_should_give_the_agent_no_removal_by_the_review_gate(
+        self, tmp_path: Path
+    ) -> None:
+        outputs = self.outputs(tmp_path, "run 1", "queue-gate\\n" + self.REVIEW)
+        assert outputs[:2] == ["merge=true", "run=true"]
+        prompt = (tmp_path / "output").read_text()
+        assert "queue-gate" not in prompt
+        assert "review 1 " in prompt
+
     def test_should_not_flag_merge_auto_without_review_work(
         self, tmp_path: Path
     ) -> None:
@@ -334,3 +353,62 @@ class TestShepherdMergeAuto:
             "needs.gate.result != 'success')"
         )
         assert "merge.auto.yaml" in job["steps"][-1]["run"]
+
+    def test_should_start_check_review_after_the_agent_answers(self) -> None:
+        """Should report the Review gate again, since the answer is a comment, which
+        starts no workflow."""
+        job = load("agent.shepherd.run.yaml")["jobs"]["merge"]
+        runs = [step["run"] for step in job["steps"]]
+        assert "check.review.yaml" in runs[0]
+        assert job["permissions"] == {"actions": "write"}
+
+
+class TestReviewGateOfBodies:
+    """Tests for the workflows that report the Review gate when a review body of an
+    agent pull request changes."""
+
+    def test_should_start_check_review_on_a_person_s_edit(self) -> None:
+        job = load("relay.review.yaml")["jobs"]["relay"]
+        assert " ".join(job["if"].split()) == (
+            "github.event.action != 'edited' || github.event.review.user.type == 'User'"
+        )
+        [relay] = [s for s in job["steps"] if s["name"] == "Relay the review"]
+        assert "check.review.yaml" in relay["run"]
+        assert "github.event.action" not in relay["if"]
+
+    def test_should_start_merge_auto_for_no_edit(self) -> None:
+        steps = load("relay.review.yaml")["jobs"]["relay"]["steps"]
+        [merge] = [s for s in steps if s["name"] == "Start Merge - Auto"]
+        condition = " ".join(merge["if"].split())
+        assert "(github.event.action == 'dismissed' || (github.event.action == " in (
+            condition
+        )
+        assert "github.event.action == 'submitted' && (" in condition
+
+    def test_should_report_the_gate_of_a_queued_group_when_the_head_fails(
+        self,
+    ) -> None:
+        steps = load("check.review.yaml")["jobs"]["gate"]["steps"]
+        names = [s["name"] for s in steps]
+        step = steps[
+            names.index("Report the gate of a queued agent pull request again")
+        ]
+        assert names.index(step["name"]) > names.index("Report the review gate status")
+        assert step["if"] == (
+            "steps.report.outputs.state != '' && "
+            "steps.report.outputs.state != 'success'"
+        )
+        assert "report_queue_gates.sh" in step["run"]
+
+    @pytest.mark.parametrize(
+        ("workflow", "job"),
+        [("check.review.yaml", "gate"), ("check.review.queue.yaml", "gate")],
+    )
+    def test_should_give_the_agent_gate_the_agent_logins(
+        self, workflow: str, job: str
+    ) -> None:
+        for step in load(workflow)["jobs"][job]["steps"]:
+            if "check_review.sh" in step.get("run", "") or "queue_gate" in step.get(
+                "run", ""
+            ):
+                assert step["env"]["AGENT_LOGINS"] == "${{ vars.AGENT_LOGINS }}"

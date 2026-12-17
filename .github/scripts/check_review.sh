@@ -15,14 +15,16 @@
 # pending. A pull request needs one tier label and a Sedosaur 5/5 of the head. A pull
 # request Dependabot opened and wrote every commit of passes without a review. A fork
 # also needs a signed contributor license agreement and a maintainer's approval of the
-# head. Exits non-zero only when the GitHub API fails.
+# head. A pull request that Agent - Shepherd works on also needs an agent answer to each
+# review body from a person. Exits non-zero only when the GitHub API fails.
 
 # shellcheck disable=SC2016 # The GraphQL queries and jq programs use their variables.
 set -euo pipefail
 
 PR=${1:?usage: check_review.sh <pr_number>}
 REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
-GH_API="$(dirname "$0")/gh_api.sh"
+HERE=$(dirname "$0")
+GH_API="$HERE/gh_api.sh"
 
 report() {
     printf '%s\t%s\t%s\n' "$1" "$2" "$HEAD"
@@ -72,7 +74,7 @@ if [ "$FORK" = true ]; then
     if [ "$CLA" != success ]; then
         report pending "waiting for the contributor license agreement"
     fi
-    APPROVED=$("$(dirname "$0")/fork_approved.sh" "$PR" "$HEAD")
+    APPROVED=$("$HERE/fork_approved.sh" "$PR" "$HEAD")
     if [ "$APPROVED" != true ]; then
         report pending "waiting for a maintainer to approve the head"
     fi
@@ -94,8 +96,21 @@ REVIEW=$("$GH_API" "${RUNS}?check_name=Sedosaur%20Review&filter=all&per_page=100
 read -r CONCLUSION SCORE <<< "$REVIEW"
 case "$CONCLUSION:$SCORE" in
     none:*) report pending "waiting for the Sedosaur review of the head" ;;
-    success:5) report success "Sedosaur scored the head 5/5" ;;
+    success:5) ;;
     success:none) report failure "Sedosaur left no score on the head" ;;
     success:*) report failure "Sedosaur scored the head ${SCORE}/5, not 5/5" ;;
     *) report failure "the Sedosaur review of the head ended ${CONCLUSION}" ;;
 esac
+
+# A review/bot pull request has auto-merge on before anyone reviews it, so a request in
+# the body of an approval could merge before the agent answers it. A pull request the
+# agent gate skips, such as one labeled agent/needs-human, is left to a person.
+GATE=$("$HERE/agent_gate.sh" "$PR" shepherd -)
+if [ "$GATE" = run ]; then
+    BODIES=$("$HERE/review_bodies.sh" "$PR" | jq -s length)
+    if [ "$BODIES" -gt 0 ]; then
+        report pending "waiting for agent answers to review bodies: ${BODIES} \
+(agent/needs-human skips)"
+    fi
+fi
+report success "Sedosaur scored the head 5/5"
