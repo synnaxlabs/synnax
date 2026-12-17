@@ -16,17 +16,16 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
-// TempSuffix is the suffix of the file of the bytes of old data file N.domain before an
+// tempSuffix is the suffix of the file of the bytes of old data file N.domain before an
 // old compaction. The compaction copies the live bytes of N to N.domain_gc, renames
 // N.domain to N.domain_temp, renames the copy to N.domain, then removes N.domain_temp,
 // with no sync. So a power loss can leave N.domain_temp as the only copy of the bytes
 // that the old pointers of N match.
-const TempSuffix = "_temp"
+const tempSuffix = "_temp"
 
 // OldFS opens old data files of FS. Where N.domain is missing, it uses N.domain_temp,
-// the only copy that a cut-short old compaction left. A later open moves that file to
-// N.domain at any time, so each call tries N.domain, then N.domain_temp, then N.domain
-// once more, and finds the file under either name.
+// the only copy that a cut-short old compaction left. Where both names are missing, its
+// error names N.domain.
 type OldFS struct{ xfs.FS }
 
 // Open opens the old data file name, or the file of its compaction that holds its
@@ -36,11 +35,11 @@ func (f OldFS) Open(name string, flag int) (xfs.File, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return file, err
 	}
-	file, err = f.FS.Open(name+TempSuffix, flag)
-	if !errors.Is(err, os.ErrNotExist) {
-		return file, err
+	file, tempErr := f.FS.Open(name+tempSuffix, flag)
+	if errors.Is(tempErr, os.ErrNotExist) {
+		return nil, err
 	}
-	return f.FS.Open(name, flag)
+	return file, tempErr
 }
 
 // Stat returns the information of the file that Open opens for name.
@@ -49,10 +48,11 @@ func (f OldFS) Stat(name string) (xfs.FileInfo, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return info, err
 	}
-	if info, err = f.FS.Stat(name + TempSuffix); !errors.Is(err, os.ErrNotExist) {
-		return info, err
+	info, tempErr := f.FS.Stat(name + tempSuffix)
+	if errors.Is(tempErr, os.ErrNotExist) {
+		return nil, err
 	}
-	return f.FS.Stat(name)
+	return info, tempErr
 }
 
 // Remove removes the file that Open opens for name. It keeps N.domain_temp while
@@ -64,9 +64,7 @@ func (f OldFS) Remove(name string) error {
 		return err
 	}
 	if !ok {
-		if err = f.FS.Remove(name + TempSuffix); err != nil {
-			return err
-		}
+		name += tempSuffix
 	}
 	return f.FS.Remove(name)
 }
