@@ -475,7 +475,7 @@ func (w *logWriter) check(fr Frame) error {
 		return err
 	}
 	in.n = n
-	in.taking = w.clockKey != nil && w.clockKey.frame == w.frames
+	in.taking = n > 0 && w.clockKey != nil && w.clockKey.frame == w.frames
 	if n > 0 && (w.stamps == nil || in.taking) {
 		if in.skip != nil && in.skip(w.clock) {
 			in.held, in.taking = true, false
