@@ -188,6 +188,16 @@ describe("log/Controls search", () => {
     expect(screen.queryByLabelText("Search text")).toBeNull();
   });
 
+  it("should end the search on Escape from a search button", async () => {
+    const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    const regex = screen.getByRole("button", { name: "Use regex" });
+    regex.focus();
+    fireEvent.keyDown(regex, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(searchIn(store, key)?.text).toBe(""));
+    expect(screen.queryByLabelText("Search text")).toBeNull();
+  });
+
   it("should keep Escape in the search box from the commands around it", async () => {
     await renderLog(Content, { additionalRegistry: REGISTRY });
     await openSearch("err");

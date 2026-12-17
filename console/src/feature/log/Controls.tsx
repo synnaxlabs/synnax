@@ -17,7 +17,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Log as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
@@ -26,13 +26,22 @@ import { Session } from "@/session";
 // Keeps a press or a copy in the search box from reaching the log around it.
 const stopPropagation = (e: React.SyntheticEvent): void => e.stopPropagation();
 
-interface SearchProps {
+interface CloseProps {
   onClose: () => void;
+}
+
+const CloseCommand = ({ onClose }: CloseProps): null => {
+  Shortcut.useCommand(Shortcut.CANCEL_COMMAND, onClose);
+  return null;
+};
+
+interface SearchProps extends CloseProps {
   autoFocus: boolean;
 }
 
 // The box that finds and filters the lines of a log.
 const Search = ({ onClose, autoFocus }: SearchProps): ReactElement => {
+  const ref = useRef<HTMLDivElement>(null);
   const key = Base.useKey();
   const dispatch = Session.useDispatch();
   const search = Session.Log.useSelectSearch();
@@ -42,69 +51,74 @@ const Search = ({ onClose, autoFocus }: SearchProps): ReactElement => {
   };
   const invalid = Base.search.invalid(search);
   return (
-    <Flex.Box
-      y
-      gap="tiny"
-      className={CSS.cls(
-        CSS.BE("log", "search"),
-        search.text !== "" && Vis.CONTROLS_PINNED_CLASS,
-      )}
-      onMouseDown={stopPropagation}
-      onCopy={stopPropagation}
-    >
-      <Flex.Box x gap="tiny" align="center">
-        <Input.Text
-          value={search.text}
-          onChange={(text) => set({ text })}
-          size="small"
-          autoFocus={autoFocus}
-          // The field blurs and keeps Escape, so no command around it runs.
-          onKeyDown={(e) => {
-            if (e.key === "Escape") onClose();
-          }}
-          placeholder="Search"
-          aria-label="Search text"
-          status={invalid ? "error" : undefined}
-        />
-        <Button.Toggle
-          value={search.mode === "regex"}
-          onChange={(regex) => set({ mode: regex ? "regex" : "text" })}
-          size="small"
-          tooltip="Use regex"
-          aria-label="Use regex"
-        >
-          .*
-        </Button.Toggle>
-        <Button.Toggle
-          value={search.filtered}
-          onChange={(filtered) => set({ filtered })}
-          size="small"
-          tooltip="Show only matching lines"
-          aria-label="Show only matching lines"
-        >
-          <Icon.Filter />
-        </Button.Toggle>
-        <Button.Button
-          size="small"
-          onClick={onClose}
-          tooltip={
-            <Text.Text level="small" color={11}>
-              Close
-              <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small" />
-            </Text.Text>
-          }
-          aria-label="Close search"
-        >
-          <Icon.Close />
-        </Button.Button>
+    // While the box holds the focus, it wins Cancel over the areas around it.
+    <Shortcut.Area active focus={ref}>
+      <CloseCommand onClose={onClose} />
+      <Flex.Box
+        ref={ref}
+        y
+        gap="tiny"
+        className={CSS.cls(
+          CSS.BE("log", "search"),
+          search.text !== "" && Vis.CONTROLS_PINNED_CLASS,
+        )}
+        onMouseDown={stopPropagation}
+        onCopy={stopPropagation}
+      >
+        <Flex.Box x gap="tiny" align="center">
+          <Input.Text
+            value={search.text}
+            onChange={(text) => set({ text })}
+            size="small"
+            autoFocus={autoFocus}
+            // The field blurs and keeps Escape, so the Cancel command never hears it.
+            onKeyDown={(e) => {
+              if (e.key === "Escape") onClose();
+            }}
+            placeholder="Search"
+            aria-label="Search text"
+            status={invalid ? "error" : undefined}
+          />
+          <Button.Toggle
+            value={search.mode === "regex"}
+            onChange={(regex) => set({ mode: regex ? "regex" : "text" })}
+            size="small"
+            tooltip="Use regex"
+            aria-label="Use regex"
+          >
+            .*
+          </Button.Toggle>
+          <Button.Toggle
+            value={search.filtered}
+            onChange={(filtered) => set({ filtered })}
+            size="small"
+            tooltip="Show only matching lines"
+            aria-label="Show only matching lines"
+          >
+            <Icon.Filter />
+          </Button.Toggle>
+          <Button.Button
+            size="small"
+            onClick={onClose}
+            tooltip={
+              <Text.Text level="small" color={11}>
+                Close
+                <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small" />
+              </Text.Text>
+            }
+            aria-label="Close search"
+          >
+            <Icon.Close />
+          </Button.Button>
+        </Flex.Box>
+        {invalid && <Input.HelpText variant="error">Invalid regex</Input.HelpText>}
+        {searchedTo !== "" && (
+          <Text.Text level="small" color={9}>
+            Searched back to {searchedTo}
+          </Text.Text>
+        )}
       </Flex.Box>
-      {invalid && <Input.HelpText variant="error">Invalid regex</Input.HelpText>}
-      {searchedTo !== "" && (
-        <Text.Text level="small" color={9}>
-          Searched back to {searchedTo}
-        </Text.Text>
-      )}
-    </Flex.Box>
+    </Shortcut.Area>
   );
 };
 
