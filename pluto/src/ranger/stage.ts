@@ -33,12 +33,12 @@ export const stageWhere = (stage: ranger.Stage, now: TimeStamp): ranger.Where =>
 /** @returns the stage `timeRange` is in at `now`. */
 export const getStage = (
   timeRange: CrudeTimeRange,
-  at: CrudeTimeStamp = TimeStamp.now(),
+  now: CrudeTimeStamp = TimeStamp.now(),
 ): ranger.Stage => {
   const tr = new TimeRange(timeRange).makeValid();
-  const now = new TimeStamp(at);
-  if (now.before(tr.start)) return "to_do";
-  if (now.afterEq(tr.end)) return "completed";
+  const instant = new TimeStamp(now);
+  if (instant.before(tr.start)) return "to_do";
+  if (instant.afterEq(tr.end)) return "completed";
   return "in_progress";
 };
 
@@ -155,21 +155,21 @@ export const STAGE_NAMES: Record<ranger.Stage, string> = {
 export const moveToStage = (
   timeRange: CrudeTimeRange,
   stage: ranger.Stage,
-  now: CrudeTimeStamp = TimeStamp.now(),
+  at: CrudeTimeStamp = TimeStamp.now(),
 ): TimeRange => {
   let { start, end } = new TimeRange(timeRange).makeValid();
-  const at = new TimeStamp(now);
+  const instant = new TimeStamp(at);
   switch (stage) {
     case "to_do":
-      if (end.beforeEq(at)) end = TimeStamp.MAX;
-      if (start.beforeEq(at)) start = end;
+      if (end.beforeEq(instant)) end = TimeStamp.MAX;
+      if (start.beforeEq(instant)) start = end;
       break;
     case "in_progress":
-      if (start.after(at)) start = at;
-      if (end.beforeEq(at)) end = TimeStamp.MAX;
+      if (start.after(instant)) start = instant;
+      if (end.beforeEq(instant)) end = TimeStamp.MAX;
       break;
     case "completed":
-      if (end.after(at)) end = at;
+      if (end.after(instant)) end = instant;
       if (start.after(end)) start = end;
       break;
   }
