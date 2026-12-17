@@ -338,12 +338,13 @@ class Forwarder {
     /// the Core took them: at most MAX_UNCONFIRMED_FRAMES, and at most
     /// MAX_UNCONFIRMED_BYTES unless fewer than MIN_UNCONFIRMED_FRAMES. The confirmed
     /// frames of small and mid-size frames then fit in spent, so the task thread reuses
-    /// them. A commit stops sends for a round trip, so large frames still commit once
-    /// per MIN_UNCONFIRMED_FRAMES. The budget does not count these frames, so the
-    /// bounds stay near what spent holds.
+    /// them. A commit stops sends for a round trip, so large frames commit once per
+    /// MIN_UNCONFIRMED_FRAMES, or once per UNCONFIRMED_SHARE of the budget when that
+    /// comes first, as the budget does not count these frames.
     static constexpr size_t MAX_UNCONFIRMED_BYTES = MAX_SPENT_BYTES;
     static constexpr size_t MAX_UNCONFIRMED_FRAMES = 1024;
     static constexpr size_t MIN_UNCONFIRMED_FRAMES = 16;
+    static constexpr size_t UNCONFIRMED_SHARE = 16;
     /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
     /// only while ops come closer together than this.
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
@@ -1352,7 +1353,8 @@ class Forwarder {
         const auto frames = this->unconfirmed.size();
         if (frames < std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
             (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
-             frames < MIN_UNCONFIRMED_FRAMES) &&
+             (frames < MIN_UNCONFIRMED_FRAMES &&
+              this->unconfirmed_bytes < this->budget->size() / UNCONFIRMED_SHARE)) &&
             std::chrono::steady_clock::now() - this->confirmed_at <
                 this->commit_interval)
             return x::errors::NIL;

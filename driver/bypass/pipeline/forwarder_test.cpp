@@ -923,6 +923,32 @@ TEST(ForwarderTest, GivesBackSentFramesBeforeTheCommitInterval) {
     }
 }
 
+/// @brief it should commit large live frames before they outgrow a share of a small
+/// budget, as the budget does not count the frames that wait for a commit.
+TEST(ForwarderTest, CommitsLargeFramesWithinAShareOfTheBudget) {
+    const auto large = [](const size_t i) {
+        return x::telem::Frame(
+            1,
+            x::telem::Series(std::vector<float>(40000, static_cast<float>(i)))
+        );
+    };
+    for (const bool small: {false, true}) {
+        const auto server = std::make_shared<GatedFactory>();
+        server->allow(1000);
+        ForwarderConfig cfg{.commit_interval = x::telem::HOUR};
+        if (small) cfg.budget = std::make_shared<Budget>(size_t{8} * 1024 * 1024);
+        Forwarder forwarder(server, {.channels = {1}}, cfg);
+        for (size_t i = 0; i < 4; i++) {
+            auto fr = large(i);
+            ASSERT_NIL(forwarder.write(fr));
+        }
+        ASSERT_EVENTUALLY_EQ(server->written.load(), 4);
+        if (small) ASSERT_EVENTUALLY_EQ(server->live_commits.load(), 1);
+        ASSERT_NIL(forwarder.close());
+        if (!small) ASSERT_EQ(server->live_commits.load(), 0);
+    }
+}
+
 /// @brief it should not wait for space that another forwarder holds through a Core
 /// outage.
 TEST(ForwarderTest, IgnoresTheBytesOfAnOutageWhenItWaits) {
