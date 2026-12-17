@@ -11,7 +11,6 @@ import "@/feature/can/bus/Select.css";
 
 import { can } from "@synnaxlabs/client";
 import { Location } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/can/bus/Connect";
 import { use, useMultiple } from "@/feature/can/bus/queries";
