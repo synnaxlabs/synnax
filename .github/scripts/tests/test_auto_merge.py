@@ -228,6 +228,28 @@ class TestAutoMerge:
         assert out.returncode != 0
         assert out.stdout == ""
 
+    def test_names_the_missing_workflows_permission(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should fail with an error that names the workflows permission when GitHub
+        refuses auto-merge on a pull request that changes a workflow."""
+        gh.serve("api graphql", queue(None))
+        gh.serve("api */pulls/7", pull(["review/bot"]))
+        gh.fail(
+            "pr merge",
+            "GraphQL: Pull request refusing to allow a GitHub App to create or update "
+            "workflow `.github/workflows/ci.yaml` without `workflows` permission "
+            "(enablePullRequestAutoMerge)",
+        )
+        out = subprocess.run(
+            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
+        )
+        assert out.returncode != 0
+        assert out.stdout.startswith(
+            "::error::The synnax-claude-code App has no workflows permission"
+        )
+        assert "without `workflows` permission" in out.stderr
+
     def test_retries_an_empty_read(
         self, gh: FakeGH, env: dict[str, str], run: Run
     ) -> None:

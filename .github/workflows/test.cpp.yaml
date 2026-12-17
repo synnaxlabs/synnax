@@ -143,6 +143,7 @@ jobs:
           SYNNAX_VERBOSE: true
           SYNNAX_INSECURE: true
           SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         with:
           name: synnax
@@ -151,6 +152,7 @@ jobs:
           token: ${{ github.token }}
           variables: >-
             SYNNAX_LISTEN SYNNAX_VERBOSE SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
+            SYNNAX_PASSWORD
 
       - name: Install packages
         timeout-minutes: 10

@@ -61,7 +61,7 @@ jobs:
             host="localhost",
             port=int(os.environ.get("PORT", "9090")),
             username="synnax",
-            password="seldon",
+            password="synnax-test-password",
             insecure=None if insecure is None else insecure == "true",
             ca_cert=os.environ.get("CA_CERT"),
         )
@@ -120,6 +120,7 @@ jobs:
         if: runner.os != 'Windows'
         env:
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          SYNNAX_PASSWORD: synnax-test-password
         run: |
           nohup "$CORE" start --mem --no-driver --auto-cert --certs-dir "$CERTS" \
             --listen localhost:9090 > "$RUNNER_TEMP/core.log" 2>&1 &
@@ -132,6 +133,7 @@ jobs:
         shell: pwsh
         env:
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          SYNNAX_PASSWORD: synnax-test-password
         run: |
           $core = $env:CORE -replace '/', '\'
           $certs = $env:CERTS -replace '/', '\'

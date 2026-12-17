@@ -905,9 +905,7 @@ func EnforceData(
 	})
 }
 
-// DispatchRequest carries an action sequence to apply to a single channel. DispatchKey
-// is a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single channel.
 type DispatchRequest = actions.DispatchRequest[channel.Key, channel.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch.

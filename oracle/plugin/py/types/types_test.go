@@ -542,6 +542,38 @@ var _ = Describe("Python Types Plugin", func() {
 			Expect(content).To(ContainSubstring(`pattern="^t"`))
 		})
 
+		It("Should check a Python pattern in place of the portable one", func() {
+			source := `
+				@py output "out"
+
+				Name = string { @py validate pattern "^\\p{L}+$" }
+
+				Device struct {
+					name string {
+						@py validate pattern "^[^\\p{Z}\u200C]+$"
+						@ts validate pattern "^ts$"
+					}
+					label Name
+					labels Name[]
+					tag string { @ts validate pattern "^ts$" }
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`name: str = Field(pattern="^[^\\p{Z}\u200c]+$")`,
+			))
+			Expect(content).To(ContainSubstring(`pattern="^\\p{L}+$"`))
+			Expect(content).To(ContainSubstring(
+				`list[Annotated[Name, Field(pattern="^\\p{L}+$")]]`,
+			))
+			Expect(content).ToNot(ContainSubstring("^ts$"))
+		})
+
 		It("Should check the pattern of a field's type", func() {
 			source := `
 				@py output "out"
@@ -4712,6 +4744,62 @@ var _ = Describe("Collection type aliases and maps", func() {
         if not self.lower < self.upper:
             raise ValueError("lower: must be less than upper")
         return self`,
+		)
+	})
+
+	It("Should validate a struct with a max_samples_per_read rule", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Chan struct {
+				disabled bool = false
+				enabled  bool = false
+			}
+
+			Cfg struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+			}
+
+			On struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels if enabled
+			}
+
+			All struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		ExpectContent(resp, "types_gen.py").ToContain(
+			"from typing import Self",
+			`    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100:
+            raise ValueError(
+                "sample_rate: must be at most 100 times the stream rate, divided by "
+                "the number of channels that are not disabled, or by 1 when there are "
+                "none"
+            )
+        return self`,
+			`counted = sum(1 for c in self.channels if c.enabled)`,
+			`counted = len(self.channels)`,
 		)
 	})
 

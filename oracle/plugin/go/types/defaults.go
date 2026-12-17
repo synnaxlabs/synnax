@@ -870,15 +870,7 @@ func itemRules(field resolution.Field, table *resolution.Table) *validation.Rule
 	if !ok {
 		return nil
 	}
-	chain := validation.TypeChain(item, table)
-	rules := validation.TypeRules(chain)
-	if m := validation.TypeMatches(chain, "go"); m != nil {
-		rules.Pattern, rules.PatternMessage = &m.Pattern, nil
-		if m.Message != "" {
-			rules.PatternMessage = &m.Message
-		}
-	}
-	return rules
+	return validation.LangTypeRules(validation.TypeChain(item, table), "go")
 }
 
 // itemChecks returns the checks of the type rules of each item of a list, fixed-size
@@ -1079,10 +1071,7 @@ func goLessThanCheck(
 // goPattern returns the pattern rule that field sets for Go: the @go validate pattern
 // of the field or its type chain, or else their @validate pattern.
 func goPattern(field resolution.Field, table *resolution.Table) *validation.Match {
-	if m := validation.FieldMatches(field, table, "go"); m != nil {
-		return m
-	}
-	rules := validation.FieldRules(field, table)
+	rules := validation.LangFieldRules(field, table, "go")
 	if rules.Pattern == nil {
 		return nil
 	}
@@ -1292,6 +1281,9 @@ type methodRule struct {
 	skip fieldHasOwn
 	// everyUnion reports that every union emits the method.
 	everyUnion bool
+	// typeHasOwn reports that a struct is itself a reason to emit the method, or is
+	// nil when no struct is.
+	typeHasOwn func(resolution.Type) bool
 }
 
 // validateRule makes every union emit Validate, which rejects a union with no
@@ -1300,6 +1292,9 @@ var validateRule = methodRule{
 	hasOwn:     validateHasOwn,
 	skip:       validateSkip,
 	everyUnion: true,
+	typeHasOwn: func(t resolution.Type) bool {
+		return validation.SamplesPerReadOf(t) != nil
+	},
 }
 
 // validateSkip reports whether a field carries `@validate skip`, excluding it from
@@ -1401,6 +1396,9 @@ func structNeedsMethod(
 ) bool {
 	if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
 		return false
+	}
+	if rule.typeHasOwn != nil && rule.typeHasOwn(resolved) {
+		return true
 	}
 	probe := probeData(data)
 	fields, _ := resolution.RecordFields(resolved, data.table)

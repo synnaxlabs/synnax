@@ -417,6 +417,9 @@ func (i *Iterator) Next(ctx context.Context, span telem.TimeSpan) (ok bool) {
 	}()
 	if i.atEnd() {
 		i.reset(i.bounds.End.SpanRange(0))
+		// The cursor can lie on a domain before the view, from which a Prev would not
+		// reach the domains after it.
+		i.place(ctx, i.bounds.End-1)
 		return ok
 	}
 	// A step past either end, a seek that finds no domain, or SetBounds leaves the
@@ -870,6 +873,9 @@ func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) (ok bool) {
 
 	if i.atStart() {
 		i.reset(i.bounds.Start.SpanRange(0))
+		// The cursor can lie on a domain after the view, from which a Next would not
+		// reach the domains before it.
+		i.place(ctx, i.bounds.Start)
 		return ok
 	}
 	// A Prev reads only before view.Start, so it places the cursor just before it.

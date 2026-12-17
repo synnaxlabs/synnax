@@ -80,7 +80,7 @@ func NewSymbols() []*symbol.Symbol {
 	mod.AddChild(member)
 	bare := *member
 	bare.Parent = nil
-	bare.Deprecated = mod.FindChild(symbolName)
+	bare.Deprecated = member
 	return []*symbol.Symbol{mod, &bare}
 }
 
