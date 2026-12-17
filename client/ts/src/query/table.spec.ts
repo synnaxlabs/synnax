@@ -9,7 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { type record, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, it, type Mock, vi } from "vitest";
+import { describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import {
@@ -1966,20 +1966,23 @@ describe("delete rollback", () => {
   });
 
   it("should report a failed fetch of the restored entries", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const onError = vi.fn();
     const table = newTable(async () => {
       throw new Error("boom");
     }, onError);
     table.set("k1", doc("a"));
     table.delete("k1")();
-    await expect
-      .poll(() => onError.mock.calls[0]?.[0])
-      .toEqual(
-        expect.objectContaining({
-          message: "Failed to refresh cached data",
-          cause: expect.objectContaining({ message: "boom" }),
-        }),
-      );
+    await vi.advanceTimersByTimeAsync(TimeSpan.seconds(8).milliseconds);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        message: "Failed to refresh cached data",
+        cause: expect.objectContaining({ message: "boom" }),
+      }),
+    );
   });
 
   it.each([
@@ -2892,6 +2895,151 @@ describe("refetch", () => {
     await expect.poll(() => table.get("k2")).toEqual({ key: "k2", name: "b" });
     expect(table.get("k1")).toEqual(doc("frame"));
     expect(skipped).not.toHaveBeenCalled();
+  });
+
+  describe("failure", () => {
+    const useFakeTimers = (): void => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+    };
+    const failing = (failures: number, name = "b") => {
+      let calls = 0;
+      return vi.fn(async (): Promise<Doc[]> => {
+        if (++calls <= failures) throw new Error("internal");
+        return [doc(name)];
+      });
+    };
+    // The waits of the three retries, and the fetch debounce before each fetch.
+    const retryWaits = TimeSpan.seconds(1 + 2 + 4 + 1).milliseconds;
+
+    it("should fetch the keys again after a failure until a fetch succeeds", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const fetch = failing(2);
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(table.get("k1")).toEqual(doc("b"));
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should report the failure once the retries run out", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const fetch = failing(Infinity);
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(onError).toHaveBeenCalledOnce();
+      expect(table.get("k1")).toEqual(doc("a"));
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledTimes(4);
+    });
+
+    it("should not retry a fetch that the Core could not answer", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const fetch = vi.fn(async (): Promise<Doc[]> => {
+        throw new Unreachable();
+      });
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should not retry after the table closes", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const fetch = failing(Infinity);
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(100).milliseconds);
+      expect(fetch).toHaveBeenCalledOnce();
+      table.close();
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should not retry after the table resets", async () => {
+      useFakeTimers();
+      const fetch = failing(Infinity);
+      const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(100).milliseconds);
+      table.reset();
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(table.has("k1")).toBe(false);
+    });
+
+    it("should not retry when the table resets during the first fetch", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const failed = Promise.withResolvers<Doc[]>();
+      const fetch = vi.fn(async (): Promise<Doc[]> => [doc("b")]);
+      fetch.mockImplementationOnce(async () => await failed.promise);
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(100).milliseconds);
+      expect(fetch).toHaveBeenCalledOnce();
+      table.reset();
+      failed.reject(new Error("internal"));
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(table.has("k1")).toBe(false);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should keep a stream write that lands during a retry", async () => {
+      useFakeTimers();
+      let land: (docs: Doc[]) => void = () => {};
+      const fetch = failing(1);
+      const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(100).milliseconds);
+      fetch.mockImplementationOnce(
+        async () =>
+          await new Promise<Doc[]>((resolve) => {
+            land = resolve;
+          }),
+      );
+      await vi.advanceTimersByTimeAsync(TimeSpan.seconds(1).milliseconds);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      table.mirrorSet("k1", doc("frame"));
+      land([doc("old")]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(table.get("k1")).toEqual(doc("frame"));
+    });
+
+    it("should tombstone a key that the Core no longer holds on a retry", async () => {
+      useFakeTimers();
+      const onError = vi.fn();
+      const fetch = vi.fn(async (): Promise<Doc[]> => {
+        if (fetch.mock.calls.length === 1) throw new Error("internal");
+        throw new NotFoundError("gone");
+      });
+      const table = new query.Table<string, Doc>({ name: "documents", onError, fetch });
+      table.set("k1", doc("a"));
+      table.refetch(["k1"]);
+      await vi.advanceTimersByTimeAsync(retryWaits);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(table.status("k1")).toBe("tombstoned");
+      expect(onError).not.toHaveBeenCalled();
+    });
   });
 });
 

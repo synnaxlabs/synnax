@@ -283,6 +283,29 @@ class TestTaskClient:
         assert renamed.config == task.config
         assert renamed.config["routing_key"] == routing_key
 
+    def test_dispatch(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should change the name and config of a task in one dispatch."""
+        t = client.tasks.create(
+            name="Before",
+            type="pagerduty_alert",
+            config={"routing_key": str(create_routing_key())},
+        )
+        routing_key = str(create_routing_key())
+        client.tasks.dispatch(
+            t.key,
+            [
+                task.set(task.SetPayload(path=["name"], value="After")),
+                task.set(
+                    task.SetPayload(path=["config", "routing_key"], value=routing_key)
+                ),
+            ],
+        )
+        got = client.tasks.retrieve(key=t.key)
+        assert got.name == "After"
+        assert got.config["routing_key"] == routing_key
+
     def test_retrieve_by_name(self, client: sy.Synnax) -> None:
         name = str(uuid4())
         task = client.tasks.create(name=name, type="pagerduty_alert")

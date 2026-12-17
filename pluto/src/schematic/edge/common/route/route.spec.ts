@@ -173,6 +173,27 @@ describe("Route.route", () => {
       expect(corners(points)).toBe(1);
     });
 
+    it.each([0.0125, 0.5])(
+      "should end a straight pipe at a junction offset by %d on the grid",
+      (offset) => {
+        const x = 200 - offset;
+        const req: Route.Request = {
+          key: "pipe",
+          source: { position: { x, y: 40 }, orientation: "bottom" },
+          target: { position: { x: 200, y: 116 }, orientation: "bottom" },
+          sourceBox: box.construct({ x: x - 20, y: 0 }, SIZE),
+          targetBox: TEE,
+          targetCentered: true,
+          width: 20,
+        };
+        const points = Route.route({ requests: [req], obstacles: [] }).get(req.key);
+        expect(points).toEqual([
+          { x, y: 40 - Route.TUCK },
+          { x: 200, y: 100 },
+        ]);
+      },
+    );
+
     it("should leave the center on its own line when a lane runs just beside it", () => {
       // The line placed at x = 215.68 opens a lane 16 to its left, 0.32 from the
       // center.

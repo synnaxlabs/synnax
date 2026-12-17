@@ -783,7 +783,7 @@ var _ = Describe("Semantic Tokens", func() {
 					server,
 					ctx,
 					uri,
-					"sequence main {\n    stage first {\n    }\n}",
+					"sequence main() {\n    stage first {\n    }\n}",
 				)
 				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
 				var mainTok, firstTok *decodedToken
@@ -842,7 +842,7 @@ var _ = Describe("Semantic Tokens", func() {
 				server, uri = SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
 				})
-				OpenArcDocument(server, ctx, uri, "sequence main {\n"+
+				OpenArcDocument(server, ctx, uri, "sequence main() {\n"+
 					"\tal := crw_a\n"+
 					"\tstage first {\n"+
 					"\t\t1.0 -> al, al = crw_b\n"+
@@ -970,7 +970,7 @@ func cat() {
 					server,
 					ctx,
 					uri,
-					"stage s {\ncount := 0\ntotal $= 0\ncpu := sensorData\nrate := sensorData + 1.0\n}\n",
+					"stage s() {\ncount := 0\ntotal $= 0\ncpu := sensorData\nrate := sensorData + 1.0\n}\n",
 				)
 				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
 
@@ -1028,7 +1028,7 @@ func cat() {
 					server,
 					ctx,
 					uri,
-					"sequence main {\n\tal := crw_a\n\tal -> out\n\tal = crw_b\n}",
+					"sequence main() {\n\tal := crw_a\n\tal -> out\n\tal = crw_b\n}",
 				)
 				channelVariable := filterByType(
 					decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data),

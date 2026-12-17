@@ -51,6 +51,7 @@ from synnax.task.types_gen import (
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from synnax.util import request_where, returns_one, sole
 from x import filter, timer as timer_
+from x.lists import normalize
 from x.params import deprecate_positional
 
 
@@ -689,8 +690,20 @@ class Client:
         :param name: The new name for the task.
         :raises NotFoundError: If no task has the given key.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a task, in order, in one transaction.
+
+        :param key: The key of the task.
+        :param actions: The actions to apply, such as ``task.set``.
+        :raises NotFoundError: If no task has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = _DispatchRequest(key=key, actions=normalize(actions))
         self._client.send("/task/dispatch", req, Empty)
 
     @overload

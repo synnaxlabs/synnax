@@ -749,16 +749,17 @@ jobs:
           name: actiongraph-${{ runner.os }}
           path: ${{ runner.temp }}/actiongraph-*.json
 
-      # A run that restores the warm cache takes a run of suites in path order, split by
-      # build weight, so suites that import the same changed packages share one build of
-      # them. Other runs restore the cache that only shard 1 saves, so each shard takes
-      # every nth suite in path order, and shard 1 builds most of the packages the
+      # A run that restores the warm cache takes a run of suites in path order, so
+      # suites that import the same changed packages share one build of them. The cuts
+      # balance the build and run times that the module's file in go-suite-times
+      # records. Other runs restore the cache that only shard 1 saves, so each shard
+      # takes every nth suite in path order, and shard 1 builds most of the packages the
       # others import. On Linux and Windows, one link per CPU of a --race --cover Core
       # suite runs the runner out of memory. The suites build before Ginkgo runs them,
-      # so its timeout does not count a slow build. ginkgo run strips the symbols of
-      # the binaries it builds, but ginkgo build keeps them unless told. On Linux, a
-      # script runs the same go test -c builds as ginkgo build and records the time of
-      # each, so the shards can later split by measured build time.
+      # so its timeout does not count a slow build. ginkgo run strips the symbols of the
+      # binaries it builds, but ginkgo build keeps them unless told. On Linux, a script
+      # runs the same go test -c builds as ginkgo build and records the time of each,
+      # which go-suite-times takes.
       - name: Build the Ginkgo suites
         id: build
         if: ${{ !inputs.warm }}
@@ -770,12 +771,13 @@ jobs:
             --race' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
+          SUITE_TIMES: .github/go-suite-times/${{ inputs.directory }}.json
           TIMES: ${{ runner.temp }}/build-times/${{ matrix.shard }}.tsv
           WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
         run: |
           if [[ $WARMED == true ]]; then
-            suites=$("$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.sh" "$SHARD" \
-              "$SHARDS")
+            suites=$(python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.py" \
+              --times="$GITHUB_WORKSPACE/$SUITE_TIMES" "$SHARD" "$SHARDS")
           else
             suites=$(go list -f "$SUITE" ./... |
               awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')

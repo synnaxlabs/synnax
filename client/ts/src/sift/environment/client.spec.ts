@@ -15,7 +15,12 @@ import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { sift } from "@/sift";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  recordStream,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -325,14 +330,17 @@ describe("Sift environment", async () => {
       const list = client.resources.watch({ searchTerm: name, types });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
+      const stream = await recordStream(client, [sift.environment.SET_CHANNEL_NAME]);
       await client.sift.environments.dispatch(
         e.key,
         sift.environment.set({ path: ["name"], value: `${name} renamed` }),
       );
       const key = resource.idToString(sift.environment.resourceID(e.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${name} renamed`);
+      await stream.check(
+        expect
+          .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
+          .toBe(`${name} renamed`),
+      );
     });
   });
 
