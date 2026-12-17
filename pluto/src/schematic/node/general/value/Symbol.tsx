@@ -71,8 +71,10 @@ export const Symbol = ({
   });
   const deleted = Channel.useDeleted(channel);
   // The text can widen the box past inlineSize, so a drag starts from the drawn width.
-  const resize = Grid.useInlineResize(oWidth, (inlineSize) =>
-    onConfigChange({ inlineSize }),
+  const resize = Grid.useInlineResize(
+    inlineSize,
+    (inlineSize) => onConfigChange({ inlineSize }),
+    oWidth,
   );
 
   return (

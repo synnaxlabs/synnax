@@ -125,7 +125,6 @@ protected:
         );
 
         x::json::json task_cfg = {
-            {"data_saving_disabled", false},
             {"device", this->opc_server.key.to_string()},
             {"channels",
              x::json::json::array(
@@ -309,16 +308,32 @@ protected:
         const std::string &username = "",
         const x::uuid::UUID &password_secret = {}
     ) {
+        this->create_secured_server(
+            endpoint,
+            synnax::opcua::server::PinnedTrust{
+                .certificate = secret::testutil::create_certificate(
+                    *ctx->client,
+                    server_cert.pem()
+                )
+            },
+            username,
+            password_secret
+        );
+    }
+
+    void create_secured_server(
+        const std::string &endpoint,
+        synnax::opcua::server::Trust trust,
+        const std::string &username = "",
+        const x::uuid::UUID &password_secret = {}
+    ) {
         this->secured_cmd_channel = ASSERT_NIL_P(ctx->client->channels.create(
             make_unique_channel_name("secured_cmd"),
             x::telem::UINT32_T,
             true
         ));
         const auto rack = ASSERT_NIL_P(ctx->client->racks.create("secured_write_rack"));
-        auto conn = testutil::secured_connection(
-            endpoint,
-            secret::testutil::create_certificate(*ctx->client, server_cert.pem())
-        );
+        auto conn = testutil::secured_connection(endpoint, std::move(trust));
         if (!username.empty())
             conn.auth = synnax::opcua::server::UsernameAuth{
                 .username = username,
@@ -333,7 +348,6 @@ protected:
     [[nodiscard]] std::unique_ptr<WriteTaskSink>
     create_secured_sink(const std::string &node_id) const {
         x::json::json task_cfg = {
-            {"data_saving_disabled", false},
             {"device", this->secured_server.key.to_string()},
             {"channels",
              x::json::json::array(
@@ -567,7 +581,6 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
         true
     ));
     x::json::json task_cfg = {
-        {"data_saving_disabled", false},
         {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array({
@@ -687,7 +700,6 @@ std::unique_ptr<WriteTaskSink> sink_for(
     const std::string &node_id
 ) {
     x::json::json task_cfg = {
-        {"data_saving_disabled", false},
         {"device", device},
         {"channels",
          x::json::json::array({
@@ -1008,6 +1020,44 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     ASSERT_NIL(sink->stop());
 }
 
+/// @brief it should wait for a server that trusts the first certificate to pin one,
+/// then write with the pin without a new configuration.
+TEST_F(TestWriteTask, testWriteWaitsForServerCertificatePin) {
+    const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
+    auto server_cfg = testutil::ServerConfig::create_default();
+    server_cfg.identity = server_id;
+    testutil::Server secured(server_cfg);
+    ASSERT_TRUE(secured.start_and_wait());
+    this->create_secured_server(
+        secured.endpoint(),
+        synnax::opcua::server::FirstUseTrust{}
+    );
+    const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
+    auto fr = x::telem::Frame(1);
+    fr.emplace(
+        this->secured_cmd_channel.key,
+        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
+    );
+    const auto err = sink->write(fr);
+    ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNPINNED);
+    ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
+    ASSERT_EQ(conn_pool->size(), 0);
+    ASSERT_NIL(
+        testutil::pin(
+            *ctx->client,
+            this->secured_server.key,
+            secured.endpoint(),
+            secret::testutil::create_certificate(
+                *ctx->client,
+                server_id.certificate.pem()
+            )
+        )
+    );
+    ASSERT_NIL(sink->write(fr));
+    ASSERT_NIL(sink->stop());
+}
+
 /// @brief it should log in to the server with the password in its secret.
 TEST_F(TestWriteTask, testWriteLogsInWithPasswordSecret) {
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
@@ -1068,7 +1118,6 @@ TEST_F(TestWriteTask, testNodeErrorKeepsConnection) {
 /// channel bound to it.
 TEST_F(TestWriteTask, testUnboundDisabledChannel) {
     x::json::json task_cfg{
-        {"data_saving_disabled", false},
         {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
@@ -1090,11 +1139,10 @@ TEST_F(TestWriteTask, testUnboundDisabledChannel) {
     EXPECT_TRUE(parsed->channels.contains(this->bool_cmd_channel.key));
 }
 
-/// @brief it should parse the device key and the persist fields of a stored config.
-TEST_F(TestWriteTask, testParsesDeviceAndPersistFields) {
+/// @brief it should parse the device key and the start fields of a stored config.
+TEST_F(TestWriteTask, testParsesDeviceAndStartFields) {
     x::json::json task_cfg{
         {"auto_start", true},
-        {"data_saving_disabled", true},
         {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
@@ -1109,7 +1157,6 @@ TEST_F(TestWriteTask, testParsesDeviceAndPersistFields) {
     ASSERT_NIL(p.error());
     EXPECT_EQ(parsed->device_key, this->opc_server.key.to_string());
     EXPECT_TRUE(parsed->auto_start);
-    EXPECT_TRUE(parsed->data_saving_disabled);
 }
 
 /// @brief it should reject a config with no device or an empty device.
@@ -1138,7 +1185,6 @@ TEST_F(TestWriteTask, testRequiresDevice) {
 /// @brief it should reject two channels that take commands from one channel.
 TEST_F(TestWriteTask, testDuplicateCommandChannel) {
     x::json::json task_cfg{
-        {"data_saving_disabled", false},
         {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(

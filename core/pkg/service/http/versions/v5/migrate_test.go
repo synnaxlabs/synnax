@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
@@ -180,7 +181,11 @@ var _ = Describe("ReadMigration", func() {
 
 	migrate := func(ctx SpecContext, olds ...v4.ReadConfig) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, v4.ReadConfig](db).Set(ctx, olds...)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *v4.ReadConfig](
+				db,
+			).Set(ctx, lo.ToSlicePtr(olds)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -191,9 +196,8 @@ var _ = Describe("ReadMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v5.ReadConfig {
 		GinkgoHelper()
 		var cfg v5.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v5.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v5.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v5.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v5.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -411,7 +415,11 @@ var _ = Describe("WriteMigration", func() {
 	}
 	migrate := func(ctx SpecContext, olds ...v4.WriteConfig) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, v4.WriteConfig](db).Set(ctx, olds...)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *v4.WriteConfig](
+				db,
+			).Set(ctx, lo.ToSlicePtr(olds)...),
+		).
 			To(Succeed())
 		run(ctx)
 	}
@@ -426,9 +434,8 @@ var _ = Describe("WriteMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v5.WriteConfig {
 		GinkgoHelper()
 		var cfg v5.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v5.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v5.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v5.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v5.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -487,7 +494,7 @@ var _ = Describe("WriteMigration", func() {
 					TimeFormat:     new(v2.TimeFormatUnixMs),
 				}}},
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v2.WriteConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v2.WriteConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			run(ctx)
 			Expect(read(ctx, old.Key).Endpoints[0].Path).To(Equal("/mode"))

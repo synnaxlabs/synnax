@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -72,7 +73,7 @@ var _ = Describe("Switch", func() {
 				hook   *durables
 				calls  *switches
 				clock  *timetestutil.Clock
-				// closed matches the error of the Close of l.
+				// closed matches the error that Run returns as l stops.
 				closed types.GomegaMatcher
 			)
 
@@ -106,9 +107,8 @@ var _ = Describe("Switch", func() {
 				ctx, cancel := context.WithCancel(context.Background())
 				go func() { ran <- l.Run(ctx) }()
 				DeferCleanup(func() {
-					Expect(l.Close()).To(closed)
-					Eventually(ran).Should(Receive(BeNil()))
 					cancel()
+					Eventually(ran).Should(Receive(closed))
 					answers.Wait()
 				})
 			}
@@ -305,6 +305,23 @@ var _ = Describe("Switch", func() {
 				Expect(prepared()).To(Equal([]uint64{4}))
 				_, switched := calls.get()
 				Expect(switched).To(BeEmpty())
+			})
+
+			It("Should refuse an entry for space with the last failure of the next "+
+				"file, also while the log asks for that file again", func() {
+				open(func(uint64) {})
+				Expect(l.Append(commitEntry(logSize - reserve)).Wait()).Error().
+					To(MatchError(HaveSuffix(full)))
+				l.Prepared(generation+1, syscall.ENOSPC)
+				refused := And(
+					MatchError(ContainSubstring("log file is full")),
+					MatchError(ContainSubstring("the file of log 4 is not ready")),
+					MatchError(syscall.ENOSPC),
+				)
+				Expect(l.Append(commitEntry(64)).Wait()).Error().To(refused)
+				clock.Advance(retry)
+				Expect(l.Append(commitEntry(64)).Wait()).Error().To(refused)
+				Expect(prepared()).To(Equal([]uint64{4, 4}))
 			})
 
 			It("Should ask again once for a failed next file, on the first frame past "+

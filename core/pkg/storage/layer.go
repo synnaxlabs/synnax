@@ -230,7 +230,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 
 // Validate implements config.Config.
 func (cfg LayerConfig) Validate() error {
-	v := validate.New("storage")
+	v := validate.New()
 	v.Ternaryf("dirname", !*cfg.InMemory && cfg.Dirname == "", "dirname must be set")
 	v.Ternaryf(
 		"kv_engine",
@@ -288,7 +288,7 @@ type Layer struct {
 	// none. The caller commits it before the Core serves clients. If the Core fails
 	// before that, the caller closes the Layer, then undoes the update.
 	Update *Update
-	// closer is used for shutting down the storage layer.
+	// closer closes everything but TS, which closes first.
 	closer xio.MultiCloser
 }
 
@@ -305,7 +305,8 @@ type Layer struct {
 // up the metadata and starts a Layer.Update, which it undoes if it fails after that. It
 // returns an error when a newer Core last opened the directory, when its time-series
 // data is in a layout that only a newer Core reads, when a Restore on it did not
-// finish, or when an update to LayerConfig.Version failed before.
+// finish, when an update to LayerConfig.Version failed before, or while the disk of its
+// key-value store is not mounted.
 //
 // If the returned error is nil, then the Layer must be closed after use. None of the
 // services in the Layer should be used after Close is called. It is the caller's
@@ -316,9 +317,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	l = &Layer{}
-	var update *Update
+	var (
+		update *Update
+		ts     *cesium.DB
+	)
 	cleanup, ok := service.NewOpener(ctx, &l.closer)
 	defer func() {
+		if err = errors.Combine(err, ctx.Err()); err != nil && ts != nil {
+			err = errors.Combine(err, ts.Close(ctx))
+		}
 		if err = cleanup(err); err != nil && update != nil {
 			err = update.Undo(ctx, err)
 		}
@@ -377,9 +384,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	)
 
 	// Open the time-series engine.
-	if l.TS, err = openTS(ctx, cfg, tsFS); !ok(err, l.TS) {
+	if ts, err = openTS(ctx, cfg, tsFS); !ok(err, nil) {
 		return nil, err
 	}
+	l.TS = ts
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.PointerLogEnabled = *cfg.PointerLogEnabled
@@ -402,8 +410,8 @@ func (s *Layer) Run(ctx context.Context) error {
 // must be called when the Layer is no longer in use, and after Run returns. The caller
 // must ensure that all routines interacting with the Layer have finished before calling
 // Close.
-func (s *Layer) Close(context.Context) error {
-	return s.closer.Close()
+func (s *Layer) Close(ctx context.Context) error {
+	return errors.Join(s.TS.Close(ctx), s.closer.Close())
 }
 
 // KVSize returns the disk space used by the key-value store in bytes.
@@ -511,19 +519,31 @@ Is there another Synnax node using the same directory?
 `
 
 // checkData refuses data that a Restore did not finish, that a newer Core opened or
-// wrote, or that cfg.Version failed to update. It undoes an update that did not commit,
-// and starts an update of data that an older Core opened.
-func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
+// wrote, or that cfg.Version failed to update. It also fails while the metadata is on a
+// disk that is not mounted. It undoes an update that did not commit, and starts an
+// update of data that an older Core opened.
+func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Update, error) {
 	backups, err := NewBackups(BackupsConfig{
 		Instrumentation: cfg.Child("backups"),
 		Dirname:         cfg.Dirname,
 		FS:              fs,
-		LockFS:          lockFS,
+		KVFS:            kvFS,
 	})
 	if err != nil {
 		return nil, err
 	}
 	if err = backups.checkRestore(); err != nil {
+		return nil, err
+	}
+	// Without its metadata, all the data would look new, or like data that no channel
+	// names.
+	if err = backups.checkMounted(); errors.Is(err, errNoData) {
+		return nil, errors.Mark(errors.Newf(
+			"%s. To start with no data, move the data directory away",
+			err.Error(),
+		), errNoData)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if *cfg.UpdateDisabled {
@@ -541,27 +561,6 @@ var ErrLocked = errors.New("data locked")
 
 // lockFile is the file of a data directory that its lock holds.
 const lockFile = "LOCK"
-
-// Layout returns the names of the files and directories that storage writes in a data
-// directory, the temporary files that a crash can leave included.
-func Layout() []string {
-	return []string{
-		kvDir,
-		cesiumDir,
-		backupsDir,
-		lockFile,
-		stagedKVDir,
-		retiredKVDir,
-		versionFile,
-		xfs.TempName(versionFile),
-		updateMarkerFile,
-		xfs.TempName(updateMarkerFile),
-		failedUpdateFile,
-		xfs.TempName(failedUpdateFile),
-		restoreMarkerFile,
-		xfs.TempName(restoreMarkerFile),
-	}
-}
 
 func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
 	fName := fs.PathJoin(dirname, lockFile)
@@ -630,7 +629,7 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 		err = errors.Wrap(err, "failed to delete the Aspen digest and version keys")
 		return nil, errors.Combine(err, db.Close())
 	}
-	return pebblekv.Wrap(db, logger), nil
+	return pebblekv.Wrap(db, pebblekv.Config{Logger: logger}), nil
 }
 
 func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error) {

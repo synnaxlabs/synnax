@@ -272,15 +272,18 @@ const draw = async (cases: Case[], record: Record<string, Fingerprint>) => {
     position: { x: 0, y: 0 },
     data,
   }));
+  // A sensor's display and core move, so its drawing draws inside a MotionProvider.
   const { container, unmount } = await renderThemed(
-    <div style={{ width: 800, height: 800 }}>
-      <ReactFlow
-        className={CSS.B("schematic")}
-        nodes={nodes}
-        nodeTypes={NODE_TYPES}
-        defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-      />
-    </div>,
+    <Node.Custom.MotionProvider>
+      <div style={{ width: 800, height: 800 }}>
+        <ReactFlow
+          className={CSS.B("schematic")}
+          nodes={nodes}
+          nodeTypes={NODE_TYPES}
+          defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+        />
+      </div>
+    </Node.Custom.MotionProvider>,
   );
   const rendered = await vi.waitFor(() => {
     const els = container.querySelectorAll(".react-flow__node");
@@ -354,20 +357,39 @@ describe("settle", () => {
   });
 });
 
+// The time to draw grows with the number of nodes, so a large family draws in parts,
+// and each part has its own test timeout.
+const PART_SIZE = 24;
+
+const partsOf = (variants: string[]): string[][] =>
+  Array.from({ length: Math.ceil(variants.length / PART_SIZE) }, (_, i) =>
+    variants.slice(i * PART_SIZE, (i + 1) * PART_SIZE),
+  );
+
 describe("Drawings", () => {
-  it.each(FAMILIES)(
-    "should draw each $key variant as recorded",
-    async ({ key, variants }) => {
-      const record: Record<string, Fingerprint> = {};
-      await draw(
-        variants.flatMap((v) => createCases(v)),
-        record,
+  describe.each(FAMILIES)("$key", ({ key, variants }) => {
+    const record: Record<string, Fingerprint> = {};
+
+    it.each(partsOf(variants).map((part) => ({ part, first: part[0] })))(
+      "should draw the variants from $first",
+      async ({ part }) => {
+        await draw(
+          part.flatMap((v) => createCases(v)),
+          record,
+        );
+      },
+    );
+
+    it("should draw each variant as recorded", async () => {
+      // A part that failed or did not run must not shorten the record on an update.
+      expect(Object.keys(record).sort(), "each part must draw first").toEqual(
+        [...variants].sort(),
       );
       const path = `__snapshots__/drawings/${key}.${server.browser}.json`;
       settle(record, await readRecord(path));
       await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
         path,
       );
-    },
-  );
+    });
+  });
 });

@@ -397,10 +397,43 @@ describe("Series", () => {
       expect(a.data).toEqual(new BigInt64Array([13n]));
     });
 
-    it("should convert encoded keys to snake_case", () => {
-      const a = new Series({ data: [{ aB: 1, bC: "apple" }], dataType: DataType.JSON });
-      expect(a.length).toEqual(1);
-      expect(a.at(0)).toEqual({ aB: 1, bC: "apple" });
+    it("should keep the keys of JSON samples", () => {
+      const data = [{ aB: 1, b_c: { DeepKey: [{ x_y: 2, "z-Z": 3 }] } }];
+      const a = new Series({ data, dataType: DataType.JSON });
+      expect(a.toStrings()).toEqual([JSON.stringify(data[0])]);
+      expect(a.at(0)).toEqual(data[0]);
+      expect(Array.from(a)).toEqual(data);
+      expect(Array.from(new MultiSeries([a]))).toEqual(data);
+    });
+
+    it("should keep a null JSON sample", () => {
+      const a = new Series({ data: [null, undefined], dataType: DataType.JSON });
+      expect(a.toStrings()).toEqual(["null", "null"]);
+      expect(Array.from(a)).toEqual([null, null]);
+    });
+
+    it("should write JSON values that JSON has no form for as text or arrays", () => {
+      const a = new Series({
+        data: [
+          {
+            big: 2n ** 60n,
+            inf: -Infinity,
+            bytes: new Uint8Array([1, 2]),
+            floats: new Float32Array([1.5]),
+            bigs: new BigInt64Array([2n ** 60n]),
+            unsignedBigs: new BigUint64Array([2n ** 63n]),
+          },
+        ],
+        dataType: DataType.JSON,
+      });
+      expect(a.at(0)).toEqual({
+        big: "1152921504606846976",
+        inf: "-Infinity",
+        bytes: "AQI=",
+        floats: [1.5],
+        bigs: ["1152921504606846976"],
+        unsignedBigs: ["9223372036854775808"],
+      });
     });
 
     it("should throw an error when an empty JS array is provided and no data type is provided", () => {
@@ -417,15 +450,6 @@ describe("Series", () => {
       }).toThrow(
         "cannot infer data type of symbol when constructing a Series from a JS array",
       );
-    });
-
-    it("should decode keys from snake_case to camelCase", () => {
-      const a = new Series({
-        data: [{ a_b: 1, b_c: "apple" }],
-        dataType: DataType.JSON,
-      });
-      const obj = a.at(0);
-      expect(obj).toEqual({ aB: 1, bC: "apple" });
     });
 
     it("should correctly separate strings", () => {
@@ -588,13 +612,13 @@ describe("Series", () => {
       expect(result).toEqual('{"a_b":1,"c_d":"apple"}');
     });
 
-    it("should preserve raw snake_case keys while at() converts them to camelCase", () => {
+    it("should return the stored keys from both asString and at", () => {
       const series = new Series({
         data: [{ user_id: 1, first_name: "alice" }],
         dataType: DataType.JSON,
       });
       expect(series.asString(0, true)).toEqual('{"user_id":1,"first_name":"alice"}');
-      expect(series.at(0, true)).toEqual({ userId: 1, firstName: "alice" });
+      expect(series.at(0, true)).toEqual({ user_id: 1, first_name: "alice" });
     });
 
     it("should decode UTF-8 bytes for a BYTES series", () => {
@@ -1238,6 +1262,41 @@ describe("Series", () => {
       const writtenTwo = s.write(writeTwo);
       expect(writtenTwo).toEqual(0);
     });
+
+    it("should read samples between writes", () => {
+      const s = Series.alloc({ capacity: 100, dataType: DataType.STRING });
+      s.write(new Series(["apple"]));
+      expect(s.at(-1)).toEqual("apple");
+      s.write(new Series(["", "banana"]));
+      expect(s.at(1)).toEqual("");
+      expect(s.at(-1)).toEqual("banana");
+      expect(s.length).toEqual(3);
+      expect(s.at(3)).toBeUndefined();
+    });
+
+    it("should read only the samples that fit after a partial write", () => {
+      const s = Series.alloc({ capacity: 15, dataType: DataType.STRING });
+      expect(s.write(new Series(["apple", "banana"]))).toEqual(1);
+      expect(s.length).toEqual(1);
+      expect(s.at(0)).toEqual("apple");
+      expect(s.at(1)).toBeUndefined();
+    });
+
+    it("should read a sample of a wire buffer before its length is known", () => {
+      const src = new Series(["apple", "banana", "carrot"]);
+      const s = new Series({ data: src.buffer, dataType: DataType.STRING });
+      expect(s.at(2)).toEqual("carrot");
+      expect(s.at(-3)).toEqual("apple");
+      expect(s.at(-4)).toBeUndefined();
+      expect(() => s.at(3, true)).toThrow();
+    });
+
+    it("should read every sample of a large series in order", () => {
+      const data = Array.from({ length: 1000 }, (_, i) => `line ${i} ✓`);
+      const s = new Series(data);
+      for (let i = 0; i < data.length; i++)
+        expect(s.asString(i, true)).toEqual(data[i]);
+    });
   });
 
   describe("JSON series", () => {
@@ -1257,6 +1316,28 @@ describe("Series", () => {
         { a: 2, b: "banana" },
         { a: 3, b: "carrot" },
       ]);
+    });
+
+    it("should parse snake_case keys with a snake_case schema", () => {
+      const s = new Series([{ sensor_id: 1, nested: { unit_name: "psi" } }]);
+      const schema = z.object({
+        sensor_id: z.number(),
+        nested: z.object({ unit_name: z.string() }),
+      });
+      const expected = [{ sensor_id: 1, nested: { unit_name: "psi" } }];
+      expect(s.parseJSON(schema)).toEqual(expected);
+      expect(new MultiSeries([s]).parseJSON(schema)).toEqual(expected);
+    });
+
+    it("should parse camelCase keys with a camelCase schema", () => {
+      const s = new Series([{ sensorId: 1, nested: { unitName: "psi" } }]);
+      const schema = z.object({
+        sensorId: z.number(),
+        nested: z.object({ unitName: z.string() }),
+      });
+      const expected = [{ sensorId: 1, nested: { unitName: "psi" } }];
+      expect(s.parseJSON(schema)).toEqual(expected);
+      expect(new MultiSeries([s]).parseJSON(schema)).toEqual(expected);
     });
 
     it("should handle a single JSON value", () => {

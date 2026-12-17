@@ -14,8 +14,8 @@ import (
 )
 
 // Resources returns the resource.Provider of line plots.
-func (s *Service) Resources() *resource.TableProvider[Key, LinePlot] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, LinePlot]{
+func (s *Service) Resources() *resource.TableProvider[Key, *LinePlot] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *LinePlot]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

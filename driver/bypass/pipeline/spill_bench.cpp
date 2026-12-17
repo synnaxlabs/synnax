@@ -11,11 +11,14 @@
 // task thread, and the frames per second that the forwarder sends back from the spool
 // compared to frames from its queue.
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 #include "benchmark/benchmark.h"
@@ -181,8 +184,9 @@ void spool_codec(benchmark::State &state) {
     for (auto _: state) {
         const auto dir = std::filesystem::temp_directory_path() /
                          ("spool_codec_" + x::uuid::create().to_string());
-        auto [sp, err] = spool::Spool::open({.dir = dir});
+        auto [opened, err] = spool::Spool::open({.dir = dir});
         if (err) throw std::runtime_error(err.message());
+        std::shared_ptr<spool::Spool> sp = std::move(opened);
         spool::Header header{.cluster = x::uuid::create()};
         for (size_t c = 0; c < channels; c++) {
             header.channels.push_back(static_cast<std::uint32_t>(c + 1));
@@ -269,9 +273,295 @@ void claim(benchmark::State &state) {
     sp = nullptr;
     std::filesystem::remove_all(dir);
 }
+
+/// @brief the time to open a spool that holds state.range(0) segments of one frame,
+/// as a Driver does at its start.
+void open(benchmark::State &state) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("open_" + x::uuid::create().to_string());
+    {
+        auto [sp, err] = spool::Spool::open({.dir = dir});
+        if (err) throw std::runtime_error(err.message());
+        const auto fr = make_frame(1, 1);
+        const spool::Header header{
+            .cluster = x::uuid::create(),
+            .channels = {1},
+            .indexes = {0},
+            .data_types = {x::telem::FLOAT32_T},
+            .task = x::uuid::create(),
+        };
+        for (std::int64_t i = 0; i < state.range(0); i++) {
+            auto [writer, w_err] = sp->open_writer(header);
+            static_cast<void>(writer->write(fr));
+            static_cast<void>(writer->close());
+        }
+    }
+    for (auto _: state) {
+        auto [sp, err] = spool::Spool::open({.dir = dir});
+        if (err) throw std::runtime_error(err.message());
+        benchmark::DoNotOptimize(sp);
+    }
+    std::filesystem::remove_all(dir);
 }
 
+/// @brief a Core writer that records the time from each write() of the forwarder to
+/// its arrival.
+class LatencyFactory final : public ::driver::pipeline::WriterFactory {
+public:
+    std::atomic<std::int64_t> sent_at{0};
+    std::atomic<std::int64_t> latency{-1};
+
+private:
+    class Writer final : public ::driver::pipeline::Writer {
+        LatencyFactory &factory;
+
+    public:
+        explicit Writer(LatencyFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            const auto
+                now = std::chrono::steady_clock::now().time_since_epoch().count();
+            this->factory.latency.store(
+                now - this->factory.sent_at.load(std::memory_order_acquire),
+                std::memory_order_release
+            );
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+};
+
+/// @returns the value at p of the sorted values.
+double at_percentile(const std::vector<std::int64_t> &sorted, const double p) {
+    const auto i = static_cast<size_t>(p * static_cast<double>(sorted.size() - 1));
+    return static_cast<double>(sorted[i]);
+}
+
+/// @brief the time from a write to its arrival at the Core writer, on the live path of
+/// a forwarder with a spool and no outage pending. One frame is in flight at a time.
+void live_latency(benchmark::State &state) {
+    const auto channels = static_cast<size_t>(state.range(0));
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("live_latency_" + x::uuid::create().to_string());
+    auto [sp, err] = spool::Spool::open({.dir = dir});
+    if (err) throw std::runtime_error(err.message());
+    std::shared_ptr<spool::Spool> spool_ptr = std::move(sp);
+    spool::Header header{.cluster = x::uuid::create()};
+    for (size_t c = 0; c < channels; c++) {
+        header.channels.push_back(static_cast<std::uint32_t>(c + 1));
+        header.indexes.push_back(0);
+        header.data_types.push_back(x::telem::FLOAT32_T);
+    }
+    const auto server = std::make_shared<LatencyFactory>();
+    std::vector<std::int64_t> latencies;
+    latencies.reserve(state.max_iterations);
+    {
+        Forwarder forwarder(
+            server,
+            synnax::framer::WriterConfig{
+                .channels = {header.channels.begin(), header.channels.end()}
+            },
+            ForwarderConfig{
+                .spool = std::move(spool_ptr),
+                .segment_header = [header] {
+                    return std::pair<spool::Header, x::errors::Error>{
+                        header,
+                        x::errors::NIL
+                    };
+                },
+            }
+        );
+        if (const auto o_err = forwarder.opened())
+            throw std::runtime_error(o_err.message());
+        for (auto _: state) {
+            auto fr = make_frame(channels, 1);
+            server->latency.store(-1, std::memory_order_release);
+            server->sent_at.store(
+                std::chrono::steady_clock::now().time_since_epoch().count(),
+                std::memory_order_release
+            );
+            if (const auto w_err = forwarder.write(fr))
+                throw std::runtime_error(w_err.message());
+            std::int64_t latency = -1;
+            while ((latency = server->latency.load(std::memory_order_acquire)) < 0)
+                std::this_thread::yield();
+            latencies.push_back(latency);
+        }
+        static_cast<void>(forwarder.close());
+    }
+    sp = nullptr;
+    std::filesystem::remove_all(dir);
+    std::ranges::sort(latencies);
+    state.counters["p50_us"] = at_percentile(latencies, 0.5) / 1e3;
+    state.counters["p99_us"] = at_percentile(latencies, 0.99) / 1e3;
+    state.counters["p100_us"] = at_percentile(latencies, 1.0) / 1e3;
+}
+}
+
+BENCHMARK(live_latency)->Arg(1)->Arg(100)->Iterations(100000);
+
+/// @brief opens Core writers once the Core is reachable, and notes when a frame whose
+/// first sample is LIVE reaches one.
+class OutageFactory final : public ::driver::pipeline::WriterFactory {
+public:
+    static constexpr float LIVE = 2.5f;
+
+private:
+    std::mutex mu;
+    std::condition_variable cv;
+    bool reachable = false;
+    bool live = false;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        OutageFactory &factory;
+
+    public:
+        explicit Writer(OutageFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            if (fr.empty() || fr.series->front().at<float>(0) != LIVE)
+                return x::errors::NIL;
+            {
+                std::lock_guard lock(this->factory.mu);
+                this->factory.live = true;
+            }
+            this->factory.cv.notify_all();
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    void restore() {
+        std::lock_guard lock(this->mu);
+        this->reachable = true;
+    }
+
+    void wait_for_live() {
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [&] { return this->live; });
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        std::lock_guard lock(this->mu);
+        if (!this->reachable) return {nullptr, freighter::UNREACHABLE};
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+};
+
+/// @brief the time from the return of the Core to the first live frame that reaches
+/// it, after an outage of state.range(0) frames in the spool. The task reads the live
+/// frame once the writer opens. after_open_ms leaves out the open, whose sync of the
+/// spool depends on how much of the outage is not yet on disk.
+void first_live(benchmark::State &state) {
+    const auto frames = static_cast<size_t>(state.range(0));
+    constexpr size_t channels = 10;
+    // Each frame carries the time range of its samples, as a read of the task does.
+    const auto at = [](const size_t i, const float value) {
+        auto fr = make_frame(channels, 1);
+        for (auto &series: *fr.series) {
+            series = x::telem::Series(std::vector{value});
+            series.time_range = {
+                x::telem::Timestamp(static_cast<std::int64_t>(i) + 1),
+                x::telem::Timestamp(static_cast<std::int64_t>(i) + 2),
+            };
+        }
+        return fr;
+    };
+    double after_open = 0;
+    for (auto _: state) {
+        const auto dir = std::filesystem::temp_directory_path() /
+                         ("spill_bench_" + x::uuid::create().to_string());
+        auto [opened, err] = spool::Spool::open({.dir = dir});
+        if (err) throw std::runtime_error(err.message());
+        std::shared_ptr<spool::Spool> sp = std::move(opened);
+        spool::Header header{.cluster = x::uuid::create(), .task = x::uuid::create()};
+        for (size_t c = 0; c < channels; c++) {
+            header.channels.push_back(static_cast<std::uint32_t>(c + 1));
+            header.indexes.push_back(0);
+            header.data_types.push_back(x::telem::FLOAT32_T);
+        }
+        const auto server = std::make_shared<OutageFactory>();
+        auto stored = std::make_shared<std::atomic<size_t>>(0);
+        auto is_open = std::make_shared<std::atomic<bool>>(false);
+        const auto budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
+        auto forwarder = std::make_unique<Forwarder>(
+            server,
+            synnax::framer::WriterConfig{
+                .channels = {header.channels.begin(), header.channels.end()}
+            },
+            ForwarderConfig{
+                .budget = budget,
+                .on_open = [is_open] { *is_open = true; },
+                .breaker = {.base_interval = x::telem::HOUR},
+                .spool = sp,
+                .segment_header =
+                    [header] {
+                        return std::pair<spool::Header, x::errors::Error>{
+                            header,
+                            x::errors::NIL
+                        };
+                    },
+                .filter =
+                    [stored](const x::telem::Frame &f) {
+                        ++*stored;
+                        return f.shallow_copy();
+                    },
+            }
+        );
+        for (size_t i = 0; i < frames; i++) {
+            auto fr = at(i, 1.5f);
+            static_cast<void>(forwarder->write(fr));
+        }
+        // The filter sees each frame at the write or at the spool, and the queue frees
+        // its budget once the spool holds the frames.
+        while (stored->load() < frames || budget->used() > 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const auto start = std::chrono::steady_clock::now();
+        server->restore();
+        forwarder->retry();
+        // A frame read before the open would join the outage.
+        while (!is_open->load())
+            std::this_thread::yield();
+        const auto open = std::chrono::steady_clock::now();
+        auto live = at(frames, OutageFactory::LIVE);
+        static_cast<void>(forwarder->write(live));
+        server->wait_for_live();
+        const auto end = std::chrono::steady_clock::now();
+        state.SetIterationTime(std::chrono::duration<double>(end - start).count());
+        after_open += std::chrono::duration<double, std::milli>(end - open).count();
+        static_cast<void>(forwarder->close());
+        forwarder = nullptr;
+        sp = nullptr;
+        std::filesystem::remove_all(dir);
+    }
+    state.counters["after_open_ms"] = after_open /
+                                      static_cast<double>(state.iterations());
+}
+
+BENCHMARK(first_live)
+    ->Arg(20000)
+    ->Arg(200000)
+    ->Unit(benchmark::kMillisecond)
+    ->UseManualTime()
+    ->Iterations(3);
 BENCHMARK(claim)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMillisecond);
+BENCHMARK(open)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMillisecond);
 BENCHMARK(offset_commit)->Unit(benchmark::kMillisecond)->Iterations(200);
 BENCHMARK(spool_codec)
     ->Args({10, 1, 0})

@@ -900,17 +900,20 @@ to a writer, and the Core and its other writers go on.
    the generation, offset, and sequence. With nothing found, the bytes from `X` on are a
    torn tail: cut them.
 8. Write again, with the same bytes, and sync what recovery read and will build on: the
-   last valid frame when it is in the newest log, both header copies of the newest log,
-   and the header sector of the head in use. A failed sync before the stop can leave
-   them only in the page cache. A frame in an older log is durable, since the headers of
-   the next log were synced after it. The header sector is read again and must pass its
-   check: when a second read fails too, open writes nothing and returns `ErrCorrupt`.
-   The bytes are equal, so a torn write of them changes nothing (principle 3). When head
-   1 passes and log 1 never started (step 4), only the header sector of head 1 is there
-   to write again. Open then writes both header copies of log 1 and syncs them before
-   the first frame of that log, as a switch does for each later log. A new root, the
-   first open after a conversion (§9), and a first start that a crash stopped before
-   those headers all take this path.
+   last valid frame when it is in the newest log, and both header copies of the newest
+   log. A failed sync before the stop can leave them only in the page cache. A frame in
+   an older log is durable, since the headers of the next log were synced after it. The
+   bytes are equal, so a torn sector of them changes nothing (principle 3). A crash can
+   still zero a disk block that a write touches (§6, fault 2). So the header copy that
+   fails its check goes first, else the copy at 0, with a sync before the other. The
+   last frame takes the risk of one more append: without its rewrite, one failed sync, a
+   restart, and a power cut lose that frame and each frame after it. Then sync the head
+   in use, and write nothing to it, since head 1 has no older copy until the first
+   switch. When head 1 passes and log 1 never started (step 4), only head 1 is there to
+   sync. Open then writes both header copies of log 1 and syncs them before the first
+   frame of that log, as a switch does for each later log. A new root, the first open
+   after a conversion (§9), and a first start that a crash stopped before those headers
+   all take this path.
 9. Unless the last valid frame is a clean mark or log 1 never started (step 4), where no
    segment is open, write one frame with a Restart at the next 4 KiB boundary and sync.
    When the log is past three quarters and the file of the next log exists at its full
@@ -1031,34 +1034,38 @@ through the log (`cesium/internal/state/writer.go:554-565`).
   each key takes its numbers from one owner.
 - **One step per stretch**: The counter steps at the first sample of a writer session on
   each of its clocks, after `EndStretch`, after a handoff, in place or by a close and an
-  open (RFC 0120 decision 23), after a take-back (§5.4 step 4), and when a stretch
-  reaches 2^32 - 1 samples. Readers see that last step as a gap, so a 1 MHz clock breaks
-  its line every 71.6 minutes. The first sample of a stretch has index 0. A new segment
-  inside a stretch takes no number.
-- **Continued stretches**: A session goes on with the stretch of its clock, with no new
-  number, when the session before it on the clock wrote that stretch and closed clean,
-  its commits are durable, every alignment it gave is committed, and the new session's
-  first stamp is after the last stamp that the state owner keeps for the clock, which
-  the session before set, by at most 3 times the step that it keeps, no claim of a
-  writer or a delete and no stored sample of its keys lies in the gap between those two
-  stamps, and the new session holds the open segment of the clock whose last pointer
-  ends that stretch. In the same state step, the claim of the new session moves back to
-  the start of the gap. Its first commit extends that pointer over the gap, so the gap
-  stays stored after the session closes, and a later write into it is refused as an
-  overlap, as in the pause of one open session. So two stretches of a clock never cross
-  in time. The step is the time between the last two stamps of a session. A session with
-  one stamp takes the time from the last stamp that the clock kept, unless that stretch
-  had a step and the time broke it: a gap that breaks a stretch is never a step. After a
-  backfill, a live session fails the gap. A close keeps its stretch only when its last
-  stamp is after the one that the clock keeps. A range delete of the stretch's tail and
-  a Seal of the clock's segment (§5.1) both end the stretch, since no open pointer then
-  ends it: the next session takes a new number. A reader draws one line through a
-  stretch, so the gap rule keeps a task stop out of a line, and a loop at a steady rate
-  stays in one. The state owner keeps the last number, the next index, and the last two
-  stamps of each clock in memory only, so after a restart each clock takes a new number
-  at its next session. So a `client.write` loop of one stamp per call takes a number at
-  its first two calls, at the two calls from a break on, and at each new segment of its
-  clock.
+  open (RFC 0120 decision 23), after a take-back (§5.4 step 4), and before a write that
+  would take the stretch past 2^32 - 1 samples. That write starts a new stretch and
+  clears the previous step. Readers see a gap about every 71.6 minutes on a 1 MHz clock.
+  The first sample of a stretch has index 0. A new segment inside a stretch takes no
+  number.
+- **Continued stretches**: A session can go on with the stretch of its clock, with no
+  new number, only if the whole first write fits in the stretch. The previous session on
+  the clock must have written that stretch and closed cleanly. It must have committed
+  every alignment it gave and made those commits durable. The first stamp must come
+  after the last stamp the state owner keeps for the clock by less than 1.5 times the
+  step it keeps. No claim of a writer or a delete and no stored sample of the session's
+  keys may lie in that gap. The new session must hold the open segment of the clock
+  whose last pointer ends that stretch. In the same state step, the claim of the new
+  session moves back to the start of the gap. Its first commit extends that pointer over
+  the gap, so the gap stays stored after the session closes, and a later write into it
+  is refused as an overlap, as in the pause of one open session. So two stretches of a
+  clock never cross in time. The step is the smallest time between two stamps of the
+  stretch that follow each other. It holds the gap that a session goes on over, and a
+  gap with no step before it, but never a gap that breaks a stretch. One missed sample
+  makes a gap two steps long, so the claimed gap holds no time at which a steady
+  producer owed a sample, and a later write of a missed sample finds its time free. A
+  producer with uneven steps can miss a sample in a gap shorter than 1.5 times each step
+  so far, and a later write of that sample is refused. After a backfill, a live session
+  fails the gap. A close keeps its stretch only when its last stamp is after the one
+  that the clock keeps. A range delete of the stretch's tail and a Seal of the clock's
+  segment (§5.1) both end the stretch, since no open pointer then ends it: the next
+  session takes a new number. A reader draws one line through a stretch, so the gap rule
+  keeps a task stop out of a line, and a loop at a steady rate stays in one. The state
+  owner keeps the last number, the next index, the last stamp, and the step of each
+  clock in memory only, so after a restart each clock takes a new number at its next
+  session. So a `client.write` loop of one stamp per call takes a number at its first
+  two calls, at the two calls from a break on, and at each new segment of its clock.
 - **Data follows its clock**: The channels of a clock write take the alignment of the
   clock, and data written against stored stamps takes the alignment of the stamp at its
   start. Each pointer stores the alignment of its first sample, so a live stream and
@@ -1099,17 +1106,21 @@ clock, so no chunk holds two stretches of one number.
 
 A writer holds one claim per key it writes, its clock key included: the time range it
 may write. A live claim runs from its start to the end of time. A claim with `Bounded`
-covers one nanosecond at its start and grows to the end of each commit. Authority,
-transfers, and control state belong to the framer, which gates its own writers on them
-(`core/pkg/distribution/framer/writer`). A key holds at most one live claim. A session
-that writes a key that another session's writer holds gets no claim on it at open. At
-its first write of the key, the key moves into that session's writer through
-`DB.Handoff` (§4.2), the one path that moves a key. When the holder has closed, that
-first write takes the free claim and takes over the key's segment as an open does
-(Segments, below), with the cursor and `tail_crc` that the holder's `Close` left in the
-state owner, so it checks nothing on the frame path. `Close` releases a segment only
-after the log acks its last entry, or after step 4 seals it on a failing log (§4.2), so
-the first write takes over only durable commits.
+covers one nanosecond at its start and grows to the end of each commit. The claims of a
+writer with no start hold no time until its first write. They then start at the first
+stamp of that write, once each delete that they reach ends. The start comes before the
+write, not at its commit, so no other writer commits over samples that wait for their
+commit. Authority, transfers, and control state belong to the framer, which gates its
+own writers on them (`core/pkg/distribution/framer/writer`). A key holds at most one
+live claim. A session that writes a key that another session's writer holds gets no
+claim on it at open. At its first write of the key, the key moves into that session's
+writer through `DB.Handoff` (§4.2), the one path that moves a key. A key that moves to a
+writer with no start and no write yet is held from the first write of that writer. When
+the holder has closed, that first write takes the free claim and takes over the key's
+segment as an open does (Segments, below), with the cursor and `tail_crc` that the
+holder's `Close` left in the state owner, so it checks nothing on the frame path.
+`Close` releases a segment only after the log acks its last entry, or after step 4 seals
+it on a failing log (§4.2), so the first write takes over only durable commits.
 
 - **Continuation**: A group with an `Index` takes that key as its clock with no
   continuation (RFC 0120 §4.8). At open, for each other group, Cesium takes as
@@ -1222,17 +1233,17 @@ the first write takes over only durable commits.
   one stored stamp per sample and ends where the stretch of its first stamp ends, so the
   writer sends one Commit per stretch. Its `Sync` waits for those stamps (§5.4).
 
-| Case of RFC 0095 §4.0                                    | Decided by | How                                                                                                                                                |
-| -------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Start before every other claim: opens                    | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                  |
-| Start inside another claim, at any authority: fails      | Both       | Cesium refuses a `Bounded` claim. A second live writer joins the framer's control region and gets no Cesium writer of its own                      |
-| No start, next to a live writer: fails                   | Cesium     | The start is the open time, inside the live claim                                                                                                  |
-| A commit reaches a stored domain: write conflict         | Cesium     | The commit overlaps a stored pointer                                                                                                               |
-| A live writer opens over a persist claim: opens          | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                          |
-| A commit reaches another claim: fails, the other goes on | Cesium     | The commit rule                                                                                                                                    |
-| A live writer moves back over uncommitted time: it wins  | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                      |
-| A delete reaches committed time of an open writer: fails | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between |
-| The writer opens on a virtual channel: samples drop      | The framer | A virtual channel never reaches Cesium                                                                                                             |
+| Case of RFC 0095 §4.0                                    | Decided by | How                                                                                                                                                      |
+| -------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start before every other claim: opens                    | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                        |
+| Start inside another claim, at any authority: fails      | Both       | Cesium refuses a `Bounded` claim. A second live writer joins the framer's control region and gets no Cesium writer of its own                            |
+| No start, next to a live writer: opens                   | Cesium     | The claim of a `Bounded` writer holds no time yet. Its commit fails when it reaches the live claim. A second live writer has no Cesium writer of its own |
+| A commit reaches a stored domain: write conflict         | Cesium     | The commit overlaps a stored pointer                                                                                                                     |
+| A live writer opens over a persist claim: opens          | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                                |
+| A commit reaches another claim: fails, the other goes on | Cesium     | The commit rule                                                                                                                                          |
+| A live writer moves back over uncommitted time: it wins  | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                            |
+| A delete reaches committed time of an open writer: fails | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between       |
+| The writer opens on a virtual channel: samples drop      | The framer | A virtual channel never reaches Cesium                                                                                                                   |
 
 ### 5.9 Struct storage, designed and not built
 
@@ -1819,34 +1830,35 @@ RFC 0102 §3.1 says that telemetry written to known channels after the backup st
 After this conversion it does not. Either binary can run the undo: the new Core when the
 update fails at start (`core/pkg/storage/update.go:55`), or `synnax update undo` of the
 old binary. The undo restores the metadata store and each `meta.json`, and moves each
-channel directory that the backup does not hold to `backups/orphaned-<t>`
-(`cesium/backup.go:69-124`, `core/pkg/storage/restore.go:223-250`), so a channel made
-after the conversion leaves with its segments. From 0.63, `RestoreMeta` first renames
-the files of the new layout to `.undone` names, as `--convert` does below, so the guard
-of the old layout passes (`cesium/open.go:58-67`), and the next start of the new binary
-finds no head and converts again from step 1 of §9. The guard and the rename ship in the
-same release (§12). An undo to 0.63 can meet the files of any later release. So 0.63
-renames by the name rule of §5.0, not by a list of kinds, which includes the parts, and
-it passes over a head of a format that it does not know and takes the identity from a
-log, or uses 0. The guard looks for a head or a log only: a part that no head names
-holds nothing that the old layout could hide. The undo of `core/v0.62.0` has neither and
-touches no other file. 0.63 then refuses the root, and it renames nothing by itself: it
-cannot tell this root from one that no undo touched, where a rename would hide acked
-samples. Its error says that a newer version wrote the data, and to start that version.
-The check runs before 0.63 backs up or marks an update, so the refusal changes no file.
-The other way on is to run `synnax repair --convert` of the newer version and then start
-0.63. Neither loses a file. Because of that undo, the new layout is also tied to a mark
-that every undo rolls back: the Core keeps the database identity in the metadata store,
-writes it in each conversion, before head 1 (step 6 of §9), and passes it to `Open`. A
-root that holds a head refuses the open when the caller holds no identity
-(`WithIdentity(0)`) or another one, so a lost record or a restored metadata backup never
-hides acked samples. The error names two ways on, each run with the Core stopped:
-`synnax repair --convert` after a real undo, and `synnax repair --adopt` after a lost or
-restored record. A converting update is one whose From version is older than the first
-release that writes segments. While one has not committed, the Core runs `--convert`
-itself and raises a warning status, since it served nothing from the new layout, so
-`--convert` loses nothing. A crash before the update commits needs no `--convert`: the
-next start undoes the update, and the start after `synnax update retry` converts again
+channel directory that the backup does not hold to `cesium/orphaned-<t>`, or to
+`backups/orphaned-<t>` before 0.63 (`RestoreMeta` in `cesium/backup.go`, `restoreTS` in
+`core/pkg/storage/restore.go`), so a channel made after the conversion leaves with its
+segments. From 0.63, `RestoreMeta` first renames the files of the new layout to
+`.undone` names, as `--convert` does below, so the guard of the old layout passes
+(`cesium/open.go:58-67`), and the next start of the new binary finds no head and
+converts again from step 1 of §9. The guard and the rename ship in the same release
+(§12). An undo to 0.63 can meet the files of any later release. So 0.63 renames by the
+name rule of §5.0, not by a list of kinds, which includes the parts, and it passes over
+a head of a format that it does not know and takes the identity from a log, or uses 0.
+The guard looks for a head or a log only: a part that no head names holds nothing that
+the old layout could hide. The undo of `core/v0.62.0` has neither and touches no other
+file. 0.63 then refuses the root, and it renames nothing by itself: it cannot tell this
+root from one that no undo touched, where a rename would hide acked samples. Its error
+says that a newer version wrote the data, and to start that version. The check runs
+before 0.63 backs up or marks an update, so the refusal changes no file. The other way
+on is to run `synnax repair --convert` of the newer version and then start 0.63. Neither
+loses a file. Because of that undo, the new layout is also tied to a mark that every
+undo rolls back: the Core keeps the database identity in the metadata store, writes it
+in each conversion, before head 1 (step 6 of §9), and passes it to `Open`. A root that
+holds a head refuses the open when the caller holds no identity (`WithIdentity(0)`) or
+another one, so a lost record or a restored metadata backup never hides acked samples.
+The error names two ways on, each run with the Core stopped: `synnax repair --convert`
+after a real undo, and `synnax repair --adopt` after a lost or restored record. A
+converting update is one whose From version is older than the first release that writes
+segments. While one has not committed, the Core runs `--convert` itself and raises a
+warning status, since it served nothing from the new layout, so `--convert` loses
+nothing. A crash before the update commits needs no `--convert`: the next start undoes
+the update, and the start after `synnax update retry` converts again
 (`core/pkg/storage/update.go:126-150`). Each way on says what the other would keep and
 asks, and `--yes` skips the question. `--adopt` writes the newest head's identity to the
 metadata store. `--convert` renames the files of the new layout in each channel
@@ -2021,8 +2033,8 @@ of these phases take their blockers from this table too.
 
 Other RFCs wait on this one: RFC 0120 Phases 2 to 4 and 18 on Phase 6; RFC 0120 Phases
 26 to 54 on Phases 7 and 8 (RFC 0120 §5); RFC 0119 Phases 34 to 38, the measured reads
-and rewires, on Phase 8, the one alignment counter per database; and RFC 0113 Phase 7 on
-Phase 6, whose commit persists.
+and rewires, on Phase 8, the one alignment counter per database. RFC 0113 Phase 7 waited
+on Phase 6, whose commit persists.
 
 Landed on `main`: Phase 1 (PR #7753), Phase 2 (PR #7754), Phase 3 (PR #7755), Phase 4
 (the invariants build in PR #7914, `x/go/kv/pebblekv/crash_test.go`, and the fuzz specs
@@ -2121,4 +2133,5 @@ the handle budget of readers and background passes (1,024); the pointers before 
 segment seals (4,096); the part threshold (8 MiB) and the part cache budget (64 MiB);
 the Reserve blocks (16, then 1,024); the dead share that starts a compaction (20%, as
 today); the rate limits; the pauses before a move (64, with its files made at three
-quarters) and the gap of a continued stretch (3 steps), both RFC 0120 §8's.
+quarters) and the bound on the gap of a continued stretch (1.5 steps), both RFC 0120
+§8's.

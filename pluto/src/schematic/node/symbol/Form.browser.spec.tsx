@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type enumeration, schematic } from "@synnaxlabs/client";
+import { DataType, type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { color, deep, id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -55,6 +55,110 @@ describe("Symbol form", () => {
       schematic.symbolNodeConfigZ,
       wrapper,
     );
+
+  it("keeps both pump sources visible before their settings in a narrow panel", async () => {
+    const { container, value } = await render("telemetry", {
+      type: "builtin",
+      name: "pump",
+    });
+    const state = await screen.findByText("Select state to animate");
+    const rate = screen.getByText("Optional");
+    const strip = container.querySelector<HTMLElement>(".lyra-form-sections")!;
+    strip.style.width = "62rem";
+    const right = () => strip.getBoundingClientRect().right;
+    const visible = (el: HTMLElement) => {
+      const box = el.getBoundingClientRect();
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.right).toBeLessThanOrEqual(right());
+    };
+    visible(state);
+    visible(rate);
+    const [activeLocal, rateLocal] = screen.getAllByText("Local");
+    fireEvent.click(activeLocal);
+    fireEvent.click(rateLocal);
+    await waitFor(() =>
+      expect(value(path.states)).toMatchObject([
+        { key: "active", source: { type: "local", value: 0 } },
+        { key: "rate", source: { type: "local", value: 0 } },
+      ]),
+    );
+    visible(await screen.findByLabelText("Value", { selector: "input" }));
+  });
+
+  it("keeps both long channel names in view and restores their bindings after Local", async () => {
+    const [active, rate, command] = await client.channels.create(
+      ["state", "rate", "command"].map((name) => ({
+        name: `pump_${name}_with_a_long_channel_name_${id.create()}`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      })),
+    );
+    const states = [
+      schematic.stateBindingZ.parse({
+        key: "active",
+        source: { type: "channel", key: active.key, command: command.key },
+      }),
+      schematic.stateBindingZ.parse({
+        key: "rate",
+        source: { type: "channel", key: rate.key },
+        bounds: { lower: 0, upper: 50 },
+      }),
+    ];
+    const { container, value } = await render(
+      "telemetry",
+      { type: "builtin", name: "pump" },
+      states,
+    );
+    const strip = container.querySelector<HTMLElement>(".lyra-form-sections")!;
+    strip.style.width = "61rem";
+    for (const { name } of [active, rate]) {
+      const label = await screen.findByText(name);
+      expect(label.clientWidth).toBeGreaterThan(0);
+      expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
+        strip.getBoundingClientRect().right,
+      );
+    }
+    for (const local of screen.getAllByText("Local")) fireEvent.click(local);
+    await screen.findByLabelText("Value", { selector: "input" });
+    for (const channel of screen.getAllByText("Channel")) fireEvent.click(channel);
+    await waitFor(() => expect(value(path.states)).toEqual(states));
+  });
+
+  it.each([
+    ["agitator", "Shaft length", path.shaftLength, 120],
+    ["two_impeller_agitator", "Impeller diameter", path.impellerDiameter, 80],
+    ["temperature_transmitter", "Probe depth", path.probeDepth, 42],
+    ["immersion_coil", "Turns", path.turns, 6],
+    ["immersion_coil", "Tube size", path.tubeSize, 2],
+  ] as const)(
+    "edits %s %s independently of scale",
+    async (name, label, field, length) => {
+      const { value } = await render("style", { type: "builtin", name });
+      const input = await screen.findByLabelText(label);
+      fireEvent.change(input, { target: { value: String(length) } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(value(field)).toBe(length));
+      expect(value(path.scale)).toBe(1);
+    },
+  );
+
+  it("limits coil size to the available pitch and explains how to gain room", async () => {
+    const { value } = await render("style", {
+      type: "builtin",
+      name: "immersion_coil",
+    });
+    const size = await screen.findByLabelText("Tube size");
+    fireEvent.change(size, { target: { value: "4" } });
+    fireEvent.blur(size);
+    await waitFor(() => expect(value(path.tubeSize)).toBe(2));
+    expect(await screen.findByText(/Maximum 2.*Reduce turns/)).toBeDefined();
+    const turns = screen.getByLabelText("Turns");
+    fireEvent.change(turns, { target: { value: "1" } });
+    fireEvent.blur(turns);
+    fireEvent.change(size, { target: { value: "4" } });
+    fireEvent.blur(size);
+    await waitFor(() => expect(value(path.tubeSize)).toBe(4));
+  });
 
   it("should store a custom color as the node color", async () => {
     const { container, value } = await render("style");

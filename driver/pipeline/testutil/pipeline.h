@@ -315,6 +315,15 @@ public:
     /// value are guaranteed to see the config assignment that precedes it.
     std::atomic<size_t> writer_opens;
 
+    /// @brief the frames of synnax::framer::PersistOnly writers, which a Core stores
+    /// and does not stream. Such a writer takes no entry of the queues above, and
+    /// writer_opens, config and end_stream leave it out.
+    std::shared_ptr<x::sync::List<x::telem::Frame>>
+        persisted = std::make_shared<x::sync::List<x::telem::Frame>>();
+
+    /// @brief the configs of the synnax::framer::PersistOnly writers that opened.
+    x::sync::List<synnax::framer::WriterConfig> persist_only_configs;
+
     explicit WriterFactory(
         std::shared_ptr<x::sync::List<x::telem::Frame>> writes =
             std::make_shared<x::sync::List<x::telem::Frame>>(),
@@ -340,6 +349,10 @@ public:
         if (this->open_gate.valid()) this->open_gate.wait();
         // The forwarders of two writers can open at once.
         std::lock_guard lock(this->mu);
+        if (config.mode == synnax::framer::PersistOnly) {
+            this->persist_only_configs.push_back(config);
+            return {std::make_unique<Writer>(this->persisted), x::errors::NIL};
+        }
         this->config = config;
         this->writer_opens.fetch_add(1, std::memory_order_release);
         auto err = this->open_errors.empty() ? x::errors::NIL

@@ -589,6 +589,26 @@ first_timestamp(const Header &header, const x::telem::Frame &fr) {
     return first ? first : range_start;
 }
 
+std::optional<x::telem::Timestamp>
+end_timestamp(const Header &header, const x::telem::Frame &fr) {
+    std::set<std::uint32_t> indexes;
+    for (std::size_t i = 0; i < header.channels.size(); i++)
+        if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
+    std::optional<x::telem::Timestamp> last;
+    std::optional<x::telem::Timestamp> range_end;
+    for (std::size_t i = 0; i < fr.size(); i++) {
+        const auto &series = fr.series->at(i);
+        if (indexes.contains(fr.channels->at(i)) && !series.empty()) {
+            const auto ts = x::telem::Timestamp(series.at<std::int64_t>(-1) + 1);
+            if (!last || ts > *last) last = ts;
+        }
+        const auto end = series.time_range.end;
+        if (end != x::telem::Timestamp(0) && (!range_end || end > *range_end))
+            range_end = end;
+    }
+    return last ? last : range_end;
+}
+
 std::pair<std::uint64_t, x::errors::Error>
 disk_available(const std::filesystem::path &dir) {
 #ifdef _WIN32
@@ -617,7 +637,8 @@ Writer::Writer(
     std::string header_payload,
     const std::uint64_t key,
     const bool held,
-    const bool buffered
+    const bool buffered,
+    const Order::Owner owner
 ):
     spool(spool),
     header(std::move(header)),
@@ -625,7 +646,21 @@ Writer::Writer(
     header_payload(std::move(header_payload)),
     key(key),
     held(held),
-    buffered(buffered) {}
+    buffered(buffered),
+    owner(owner) {}
+
+void Writer::mark(const x::telem::Frame &frame) {
+    const auto &channels = *frame.channels;
+    if (std::ranges::all_of(channels, [this](const std::uint32_t ch) {
+            return this->marked.contains(ch);
+        }))
+        return;
+    const auto time = first_timestamp(this->header, frame);
+    if (!time) return;
+    for (const auto ch: channels)
+        if (this->marked.insert(ch).second)
+            this->spool.segment_order.mark_segment(this->key, this->owner, ch, *time);
+}
 
 Writer::~Writer() {
     this->close();
@@ -649,6 +684,7 @@ x::errors::Error Writer::end_segment() {
         this->drop_unflushed();
         if (this->size == 0) {
             this->file.reset();
+            this->spool.segment_order.remove_segment(this->key);
             if (const auto rm_err = x::fs::remove(this->spool.segment_path(this->key)))
                 err = x::errors::Error(
                     err,
@@ -676,6 +712,14 @@ std::uint64_t Writer::lost() const {
 }
 
 x::errors::Error Writer::write(const x::telem::Frame &frame) {
+    const auto err = this->put(frame);
+    if (this->kept)
+        if (const auto e = end_timestamp(this->header, frame))
+            this->newest_end = std::max(this->newest_end.value_or(*e), *e);
+    return err;
+}
+
+x::errors::Error Writer::put(const x::telem::Frame &frame) {
     this->kept = false;
     if (this->closed) return x::errors::Error(BASE_ERROR, "writer is closed");
     if (this->failed) {
@@ -718,6 +762,7 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
             return this->failed;
         }
         this->key = this->spool.take_key();
+        this->marked.clear();
     }
     if (const auto r_err = this->spool.reserve(bytes + marker)) {
         if (r_err.matches(FULL))
@@ -756,6 +801,7 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
         return this->fail(w_err, bytes, marker);
     this->size += bytes;
     this->unflushed = this->file->buffered() == 0 ? 0 : this->unflushed + 1;
+    this->mark(frame);
     this->kept = true;
     return x::errors::NIL;
 }
@@ -826,6 +872,7 @@ x::errors::Error Writer::fail(
 x::errors::Error Writer::remove_segment() {
     // A segment without frames is useless to readers.
     this->file.reset();
+    this->spool.segment_order.remove_segment(this->key);
     if (const auto rm_err = x::fs::remove(this->spool.segment_path(this->key)))
         this->failed = x::errors::Error(
             rm_err,
@@ -984,7 +1031,21 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
     for (const auto key: keys)
         spool->next_key = std::max(spool->next_key, key + 1);
     if (const auto err = spool->remove_orphan_offsets()) return {nullptr, err};
+    for (const auto key: keys)
+        spool->mark(key);
     return {std::move(spool), x::errors::NIL};
+}
+
+void Spool::mark(const std::uint64_t key) {
+    // The drainer sets aside a segment that it cannot read.
+    auto [reader, err] = this->open_peek_reader(key);
+    if (err) return;
+    const auto [fr, r_err] = reader->read();
+    if (r_err || !fr) return;
+    const auto time = first_timestamp(reader->header, *fr);
+    if (!time) return;
+    for (const auto ch: reader->header.channels)
+        this->segment_order.mark_segment(key, Order::DRAINER, ch, *time);
 }
 
 x::errors::Error Spool::recover(const std::filesystem::path &path) {
@@ -1065,12 +1126,17 @@ void Spool::close(const std::uint64_t key, const std::uint64_t size, const bool 
 }
 
 void Spool::share(const std::uint64_t key) {
-    std::lock_guard lock(this->mu);
-    this->held.erase(key);
+    {
+        std::lock_guard lock(this->mu);
+        this->held.erase(key);
+    }
+    this->segment_order.give(key, Order::DRAINER);
 }
 
-std::vector<std::uint64_t>
-Spool::claim(const std::function<bool(const Header &)> &match) {
+std::vector<std::uint64_t> Spool::claim(
+    const std::function<bool(const Header &)> &match,
+    const Order::Owner owner
+) {
     std::vector<std::uint64_t> claimed;
     for (const auto key: this->segments()) {
         const auto [header, err] = this->segment_header(key);
@@ -1083,6 +1149,8 @@ Spool::claim(const std::function<bool(const Header &)> &match) {
         this->held.insert(key);
         claimed.push_back(key);
     }
+    for (const auto key: claimed)
+        this->segment_order.give(key, owner);
     return claimed;
 }
 
@@ -1093,7 +1161,8 @@ x::errors::Error Spool::remove_files(const std::uint64_t key) {
 
 x::errors::Error Spool::set_aside_files(
     const std::filesystem::path &segment,
-    const x::errors::Error &cause
+    const x::errors::Error &cause,
+    const std::optional<std::uint64_t> key
 ) {
     auto [bad_path, err] = rename_aside(segment);
     if (err) return err;
@@ -1101,13 +1170,16 @@ x::errors::Error Spool::set_aside_files(
     offset.replace_extension(OFFSET_EXT);
     std::error_code ec;
     const auto found = std::filesystem::exists(offset, ec);
-    if (ec) return fs_error("failed to stat read offset", ec);
-    if (found)
-        if (const auto o_err = rename_aside(offset).second) return o_err;
-    if (const auto s_err = this->cfg.disk.sync_dir(this->cfg.dir)) return s_err;
+    if (ec)
+        err = fs_error("failed to stat read offset", ec);
+    else if (found)
+        err = rename_aside(offset).second;
+    if (!err) err = this->cfg.disk.sync_dir(this->cfg.dir);
+    if (key) this->segment_order.remove_segment(*key);
     std::lock_guard lock(this->mu);
+    if (key) this->forget_locked(*key);
     this->bad.push_back({.path = std::move(bad_path), .cause = cause});
-    return x::errors::NIL;
+    return err;
 }
 
 x::errors::Error Spool::remove_temp_files() const {
@@ -1135,8 +1207,12 @@ x::errors::Error Spool::remove_orphan_offsets() const {
     return x::errors::NIL;
 }
 
-std::pair<std::unique_ptr<Writer>, x::errors::Error>
-Spool::open_writer(Header header, const bool held, const bool buffered) {
+std::pair<std::unique_ptr<Writer>, x::errors::Error> Spool::open_writer(
+    Header header,
+    const bool held,
+    const bool buffered,
+    const Order::Owner owner
+) {
     auto [payload, err] = encode_header(header);
     if (err) return {nullptr, err};
     if (payload.size() > this->cfg.max_payload)
@@ -1156,7 +1232,8 @@ Spool::open_writer(Header header, const bool held, const bool buffered) {
             std::move(payload),
             this->take_key(),
             held,
-            buffered
+            buffered,
+            owner
         )),
         x::errors::NIL,
     };
@@ -1275,15 +1352,29 @@ x::errors::Error Spool::remove(const std::uint64_t key) {
             BASE_ERROR,
             "segment " + std::to_string(key) + " is not closed"
         );
+    // The Core holds the frames of the segment, so they no longer hold back other
+    // writers, also when the removal fails.
+    this->segment_order.remove_segment(key);
     // Windows removes the name of a file only once every handle to it closes.
     this->offsets.erase(key);
-    if (const auto err = this->remove_files(key)) return err;
+    const auto err = this->remove_files(key);
+    if (err && this->has_file(key)) return err;
     this->forget(key);
-    return x::errors::NIL;
+    return err;
+}
+
+bool Spool::has_file(const std::uint64_t key) const {
+    std::error_code ec;
+    return std::filesystem::exists(this->segment_path(key), ec) || ec;
 }
 
 void Spool::forget(const std::uint64_t key) {
+    this->segment_order.remove_segment(key);
     std::lock_guard lock(this->mu);
+    this->forget_locked(key);
+}
+
+void Spool::forget_locked(const std::uint64_t key) {
     const auto it = this->closed.find(key);
     if (it == this->closed.end()) return;
     this->used -= it->second;
@@ -1302,10 +1393,10 @@ Spool::set_aside(const std::uint64_t key, const x::errors::Error &cause) {
             "segment " + std::to_string(key) + " is not closed"
         );
     this->offsets.erase(key);
-    if (const auto err = this->set_aside_files(this->segment_path(key), cause))
-        return err;
+    const auto err = this->set_aside_files(this->segment_path(key), cause, key);
+    if (err && this->has_file(key)) return err;
     this->forget(key);
-    return x::errors::NIL;
+    return err;
 }
 
 std::vector<BadSegment> Spool::bad_segments() const {

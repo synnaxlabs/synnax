@@ -15,7 +15,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
-import { box, unique, xy } from "@synnaxlabs/x";
+import { box, type dimensions, unique, xy } from "@synnaxlabs/x";
 import { type IsValidConnection, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type MouseEvent,
@@ -29,9 +29,11 @@ import {
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
+import { isAssembly } from "@/schematic/assembly/actions";
 import { useClipboard } from "@/schematic/clipboard";
 import { Commands } from "@/schematic/Commands";
 import { Diagram, FocusContext, SnapContext } from "@/schematic/Diagram";
+import { DimensionGrips } from "@/schematic/DimensionGrips";
 import { Edge } from "@/schematic/edge";
 import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
@@ -96,6 +98,13 @@ export interface SchematicProps extends Omit<
   /** Hides the tooltip that shows a symbol's configuration on hover. */
   tooltipsDisabled?: boolean;
 }
+
+/** Dragged is what a drag stop tells of each node that it moved. */
+interface Dragged {
+  id: string;
+  measured?: { width?: number; height?: number };
+}
+
 interface Hovered {
   nodeKey: string;
   anchor: HTMLElement;
@@ -130,19 +139,31 @@ const Convert = (): null => {
   return null;
 };
 
-/** PortsOf returns the handles of a node and where they meet pipes. */
-type PortsOf = (node: string) => BaseDiagram.Port[];
+/** Measured holds what only the diagram measures of each node. */
+interface Measured {
+  /** portsOf returns the handles of a node and where they meet pipes. */
+  portsOf: (node: string) => BaseDiagram.Port[];
+  /** sizeOf returns the size a node draws at, or null before it has one. */
+  sizeOf: (node: string) => dimensions.Dimensions | null;
+}
 
-/** Ports gives the schematic the handles of each node, which only the diagram measures.
- * Render it inside the diagram. */
-const Ports = ({ ref }: { ref: Ref<PortsOf> }): null => {
+/** Measures gives the schematic what the diagram measures of each node. Render it
+ * inside the diagram. */
+const Measures = ({ ref }: { ref: Ref<Measured> }): null => {
   const { nodesStore } = useReactFlowStoreApi();
   useImperativeHandle(
     ref,
-    () => (node) => {
-      const internals = nodesStore.getState().nodeLookup.get(node)?.internals;
-      return internals == null ? [] : BaseDiagram.portsOf(internals);
-    },
+    () => ({
+      portsOf: (node) => {
+        const internals = nodesStore.getState().nodeLookup.get(node)?.internals;
+        return internals == null ? [] : BaseDiagram.portsOf(internals);
+      },
+      sizeOf: (node) => {
+        const measured = nodesStore.getState().nodeLookup.get(node)?.measured;
+        if (measured?.width == null || measured.height == null) return null;
+        return { width: measured.width, height: measured.height };
+      },
+    }),
     [nodesStore],
   );
   return null;
@@ -217,9 +238,9 @@ export const Schematic = ({
   const handleEdgesChange = (changes: BaseDiagram.EdgeChange[]) =>
     dispatch(Gesture.edgeChangesToActions(changes));
 
-  const portsRef = useRef<PortsOf>(null);
+  const measuredRef = useRef<Measured>(null);
   const isValidConnection: IsValidConnection = (c) => {
-    const portsOf = (node: string) => portsRef.current?.(node) ?? [];
+    const portsOf = (node: string) => measuredRef.current?.portsOf(node) ?? [];
     const target = { node: c.target, param: c.targetHandle ?? "" };
     const source = { node: c.source, param: c.sourceHandle ?? "" };
     return (
@@ -271,7 +292,9 @@ export const Schematic = ({
     const channels = Channel.filterHaulItems(items);
     if (event == null) return [...valid, ...channels];
     const position = xy.truncate(calculateCursorPosition(event), 0);
-    valid.forEach(({ data }) => handleAddNode({ ...data, position }));
+    // A part dropped inside a container joins it.
+    const parent = Group.containerAt(nodesRef.current, position) ?? undefined;
+    valid.forEach(({ data }) => handleAddNode({ ...data, position, parent }));
     if (channels.length > 0) {
       const target = event.target instanceof Element ? event.target : null;
       const node =
@@ -324,12 +347,15 @@ export const Schematic = ({
     onCut: handleClipboardSelect,
     onPaste: handleClipboardSelect,
     container: ref,
+    sizeOf: (node) => measuredRef.current?.sizeOf(node) ?? null,
   });
   const { onCopy, onCut, onPaste, copy, cut, paste } = clipboard;
 
   const placerRef = useRef<Placement.PlacerHandle>(null);
   const handlePlace = (key: string) => {
-    onSelectionChange?.([key], { placed: true });
+    onSelectionChange?.(Group.withMembers([key], parentOfRef.current), {
+      placed: true,
+    });
     focusCanvas();
   };
   const duplicating = useDuplicate({
@@ -365,13 +391,14 @@ export const Schematic = ({
     if (freed != null) select(freed, null);
   };
 
+  const isJunction = (key: string): boolean => {
+    const config = configsRef.current[key];
+    return config != null && Node.isConfig(config) && Node.isJunction(config);
+  };
+
   // A press on a member takes its whole group, or inside a group the item of the group
   // that holds it. A junction is a grip of its lines, so a press takes it alone.
   const closureOf = (keys: string[]): string[] => {
-    const isJunction = (key: string): boolean => {
-      const config = configsRef.current[key];
-      return config != null && Node.isConfig(config) && Node.isJunction(config);
-    };
     const junctions = keys.filter(isJunction);
     const rest = keys.filter((k) => !isJunction(k));
     return unique.unique([
@@ -390,10 +417,29 @@ export const Schematic = ({
     item: string | null,
     shift: boolean,
     inBox: boolean,
+    before: readonly string[],
   ): boolean => {
     const current = selectedRef.current ?? [];
     const units = Group.unitsOf(current, parentOfRef.current, edgesRef.current);
     const multi = units.length > 1;
+    if (!shift && !multi && item != null && before.includes(item)) {
+      const parent = parentOfRef.current.get(item);
+      if (
+        parent != null &&
+        before.includes(parent) &&
+        isAssembly(configsRef.current[parent])
+      ) {
+        const drilled = Group.drillIn(
+          item,
+          parentOfRef.current,
+          Group.lockedOf(nodesRef.current),
+        );
+        if (drilled != null) {
+          select(drilled, parent);
+          return true;
+        }
+      }
+    }
     if (!inBox && (!multi || item == null || !current.includes(item))) return false;
     if (item == null) {
       if (!shift) select([]);
@@ -453,6 +499,32 @@ export const Schematic = ({
     clearHovered();
     duplicating.onDragStart(dragged, { copy: e.altKey });
   };
+  // A drag puts each part it moves in the container where the part lands, or takes it
+  // out of the container it left, in the undo step of the drag.
+  const settle = (dragged: readonly Dragged[]) => {
+    const sizes = new Map(dragged.map((n) => [n.id, n.measured]));
+    const positions = new Map(nodesRef.current.map((n) => [n.key, n.position]));
+    const actions = Group.settleActions({
+      nodes: nodesRef.current,
+      moved: dragged.map((n) => n.id),
+      centerOf: (key) => {
+        const size = sizes.get(key);
+        const at = positions.get(key);
+        if (size?.width == null || size.height == null || at == null) return null;
+        return { x: at.x + size.width / 2, y: at.y + size.height / 2 };
+      },
+    });
+    if (actions.length > 0) dispatch(actions);
+    duplicating.onDragStop();
+  };
+  const handleNodeDragStop: NonNullable<BaseDiagram.DiagramProps["onNodeDragStop"]> = (
+    _,
+    __,
+    dragged,
+  ) => settle(dragged);
+  const handleSelectionDragStop: NonNullable<
+    BaseDiagram.DiagramProps["onSelectionDragStop"]
+  > = (_, dragged) => settle(dragged);
   // A drag of the selection box is one undo step too, and ⌥ does not copy it.
   const handleSelectionDragStart: NonNullable<
     BaseDiagram.DiagramProps["onSelectionDragStart"]
@@ -665,11 +737,12 @@ export const Schematic = ({
             onNodeMouseMove={handleNodeMouseMove}
             onNodeMouseLeave={clearHovered}
             onNodeDragStart={handleNodeDragStart}
-            onNodeDragStop={duplicating.onDragStop}
+            onNodeDragStop={handleNodeDragStop}
             onSelectionDragStart={handleSelectionDragStart}
-            onSelectionDragStop={duplicating.onDragStop}
+            onSelectionDragStop={handleSelectionDragStop}
             onContextMenu={handleContextMenu}
             pointedNode={pointedAt}
+            isJunction={isJunction}
             onCopy={onCopy}
             onCut={onCut}
             onPaste={onPaste}
@@ -680,7 +753,7 @@ export const Schematic = ({
             {...props}
           >
             <Placement.Placer ref={placerRef} onLand={handlePlace} />
-            <Ports ref={portsRef} />
+            <Measures ref={measuredRef} />
             <Commands
               onSelectAll={handleSelectAll}
               onDuplicate={duplicating.duplicate}
@@ -695,7 +768,9 @@ export const Schematic = ({
               menuKeys={editable ? (selected ?? []) : []}
               onOpenMenu={menu == null ? undefined : handleOpenMenu}
             />
+            {editable && selected != null && <DimensionGrips selected={selected} />}
             <SelectionClicks
+              selected={selected}
               ref={hitsRef}
               editable={editable === true}
               onClick={handleSelectionClick}

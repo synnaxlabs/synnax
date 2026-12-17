@@ -36,7 +36,6 @@ import {
 } from "@/channel/actions";
 import { Paths } from "@/channel/paths";
 import {
-  isCalculated,
   type Lookup,
   lookupOf,
   lookups,
@@ -50,20 +49,17 @@ import {
   type Key,
   keyZ,
   type Name,
-  type Operation,
-  operationZ,
   type Payload,
   payloadZ,
   resourceID,
   type RetrieveRequest,
   retrieveRequestZ,
   retrieveResponseZ,
-  statusZ,
   TYPE_RESOURCE_ID,
   type Use,
   type Where,
 } from "@/channel/types.gen";
-import { createLines } from "@/channel/where";
+import { checksUsed, createLines } from "@/channel/where";
 import {
   compareCursors,
   cursor,
@@ -76,18 +72,14 @@ import type { Writer } from "@/channel/writer";
 import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
-import { query } from "@/query";
+import { binding } from "@/inspector/binding";
+import { query, selection } from "@/query";
 import type { resource } from "@/resource";
-import type { status } from "@/status";
 import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_channel_set";
 export const ACTION_CHANNEL_NAME = "sy_channel_action_set";
 export const DELETE_CHANNEL_NAME = "sy_channel_delete";
-
-// A compiled Zod schema generates code on its first parse, so the constructor shares
-// one schema instead of building one for each channel.
-const operationsZ = operationZ.array();
 
 interface CreateOptions {
   retrieveIfNameExists?: boolean;
@@ -102,6 +94,7 @@ interface CreateOptions {
  */
 export class Channel {
   private readonly frameClient: framer.Client | null;
+  private readonly channelClient: Client | null;
   /**
    * A unique key identifying the channel in the Synnax database. This key is
    * automatically assigned by Synnax.
@@ -134,12 +127,6 @@ export class Channel {
    */
   readonly virtual: boolean;
   /**
-   * Only used for calculated channels. Specifies the Arc expression used to evaluate
-   * the calculated value
-   */
-  readonly expression: string;
-  readonly operations: Operation[];
-  /**
    * Whether a calculation writes the channel, even one the caller cannot retrieve.
    */
   readonly calculated: boolean;
@@ -150,8 +137,6 @@ export class Channel {
    */
   private readonly calculationKey?: string;
   readonly concurrency: control.Concurrency;
-  /** The status of the channel. */
-  readonly status?: status.Status;
   /** The group the channel sits in, if any. */
   readonly group?: group.Key;
   /**
@@ -168,7 +153,9 @@ export class Channel {
   /** Free text that says what the channel holds. */
   readonly description: string;
 
-  constructor(args: New & { frameClient?: framer.Client; uses?: Use[] });
+  constructor(
+    args: New & { frameClient?: framer.Client; channelClient?: Client; uses?: Use[] },
+  );
 
   // Only the Core sets builtin, so New leaves it out. A payload from the Core holds it.
   constructor({
@@ -181,9 +168,7 @@ export class Channel {
     builtin = false,
     virtual = false,
     frameClient,
-    status: argsStatus,
-    expression = "",
-    operations = [],
+    channelClient,
     calculated = false,
     calculation,
     concurrency = control.Concurrency.exclusive,
@@ -191,7 +176,12 @@ export class Channel {
     uses,
     path,
     description = "",
-  }: New & { frameClient?: framer.Client; uses?: Use[]; builtin?: boolean }) {
+  }: New & {
+    frameClient?: framer.Client;
+    channelClient?: Client;
+    uses?: Use[];
+    builtin?: boolean;
+  }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
     this.dataType = new DataType(dataType);
@@ -200,10 +190,6 @@ export class Channel {
     this.isIndex = isIndex;
     this.builtin = builtin;
     this.virtual = virtual;
-    this.expression = expression;
-    this.operations = zod.parse(operationsZ, operations, {
-      label: "channel operations",
-    });
     this.calculated = calculated;
     this.calculationKey = calculation;
     this.concurrency = concurrency;
@@ -211,9 +197,8 @@ export class Channel {
     this.uses = uses;
     this.path = path;
     this.description = description;
-    if (argsStatus != null)
-      this.status = zod.parse(statusZ, argsStatus, { label: "channel status" });
     this.frameClient = frameClient ?? null;
+    this.channelClient = channelClient ?? null;
   }
 
   private get framer(): framer.Client {
@@ -239,9 +224,6 @@ export class Channel {
         isIndex: this.isIndex,
         builtin: this.builtin,
         virtual: this.virtual,
-        expression: this.expression,
-        status: this.status,
-        operations: this.operations,
         calculated: this.calculated,
         calculation: this.calculationKey,
         concurrency: this.concurrency,
@@ -251,10 +233,6 @@ export class Channel {
       },
       { label: "channel payload" },
     );
-  }
-
-  get isCalculated(): boolean {
-    return this.calculated;
   }
 
   /** @returns the resource ID of the channel */
@@ -277,6 +255,17 @@ export class Channel {
   async write(start: CrudeTimeStamp, data: TypedArray): Promise<void> {
     return await this.framer.write(start, this.key, data);
   }
+
+  /**
+   * Renames the channel. This object keeps its old name: retrieve the channel again to
+   * read the new one.
+   * @throws {ValidationError} if the channel has not been created.
+   */
+  async rename(name: string): Promise<void> {
+    if (this.channelClient == null)
+      throw new ValidationError("cannot rename a channel that has not been created");
+    await this.channelClient.rename(this.key, name);
+  }
 }
 
 /** Selects the channels to retrieve. */
@@ -291,16 +280,11 @@ const retrieveResZ = retrieveResponseZ.extend({
   channels: payloadZ.array().default(() => []),
 });
 
+// Oracle cannot infer which fields a typed filter reads.
+const LIST_ACTION_FIELDS = [...LIST_FIELDS, "calculated"];
+
 /** The window in which the path reads of single queries share one request. */
 const PATH_READ_WINDOW = TimeSpan.milliseconds(10);
-
-const CALCULATION: resource.Type = "calculation";
-
-/** @returns the owner of the status of a channel: the calculation that writes it. */
-const ownerOf = (payload: Payload): resource.ID | undefined =>
-  isCalculated(payload) && payload.calculation != null
-    ? { type: CALCULATION, key: payload.calculation }
-    : undefined;
 
 /** Names one channel, and asks for its path when `includePath` is true. */
 export type RetrieveSingleParams = { key: Key; includePath?: boolean };
@@ -310,13 +294,8 @@ type OneParams = query.OneInput<typeof retrieveParamsZ>;
 const isOneParams = (params: object): params is RetrieveSingleParams | OneParams =>
   query.addressesOne(params);
 
-/** Statuses, uses, and paths are composed on read. */
-const stripComposed = ({
-  status: _status,
-  uses: _uses,
-  path: _path,
-  ...rest
-}: Payload): Payload => rest;
+/** Uses and paths are composed on read. */
+const stripComposed = ({ uses: _uses, path: _path, ...rest }: Payload): Payload => rest;
 
 const singleParamsZ = z.union([
   z.strictObject({ key: z.uint32(), includePath: z.boolean().optional() }),
@@ -368,7 +347,6 @@ export interface ClientConfig {
   framer: framer.Client;
   unary: UnaryClient;
   writer: Writer;
-  statuses: status.Client;
   cache: query.Cache;
   batch: batch.Client;
   /** The groups, whose folders the path of each channel passes. */
@@ -394,6 +372,8 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Channel, Action>;
   /** Builds requests that move channels between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
   private readonly uses: query.Uses<Key, Channel, RetrieveRequest>;
   private readonly paths: Paths;
   /** Reads the paths of the single queries of one window in one request. */
@@ -408,8 +388,7 @@ export class Client extends query.Retriever<
   });
 
   constructor(cfg: ClientConfig) {
-    const { writer, statuses, cache } = cfg;
-    const statusStore = statuses.store;
+    const { writer, cache } = cfg;
     const sugar = (payload: Payload): Channel => this.sugar(payload);
     const store = cache.createTable<Key, Channel>({
       name: "channels",
@@ -420,24 +399,11 @@ export class Client extends query.Retriever<
       },
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
-    const byCalculation = store.index(
-      new query.LookupIndex<Key, Channel, string>((ch) =>
-        ch.isCalculated ? (ch.payload.calculation ?? null) : null,
-      ),
-    );
-    const affectedChannelKeys = (
-      event: query.TableEvent<status.Key, status.Status>,
-    ) => {
-      const calculations = statuses.ownerKeys(event, CALCULATION);
-      return calculations == null
-        ? null
-        : byCalculation.get(calculations).map(({ key }) => key);
-    };
     // Every write to a channel reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Channel, Action>({
       store,
       listed: (action) =>
-        action.type === "rename" || actions.changesField(action, LIST_FIELDS),
+        action.type === "rename" || actions.changesField(action, LIST_ACTION_FIELDS),
       ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/channel/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (ch, acts) => {
@@ -455,34 +421,37 @@ export class Client extends query.Retriever<
       },
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
-    const composed = cache.derive<Key, Channel, Channel>({
-      name: "channels",
-      source: store,
-      compose: (record) => this.compose(record.payload, { status: true, uses: false }),
-      equal: (a, b) => deep.equal(a.payload, b.payload),
-      triggers: [
-        query.deriveTrigger(statusStore, (event) => affectedChannelKeys(event)),
-      ],
-    });
-    statuses.holdOwned(store, (key) => {
-      const ch = store.get(key);
-      return ch == null ? undefined : ownerOf(ch.payload);
-    });
     // The channel table never holds uses. A retrieve that asks for them reads these.
-    const uses = new query.Uses<Key, Channel, RetrieveRequest>({
+    const config: query.UsesConfig<Key, Channel, RetrieveRequest> &
+      selection.Predicate<RetrieveRequest> = {
+      [selection.membership]: (q, changed) => {
+        if (!("where" in q) || !checksUsed(q.where)) return false;
+        const key = q.where?.key?.eq;
+        return changed == null || key == null || changed.has(String(key));
+      },
       name: "channel",
       cache,
       table: store,
       key: z.uint32(),
-      retrieve: async (req) => {
+      retrieve: async (req): Promise<selection.Reply<Channel>> => {
         const { records: payloads, seq } = await this.execRetrieve(req);
         if (req.includePath === true) await this.paths.fill(payloads);
-        return { records: payloads.map(sugar), seq };
+        const records = payloads.map(sugar);
+        if (!checksUsed(req.where)) return { records, seq };
+        // Keep membership and visible uses from the same reply.
+        const byKey = new Map(payloads.map((p) => [p.key, p.uses]));
+        return {
+          records,
+          seq,
+          [selection.project]: (ch: Channel) =>
+            sugar({ ...ch.payload, uses: byKey.get(ch.key) }),
+        };
       },
       request: (key) => ({ where: { key }, includeUses: true }),
       type: TYPE_RESOURCE_ID.type,
       strip: (ch) => sugar(stripComposed(ch.payload)),
-    });
+    };
+    const uses = new query.Uses(config);
     // Each connection asks the Core for the built-in channels, and the Core checks the
     // built-in line until the first answer lands. A reconnect keeps the last keys until
     // the next answer, since a list that checks the line itself needs them.
@@ -514,14 +483,11 @@ export class Client extends query.Retriever<
     });
     const single = cache.queries<RetrieveSingleParams, Channel, Key, Channel>({
       name: "channel",
-      table: composed,
+      table: store,
       fetch: async (query) => [(await this.fetchSingle(query)).key],
       compose: ([ch], query) => this.composeRequest(ch, query),
       keyOf: (query) => query.key,
-      // Status-free fetches and the stream cache calculated channels with no status.
-      covers: (ch, query) =>
-        (!ch.isCalculated || ch.status != null) &&
-        (query.includePath !== true || paths.known(ch)),
+      covers: (ch, query) => query.includePath !== true || paths.known(ch),
       triggers: paths.triggers,
       single: true,
     });
@@ -540,16 +506,7 @@ export class Client extends query.Retriever<
             ? null
             : uses.match(ch, query, matches(lines, ch, query.where)),
         serverComputed: (query) => serverComputed(lasting, query.where),
-        triggers: [
-          query.trigger(
-            statusStore,
-            (event, query: RetrieveRequest) =>
-              query.includeStatus === true ? affectedChannelKeys(event) : null,
-            { contentOnly: true },
-          ),
-          uses.trigger,
-          ...paths.triggers,
-        ],
+        triggers: [uses.trigger, ...paths.triggers],
       },
       compose: (ch, query) => this.composeRequest(ch, query as RetrieveRequest),
       single: { schema: singleParamsZ, space: single },
@@ -561,6 +518,7 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/channel/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
     this.uses = uses;
     this.paths = paths;
   }
@@ -855,8 +813,8 @@ export class Client extends query.Retriever<
   /**
    * Applies the actions to the cached channel until the Core echoes them, and sends
    * them to the Core to apply in one transaction. The cached channel also takes the
-   * fields that the Core sets itself, such as the data type of a calculated channel. A
-   * refused send drops the actions from the cached channel.
+   * actions that the Core adds to the dispatch. A refused send drops the actions from
+   * the cached channel.
    * @throws {Error} if the cached channel cannot hold an action, before any send.
    * @throws {ValidationError} if the channel cannot hold an action.
    * @throws {NotFoundError} if the channel does not exist.
@@ -870,64 +828,49 @@ export class Client extends query.Retriever<
   sugar(payloads: Payload | Payload[]): Channel | Channel[] {
     const { framer: frameClient } = this.cfg;
     if (Array.isArray(payloads))
-      return payloads.map((p) => new Channel({ ...p, frameClient }));
-    return new Channel({ ...payloads, frameClient });
-  }
-
-  /** Rebuilds a cached channel with its cached status or uses attached. */
-  private compose(
-    payload: Payload,
-    { status, uses }: { status: boolean; uses: boolean },
-  ): Channel {
-    const next: Payload = { ...payload, status: undefined, uses: undefined };
-    const owner = ownerOf(payload);
-    if (status && owner != null) {
-      const parsed = statusZ.safeParse(this.cfg.statuses.ownedBy(owner));
-      if (parsed.success) next.status = parsed.data;
-    }
-    if (uses) next.uses = this.uses.usesOf(payload.key);
-    return this.sugar(next);
+      return payloads.map(
+        (p) => new Channel({ ...p, frameClient, channelClient: this }),
+      );
+    return new Channel({ ...payloads, frameClient, channelClient: this });
   }
 
   /** Rebuilds a cached channel with the fields that the request asks for. */
   private composeRequest(
     ch: Channel,
     {
-      includeStatus,
       includeUses,
       includePath,
-    }: Pick<RetrieveRequest, "includeStatus" | "includeUses" | "includePath">,
+      where,
+    }: Pick<RetrieveRequest, "includeUses" | "includePath" | "where">,
   ): Channel {
-    const composed =
-      includeStatus === true || includeUses === true
-        ? this.compose(ch.payload, {
-            status: includeStatus === true,
-            uses: includeUses === true,
-          })
-        : ch;
-    if (includePath !== true) return composed;
-    return this.sugar({ ...composed.payload, path: this.paths.get(ch) });
+    const payload =
+      includeUses === true && !checksUsed(where)
+        ? { ...ch.payload, uses: this.uses.usesOf(ch.key) }
+        : null;
+    if (includePath !== true) return payload == null ? ch : this.sugar(payload);
+    return this.sugar({ ...(payload ?? ch.payload), path: this.paths.get(ch) });
   }
 
-  /**
-   * Fetches channel payloads. Missing channels are omitted, not thrown. Saves the
-   * statuses the Core returns.
-   */
+  [binding.selection](key: Key, changed: () => void) {
+    const where = { key: { eq: key } };
+    const positive = { where: { ...where, used: { eq: true } }, includeUses: true };
+    const negative = { where: { ...where, used: { eq: false } } };
+    return {
+      read: async (used: boolean): Promise<Payload | undefined> =>
+        (await this.execRetrieve(used ? positive : negative)).records[0],
+      close: this.uses.trigger.attach(positive, changed, () => []),
+    };
+  }
+
+  /** Fetches channel payloads. Missing channels are omitted, not thrown. */
   private async execRetrieve(request: RetrieveRequest): Promise<query.Answer<Payload>> {
-    const { store } = this.cfg.statuses;
-    // A status that streams in during the fetch is newer than the fetched one.
-    return await store.track(async (since) => {
-      const res = await this.cfg.unary.send(
-        "/channel/retrieve",
-        request,
-        retrieveRequestZ,
-        retrieveResZ,
-      );
-      res.channels.forEach(({ status }) => {
-        if (status != null) store.ingest(status, { since });
-      });
-      return { records: res.channels, seq: res.seq };
-    });
+    const res = await this.cfg.unary.send(
+      "/channel/retrieve",
+      request,
+      retrieveRequestZ,
+      retrieveResZ,
+    );
+    return { records: res.channels, seq: res.seq };
   }
 
   private async fetchSingle({
@@ -947,17 +890,12 @@ export class Client extends query.Retriever<
       );
       [ch] = fetched;
     }
-    // A cached calculated channel without a cached status is ambiguous: the
-    // status may not exist, or may simply never have been fetched.
-    const owner = ownerOf(ch.payload);
-    if (owner != null && this.cfg.statuses.ownedBy(owner) == null)
-      await this.cfg.statuses.retrieveOwned([owner]);
     if (includePath === true && !this.paths.known(ch))
       await this.pathReads.enqueue(key);
     return ch;
   }
 
-  private async fetchRequest(req: RetrieveRequest): Promise<query.Answer<Channel>> {
+  private async fetchRequest(req: RetrieveRequest): Promise<selection.Reply<Channel>> {
     if (req.includeUses === true) return await this.uses.fetch(req);
     const { records: payloads, seq } = await this.execRetrieve(req);
     if (req.includePath === true) await this.paths.fill(payloads);

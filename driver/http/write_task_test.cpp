@@ -110,11 +110,13 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     const std::string &base_url,
     const synnax::icd::ICD &ic = command_icd(),
     const RetryConfig &retry = NO_RETRY,
-    const x::telem::TimeSpan timeout = x::telem::SECOND
+    const x::telem::TimeSpan timeout = x::telem::SECOND,
+    const std::map<std::string, std::string> &auth_query_params = {}
 ) {
     const device::ConnectionConfig conn{
         .base_url = base_url,
         .timeout = timeout,
+        .auth_query_params = auth_query_params,
         .tls = {.verification_disabled = true},
     };
 
@@ -442,6 +444,72 @@ TEST(HTTPWriteTask, Error4xxResponse) {
         "POST " + server.base_url() + "/api/control returned 400: bad\\nrequest" +
             std::string(MAX_BODY_EXCERPT_SIZE - 11, 'x') + "..."
     );
+}
+
+/// @brief it should name a rejected request without the API key in its query.
+TEST(HTTPWriteTask, RejectionLeavesOutQueryAPIKey) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 401,
+                .response_body = "denied",
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        NO_RETRY,
+        x::telem::SECOND,
+        {{"api_key", "hunter2"}}
+    );
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.0}));
+    const auto err = sink->write(frame);
+    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "POST " + server.base_url() + "/api/control returned 401: denied"
+    );
+}
+
+/// @brief it should name a failed request without the API key in its query.
+TEST(HTTPWriteTask, FailureLeavesOutQueryAPIKey) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .delay = 2 * x::telem::SECOND,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        NO_RETRY,
+        100 * x::telem::MILLISECOND,
+        {{"api_key", "hunter2"}}
+    );
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.0}));
+    ASSERT_NIL(sink->write(frame));
+    const auto description = sink->held_warning().description;
+    EXPECT_NE(
+        description.find("POST " + server.base_url() + "/api/control: "),
+        std::string::npos
+    );
+    EXPECT_EQ(description.find("hunter2"), std::string::npos);
 }
 
 /// @brief it should hold a command that gets a 5xx response for a retry.

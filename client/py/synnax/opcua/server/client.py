@@ -12,6 +12,8 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.group import member as group_member
 from synnax.opcua.server import actions_gen
 from synnax.opcua.server.types_gen import (
     Cursor,
@@ -97,6 +99,15 @@ class Client:
         self._client.send(
             "/opcua/server/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves OPC UA servers into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the OPC UA servers into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/opcua/server/dispatch", keys, group)
 
     @overload
     def retrieve(self, key: Key, *, include_status: bool = ...) -> Server: ...

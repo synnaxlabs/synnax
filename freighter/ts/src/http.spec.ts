@@ -19,7 +19,11 @@ import {
   defaultConnector,
   type FetchResponse,
   HTTPClient,
+  HTTPStatusError,
+  Interrupted,
   NoTLS,
+  REQUEST_SIZE_LIMIT,
+  RequestTooLarge,
   RequiresTLS,
   Timeout,
   unaryWithBreaker,
@@ -47,6 +51,27 @@ const paramsZ = z.object({ fileName: z.string(), project: z.string() });
 const encodeJSON = (value: unknown): Uint8Array<ArrayBuffer> =>
   new TextEncoder().encode(JSON.stringify(value));
 
+const answering = (status: number, statusText: string, body: unknown): HTTPClient =>
+  new HTTPClient({
+    endpoint: ENDPOINT,
+    codec: new binary.JSONCodec(),
+    connector: {
+      fetch: async () => ({
+        ok: false,
+        status,
+        statusText,
+        body: null,
+        arrayBuffer: async () =>
+          typeof body === "string"
+            ? new TextEncoder().encode(body).buffer
+            : encodeJSON(body).buffer,
+      }),
+      dial: async () => {
+        throw new Error("no dial");
+      },
+    },
+  });
+
 describe("http", () => {
   test("echo", async () => {
     const response = await client.send(
@@ -59,8 +84,144 @@ describe("http", () => {
   });
 
   test("not found", async () => {
-    await expect(client.send("/not-found", {}, messageZ, messageZ)).rejects.toThrow(
-      "Not Found",
+    const send = client.send("/not-found", {}, messageZ, messageZ);
+    await expect(send).rejects.toThrow("Not Found");
+    await expect(send).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("keeps the service error of HTTP 400", async () => {
+    const c = answering(400, "Bad Request", {
+      type: "freighter.interrupted",
+      data: "stopped",
+    });
+    await expect(c.send("/echo", {}, messageZ, messageZ)).rejects.toBeInstanceOf(
+      Interrupted,
+    );
+  });
+
+  describe("an HTTP status with no error that the client decodes", () => {
+    test.each(["", "<html>Bad Request</html>", "{", { message: "Invalid input" }])(
+      "keeps HTTP 400 and the decode error for %j",
+      async (body) => {
+        const c = answering(400, "Bad Request", body);
+        const err = await c
+          .upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ)
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HTTPStatusError);
+        expect(err).toMatchObject({ status: 400, cause: expect.any(Error) });
+      },
+    );
+
+    test.each([
+      [500, "Internal Server Error", {}],
+      [400, "Bad Request", { type: "nil", data: "" }],
+    ])("throws an HTTPStatusError for HTTP %d", async (status, statusText, body) => {
+      const c = answering(status, statusText, body);
+      for (const send of [
+        () => c.send("/echo", {}, messageZ, messageZ),
+        () => c.upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ),
+      ]) {
+        const err = await send().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HTTPStatusError);
+        expect(err).toMatchObject({
+          status,
+          message: `[freighter] HTTP ${status} from ${ENDPOINT.child("/echo").toString()}: ${statusText}`,
+        });
+      }
+    });
+  });
+
+  describe("a request larger than the target takes", () => {
+    // counting returns a client of the test server that lists the target of each
+    // fetch.
+    const counting = (): { c: HTTPClient; fetched: string[] } => {
+      const base = defaultConnector();
+      const fetched: string[] = [];
+      const connector: Connector = {
+        fetch: async (target, init) => {
+          fetched.push(target);
+          return await base.fetch(target, init);
+        },
+        dial: async () => {
+          throw new Error("no dial");
+        },
+      };
+      const c = new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector,
+      });
+      return { c, fetched };
+    };
+
+    // padded returns the message whose JSON body has size bytes.
+    const padded = (size: number): string => {
+      const empty = new binary.JSONCodec().encode({ id: 1, message: "" }).byteLength;
+      return "a".repeat(size - empty);
+    };
+
+    test("sends a body of exactly REQUEST_SIZE_LIMIT bytes", async () => {
+      const { c, fetched } = counting();
+      const message = padded(REQUEST_SIZE_LIMIT);
+      const body = encodeJSON({ id: 1, message });
+      expect(body.byteLength).toEqual(REQUEST_SIZE_LIMIT);
+      expect(await c.send("/echo", { id: 1, message }, messageZ, messageZ)).toEqual({
+        id: 2,
+        message,
+      });
+      expect(await c.upload("/echo", body, { encoding: "JSON" }, messageZ)).toEqual({
+        id: 2,
+        message,
+      });
+      expect(fetched).toHaveLength(2);
+    });
+
+    test("refuses a body one byte larger before it sends it", async () => {
+      const { c, fetched } = counting();
+      const size = REQUEST_SIZE_LIMIT + 1;
+      const message = padded(size);
+      const body = encodeJSON({ id: 1, message });
+      expect(body.byteLength).toEqual(size);
+      for (const send of [
+        () => c.send("/echo", { id: 1, message }, messageZ, messageZ),
+        () => c.upload("/echo", body, { encoding: "JSON" }, messageZ),
+        () => c.upload("/echo", new Blob([body]), { encoding: "JSON" }, messageZ),
+      ]) {
+        const err = await send().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(RequestTooLarge);
+        expect(err).toMatchObject({
+          size,
+          limit: REQUEST_SIZE_LIMIT,
+          message:
+            `[freighter] the request to ${ENDPOINT.child("/echo").toString()} has ` +
+            `${size} bytes, and the client sends at most ${REQUEST_SIZE_LIMIT}`,
+        });
+      }
+      expect(fetched).toEqual([]);
+    });
+
+    test.each([
+      ["no error", {}],
+      ["an error", { type: "freighter.eof", data: "too big" }],
+    ])(
+      "throws a RequestTooLarge with no sizes for HTTP 413 that holds %s",
+      async (_, body) => {
+        const c = answering(413, "Request Entity Too Large", body);
+        for (const send of [
+          () => c.send("/echo", {}, messageZ, messageZ),
+          () => c.upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ),
+        ]) {
+          const err = await send().catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(RequestTooLarge);
+          expect(err).toMatchObject({
+            size: undefined,
+            limit: undefined,
+            message:
+              `[freighter] ${ENDPOINT.child("/echo").toString()} refused the request ` +
+              "as too large: HTTP 413",
+          });
+        }
+      },
     );
   });
 
@@ -134,6 +295,20 @@ describe("http", () => {
         );
       },
     );
+
+    test.each([
+      ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "issuer", "is not trusted"],
+      ["CERT_HAS_EXPIRED", "expired", "has expired"],
+      ["CERT_NOT_YET_VALID", "not_yet_valid", "is not valid yet"],
+      ["ERR_TLS_CERT_ALTNAME_INVALID", "hostname", "is not valid for 127.0.0.1"],
+    ])("names the certificate problem of %s", async (code, problem, text) => {
+      const err = await failWith(code).catch((e: unknown) => e);
+      expect(UntrustedCertificate.matches(err)).toBe(true);
+      expect(err).toMatchObject({
+        problem,
+        message: `The certificate of https://127.0.0.1:8080/unary/echo ${text}`,
+      });
+    });
 
     test("throws RequiresTLS for a certificate error without TLS", async () => {
       const cause = Object.assign(new Error("self-signed certificate"), {
@@ -254,6 +429,19 @@ describe("http", () => {
       ).rejects.toThrow(UntrustedCertificate);
     });
 
+    test.each([
+      ["certificate expired: verification time 1797366715 (UNIX)", "expired"],
+      ["certificate not valid yet: verification time 1797366715", "not_yet_valid"],
+      ['certificate not valid for name "127.0.0.1"', "hostname"],
+    ])("names the certificate problem of %s", async (message, problem) => {
+      const err = await failWith(
+        "error sending request for url (https://127.0.0.1:9312/x): client error " +
+          `(Connect): invalid peer certificate: ${message}`,
+      ).catch((e: unknown) => e);
+      expect(UntrustedCertificate.matches(err)).toBe(true);
+      expect(err).toHaveProperty("problem", problem);
+    });
+
     test("does not throw unreachable for a TLS failure", async () => {
       const err = await failWith(
         "error sending request for url (https://127.0.0.1:9312/x): client error " +
@@ -298,6 +486,42 @@ describe("http", () => {
         "Unreachable. The server may be down, may not use TLS, or the browser may not " +
           "trust its certificate",
       );
+    });
+
+    test.each([
+      ["React Native", new TypeError("Network request failed")],
+      ["Expo", new Error("fetch failed: Could not connect to the server.")],
+    ])("cast the failure of %s to Unreachable", async (_, failure) => {
+      const err = await sendWith(async () => {
+        throw failure;
+      }, false);
+      expect(Unreachable.matches(err)).toBe(true);
+      expect(err).toHaveProperty("message", PLAIN);
+    });
+
+    test("throw a timeout with the raw failure, and send no probe", async () => {
+      const failure = browserFailure();
+      const targets: string[] = [];
+      const c = new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        timeout: TimeSpan.milliseconds(20),
+        connector: {
+          fetch: async (target, { signal }) => {
+            targets.push(target);
+            return await new Promise((_, reject) =>
+              signal?.addEventListener("abort", () => reject(failure)),
+            );
+          },
+          dial: async () => await Promise.reject(new Error("not used")),
+        },
+      });
+      const err = await c
+        .send("/echo", {}, messageZ, messageZ)
+        .catch((e: unknown) => e);
+      expect(Timeout.matches(err)).toBe(true);
+      expect(err).toHaveProperty("cause", failure);
+      expect(targets).toEqual([ENDPOINT.child("/echo").toString()]);
     });
 
     test("mark the request as possibly delivered", async () => {
@@ -543,9 +767,9 @@ describe("http", () => {
     });
   });
 
-  test("keeps the runtime error for an expired certificate", async () => {
-    const cause = Object.assign(new Error("certificate has expired"), {
-      code: "CERT_HAS_EXPIRED",
+  test("keeps the runtime error for another certificate failure", async () => {
+    const cause = Object.assign(new Error("certificate revoked"), {
+      code: "CERT_REVOKED",
     });
     const err = await new HTTPClient({
       endpoint: ENDPOINT,
@@ -1013,6 +1237,75 @@ describe("http", () => {
         await c.upload("/echo", body, { encoding: "JSON" }, messageZ);
         expect(sent).toBeInstanceOf(Blob);
       });
+    });
+  });
+
+  describe("in React Native", () => {
+    // The Response of React Native has no body, and turns a stream into text.
+    class NativeResponse {
+      private readonly text: string;
+      readonly ok = true;
+      readonly status = 200;
+      readonly statusText = "OK";
+      constructor(body: unknown) {
+        this.text = String(body);
+      }
+      async blob(): Promise<Blob> {
+        return await Promise.resolve(new Blob([this.text]));
+      }
+      async arrayBuffer(): Promise<ArrayBuffer> {
+        return await Promise.resolve(new TextEncoder().encode(this.text).buffer);
+      }
+    }
+
+    const nativeClient = async (sent: unknown[] = []): Promise<HTTPClient> => {
+      const { HTTPClient: NativeClient } = await import("@/index");
+      return new NativeClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector: {
+          fetch: async (_, init) => {
+            sent.push(init.body);
+            const res = new NativeResponse(JSON.stringify({ id: 2 }));
+            return await Promise.resolve(Object.assign(res, { body: null }));
+          },
+          dial: async () => await Promise.reject(new Error("not used")),
+        },
+      });
+    };
+
+    beforeEach(() => {
+      vi.stubGlobal("document", {});
+      vi.stubGlobal("Response", NativeResponse);
+      vi.resetModules();
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    test("should send without a ReadableStream global", async () => {
+      vi.stubGlobal("ReadableStream", undefined);
+      const c = await nativeClient();
+      await expect(c.send("/echo", {}, messageZ, messageZ)).resolves.toEqual({ id: 2 });
+    });
+
+    test("should upload the bytes of a readable stream", async () => {
+      const sent: unknown[] = [];
+      const c = await nativeClient(sent);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1, 2]));
+          controller.enqueue(new Uint8Array([3]));
+          controller.close();
+        },
+      });
+      await c.upload("/echo", body, { encoding: "JSON" }, messageZ);
+      expect(sent).toEqual([new Uint8Array([1, 2, 3])]);
+    });
+
+    test("should say how to download when a response has no stream", async () => {
+      const c = await nativeClient();
+      await expect(
+        c.download("/echo", {}, messageZ, { encoding: "JSON" }),
+      ).rejects.toThrow("do not set EXPO_PUBLIC_USE_RN_FETCH");
     });
   });
 

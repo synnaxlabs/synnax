@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts_common import write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "green_run.sh"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "green_run"
@@ -36,7 +37,7 @@ Run = dict[str, Any]
 
 # Serves the two listings from the state file, paged as the API pages them. A fault
 # whose text is in the request fails that request while its count lasts.
-GH = """#!/usr/bin/env python3
+GH = """#!/usr/bin/env -S python3 -I -S
 import json
 import os
 import sys
@@ -113,11 +114,7 @@ class GitHub:
         self.faults.append({"match": match, "error": error, "count": count})
 
     def run(self, sha: str) -> Result:
-        bin_dir = self.tmp_path / "bin"
-        bin_dir.mkdir()
-        gh = bin_dir / "gh"
-        gh.write_text(GH)
-        gh.chmod(0o755)
+        bin_dir = write_stubs(self.tmp_path / "bin", {"gh": GH})
         state = self.tmp_path / "state.json"
         state.write_text(
             json.dumps(

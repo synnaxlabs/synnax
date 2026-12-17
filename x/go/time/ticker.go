@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// ScaledTicker is a ticker that scales the duration between ticks.
-// It provides an identical interface to a time.Ticker.
+// ScaledTicker is a ticker that scales the duration between ticks. It provides an
+// identical interface to a time.Ticker.
 type ScaledTicker struct {
 	C     <-chan time.Duration
 	stop  chan struct{}

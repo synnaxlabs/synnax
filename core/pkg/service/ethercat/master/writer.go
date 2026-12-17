@@ -31,7 +31,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Master]
+	table      *gorp.Table[Key, *Master]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -120,12 +120,12 @@ func (w Writer) update(
 	var prev, next Master
 	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Master](key)).
-		ChangeErr(func(_ gorp.Context, m Master) (Master, error) {
-			prev = m
-			updated, err := change(m)
+		Where(gorp.MatchKeys[Key, *Master](key)).
+		ChangeErr(func(_ gorp.Context, m *Master) (*Master, error) {
+			prev = *m
+			updated, err := change(*m)
 			if err != nil {
-				return Master{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				m.Rack.ResourceID(),
@@ -137,10 +137,10 @@ func (w Writer) update(
 			}
 			updated.Key = key
 			if err = validateMaster(updated); err != nil {
-				return Master{}, err
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -161,7 +161,7 @@ func (w Writer) update(
 // is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Master](keys...)).
+		Where(gorp.MatchKeys[Key, *Master](keys...)).
 		Exec(ctx, w.tx)
 }
 

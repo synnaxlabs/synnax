@@ -10,6 +10,7 @@
 package arc_test
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json/v2"
 	"fmt"
@@ -99,10 +100,21 @@ func createRepeatHolders(
 }
 
 // importOlderArc imports a v0.62 Arc file of fileType named name that holds raw.
-func importOlderArc(ctx SpecContext, fileType, name, raw string) arc.Key {
+func importOlderArc(ctx context.Context, fileType, name, raw string) arc.Key {
+	GinkgoHelper()
+	return importArc(ctx, 4, fileType, name, raw)
+}
+
+// importArc imports a file of version and fileType that holds an Arc named name with
+// the text raw. It deletes the Arc when the spec ends.
+func importArc(
+	ctx context.Context,
+	version imex.Version,
+	fileType, name, raw string,
+) arc.Key {
 	GinkgoHelper()
 	file := MustSucceed(json.Marshal(map[string]any{
-		"version": 4,
+		"version": version,
 		"type":    fileType,
 		"name":    name,
 		"source": map[string]any{
@@ -124,6 +136,26 @@ func importOlderArc(ctx SpecContext, fileType, name, raw string) arc.Key {
 		})).To(Succeed())
 	})
 	return key
+}
+
+// createIn creates a virtual float32 channel named name in the top-level folder named
+// folder, or at the top level when folder is empty.
+func createIn(ctx context.Context, folder, name string) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{
+		Name:        name,
+		DataType:    telem.Float32T,
+		Virtual:     true,
+		Leaseholder: node.KeyFree,
+	}
+	if folder != "" {
+		f := MustSucceed(groupSvc.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
+		ch.Group = &f.Key
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
 }
 
 // createNested creates a top-level virtual float32 channel named top and one named

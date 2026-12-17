@@ -80,7 +80,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 				cesium.WithLogFileSize(logFileSize),
 			)
 		}
-		db := MustOpen(cesium.Open(ctx, "", opts...))
+		db := MustOpenContext(cesium.Open(ctx, "", opts...))
 		DeferCleanup(StartRun(db.Run))
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      cesium.ChannelKey(stored),

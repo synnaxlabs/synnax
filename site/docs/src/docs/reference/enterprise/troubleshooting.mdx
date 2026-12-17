@@ -287,8 +287,12 @@ older one. See [Upgrade the Core](/reference/enterprise/upgrade).
 <Problem.Body>
 <Problem.Fix>
 
-A standalone Driver on another minor version starts no tasks. See
+A standalone Driver that starts on another minor version than the Core starts no tasks.
+See
 [`Driver ... cannot work with Core ...`](/reference/hardware/troubleshooting#driver--cannot-work-with-core-).
+When the Core changes version while the Driver runs, the Driver shows
+[`Driver needs an update`](/reference/hardware/troubleshooting#driver-needs-an-update)
+instead.
 
 </Problem.Fix>
 </Problem.Body>

@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -29,16 +28,7 @@ var _ = Describe("Stream only type check", func() {
 	It("Should refuse a stream only series of a stored index of the wrong data type",
 		func(ctx SpecContext) {
 			db := mustOpenDBOnFS(ctx, fs.NewMem())
-			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: data, Index: idx, DataType: telem.Float32T,
-				},
-			)).To(Succeed())
+			idx, data := db.createIndexed(ctx, telem.Float32T)
 			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
 			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
 				ControlSubject: xcontrol.Subject{Key: "a", Name: "a"},

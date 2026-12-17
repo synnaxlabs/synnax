@@ -43,21 +43,21 @@ jobs:
       # Agent - Requeue runs the job that held the report of a run again, alone, when
       # it runs no job again. The relay already started for the jobs that failed in
       # earlier attempts, so it relays then only when the report job fails. A failed
-      # check relays.
+      # check relays. last_attempt.sh says how the check finds the jobs that ran.
       - name: Check whether only the report job ran in this attempt
         id: alone
         run: |
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest"
           hold="Hold the report for a later attempt"
           others=$(gh api --paginate "$jobs" --jq ".jobs[]
-            | select(.status == \"completed\" and .run_attempt == $GITHUB_RUN_ATTEMPT
-              and (.conclusion == \"failure\"
+            | select(.status == \"completed\" and .conclusion != \"skipped\"
+              and .started_at >= .created_at and (.conclusion == \"failure\"
                 or all(.steps[]; .name != \"$hold\"))) | .id") || others=unknown
           if [ -z "$others" ]; then alone=true; else alone=false; fi
           echo "alone=$alone" >> "$GITHUB_OUTPUT"
 
       - name: Check out the scripts
-        if: env.REQUEUE == 'true'
+        if: ${{ !cancelled() && env.REQUEUE == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main

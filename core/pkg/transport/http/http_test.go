@@ -79,11 +79,8 @@ func openLicensed(ctx SpecContext, creds auth.Credentials) *fhttp.Router {
 		Distribution: node.Layer,
 		Errors:       errs,
 	}))
-	router := MustSucceed(
-		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
-	)
+	router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
 	thttp.Bind(layer, router)
-	DeferCleanup(router.Stop)
 	return router
 }
 
@@ -134,11 +131,8 @@ var _ = Describe("HTTP", func() {
 		var app *fhttp.Router
 		BeforeEach(func() {
 			errs := api.NewErrorCodec()
-			app = MustSucceed(
-				fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
-			)
+			app = MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
 			thttp.Bind(apiLayer, app)
-			DeferCleanup(app.Stop)
 		})
 
 		DescribeTable("Should register a route for each API endpoint",
@@ -170,6 +164,11 @@ var _ = Describe("HTTP", func() {
 				"unary invite redeem",
 				http.MethodPost,
 				"/api/v1/auth/oidc/invite/redeem",
+			),
+			Entry(
+				"unary invite redeem with password",
+				http.MethodPost,
+				"/api/v1/auth/oidc/invite/redeem-password",
 			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
 			Entry(
@@ -606,11 +605,8 @@ var _ = Describe("HTTP", func() {
 				Distribution: node.Layer,
 				Errors:       errs,
 			}))
-			app = MustSucceed(
-				fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
-			)
+			app = MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
 			thttp.Bind(layer, app)
-			DeferCleanup(app.Stop)
 		})
 		post := func(path, token string, body any) (int, []byte) {
 			GinkgoHelper()
@@ -669,6 +665,17 @@ var _ = Describe("HTTP", func() {
 			)
 			Expect(status).To(Equal(http.StatusBadRequest), string(body))
 			Expect(string(body)).To(ContainSubstring("method oidc is not accepted"))
+		})
+		It("Should reach the invite password route without a session", func() {
+			_, body := post(
+				"/api/v1/auth/oidc/invite/redeem-password",
+				"",
+				apioidc.RedeemInviteWithPasswordRequest{
+					Token:       "syi_wrong",
+					Credentials: auth.Credentials{Username: "u", Password: "p"},
+				},
+			)
+			Expect(string(body)).To(ContainSubstring("invalid credentials"))
 		})
 		It("Should require a session to create an invite", func() {
 			_, body := post(
@@ -898,6 +905,7 @@ var _ = Describe("HTTP", func() {
 		Describe("Stream", func() {
 			var host string
 			BeforeEach(func() {
+				StartRun(app.Run)
 				srv := httptest.NewServer(app)
 				DeferCleanup(srv.Close)
 				host = srv.Listener.Addr().String()

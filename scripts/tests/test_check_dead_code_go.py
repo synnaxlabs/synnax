@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 from check_dead_code_go import (
     FILES,
@@ -133,11 +134,7 @@ class Repo:
 
     def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.root = root
-        bin_dir = root / "bin"
-        bin_dir.mkdir()
-        go = bin_dir / "go"
-        go.write_text(FAKE_GO)
-        go.chmod(0o755)
+        bin_dir = write_stubs(root / "bin", {"go": FAKE_GO})
         (root / ".github").mkdir()
         (root / "scripts").mkdir()
         monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")

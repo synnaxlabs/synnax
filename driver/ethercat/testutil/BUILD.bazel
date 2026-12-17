@@ -38,6 +38,29 @@ cc_library(
 )
 
 cc_library(
+    name = "task",
+    testonly = True,
+    hdrs = ["task.h"],
+    visibility = ["//driver/ethercat:__subpackages__"],
+    deps = [
+        ":slave",
+        ":testutil",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//driver/ethercat/engine",
+        "//driver/ethercat/slave",
+        "//driver/outbox/testutil",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
     name = "stg",
     hdrs = ["stg.h"],
     visibility = ["//driver/ethercat:__subpackages__"],

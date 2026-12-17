@@ -279,14 +279,14 @@ var _ = Describe("Stop", func() {
 				StartRun(db.Run)
 				labels := MustOpen(gorp.OpenTable(
 					ctx,
-					gorp.TableConfig[string, linkedLabel]{DB: db, Name: string(label)},
+					gorp.TableConfig[string, *linkedLabel]{DB: db, Name: string(label)},
 				))
-				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, linkedRange]{
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *linkedRange]{
 					DB:   db,
 					Name: string(rng),
-					References: []gorp.Reference[string, linkedRange]{
+					References: []gorp.Reference[string, *linkedRange]{
 						gorp.NewKeyReference(
-							gorp.KeyReferenceConfig[string, linkedRange, string]{
+							gorp.KeyReferenceConfig[string, *linkedRange, string]{
 								Name:     "labels",
 								Table:    string(label),
 								OnDelete: gorp.Restrict,
@@ -303,7 +303,7 @@ var _ = Describe("Stop", func() {
 							},
 						),
 						gorp.NewKeyReference(
-							gorp.KeyReferenceConfig[string, linkedRange, string]{
+							gorp.KeyReferenceConfig[string, *linkedRange, string]{
 								Name:     "parent",
 								Table:    string(label),
 								OnDelete: gorp.Restrict,
@@ -341,7 +341,7 @@ var _ = Describe("Stop", func() {
 					},
 					Names: noNames,
 				}))
-				Expect(gorp.NewCreate[string, linkedLabel]().
+				Expect(gorp.NewCreate[string, *linkedLabel]().
 					Entry(&linkedLabel{Key: "1"}).
 					Exec(ctx, db)).To(Succeed())
 			})
@@ -349,7 +349,7 @@ var _ = Describe("Stop", func() {
 			DescribeTable(
 				"Should offer drop only when each link of the holder can drop",
 				func(ctx SpecContext, holder linkedRange, choices []impact.Effect) {
-					Expect(gorp.NewCreate[string, linkedRange]().
+					Expect(gorp.NewCreate[string, *linkedRange]().
 						Entry(&holder).
 						Exec(ctx, db)).To(Succeed())
 					p := MustSucceed(linked.Plan(

@@ -11,7 +11,6 @@ import * as z from "zod";
 
 import { array } from "@/array";
 import { binary } from "@/binary";
-import { caseconv } from "@/caseconv";
 import type { destructor } from "@/destructor";
 import { id } from "@/id";
 import { math } from "@/math";
@@ -25,6 +24,7 @@ import { type CrudeTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@/telem/tim
 import type { TypedArray } from "@/telem/typedArray";
 import type { TelemValue } from "@/telem/value";
 import { uuid } from "@/uuid";
+import { zod } from "@/zod";
 
 /** A condensed set of information describing the layout of a series. */
 export interface SeriesDigest {
@@ -91,6 +91,8 @@ const nullArrayZ = z
   .transform(() => new Uint8Array().buffer);
 
 const UINT32_SIZE = 4;
+
+const decoder = new TextDecoder();
 
 type JSType = "string" | "number" | "bigint" | "boolean";
 
@@ -328,7 +330,7 @@ export class Series<T extends TelemValue = TelemValue> {
       } else if (this.dataType.equals(DataType.JSON)) {
         this.cachedLength = data_.length;
         const encoded = data_.map((d) =>
-          new TextEncoder().encode(binary.JSON_CODEC.encodeString(d)),
+          new TextEncoder().encode(binary.stringifyJSON(d)),
         );
         const totalBytes = encoded.reduce(
           (acc, e) => acc + UINT32_SIZE + e.byteLength,
@@ -450,12 +452,14 @@ export class Series<T extends TelemValue = TelemValue> {
     const otherBuf = other.buffer;
     const otherByteLen = other.byteLength.valueOf();
     const view = new DataView(otherBuf);
+    const indexes = this.variableIndexes;
     let offset = 0;
     let samplesWritten = 0;
     while (offset + UINT32_SIZE <= otherByteLen) {
       const sampleLen = view.getUint32(offset, true);
       const recordSize = UINT32_SIZE + sampleLen;
       if (offset + recordSize > available) break;
+      indexes.push(this.writePos + offset + UINT32_SIZE);
       offset += recordSize;
       samplesWritten++;
     }
@@ -463,8 +467,7 @@ export class Series<T extends TelemValue = TelemValue> {
     const toWrite = other.subBytes(0, offset);
     this.writeToUnderlyingData(toWrite);
     this.writePos += offset;
-    this.cachedLength = (this.cachedLength ?? 0) + samplesWritten;
-    this._cachedIndexes = undefined;
+    this.cachedLength = indexes.length;
     return samplesWritten;
   }
 
@@ -540,14 +543,15 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Parses a JSON series into an array of values using the provided zod schema.
+   * Parses a JSON series into an array of values using the provided zod schema. The
+   * schema reads the keys of each sample as they are stored.
    * @throws Error if the series does not have a data type of JSON.
    * @returns An array of values parsed from the JSON series.
    */
   parseJSON<Z extends z.ZodType>(schema: Z): Array<z.infer<Z>> {
     if (!this.dataType.equals(DataType.JSON))
       throw new Error("cannot parse non-JSON series as JSON");
-    return this.toStrings().map((s) => binary.JSON_CODEC.decodeString(s, schema));
+    return this.toStrings().map((s) => zod.parse(schema, JSON.parse(s)));
   }
 
   /** @returns the size of the underlying buffer in bytes. */
@@ -580,31 +584,30 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   get length(): number {
     if (this.cachedLength != null) return this.cachedLength;
-    if (this.dataType.isVariable) return this.calculateCachedLength();
+    if (this.dataType.isVariable) return this.variableIndexes.length;
     if (this.writePos === FULL_BUFFER)
       return this.byteCapacity.valueOf() / this.dataType.density.valueOf();
     return this.writePos;
   }
 
-  private calculateCachedLength(): number {
+  // The byte offset of each sample's data, after its length prefix. Built once, then
+  // extended by each write, so a read of one sample does not scan the buffer.
+  private get variableIndexes(): number[] {
+    if (this._cachedIndexes != null) return this._cachedIndexes;
     if (!this.dataType.isVariable)
       throw new Error("cannot calculate length of a non-variable length data type");
-    let cl = 0;
-    const ci: number[] = [];
-    const buf = this.buffer;
+    const indexes: number[] = [];
     const byteLen = this.byteLength.valueOf();
-    const view = new DataView(buf);
+    const view = new DataView(this.buffer);
     let offset = 0;
     while (offset + UINT32_SIZE <= byteLen) {
-      const len = view.getUint32(offset, true);
       offset += UINT32_SIZE;
-      ci.push(offset);
-      offset += len;
-      cl++;
+      indexes.push(offset);
+      offset += view.getUint32(offset - UINT32_SIZE, true);
     }
-    this._cachedIndexes = ci;
-    this.cachedLength = cl;
-    return cl;
+    this._cachedIndexes = indexes;
+    this.cachedLength = indexes.length;
+    return indexes;
   }
 
   /**
@@ -825,7 +828,7 @@ export class Series<T extends TelemValue = TelemValue> {
       const str = this.atVariable(index, required);
       if (str == null) return undefined;
       if (this.dataType.equals(DataType.STRING)) return str as T;
-      return caseconv.snakeToCamel(JSON.parse(str)) as T;
+      return JSON.parse(str) as T;
     }
     if (this.dataType.equals(DataType.UUID)) return this.atUUID(index, required) as T;
     if (this.dataType.equals(DataType.BOOLEAN))
@@ -889,43 +892,16 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   private atVariable(index: number, required: boolean): string | undefined {
-    let start = 0;
-    let len = 0;
-    const buf = this.buffer;
-    const view = new DataView(buf);
-    if (this._cachedIndexes != null) {
-      if (index < 0) index = this._cachedIndexes.length + index;
-      const cached = index < 0 ? undefined : this._cachedIndexes[index];
-      if (cached == null) {
-        if (required) throw new Error(`[series] - no value at index ${index}`);
-        return undefined;
-      }
-      start = cached;
-      len = view.getUint32(start - UINT32_SIZE, true);
-    } else {
-      if (index < 0) index = this.length + index;
-      const byteLen = this.byteLength.valueOf();
-      let offset = 0;
-      let found = false;
-      while (offset + UINT32_SIZE <= byteLen) {
-        const sampleLen = view.getUint32(offset, true);
-        offset += UINT32_SIZE;
-        if (index === 0) {
-          start = offset;
-          len = sampleLen;
-          found = true;
-          break;
-        }
-        offset += sampleLen;
-        index--;
-      }
-      if (!found) {
-        if (required) throw new Error(`[series] - no value at index ${index}`);
-        return undefined;
-      }
+    const indexes = this.variableIndexes;
+    if (index < 0) index = indexes.length + index;
+    const start = index < 0 ? undefined : indexes[index];
+    if (start == null) {
+      if (required) throw new Error(`[series] - no value at index ${index}`);
+      return undefined;
     }
-    const slice = new Uint8Array(buf, start, len);
-    return new TextDecoder().decode(slice);
+    const buf = this.buffer;
+    const len = new DataView(buf).getUint32(start - UINT32_SIZE, true);
+    return decoder.decode(new Uint8Array(buf, start, len));
   }
 
   /**
@@ -1042,8 +1018,8 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Returns a subarray view of the series from start to end. Variable-density
-   * series copy instead of viewing.
+   * Returns a subarray view of the series from start to end. Variable-density series
+   * copy instead of viewing.
    * @param start - The start index (inclusive).
    * @param end - The end index (exclusive).
    * @returns A new series containing the subarray data.
@@ -1086,8 +1062,7 @@ export class Series<T extends TelemValue = TelemValue> {
   private sliceVariable(start: number, end: number): Series {
     const len = this.length;
     if (start < 0) start = 0;
-    if (this._cachedIndexes == null) this.calculateCachedLength();
-    const indexes = this._cachedIndexes as number[];
+    const indexes = this.variableIndexes;
     const byteLen = this.byteLength.valueOf();
     const byteOffset = (i: number): number => {
       const index = i >= len ? undefined : indexes[i];
@@ -1251,7 +1226,7 @@ class JSONSeriesIterator implements Iterator<unknown> {
   next(): IteratorResult<unknown> {
     const next = this.wrapped.next();
     if (next.done === true) return { done: true, value: undefined };
-    return { done: false, value: binary.JSON_CODEC.decodeString(next.value) };
+    return { done: false, value: JSON.parse(next.value) };
   }
 }
 
@@ -1504,6 +1479,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
 
   /**
    * Parses a JSON multi-series into an array of values using the provided zod schema.
+   * The schema reads the keys of each sample as they are stored.
    * @throws Error if the series does not have a data type of JSON.
    * @returns An array of values parsed from the JSON series.
    */

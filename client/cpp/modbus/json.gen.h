@@ -107,6 +107,20 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("channels"))
+        x::json::check_samples_per_read(
+            parser,
+            "sample_rate",
+            result.sample_rate.hz(),
+            result.stream_rate.hz(),
+            result.channels,
+            [](const auto &item) {
+                return std::visit([](const auto &v) { return !v.disabled; }, item);
+            },
+            100000000,
+            "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none"
+        );
     return result;
 }
 
@@ -126,9 +140,9 @@ inline x::json::json ReadConfig::to_json() const {
 
 inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     WriteConfig result;
-    static_cast<::synnax::task::PersistConfig &>(
+    static_cast<::synnax::task::StartConfig &>(
         result
-    ) = ::synnax::task::PersistConfig::parse(parser);
+    ) = ::synnax::task::StartConfig::parse(parser);
     result.device = parser.field<std::optional<::synnax::modbus::server::Key>>(
         "device"
     );
@@ -145,8 +159,7 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
 
 inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = ::synnax::task::PersistConfig::to_json();
-        parent.is_object())
+    if (const auto parent = ::synnax::task::StartConfig::to_json(); parent.is_object())
         j.update(parent);
     if (this->device.has_value()) j["device"] = this->device->to_json();
     {

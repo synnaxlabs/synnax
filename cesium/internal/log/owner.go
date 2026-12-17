@@ -27,7 +27,7 @@ var (
 	// errFull is the error of an entry that does not fit in the log file. Only deletes
 	// and Restarts use the delete reserve at the end of the file.
 	errFull = errors.New("log file is full")
-	// ErrClosed is the error of an entry appended after Close.
+	// ErrClosed is the error of an entry appended after Run starts to stop.
 	ErrClosed = errors.New("log is closed")
 	// ErrSyncFailed is the error of each entry after a failed sync of the log, or after
 	// the log could not remove a next log whose header failed. Until the next start, it
@@ -108,7 +108,15 @@ type Config struct {
 	// after it is durable and shares no block with it, so no crash cuts it. It gets a
 	// sequence after each sync, on the step of the owner, and must not block on the
 	// log. A nil OnCovered gets nothing.
+	//
+	// [OPTIONAL]
 	OnCovered func(sequence uint64)
+	// OnFailed gets the first fault that fails the log, such as a failed sync, also
+	// when no entry waits for it. It runs on the step of the owner, and must return at
+	// once. A nil OnFailed gets nothing.
+	//
+	// [OPTIONAL]
+	OnFailed func(err error)
 	// Prepare asks for the file of the log of generation next and returns at once. The
 	// hook later answers with Log.Prepared.
 	//
@@ -152,6 +160,12 @@ type Config struct {
 	//
 	// [OPTIONAL] Default: DeleteReserve
 	DeleteReserve int64
+	// After closes once the log may stop. After the context of Run is done, the log
+	// writes the entries that come until After closes, then stops. A nil After stops
+	// the log as soon as the context is done.
+	//
+	// [OPTIONAL]
+	After <-chan struct{}
 }
 
 // withDefaults returns c with each optional field that is not set at its default.
@@ -159,13 +173,18 @@ func (c Config) withDefaults() Config {
 	c.PrepareRetry = override.Numeric(time.Second, c.PrepareRetry)
 	c.Clock = override.Nil(xtime.Real, c.Clock)
 	c.DeleteReserve = override.Numeric(int64(DeleteReserve), c.DeleteReserve)
+	if c.After == nil {
+		after := make(chan struct{})
+		close(after)
+		c.After = after
+	}
 	return c
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
 // set or not valid.
 func (c Config) validate() error {
-	v := validate.New("log.Config")
+	v := validate.New()
 	v.NotNil("fs", c.FS)
 	v.NotNil("executor", c.Executor)
 	v.NotNil("on_durable", c.OnDurable)
@@ -400,7 +419,7 @@ func (l *Log) refuse(p pending, err error) {
 }
 
 // refused reports records, which the log refuses with err, to OnRefused, and notes a
-// refused Seal for Close.
+// refused Seal for the last mark.
 func (l *Log) refused(records []Record, err error) {
 	for _, r := range records {
 		if _, ok := r.(*Seal); ok {
@@ -413,15 +432,19 @@ func (l *Log) refused(records []Record, err error) {
 	l.cfg.OnRefused(records, err)
 }
 
-// refuseFit refuses p, which did not fit, with err, or with failed when the flush of
-// the entries ahead of it failed. A refused fenced entry stops every later fenced entry
-// until the next log file.
+// refuseFit refuses p, which did not fit, with err and the last failure of the next log
+// file, if any. When the flush of the entries ahead of p failed, it refuses p with
+// failed alone. A refused fenced entry stops every later fenced entry until the next
+// log file.
 func (l *Log) refuseFit(p pending, err, failed error) {
 	if failed != nil {
 		l.refuse(p, failed)
 		return
 	}
 	l.fencedFull = l.fencedFull || p.fenced
+	l.mu.Lock()
+	err = errors.Join(err, l.mu.prepareErr)
+	l.mu.Unlock()
 	l.refuse(p, err)
 }
 
@@ -444,30 +467,41 @@ func (l *Log) signal() {
 }
 
 // Run asks for the file of the next log, then runs one step of the owner on the
-// executor of the log each time entries are queued, until Close or until ctx is done.
-// At Close, it writes the queued entries and the mark of Close, and returns nil. When
-// ctx is done first, it fails the log and the queued entries, and returns the error of
-// ctx. A failed sync fails the log, whose queued and later entries fail with it, and
-// Run goes on.
+// executor of the log each time entries are queued. Once ctx is done, it goes on until
+// After closes, then refuses new entries, writes the queued ones and a last mark, and
+// closes the file. The mark is clean unless the log refused an entry that holds a Seal:
+// the caller then holds that Seal in memory, so the next start's Restart must seal the
+// segment. Run returns the error of the log when the log failed, and the error of the
+// close of the file. A failed sync fails the log, whose queued and later entries fail
+// with it, and Run goes on.
 func (l *Log) Run(ctx context.Context) error {
 	defer close(l.exit)
 	l.cfg.Prepare(l.gen + 1)
+	var after <-chan struct{}
+	done := ctx.Done()
 	for {
 		select {
-		case <-ctx.Done():
-			l.fail(ctx.Err())
-			return ctx.Err()
+		case <-done:
+			done, after = nil, l.cfg.After
+			continue
+		case <-after:
+			l.mu.Lock()
+			l.mu.closing = true
+			l.mu.Unlock()
 		case <-l.wake:
 		}
 		l.cfg.Executor(l.step)
 		if closing := <-l.stepped; closing {
-			return nil
+			return errors.Join(l.failure(), l.file.Close())
 		}
 	}
 }
 
+// Done returns a channel that closes once Run returns.
+func (l *Log) Done() <-chan struct{} { return l.exit }
+
 // run is one step of the owner: it writes the queued entries, then a switch that a
-// Switch asked for and a mark when the log is idle, or the mark of Close.
+// Switch asked for and a mark when the log is idle, or the last mark.
 func (l *Log) run() {
 	queue, closing := l.take()
 	l.write(queue)
@@ -490,7 +524,7 @@ func (l *Log) take() ([]pending, bool) {
 	return queue, l.mu.closing
 }
 
-// clean reports whether the mark of Close is clean: the log refused no Seal.
+// clean reports whether the last mark is clean: the log refused no Seal.
 func (l *Log) clean() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -572,7 +606,7 @@ func (l *Log) write(queue []pending) {
 
 // fits returns an error that wraps errFull when a frame of size bytes at start, which
 // ends with entry p, passes its end limit, or when p is fenced and a fenced entry did
-// not fit in the log before it. An idle mark and the clean mark of Close must still fit
+// not fit in the log before it. An idle mark and the clean last mark must still fit
 // after the frame.
 func (l *Log) fits(p pending, start, size int64) error {
 	if p.fenced && l.fencedFull {
@@ -655,10 +689,20 @@ func (l *Log) failure() error {
 	return l.mu.err
 }
 
-// fail fails the log with err and every queued entry.
+// fail fails the log and every queued entry with err, a fault of its storage. The first
+// failure of the log goes to OnFailed.
 func (l *Log) fail(err error) {
+	if l.stop(err) && l.cfg.OnFailed != nil {
+		l.cfg.OnFailed(l.failure())
+	}
+}
+
+// stop fails the log and every queued entry with err, and reports whether err is the
+// first failure of the log.
+func (l *Log) stop(err error) bool {
 	l.mu.Lock()
-	if l.mu.err == nil {
+	first := l.mu.err == nil
+	if first {
 		l.mu.err = errors.Wrapf(
 			err,
 			"log %d failed, and no entry is durable until a restart",
@@ -671,18 +715,5 @@ func (l *Log) fail(err error) {
 	for _, p := range queue {
 		l.refuse(p, failed)
 	}
-}
-
-// Close refuses new entries, waits for Run to write the queued ones and a mark, and
-// closes the file. The mark is clean unless the log refused an entry that holds a Seal:
-// the caller then holds that Seal in memory, so the next start's Restart must seal the
-// segment. It returns the error of the log when the log failed, also when the context
-// of Run ended first. Call it while Run runs, or after Run returns.
-func (l *Log) Close() error {
-	l.mu.Lock()
-	l.mu.closing = true
-	l.mu.Unlock()
-	l.signal()
-	<-l.exit
-	return errors.Join(l.failure(), l.file.Close())
+	return first
 }

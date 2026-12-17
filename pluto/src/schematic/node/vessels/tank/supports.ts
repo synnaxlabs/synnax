@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location, xy } from "@synnaxlabs/x";
 
+import { Sketch } from "@/schematic/node/common/sketch";
 import { type Corners, depth } from "@/schematic/node/vessels/tank/wall";
 
 /** FLOOR is how far below a vessel's box its legs or its skirt stand, in pixels. */
@@ -21,7 +22,6 @@ const WIRE = 2;
 /** FAR reaches past any support, so a cut from a nozzle crosses all of them. */
 const FAR = 1e5;
 
-/** OFFERED holds the supports that a vessel of each shape stands or hangs on. */
 const OFFERED: Record<schematic.VesselShape, schematic.VesselSupports[]> = {
   vertical: ["legs", "skirt", "lugs"],
   horizontal: ["saddles"],
@@ -85,7 +85,7 @@ export interface Pipe {
   length?: number;
 }
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n } = Sketch;
 
 /** rounded returns a rectangle centered on cx, cy with corners of radius r. */
 const rounded = (cx: number, cy: number, w: number, h: number, r: number): string => {

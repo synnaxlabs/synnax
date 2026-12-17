@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.sift.environment")
+	v := validate.New()
 	v.NotNil("environment", c.Environment)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -137,9 +137,7 @@ func (s *Service) Create(
 	return CreateResponse(req), nil
 }
 
-// DispatchRequest carries an action sequence to apply to one environment. DispatchKey
-// is a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one environment.
 type DispatchRequest = actions.DispatchRequest[environment.Key, environment.Action]
 
 // Dispatch applies the action sequence to the environment atomically. Subscribers to

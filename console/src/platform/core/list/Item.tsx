@@ -18,7 +18,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Synnax } from "@synnaxlabs/pluto";
-import { primitive } from "@synnaxlabs/x";
+import { primitive, url } from "@synnaxlabs/x";
 import { type DragEvent, memo, type ReactElement, useState } from "react";
 
 import { Connection } from "@/platform/connection";
@@ -63,7 +63,7 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
         <Haul.Preview
           icon={<Icon.Core />}
           name={item.name}
-          facts={[`${item.host}:${item.port}`]}
+          facts={[url.formatAddress(item.host, item.port)]}
         />
       ),
     });
@@ -120,9 +120,9 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
               </Text.Text>
             ) : (
               primitive.isNonZero(status?.description) && (
-                <Text.Text level="small" color={9}>
+                <Status.Description level="small" color={9}>
                   {status.description}
-                </Text.Text>
+                </Status.Description>
               )
             )}
           </Flex.Box>

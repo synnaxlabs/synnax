@@ -70,8 +70,8 @@ on:
         default: false
       native_artifact:
         description:
-          The prefix of the build.core.cross.yaml artifact names. When set, the macOS
-          ARM and Windows x64 rows start the Core natively from it, or empty to start it
+          The prefix of the build.core.cross.yaml artifact names. When set, the rows
+          other than Linux x64 start the Core natively from it, or empty to start it
           only on Linux x64
         required: false
         type: string
@@ -300,18 +300,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # The service images are only for linux/amd64, so the macOS ARM and Windows x64
-      # rows run the Core natively when a build of it is given.
+      # The service images are only for linux/amd64, so the other rows run the Core
+      # natively when a build of it is given.
       - name: Choose where the services run
         shell: bash
         env:
           NATIVE_ARTIFACT: ${{ inputs.native_artifact }}
         run: |
-          os="$RUNNER_OS/$RUNNER_ARCH"
-          if [ "$os" = Linux/X64 ]; then
+          if [ "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64 ]; then
             echo "SERVICES=docker" >> "$GITHUB_ENV"
-          elif [ -n "$NATIVE_ARTIFACT" ] &&
-            { [ "$os" = macOS/ARM64 ] || [ "$os" = Windows/X64 ]; }; then
+          elif [ -n "$NATIVE_ARTIFACT" ]; then
             echo "SERVICES=native" >> "$GITHUB_ENV"
           else
             echo "SERVICES=none" >> "$GITHUB_ENV"
@@ -332,13 +330,14 @@ jobs:
         env:
           SYNNAX_INSECURE: true
           SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         with:
           name: synnax
           image: ${{ inputs.core_image }}
           port: 9090
           token: ${{ github.token }}
-          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
+          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY SYNNAX_PASSWORD
 
       - name: Start the Freighter server
         if: env.SERVICES == 'docker' && inputs.freighter_image != ''
@@ -496,11 +495,23 @@ jobs:
         env:
           PACKAGE: ${{ inputs.package }}
           SHARD: ${{ matrix.shard }}
-        # Each shard runs other spec files, so it keeps its own shaders.
+        # Each shard runs other spec files, so it keeps its own shaders. Mesa keys each
+        # shader by its source, so a shard with no cache can use the cache of another.
+        # A shader can use any instruction of the CPU that compiled it, and Mesa's key
+        # misses some, such as GFNI. Another CPU then crashes the page, so each CPU type
+        # keeps its own: https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16888
         run: |
-          prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$PACKAGE-$SHARD-
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          lscpu | grep 'Model name'
+          fields='vendor_id|cpu family|model|flags|CPU [a-z]+|Features'
+          cpu=$(grep -E "^($fields)[[:space:]]*:" /proc/cpuinfo | sort -u \
+            | sha256sum | cut -c1-12)
+          package_prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$cpu-$PACKAGE-
+          shard_prefix=$package_prefix$SHARD-
+          {
+            echo "package_prefix=$package_prefix"
+            echo "shard_prefix=$shard_prefix"
+            echo "key=$shard_prefix$(date -u +%F)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Restore the shader cache
         id: shader-cache
@@ -511,7 +522,9 @@ jobs:
             ~/.cache/mesa_shader_cache
             ~/.cache/mesa_shader_cache_db
           key: ${{ steps.shaders.outputs.key }}
-          restore-keys: ${{ steps.shaders.outputs.prefix }}
+          restore-keys: |
+            ${{ steps.shaders.outputs.shard_prefix }}
+            ${{ steps.shaders.outputs.package_prefix }}
 
       # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
       # more shards than files, so neither project takes more shards than it has spec
@@ -646,10 +659,12 @@ jobs:
           IMAGE: ${{ inputs.core_image }}
           SYNNAX_AUTO_CERT: true
           SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         run: |
           docker run --detach --name synnax-tls --publish 9091:9090 --no-healthcheck \
-            --env SYNNAX_AUTO_CERT --env SYNNAX_MEM --env SYNNAX_LICENSE_KEY "$IMAGE"
+            --env SYNNAX_AUTO_CERT --env SYNNAX_MEM --env SYNNAX_PASSWORD \
+            --env SYNNAX_LICENSE_KEY "$IMAGE"
           ca="$RUNNER_TEMP/ca.crt"
           for _ in $(seq 60); do
             if docker cp synnax-tls:/usr/local/synnax/certs/ca.crt "$ca" 2> /dev/null \
@@ -708,6 +723,15 @@ jobs:
         env:
           PACKAGE: ${{ inputs.package }}
         run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:next
+
+      # Alpine uses musl and BusyBox. The test needs no Core, so it runs for a fork too.
+      - name: Smoke-test the packed package on Alpine
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:alpine
 
       # Synnax Desktop discovery and the spawn of its key helper differ by OS.
       - name: Smoke-test the packed package with no Core

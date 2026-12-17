@@ -18,7 +18,6 @@ from playwright.sync_api import (
     BrowserType,
     Page,
     Playwright,
-    TimeoutError as PlaywrightTimeoutError,
     sync_playwright,
 )
 
@@ -176,8 +175,8 @@ class ConsoleCase(TestCase):
         if self._cleanup_pages:
             try:
                 self.console.pages.delete_many(self._cleanup_pages)
-            except PlaywrightTimeoutError:
-                pass
+            except Exception as e:
+                self.log(f"Failed to delete pages {self._cleanup_pages}: {e}")
         project = self._project
         if project is not None:
             try:
@@ -201,8 +200,8 @@ class ConsoleCase(TestCase):
             else:
                 self.context.tracing.stop()
         except Exception as e:
-            # Tracing teardown must never break test teardown. The trace is a
-            # debugging aid, not a correctness requirement.
+            # Tracing teardown must never break test teardown. The trace is a debugging
+            # aid, not a correctness requirement.
             self.log(f"Failed to stop trace: {e}")
 
     def determine_browser(self, playwright: Playwright) -> BrowserType:

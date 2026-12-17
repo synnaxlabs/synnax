@@ -12,11 +12,12 @@ import type { arc } from "@/arc";
 
 export { access } from "@/access";
 export { actions } from "@/actions";
-export { Channel, Frame, isCalculated } from "@/aliases";
+export { Channel, Frame } from "@/aliases";
 export { arc } from "@/arc";
 export { auth } from "@/auth";
 export { batch } from "@/batch";
 export { bus } from "@/bus";
+export { calculation } from "@/calculation";
 export { can } from "@/can";
 export { certificate } from "@/certificate";
 export { channel } from "@/channel";
@@ -36,6 +37,7 @@ export {
   AccountLinkedError,
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   ContiguityError,
   ControlError,
   DisconnectedError,
@@ -55,16 +57,20 @@ export {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordExistsError,
   PathError,
   PlanChangedError,
   ProviderLinkedError,
   QueryError,
+  RepeatedUsernameError,
   RouteError,
   SessionEndedError,
+  TooLargeError,
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,
   UnsupportedRuntimeError,
+  UploadRejectedError,
   ValidationError,
 } from "@/errors";
 export { ethercat } from "@/ethercat";
@@ -105,6 +111,15 @@ export { udp } from "@/udp";
 export { user } from "@/user";
 export { view } from "@/view";
 export { websocket } from "@/websocket";
+export {
+  type CertificateProblem,
+  KeyExchangeRefused,
+  NoTLS,
+  RequiresTLS,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@synnaxlabs/freighter";
 export {
   type CrudeDataType,
   type CrudeDensity,

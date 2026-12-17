@@ -29,7 +29,6 @@ type memberRule struct {
 var memberRules = map[resource.Type]memberRule{
 	resource.TypeChannel:         {scope: resource.TypeChannel, namespaced: true},
 	resource.TypeColor:           {scope: resource.TypeColor},
-	resource.TypeDevice:          {scope: resource.TypeDevice, pinned: true},
 	resource.TypeEtherCATMaster:  {scope: resource.TypeDevice, pinned: true},
 	resource.TypeHTTPServer:      {scope: resource.TypeDevice, pinned: true},
 	resource.TypeKafkaCluster:    {scope: resource.TypeDevice, pinned: true},

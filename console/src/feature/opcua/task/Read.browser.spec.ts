@@ -10,6 +10,7 @@
 import { type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -674,11 +675,7 @@ describe("Read", () => {
     });
     await dragNode(folder.name, held);
     const { args } = await search.answered;
-    expect(args).toMatchObject({
-      serverConnection: { endpoint: device.connection.endpoint },
-      nodeId: folder.nodeId,
-    });
-    expect(args).not.toHaveProperty("device");
+    expect(args).toEqual({ device: device.key, nodeId: folder.nodeId });
     await screen.findByText(`Add 1 variable from ${folder.name}?`);
     expect(statuses).toContainEqual(
       expect.objectContaining({
@@ -955,6 +952,27 @@ describe("Read", () => {
         { nodeId: node.nodeId, dataType: "float64" },
       ]),
     );
+  });
+
+  it("should highlight the channel list while a node drags over it", async () => {
+    const node = createVariableNode("float64");
+    const { scan } = await renderWithNode(node, [createReadChannel()]);
+    const read = await answerNextCommand(client, scan, {
+      type: OPCUA.Device.READ_NODE_COMMAND_TYPE,
+      data: { node, nodeClass: "Variable", browseName: node.name, readable: true },
+    });
+    fireEvent.click(await screen.findByText(node.name));
+    await read.answered;
+    await screen.findByText(node.nodeId);
+    const list = document.querySelector(".console-channel-list");
+    if (list == null) throw new Error("channel list not rendered");
+    expect(dropHighlight(list)).toBe("none");
+    fireEvent.dragStart(screen.getAllByText(node.name)[1], {
+      dataTransfer: new DataTransfer(),
+    });
+    await waitFor(() => expect(dropHighlight(list)).toBe("light"));
+    fireEvent.dragEnter(list);
+    await waitFor(() => expect(dropHighlight(list)).toBe("strong"));
   });
 
   it("should report an imported CSV row without a node ID and add nothing", async () => {

@@ -463,7 +463,7 @@ var _ = Describe("Garbage Collection", func() {
 							})).To(Succeed())
 						}
 						close(stop)
-						<-collected
+						Eventually(collected).Should(BeClosed())
 
 						actual := make([]int64, 0, len(expected))
 						f := MustSucceed(

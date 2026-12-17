@@ -435,7 +435,7 @@ var _ = Describe("Series expressions in flows", func() {
 		Entry("a mid-flow node", "s -> s + 1.0 -> out"),
 		Entry(
 			"a stage flow",
-			"sequence main {\n stage a {\n s + 1.0 -> out\n }\n}\nx => main",
+			"sequence main() {\n stage a {\n s + 1.0 -> out\n }\n}\nx => main()",
 		),
 		Entry("a declaration read by a flow", "y := s + 1.0\ny -> out"),
 		Entry(
@@ -484,7 +484,7 @@ var _ = Describe("Expression type variables", func() {
 		Entry("floats to f32", "x -> 1.5 + 2.5 -> out", types.F32()),
 		Entry(
 			"integers to i32 in a stage",
-			"sequence main {\n stage a {\n 1 + 2 -> out\n }\n}\nx => main",
+			"sequence main() {\n stage a {\n 1 + 2 -> out\n }\n}\nx => main()",
 			types.I32(),
 		),
 	)
@@ -796,7 +796,7 @@ var _ = Describe("AnalyzeComputedArgs", func() {
 			{Expr: MustSucceed(parser.ParseExpression("one()"))},
 		}
 		ctx := context.NewRoot(bCtx, args[2].Expr, root)
-		flow.AnalyzeComputedArgs(ctx, args)
+		flow.AnalyzeComputedArgs(ctx, args, types.Type{}, "")
 		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		var synths []*symbol.Symbol
 		for _, c := range root.Children() {
@@ -826,7 +826,7 @@ var _ = Describe("AnalyzeComputedArgs", func() {
 			{Expr: MustSucceed(parser.ParseExpression("-math.nan"))},
 		}
 		ctx := context.NewRoot(bCtx, args[0].Expr, root)
-		flow.AnalyzeComputedArgs(ctx, args)
+		flow.AnalyzeComputedArgs(ctx, args, types.Type{}, "")
 		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		for _, arg := range args {
 			Expect(root.GetChildByParserRule(arg.Expr)).Error().
