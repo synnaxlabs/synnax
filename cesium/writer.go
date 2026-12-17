@@ -260,10 +260,9 @@ func (w *Writer) Write(
 // stamps that the writer of the clock whose claim holds the start wrote and did not
 // commit, or else the next alignment of that writer, and a commit stores no sample
 // until the clock stamps the start there. With no such writer, the samples of each
-// write until one finds the stamp of
-// the start or such a writer stream with an alignment that is never stored, and never
-// store. The commit fails when the start lies inside the stamps of the clock and is not
-// a stamp.
+// write until one finds the stamp of the start or such a writer stream with an
+// alignment that is never stored, and never store. The commit fails when the start lies
+// inside the stamps of the clock and is not a stamp.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

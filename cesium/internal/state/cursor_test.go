@@ -63,7 +63,7 @@ var _ = Describe("Cursor", func() {
 			d := data()
 			before, ok := MustSucceed2(d.Cursor(150))
 			Expect(ok).To(BeTrue())
-			Expect(before.Stamps).To(Equal(telem.NewAlignment(n, 0)))
+			Expect(before.Uncommitted).To(Equal(telem.NewAlignment(n, 0)))
 			Expect(before.Segment.ID).To(Equal(id))
 			Expect(before.Segment.Length).To(BeZero())
 			Expect(
@@ -72,7 +72,7 @@ var _ = Describe("Cursor", func() {
 			after, ok := MustSucceed2(d.Cursor(150))
 			Expect(ok).To(BeTrue())
 			Expect(after.Next).To(Equal(telem.NewAlignment(n, 3)))
-			Expect(after.Stamps).To(Equal(telem.NewAlignment(n, 2)))
+			Expect(after.Uncommitted).To(Equal(telem.NewAlignment(n, 2)))
 			Expect(after.Segment.ID).To(Equal(id))
 			Expect(after.Segment.Length).To(Equal(uint32(16)))
 			Expect(after.Segment.Pointers.Len()).To(BeZero())

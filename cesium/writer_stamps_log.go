@@ -378,9 +378,9 @@ func (p *placer) unstoredAt(k uint32) (telem.Alignment, error) {
 }
 
 // uncommittedStamp returns the alignment of the stamp of clock that equals at among the
-// stamps from cursor.Stamps to cursor.Next, which the writer of the clock wrote in its
-// open segment and did not commit, and true. It returns false when none equals at, or
-// when the cursor does not place those stamps in one segment and stretch. The stamps
+// stamps from cursor.Uncommitted to cursor.Next, which the writer of the clock wrote in
+// its open segment and did not commit, and true. It returns false when none equals at,
+// or when the cursor does not place those stamps in one segment and stretch. The stamps
 // have no checksum yet, so it reads them as stored, with no check.
 func (e *engine) uncommittedStamp(
 	ctx context.Context,
@@ -388,7 +388,7 @@ func (e *engine) uncommittedStamp(
 	cursor state.Cursor,
 	at telem.TimeStamp,
 ) (telem.Alignment, bool, error) {
-	from, next := cursor.Stamps, cursor.Next
+	from, next := cursor.Uncommitted, cursor.Next
 	if cursor.Segment.ID == 0 || from == 0 ||
 		from.DomainIndex() != next.DomainIndex() || from >= next {
 		return 0, false, nil
