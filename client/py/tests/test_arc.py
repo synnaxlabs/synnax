@@ -9,6 +9,7 @@
 
 from uuid import uuid4
 
+import pydantic
 import pytest
 
 import synnax as sy
@@ -513,12 +514,12 @@ class TestArcTask:
         assert config.hash != ""
 
     def test_update_task_unbinds(self, client: sy.Synnax) -> None:
-        """Should delete the task and return None for a rack of 0."""
+        """Should delete the task and return None for an unbind."""
         arc = client.arcs.create(name=f"test-arc-unbind-{uuid4()}", mode="text")
         rack = client.racks.create(name=f"test-arc-unbind-{uuid4()}")
         task = client.arcs.update_task(arc.key, rack=rack.key)
         assert task is not None
-        assert client.arcs.update_task(arc.key, rack=0) is None
+        assert client.arcs.update_task(arc.key, unbind=True) is None
         with pytest.raises(sy.NotFoundError):
             client.tasks.retrieve(key=task.key)
 
@@ -535,6 +536,19 @@ class TestArcTask:
         config = sy.arc.Task(internal=task).config
         assert config.auto_start is True
         assert config.performance == "high"
+
+    def test_update_task_rejects_rack_zero(self, client: sy.Synnax) -> None:
+        """Should refuse a rack of 0 before it sends the request."""
+        arc = client.arcs.create(name=f"test-arc-rack-0-{uuid4()}", mode="text")
+        with pytest.raises(pydantic.ValidationError):
+            client.arcs.update_task(arc.key, rack=0)
+
+    def test_update_task_rejects_unbind_with_rack(self, client: sy.Synnax) -> None:
+        """Should raise ValidationError when unbinding and setting a rack."""
+        arc = client.arcs.create(name=f"test-arc-unbind-rack-{uuid4()}", mode="text")
+        rack = client.racks.create(name=f"test-arc-unbind-rack-{uuid4()}")
+        with pytest.raises(sy.ValidationError, match="must be empty when unbinding"):
+            client.arcs.update_task(arc.key, rack=rack.key, unbind=True)
 
     def test_update_task_rejects_module(self, client: sy.Synnax) -> None:
         """Should raise ValidationError when binding a module to a rack."""

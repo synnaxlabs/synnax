@@ -212,6 +212,11 @@ class Timestamp(int):
         utc = _EPOCH + timedelta(microseconds=us)
         return _to_local(utc) if tz is None else utc.astimezone(tz)
 
+    @property
+    def is_max(self) -> bool:
+        """:returns: True if the Timestamp is Timestamp.MAX."""
+        return int(self) == int(Timestamp.MAX)
+
     def after(self, ts: CrudeTimestamp) -> bool:
         """:returns: True if the Timestamp is strictly after the given Timestamp.
         :param ts: The Timestamp to compare to.

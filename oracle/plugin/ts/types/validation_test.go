@@ -793,11 +793,25 @@ var _ = Describe("Validation Rules", func() {
 
 			Item struct {
 				key uuid @key @validate { required }
-				parent uuid? @validate { required }
+				parent uuid?
 			}
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToNotContain("00000000-0000")
+	})
+
+	It("Should refuse the nil UUID for a present optional UUID with non_nil", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				parent uuid? @validate { non_nil }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`parent: z.uuid().refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Parent must not be the nil UUID").optional()`,
+		)
 	})
 
 	It("Should bound a string by its UTF-8 byte count", func() {

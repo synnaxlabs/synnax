@@ -276,6 +276,7 @@ describe("cached reads", () => {
     const off = client.labels.watch(lbl.key).onChange(vi.fn());
     try {
       await client.labels.retrieve(lbl.key);
+      await waitForStreamLive(client.connection);
       await remote.labels.delete(lbl.key);
       await expect
         .poll(() => query.Deleted.matches(client.labels.watch(lbl.key).getCached()))
@@ -325,6 +326,7 @@ describe("cached reads", () => {
     const off = client.statuses.watch(st.key).onChange(vi.fn());
     try {
       await client.statuses.retrieve(st.key);
+      await waitForStreamLive(client.connection);
       await remote.statuses.editLabels(st.key, { added: [lbl.key] });
       await expect
         .poll(() => {
@@ -348,6 +350,7 @@ describe("cached reads", () => {
 describe("store", () => {
   it("caches sets and corpses deletes from live signals", async () => {
     await client.connect();
+    await waitForStreamLive(client.connection);
     const created = await client.labels.create({
       name: `label-${id.create()}`,
       color: { type: "fixed", value: "#12E774" },
@@ -458,6 +461,7 @@ describe("dispatch", () => {
   it("applies another client's dispatch to a cached label", async () => {
     const lbl = await createLabel();
     await remote.labels.retrieve(lbl.key);
+    await waitForStreamLive(remote.connection);
     await client.labels.dispatch(lbl.key, rename("Anomaly"));
     await expect
       .poll(() => {
@@ -468,6 +472,7 @@ describe("dispatch", () => {
   });
 
   it("ingests a label that another client creates", async () => {
+    await waitForStreamLive(client.connection);
     const lbl = await createLabel(remote);
     await expect
       .poll(() => {
