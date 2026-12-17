@@ -71,9 +71,10 @@ jobs:
         run: go mod verify
 
       # A step timeout fails the job, so the relay reports it. A job timeout cancels the
-      # job, and the relay and the report skip a cancelled run.
+      # job, and the relay and the report skip a cancelled run. The 10 minutes left fit
+      # a cold module download and the crash upload.
       - name: Fuzz
-        timeout-minutes: 40
+        timeout-minutes: 35
         working-directory: ${{ matrix.module }}
         env:
           SHARD: ${{ matrix.shard }}
