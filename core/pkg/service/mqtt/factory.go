@@ -765,6 +765,7 @@ func (f *Factory) configureEdge(
 		broker:            b.Key,
 		brokers:           f.brokers,
 		newClient:         f.cfg.NewClient,
+		loops:             f.pool.loops,
 		operationTimeout:  f.cfg.OperationTimeout,
 		reconnectInterval: f.cfg.ReconnectInterval,
 		command:           sparkplug.CommandTopic(node, "").String(),
