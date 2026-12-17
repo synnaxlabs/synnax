@@ -1666,16 +1666,18 @@ describe("LinePlot", () => {
         expect(droppable(yAxis)).toBe(true);
       });
 
-      it("should not mark a Y axis for a range drag", async () => {
-        const { viewport, xAxis, yAxis } = await renderPlot([
+      it("should mark every Y axis for a range drag", async () => {
+        const { viewport, xAxis, container } = await renderPlot([
           Ranger.createHaulItem(rng.payload),
         ]);
         await startDrag();
         expect(droppable(viewport)).toBe(true);
         expect(droppable(xAxis)).toBe(true);
-        expect(droppable(yAxis)).toBe(false);
-        fireEvent.dragEnter(yAxis);
-        expect(dragOver(yAxis)).toBe(false);
+        const yAxes = [...container.querySelectorAll(".pluto-y-axis")];
+        expect(yAxes.length).toBeGreaterThan(0);
+        yAxes.forEach((yAxis) => expect(droppable(yAxis)).toBe(true));
+        fireEvent.dragEnter(yAxes[0]);
+        expect(dragOver(yAxes[0])).toBe(true);
       });
 
       it("should mark only the target under the cursor as dragged over", async () => {
@@ -1728,6 +1730,30 @@ describe("LinePlot", () => {
         ]);
         await drop(xAxis);
         await waitFor(() => expect(getByTestId("ranges").textContent).toBe(rng.key));
+      });
+
+      it("should add a range dropped on any Y axis to the plot", async () => {
+        const { drop, container, getByTestId, lastDropped } = await renderPlot([
+          Ranger.createHaulItem(rng.payload),
+        ]);
+        const yAxes = [...container.querySelectorAll(".pluto-y-axis")];
+        await drop(yAxes[yAxes.length - 1]);
+        await waitFor(() => expect(getByTestId("ranges").textContent).toBe(rng.key));
+        expect(lastDropped()).toEqual([rng.key]);
+      });
+
+      it("should add the channels to a Y axis and the ranges to the plot", async () => {
+        const [first] = channels;
+        const { drop, yAxis, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(first.key),
+          Ranger.createHaulItem(rng.payload),
+        ]);
+        await drop(yAxis);
+        await waitFor(() => {
+          expect(getByTestId("y1").textContent).toBe(String(first.key));
+          expect(getByTestId("ranges").textContent).toBe(rng.key);
+        });
+        expect(lastDropped()).toEqual([first.key, rng.key]);
       });
 
       it("should set the X channel and add the ranges of one drop on an X axis", async () => {
