@@ -164,6 +164,37 @@ TEST_F(ClocksTest, NotAClocksFile) {
     ASSERT_TRUE(clocks->get({1}).empty());
 }
 
+/// @brief it should save again at the next set after a save failed, also when no
+/// clock changed.
+TEST_F(ClocksTest, RetriesAFailedSave) {
+    const auto missing = this->dir / "missing";
+    const auto clocks = ASSERT_NIL_P(Clocks::open(missing / CLOCKS_FILE, "cluster"));
+    ASSERT_TRUE(clocks->set({data_channel(2, 1)}));
+    std::filesystem::create_directories(missing);
+    ASSERT_NIL(clocks->set({data_channel(2, 1)}));
+    const auto reopened = ASSERT_NIL_P(Clocks::open(missing / CLOCKS_FILE, "cluster"));
+    ASSERT_EQ(reopened->get({2}).at(2), 1);
+}
+
+/// @brief it should save when a damaged file was removed before the first save.
+TEST_F(ClocksTest, DamagedFileRemovedBeforeSave) {
+    this->write_record(CLOCK_TYPE, "short");
+    const auto [clocks, err] = Clocks::open(this->path, "cluster");
+    ASSERT_MATCHES(err, journal::CORRUPT);
+    std::filesystem::remove(this->path);
+    ASSERT_NIL(clocks->set({data_channel(2, 1)}));
+    ASSERT_FALSE(std::filesystem::exists(Clocks::damaged_path(this->path)));
+    ASSERT_NIL(clocks->set({data_channel(3, 1)}));
+    const auto reopened = ASSERT_NIL_P(Clocks::open(this->path, "cluster"));
+    ASSERT_EQ(reopened->get({2, 3}).size(), 2);
+}
+
+/// @brief it should return no clocks when the path is not a regular file.
+TEST_F(ClocksTest, NotARegularFile) {
+    std::filesystem::create_directories(this->path);
+    ASSERT_OCCURRED_AS_P(Clocks::open(this->path, "cluster"), journal::BASE_ERROR);
+}
+
 /// @brief it should remove the temp file that a crash during a save left.
 TEST_F(ClocksTest, RemovesTemps) {
     auto tmp = this->path;

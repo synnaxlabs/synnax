@@ -612,8 +612,14 @@ TEST_F(OpenClocksTest, OpensEmptyWhenDamaged) {
     ASSERT_TRUE(clocks->get({2}).empty());
 }
 
-/// @brief it should return no clocks when it cannot read the file.
-TEST_F(OpenClocksTest, UnreadableFile) {
+/// @brief it should return no clocks when the data directory does not exist.
+TEST_F(OpenClocksTest, NoDataDirectory) {
+    std::filesystem::remove_all(this->cfg.state_dir);
+    ASSERT_EQ(open_clocks(this->cfg), nullptr);
+}
+
+/// @brief it should return no clocks when the file is not a regular file.
+TEST_F(OpenClocksTest, NotARegularFile) {
     std::filesystem::create_directories(this->path());
     ASSERT_EQ(open_clocks(this->cfg), nullptr);
 }

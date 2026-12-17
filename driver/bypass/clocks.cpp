@@ -96,6 +96,11 @@ std::pair<std::shared_ptr<Clocks>, x::errors::Error> Clocks::open(
         if (ec) return {nullptr, fs_error("failed to read " + path.string(), ec)};
         return {clocks, x::errors::NIL};
     }
+    if (!std::filesystem::is_regular_file(path, ec))
+        return {
+            nullptr,
+            x::errors::Error(journal::BASE_ERROR, path.string() + " is not a file")
+        };
     const auto [same_cluster, err] = clocks->load();
     if (err && !is_damage(err)) return {nullptr, err};
     if (err) clocks->damaged = true;
@@ -165,7 +170,11 @@ x::errors::Error Clocks::save(
             return err;
     if (err = writer->close(); err) return err;
     if (this->damaged) {
-        if (err = x::fs::replace(this->path, damaged_path(this->path)); err) return err;
+        // A damaged file that was removed before the first save needs no move.
+        if (std::filesystem::exists(this->path, ec))
+            if (err = x::fs::replace(this->path, damaged_path(this->path)); err)
+                return err;
+        if (ec) return fs_error("failed to read " + this->path.string(), ec);
         this->damaged = false;
     }
     if (err = x::fs::replace(tmp, this->path); err) return err;
@@ -203,11 +212,13 @@ x::errors::Error Clocks::set(const std::vector<synnax::channel::Channel> &channe
             if (it == this->index.end() || it->second->second != clock) changed = true;
             this->put(ch.key, clock);
         }
-        if (!changed) return x::errors::NIL;
+        if (!changed && !this->dirty) return x::errors::NIL;
         // The least recently set channel goes first, so a load puts the last one
         // first.
         entries.assign(this->entries.rbegin(), this->entries.rend());
     }
-    return this->save(entries);
+    const auto err = this->save(entries);
+    this->dirty = static_cast<bool>(err);
+    return err;
 }
 }

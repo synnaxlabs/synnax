@@ -354,6 +354,12 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
 std::shared_ptr<bypass::Clocks> open_clocks(const Config &cfg) {
     const auto data = cfg.state_dir / DATA_DIR;
     const auto path = data / bypass::CLOCKS_FILE;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(data, ec)) {
+        LOG(WARNING) << "[rack] failed to open the channel clocks: " << data
+                     << " is not a directory";
+        return nullptr;
+    }
     auto [hook, err] = state::owner_hook(data);
     std::shared_ptr<bypass::Clocks> clocks;
     if (!err)

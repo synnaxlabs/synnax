@@ -60,6 +60,9 @@ class Clocks {
     /// @brief true when the file did not load, so the next save first moves it to
     /// damaged_path. Requires save_mu.
     bool damaged = false;
+    /// @brief true when the last save failed, so the next set saves even when no
+    /// clock changes. Requires save_mu.
+    bool dirty = false;
     /// @brief the channels and clocks, the most recently set first.
     std::list<std::pair<synnax::channel::Key, std::uint32_t>> entries;
     std::unordered_map<synnax::channel::Key, decltype(entries)::iterator> index;
@@ -87,7 +90,8 @@ public:
     /// cluster gave, or none when the file does not exist or another cluster gave them,
     /// and keeps the max most recently set. Writes nothing. Each save calls on_create
     /// with the temp file before it takes the place of the old file.
-    /// @returns empty clocks and journal::CORRUPT when the file is not whole, or
+    /// @returns no clocks and an error when path is not a regular file. Returns
+    /// empty clocks and journal::CORRUPT when the file is not whole, or
     /// UNKNOWN_MAGIC, UNKNOWN_VERSION, UNKNOWN_FLAG, or UNKNOWN_TYPE when it is not a
     /// clocks file this Driver reads. The first save then moves the file to
     /// damaged_path. Returns no clocks and an error from the file when it cannot read
