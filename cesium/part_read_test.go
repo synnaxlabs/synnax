@@ -1520,3 +1520,87 @@ var _ = Describe("Claims over parts", func() {
 			To(ConsistOf(MatchSeriesDataV[int64](10), MatchSeriesDataV[int64](30)))
 	})
 })
+
+var _ = Describe("Claims in a stretch over parts", func() {
+	It("Should refuse a writer that starts in the gap after a parted segment of a "+
+		"stretch", func(ctx SpecContext) {
+		const partFile = "0000000000000001.part"
+		mem := fs.NewMem()
+		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		// A cap of two samples of key 2 seals the segment of each session.
+		db := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(mem),
+			cesium.WithPointerLog(),
+			cesium.WithClock(clock),
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithPartSize(telem.Byte),
+			cesium.WithFileSizeCap(32),
+		))
+		stop := StartRun(db.Run)
+		DeferCleanup(func(ctx SpecContext) {
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+		})
+		createWithIndex(ctx, db, 1, 2, telem.UUIDT)
+		keys := []cesium.ChannelKey{1, 2}
+		// session writes the keys at stamps in one writer, which goes on with the
+		// stretch of the session before it.
+		session := func(stamps ...telem.TimeStamp) {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    1,
+				Start:    stamps[0],
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeries(stamps),
+				{DataType: telem.UUIDT, Data: make([]byte, 16*len(stamps))},
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+		session(10*telem.SecondTS, 20*telem.SecondTS)
+		session(34*telem.SecondTS, 44*telem.SecondTS)
+		// A log switches only when it holds an entry, so a write to key 3 fills each.
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: 3, IsIndex: true, DataType: telem.TimestampT},
+		)).To(Succeed())
+		heads := []string{"0000000000000002.head", "0000000000000003.head"}
+		for i, head := range heads {
+			stamp := telem.TimeStamp(100+i) * telem.SecondTS
+			Expect(write(ctx, db, stamp, telem.UnaryFrame(
+				cesium.ChannelKey(3),
+				telem.NewSeries([]telem.TimeStamp{stamp}),
+			))).To(Succeed())
+			clock.Advance(25 * time.Hour)
+			Eventually(func() (bool, error) { return mem.Exists(head) }).
+				Should(BeTrue())
+		}
+		openAt := func(start telem.TimeStamp) error {
+			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{2},
+				Clock:    1,
+				Start:    start,
+				Bounded:  true,
+			})
+			if err == nil {
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			return err
+		}
+		// Wait until the start of a writer in the first session reads part 1.
+		Expect(mem.Rename(partFile, "held")).To(Succeed())
+		Eventually(func() error { return openAt(15 * telem.SecondTS) }).
+			Should(MatchError(os.ErrNotExist))
+		Expect(mem.Rename("held", partFile)).To(Succeed())
+		Expect(openAt(27 * telem.SecondTS)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"inside its stored data from 20000000001 to 44000000000",
+			)),
+		))
+	})
+})
