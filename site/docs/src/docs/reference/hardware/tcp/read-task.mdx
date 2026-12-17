@@ -55,7 +55,7 @@ one device behind a gateway.
 
 ## Create a TCP read task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the device and select **Create read task**. You
@@ -126,6 +126,66 @@ task = tcp.ReadTask(
 )
 client.tasks.configure(task)
 task.start()
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { tcp } from "@synnaxlabs/client";
+
+const server = await client.tcp.servers.retrieve({ name: "Analyzer" });
+const time = await client.channels.create({
+  name: "analyzer_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const o2 = await client.channels.create({
+  name: "analyzer_o2",
+  index: time.key,
+  dataType: "float64",
+});
+
+// The analyzer sends lines such as "O2=20.9,CO2=0.04".
+const ic = await client.icds.create({
+  name: "Analyzer",
+  framing: { type: "delimited", delimiter: "\r\n" },
+  messages: [
+    {
+      name: "reading",
+      payload: {
+        format: "text",
+        fields: [{ name: "o2", encoding: "tagged", tag: "O2=" }],
+      },
+    },
+  ],
+});
+const [reading] = ic.messages;
+const [o2Field] = reading.payload.fields;
+
+const task = await client.tasks.create({
+  name: "Analyzer",
+  rack: server.rack,
+  type: "tcp_read",
+  config: tcp.readConfigZ.parse({
+    device: server.key,
+    entries: [
+      {
+        icd: ic.key,
+        messages: [
+          {
+            message: reading.key,
+            bindings: [{ field: o2Field.key, channel: o2.key }],
+          },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
 ```
 
   </Fragment>

@@ -53,7 +53,7 @@ Each field of the message sends a command from a command channel, a fixed value,
 
 ## Create a TCP write task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the device and select **Create write task**. You
@@ -135,6 +135,72 @@ task.start()
 To send on a cycle, set `period=100 * sy.TimeSpan.MILLISECOND` on the target. To send a
 fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
 `sy.icd.ValueWriteBinding(field=unit.key, value=sy.icd.IntegerWriteValue(value=3))`.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the command channel, its index, and the ICD
+first.
+
+```typescript
+import { tcp } from "@synnaxlabs/client";
+
+const server = await client.tcp.servers.retrieve({ name: "Controller" });
+const time = await client.channels.create({
+  name: "setpoint_cmd_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const setpointCmd = await client.channels.create({
+  name: "setpoint_cmd",
+  index: time.key,
+  dataType: "float64",
+});
+
+// Sends lines such as "SET,37.25".
+const ic = await client.icds.create({
+  name: "Controller",
+  framing: { type: "delimited", delimiter: "\n" },
+  messages: [
+    {
+      name: "setpoint",
+      payload: {
+        format: "text",
+        prefix: "SET",
+        fields: [{ name: "setpoint", encoding: "delimited", position: 1 }],
+      },
+    },
+  ],
+});
+const [message] = ic.messages;
+const [setpoint] = message.payload.fields;
+
+const task = await client.tasks.create({
+  name: "Controller",
+  rack: server.rack,
+  type: "tcp_write",
+  config: tcp.writeConfigZ.parse({
+    device: server.key,
+    targets: [
+      {
+        icd: ic.key,
+        message: {
+          message: message.key,
+          bindings: [
+            { type: "channel", field: setpoint.key, channel: setpointCmd.key },
+          ],
+        },
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+To send on a cycle, set `period: TimeSpan.milliseconds(100)` on the target. To send a
+fixed value, give the binding `type: "value"` and a `value`, such as
+`{ type: "integer", value: "3" }`.
 
   </Fragment>
 </Client.Tabs>

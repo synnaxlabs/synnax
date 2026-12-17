@@ -54,7 +54,7 @@ one device on an RS-485 line.
 
 ## Create a serial read task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the device and select **Create read task**. You
@@ -129,6 +129,66 @@ task = serial.ReadTask(
 )
 client.tasks.configure(task)
 task.start()
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { serial } from "@synnaxlabs/client";
+
+const port = await client.serial.ports.retrieve({ name: "Scale" });
+const time = await client.channels.create({
+  name: "scale_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const weight = await client.channels.create({
+  name: "scale_weight",
+  index: time.key,
+  dataType: "float64",
+});
+
+// The scale sends lines such as "12.47,g".
+const ic = await client.icds.create({
+  name: "Scale",
+  framing: { type: "delimited", delimiter: "\n" },
+  messages: [
+    {
+      name: "reading",
+      payload: {
+        format: "text",
+        fields: [{ name: "weight", encoding: "delimited", position: 0 }],
+      },
+    },
+  ],
+});
+const [reading] = ic.messages;
+const [weightField] = reading.payload.fields;
+
+const task = await client.tasks.create({
+  name: "Scale",
+  rack: port.rack,
+  type: "serial_read",
+  config: serial.readConfigZ.parse({
+    device: port.key,
+    entries: [
+      {
+        icd: ic.key,
+        messages: [
+          {
+            message: reading.key,
+            bindings: [{ field: weightField.key, channel: weight.key }],
+          },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
 ```
 
   </Fragment>

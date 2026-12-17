@@ -55,7 +55,7 @@ A task holds entries. An entry reads the messages of one ICD.
 
 ## Create a UDP read task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the device and select **Create read task**. You
@@ -127,6 +127,69 @@ task = udp.ReadTask(
 )
 client.tasks.configure(task)
 task.start()
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { udp } from "@synnaxlabs/client";
+
+const socket = await client.udp.sockets.retrieve({ name: "Flow controller" });
+const time = await client.channels.create({
+  name: "controller_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const flow = await client.channels.create({
+  name: "controller_flow",
+  index: time.key,
+  dataType: "float32",
+});
+
+// Each datagram holds a little-endian float32 flow, then a float32 pressure.
+const ic = await client.icds.create({
+  name: "Flow controller",
+  messages: [
+    {
+      name: "status",
+      payload: {
+        format: "binary",
+        length: 8,
+        fields: [
+          { name: "flow", kind: "float", startBit: 0, bitLength: 32 },
+          { name: "pressure", kind: "float", startBit: 32, bitLength: 32 },
+        ],
+      },
+    },
+  ],
+});
+const [status] = ic.messages;
+const [flowField] = status.payload.fields;
+
+const task = await client.tasks.create({
+  name: "Flow controller",
+  rack: socket.rack,
+  type: "udp_read",
+  config: udp.readConfigZ.parse({
+    device: socket.key,
+    entries: [
+      {
+        icd: ic.key,
+        messages: [
+          {
+            message: status.key,
+            bindings: [{ field: flowField.key, channel: flow.key }],
+          },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
 ```
 
   </Fragment>
