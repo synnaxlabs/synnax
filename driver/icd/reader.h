@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -29,6 +30,11 @@
 #include "driver/codec/text.h"
 
 namespace driver::icd {
+/// @brief how long an index field may stay at or before the last timestamp a reader
+/// wrote to it before Reader::stall_warning reports it. The delay keeps a coarse
+/// timestamp, such as Unix seconds polled at 2 Hz, from raising a warning on each read.
+inline const x::telem::TimeSpan STALL_WARNING_DELAY = x::telem::SECOND * 5;
+
 /// @brief Reader reads payloads, each one of several ICD messages of one format, into
 /// the channels of that message. It is not safe for concurrent use.
 class Reader {
@@ -70,6 +76,8 @@ private:
         /// @brief field is the position in the bindings of the field that gives the
         /// timestamp, or nothing when the index takes the arrival time.
         std::optional<std::size_t> field;
+        /// @brief name is the name of the index channel of the index field.
+        std::string name;
         /// @brief last is the last timestamp that the index field wrote, or nothing
         /// when it wrote none since the reader was created or reset.
         std::optional<x::telem::Timestamp> last;
@@ -208,8 +216,16 @@ public:
     /// that returned no message or an error.
     [[nodiscard]] const std::vector<Drop> &drops() const { return this->dropped; }
 
+    /// @brief describes the drops of the last read whose index field has not increased
+    /// for delay or more, as the text of a warning that names each index channel.
+    /// Empty when there are none.
+    [[nodiscard]] std::string
+    stall_warning(x::telem::TimeSpan delay = STALL_WARNING_DELAY) const;
+
     /// @brief forgets the last timestamp of each index field, so the next read of the
-    /// field writes its sample whatever its timestamp.
+    /// field writes its sample whatever its timestamp. The reader keeps these
+    /// timestamps from its creation until a reset, so a task that keeps one reader
+    /// across a stop and a start never writes a timestamp that it wrote before.
     void reset();
 };
 }

@@ -25,6 +25,7 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -247,7 +248,10 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
         }
         auto idx = std::ranges::find(m.indexes, key, &Index::key);
         if (idx == m.indexes.end()) idx = m.indexes.insert(idx, Index{.key = key});
-        if (index_field) idx->field = i;
+        if (index_field) {
+            idx->field = i;
+            idx->name = ch.name;
+        }
         m.groups.emplace_back(idx - m.indexes.begin());
     }
     if (rm.index.has_value() && !m.index_field.has_value())
@@ -521,6 +525,21 @@ void Reader::add(
         else if (!samples[k].empty())
             series(fr, m.channels[k], dt, cap, m.positions[k]).write(samples[k]);
     }
+}
+
+std::string Reader::stall_warning(const x::telem::TimeSpan delay) const {
+    std::vector<std::string> names;
+    for (const auto &d: this->dropped) {
+        if (d.stalled < delay) continue;
+        for (const auto &m: this->messages)
+            for (const auto &idx: m.indexes)
+                if (idx.key == d.channel) names.push_back(idx.name);
+    }
+    if (names.empty()) return "";
+    return "The timestamps of " + x::strings::join(names, ", ") +
+           " have not increased for " + delay.to_string() +
+           " or more, so the Driver drops their samples. Check that the device "
+           "updates its clock";
 }
 
 void Reader::reset() {

@@ -719,18 +719,17 @@ TEST(HTTPReadTask, WarnsWhenIndexTimestampStalls) {
     ASSERT_NIL(res.error);
     EXPECT_EQ(fr.size(), 0);
     EXPECT_EQ(res.warning.message, "Failed to read some data");
-    EXPECT_THAT(
+    EXPECT_EQ(
         res.warning.description,
-        ::testing::HasSubstr(
-            "The timestamps of " + ep.index.name +
-            " from /api/data have not increased for"
-        )
+        "The timestamps of " + ep.index.name +
+            " have not increased for 0ns or more, so the Driver drops their samples. "
+            "Check that the device updates its clock (/api/data)"
     );
 }
 
-/// @brief it should write the index field again after a restart of the task, even
-/// when it repeats the last timestamp.
-TEST(HTTPReadTask, WritesRepeatedIndexTimestampAfterRestart) {
+/// @brief it should keep the last timestamp of an index field across a stop and a
+/// start, so it never writes a timestamp that the Core already holds.
+TEST(HTTPReadTask, KeepsLastIndexTimestampAcrossRestart) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
@@ -755,7 +754,7 @@ TEST(HTTPReadTask, WritesRepeatedIndexTimestampAfterRestart) {
     ASSERT_NIL(source->start("", breaker));
     x::telem::Frame fr;
     ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 0);
 }
 
 /// @brief it should write each channel of each endpoint, index channels included,

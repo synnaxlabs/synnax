@@ -99,6 +99,12 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
                 .message = "Failed to decode message",
                 .description = parse_err.data(),
             };
+        if (auto stall = this->reader.stall_warning();
+            !stall.empty() && res.warning.empty())
+            res.warning = {
+                .message = "Index timestamps not increasing",
+                .description = std::move(stall),
+            };
     }
     return res;
 }

@@ -150,12 +150,6 @@ ReadTaskSource::ReadTaskSource(
         std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
 }
 
-x::errors::Error ReadTaskSource::start(const std::string &, x::breaker::Breaker &) {
-    for (auto &reader: this->readers.endpoints)
-        reader.reset();
-    return x::errors::NIL;
-}
-
 synnax::framer::WriterConfig ReadTaskSource::writer_config() const {
     return {
         .channels = this->keys,
@@ -246,16 +240,9 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
                     this->readers.channels.at(f.channel).name + ": " + f.error.data()
                 );
         }
-        for (const auto &d: reader.drops()) {
-            if (d.stalled < this->stalled_warning_delay) continue;
-            warnings.push_back(
-                "The timestamps of " + this->readers.channels.at(d.channel).name +
-                " from " + ep.path + " have not increased for " +
-                this->stalled_warning_delay.to_string() +
-                " or more, so the Driver drops their samples. Check that the device "
-                "updates its clock"
-            );
-        }
+        if (const auto stall = reader.stall_warning(this->stalled_warning_delay);
+            !stall.empty())
+            warnings.push_back(stall + " (" + ep.path + ")");
     }
     if (skipped > 0)
         warnings.push_back(

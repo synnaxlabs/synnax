@@ -522,6 +522,31 @@ TEST(Reader, DropsOnlyGroupOfIndexFieldThatDoesNotIncrease) {
     ASSERT_EQ(fr.at<double>(3, 0), 2.0);
 }
 
+/// @brief it should warn about an index field only once it has not increased for the
+/// delay, and name its index channel.
+TEST(Reader, WarnsWhenIndexFieldStalls) {
+    auto e = indexed();
+    e.channels.at(1).name = "time";
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame first(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED, first));
+    ASSERT_EQ(r.stall_warning(), "");
+    x::telem::Frame early(2);
+    ASSERT_NIL_P(
+        r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED + x::telem::SECOND, early)
+    );
+    ASSERT_EQ(r.stall_warning(), "");
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(
+        r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED + STALL_WARNING_DELAY, fr)
+    );
+    ASSERT_EQ(
+        r.stall_warning(),
+        "The timestamps of time have not increased for 5s or more, so the Driver "
+        "drops their samples. Check that the device updates its clock"
+    );
+}
+
 /// @brief it should write the next sample of an index field after a reset, whatever its
 /// timestamp.
 TEST(Reader, WritesIndexFieldAfterReset) {

@@ -51,12 +51,6 @@ struct Readers {
     std::map<synnax::channel::Key, std::string> fields;
 };
 
-/// @brief how long the timestamps of an index field may stay at or before the last one
-/// written before the read task warns that it drops their samples. The delay keeps a
-/// coarse timestamp, such as Unix seconds polled at 2 Hz, from raising a warning on
-/// each read.
-inline const x::telem::TimeSpan STALLED_INDEX_WARNING_DELAY = x::telem::SECOND * 5;
-
 /// @brief source that polls HTTP endpoints and writes extracted values to a frame.
 class ReadTaskSource : public common::Source {
     ReadTaskConfig cfg;
@@ -81,7 +75,7 @@ public:
         std::shared_ptr<Processor> processor,
         std::vector<Request> requests,
         Readers readers,
-        x::telem::TimeSpan stalled_warning_delay = STALLED_INDEX_WARNING_DELAY
+        x::telem::TimeSpan stalled_warning_delay = driver::icd::STALL_WARNING_DELAY
     );
 
     /// @brief returns the writer configuration for the task.
@@ -89,11 +83,6 @@ public:
 
     /// @brief returns the channels used in this task.
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
-
-    /// @brief forgets the last timestamp of each index field, so the first read after
-    /// a start writes its samples whatever their timestamps.
-    x::errors::Error
-    start(const std::string &cmd_key, x::breaker::Breaker &cancel) override;
 
     /// @brief reads data from the task. An index field and the channels it indexes
     /// take no sample when it is at or before the last timestamp the task wrote.
