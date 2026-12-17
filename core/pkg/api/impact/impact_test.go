@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -137,11 +138,32 @@ var _ = Describe("Routes", Ordered, func() {
 			Virtual:  true,
 		}
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Key:  uuid.New(),
 			Name: UniqueChannelName(),
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
 				Raw: "func a() f32 {\n    return " + ch.Name + "\n}",
 			}}},
 		}}}
+		// The resync that stores the lists runs on a debounce after the create
+		// commits, so wait for its commit and not for a time.
+		var (
+			key    = a.Base().Key
+			synced = make(chan struct{})
+			once   sync.Once
+		)
+		DeferCleanup(layer.Arc.OnAction(func(
+			_ context.Context,
+			s actions.Scoped[arc.Key, arc.Action],
+		) {
+			if s.Key != key {
+				return
+			}
+			for _, act := range s.Actions {
+				if act.Create != nil && len(act.Create.Arc.Base().Reads) > 0 {
+					once.Do(func() { close(synced) })
+				}
+			}
+		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Group.NewWriter(tx).Create(ctx, &g); err != nil {
 				return err
@@ -151,16 +173,15 @@ var _ = Describe("Routes", Ordered, func() {
 			}
 			return layer.Arc.NewWriter(tx).Create(ctx, &a)
 		})).To(Succeed())
+		Eventually(ctx, synced).Should(BeClosed())
 		// The bare name keeps the channel through the lists of a compile that read it
 		// at the top.
-		Eventually(func(gm Gomega) []channel.Key {
-			var stored arc.Arc
-			gm.Expect(layer.Arc.NewRetrieve().
-				Where(arc.MatchKeys(a.Base().Key)).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			return stored.Base().Reads
-		}).Should(Equal([]channel.Key{ch.Key()}))
+		var stored arc.Arc
+		Expect(layer.Arc.NewRetrieve().
+			Where(arc.MatchKeys(a.Base().Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Base().Reads).To(Equal([]channel.Key{ch.Key()}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).SetGroup(ctx, &g.Key, ch.Key())
 		})).To(Succeed())
