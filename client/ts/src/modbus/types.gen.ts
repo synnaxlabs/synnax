@@ -339,7 +339,7 @@ export const READ_CHANNEL_SCHEMAS: {
   input_register_bit: inputRegisterBitReadChannelZ,
 };
 
-const writeConfigZSchema = task.persistConfigZ.extend({
+const writeConfigZSchema = task.startConfigZ.extend({
   device: zod.nullToUndefined(modbusServer.keyZ),
   channels: writeChannelZ.array().default(() => []),
 });

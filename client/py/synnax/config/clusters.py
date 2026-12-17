@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from typing import Any, Protocol
+from uuid import UUID
 
 from keyring.errors import InitError, KeyringLocked, NoKeyringError, PasswordDeleteError
 from pydantic import BaseModel
@@ -19,7 +20,15 @@ from x.net import host_port
 
 
 class Cluster(BaseModel):
+    """A saved login.
+
+    :param options: The connection options, with the API key.
+    :param created_api_key_id: The id of the API key that the login created. None when
+        the user gave the key, or when Synnax 0.62 or older saved the login.
+    """
+
     options: Options
+    created_api_key_id: UUID | None = None
 
 
 class Keyring(Protocol):
@@ -82,7 +91,7 @@ class Clusters:
             return None
         opts = c["options"]
         try:
-            return self._get(key, opts)
+            return self._get(key, c)
         except Exception as e:
             if not _unavailable(e):
                 raise
@@ -93,7 +102,7 @@ class Clusters:
             ) from e
 
     def _get(self, key: str, stored: dict[str, Any]) -> Cluster:
-        opts = from_stored(stored)
+        opts = from_stored(stored["options"])
         api_key = self.keyring.get_password(
             _API_KEY_SERVICE, _api_key_entry(key, opts["host"], opts["port"])
         )
@@ -106,7 +115,8 @@ class Clusters:
                     insecure=opts["insecure"],
                     ca_cert=opts.get("ca_cert"),
                     api_key=api_key,
-                )
+                ),
+                created_api_key_id=stored.get("created_api_key_id"),
             )
         pwd = self.keyring.get_password(_PASSWORD_SERVICE, key) or ""
         return Cluster(options=Options(**opts, password=pwd))
@@ -124,7 +134,7 @@ class Clusters:
 
     def _set(self, c: Cluster, key: str) -> None:
         prev = self.internal.get(f"clusters.{key}.options")
-        p = c.model_dump(exclude={"options": {"username", "password"}})
+        p = c.model_dump(mode="json", exclude={"options": {"username", "password"}})
         # For readers of Synnax 0.62, which read only secure. Drop it with 0.62 support.
         p["options"]["secure"] = not c.options.insecure
         entry = _api_key_entry(key, c.options.host, c.options.port)
