@@ -739,16 +739,8 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					idx, data cesium.ChannelKey
 					keys      []cesium.ChannelKey
 				)
-				createPair := func(
-					ctx SpecContext,
-					dataType telem.DataType,
-				) (cesium.ChannelKey, cesium.ChannelKey) {
-					GinkgoHelper()
-					i, d := db.createIndexed(ctx, dataType)
-					return i, d
-				}
 				BeforeEach(func(ctx SpecContext) {
-					idx, data = createPair(ctx, telem.Int64T)
+					idx, data = db.createIndexed(ctx, telem.Int64T)
 					keys = []cesium.ChannelKey{idx, data}
 				})
 				frameOf := func(
@@ -917,7 +909,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							Index:    idx,
 							DataType: telem.Int64T,
 						})).To(Succeed())
-						idxB, dataB := createPair(ctx, telem.Int64T)
+						idxB, dataB := db.createIndexed(ctx, telem.Int64T)
 						stamps := MustSucceed(db.OpenWriter(ctx, config(
 							"stamps",
 							[]cesium.ChannelKey{idxB},
@@ -1126,8 +1118,8 @@ var _ = Describe("Writer control moved from Cesium", func() {
 				It(
 					"Should end the indexes it controls when it lost another",
 					func(ctx SpecContext) {
-						idx2, data2 := createPair(ctx, telem.Int64T)
-						idx3, data3 := createPair(ctx, telem.Int64T)
+						idx2, data2 := db.createIndexed(ctx, telem.Int64T)
+						idx3, data3 := db.createIndexed(ctx, telem.Int64T)
 						all := []cesium.ChannelKey{idx, data, idx2, data2, idx3, data3}
 						frames := func(seconds telem.TimeStamp) telem.Frame[cesium.ChannelKey] {
 							return frame(seconds).Extend(
