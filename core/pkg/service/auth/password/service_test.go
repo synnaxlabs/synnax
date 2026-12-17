@@ -478,10 +478,15 @@ var _ = Describe("Service", func() {
 		) {
 			name := uuid.New().String()
 			createHash(ctx, db, subject(), name, argon2idHash(8, 1))
+			unreadable := uuid.New()
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(gorp.WrapWriter[password.Key, *password.Password](db).
+					Delete(ctx, unreadable)).To(Succeed())
+			})
 			Expect(gorp.WrapWriter[password.Key, *password.Password](db).Set(
 				ctx,
 				&password.Password{
-					Key:      uuid.New(),
+					Key:      unreadable,
 					Subject:  subject(),
 					Username: "unreadable",
 					Hash:     []byte("not sealed"),
