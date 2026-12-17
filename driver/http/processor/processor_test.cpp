@@ -15,6 +15,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <thread>
 #include <utility>
@@ -440,6 +441,77 @@ TEST(ProcessorTest, RedirectFollowsSameOrigin) {
         EXPECT_THAT(reqs[i].headers, Contains(Pair("X-API-Key", "secret")));
     }
 }
+
+struct RedirectCase {
+    /// @brief method of the request.
+    Method method;
+    /// @brief body of the request.
+    std::string body;
+    /// @brief status code of the redirect.
+    int status_code;
+    /// @brief method that the redirect target receives.
+    Method received_method;
+    /// @brief body that the redirect target receives.
+    std::string received_body;
+};
+
+void PrintTo(const RedirectCase &c, std::ostream *os) {
+    *os << to_string(c.method) << " " << c.status_code << " body=" << c.body;
+}
+
+class RedirectTest : public ::testing::TestWithParam<RedirectCase> {};
+
+/// @brief it should send the method and body again to the redirect target, except
+/// after a 303, where it sends a GET with no body.
+TEST_P(RedirectTest, SendsMethodAndBodyToTarget) {
+    const auto
+        &[method, body, status_code, received_method, received_body] = GetParam();
+    const auto server = serve({
+        {
+            .method = method,
+            .path = "/old",
+            .status_code = status_code,
+            .redirect_to = "/new",
+        },
+        {
+            .method = received_method,
+            .path = "/new",
+            .response_body = "ok",
+        },
+    });
+    auto req = make_request(server->base_url(), "/old", method);
+    req.body = body;
+
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.status_code, 200);
+    const auto reqs = server->received_requests();
+    ASSERT_EQ(reqs.size(), 2);
+    EXPECT_EQ(reqs[0].body, body);
+    EXPECT_EQ(reqs[1].path, "/new");
+    EXPECT_EQ(reqs[1].method, received_method);
+    EXPECT_EQ(reqs[1].body, received_body);
+}
+
+std::vector<RedirectCase> redirect_cases() {
+    std::vector<RedirectCase> cases;
+    for (const auto code: {301, 302, 307, 308}) {
+        for (const auto method: {Method::POST, Method::PUT, Method::PATCH})
+            cases.push_back({method, R"({"on":1})", code, method, R"({"on":1})"});
+        cases.push_back({Method::POST, "", code, Method::POST, ""});
+        cases.push_back({Method::DEL, "", code, Method::DEL, ""});
+    }
+    for (const auto method: {Method::POST, Method::PUT, Method::PATCH})
+        cases.push_back({method, R"({"on":1})", 303, Method::GET, ""});
+    cases.push_back({Method::DEL, "", 303, Method::GET, ""});
+    return cases;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Redirects,
+    RedirectTest,
+    ::testing::ValuesIn(redirect_cases())
+);
 
 /// @brief it should refuse a redirect to another origin without sending the API key.
 TEST(ProcessorTest, RedirectToAnotherOriginDoesNotSendAPIKey) {

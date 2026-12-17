@@ -130,7 +130,14 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
     curl_easy_setopt(handle, CURLOPT_URL, req.url.c_str());
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
+    // A 301 or 302 keeps the method and body, as a 307 or 308 does. Only a 303
+    // changes the request to a GET with no body.
+    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, CURLFOLLOW_OBEYCODE);
+    curl_easy_setopt(
+        handle,
+        CURLOPT_POSTREDIR,
+        CURL_REDIR_POST_301 | CURL_REDIR_POST_302
+    );
     curl_easy_setopt(
         handle,
         CURLOPT_MAXFILESIZE_LARGE,
