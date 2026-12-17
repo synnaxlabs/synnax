@@ -63,11 +63,6 @@ const rangeResolution = ({ start, end }: TimeRange, now: TimeStamp): TimeSpan =>
   return open && resolution.lessThan(TimeSpan.SECOND) ? TimeSpan.SECOND : resolution;
 };
 
-const toTimeStamp = (value: StringTimeStamp): TimeStamp => new TimeStamp(BigInt(value));
-
-const toTimeRange = ({ start, end }: StringTimeRange): TimeRange =>
-  new TimeRange(toTimeStamp(start), toTimeStamp(end));
-
 interface Transition {
   to: ranger.Stage;
   name: string;
@@ -97,7 +92,7 @@ const StageMenu = ({
 }: Input.Control<StringTimeRange>): ReactElement => {
   const [hovered, setHovered] = useState<ranger.Stage | null>(null);
   const [openedAt] = useState(() => TimeStamp.now());
-  const range = toTimeRange(value);
+  const range = new TimeRange(value);
   return (
     <>
       <Flex.Box y gap="tiny" className={CSS.BE("stage-button", "items")}>
@@ -158,7 +153,7 @@ const StageButton = ({
   preview,
 }: StageButtonProps): ReactElement => {
   const [open, setOpen] = useState(false);
-  const range = toTimeRange(value);
+  const range = new TimeRange(value);
   const now = useClock(range);
   const stage = getStage(range, now);
   const I = STAGE_ICONS[stage];
@@ -232,7 +227,7 @@ export const Timeline = ({
   preview,
   className,
 }: TimelineProps): ReactElement => {
-  const range = toTimeRange(value);
+  const range = new TimeRange(value);
   const now = useClock(range);
   const { start, end } = value;
   const stage = getStage(range, now);
@@ -241,9 +236,9 @@ export const Timeline = ({
   const resolution = rangeResolution(range, now);
 
   const handleStart = (next: StringTimeStamp): void =>
-    onChange(moveStart(range, toTimeStamp(next)).string);
+    onChange(moveStart(range, new TimeStamp(next)).string);
   const handleEnd = (next: StringTimeStamp): void =>
-    onChange(moveEnd(range, toTimeStamp(next)).string);
+    onChange(moveEnd(range, new TimeStamp(next)).string);
   const handleSpan = (span: number): void =>
     onChange({ start, end: String(range.start.add(span).valueOf()) });
 
@@ -257,12 +252,12 @@ export const Timeline = ({
   }: {
     candidate: StringTimeStamp;
   }): ReactElement | null =>
-    effectOf(moveStart(range, toTimeStamp(candidate)), "start");
+    effectOf(moveStart(range, new TimeStamp(candidate)), "start");
   const endEffect = ({
     candidate,
   }: {
     candidate: StringTimeStamp;
-  }): ReactElement | null => effectOf(moveEnd(range, toTimeStamp(candidate)), "end");
+  }): ReactElement | null => effectOf(moveEnd(range, new TimeStamp(candidate)), "end");
 
   const startAnchors = { end: ended ? end : undefined, parent };
   const endAnchors = { start, parent };
