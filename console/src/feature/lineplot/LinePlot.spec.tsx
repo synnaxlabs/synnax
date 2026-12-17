@@ -13,7 +13,7 @@ import { Canvas } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
 import { box, type xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import {
@@ -121,6 +121,18 @@ describe("LinePlot tab content", () => {
       clientX: x,
       clientY: y,
       altKey: true,
+    });
+
+    // jsdom has no Popover API, which the menu uses to show itself. The menu hides
+    // itself on unmount, after each spec, so the stubs stay until the suite ends.
+    beforeAll(() => {
+      HTMLElement.prototype.showPopover = () => {};
+      HTMLElement.prototype.hidePopover = () => {};
+    });
+
+    afterAll(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+      Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
     });
 
     afterEach(() => {
