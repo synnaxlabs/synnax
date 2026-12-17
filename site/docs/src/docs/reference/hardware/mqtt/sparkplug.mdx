@@ -513,6 +513,22 @@ Or configure the task from the Console.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"No enabled target of the task has a command channel"}>
+<Problem.Cause>
+
+Each enabled target of a write task holds a `NoneWriteCommand`, so the task sends no
+commands. A target also loses its command channel when the channel is missing, such as
+on import.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give a target a `ChannelWriteCommand` with the key of its command channel. Or configure
+the task from the Console, which creates a command channel for each target.
+
+</Problem.Fix>
+</Problem.Item>
+
 </Problem.List>
 
 For problems with the connection, see

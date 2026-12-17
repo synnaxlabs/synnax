@@ -415,14 +415,19 @@ var _ = Describe("Sparkplug B write targets", func() {
 			},
 		)
 
-		It("Should send no command for a target with no command channel",
+		It("Should say that no enabled target has a command channel",
 			func(ctx SpecContext) {
 				target := tagTarget(
 					"plant", "line1", "", "speed", "double", channel.Channel{},
 				)
 				target["command"] = map[string]any{"type": "none"}
+				other := tagTarget(
+					"plant", "line1", "", "rate", "double", channel.Channel{},
+				)
+				other["command"] = map[string]any{"type": "none"}
 				expectRejected(
-					ctx, writeConfig(dev, target), "the task has no enabled targets",
+					ctx, writeConfig(dev, target, other),
+					"no enabled target of the task has a command channel",
 				)
 			},
 		)

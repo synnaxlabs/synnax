@@ -680,8 +680,9 @@ func (f *Factory) configureWrite(
 // enabledTargets returns the enabled targets and their command channels.
 func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, error) {
 	var (
-		enabled []WriteTargetVariant
-		keys    channel.Keys
+		enabled   []WriteTargetVariant
+		keys      channel.Keys
+		noCommand int
 	)
 	for i, tg := range targets {
 		switch target := tg.Variant.(type) {
@@ -698,6 +699,7 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 			}
 			switch c := target.Command.Variant.(type) {
 			case nil, NoneWriteCommand:
+				noCommand++
 				continue
 			case ChannelWriteCommand:
 				keys = append(keys, c.Channel)
@@ -721,6 +723,15 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 			panic(errors.Newf("mqtt: unknown write target variant %T", target))
 		}
 		enabled = append(enabled, tg.Variant)
+	}
+	if len(enabled) == 0 && noCommand > 0 {
+		return nil, nil, validate.PathedError(
+			validate.Errorf(
+				"no enabled target of the task has a command channel. Give a "+
+					"target a command channel, or configure the task from the Console",
+			),
+			"targets",
+		)
 	}
 	if len(enabled) == 0 {
 		return nil, nil, validate.PathedError(
