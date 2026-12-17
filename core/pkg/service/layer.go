@@ -1157,6 +1157,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	missed := linePlots.set(l.LinePlot)
+	// The hook records a missed key inside a transaction, which holds the DB alone
+	// until it ends. This transaction waits for it, so it reads the data type that it
+	// commits.
 	if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return l.LinePlot.NewWriter(tx).SyncAllKinds(ctx, missed...)
 	}); err != nil {

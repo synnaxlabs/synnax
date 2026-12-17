@@ -12,6 +12,7 @@ package lineplot_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -118,6 +119,56 @@ var _ = Describe("X1 kind", func() {
 		})
 	})
 
+	Describe("A record that cannot be read", func() {
+		createX := func(ctx SpecContext) (channel.Key, lineplot.LinePlot) {
+			GinkgoHelper()
+			x := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
+			plot := valued(defaults.Fill(lineplot.LinePlot{
+				Project:  &proj.Key,
+				Name:     "unreadable",
+				Channels: lineplot.Channels{X1: &x},
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &plot)
+			})).To(Succeed())
+			return x, plot
+		}
+
+		It("Should fail a create whose x1 channel cannot be read", func(
+			ctx SpecContext,
+		) {
+			x := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
+			tx := DeferClose(db.OpenTx())
+			corrupt[channel.Key, *channel.Channel](ctx, tx, x)
+			plot := valued(defaults.Fill(lineplot.LinePlot{
+				Project:  &proj.Key,
+				Name:     "unreadable",
+				Channels: lineplot.Channels{X1: &x},
+			}))
+			err := svc.NewWriter(tx).Create(ctx, &plot)
+			Expect(err).To(HaveOccurred())
+			Expect(err).ToNot(MatchError(ContainSubstring("axes.x1.kind")))
+		})
+
+		It("Should fail a sync whose x1 channel cannot be read", func(
+			ctx SpecContext,
+		) {
+			x, _ := createX(ctx)
+			tx := DeferClose(db.OpenTx())
+			corrupt[channel.Key, *channel.Channel](ctx, tx, x)
+			Expect(svc.NewWriter(tx).SyncKinds(ctx, x)).To(HaveOccurred())
+		})
+
+		It("Should fail a sync of all plots when a plot cannot be read", func(
+			ctx SpecContext,
+		) {
+			_, plot := createX(ctx)
+			tx := DeferClose(db.OpenTx())
+			corrupt[lineplot.Key, *lineplot.LinePlot](ctx, tx, plot.Key)
+			Expect(svc.NewWriter(tx).SyncAllKinds(ctx)).To(HaveOccurred())
+		})
+	})
+
 	Describe("Import", func() {
 		importPlot := func(ctx SpecContext, env imex.Envelope) error {
 			return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -214,3 +265,20 @@ var _ = Describe("X1 kind", func() {
 		})
 	})
 })
+
+// corrupt overwrites the stored record of the entry with key in tx, so that a read of
+// the entry fails to decode it.
+func corrupt[K gorp.Key, E gorp.Entry[K]](ctx SpecContext, tx gorp.Tx, key K) {
+	GinkgoHelper()
+	iter := MustSucceed(gorp.WrapReader[K, E](tx).OpenIterator(gorp.IterOptions{}))
+	var raw []byte
+	for iter.First(); iter.Valid(); iter.Next() {
+		if v := iter.Value(); v != nil && v.GorpKey() == key {
+			raw = slices.Clone(iter.Key())
+			break
+		}
+	}
+	Expect(iter.Close()).To(Succeed())
+	Expect(raw).ToNot(BeNil())
+	Expect(tx.Set(ctx, raw, []byte("corrupt"))).To(Succeed())
+}
