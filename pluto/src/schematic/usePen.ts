@@ -243,14 +243,24 @@ export const usePen = (
       return tee.vanishes(edges.current, left, pipe.key, joins) ? left : undefined;
     };
 
+    // React Flow starts a drag at the handle's center. Measure the room for the
+    // elbow and draw its approach from the same edge as the finished pipe.
+    const elbowSource = ({ source, param }: Session): Edge.Lines.End => {
+      const node = nodes().get(source.node);
+      if (node == null || param == null) return source;
+      const handle = Base.resolveEndpoint(node.internals, param);
+      return handle == null ? source : { node: source.node, handle };
+    };
+
     const preview = (s: Session): Preview => {
+      const source = s.tap?.elbow == null ? s.source : elbowSource(s);
       const placed = s.placed[s.placed.length - 1];
       const draft = (
         bends: xy.XY[],
         invalid: boolean,
         tap: tee.Tap | null,
       ): Edge.Lines.Draft => ({
-        source: s.source,
+        source,
         bends,
         target: s.target,
         invalid,
@@ -266,11 +276,11 @@ export const usePen = (
       if (s.target != null)
         return { draft: draft(placed, false, null), guides: [], tap: null };
       const pull = scale(PULL);
-      const from = placed.at(-1) ?? s.source.handle.position;
+      const from = placed.at(-1) ?? source.handle.position;
       const leaving = placed.length === 0;
-      const before = placed.at(-2) ?? s.source.handle.position;
+      const before = placed.at(-2) ?? source.handle.position;
       const heading = leaving
-        ? Edge.Route.OUTWARD[s.source.handle.orientation]
+        ? Edge.Route.OUTWARD[source.handle.orientation]
         : Edge.Pen.heading(before, from);
       const tailTo = (to: xy.XY): xy.XY[] =>
         Edge.Pen.tail({ from, heading, leaving, to, posture: s.posture, pull, stub });
@@ -292,7 +302,7 @@ export const usePen = (
             gap,
           });
         const own = Edge.Pen.targetsOf({
-          points: [s.source.handle.position, ...placed],
+          points: [source.handle.position, ...placed],
           parts: [],
           width,
           gap,
@@ -374,7 +384,7 @@ export const usePen = (
         reach: scale(TOUCH),
         source:
           s.placed.at(-1)?.length === 0 && !s.origin && !s.edit
-            ? s.source.handle
+            ? elbowSource(s).handle
             : undefined,
         margin: stub,
       });
@@ -563,7 +573,7 @@ export const usePen = (
       // A release can arrive before layout draws the final approach.
       const points =
         tap != null && draft != null
-          ? [s.source.handle.position, ...draft.bends]
+          ? [draft.source.handle.position, ...draft.bends]
           : lines.line(Edge.Lines.DRAFT)?.points;
       if (s.target?.nozzle != null) {
         const key = id.create();

@@ -576,7 +576,7 @@ const ease = (a: xy.XY, b: xy.XY): xy.XY[] => {
 
 // The router can merge nearby tracks, or leave a short sideways step on a
 // junction. Keep the step clear of the tee and the paint centered on both ports.
-const align = (path: xy.XY[], { pipe, source, target }: Resolved) => {
+const align = (path: xy.XY[], { pipe, source, target }: Resolved, joining: boolean) => {
   if (
     !pipe.tubular ||
     path.length < 2 ||
@@ -591,7 +591,7 @@ const align = (path: xy.XY[], { pipe, source, target }: Resolved) => {
   const cross = direction.swap(axis);
   const span = b[axis] - a[axis];
   const first = source.routing === "center";
-  const last = target.routing === "center";
+  const last = target.routing === "center" || joining;
   const lo = first ? a[cross] : pipe.source.handle.position[cross];
   const hi =
     last || target.routing === "free" ? b[cross] : pipe.target.handle.position[cross];
@@ -818,7 +818,7 @@ export const layout = ({
     const { pipe, source, target } = item;
     const route = joined.get(pipe.key);
     if (route == null) continue;
-    const span = align(route, item);
+    const span = align(route, item, pipe.unfinished === true && join != null);
     const path = span?.points ?? route;
     const points = [...path];
     const last = points.length - 1;

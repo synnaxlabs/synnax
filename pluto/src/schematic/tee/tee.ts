@@ -323,7 +323,8 @@ export const approach = ({
   const at = lined ? point(p[along], tap.at[across]) : tap.at;
   const mid = (p[across] + at[across]) / 2;
   const jog = [point(p[along], mid), point(at[along], mid), at];
-  if (Math.abs(at[along] - p[along]) <= (tap.elbow == null ? EPS : 1)) path.push(at);
+  const offset = Math.abs(at[along] - p[along]);
+  if (tap.elbow == null ? offset <= EPS : offset < Edge.Route.SNAP) path.push(at);
   else if (heading[across] === 0) {
     const ahead = Math.sign(at[along] - p[along]) !== -heading[along];
     path.push(...(ahead ? [point(at[along], p[across]), at] : jog));

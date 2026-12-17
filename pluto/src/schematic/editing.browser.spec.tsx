@@ -997,6 +997,51 @@ describe("Schematic editing", () => {
         },
       );
 
+      it.each([4, 6])(
+        "should keep the elbow preview without saving bends for a meter shift of %i",
+        async (dx) => {
+          const s = await renderSchematic(
+            nodes.map((n) =>
+              n.key === "c" ? { ...n, position: { x: 144.1 + dx, y: 226 } } : n,
+            ),
+            [pipe("e", ["c", "2"], ["b", "1"], { strokeWidth: 2 })],
+          );
+          const from = port("a", "2");
+          const to = bend();
+          const branch = (): xy.XY[] => {
+            const paths = document.querySelectorAll<SVGPathElement>(
+              `.${CSS.B("lines")} path[stroke-width="10"]`,
+            );
+            for (const path of paths) {
+              const m = path.getScreenCTM();
+              assert(m != null);
+              const at = (d: number) => path.getPointAtLength(d).matrixTransform(m);
+              if (xy.distance(at(0), from) < 4)
+                // The last pixel overlaps the other arm in one of the two draw orders.
+                return [0, 0.25, 0.5, 0.75, 0.9].map((t) => at(t * (to.y - from.y)));
+            }
+            throw new Error("Missing pipe from the upper valve");
+          };
+          await step("pointerdown", from, 1);
+          await glide(from, to, 1);
+          expect(forming()).not.toBeNull();
+          const preview = branch();
+          await step("pointerup", to, 0);
+          await waitFor(async () => {
+            const { edges } = await s.stored();
+            expect(edges).toHaveLength(3);
+            const added = edges.find((e) => e.source.node === "a");
+            assert(added != null);
+            expect(added.config.bends).toEqual([]);
+            if (dx === 4) expect(pointsOf(added.key)).toHaveLength(2);
+            else expect(pointsOf(added.key).length).toBeGreaterThan(2);
+            branch().forEach((p, i) =>
+              expect(xy.distance(p, preview[i])).toBeLessThan(0.05),
+            );
+          });
+        },
+      );
+
       it("should keep both walls centered and square after moving the meter", async () => {
         const s = await renderSchematic(nodes, [
           pipe("e", ["c", "2"], ["b", "1"], { strokeWidth: 2 }),

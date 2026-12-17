@@ -238,6 +238,20 @@ describe("tee", () => {
       ]);
     });
 
+    it("should let the router place a small step at an elbow", () => {
+      const elbow = (offset: number) =>
+        tee.approach({
+          tap: tap({ at: L[1], elbow: "top" }),
+          from: at(100 + offset, -60),
+          heading: at(0, 1),
+          leaving: true,
+          stub: 14,
+          pull: 8,
+        })?.path;
+      expect(elbow(11)).toEqual([L[1]]);
+      expect(elbow(12)).toEqual([at(112, -30), at(100, -30), L[1]]);
+    });
+
     it("should leave a handle a stub out before it turns back", () => {
       expect(join(at(80, -60), at(1, 0), true)?.path).toEqual([
         at(94, -60),
