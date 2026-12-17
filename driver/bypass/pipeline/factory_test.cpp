@@ -151,21 +151,32 @@ class GatedCore final : public ::driver::pipeline::WriterFactory {
                 if (this->gate.lost) return freighter::UNREACHABLE;
                 this->gate.credits--;
             }
-            return this->core->write(fr);
+            return this->gate.record(this->core->write(fr));
         }
 
         [[nodiscard]] x::errors::Error commit() override {
-            return this->core->commit();
+            return this->gate.record(this->core->commit());
         }
 
-        x::errors::Error close() override { return this->core->close(); }
+        x::errors::Error close() override {
+            return this->gate.record(this->core->close());
+        }
     };
+
+    /// @returns err, and counts it in refused when the Core refused a frame as not
+    /// valid.
+    x::errors::Error record(const x::errors::Error &err) {
+        if (err.matches(x::errors::VALIDATION)) ++this->refused;
+        return err;
+    }
 
 public:
     /// @brief the writes that began, including one that waits.
     std::atomic<size_t> started = 0;
     /// @brief the opens that failed once the Core was lost.
     std::atomic<size_t> failed_opens = 0;
+    /// @brief the writes, commits, and closes that the Core refused as not valid.
+    std::atomic<size_t> refused = 0;
 
     explicit GatedCore(std::shared_ptr<::driver::pipeline::WriterFactory> core):
         core(std::move(core)) {}
@@ -590,6 +601,9 @@ TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(stored_values(*trio.client, trio.data, trio.bounds()), want);
     ASSERT_EQ(forwarder.dropped().total(), 0);
+    // The forwarder survives one refusal by spooling its queue, but stops at a second
+    // one within a minute.
+    ASSERT_EQ(gate->refused.load(), 0);
 }
 
 /// @brief it should store each frame when a spill segment that lacks a channel the
