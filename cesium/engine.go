@@ -15,6 +15,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
@@ -88,6 +89,9 @@ type engine struct {
 	// to the checkpointer to write as the head of the log.
 	switched     uint64
 	switchedHead *state.Snapshot
+	pending      atomic.Pointer[pendingRestart]
+	// Keep the files visible before a deferred repair through the orphan pass.
+	orphanHead *state.Snapshot
 	// ready is closed once the orphan pass is done. A writer waits for it before its
 	// first segment file write, new or taken over, so it never writes to a file that
 	// the pass cuts. Delete waits for it before it logs its intents, and
@@ -187,7 +191,8 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		return nil, nil, err
 	}
 	// Readers see the recovered state before Run.
-	return e, e.state.EndReplay(), nil
+	e.orphanHead = e.state.EndReplay()
+	return e, e.orphanHead, nil
 }
 
 // create makes a new database in a root with no head that passes: it removes the head
@@ -223,8 +228,8 @@ func (e *engine) create(o *options, r *recovery) (*state.Snapshot, error) {
 	return snapshot, nil
 }
 
-// recover replays the logs into the state, writes again what recovery read, logs a
-// Restart after an unclean stop, and opens the log where recovery left it.
+// After a clean stop a writer can touch a shared disk block before the first entry.
+// Sync a plain mark first so the next Open checks that block after a crash.
 func (e *engine) recover(r *recovery) (err error) {
 	if err = r.replay(e.replay); err != nil {
 		return err
@@ -232,18 +237,32 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err = r.rewrite(); err != nil {
 		return err
 	}
-	sequence, records, switched, err := e.restart(r)
-	if err != nil {
-		return err
+	if r.fresh {
+		return e.resume(r)
 	}
-	if switched {
+	var records []log.Record
+	if !r.clean || r.frameStart()+log.FrameHeaderSize > r.size {
+		e.checkTails()
+		records = append(records, &log.Restart{})
+	}
+	if err = r.restart(records); err != nil {
+		r.buf, r.last, r.following = nil, nil, nil
+		p := &pendingRestart{r: r, records: records}
+		e.deferRestart(p, err)
+		return nil
+	}
+	if r.switched {
 		e.switched, e.switchedHead = r.gen, e.state.Replayed()
 	}
-	if records != nil {
-		if err = e.state.Replay(sequence, records); err != nil {
+	if len(records) > 0 {
+		if err = e.state.Replay(r.pos.Sequence-1, records); err != nil {
 			return err
 		}
 	}
+	return e.resume(r)
+}
+
+func (e *engine) resume(r *recovery) (err error) {
 	cfg := log.Config{
 		FS:            e.fs,
 		Executor:      e.exec,
@@ -284,16 +303,73 @@ func (e *engine) recover(r *recovery) (err error) {
 	return err
 }
 
-// restart logs the Restart of recovery r after an unclean stop, and returns what
-// r.restart returns. It first checks the tail of each open segment, as a takeover does,
-// and reports the ones that fail: a crash during the sync of a later write can zero a
-// disk block that holds durable bytes of the segment. The Restart seals each open
-// segment at its durable length.
-func (e *engine) restart(r *recovery) (uint64, []log.Record, bool, error) {
-	if !r.fresh && !r.clean {
-		e.checkTails()
+// Pending recovery admits readers of the replayed state. Run starts no owners
+// until the first entry is durable, so no later entry or mark can pass it.
+type pendingRestart struct {
+	r       *recovery
+	records []log.Record
+	err     error
+}
+
+func (e *engine) deferRestart(p *pendingRestart, err error) {
+	p.err = errors.Wrap(err, "segment repair pending, writes disabled")
+	e.pending.Store(p)
+	e.errorHandler(p.err)
+}
+
+func (e *engine) restartError() error {
+	if p := e.pending.Load(); p != nil {
+		return p.err
 	}
-	return r.restart()
+	return nil
+}
+
+func (e *engine) retryRestart(
+	ctx context.Context,
+	p *pendingRestart,
+) error {
+	wake := make(chan struct{}, 1)
+	for ctx.Err() == nil {
+		if errors.Is(p.err, log.ErrSyncFailed) || errors.Is(p.err, errRestartSize) {
+			<-ctx.Done()
+			return nil
+		}
+		timer := e.clock.RunAt(
+			e.clock.Now().Add(time.Second),
+			func() { wake <- struct{}{} },
+		)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-wake:
+			if ctx.Err() != nil {
+				return nil
+			}
+		}
+		if err := p.r.restart(p.records); err != nil {
+			if errors.Is(err, log.ErrSyncFailed) || errors.Is(err, errRestartSize) {
+				next := *p
+				e.deferRestart(&next, err)
+				p = &next
+			}
+			continue
+		}
+		if p.r.switched {
+			e.switched, e.switchedHead = p.r.gen, e.orphanHead
+		}
+		if len(p.records) > 0 {
+			if err := e.state.FinishRestart(p.r.pos.Sequence-1, p.records); err != nil {
+				return err
+			}
+		}
+		if err := e.resume(p.r); err != nil {
+			return err
+		}
+		e.pending.Store(nil)
+		break
+	}
+	return nil
 }
 
 // checkTails checks the tail of each open segment of the replayed state, and hands the
@@ -507,6 +583,19 @@ func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 // stops cover from removing files, and waits for the unlinks in flight, so no file goes
 // after run returns. The next Open removes the files that a read still held.
 func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) error {
+	count := e.register()
+	if p := e.pending.Load(); p != nil {
+		if err := e.retryRestart(ctx, p); err != nil || e.pending.Load() != nil {
+			e.appends.close()
+			e.orphanHead = nil
+			e.unregister(count)
+			return e.finish(err)
+		}
+	}
+	if e.switched != 0 {
+		e.onHead(e.switched, e.switchedHead)
+		e.switchedHead = nil
+	}
 	g, ctx := errgroup.WithContext(ctx)
 	var stateErr, logErr error
 	// served closes once the orphan pass and each removal of deleted files end, as
@@ -530,25 +619,18 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		e.ckpt.Run(ctx)
 		return nil
 	})
-	if e.switched != 0 {
-		e.onHead(e.switched, e.switchedHead)
-		e.switchedHead = nil
+	orphaned := make(chan error, 1)
+	e.exec(func() { orphaned <- e.orphans(e.orphanHead) })
+	if err := <-orphaned; err != nil {
+		e.errorHandler(errors.Mark(errors.Wrap(
+			err,
+			"the orphan pass failed, and the next start runs it again",
+		), ErrCleanFailed))
 	}
-	snapshot, err := e.state.Snapshot()
-	if err == nil {
-		orphaned := make(chan error, 1)
-		e.exec(func() { orphaned <- e.orphans(snapshot) })
-		if orphanErr := <-orphaned; orphanErr != nil {
-			e.errorHandler(errors.Mark(errors.Wrap(
-				orphanErr,
-				"the orphan pass failed, and the next start runs it again",
-			), ErrCleanFailed))
-		}
-	}
+	e.orphanHead = nil
+	e.unregister(count)
 	close(e.ready)
-	if err == nil {
-		e.serve(ctx, removeDeleted)
-	}
+	e.serve(ctx, removeDeleted)
 	close(served)
 	if waitErr := g.Wait(); invariants.Enabled && waitErr != nil &&
 		stateErr == nil && logErr == nil {
@@ -556,11 +638,15 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 			errors.Wrap(waitErr, "cesium: an owner group error that no owner returned"),
 		)
 	}
+	return e.finish(errors.Join(logErr, stateErr))
+}
+
+func (e *engine) finish(err error) error {
 	e.cover.Lock()
 	e.cover.closed = true
 	e.cover.Unlock()
 	e.cover.waitAll()
-	e.closeErr = errors.Join(err, logErr, stateErr, e.closeAllHandles())
+	e.closeErr = errors.Join(err, e.closeAllHandles())
 	return e.closeErr
 }
 

@@ -97,6 +97,12 @@ func dirNameToKey(name string) (ChannelKey, error) {
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {
+		if err := db.engine.restartError(); err != nil {
+			if db.closed.Load() {
+				return ErrDBClosed
+			}
+			return err
+		}
 		<-db.engine.ready
 	}
 	db.mu.Lock()

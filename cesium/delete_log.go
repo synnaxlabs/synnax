@@ -267,6 +267,12 @@ func (db *DB) deleteTimeRangeLog(
 			tr.End,
 		)
 	}
+	if err := db.engine.restartError(); err != nil {
+		if db.closed.Load() {
+			return nil, ErrDBClosed
+		}
+		return nil, err
+	}
 	select {
 	case <-db.engine.ready:
 	case <-ctx.Done():

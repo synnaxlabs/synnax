@@ -203,6 +203,9 @@ func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, 
 	if w.unstored {
 		return w, nil
 	}
+	if err = db.engine.restartError(); err != nil {
+		return nil, err
+	}
 	if err = w.openState(ctx, db, cfg, stateCfg); err != nil {
 		return nil, err
 	}
