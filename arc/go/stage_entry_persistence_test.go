@@ -64,7 +64,7 @@ var _ = Describe("Stage entry persistence on batched telemetry", func() {
 func is_low() {v f64} bool {
     return v < 300.0
 }
-sequence main {
+sequence main() {
     stage startup {
         600 -> step
         time.wait(250ms) => next
@@ -78,7 +78,7 @@ sequence main {
         900 -> step
     }
 }
-1 => main`
+1 => main()`
 	}
 
 	resolver := channelSymbols(map[string]channelDef{

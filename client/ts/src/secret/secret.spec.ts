@@ -1189,6 +1189,8 @@ describe("Secret", () => {
   describe("uses refetch", () => {
     const PAST_DEBOUNCE = TimeSpan.seconds(1).milliseconds;
     const PAST_GRACE = TimeSpan.seconds(6).milliseconds;
+    // A failed refetch is reported after its three retries, 1 s, 2 s, and 4 s apart.
+    const PAST_RETRIES = TimeSpan.seconds(1 + 2 + 4).milliseconds;
 
     const useFakeTimers = (): void => {
       vi.useFakeTimers({
@@ -1356,6 +1358,8 @@ describe("Secret", () => {
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(secrets.watch(q).getCached()).toBeUndefined();
+      expect(errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(PAST_RETRIES);
       expect(errors.splice(0)).toEqual([reported(core.failure)]);
     });
 
@@ -1374,6 +1378,8 @@ describe("Secret", () => {
       core.failure = new Error("failed to retrieve uses");
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(PAST_RETRIES);
       expect(errors.splice(0)).toEqual([reported(core.failure)]);
     });
 
@@ -1475,6 +1481,8 @@ describe("Secret", () => {
       onTestFinished(list.onChange(() => {}));
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(list.getCached()).toBeUndefined();
+      expect(errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(PAST_RETRIES);
       expect(errors.splice(0)).toEqual([
         expect.objectContaining({
           message: "Failed to keep a view current",

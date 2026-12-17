@@ -18,6 +18,7 @@ import { sift } from "@/sift";
 import {
   createTestClient,
   expectLive,
+  recordStream,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -328,14 +329,17 @@ describe("Sift environment", async () => {
       const e = await create(name);
       const types: resource.Type[] = ["sift_environment"];
       const list = await subscribeSearch(client, { searchTerm: name, types });
+      const stream = await recordStream(client, [sift.environment.SET_CHANNEL_NAME]);
       await client.sift.environments.dispatch(
         e.key,
         sift.environment.set({ path: ["name"], value: `${name} renamed` }),
       );
       const key = resource.idToString(sift.environment.resourceID(e.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${name} renamed`);
+      await stream.check(
+        expect
+          .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
+          .toBe(`${name} renamed`),
+      );
     });
   });
 

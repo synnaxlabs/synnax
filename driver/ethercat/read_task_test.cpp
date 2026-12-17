@@ -624,6 +624,33 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsATaskWithNoEnabledChannel) {
     EXPECT_EQ(errors[0]["message"], "task must have at least one enabled channel");
 }
 
+/// @brief it should bound the samples in one read across the enabled channels only.
+TEST_F(EtherCATReadTest, ParseConfigBoundsTheReadSizeAcrossEnabledChannels) {
+    const auto ch1 = this->create_data_channel("ch1", x::telem::INT16_T);
+    const auto ch2 = this->create_data_channel("ch2", x::telem::INT32_T);
+    auto cfg = this->create_base_config();
+    cfg["sample_rate"] = 60'000'000;
+    cfg["stream_rate"] = 1;
+    cfg["channels"].push_back(
+        this->create_input_channel_config(ch1, 0x6000, 1, "int16")
+    );
+    cfg["channels"].push_back(
+        this->create_input_channel_config(ch2, 0x6000, 2, "int32")
+    );
+
+    auto over = x::json::Parser(cfg);
+    ReadTaskConfig over_cfg(this->client, over);
+    ASSERT_OCCURRED_AS(over.error(), x::errors::VALIDATION);
+    const auto errors = over.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "sample_rate");
+
+    cfg["channels"][1]["disabled"] = true;
+    auto under = x::json::Parser(cfg);
+    ReadTaskConfig under_cfg(this->client, under);
+    ASSERT_NIL(under.error());
+}
+
 /// @brief it should write the cycle time of each sample to the index channel of the
 /// frame.
 TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesToTheIndexChannel) {
