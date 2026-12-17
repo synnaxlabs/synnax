@@ -75,7 +75,7 @@ struct Kept {
 
 /// @returns kept, the channels of fr that the filter kept, with the channels of fr
 /// that kept lacks.
-inline Kept keep(const x::telem::Frame &fr, x::telem::Frame kept) {
+inline Kept kept_of(const x::telem::Frame &fr, x::telem::Frame kept) {
     Kept out{.frame = std::move(kept)};
     if (out.frame.empty() || out.frame.size() == fr.size()) return out;
     for (const auto key: *fr.channels)
@@ -1019,7 +1019,7 @@ class Forwarder {
     /// channels from before the next authority change after it.
     std::vector<Kept> kept_frames(const std::deque<Entry> &ops) {
         const auto apply = [](const Filter &filter, const x::telem::Frame &fr) {
-            return filter ? keep(fr, filter(fr)) : Kept{.frame = fr.shallow_copy()};
+            return filter ? kept_of(fr, filter(fr)) : Kept{.frame = fr.shallow_copy()};
         };
         std::vector<Kept> kept(ops.size());
         const Filter *keep = nullptr;
@@ -1033,7 +1033,7 @@ class Forwarder {
             if (!entry.filtered())
                 kept[i] = apply(keep ? *keep : this->filter, *fr);
             else if (entry.held == Held::SOME)
-                kept[i] = keep(*fr, entry.extra->held.shallow_copy());
+                kept[i] = kept_of(*fr, entry.extra->held.shallow_copy());
             else if (entry.held == Held::ALL)
                 kept[i] = Kept{.frame = fr->shallow_copy()};
         }
@@ -1054,7 +1054,7 @@ class Forwarder {
             for (size_t i = tail; i < ops.size(); i++)
                 if (const auto *fr = std::get_if<x::telem::Frame>(&ops[i].op);
                     fr != nullptr && !ops[i].filtered())
-                    kept[i] = keep(*fr, (*queued)(*fr));
+                    kept[i] = kept_of(*fr, (*queued)(*fr));
         return kept;
     }
 
@@ -1842,11 +1842,14 @@ class Forwarder {
                         // An authority change sets before under the lock before the
                         // authority changes, so the live filter reads the old one.
                         std::lock_guard filter_lock(run.filter_mu);
-                        kept = keep(fr, run.before ? run.before(fr) : this->filter(fr));
+                        kept = kept_of(
+                            fr,
+                            run.before ? run.before(fr) : this->filter(fr)
+                        );
                     }
                     out = &kept.frame;
                 } else if (held) {
-                    kept = keep(fr, held->shallow_copy());
+                    kept = kept_of(fr, held->shallow_copy());
                     out = &kept.frame;
                 }
                 if (out->empty()) continue;
