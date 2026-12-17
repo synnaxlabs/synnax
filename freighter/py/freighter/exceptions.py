@@ -8,8 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import json
-from functools import partial
-from typing import Any, override
+from typing import override
 
 from x.exceptions import Error, ExceptionPayload, Provider
 
@@ -33,10 +32,6 @@ class Unreachable(Error):
     def __str__(self) -> str:
         return self.message
 
-    @override
-    def __reduce__(self) -> tuple[Any, ...]:
-        return partial(type(self), target=self.target, message=self.message), ()
-
 
 class NoTLS(Unreachable):
     """Raised when a client that uses TLS reaches a target that does not."""
@@ -58,10 +53,6 @@ class HTTPStatusError(Error):
         self.status = status
         super().__init__(message)
 
-    @override
-    def __reduce__(self) -> tuple[Any, ...]:
-        return type(self), (str(self), self.status)
-
 
 class RequestTooLarge(Error):
     """Raised when a request body is larger than its target takes: by the client
@@ -79,10 +70,6 @@ class RequestTooLarge(Error):
         self.size = size
         self.limit = limit
         super().__init__(message)
-
-    @override
-    def __reduce__(self) -> tuple[Any, ...]:
-        return type(self), (str(self), self.size, self.limit)
 
 
 class Timeout(Error):
