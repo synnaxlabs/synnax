@@ -35,6 +35,7 @@ import {
   useResolved,
 } from "@/schematic/node/symbol/resolve";
 import { Warning } from "@/schematic/node/symbol/Warning";
+import { Vessels } from "@/schematic/node/vessels";
 import { Tooltip } from "@/schematic/tooltip";
 import { SymbolNode } from "@/vis/symbolNode";
 
@@ -98,6 +99,7 @@ const Drawn = ({
   spec,
   frame,
   builtin,
+  openPorts,
   missing,
   failed,
   invalid,
@@ -120,7 +122,11 @@ const Drawn = ({
   const paints = Custom.usePaints(spec, value, { nodeColor, builtin, defaulted });
   if (missing || failed || invalid)
     return <Warning cause={missing ? "missing" : failed ? "failed" : "invalid"} />;
-  const className = CSS.cls(CSS.B("symbol"), !builtin && CSS.BM("symbol", "custom"));
+  const className = CSS.cls(
+    CSS.B("symbol"),
+    !builtin && CSS.BM("symbol", "custom"),
+    openPorts && CSS.BM("symbol", "open-ports"),
+  );
   const drawing = spec != null && (
     <Custom.Drawing
       spec={spec}
@@ -361,7 +367,14 @@ export const Node = ({
 
 const NO_VALUES: Custom.StateValues = new Map();
 
-export const Preview = (config: PreviewProps<Config>): ReactElement => {
+export const Preview = (config: PreviewProps<Config>): ReactElement =>
+  config.spec.type === "builtin" && Vessels.JUNCTIONS.has(config.spec.name) ? (
+    <Vessels.JunctionPreview {...config} name={config.spec.name} />
+  ) : (
+    <DrawingPreview {...config} />
+  );
+
+const DrawingPreview = (config: PreviewProps<Config>): ReactElement => {
   const { color, orientation, mirrored, scale, motionDisabled, states } = config;
   // A preview shows the drawing alone, so its host centers it. The frame keeps the box
   // of a node on the canvas, where stored positions need it.

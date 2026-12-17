@@ -255,7 +255,7 @@ calculated channel whose expression compiles. Others get one at their next save.
 
 ### Name the primary input
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
 
   <Fragment slot="console">
 
@@ -272,6 +272,19 @@ pressure_drop = client.calculations.create(
     expression="return inlet_pressure - outlet_pressure",
     primary=client.channels.retrieve("inlet_pressure").key,
 )
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const inletPressure = await client.channels.retrieve("inlet_pressure");
+const pressureDrop = await client.calculations.create({
+  name: "filter_pressure_drop",
+  expression: "return inlet_pressure - outlet_pressure",
+  primary: inletPressure.key,
+});
 ```
 
   </Fragment>

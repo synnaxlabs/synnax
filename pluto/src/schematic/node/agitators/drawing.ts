@@ -735,8 +735,6 @@ type MountName = keyof typeof MOUNTS;
 const SIZE = 1.1;
 /** CASE is the radius of a mixer's round casing. */
 const CASE = 17 * SIZE;
-/** ROOM is the widest pipe that a casing holds, as a share of its diameter. */
-const ROOM = 0.6;
 /** CASING_FILL is how strong a running mixer fills its casing, as a pump does. */
 const CASING_FILL = 0.4;
 
@@ -753,19 +751,18 @@ const circle = (r: number): string =>
   `M${n(-r)} 0A${n(r)} ${n(r)} 0 1 0 ${n(r)} 0A${n(r)} ${n(r)} 0 1 0 ${n(-r)} 0Z`;
 
 /**
- * rotorStator draws an inline rotor and stator on a pipe of half width half: a round
+ * rotorStator draws an inline rotor and stator with its two ports: a round
  * casing that the pipe swells into, a ring of fixed teeth inside it, and a toothed
  * rotor on a hub. The casing fills and the rotor is lit while it runs, as a pump's are.
  */
-const rotorStator = (half: number): Sketch.Sketch => {
-  const size = Math.min(2 * half, ROOM * 2 * CASE);
+const rotorStator = (width: Sketch.Width): Sketch.Sketch => {
   const casing = Sketch.open(Sketch.capsulePoints(0, 0, 2 * CASE, 2 * CASE), [
-    { side: "left", at: 0, size },
-    { side: "right", at: 0, size },
+    { side: "left", at: 0, ...Sketch.fit(width("1"), Tube.DEFAULT_WIDTH) },
+    { side: "right", at: 0, ...Sketch.fit(width("2"), Tube.DEFAULT_WIDTH) },
   ]);
   // The state's color strokes the casing and the teeth, so their strokes name no color.
-  const plain = (d: string, w: number): string =>
-    `<path d="${d}" fill="none" stroke-width="${n(w)}" stroke-linecap="round" ` +
+  const plain = (d: string, w: number, cap = "round"): string =>
+    `<path d="${d}" fill="none" stroke-width="${n(w)}" stroke-linecap="${cap}" ` +
     `stroke-linejoin="round" />`;
   const tint =
     `<path class="${CASING}" d="${casing.outline}" fill-opacity="${CASING_FILL}" ` +
@@ -776,7 +773,7 @@ const rotorStator = (half: number): Sketch.Sketch => {
     shapes:
       Sketch.fill(casing.outline, Sketch.GROUND) +
       tint +
-      plain(casing.walls, WALL) +
+      plain(casing.walls, WALL, "butt") +
       plain(circle(r(12.6)) + teeth(16, r(9.6), r(12.6)), r(1.4)) +
       Sketch.group(
         ` class="${ROTOR}"`,
@@ -867,23 +864,26 @@ export interface Box {
 /** A drawing keeps the saved frame. Its flange stays on the nozzle as the drawing
  * grows or shrinks around it. */
 export const sized = (kind: KindName, box: Box): Custom.Sized => {
+  if (kind === "rotorStator")
+    return Sketch.sized(
+      rotorStator,
+      (layout) => Sketch.createBuiltin(layout, { family: "pump", ...MIXER }),
+      { dimensions: box.dimensions },
+    );
   const { width, height } = box.dimensions;
   const room = { width, depth: height * (1 - box.at.y) };
-  const hubs = kind === "rotorStator" ? [] : positions(MOUNTS[kind], room);
+  const hubs = positions(MOUNTS[kind], room);
   const drawn = new Map<string, schematic.symbol.Spec>();
   const draw: Custom.Sized["draw"] = (tubes, scale = 1, config) => {
     const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
     const half = n(tube / (2 * scale));
-    const lengths = hubs.length === 0 ? undefined : lengthsOf(hubs, config);
-    const key =
-      lengths == null
-        ? String(half)
-        : [half, lengths.shaft, lengths.diameter, lengths.spacing].join("/");
+    const lengths = lengthsOf(hubs, config);
+    const key = [half, lengths.shaft, lengths.diameter, lengths.spacing].join("/");
     let spec = drawn.get(key);
     if (spec == null) {
-      const sketch = lengths == null ? rotorStator(half) : mount(hubs, half, lengths);
+      const sketch = mount(hubs, half, lengths);
       const s = kind === "side" ? sideways(sketch) : sketch;
-      const looks = kind === "rotorStator" ? MIXER : looksOf(s.shapes);
+      const looks = looksOf(s.shapes);
       spec = Sketch.createBuiltin(round(s), { family: "pump", ...looks });
       for (const old of drawn.keys()) {
         if (drawn.size < KEPT) break;
@@ -893,7 +893,6 @@ export const sized = (kind: KindName, box: Box): Custom.Sized => {
     }
     return spec;
   };
-  if (kind === "rotorStator") return { frame: { dimensions: box.dimensions }, draw };
   return {
     frame: {
       dimensions: box.dimensions,
