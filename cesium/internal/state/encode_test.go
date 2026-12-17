@@ -38,6 +38,20 @@ var copyTwo = []log.Pointer{{
 	First: 10, Last: 30,
 }}
 
+// cutTwo takes the middle sample out of segment 2 of key 5 in sample(), once cutThree
+// took out the one of segment 3 that names it.
+var cutTwo = &log.Tombstone{
+	Key: 5, Start: 15, End: 25,
+	Left: &log.Cut{
+		Segment: 2, Offset: 8, Stamp: 10,
+		Alignment: uint64(telem.NewAlignment(1, 1)),
+	},
+	Right: &log.Cut{
+		Segment: 2, Offset: 16, Stamp: 30,
+		Alignment: uint64(telem.NewAlignment(1, 2)),
+	},
+}
+
 // encodeTwo returns the Replace of segment 2 by its progressions in segment id, which
 // hold its stamps in 10 bytes.
 func encodeTwo(id uint64) *log.Replace {
@@ -85,19 +99,6 @@ var _ = Describe("Candidates of encoding", func() {
 			))
 		}
 		Expect(s.Candidates()).To(does(true, false))
-		// cutTwo takes the middle sample out of segment 2, once cutThree took out the
-		// one of segment 3 that names it.
-		cutTwo := &log.Tombstone{
-			Key: 5, Start: 15, End: 25,
-			Left: &log.Cut{
-				Segment: 2, Offset: 8, Stamp: 10,
-				Alignment: uint64(telem.NewAlignment(1, 1)),
-			},
-			Right: &log.Cut{
-				Segment: 2, Offset: 16, Stamp: 30,
-				Alignment: uint64(telem.NewAlignment(1, 2)),
-			},
-		}
 		Expect(s.Durable(10, []log.Record{cutThree, cutTwo})).To(Succeed())
 		Expect(s.Candidates()).To(does(true, true))
 		Expect(s.Durable(11, []log.Record{&log.Kept{Segment: 2}})).To(Succeed())
@@ -304,6 +305,16 @@ var _ = Describe("Encode and Keep", func() {
 		}).Should(BeTrue())
 		return out
 	}
+	// tried returns the durable record of segment 2, which a try reads.
+	tried := func() state.Segment {
+		GinkgoHelper()
+		cands := MustSucceed(s.Candidates())
+		i := slices.IndexFunc(cands, func(cand state.Candidate) bool {
+			return cand.Segment.ID == 2
+		})
+		Expect(i).To(BeNumerically(">=", 0))
+		return cands[i].Segment
+	}
 	isKept := func(r log.Record) bool {
 		_, ok := r.(*log.Kept)
 		return ok
@@ -352,8 +363,8 @@ var _ = Describe("Encode and Keep", func() {
 
 	Describe("Keep", func() {
 		It("Should log a Kept of the segment and return once it applies", func() {
-			done := make(chan error, 1)
-			go func() { done <- s.Keep(2) }()
+			seg, done := tried(), make(chan error, 1)
+			go func() { done <- s.Keep(seg) }()
 			records := logged(isKept)
 			Expect(records).To(Equal([]log.Record{&log.Kept{Segment: 2}}))
 			Consistently(done, 20*time.Millisecond).ShouldNot(Receive())
@@ -365,8 +376,8 @@ var _ = Describe("Encode and Keep", func() {
 
 		It("Should return the error of the log that refused its entry", func() {
 			errFull := errors.New("disk full")
-			done := make(chan error, 1)
-			go func() { done <- s.Keep(2) }()
+			seg, done := tried(), make(chan error, 1)
+			go func() { done <- s.Keep(seg) }()
 			Expect(s.Refused(logged(isKept), errFull)).To(Succeed())
 			Eventually(done).Should(Receive(MatchError(errFull)))
 			Expect(kept(s, 2)).To(BeFalse())
@@ -375,21 +386,38 @@ var _ = Describe("Encode and Keep", func() {
 
 		It("Should refuse as stale a segment that is no candidate of encoding",
 			func() {
-				Expect(s.Keep(4)).To(stale("segment 4 is no candidate of encoding"))
-				Expect(s.Keep(99)).To(stale("segment 99 is no candidate of encoding"))
+				Expect(s.Keep(state.Segment{ID: 4})).
+					To(stale("segment 4 is no candidate of encoding"))
+				Expect(s.Keep(state.Segment{ID: 99})).
+					To(stale("segment 99 is no candidate of encoding"))
 			})
 
+		It("Should refuse as stale a segment that a delete cut during its try", func() {
+			seg := tried()
+			Expect(a.durable([]log.Record{cutThree, cutTwo})).To(Succeed())
+			Expect(s.Keep(seg)).To(stale("segment 2 changed during its try"))
+			Expect(kept(s, 2)).To(BeFalse())
+			By("Marking it after a try of what the delete left")
+			seg = tried()
+			done := make(chan error, 1)
+			go func() { done <- s.Keep(seg) }()
+			Expect(a.durable(logged(isKept))).To(Succeed())
+			Eventually(done).Should(Receive(Succeed()))
+			Expect(kept(s, 2)).To(BeTrue())
+		})
+
 		It("Should refuse as stale a segment whose key has a delete intent", func() {
+			seg := tried()
 			Expect(a.durable([]log.Record{&log.Intent{Key: 5}})).To(Succeed())
-			Expect(s.Keep(2)).To(stale("key 5 of segment 2 has a delete intent"))
+			Expect(s.Keep(seg)).To(stale("key 5 of segment 2 has a delete intent"))
 		})
 
 		It("Should refuse a Keep while an Encode is in flight", func() {
-			id := MustSucceed(s.NewID())
+			seg, id := tried(), MustSucceed(s.NewID())
 			done := make(chan error, 1)
 			go func() { done <- s.Encode(encodeTwo(id)) }()
 			Eventually(a.replaceEntries).Should(HaveLen(1))
-			Expect(s.Keep(2)).To(SatisfyAll(
+			Expect(s.Keep(seg)).To(SatisfyAll(
 				Not(MatchError(state.ErrStale)),
 				MatchError(ContainSubstring(
 					"kept of segment 2 while the rewrite of segment 2 is in flight",

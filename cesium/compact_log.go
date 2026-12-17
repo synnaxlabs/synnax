@@ -199,7 +199,7 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	}
 	switch {
 	case r == nil:
-		err = c.e.state.Keep(cand.Segment.ID)
+		err = c.e.state.Keep(cand.Segment)
 	case encoded:
 		err = c.e.state.Encode(r)
 	default:
@@ -283,8 +283,11 @@ func (c *compactor) copyLive(
 			segment.ProgressionVersion,
 			func(w *segment.Writer) (bool, error) { return c.encode(ctx, w, live/2) },
 		)
-		if r != nil || err != nil || !cand.Reclaimable {
-			return r, true, err
+		if err != nil {
+			return nil, false, err
+		}
+		if r != nil || !cand.Reclaimable {
+			return r, true, nil
 		}
 	}
 	r, err := c.write(

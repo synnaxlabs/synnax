@@ -423,8 +423,7 @@ stamp, so a converted clock that repeats one stays at version 1. The file is a v
 block stream that holds a raw area, an entry table, fences, and a footer, in that order.
 Every rewrite, of version 1 or 2, pads its output with zeros to a whole number of
 blocks, so each byte is checked by a trailer and none by a `tail_crc` alone; a version 2
-footer ends its last block. A repair can then read a rewrite whose Replace record is
-lost.
+footer ends its last block.
 
 | Structure | Offset | Size        | Type          | Meaning                                                                                                                              |
 | --------- | ------ | ----------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

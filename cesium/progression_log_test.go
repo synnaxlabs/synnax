@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -32,6 +33,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		mem       xfs.FS
 		fs        countFS
 		rate      telem.Size
+		checked   bool
 		db        *cesium.DB
 		stop      func()
 		errsMu    sync.Mutex
@@ -40,9 +42,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpenContext(cesium.Open(
-			ctx,
-			"",
+		opts := []cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
 			cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
@@ -51,7 +51,11 @@ var _ = Describe("Progressions on the pointer log", func() {
 				defer errsMu.Unlock()
 				errs = append(errs, err)
 			}),
-		))
+		}
+		if checked {
+			opts = append(opts, cesium.WithReadsChecked())
+		}
+		db = MustOpenContext(cesium.Open(ctx, "", opts...))
 		stop = StartRun(db.Run)
 	}
 	reopen := func(ctx context.Context) {
@@ -66,7 +70,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		return slices.Clone(errs)
 	}
 	BeforeEach(func() {
-		mem, rate, errs = xfs.NewMem(), 1<<30, nil
+		mem, rate, checked, errs = xfs.NewMem(), 1<<30, false, nil
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		fs = countFS{
 			FS:      mem,
@@ -201,54 +205,22 @@ var _ = Describe("Progressions on the pointer log", func() {
 	// trailer, which only version 2 gives a clock of the size of these specs.
 	encoded := func() bool { return slices.Contains(files(idx)(), int64(65_540)) }
 
-	Describe("A regular clock", func() {
-		var stamps []telem.TimeStamp
-		// A rate of one byte a second holds off each encoding until a reopen raises it.
-		BeforeEach(func() { stamps, rate = driver(400), 1 })
+	for _, check := range []bool{false, true} {
+		Describe(fmt.Sprintf("A regular clock, reads checked: %t", check), func() {
+			var stamps []telem.TimeStamp
+			// A rate of one byte a second holds off each encoding until a reopen raises
+			// it.
+			BeforeEach(func() { stamps, rate, checked = driver(400), 1, check })
 
-		It("Should encode, and read, search, and cut as version 1 did", func(
-			ctx SpecContext,
-		) {
-			write(ctx, stamps, 125)
-			mid := stamps[1_000].Range(stamps[30_000])
-			s1, v1, a1 := read(ctx, telem.TimeRangeMax)
-			s2, v2, a2 := read(ctx, mid)
-			Expect(v2[0]).To(BeEquivalentTo(1_000))
-			Expect(encoded()).To(BeFalse())
-			rate = 1 << 30
-			reopen(ctx)
-			Eventually(encoded).Should(BeTrue())
-			s, v, a := read(ctx, telem.TimeRangeMax)
-			Expect(s).To(Equal(s1))
-			Expect(v).To(Equal(v1))
-			Expect(a).To(Equal(a1))
-			s, v, a = read(ctx, mid)
-			Expect(s).To(Equal(s2))
-			Expect(v).To(Equal(v2))
-			Expect(a).To(Equal(a2))
-			deleteData(ctx, stamps[20_010].Range(stamps[20_050]))
-			want := make([]int64, 0, 60)
-			for i := 20_000; i < 20_100; i++ {
-				if i < 20_010 || i >= 20_050 {
-					want = append(want, int64(i))
-				}
-			}
-			_, v, _ = read(ctx, stamps[20_000].Range(stamps[20_100]))
-			Expect(v).To(Equal(want))
-			reopen(ctx)
-			_, v, _ = read(ctx, stamps[20_000].Range(stamps[20_100]))
-			Expect(v).To(Equal(want))
-			Expect(reported()).To(BeEmpty())
-		})
-
-		It("Should encode a clock with a dead middle range, and read it as before",
-			func(ctx SpecContext) {
+			It("Should encode, and read, search, and cut as version 1 did", func(
+				ctx SpecContext,
+			) {
 				write(ctx, stamps, 125)
-				dead := stamps[10_000].Range(stamps[30_000])
-				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, dead)).
-					To(Succeed())
+				mid := stamps[1_000].Range(stamps[30_000])
 				s1, v1, a1 := read(ctx, telem.TimeRangeMax)
-				Expect(v1).To(HaveLen(len(stamps) - 20_000 + 1))
+				s2, v2, a2 := read(ctx, mid)
+				Expect(v2[0]).To(BeEquivalentTo(1_000))
+				Expect(encoded()).To(BeFalse())
 				rate = 1 << 30
 				reopen(ctx)
 				Eventually(encoded).Should(BeTrue())
@@ -256,41 +228,78 @@ var _ = Describe("Progressions on the pointer log", func() {
 				Expect(s).To(Equal(s1))
 				Expect(v).To(Equal(v1))
 				Expect(a).To(Equal(a1))
-				_, v, _ = read(ctx, stamps[9_990].Range(stamps[30_010]))
-				Expect(v).To(HaveLen(20))
-				Expect(v[10]).To(BeEquivalentTo(30_000))
+				s, v, a = read(ctx, mid)
+				Expect(s).To(Equal(s2))
+				Expect(v).To(Equal(v2))
+				Expect(a).To(Equal(a2))
+				deleteData(ctx, stamps[20_010].Range(stamps[20_050]))
+				want := make([]int64, 0, 60)
+				for i := 20_000; i < 20_100; i++ {
+					if i < 20_010 || i >= 20_050 {
+						want = append(want, int64(i))
+					}
+				}
+				_, v, _ = read(ctx, stamps[20_000].Range(stamps[20_100]))
+				Expect(v).To(Equal(want))
+				reopen(ctx)
+				_, v, _ = read(ctx, stamps[20_000].Range(stamps[20_100]))
+				Expect(v).To(Equal(want))
 				Expect(reported()).To(BeEmpty())
 			})
 
-		It(
-			"Should cut an encoded clock inside a progression, and unlink it once nothing "+
-				"of it is live",
-			func(ctx SpecContext) {
-				write(ctx, stamps, 125)
-				rate = 1 << 30
-				reopen(ctx)
-				Eventually(encoded).Should(BeTrue())
-				keys := []cesium.ChannelKey{data, idx}
-				cut := stamps[20_010].Range(stamps[20_050])
-				Expect(db.DeleteTimeRange(ctx, keys, cut)).To(Succeed())
-				want := slices.Concat(stamps[20_000:20_010], stamps[20_050:20_100])
-				around := stamps[20_000].Range(stamps[20_100])
-				s, v, _ := read(ctx, around)
-				Expect(s).To(Equal(want))
-				Expect(v).To(HaveLen(60))
-				Expect(v[10]).To(BeEquivalentTo(20_050))
-				reopen(ctx)
-				s, _, _ = read(ctx, around)
-				Expect(s).To(Equal(want))
-				whole := stamps[0].Range(stamps[len(stamps)-1] + 1)
-				Expect(db.DeleteTimeRange(ctx, keys, whole)).To(Succeed())
-				Eventually(files(idx)).Should(Equal([]int64{8}))
-				_, v, _ = read(ctx, telem.TimeRangeMax)
-				Expect(v).To(Equal([]int64{-1}))
-				Expect(reported()).To(BeEmpty())
-			},
-		)
-	})
+			It("Should encode a clock with a dead middle range, and read it as before",
+				func(ctx SpecContext) {
+					write(ctx, stamps, 125)
+					dead := stamps[10_000].Range(stamps[30_000])
+					Expect(
+						db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, dead),
+					).
+						To(Succeed())
+					s1, v1, a1 := read(ctx, telem.TimeRangeMax)
+					Expect(v1).To(HaveLen(len(stamps) - 20_000 + 1))
+					rate = 1 << 30
+					reopen(ctx)
+					Eventually(encoded).Should(BeTrue())
+					s, v, a := read(ctx, telem.TimeRangeMax)
+					Expect(s).To(Equal(s1))
+					Expect(v).To(Equal(v1))
+					Expect(a).To(Equal(a1))
+					_, v, _ = read(ctx, stamps[9_990].Range(stamps[30_010]))
+					Expect(v).To(HaveLen(20))
+					Expect(v[10]).To(BeEquivalentTo(30_000))
+					Expect(reported()).To(BeEmpty())
+				})
+
+			It(
+				"Should cut an encoded clock inside a progression, and unlink it once nothing "+
+					"of it is live",
+				func(ctx SpecContext) {
+					write(ctx, stamps, 125)
+					rate = 1 << 30
+					reopen(ctx)
+					Eventually(encoded).Should(BeTrue())
+					keys := []cesium.ChannelKey{data, idx}
+					cut := stamps[20_010].Range(stamps[20_050])
+					Expect(db.DeleteTimeRange(ctx, keys, cut)).To(Succeed())
+					want := slices.Concat(stamps[20_000:20_010], stamps[20_050:20_100])
+					around := stamps[20_000].Range(stamps[20_100])
+					s, v, _ := read(ctx, around)
+					Expect(s).To(Equal(want))
+					Expect(v).To(HaveLen(60))
+					Expect(v[10]).To(BeEquivalentTo(20_050))
+					reopen(ctx)
+					s, _, _ = read(ctx, around)
+					Expect(s).To(Equal(want))
+					whole := stamps[0].Range(stamps[len(stamps)-1] + 1)
+					Expect(db.DeleteTimeRange(ctx, keys, whole)).To(Succeed())
+					Eventually(files(idx)).Should(Equal([]int64{8}))
+					_, v, _ = read(ctx, telem.TimeRangeMax)
+					Expect(v).To(Equal([]int64{-1}))
+					Expect(reported()).To(BeEmpty())
+				},
+			)
+		})
+	}
 
 	It("Should keep an irregular clock at version 1, and read it no more after a "+
 		"reopen", func(ctx SpecContext) {

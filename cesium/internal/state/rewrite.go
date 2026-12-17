@@ -17,9 +17,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// ErrStale is returned by Replace and Encode when the old segment changed after its
-// copy, by Keep when the segment is no candidate of encoding, and by all three when a
-// delete or a Drop may change the segment before the entry applies.
+// ErrStale is returned by Replace, Encode, and Keep when the segment changed after the
+// read of its samples, or when a delete or a Drop may change it before the entry
+// applies.
 var ErrStale = errors.New("segment changed during its rewrite")
 
 // ErrNotLogged marks the error of a Replace, an Encode, or a Keep whose entry the log
@@ -193,42 +193,50 @@ func (s *State) checkReplace(old *segEntry, r *log.Replace, encoded bool) error 
 }
 
 type keepRequest struct {
-	segment uint64
+	// segment is the durable record whose samples the try read.
+	segment Segment
 	done    chan error
 }
 
 func (r *keepRequest) fail(err error) { r.done <- err }
 
 func (r *keepRequest) run(s *State) {
-	seg := s.core.segments[r.segment]
+	seg := s.core.segments[r.segment.ID]
 	if err := s.checkKeep(seg, r.segment); err != nil {
 		r.done <- err
 		return
 	}
 	s.rep = &replacing{
-		old:      r.segment,
+		old:      r.segment.ID,
 		key:      seg.key,
 		clock:    seg.vis.Clock,
 		done:     r.done,
 		released: make(chan struct{}),
 	}
 	var e log.Entry
-	e.Add(&log.Kept{Segment: r.segment})
+	e.Add(&log.Kept{Segment: r.segment.ID})
 	s.cfg.Append(&e)
 }
 
-// checkKeep returns an error that wraps ErrStale when seg, the segment of id, is no
-// longer a candidate of encoding, or checkReaders refuses it.
-func (s *State) checkKeep(seg *segEntry, id uint64) error {
+// checkKeep returns an error that wraps ErrStale when seg, the segment of tried, is no
+// longer a candidate of encoding, when its durable pointers differ from those of tried,
+// or when checkReaders refuses it.
+func (s *State) checkKeep(seg *segEntry, tried Segment) error {
 	switch {
 	case s.rep != nil:
 		return errors.Newf(
 			"kept of segment %d while the rewrite of segment %d is in flight",
-			id,
+			tried.ID,
 			s.rep.old,
 		)
-	case !s.core.candidates[id].encodable:
-		return errors.Wrapf(ErrStale, "segment %d is no candidate of encoding", id)
+	case !s.core.candidates[tried.ID].encodable:
+		return errors.Wrapf(
+			ErrStale,
+			"segment %d is no candidate of encoding",
+			tried.ID,
+		)
+	case !slices.Equal(seg.dur.pointers.slice(), tried.Pointers.slice()):
+		return errors.Wrapf(ErrStale, "segment %d changed during its try", tried.ID)
 	}
 	return s.checkReaders(seg)
 }
@@ -278,14 +286,15 @@ func (s *State) replace(req *replaceRequest) error {
 	return wait(s, req.done)
 }
 
-// Keep checks that segment is a candidate of encoding, then logs a Kept of it, for a
-// try that did not encode it in half of its live bytes. It returns once the state
-// applies the entry, or with the error of the log that refused it. It returns an error
-// that wraps ErrStale, and logs nothing, when segment is no candidate of encoding, when
-// a delete of its key is in flight, or when its key has a delete intent. Until the
-// entry applies or fails, BeginDelete of the key waits. The caller runs one Replace,
-// Encode, or Keep at a time.
-func (s *State) Keep(segment uint64) error {
+// Keep checks that segment, the durable record of a Candidate, is a candidate of
+// encoding, then logs a Kept of it, for a try that did not encode it in half of its
+// live bytes. It returns once the state applies the entry, or with the error of the log
+// that refused it. It returns an error that wraps ErrStale, and logs nothing, when the
+// segment is no candidate of encoding, when its durable pointers differ from those of
+// segment, when a delete of its key is in flight, or when its key has a delete intent.
+// Until the entry applies or fails, BeginDelete of the key waits. The caller runs one
+// Replace, Encode, or Keep at a time.
+func (s *State) Keep(segment Segment) error {
 	req := &keepRequest{segment: segment, done: make(chan error, 1)}
 	if err := s.enqueue(req); err != nil {
 		return err

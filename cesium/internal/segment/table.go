@@ -166,7 +166,10 @@ func (rd *Reader) lastIn(
 		}
 	}
 	e, err := rd.entryAt(r, s, lo)
-	return lo, e, err
+	if err != nil {
+		return 0, entry{}, err
+	}
+	return lo, e, nil
 }
 
 // checkEntry checks that entry e, which ends at end, fits the table.
