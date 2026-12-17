@@ -17,6 +17,7 @@ import {
   resolve,
   selectedByTripleClick,
 } from "@synnaxlabs/lyra/styletest";
+import { sleep, TimeSpan } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import {
   afterEach,
@@ -623,6 +624,10 @@ describe("Editor", () => {
       hold: () => () => void;
       /** Tells the editor that the tokens changed, as a server refresh does. */
       refresh: () => void;
+      /** The result IDs of each read, in order. */
+      provided: string[];
+      /** The result IDs that the editor released, in order. */
+      released: string[];
     }
 
     /** Registers a plaintext semantic tokens provider for the rest of the spec. */
@@ -631,17 +636,23 @@ describe("Editor", () => {
       const changed = new monaco.Emitter<void>();
       let current = data;
       let gate: Promise<void> | null = null;
+      const provided: string[] = [];
+      const released: string[] = [];
       const registration = monaco.languages.registerDocumentSemanticTokensProvider(
         "plaintext",
         {
           onDidChange: changed.event,
           getLegend: () => LEGEND,
           provideDocumentSemanticTokens: async () => {
-            const result = { data: new Uint32Array(current) };
+            const resultId = String(provided.length);
+            provided.push(resultId);
+            const result = { resultId, data: new Uint32Array(current) };
             if (gate != null) await gate;
             return result;
           },
-          releaseDocumentSemanticTokens: () => {},
+          releaseDocumentSemanticTokens: (resultId) => {
+            if (resultId != null) released.push(resultId);
+          },
         },
       );
       onTestFinished(() => {
@@ -663,6 +674,8 @@ describe("Editor", () => {
           return release;
         },
         refresh: () => changed.fire(),
+        provided,
+        released,
       };
     };
 
@@ -731,10 +744,67 @@ describe("Editor", () => {
         editor.setValue(next);
         provider.setData([0, 0, 6, 1, 0, 0, 7, 1, 0, 0]);
         release();
+        // A refresh aborts the held read, so the held read must finish first.
+        await expect
+          .poll(() => provider.released, { timeout: MONACO_TIMEOUT })
+          .toContain(provider.provided[0]);
+        provider.refresh();
         await expect
           .poll(() => onChange.mock.lastCall, { timeout: MONACO_TIMEOUT })
           .toEqual([tokensOf(next, ["keyword", "channel"]), next]);
         expect(onChange.mock.calls.map(([, text]) => text)).not.toContain(TOKEN_CODE);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should release the result of each read",
+      async () => {
+        const onChange = vi.fn();
+        const provider = await registerTokens(TOKENS);
+        await renderEditor({
+          initialValue: TOKEN_CODE,
+          onSemanticTokensChange: onChange,
+        });
+        await expect
+          .poll(() => onChange.mock.calls.length, { timeout: MONACO_TIMEOUT })
+          .toBeGreaterThan(0);
+        provider.refresh();
+        await expect.poll(() => onChange.mock.calls.length).toBeGreaterThan(1);
+        // Monaco's own highlighting holds its latest result until it reads again.
+        const held = () =>
+          provider.provided.filter((id) => !provider.released.includes(id));
+        expect(provider.provided.length).toBeGreaterThan(1);
+        await expect.poll(() => held().length).toBeLessThanOrEqual(1);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should report a change of text only when the provider says the tokens changed",
+      async () => {
+        const onChange = vi.fn();
+        const provider = await registerTokens(TOKENS);
+        const editor = await renderEditor({
+          initialValue: TOKEN_CODE,
+          onSemanticTokensChange: onChange,
+        });
+        await expect
+          .poll(() => onChange.mock.lastCall?.[0], { timeout: MONACO_TIMEOUT })
+          .toHaveLength(4);
+        const calls = onChange.mock.calls.length;
+        const next = "return y";
+        // The server lexes the new text but types it from its last analysis.
+        provider.setData([0, 0, 6, 0, 0, 0, 7, 1, 1, 0]);
+        editor.setValue(next);
+        await sleep.sleep(TimeSpan.milliseconds(500));
+        expect(onChange.mock.calls).toHaveLength(calls);
+        provider.setData([0, 0, 6, 1, 0, 0, 7, 1, 0, 0]);
+        provider.refresh();
+        await expect
+          .poll(() => onChange.mock.lastCall)
+          .toEqual([tokensOf(next, ["keyword", "channel"]), next]);
+        expect(onChange.mock.calls).toHaveLength(calls + 1);
       },
       MONACO_TIMEOUT,
     );

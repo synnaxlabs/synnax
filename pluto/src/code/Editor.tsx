@@ -135,8 +135,10 @@ interface UseProps {
    * is created. */
   autoFocus?: boolean;
   /**
-   * Called with the semantic tokens of the document, and the text they cover, each time
-   * the language server reads them.
+   * Called with the semantic tokens of the document, and the text they cover, when the
+   * editor opens, when a language server registers, and each time the server says that
+   * its tokens changed. A change of text alone gives no call: the server says that its
+   * tokens changed once it has analyzed the new text.
    */
   onSemanticTokensChange?: (tokens: SemanticToken[], text: string) => void;
 }
@@ -421,7 +423,9 @@ const readSemanticTokens = async (
       null,
       tokenSource.token,
     );
-    if (signal.aborted || result == null || !("data" in result)) return null;
+    if (result == null) return null;
+    provider.releaseDocumentSemanticTokens(result.resultId);
+    if (signal.aborted || !("data" in result)) return null;
     return decodeSemanticTokens(model, result.data, provider.getLegend().tokenTypes);
   } finally {
     tokenSource.dispose();
@@ -449,9 +453,9 @@ const reportSemanticTokens = async (
   }
 };
 
-// useSemanticTokens calls onChange with the semantic tokens of the document after each
-// pause in typing, when a language server registers, and when a server tells the editor
-// that its tokens changed, as it does once it has analyzed the latest text.
+// useSemanticTokens reads no tokens on a change of text. A server can lex the new text
+// but type its tokens from the last analysis, and it says the tokens changed only once
+// it has analyzed the latest text.
 const useSemanticTokens = (
   editor: Monaco.editor.IStandaloneCodeEditor | null,
   monaco: typeof Monaco | null,
@@ -471,7 +475,6 @@ const useSemanticTokens = (
       void reportSemanticTokens(featuresPromise, monaco, model, ctrl.signal, onChange);
     };
     const debounced = scheduler.debounce(run, SEMANTIC_TOKENS_DEBOUNCE);
-    const contentDispose = editor.onDidChangeModelContent(debounced);
     let disposed = false;
     let registryDispose: Monaco.IDisposable | null = null;
     let providerDisposes: Monaco.IDisposable[] = [];
@@ -496,7 +499,6 @@ const useSemanticTokens = (
       disposed = true;
       debounced.cancel();
       abort?.abort();
-      contentDispose.dispose();
       registryDispose?.dispose();
       providerDisposes.forEach((d) => d.dispose());
     };
