@@ -72,8 +72,7 @@ func dropZeroRack(details json.RawMessage) (json.RawMessage, bool, error) {
 }
 
 // isZeroRack returns true when rack is the JSON number 0. A rack that is not a number
-// is
-// not 0.
+// is not 0.
 func isZeroRack(rack json.RawMessage) bool {
 	var key json.Number
 	return json.Unmarshal(rack, &key) == nil && key == "0"

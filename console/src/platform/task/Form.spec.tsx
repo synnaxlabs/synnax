@@ -246,7 +246,7 @@ describe("wrapForm", () => {
       const tsk = await createTask(client);
       const Renderer = createRenderer({ Form: RackProbe });
       await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
-      await waitFor(() => expect(screen.getByText("rack:undefined")).toBeTruthy());
+      await waitFor(() => expect(screen.getByText("rack:null")).toBeTruthy());
     });
   });
 
