@@ -16,9 +16,11 @@ import { describe, expect, it, vi } from "vitest";
 import { Task } from "@/platform/task";
 import {
   createTaskStatus,
+  expectButtonTooltip,
   expectRedeployTooltip,
   renderInTaskFormWithClient,
 } from "@/platform/task/testutil";
+import { renderWithConsole } from "@/testutil";
 
 const client = createTestClient();
 
@@ -72,5 +74,35 @@ describe("Controls.Controls redeploy", () => {
     await expectRedeployTooltip(
       "Configuration changed since deploy. Redeploy to apply.",
     );
+  });
+});
+
+describe("Controls disabled reason", () => {
+  it("should name the action in the tooltip of an enabled Start", async () => {
+    await renderWithConsole(
+      <Task.Controls.Bar status={createTaskStatus()} running={false} />,
+    );
+    await expectButtonTooltip("Start", "Start");
+  });
+
+  it("should show the reason in the tooltip of a disabled Start", async () => {
+    const reason =
+      "No running Driver has Acme enabled. Start a Driver with Acme enabled.";
+    await renderWithConsole(
+      <Task.Controls.Bar
+        status={createTaskStatus()}
+        running={false}
+        disabledReason={reason}
+      />,
+    );
+    await expectButtonTooltip("Start", reason);
+  });
+
+  it("should say that a stopped task configures while it deploys", async () => {
+    await renderInTaskFormWithClient(
+      <Task.Controls.Controls configuring onDeploy={vi.fn()} onStop={vi.fn()} />,
+      { client, values: { key: "1" } },
+    );
+    await expectButtonTooltip("Deploy and start", "Configuring task");
   });
 });
