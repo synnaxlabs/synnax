@@ -1,8 +1,0 @@
-[
-  {
-    "module": "cesium",
-    "package": "github.com/synnaxlabs/cesium/internal/convert",
-    "name": "UnreadFile",
-    "caller": "sy-6576-undo-the-conversion"
-  }
-]
