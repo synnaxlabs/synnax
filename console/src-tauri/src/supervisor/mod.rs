@@ -684,8 +684,9 @@ impl Task {
                         slowest = slowest.max(took);
                     }
                     if missed >= self.cfg.liveness_failures {
-                        // Built before the stop, or its wait would count as uptime
-                        // and a Core that hangs after each start would look healthy.
+                        // Built before the stop, or its wait would count as healthy
+                        // time and a Core that hangs after each start would look
+                        // healthy.
                         let outcome = exited(
                             ready_at,
                             Reason::Unresponsive,
