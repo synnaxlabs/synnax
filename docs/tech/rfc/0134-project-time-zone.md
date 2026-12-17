@@ -126,8 +126,10 @@ project bundle from an older Core has no zone in its manifest, and `imp.Decode` 
 the log fields before `Import` runs (`core/pkg/service/project/bundle/bundle.go:581`).
 So the bundle code counts the zones from the raw log envelopes (`m.env`) before
 `imp.Decode`, with the same rule as the upgrade vote, and gives the result to `Create`.
-Legacy bundles, which import through `importLegacy`, vote the same way, since their
-members pass through the same decode.
+A log at v0 to v2 has no `time_zone`, and a v5 export can carry `""`; both count as
+`local`, as the v3 lift sets (`core/pkg/service/log/versions/v3/migrate.go:39`). So the
+count matches the upgrade vote. Every log in a legacy bundle counts as `local`, so its
+vote never writes a zone.
 
 In a project whose logs used both zones, the logs on the losing side show different
 clock times after the upgrade. The stored data does not change. The release notes say
