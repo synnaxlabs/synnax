@@ -27,7 +27,7 @@ const createWorker = (unseen: boolean): aether.ComponentRegistry => {
     override schema = stateZ;
 
     override afterUpdate(): void {
-      if (this.state.unseen === unseen) return;
+      if (this.state.empty === false && this.state.unseen === unseen) return;
       this.setState((s) => ({ ...s, empty: false, unseen }));
     }
   }
