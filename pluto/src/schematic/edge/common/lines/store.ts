@@ -27,7 +27,7 @@ export interface Draft {
   invalid: boolean;
   /** replaces is the key of the pipe the draft redraws, which hides meanwhile. */
   replaces?: string;
-  /** branches is the key of the pipe a branch leaves, whose look the draft takes. */
+  /** branches is the key of the pipe whose look the draft takes at a tee. */
   branches?: string;
   /** join describes the cut on the pipe under the cursor. */
   join?: LayoutParams["join"];

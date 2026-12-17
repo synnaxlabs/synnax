@@ -143,9 +143,8 @@ export interface Line {
   /** fittings are the looks the line draws at its first and last points, where it
    * meets a symbol or a tee. */
   fittings?: [fittings.Fitting | undefined, fittings.Fitting | undefined];
-  /** drawn is the path the line draws, where it differs from points: a tube runs on
-   * past a handle to the center of a line part, under the part, and a line starts just
-   * under the face of a tank's nozzle. It is for drawing alone. */
+  /** drawn is the path to paint when it differs from points. It can extend under a
+   * part, ease an offset between ports, or split at a tee in the preview. */
   drawn?: xy.XY[];
   /** wallCrossings are the points where the line passes through the wall of a
    * container that marks it, in order along the line. Absent where it passes none. */
@@ -625,20 +624,16 @@ const align = (path: xy.XY[], { pipe, source, target }: Resolved) => {
   const end = { ...b, [cross]: hi };
   const mid = (a[axis] + b[axis]) / 2;
   const at = first ? lo : last ? hi : (lo + hi) / 2;
+  // Keep the straight hit path inside the tube for the whole curve.
+  const curved = delta > 0 && delta <= pipe.width / 2 && delta <= Math.abs(span) / 5;
   const points =
-    delta > 1
+    delta > 0 && !curved
       ? [start, { ...start, [axis]: mid }, { ...end, [axis]: mid }, end]
       : [
           { ...a, [cross]: at },
           { ...b, [cross]: at },
         ];
-  return {
-    points,
-    cross,
-    start,
-    end,
-    curved: delta > 0 && delta < pipe.width && delta <= Math.abs(span) / 5,
-  };
+  return { points, cross, start, end, curved };
 };
 
 const tubeOf = (line: Line): joints.Tube => ({

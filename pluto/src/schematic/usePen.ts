@@ -183,10 +183,11 @@ interface Preview {
 
 /**
  * usePen lets a person draw the exact path of a pipe into lines. Dragging from a free
- * handle to a handle connects them through the router. Letting go anywhere else places
- * a bend there, and each click after places more, at 0°, 45°, and 90° only. A click on
- * a handle finishes the pipe, and a click on another pipe joins it in a tee. A click on
- * a handle in use joins the pipe that holds it, through a tee one major grid step out.
+ * handle to a handle connects them through the router. Dropping on a straight pipe or
+ * an open elbow forms a tee. Letting go on empty canvas places a bend, and each click
+ * after places more, at 0°, 45°, and 90° only. Click a handle to finish the pipe or a
+ * pipe to form a tee. Clicking a handle in use joins the pipe that holds it through a
+ * tee one major grid step out.
  * A line that ends on the wall of a tank forms a nozzle there, snapped to the middle of
  * the side and to the grid, unless a handle of the tank sits where it would form.
  * An ⌥-drag out of a pipe draws a branch. Dragging the end grip of a selected pipe, or

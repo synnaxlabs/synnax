@@ -685,6 +685,19 @@ describe("Lines.layout", () => {
       ]);
     });
 
+    it("should keep a bend for a shift wider than half the tube", () => {
+      const vent = body("b", { x: 400, y: 6 });
+      const shifted = pipe("jb", end("j", 236, 20, "right"), end("b", 400, 26, "left"));
+      const lines = layout(
+        [A, junction, vent, below],
+        [branches[0], shifted, branches[2]],
+      );
+      const line = lines.get("jb")!;
+      expect(line.points.map((p) => p.y)).toEqual([20, 20, 26, 26]);
+      expect(line.points[1].x).toBe(line.points[2].x);
+      expect(line.drawn).toBeUndefined();
+    });
+
     it("should replace each open arm in place as a pipe joins the tee", () => {
       const store = Lines.createStore();
       for (const count of [0, 1, 2, 3]) {
@@ -967,6 +980,35 @@ describe("Lines.layout", () => {
         expect(lines.flatMap((l) => l.bridges)).toEqual([]);
       },
     );
+
+    it("should split an eased pipe at the new tee without adding grips", () => {
+      const at = { x: 110, y: 20 };
+      const j = body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 });
+      const left = body("a", { x: 0, y: 5 });
+      const top = body("top", { x: 90, y: -200 });
+      const host = pipe("aj", end("a", 40, 25, "right"), end("j", 215, 20, "left"));
+      const right = pipe("jb", end("j", 225, 20, "right"), A_TO_B.target);
+      const branch = pipe(
+        Lines.DRAFT,
+        end("top", 110, -160, "bottom"),
+        end("free", 110, 20, "left"),
+        { unfinished: true, bends: [at] },
+      );
+      const bodies = [left, j, B, top, FREE];
+      const original = layout(bodies, [host, right]).get("aj")!;
+      expect(original.drawn?.map((p) => p.y)).toEqual([25, 25, 20, 20]);
+      const lines = Lines.layout({
+        bodies: new Map(bodies.map((b) => [b.key, b])),
+        pipes: [host, right, branch],
+        join: { key: "aj", part: 0, after: 1, at },
+        cache: Route.createCache(),
+      });
+      expect(lines[0].points).toEqual(original.points);
+      expect(lines[0].drawn?.map((p) => p.x)).toEqual([38, 62, 86, 110, 110, 220]);
+      expect(lines[0].drawn?.map((p) => p.y)).toEqual([25, 25, 20, 20, 20, 20]);
+      expect(lines.flatMap((l) => l.joint?.shapes ?? [])).toHaveLength(2);
+      expect(original.points).toHaveLength(2);
+    });
 
     it("should never move a placed line, even one it runs beside", () => {
       const lines = layout([A, B, C, FREE], [A_TO_B, DRAFT]);
