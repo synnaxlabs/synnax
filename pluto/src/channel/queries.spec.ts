@@ -18,6 +18,7 @@ import {
   project,
   type Synnax,
   user,
+  ValidationError,
 } from "@synnaxlabs/client";
 import {
   builtinsFetches,
@@ -33,7 +34,7 @@ import {
 import { id, TimeSpan } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/channel";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
@@ -854,6 +855,29 @@ describe("queries", () => {
       const { cause } = status.details.error;
       expect(PathError.matchExact(cause)).toBe(true);
       expect((cause as PathError).path.slice(0, 1)).toEqual(["calculations"]);
+    });
+
+    it("should report a refused create with no field path as the refusal", async () => {
+      const local = createTestClient();
+      const localWrapper = await createAsyncSynnaxWrapper({ client: local });
+      // The Core names no field when it denies an input or fails to pick a primary.
+      const refusal = new ValidationError("no channel can time the output");
+      vi.spyOn(local.calculations, "create").mockRejectedValueOnce(
+        new PathError(["calculations", "0"], refusal),
+      );
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper: localWrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, "return 2");
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      const { status } = result.current;
+      if (status.variant !== "error") throw new Error("expected an error status");
+      expect(status.description).toMatch(/^no channel can time the output/);
+      expect(status.details.error.message).toEqual(refusal.message);
+      expect(PathError.matchExact(status.details.error.cause)).toBe(true);
     });
 
     it("should refuse a primary input that the expression does not read", async () => {

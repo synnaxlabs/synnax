@@ -398,7 +398,8 @@ const createCalculation = async (
     });
   } catch (e) {
     if (PathError.matchExact(e) && e.path[0] === "calculations") {
-      const refused = new PathError(e.path.slice(2), e.error);
+      const refused =
+        e.path.length > 2 ? new PathError(e.path.slice(2), e.error) : e.error;
       refused.cause = e;
       throw refused;
     }
