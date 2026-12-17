@@ -158,7 +158,8 @@ describe("arc/tree", () => {
       });
       await findTreeRow(sub.name);
       expandTreeRow(sub.name);
-      dragOnto(await findTreeRow(arc.name), await findTreeRootDrop());
+      await findTreeRow(arc.name);
+      dragOnto(getTreeRow(arc.name), await findTreeRootDrop());
       await waitFor(async () => {
         const res = await client.arcs.retrieve({ key: arc.key });
         expect(res.directory).toBe(root.key);

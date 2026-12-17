@@ -234,6 +234,7 @@ const renderChannelTree = async (
 ): Promise<void> => {
   await renderLiveTree({
     client: as,
+    projectClient: client,
     root: channel.TYPE_RESOURCE_ID,
     items: CHANNEL_ITEMS,
     rootItems: { channel: ChannelFolder },

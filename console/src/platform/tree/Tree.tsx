@@ -118,16 +118,12 @@ const MoreItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
 };
 
 interface ResourceItemProps extends Base.ItemProps<string> {
-  dropTarget: DropTarget | null;
+  /** The key of the node that takes a drop on the row. */
+  targetKey: string | undefined;
   drop: Drop | undefined;
 }
 
-const ResourceItem = ({
-  onDrop: _,
-  dropTarget: target,
-  drop,
-  ...rest
-}: ResourceItemProps) => {
+const ResourceItem = ({ onDrop: _, targetKey, drop, ...rest }: ResourceItemProps) => {
   const { itemKey } = rest;
   const id = resource.parseID(itemKey);
   const treeResource = List.useItem<string, Resource>(itemKey);
@@ -153,10 +149,10 @@ const ResourceItem = ({
       const keys = entities.map((item) => item.key);
       setDraggingOver(false);
       if (
-        target == null ||
+        targetKey == null ||
         source.type !== Base.HAUL_TYPE ||
         keys.includes(itemKey) ||
-        !canDrop(target.key, state)
+        !canDrop(targetKey, state)
       )
         return false;
       return Access.updateGranted({
@@ -164,7 +160,7 @@ const ResourceItem = ({
         id: Base.filterHaulItems(entities).map(({ key }) => resource.idZ.parse(key)),
       });
     },
-    onDrop: (props) => (target == null ? [] : onDrop(target.key, props, drop)),
+    onDrop: (props) => (targetKey == null ? [] : onDrop(targetKey, props, drop)),
     onDragOver: () => setDraggingOver(true),
   });
 
@@ -193,11 +189,11 @@ const TargetedItem = (props: Base.ItemProps<string>) => {
     store.subscribe,
     () => targetOf(props.itemKey)?.key,
   );
-  const target = targetKey == null ? null : targetOf(props.itemKey);
-  const Target = target?.Item ?? DefaultItem;
+  const Target =
+    (targetKey == null ? null : targetOf(props.itemKey)?.Item) ?? DefaultItem;
   return (
     <Target.OnDrop>
-      {(drop) => <ResourceItem {...props} dropTarget={target} drop={drop} />}
+      {(drop) => <ResourceItem {...props} targetKey={targetKey} drop={drop} />}
     </Target.OnDrop>
   );
 };
