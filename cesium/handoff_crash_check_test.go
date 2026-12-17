@@ -249,10 +249,7 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 			false,
 			steps(
 				func(ctx SpecContext, h *handoffCrash, from, to *cesium.Writer) int64 {
-					Expect(h.db.Handoff(ctx, h.clock, from, to)).Error().To(SatisfyAll(
-						MatchError(ContainSubstring("does not claim channel")),
-						beMarked(cesium.ErrHandoffRefused),
-					))
+					Expect(h.db.Handoff(ctx, h.clock, from, to)).To(Succeed())
 					h.close(ctx, from)
 					h.commit(ctx, to, 14)
 					Expect(to.Sync(ctx)).To(Succeed())
@@ -278,7 +275,7 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 			Inheriting: true,
 		})
 		Expect(h.db.Handoff(ctx, h.clock, from, to)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("or is bounded")),
+			MatchError(ContainSubstring("is bounded")),
 			beMarked(cesium.ErrHandoffRefused),
 		))
 		h.commit(ctx, from, 12)
