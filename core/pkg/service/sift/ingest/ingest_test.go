@@ -1238,6 +1238,31 @@ var _ = Describe("Engine", func() {
 			))
 		})
 
+		It("Should return an error when it cannot open its live stream",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+				})).To(Succeed())
+				Expect(e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil)).
+					To(MatchError(query.ErrNotFound))
+				Expect(server.Streams()).To(BeZero())
+			})
+
+		It("Should not open its live stream when the context has ended",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()})
+				sCtx, cancel := context.WithCancel(ctx)
+				cancel()
+				Expect(e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil)).
+					To(MatchError(context.Canceled))
+				Expect(server.Streams()).To(BeZero())
+			})
+
 		It("Should confirm what it sent when stopped", func(ctx SpecContext) {
 			idx := createIndex(ctx)
 			ch := createData(ctx, idx, telem.Float64T)

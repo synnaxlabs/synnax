@@ -390,18 +390,12 @@ func (e *Engine) Stream(
 // when it returns.
 func (e *Engine) follow(ctx context.Context, p *progress, l *live) error {
 	defer l.stop()
-	if err := e.openLive(ctx, l); err != nil {
+	if err := l.ready(); err != nil {
 		return err
 	}
 	return e.retry(ctx, p, func(ctx context.Context, r *reader) error {
 		return r.stream(ctx, l)
 	})
-}
-
-func (e *Engine) openLive(ctx context.Context, l *live) error {
-	ctx, end := e.untilStop(ctx)
-	defer end(nil)
-	return stopError(ctx, l.ready(ctx))
 }
 
 // stopError returns errStopped when err is not nil and Stop ended ctx, and err
@@ -911,33 +905,22 @@ func (s *streamer) close() error {
 }
 
 // ready asks run for an open streamer. It returns the error of the streamer that it
-// replaces, or of the open.
-func (l *live) ready(ctx context.Context) error {
-	opened := make(chan error, 1)
-	select {
-	case l.opens <- opened:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	select {
-	case err := <-opened:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+// replaces, or of the open. It must not be called after stop.
+func (l *live) ready() error {
+	opened := make(chan error)
+	l.opens <- opened
+	return <-opened
 }
 
 // stop makes run close the streamer and return.
 func (l *live) stop() { close(l.stopping) }
 
-// run serves the requests of ready until stop, or until ctx ends, which also stops
-// the streamer. It then closes the streamer and returns its error.
+// run serves the requests of ready until stop, then closes the streamer and returns
+// its error. The streamer stops when ctx ends.
 func (l *live) run(ctx context.Context) error {
 	var s *streamer
 	for {
 		select {
-		case <-ctx.Done():
-			return s.close()
 		case <-l.stopping:
 			return s.close()
 		case opened := <-l.opens:
@@ -951,16 +934,14 @@ func (l *live) run(ctx context.Context) error {
 // serve returns s while it is open. Otherwise it closes s and opens a new streamer,
 // unless s returns an error.
 func (l *live) serve(ctx context.Context, s *streamer) (*streamer, error) {
-	if s != nil {
-		l.mu.Lock()
-		closed := l.closed
-		l.mu.Unlock()
-		if !closed {
-			return s, nil
-		}
-		if err := s.close(); err != nil {
-			return nil, err
-		}
+	l.mu.Lock()
+	closed := l.closed
+	l.mu.Unlock()
+	if s != nil && !closed {
+		return s, nil
+	}
+	if err := s.close(); err != nil {
+		return nil, err
 	}
 	return l.open(ctx)
 }
@@ -997,22 +978,12 @@ func (l *live) open(ctx context.Context) (*streamer, error) {
 		requests: requests,
 		routines: signal.NewGracefulShutdown(sCtx, cancel),
 	}
-	select {
-	case <-ctx.Done():
-		return nil, errors.Join(ctx.Err(), s.close())
-	case <-l.stopping:
-		cancel()
+	if _, ok := <-responses.Outlet(); !ok {
 		return nil, errors.Join(
-			errors.New("the live stream stopped before opening"),
+			errors.New("the live stream closed before opening"),
+			ctx.Err(),
 			s.close(),
 		)
-	case _, ok := <-responses.Outlet():
-		if !ok {
-			return nil, errors.Join(
-				errors.New("the live stream closed before opening"),
-				s.close(),
-			)
-		}
 	}
 	l.mu.Lock()
 	l.closed = false
