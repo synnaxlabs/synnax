@@ -2127,6 +2127,7 @@ jobs:
       - name: Checkout the curl settings
         if: env.CODECOV_TOKEN != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 2
         continue-on-error: true
         with:
           persist-credentials: false
@@ -2135,6 +2136,7 @@ jobs:
       - name: Send the Codecov statuses
         if: env.CODECOV_TOKEN != ''
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 5
         continue-on-error: true
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
