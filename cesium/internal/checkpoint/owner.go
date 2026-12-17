@@ -54,8 +54,8 @@ type Config struct {
 	// failed step: the write of the head and its parts, or the removal of the heads,
 	// logs, and parts that the head no longer needs, which ErrCleanFailed marks. After
 	// a failed removal the head stands, and the next switch tries the removal again.
-	// The clean against Live reports here too. It runs on the step of the owner or as
-	// Run returns, and must return at once.
+	// The clean against Live reports here too. It runs on the step of the owner, and
+	// must return at once.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
@@ -93,6 +93,12 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Live uint64
+	// After closes once the owner may stop. After the context of Run is done, the
+	// owner runs the work that comes until After closes, then stops. A nil After stops
+	// the owner as soon as the context is done.
+	//
+	// [OPTIONAL]
+	After <-chan struct{}
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -119,7 +125,6 @@ func (c Config) validate() error {
 type Owner struct {
 	cfg  Config
 	wake chan struct{}
-	exit chan struct{}
 	mu   struct {
 		sync.Mutex
 		prepare []uint64
@@ -143,7 +148,6 @@ func New(cfg Config) (*Owner, error) {
 	o := &Owner{
 		cfg:     cfg,
 		wake:    make(chan struct{}, 1),
-		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
 		index:   cfg.Parts,
 	}
@@ -152,6 +156,11 @@ func New(cfg Config) (*Owner, error) {
 	}
 	if o.cfg.PartSize == 0 {
 		o.cfg.PartSize = defaultPartSize
+	}
+	if o.cfg.After == nil {
+		after := make(chan struct{})
+		close(after)
+		o.cfg.After = after
 	}
 	if o.cfg.Live != 0 {
 		// The first step cleans the root against the head of recovery.
@@ -217,45 +226,31 @@ func (o *Owner) disarm() {
 	}
 }
 
-// Run runs one step of the owner each time work is queued, until Close or until ctx is
-// done. While it runs, it calls Switch once SwitchInterval passes from its start or
-// from the last Head. It returns the error of ctx, or nil at Close. When ctx ends, Run
-// reports each queued log file to OnPrepared and each queued head to OnFailed, with the
-// error of ctx.
-func (o *Owner) Run(ctx context.Context) error {
-	defer close(o.exit)
+// Run runs one step of the owner each time work is queued. Once ctx is done, it goes on
+// until After closes, then runs the queued work and returns. While it runs, it calls
+// Switch once SwitchInterval passes from its start or from the last Head.
+func (o *Owner) Run(ctx context.Context) {
 	o.mu.Lock()
 	o.armLocked()
 	o.mu.Unlock()
 	defer o.disarm()
+	var after <-chan struct{}
+	done := ctx.Done()
 	for {
-		if err := ctx.Err(); err != nil {
-			o.drop(err)
-			return err
-		}
 		select {
-		case <-ctx.Done():
+		case <-done:
+			done, after = nil, o.cfg.After
 			continue
+		case <-after:
+			o.mu.Lock()
+			o.mu.closed = true
+			o.mu.Unlock()
 		case <-o.wake:
 		}
 		o.cfg.Executor(o.run)
 		if <-o.stepped {
-			return nil
+			return
 		}
-	}
-}
-
-// drop takes the queued work out of o and reports each item to its hook with err.
-func (o *Owner) drop(err error) {
-	o.mu.Lock()
-	prepare, heads := o.mu.prepare, o.mu.heads
-	o.mu.prepare, o.mu.heads = nil, nil
-	o.mu.Unlock()
-	for _, next := range prepare {
-		o.cfg.OnPrepared(next, err)
-	}
-	for _, h := range heads {
-		o.cfg.OnFailed(h.generation, errors.Wrapf(err, writeFailed, h.generation))
 	}
 }
 
@@ -368,13 +363,4 @@ func countLogs(fs xfs.FS, below uint64) (int, error) {
 		}
 	}
 	return n, nil
-}
-
-// Close stops the owner after its queued work and waits for Run to return.
-func (o *Owner) Close() {
-	o.mu.Lock()
-	o.mu.closed = true
-	o.mu.Unlock()
-	o.signal()
-	<-o.exit
 }
