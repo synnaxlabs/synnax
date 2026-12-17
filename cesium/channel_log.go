@@ -16,6 +16,7 @@ import (
 	"path"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/encoding"
@@ -72,8 +73,10 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // keeps the undone files, and loads the key as torn otherwise. A failed removal goes to
 // the error handler, and the key loads as torn. A failed sync of the removals goes to
 // the error handler, and the next Open removes a directory whose removal did not last.
-// On a key with segments, loadChannels skips the directory, keeps its files, and sends
-// an error that wraps ErrMetaInvalid to the error handler.
+// On a key with segments, and on a directory with the meta.json of the old layout and
+// no
+// channel file, which the conversion skipped, loadChannels skips the directory, keeps
+// its files, and sends an error that wraps ErrMetaInvalid to the error handler.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
@@ -101,6 +104,18 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 				"skipped a channel whose channel file fails its check",
 			)))
 		default:
+			old, err := db.oldDir(key)
+			if err != nil {
+				return err
+			}
+			if old {
+				db.mu.skippedDirs.Add(key)
+				db.errorHandler(channel.Wrap(key, errors.Wrap(
+					ErrMetaInvalid,
+					"skipped a channel directory of the old layout that holds no channel",
+				)))
+				continue
+			}
 			cut, err := db.removeCutShort(key)
 			if err != nil {
 				return err
@@ -120,6 +135,25 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 		}
 	}
 	return nil
+}
+
+// oldDir reports whether the directory of key holds the meta.json of the old layout
+// and no channel file: a channel directory that the conversion skipped.
+func (db *DB) oldDir(key ChannelKey) (bool, error) {
+	infos, err := db.fs.List(keyToDirName(key))
+	if err != nil {
+		return false, err
+	}
+	old := false
+	for _, info := range infos {
+		switch info.Name() {
+		case channelFile:
+			return false, nil
+		case meta.File:
+			old = true
+		}
+	}
+	return old, nil
 }
 
 // removeCutShort removes the directory of key as removeLogDir does, when key has no
