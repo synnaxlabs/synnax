@@ -26,6 +26,8 @@ type Retrieve struct {
 	folders *folderAccess
 	// builtin holds the filters of MatchBuiltin.
 	builtin *builtinFilters
+	// calculated holds the filters of MatchCalculated.
+	calculated *calculatedFilters
 	// groups walks the groups under the groups of MatchWithin.
 	groups *group.Service
 }
