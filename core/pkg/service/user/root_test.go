@@ -206,6 +206,29 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(rotated).To(BeFalse())
 		MustSucceed(logIn(ctx, "alpha", "p1"))
 	})
+	It("Should return the error of a stored hash it cannot check", func(
+		ctx SpecContext,
+	) {
+		provision(ctx, "alpha", "p1")
+		var p password.Password
+		Expect(passwordSvc.NewRetrieve().
+			Where(password.MatchUsernames("alpha")).
+			Entry(&p).
+			Exec(ctx, db)).To(Succeed())
+		p.Hash = []byte("corrupt")
+		Expect(gorp.NewCreate[password.Key, *password.Password]().
+			Entry(&p).
+			Exec(ctx, db)).To(Succeed())
+		_, _, err := user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha", Password: "p2"},
+			owner,
+		)
+		Expect(err).To(HaveOccurred())
+		Expect(err).ToNot(MatchError(auth.ErrInvalidCredentials))
+	})
 	It("Should keep the stored hash when the password matches", func(ctx SpecContext) {
 		provision(ctx, "alpha", "p1")
 		before := storedHash(ctx, "alpha")
