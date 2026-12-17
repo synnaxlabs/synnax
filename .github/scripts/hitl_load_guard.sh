@@ -46,7 +46,7 @@ held_slots() {
 }
 
 below_limit() {
-    awk -v load="$1" -v limit="$max_load" 'BEGIN { exit !(load < limit) }'
+    awk -v value="$1" -v bound="$max_load" 'BEGIN { exit !(value + 0 < bound + 0) }'
 }
 
 pause() {
