@@ -16,8 +16,10 @@ import { CSS } from "@synnaxlabs/lyra/css";
 import { setupBrowser } from "@synnaxlabs/lyra/styletest";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
+import { scheduler } from "@synnaxlabs/x";
 import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
-import { beforeEach, onTestFailed } from "vitest";
+import { beforeAll, beforeEach, onTestFailed } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { traceResizeLoops } from "@/testutil/resizeLoop";
 
@@ -60,4 +62,21 @@ preloadMath();
 // takes them.
 beforeEach(() => {
   stubClipboardWriteText();
+});
+
+// WebKit can draw no frame for seconds after the first real pointer move of a page, and
+// a Playwright pointer command waits for frames, so the first one can use up a spec
+// timeout. This move pays that cost before the specs of each file, under the hook
+// timeout. It goes to the corner where setupBrowser parks the pointer.
+beforeAll(async () => {
+  const corner = document.createElement("div");
+  corner.style.cssText =
+    "position: fixed; right: 0; bottom: 0; width: 1px; height: 1px";
+  document.body.appendChild(corner);
+  try {
+    await userEvent.hover(corner, { force: true });
+  } finally {
+    corner.remove();
+  }
+  await scheduler.nextFrame();
 });
