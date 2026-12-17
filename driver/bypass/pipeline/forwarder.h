@@ -332,8 +332,10 @@ class Forwarder {
         ::driver::pipeline::Authorities,
         std::shared_ptr<Spill>>;
 
-    /// @brief the most bytes of sent frames that wait for the task thread to reuse.
-    static constexpr size_t MAX_SPENT_BYTES = size_t{512} * 1024;
+    /// @brief the most bytes of sent frames that wait for the task thread to reuse. It
+    /// holds the frames of a commit of MIN_UNCONFIRMED_FRAMES frames of up to 64 KB, so
+    /// the forwarder thread frees none of them.
+    static constexpr size_t MAX_SPENT_BYTES = size_t{1024} * 1024;
     /// @brief the live frames that the forwarder sends before a commit confirms that
     /// the Core took them: at most MAX_UNCONFIRMED_FRAMES, and at most
     /// MAX_UNCONFIRMED_BYTES unless fewer than MIN_UNCONFIRMED_FRAMES. The confirmed
@@ -342,7 +344,7 @@ class Forwarder {
     /// MIN_UNCONFIRMED_FRAMES, or once the frames that all forwarders of the budget
     /// hold this way reach a 1/UNCONFIRMED_SHARE part of it, as the budget does not
     /// count them.
-    static constexpr size_t MAX_UNCONFIRMED_BYTES = MAX_SPENT_BYTES;
+    static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{512} * 1024;
     static constexpr size_t MAX_UNCONFIRMED_FRAMES = 1024;
     static constexpr size_t MIN_UNCONFIRMED_FRAMES = 16;
     static constexpr size_t UNCONFIRMED_SHARE = 16;
@@ -496,6 +498,9 @@ class Forwarder {
     std::deque<Entry> batch;
     /// @brief the frames of batch that went to the Core, which take() moves to spent.
     std::vector<Entry> sent;
+    /// @brief the frames of sent that take() swaps into spent. Only the forwarder
+    /// thread touches it.
+    std::vector<x::telem::Frame> spare;
     /// @brief the ops that the live writer sent since its last commit. The client
     /// reports a Core error at a later write, and the Core takes no write after the
     /// error, so a live overlap or refusal spools them again.
@@ -514,9 +519,7 @@ class Forwarder {
     /// @brief frames that went to the Core, which the task thread reuses. The task
     /// thread then allocates and frees its frames, and it alone counts the references
     /// to the series buffers it shares with its caller.
-    std::vector<Entry> spent;
-    /// @brief the bytes that spent holds, at most MAX_SPENT_BYTES.
-    size_t spent_bytes = 0;
+    std::vector<x::telem::Frame> spent;
     /// @brief true while spent holds frames, so a write skips mu when it holds none.
     std::atomic<bool> has_spent = false;
     /// @brief the bytes that queue and batch hold, which budget also counts. Changed
@@ -883,12 +886,16 @@ class Forwarder {
         }
         bool taken = false;
         {
-            std::unique_lock lock(this->mu);
+            // The frames go to spent in one swap, so a write waits little for mu.
+            size_t bytes = 0;
             for (auto &entry: this->sent) {
-                if (this->spent_bytes + entry.bytes > MAX_SPENT_BYTES) break;
-                this->spent_bytes += entry.bytes;
-                this->spent.push_back(std::move(entry));
+                if (bytes + entry.bytes > MAX_SPENT_BYTES) break;
+                bytes += entry.bytes;
+                this->spare.push_back(std::move(std::get<x::telem::Frame>(entry.op)));
             }
+            std::unique_lock lock(this->mu);
+            // A task thread that reuses no frame keeps the frames it has.
+            if (this->spent.empty()) this->spent.swap(this->spare);
             if (!this->spent.empty())
                 this->has_spent.store(true, std::memory_order_relaxed);
             if (this->queue.empty() && !this->closing && !this->lost) {
@@ -909,6 +916,7 @@ class Forwarder {
             }
         }
         this->sent.clear();
+        this->spare.clear();
         return taken;
     }
 
@@ -2975,12 +2983,7 @@ class Forwarder {
             if (!this->has_spent.load(std::memory_order_relaxed)) return {};
             {
                 std::lock_guard lock(this->mu);
-                for (auto &entry: this->spent)
-                    this->reusable.push_back(
-                        std::move(std::get<x::telem::Frame>(entry.op))
-                    );
-                this->spent.clear();
-                this->spent_bytes = 0;
+                this->reusable.swap(this->spent);
                 this->has_spent.store(false, std::memory_order_relaxed);
             }
         }
