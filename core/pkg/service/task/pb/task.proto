@@ -104,8 +104,8 @@ message Where {
   optional .x.filter.pb.String type = 6;
   // rack selects by rack.
   optional RackKeySet rack = 7;
-  // has_rack matches the tasks on a rack, or the drafts on no rack when false.
-  optional bool has_rack = 8;
+  // on_rack matches the tasks on a rack, or the drafts on no rack when false.
+  optional bool on_rack = 8;
   // internal selects by internal.
   optional .x.filter.pb.Bool internal = 9;
   // arcs matches the tasks that run any of the Arcs with the given keys.

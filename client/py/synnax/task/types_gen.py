@@ -136,7 +136,7 @@ class Where(BaseModel):
         name: Selects by name.
         type: Selects by type.
         rack: Selects by rack.
-        has_rack: Matches the tasks on a rack, or the drafts on no rack when false.
+        on_rack: Matches the tasks on a rack, or the drafts on no rack when false.
         internal: Selects by internal.
         arcs: Matches the tasks that run any of the Arcs with the given keys.
         icds: Matches the tasks that use any of the ICDs with the given keys.
@@ -151,7 +151,7 @@ class Where(BaseModel):
     name: filter.String | None = None
     type: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
-    has_rack: bool | None = None
+    on_rack: bool | None = None
     internal: filter.Bool | None = None
     arcs: list[UUID] | None = None
     icds: list[UUID] | None = None
@@ -174,7 +174,7 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "type": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
-        "has_rack": bool,
+        "on_rack": bool,
         "internal": filter.BoolInput,
         "arcs": UUID | list[UUID],
         "icds": UUID | list[UUID],

@@ -243,7 +243,7 @@ inline std::pair<::service::task::pb::Where, x::errors::Error> Where::to_proto()
         if (err) return {{}, err};
         *pb.mutable_rack() = v;
     }
-    if (this->has_rack.has_value()) pb.set_has_rack(*this->has_rack);
+    if (this->on_rack.has_value()) pb.set_on_rack(*this->on_rack);
     if (this->internal.has_value()) {
         auto [v, err] = this->internal->to_proto();
         if (err) return {{}, err};
@@ -290,7 +290,7 @@ Where::from_proto(const ::service::task::pb::Where &pb) {
         if (err) return {{}, err};
         cpp.rack = v;
     }
-    if (pb.has_has_rack()) cpp.has_rack = pb.has_rack();
+    if (pb.has_on_rack()) cpp.on_rack = pb.on_rack();
     if (pb.has_internal()) {
         auto [v, err] = ::x::filter::Bool::from_proto(pb.internal());
         if (err) return {{}, err};

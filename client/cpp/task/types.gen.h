@@ -171,9 +171,8 @@ struct Where {
     ::x::filter::Field<::x::filter::String> type;
     /// @brief rack selects by rack.
     ::x::filter::Field<::x::filter::Set<::synnax::rack::Key>> rack;
-    /// @brief has_rack matches the tasks on a rack, or the drafts on no rack when
-    /// false.
-    std::optional<bool> has_rack;
+    /// @brief on_rack matches the tasks on a rack, or the drafts on no rack when false.
+    std::optional<bool> on_rack;
     /// @brief internal selects by internal.
     ::x::filter::Field<::x::filter::Bool> internal;
 

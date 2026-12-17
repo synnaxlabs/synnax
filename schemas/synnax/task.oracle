@@ -151,9 +151,8 @@ Where filter Task {
     name
     type
     rack
-    has_rack bool   {
+    on_rack  bool   {
         @doc value "matches the tasks on a rack, or the drafts on no rack when false."
-        @go match  MatchHasRack
     }
     internal
     arcs     uuid[] {

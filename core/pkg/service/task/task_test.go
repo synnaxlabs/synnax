@@ -1932,11 +1932,11 @@ var _ = Describe("Task", Ordered, func() {
 					To(Succeed())
 				return lo.Map(res, func(t task.Task, _ int) task.Key { return t.Key })
 			}
-			Expect(keys(task.MatchHasRack(false))).To(And(
+			Expect(keys(task.MatchOnRack(false))).To(And(
 				ContainElement(draft.Key),
 				Not(ContainElement(onRack.Key)),
 			))
-			Expect(keys(task.MatchHasRack(true))).To(And(
+			Expect(keys(task.MatchOnRack(true))).To(And(
 				ContainElement(onRack.Key),
 				Not(ContainElement(draft.Key)),
 			))

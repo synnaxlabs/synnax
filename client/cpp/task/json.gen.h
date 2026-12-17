@@ -89,7 +89,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .rack = parser.field<std::optional<::x::filter::Set<::synnax::rack::Key>>>(
             "rack"
         ),
-        .has_rack = parser.field<std::optional<bool>>("has_rack"),
+        .on_rack = parser.field<std::optional<bool>>("on_rack"),
         .internal = parser.field<std::optional<::x::filter::Bool>>("internal"),
     };
 }
@@ -103,7 +103,7 @@ inline x::json::json Where::to_json() const {
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->type.has_value()) j["type"] = this->type->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
-    if (this->has_rack.has_value()) j["has_rack"] = *this->has_rack;
+    if (this->on_rack.has_value()) j["on_rack"] = *this->on_rack;
     if (this->internal.has_value()) j["internal"] = this->internal->to_json();
     return j;
 }

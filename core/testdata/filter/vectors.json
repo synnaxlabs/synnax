@@ -1076,13 +1076,13 @@
         "expected": ["c"]
       },
       {
-        "name": "has_rack true matches the tasks on a rack",
-        "where": { "has_rack": true },
+        "name": "on_rack true matches the tasks on a rack",
+        "where": { "on_rack": true },
         "expected": ["a", "b", "c"]
       },
       {
-        "name": "has_rack false matches the drafts on no rack",
-        "where": { "has_rack": false },
+        "name": "on_rack false matches the drafts on no rack",
+        "where": { "on_rack": false },
         "expected": ["d"]
       },
       {

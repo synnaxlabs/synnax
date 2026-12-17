@@ -14,7 +14,7 @@ import type { Lines } from "@/task/where.gen";
  * which ICDs it uses.
  */
 export const LINES: Lines = {
-  hasRack: (task, hasRack) => (task.rack != null) === hasRack,
+  onRack: (task, onRack) => (task.rack != null) === onRack,
   arcs: null,
   icds: null,
 };

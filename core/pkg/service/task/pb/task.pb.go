@@ -495,8 +495,8 @@ type Where struct {
 	Type *pb1.String `protobuf:"bytes,6,opt,name=type,proto3,oneof" json:"type,omitempty"`
 	// rack selects by rack.
 	Rack *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
-	// has_rack matches the tasks on a rack, or the drafts on no rack when false.
-	HasRack *bool `protobuf:"varint,8,opt,name=has_rack,json=hasRack,proto3,oneof" json:"has_rack,omitempty"`
+	// on_rack matches the tasks on a rack, or the drafts on no rack when false.
+	OnRack *bool `protobuf:"varint,8,opt,name=on_rack,json=onRack,proto3,oneof" json:"on_rack,omitempty"`
 	// internal selects by internal.
 	Internal *pb1.Bool `protobuf:"bytes,9,opt,name=internal,proto3,oneof" json:"internal,omitempty"`
 	// arcs matches the tasks that run any of the Arcs with the given keys.
@@ -586,9 +586,9 @@ func (x *Where) GetRack() *RackKeySet {
 	return nil
 }
 
-func (x *Where) GetHasRack() bool {
-	if x != nil && x.HasRack != nil {
-		return *x.HasRack
+func (x *Where) GetOnRack() bool {
+	if x != nil && x.OnRack != nil {
+		return *x.OnRack
 	}
 	return false
 }
@@ -748,7 +748,7 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x12,\n" +
 	"\x02in\x18\x02 \x01(\v2\x1c.service.task.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xca\x04\n" +
+	"\x03_eq\"\xc7\x04\n" +
 	"\x05Where\x12,\n" +
 	"\x03and\x18\x01 \x01(\v2\x1a.service.task.pb.WhereListR\x03and\x12*\n" +
 	"\x02or\x18\x02 \x01(\v2\x1a.service.task.pb.WhereListR\x02or\x12-\n" +
@@ -756,8 +756,8 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\x03key\x18\x04 \x01(\v2\x18.service.task.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12,\n" +
 	"\x04type\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04type\x88\x01\x01\x124\n" +
-	"\x04rack\x18\a \x01(\v2\x1b.service.task.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12\x1e\n" +
-	"\bhas_rack\x18\b \x01(\bH\x05R\ahasRack\x88\x01\x01\x122\n" +
+	"\x04rack\x18\a \x01(\v2\x1b.service.task.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12\x1c\n" +
+	"\aon_rack\x18\b \x01(\bH\x05R\x06onRack\x88\x01\x01\x122\n" +
 	"\binternal\x18\t \x01(\v2\x11.x.filter.pb.BoolH\x06R\binternal\x88\x01\x01\x12-\n" +
 	"\x04arcs\x18\n" +
 	" \x01(\v2\x19.service.task.pb.UuidListR\x04arcs\x12-\n" +
@@ -766,8 +766,9 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\a\n" +
 	"\x05_typeB\a\n" +
-	"\x05_rackB\v\n" +
-	"\t_has_rackB\v\n" +
+	"\x05_rackB\n" +
+	"\n" +
+	"\b_on_rackB\v\n" +
 	"\t_internal\"\xa9\x01\n" +
 	"\aCommand\x12\x12\n" +
 	"\x04task\x18\x01 \x01(\tR\x04task\x12\x12\n" +

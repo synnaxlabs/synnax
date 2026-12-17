@@ -215,7 +215,7 @@ export type Where = {
   name?: filter.String;
   type?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
-  hasRack?: boolean;
+  onRack?: boolean;
   internal?: filter.Bool;
   arcs?: string[];
   icds?: string[];
@@ -230,8 +230,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     type: filter.stringZ.optional(),
     /** rack selects by rack. */
     rack: filter.setZ(rack.keyZ).optional(),
-    /** hasRack matches the tasks on a rack, or the drafts on no rack when false. */
-    hasRack: z.boolean().optional(),
+    /** onRack matches the tasks on a rack, or the drafts on no rack when false. */
+    onRack: z.boolean().optional(),
     /** internal selects by internal. */
     internal: filter.boolZ.optional(),
     /** arcs matches the tasks that run any of the Arcs with the given keys. */

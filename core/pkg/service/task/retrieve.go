@@ -75,11 +75,11 @@ func MatchRacks(vals ...rack.Key) Filter {
 	}
 }
 
-// MatchHasRack returns a filter for tasks on a rack when has is true, and for drafts on
-// no rack when has is false.
-func MatchHasRack(has bool) Filter {
+// MatchOnRack returns a filter for tasks on a rack when on is true, and for drafts on
+// no rack when on is false.
+func MatchOnRack(on bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Task] {
-		return r.indexes.rack.FilterHolding(has)
+		return r.indexes.rack.FilterHolding(on)
 	}
 }
 

@@ -204,8 +204,8 @@ func WhereToPB(r task.Where) (*Where, error) {
 			return nil, err
 		}
 	}
-	if r.HasRack != nil {
-		pb.HasRack = r.HasRack
+	if r.OnRack != nil {
+		pb.OnRack = r.OnRack
 	}
 	if r.Internal != nil {
 		var err error
@@ -278,8 +278,8 @@ func WhereFromPB(pb *Where) (task.Where, error) {
 		}
 		r.Rack = &val
 	}
-	if pb.HasRack != nil {
-		r.HasRack = pb.HasRack
+	if pb.OnRack != nil {
+		r.OnRack = pb.OnRack
 	}
 	if pb.Internal != nil {
 		val, err := filterpb.BoolFromPB(pb.Internal)
