@@ -1820,6 +1820,30 @@ var _ = Describe("Read", func() {
 			),
 		)
 
+		It("Should start a data file inside a group of equal stamps right after the "+
+			"samples of the file before it when the write started before its first "+
+			"stamp", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+			// A v0.62 writer opened at 5 stores 5 as the start of its first pointer.
+			root.pointers(1, old{5, 51, 1, 0, 56})
+			root.channel(data(telem.Uint8T))
+			root.file(2, 1, []byte{1, 2, 3})
+			root.file(2, 2, []byte{4, 5, 6, 7})
+			root.pointers(2, old{5, 31, 1, 0, 3}, old{31, 51, 2, 0, 4})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(40)),
+				HaveField("Last", telem.TimeStamp(50)),
+				HaveField("Offset", uint32(2)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(warned(onRepeats)).To(ConsistOf(
+				HaveKeyWithValue("samples", uint32(2)),
+			))
+			Expect(warned(noStamps)).To(BeEmpty())
+		})
+
 		It("Should keep a data file at its start inside a group of equal stamps when "+
 			"the text file before it takes a sample for each stamp", func() {
 			root.channel(idx(1))
