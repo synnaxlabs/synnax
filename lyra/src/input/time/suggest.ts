@@ -339,19 +339,22 @@ const unitName = (unit: TimeSpan): string => {
 export const suggestTimeSpans = (
   text: string,
   language: Language | null,
-  crudeUnit: CrudeTimeSpan = TimeSpan.SECOND,
+  unit: CrudeTimeSpan = TimeSpan.SECOND,
 ): Suggestion<TimeSpan>[] => {
-  const unit = new TimeSpan(crudeUnit);
+  const unitSpan = new TimeSpan(unit);
   const out: Suggestion<TimeSpan>[] = [];
   const trimmed = text.trim();
   if (trimmed.length === 0) return [];
-  const exact = parseTimeSpan(trimmed, unit);
+  const exact = parseTimeSpan(trimmed, unitSpan);
   if (exact != null) {
-    const reading = exact.kind === "number" ? unitName(unit) : "duration";
+    const reading = exact.kind === "number" ? unitName(unitSpan) : "duration";
     out.push({ key: exact.value.valueOf().toString(), value: exact.value, reading });
   }
   const phrase = normalizeDurationWords(expandAbbreviations(trimmed));
-  const normalized = parseTimeSpan(phrase.replace(/\s*(and|,)\s*/g, " "), unit)?.value;
+  const normalized = parseTimeSpan(
+    phrase.replace(/\s*(and|,)\s*/g, " "),
+    unitSpan,
+  )?.value;
   if (normalized != null)
     out.push({
       key: normalized.valueOf().toString(),
