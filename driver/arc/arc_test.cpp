@@ -38,6 +38,7 @@
 
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/loop/loop.h"
+#include "core/pkg/transport/grpc/arc/arc.pb.h"
 #include "driver/arc/arc.h"
 #include "driver/arc/task.h"
 #include "driver/bypass/bypass.h"

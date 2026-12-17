@@ -24,6 +24,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "core/pkg/service/ranger/pb/ranger.pb.h"
+#include "core/pkg/transport/grpc/ranger/ranger.pb.h"
 
 namespace synnax::ranger {
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): one seed per suite,
