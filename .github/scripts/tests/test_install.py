@@ -58,7 +58,7 @@ case "$*" in
         echo "$2" > "$FAKE_DIR/parameters"
         echo command-1
         ;;
-    *"--query Status"*) echo Success ;;
+    *"--query [Status, StatusDetails]"*) echo Success ;;
     *) echo "host output" ;;
 esac
 """

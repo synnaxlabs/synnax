@@ -52,7 +52,14 @@ source "${PREVIEW_ENV:-/etc/synnax-preview.env}"
 : "${PREVIEW_DEVICES_MEMORY:?}"
 
 # One command at a time, so a sweep never removes a preview that up just replaced.
-exec 9> "$PREVIEW_SITES/.lock"
+# notices and ack touch only the notices, so they take their own lock and never wait
+# behind a deploy. A waiting command holds one of the workers of the SSM agent.
+NOTICES_LOCK=$PREVIEW_SITES/.notices.lock
+if [[ ${1:-} == notices || ${1:-} == ack ]]; then
+    exec 9> "$NOTICES_LOCK"
+else
+    exec 9> "$PREVIEW_SITES/.lock"
+fi
 flock 9
 
 # The root password of each preview Core. The sample and the devices seed log in with
@@ -147,7 +154,12 @@ marked_none() { [[ $(cut -d' ' -f2 "$(mark_file "$1")" 2> /dev/null) == none ]];
 NOTICES=$PREVIEW_SITES/notices
 TIME='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 
-notice() { echo "$1 $(date -u +%Y-%m-%dT%H:%M:%SZ) $2" >> "$NOTICES"; }
+notice() {
+    (
+        flock 8
+        echo "$1 $(date -u +%Y-%m-%dT%H:%M:%SZ) $2" >> "$NOTICES"
+    ) 8> "$NOTICES_LOCK"
+}
 
 # Prints the later of deployed time $2 and the last view of pull request $1. A
 # preview's access log changes on each request, so its time is the last view.

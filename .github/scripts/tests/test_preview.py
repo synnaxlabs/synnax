@@ -662,6 +662,7 @@ class TestCap:
         result = host.run("up", "14", "image", "sample")
         assert result.returncode == 0, result.stderr
         assert self.evicted(host) == ["evicted 12"]
+        assert "flock 8" in host.calls()
         assert not host.site(12).exists()
         removed = [c for c in host.docker() if c.startswith("docker rm --force")]
         assert removed == [
@@ -1028,6 +1029,15 @@ class TestNotices:
         result = host.run("ack", "12", AT, "13", AT)
         assert result.returncode == 0, result.stderr
         assert host.notices() == ["12 expired"]
+
+    @pytest.mark.parametrize("args", [("notices",), ("ack", "12", AT)])
+    def test_should_not_wait_for_a_deploy(
+        self, host: Host, args: tuple[str, ...]
+    ) -> None:
+        self.write(host, f"12 {AT} expired")
+        assert host.run(*args).returncode == 0
+        assert (host.sites / ".notices.lock").exists()
+        assert not (host.sites / ".lock").exists()
 
     def test_should_delete_the_file_with_the_last_notice(self, host: Host) -> None:
         self.write(host, f"12 {AT} expired")
