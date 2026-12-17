@@ -36,6 +36,9 @@ CPP_LABELS = {"self-hosted", CPP_POOL}
 # A build bot that also takes C++ jobs.
 BOTH = LABELS | {CPP_POOL}
 C = "ubuntu-cpp-bot-i-0ccc"
+DRIVER_POOL = "ubuntu-driver-bot"
+# A C++ bot, which also takes the Driver jobs.
+CPP_DRIVER = CPP_LABELS | {DRIVER_POOL}
 
 
 def instance(state: str) -> dict:
@@ -829,6 +832,74 @@ class TestScalerBorrow:
         poll = idle_poll() | {"labels": {A: BOTH}, "queued": {CPP_POOL: 1}}
         cycle(s, status={A: IDLE}, **poll)
         assert runner_commands(client) == [True]
+
+
+class TestScalerDriver:
+    """Tests for the Driver jobs, which only the C++ bots take."""
+
+    def step(
+        self,
+        s: Scaler,
+        *,
+        status: dict[str, int] | None = None,
+        found: dict[str, dict] | None = None,
+    ) -> set[str]:
+        """Steps s with one Driver job queued, build runners A and B stopped, and C++
+        runner C offline on a stopped instance unless status and found say otherwise."""
+        return s.step(
+            known={A, B, C},
+            status={A: OFFLINE, B: OFFLINE, C: OFFLINE} | (status or {}),
+            labels={A: BOTH, B: BOTH, C: CPP_DRIVER},
+            queued={DRIVER_POOL: 1},
+            found={
+                "i-0aaa": instance("stopped"),
+                "i-0bbb": instance("stopped"),
+                "i-0ccc": instance("stopped"),
+            }
+            | (found or {}),
+            running=set(),
+        )
+
+    def test_should_start_a_cpp_bot_for_a_driver_job(self, client: Client) -> None:
+        s = scaler(client)
+        self.step(s)
+        assert instance_commands(client, C) == [True]
+        assert started(client) == []
+        assert [
+            "Ubuntu Driver: 1 jobs queued, 0 runners idle or booting, "
+            f"0 instances offline, borrowing {C}"
+        ] in client.written("log")
+
+    def test_should_never_start_a_build_bot_for_a_driver_job(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.held[C] = (LONG_AGO, sy.TimeStamp.now() + sy.TimeSpan.HOUR)
+        self.step(s)
+        assert started(client) == []
+        assert instance_commands(client, C) == []
+
+    def test_should_count_an_idle_cpp_bot_toward_a_driver_job(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(s, status={C: IDLE}, found={"i-0ccc": instance("running")})
+        assert instance_commands(client) == []
+        assert instance_commands(client, C) == []
+
+    def test_should_keep_an_idle_cpp_bot_while_driver_jobs_wait(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        poll: dict[str, Any] = {
+            "known": {C},
+            "labels": {C: CPP_DRIVER},
+            "queued": {DRIVER_POOL: 1},
+            "found": {"i-0ccc": instance("running")},
+            "running": set(),
+        }
+        cycle(s, status={C: IDLE}, **poll)
+        assert runner_commands(client, C) == [True]
 
 
 class TestScalerLog:

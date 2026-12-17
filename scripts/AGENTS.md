@@ -191,7 +191,10 @@ they set the labels of a runner GitHub lists, and register a runner it does not 
 instance's `Name` tag; a new pool needs an entry. The build bots also carry the
 `ubuntu-cpp-bot` label, so they take C++ jobs. Once every C++ instance is up and none is
 on its way down, the scaler starts stopped build bots for the C++ jobs, and an idle
-build bot stays up while C++ jobs wait.
+build bot stays up while C++ jobs wait. The Driver tests ask for `ubuntu-driver-bot`,
+which only the C++ bots carry: a build bot runs half the compiles and cannot build the
+Driver cold within the time limit. That pool has no instances, so its jobs start the
+stopped C++ bots.
 
 `reruns.py` reruns the failed jobs of a run once it completes, when a scaled runner's
 instance went down during its job without a stop from the scaler, such as by a spot

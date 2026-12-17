@@ -386,7 +386,9 @@ class TestInstallCommands:
             ca="Y2E=",
             info=instance("ubuntu-cpp-new"),
         )
-        assert linux[0].endswith("ubuntu-cpp-bot self-hosted,linux,x64,ubuntu-cpp-bot")
+        assert linux[0].endswith(
+            "ubuntu-cpp-bot self-hosted,linux,x64,ubuntu-cpp-bot,ubuntu-driver-bot"
+        )
 
     def test_should_search_every_known_runner_folder(self) -> None:
         _, windows = install_commands(
