@@ -159,7 +159,7 @@ range, pass `time_range=sy.TimeRange(start, end)` in place of `range_key`.
 const rng = await client.ranges.retrieve("Hotfire 12");
 const pressure = await client.channels.retrieve("pressure");
 
-const upload = await client.sift.upload(sift, {
+const upload = await client.sift.upload(environment, {
   asset: "Test stand 1",
   channels: [pressure.key],
   rangeKey: rng.key,
