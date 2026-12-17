@@ -2325,7 +2325,6 @@ Node union on variant {
 				Entry("with a negated empty class", `^[^]a]$`, "[^]"),
 				Entry("with a repeat with no lower bound", `^a{,3}$`, "{"),
 				Entry("with a dash after a class escape", `^[\\p{L}-z]$`, "-z]"),
-				Entry("with a dash before a class escape", `^[a-\\p{L}]$`, `-\p`),
 				Entry("with a dash between class escapes", `^[\\p{L}-\\p{N}]$`, `-\p`),
 			)
 		}

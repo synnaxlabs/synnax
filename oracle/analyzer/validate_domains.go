@@ -1140,8 +1140,6 @@ func patternSyntax(pattern string, unicode bool) string {
 type patternScanner struct {
 	unicode bool
 	inClass bool
-	// classStart is true at the first item of a class.
-	classStart bool
 	// classEscape is true after a \p{...} or \P{...} in a class.
 	classEscape bool
 	// repeatable is true after an item that a repeat can follow.
@@ -1171,7 +1169,7 @@ func (s *patternScanner) next(rest string) (int, string) {
 		if strings.HasPrefix(rest[size:], "]") {
 			return 0, rest[:size+1]
 		}
-		s.inClass, s.classStart, s.repeatable = true, true, false
+		s.inClass, s.repeatable = true, false
 		return size, ""
 	case strings.ContainsRune("*+?{", r):
 		return s.repeat(rest)
@@ -1189,11 +1187,11 @@ func (s *patternScanner) next(rest string) (int, string) {
 }
 
 // classItem is next inside a class. Rust reads [ as a nested class and &&, --, and ~~
-// as set operations. Go reads a - beside a class escape as a literal, which JavaScript
+// as set operations. Go reads a - after a class escape as a literal, which JavaScript
 // and Rust refuse.
 func (s *patternScanner) classItem(rest string, r rune, size int) (int, string) {
-	first, afterEscape := s.classStart, s.classEscape
-	s.classStart, s.classEscape = false, false
+	afterEscape := s.classEscape
+	s.classEscape = false
 	switch {
 	case r == '\\':
 		if size = escapeSize(rest, true, s.unicode); size == 0 {
@@ -1210,9 +1208,7 @@ func (s *patternScanner) classItem(rest string, r rune, size int) (int, string) 
 	case strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "~~") ||
 		strings.HasPrefix(rest, "--"):
 		return 0, rest[:2]
-	case r == '-' && !first && !strings.HasPrefix(rest[1:], "]") &&
-		(afterEscape || strings.HasPrefix(rest[1:], `\p`) ||
-			strings.HasPrefix(rest[1:], `\P`)):
+	case r == '-' && afterEscape && !strings.HasPrefix(rest[1:], "]"):
 		return 0, rest[:min(3, len(rest))]
 	}
 	return size, ""

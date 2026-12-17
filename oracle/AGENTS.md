@@ -345,13 +345,13 @@ rule for one language, so other clients still read a stored value that breaks it
 one for a format that a portable regex cannot state, such as a JSON Pointer or a
 username without invisible characters. A `@go` pattern is any regex Go compiles. A `@ts`
 or `@py` pattern also takes non-ASCII text, a negated class, and `\p{X}` or `\P{X}` for
-a general category other than `C`, `Cn`, and `Cs`. It refuses a `-` beside `\p{X}` in a
-class unless the `-` starts or ends the class. Write a code point as an Oracle string
-escape (`"\u200C"`), which gives the literal character. On an alias or a distinct string
-type, such as `payload.Pointer`, a pattern applies to every field of that type. One
-field can set a pattern for each language. The analyzer rejects a field or type with
-both a portable and a language pattern, and a language pattern on a field or type whose
-type already sets one for that language.
+a general category other than `C`, `Cn`, and `Cs`. It refuses a `-` after `\p{X}` in a
+class unless the `-` ends the class. Write a code point as an Oracle string escape
+(`"\u200C"`), which gives the literal character. On an alias or a distinct string type,
+such as `payload.Pointer`, a pattern applies to every field of that type. One field can
+set a pattern for each language. The analyzer rejects a field or type with both a
+portable and a language pattern, and a language pattern on a field or type whose type
+already sets one for that language.
 
 `{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
 without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such

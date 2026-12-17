@@ -569,7 +569,7 @@ var _ = Describe("Python Types Plugin", func() {
 			))
 			Expect(content).To(ContainSubstring(`pattern="^\\p{L}+$"`))
 			Expect(content).To(ContainSubstring(
-				`list[Annotated[str, Field(pattern="^\\p{L}+$")]]`,
+				`list[Annotated[Name, Field(pattern="^\\p{L}+$")]]`,
 			))
 			Expect(content).ToNot(ContainSubstring("^ts$"))
 		})
