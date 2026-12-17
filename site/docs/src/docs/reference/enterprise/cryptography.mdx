@@ -102,12 +102,10 @@ another location and set `--secrets-key-file`.
 ### Core updates
 
 `synnax update` downloads the Core from the Synnax releases on GitHub, with its
-signature file. It installs the file only when the signature is valid. The signature is
-a minisign signature: Ed25519 over the BLAKE2b-512 hash of the file, and a second
-Ed25519 signature over a trusted comment that must name the file. The Core trusts one
-public key, `7B5E66A4F279E515`. It also downloads the `.mldsa` file of the release and
-checks its ML-DSA-87 statement, which signs the name, the version, and the SHA-512 hash
-of the file. Both signatures must be valid. The status is hybrid.
+`.ed25519` and `.mldsa` files. Each holds a statement of the name, the version, and the
+SHA-512 hash of the file: one signed with Ed25519, one signed with ML-DSA-87. The Core
+installs the file only when both signatures are valid. It does not read the minisign
+`.sig` file, which releases keep for older Cores. The status is hybrid.
 
 <Divider.Divider x />
 
@@ -149,12 +147,12 @@ does not encrypt this file.
 
 ## Release signatures
 
-| Release files                                                | Algorithm and parameters                                                                                                                                                                                                                                                                          | Status     |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| Core, Driver, Console, and Desktop                           | minisign: Ed25519 over the BLAKE2b-512 hash of each file. One signing key signs all four. And an ML-DSA-87 statement of the name, version, and SHA-512 hash of each file: a `.mldsa` file for the Core and the Driver, and `ml_dsa_signature` in the update manifest for the Console and Desktop. | Hybrid.    |
-| Windows Core, Driver, Console, Synnax Desktop, and installer | Authenticode, through Azure code signing. Microsoft sets the algorithm.                                                                                                                                                                                                                           | Classical. |
-| macOS binaries and apps                                      | Apple code signing. Apple sets the algorithm.                                                                                                                                                                                                                                                     | Classical. |
-| npm and PyPI packages                                        | Provenance attestations, signed through Sigstore.                                                                                                                                                                                                                                                 | Classical. |
+| Release files                                                | Algorithm and parameters                                                                                                                                                                                                                                                                                                                                             | Status     |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Core, Driver, Console, and Desktop                           | minisign: Ed25519 over the BLAKE2b-512 hash of each file. One signing key signs all four. And a statement of the name, version, and SHA-512 hash of each file, signed with Ed25519 and with ML-DSA-87: `.ed25519` and `.mldsa` files for the Core and the Driver, and `ed25519_signature` and `ml_dsa_signature` in the update manifest for the Console and Desktop. | Hybrid.    |
+| Windows Core, Driver, Console, Synnax Desktop, and installer | Authenticode, through Azure code signing. Microsoft sets the algorithm.                                                                                                                                                                                                                                                                                              | Classical. |
+| macOS binaries and apps                                      | Apple code signing. Apple sets the algorithm.                                                                                                                                                                                                                                                                                                                        | Classical. |
+| npm and PyPI packages                                        | Provenance attestations, signed through Sigstore.                                                                                                                                                                                                                                                                                                                    | Classical. |
 
 <Divider.Divider x />
 
