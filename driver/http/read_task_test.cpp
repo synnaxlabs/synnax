@@ -1756,14 +1756,12 @@ TEST(HTTPReadTask, ConfigureReadsStoredServer) {
     EXPECT_NE(res.task, nullptr);
 }
 
-/// @brief it should keep running when two responses have the same time, which the Core
-/// refuses to store twice.
-TEST(HTTPReadTask, KeepsRunningWhenResponseTimeRepeats) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {route("/a", R"({"time": 1700000000, "value": 1.5})")},
-        }
-    );
+/// @brief it should keep running when the time of a response goes back, which the Core
+/// refuses to store.
+TEST(HTTPReadTask, KeepsRunningWhenResponseTimeGoesBack) {
+    auto time_route = route("/a", R"({"time": 1699996400, "value": 2.5})");
+    time_route.first_bodies = {R"({"time": 1700000000, "value": 1.5})"};
+    testutil::Server server(testutil::ServerConfig{.routes = {time_route}});
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -1868,6 +1866,51 @@ TEST(HTTPReadTask, WarnsWhileResponseTimeGoesBack) {
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty()) << res.warning.description;
     ASSERT_EQ(restarted.at<x::telem::Timestamp>(ep.index.key, 0), now - x::telem::HOUR);
+}
+
+/// @brief it should name the index channels of every endpoint whose time went back in
+/// one warning.
+TEST(HTTPReadTask, NamesEveryIndexWhoseTimeGoesBack) {
+    std::vector<testutil::Route> routes;
+    for (const auto *path: {"/a", "/b"}) {
+        auto &r = routes.emplace_back(route(path, R"({"time": 1699996400})"));
+        r.first_bodies = {R"({"time": 1700000000})"};
+    }
+    testutil::Server server(testutil::ServerConfig{.routes = routes});
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    auto time = field<synnax::icd::TimestampJSONField>("/time");
+    time.time_format = "unix_sec";
+    const auto create = [&](const std::string &path) {
+        return create_message_endpoint(
+            client,
+            path,
+            synnax::icd::JSONPayload{.fields = {time}},
+            {x::telem::TIMESTAMP_T},
+            0
+        );
+    };
+    const auto a = create("/a");
+    const auto b = create("/b");
+    const auto [source, processor] = make_source(
+        client,
+        create_config({a, b}),
+        server.base_url()
+    );
+    x::breaker::Breaker breaker(x::breaker::Config{.name = "test"});
+    breaker.start();
+    x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(breaker, fr).error);
+    const auto res = source->read(breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(
+        res.warning.description,
+        "The time of " + a.index.name + ", " + b.index.name +
+            " stopped or went back. Samples use the clock of the Driver until it moves "
+            "on. Check the clock of the device."
+    );
 }
 
 /// @brief it should fail to configure a task whose server does not exist.

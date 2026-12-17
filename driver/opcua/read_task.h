@@ -498,15 +498,18 @@ protected:
             for (std::size_t j = 0; j < values.size(); ++j) {
                 if (this->cfg.indexes[j] != idx) continue;
                 if constexpr (std::is_same_v<T, x::telem::SampleValue>)
-                    common::DeviceClock::append(read, x::telem::Series(*values[j]));
+                    common::DeviceClock::append(
+                        read,
+                        x::telem::Series(values[j].value())
+                    );
                 else
-                    common::DeviceClock::append(read, *values[j]);
+                    common::DeviceClock::append(read, values[j].value());
             }
             if (clock.repeats(read)) {
                 skipped.insert(idx);
                 continue;
             }
-            auto &times = *values[i];
+            auto &times = values[i].value();
             const auto stamp = [&](const x::telem::Timestamp device) {
                 return clock.stamp(device, arrival);
             };

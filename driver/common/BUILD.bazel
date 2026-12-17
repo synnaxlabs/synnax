@@ -81,6 +81,7 @@ cc_test(
         "write_task_test.cpp",
     ],
     deps = [
+        ":device_clock",
         ":testutil",
         "//client/cpp/testutil",
         "//driver/common",

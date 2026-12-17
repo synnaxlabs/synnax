@@ -50,7 +50,8 @@ inline void
 add_stalled_clocks(Warning &warning, const std::vector<std::string> &indexes) {
     if (indexes.empty()) return;
     if (warning.empty()) warning.message = "Device time not advancing";
-    if (!warning.description.empty()) warning.description += " ";
+    if (auto &text = warning.description; !text.empty())
+        text += text.back() == '.' ? " " : ". ";
     warning.description += "The time of " + x::strings::join(indexes, ", ") +
                            " stopped or went back. Samples use the clock of the "
                            "Driver until it moves on. Check the clock of the device.";

@@ -64,6 +64,14 @@ TEST(StalledClocks, AddsToWarning) {
     );
 }
 
+/// @brief it should end the description of a warning that is there before its own.
+TEST(StalledClocks, EndsDescriptionOfWarning) {
+    Warning warning{.message = "Failed to read some data", .description = "a: bad"};
+    add_stalled_clocks(warning, {"time"});
+    EXPECT_TRUE(warning.description.starts_with("a: bad. The time of time stopped"))
+        << warning.description;
+}
+
 /// @brief it should show a license warning at once.
 TEST(CoreWarning, ShowsLicenseAtOnce) {
     const auto w = core_warning(

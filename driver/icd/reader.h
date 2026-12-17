@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -149,11 +150,11 @@ public:
     /// value, or a later time when that value is not after the last one, as
     /// common::DeviceClock gives it. It and the channels it indexes take no sample when
     /// their values are all equal to those of the last read of the message. Every other
-    /// index channel takes received. An index channel and the
-    /// channels it indexes take no sample when the multiplexors of payload select none
-    /// of their fields, or when the decoder cannot decode one of their fields. A
-    /// virtual channel whose field the decoder cannot decode takes no sample. failures
-    /// lists the fields that the decoder could not decode.
+    /// index channel takes received. An index channel and the channels it indexes take
+    /// no sample when the multiplexors of payload select none of their fields, or when
+    /// the decoder cannot decode one of their fields. A virtual channel whose field the
+    /// decoder cannot decode takes no sample. failures lists the fields that the
+    /// decoder could not decode.
     /// @param cap the capacity of each series that read adds to fr. A series that fr
     /// already holds for a channel takes the sample instead, and must have room for it.
     /// @param nan_filled true when a field on a float channel that the decoder cannot

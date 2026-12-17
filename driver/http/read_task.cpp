@@ -13,9 +13,11 @@
 #include <map>
 #include <set>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "client/cpp/http/json.gen.h"
 #include "x/cpp/strings/strings.h"
@@ -281,8 +283,10 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
         };
     } else if (!overrun.empty())
         res.warning = {.message = "Falling behind poll rate", .description = overrun};
+    std::vector<std::string> stalled;
     for (const auto &reader: this->readers.endpoints)
-        common::add_stalled_clocks(res.warning, reader.stalled());
+        std::ranges::copy(reader.stalled(), std::back_inserter(stalled));
+    common::add_stalled_clocks(res.warning, stalled);
     return res;
 }
 

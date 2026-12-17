@@ -495,9 +495,9 @@ TEST_F(TestReadTask, testBasicReadTask) {
     ASSERT_GE(fr.at<x::telem::Timestamp>(this->index_channel.key, 0), start);
 }
 
-/// @brief it should keep running when two reads of a time node give the same time,
-/// which the Core refuses to store twice.
-TEST_F(TestReadTask, testKeepsRunningWhenNodeTimeRepeats) {
+/// @brief it should keep running when the time of a node goes back, which the Core
+/// refuses to store.
+TEST_F(TestReadTask, testKeepsRunningWhenNodeTimeGoesBack) {
     UA_DateTime time = UA_DateTime_fromUnixTime(1700000000);
     UA_Variant value;
     UA_Variant_setScalar(&value, &time, &UA_TYPES[UA_TYPES_DATETIME]);
@@ -535,12 +535,32 @@ TEST_F(TestReadTask, testKeepsRunningWhenNodeTimeRepeats) {
             std::move(task_cfg)
         )
     );
+    const auto plc = ASSERT_NIL_P(
+        connection::connect(
+            connection::from_server(stored.connection),
+            {},
+            "[test.time] "
+        )
+    );
     rt.start("start_cmd", this->cancel);
-    std::this_thread::sleep_for(std::chrono::seconds(1));
+    for (int i = 0; i < 20; i++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        time -= UA_DATETIME_SEC;
+        ASSERT_EQ(
+            UA_Client_writeValueAttribute(
+                plc.get(),
+                UA_NODEID_STRING(1, const_cast<char *>("TestTime")),
+                &value
+            ),
+            UA_STATUSCODE_GOOD
+        );
+    }
     rt.stop("stop_cmd", true);
-    for (const auto &status: this->ctx->snapshot())
+    for (const auto &status: this->ctx->snapshot()) {
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR)
             << status.message << ": " << status.description;
+        EXPECT_NE(status.message, "Received bad values") << status.description;
+    }
 }
 
 /// @brief it should stamp each sample of a block after the last one, write nothing for
