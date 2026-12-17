@@ -11,6 +11,7 @@ package cesium
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/resource"
@@ -97,9 +98,9 @@ func (w *Writer) fail(err error) error {
 // waits until the stamps of its commits against the stored stamps of its clock are
 // durable, and ends with an error that wraps ctx.Err() when ctx ends first: its commits
 // then stay visible, and a later call syncs them. When Run stops first, the wait ends
-// with an error that wraps ErrDBClosed, and the sync takes those commits back. On the
-// old layout, it persists the index of each channel that the writer stores, and syncs
-// no file.
+// with an error that wraps ErrDBClosed, and the sync takes those commits back. It syncs
+// every group, also after one that fails, and joins their errors. On the old layout, it
+// persists the index of each channel that the writer stores, and syncs no file.
 func (w *Writer) Sync(ctx context.Context) error {
 	w.guard.check()
 	w.lock.Lock()
@@ -110,7 +111,19 @@ func (w *Writer) Sync(ctx context.Context) error {
 	if len(w.groups) == 0 {
 		return w.fail(w.idx.persist())
 	}
-	return w.eachGroup(func(g *logWriter) error { return g.sync(ctx) })
+	// A group that fails does not keep the groups after it from turning durable.
+	var ended, failed error
+	for _, g := range w.groups {
+		if err := g.sync(ctx); waitEnded(err) {
+			ended = errors.Join(ended, err)
+		} else {
+			failed = errors.Join(failed, err)
+		}
+	}
+	if failed != nil {
+		return w.fail(errors.Join(failed, ended))
+	}
+	return ended
 }
 
 // SyncClock makes the commits of the writer on clock durable, as Sync does for every
@@ -247,7 +260,8 @@ func (w *Writer) Close(ctx context.Context) error {
 // held that returns true skips at once. Otherwise, Write calls skip again under the
 // lock of the channel's claim. A nil skip skips nothing. An auto commit that syncs ends
 // as Sync does when ctx ends in the wait for stamps: Write returns the written frame
-// with the error, and its commit stays visible.
+// with the error, and its commit stays visible. A frame that one group refuses stores
+// no sample in any group.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -280,7 +294,7 @@ func (w *Writer) Write(
 }
 
 // writeGroups writes fr as Write does. Each step runs for every group before the next
-// one, so a frame that one group refuses changes no group.
+// one, so a frame that one group refuses stores no sample in any group.
 func (w *Writer) writeGroups(
 	ctx context.Context,
 	fr Frame,
@@ -375,7 +389,8 @@ func (w *Writer) commitGroups(
 // the old layout, after a write that skipped a channel and landed in no channel, the
 // next commit commits nothing, unless a later write landed in a channel. A Commit that
 // syncs ends as Sync does when ctx ends in the wait for stamps: its commit stays
-// visible.
+// visible, and the groups after it still commit. When the commit of a group fails, the
+// groups before it stay committed, and the groups after it do not commit.
 //
 // On the old layout, a writer of data channels without their clock commits nothing
 // while the clock stamps none of its samples yet. When the clock stamps only the first
@@ -445,10 +460,12 @@ func (w *Writer) Commit(
 // theirs. When the clock has stamps to commit and skip holds it, no channel ends. It
 // returns true when the clock keeps its domain for skip. A nil skip skips nothing. A
 // commit that syncs ends as Sync does when ctx ends in the wait for stamps: its commit
-// stays visible.
+// stays visible. On the pointer log layout, clocks limit the end to the groups of
+// those clocks, and the other groups neither commit nor end.
 func (w *Writer) EndDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
+	clocks ...ChannelKey,
 ) (bool, error) {
 	w.guard.check()
 	w.lock.Lock()
@@ -460,6 +477,9 @@ func (w *Writer) EndDomain(
 	if len(w.groups) > 0 {
 		var partial bool
 		if err := w.eachGroup(func(g *logWriter) error {
+			if len(clocks) > 0 && !slices.Contains(clocks, g.clock) {
+				return nil
+			}
 			kept, err := g.endStretch(ctx, skip)
 			partial = partial || kept
 			return err

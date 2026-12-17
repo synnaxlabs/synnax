@@ -35,6 +35,11 @@ import (
 type session struct {
 	branch
 	ws []*clockWriter
+	// w is the shared writer of the session, through which it writes every clock, or
+	// nil when each handle holds an own writer.
+	w *cesium.Writer
+	// route maps each key of a handle, and the clock of each handle, to the handle.
+	route map[cesium.ChannelKey]*clockWriter
 	// clocks splits each written frame by handle. It is nil with one handle.
 	clocks *clocks
 	ts     *cesium.DB
@@ -77,15 +82,29 @@ type session struct {
 
 func (s *Service) newSession(
 	ws []*clockWriter,
+	shared *cesium.Writer,
 	cfg Config,
 	autoIndex *indexStamper,
 	g *gates,
 	leased leasedChannels,
 	releaseStored func(),
 ) *session {
+	route := make(map[cesium.ChannelKey]*clockWriter, len(ws))
+	for _, c := range ws {
+		route[c.clock] = c
+		for _, key := range c.member.keys {
+			route[key] = c
+		}
+	}
+	var clocks *clocks
+	if shared == nil {
+		clocks = newClocks(ws)
+	}
 	return &session{
 		ws:              ws,
-		clocks:          newClocks(ws),
+		w:               shared,
+		route:           route,
+		clocks:          clocks,
 		ts:              s.cfg.TS,
 		gates:           g,
 		controls:        s.controls,
@@ -118,18 +137,22 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	}, o.Signal...)
 }
 
-// close releases the control of the session, leaves its shared clocks, and releases its
-// hold on the leased virtual channels, then closes its own Cesium writers, and then
-// releases its holds on the clocks and on the stored channels. Of the other sessions,
-// only one that locks the entry of a clock that an own writer writes waits on the
-// persist of the close. It returns the first error of the session or of its Cesium
-// writers, and otherwise cause.
+// close releases the control of the session and closes its shared writer, which leaves
+// its clocks, then releases its hold on the leased virtual channels, closes its own
+// Cesium writers, and releases its holds on the clocks and on the stored channels. The
+// shared writer closes under the locks of the clocks, so the other sessions on them
+// wait on the persist of the close. Of the other sessions of a session with own
+// writers, only one that locks the entry of a clock that an own writer writes waits on
+// it. It returns the first error of the session or of its Cesium writers, and
+// otherwise cause.
 func (s *session) close(ctx context.Context, cause error) error {
 	unlock := lockEntries(s.ws)
 	lost := s.lost()
+	var err error
+	if s.w != nil {
+		err = closeShared(ctx, s.ws, s.w, s.lacks)
+	}
 	transfers := s.gates.release()
-	err := leaveClocks(ctx, s.ws)
-	followAll(ctx, s.ts, s.ws)
 	unlock()
 	s.controls.notify(transfers)
 	if s.release != nil {
@@ -181,9 +204,7 @@ func (s *session) exec(
 	case CommandSetAuthority:
 		var transfers []transfer
 		unlock := lockEntries(s.ws)
-		if transfers, err = s.gates.setAuthority(req.Config); err == nil {
-			followAll(ctx, s.ts, s.ws)
-		}
+		transfers, err = s.gates.setAuthority(req.Config)
 		unlock()
 		if err != nil {
 			return 0, false, err
@@ -250,6 +271,9 @@ func (s *session) writeClocks(
 	ctx context.Context,
 	st cesium.Frame,
 ) (cesium.Frame, bool, error) {
+	if s.w != nil {
+		return s.writeShared(ctx, st)
+	}
 	var refused bool
 	if s.clocks == nil {
 		for _, w := range s.ws {
@@ -282,20 +306,10 @@ func (s *session) writeClock(
 	w *clockWriter,
 	fr cesium.Frame,
 ) (cesium.Frame, bool, error) {
-	var (
-		refused bool
-		err     error
-	)
 	if w.deferred != nil && holdsSamples(fr, w.clock) {
-		fr, refused, err = s.switchClock(ctx, w, fr)
-	} else {
-		fr, refused, err = w.Write(ctx, fr, s.gates.skipWrite, s.gates.drain)
+		return s.switchClock(ctx, w, fr)
 	}
-	if err != nil || !s.autoCommit || !w.shares {
-		return fr, refused, err
-	}
-	_, commitRefused, err := w.Commit(ctx, s.lacks)
-	return fr, refused || commitRefused, err
+	return w.Write(ctx, fr, s.gates.skipWrite, s.gates.drain)
 }
 
 // switchClock writes fr, which holds samples of the clock of c, through the own writer
@@ -303,12 +317,9 @@ func (s *session) writeClock(
 // too. At the first such write, the session enters the control of the clock at the
 // highest authority of its data channels on it. While the session does not lead the
 // clock, or lacked control of it when the write read control, the write is refused,
-// nothing frees the clock, and the session reads control again at its next write of the
-// clock. When it leads, the writer of the clock commits the samples of its owner and
-// closes, and the own writer takes the clock, as one event under the lock of the
-// clock's entry, so no other session writes or opens the clock between them. A session
-// that only persists syncs the writers of the clock instead, and does not close them. A
-// switch that fails fails the session, whose close gives the clock to its next leader.
+// and the session reads control again at its next write of the clock. The take runs
+// under the lock of the clock's entry, so no other session writes or opens the clock
+// during it. A switch that fails fails the session.
 func (s *session) switchClock(
 	ctx context.Context,
 	c *clockWriter,
@@ -316,11 +327,10 @@ func (s *session) switchClock(
 ) (cesium.Frame, bool, error) {
 	e := c.entry
 	// A session with no gates reads control with no wait, so it takes the clock under
-	// the lock of its join. A close of a writer of the clock that the join waited for
-	// then leaves the entry only after the take synced it.
+	// the lock of its join.
 	if c.skipLacked == nil {
 		e.mu.Lock()
-		transfers, err := s.joinClock(ctx, c)
+		transfers, err := s.joinClock(c)
 		var refused bool
 		if err == nil {
 			fr, refused, err = c.takeClock(ctx, s.mode, fr, s.gates.skipWrite)
@@ -329,19 +339,8 @@ func (s *session) switchClock(
 		s.controls.notify(transfers)
 		return fr, refused, err
 	}
-	// An own writer of the clock that closed before the join can leave the entry
-	// between the two holds, so the take also syncs those that the join saw.
-	if !s.gates.group(channel.Key(c.clock)).written {
-		e.mu.Lock()
-		transfers, err := s.joinClock(ctx, c)
-		if err == nil {
-			c.joined = e.closedOwn()
-		}
-		e.mu.Unlock()
-		s.controls.notify(transfers)
-		if err != nil {
-			return fr, false, err
-		}
+	if err := s.lockedJoin(c); err != nil {
+		return fr, false, err
 	}
 	skip, err := c.readWrite(ctx, s.gates.skipWrite, s.gates.drain)
 	if err != nil {
@@ -352,16 +351,28 @@ func (s *session) switchClock(
 	return c.takeClock(ctx, s.mode, fr, skip)
 }
 
+// lockedJoin joins the clock of c under the lock of its entry, as joinClock does, and
+// notifies the transfers of the join.
+func (s *session) lockedJoin(c *clockWriter) error {
+	if s.gates.group(channel.Key(c.clock)).written {
+		return nil
+	}
+	c.entry.mu.Lock()
+	transfers, err := s.joinClock(c)
+	c.entry.mu.Unlock()
+	s.controls.notify(transfers)
+	return err
+}
+
 // joinClock makes the session a writer of the clock of c at its first write of the
 // clock, and returns the transfers of the join. The caller holds the entry's lock.
-func (s *session) joinClock(ctx context.Context, c *clockWriter) ([]transfer, error) {
+func (s *session) joinClock(c *clockWriter) ([]transfer, error) {
 	if s.gates.group(channel.Key(c.clock)).written {
 		return nil, nil
 	}
 	transfers, err := s.gates.join(*c.deferred, nil)
 	if err == nil {
 		c.member.keys = append(c.member.keys, c.clock)
-		c.entry.follow(ctx, s.ts)
 	}
 	return transfers, err
 }
@@ -387,6 +398,9 @@ func (s *session) split(fr frame.Frame) (stored, leased frame.Frame) {
 // latest end of the clocks, and true with a zero end when the session lacked control of
 // a channel with samples to commit.
 func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
+	if s.w != nil {
+		return s.commitShared(ctx)
+	}
 	var (
 		end     = telem.TimeStampMin
 		refused bool
@@ -413,12 +427,15 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 // clock, or when a clock keeps its domain because the session lacks control of one of
 // its channels.
 func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, error) {
+	if s.w != nil {
+		return s.endShared(ctx, indexes)
+	}
 	authorized := true
 	for _, w := range s.ws {
 		if !slices.Contains(indexes, channel.Key(w.clock)) {
 			continue
 		}
-		ended, err := w.EndDomain(ctx, s.mode, s.lacks, s.gates.endsDomain)
+		ended, err := w.EndDomain(ctx, s.lacks, s.gates.endsDomain)
 		if err != nil {
 			return false, s.fail(err)
 		}
@@ -443,6 +460,9 @@ func (s *session) maybeSync(ctx context.Context) error {
 			return nil
 		}
 		s.lastSync = now
+	}
+	if s.w != nil {
+		return s.syncShared(ctx)
 	}
 	for _, w := range s.ws {
 		if err := w.Sync(ctx); err != nil {
