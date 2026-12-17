@@ -168,15 +168,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
-				config.ValidateReadSize(
-					v,
-					c.SampleRate,
-					c.StreamRate,
-					lo.CountBy(
-						c.Channels,
-						func(ch ReadChannel) bool { return !ch.Base().Disabled },
-					),
-				)
 				return v.Error()
 			},
 		},

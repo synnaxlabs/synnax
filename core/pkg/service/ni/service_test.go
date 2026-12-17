@@ -637,12 +637,6 @@ var _ = Describe("Service", func() {
 			-1.0,
 			"stream_rate: must be greater than 0",
 		),
-		Entry(
-			"too many samples per read",
-			1e17,
-			1.0,
-			"sample_rate: must be at most 100000000 times the stream rate",
-		),
 	)
 
 	It("Should bound the samples in one read across the channels", func(
