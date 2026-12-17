@@ -2354,6 +2354,41 @@ protected:
         fr.emplace(2, x::telem::Series(value));
         return fr;
     }
+
+    /// @returns a segment header for the float channels 1, 2, and 3, where channel 2
+    /// is the index of channel 3.
+    [[nodiscard]] static SegmentHeader trio_header() {
+        return fixed_header({
+            .cluster = x::uuid::create(),
+            .channels = {1, 2, 3},
+            .indexes = {0, 0, 2},
+            .data_types =
+                {x::telem::FLOAT32_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+        });
+    }
+
+    /// @returns stamped(value) with value on channels 2 and 3 too.
+    [[nodiscard]] static x::telem::Frame trio_frame(const float value) {
+        auto fr = stamped(value);
+        for (const synnax::channel::Key key: {2, 3}) {
+            auto series = x::telem::Series(value);
+            series.time_range = {stamp(value), stamp(value) + x::telem::TimeSpan(1)};
+            fr.emplace(key, std::move(series));
+        }
+        return fr;
+    }
+
+    /// @returns a filter that drops channel 2 while dropping is true.
+    [[nodiscard]] static Filter
+    drop_second_while(const std::shared_ptr<std::atomic<bool>> &dropping) {
+        return [dropping](const x::telem::Frame &fr) {
+            x::telem::Frame out;
+            for (auto [key, series]: fr)
+                if (key != 2 || !dropping->load())
+                    out.emplace(key, series.shallow_copy());
+            return out;
+        };
+    }
 };
 
 /// @brief it should store its queue in the spool when it stops during a backoff.
@@ -3392,6 +3427,101 @@ TEST_F(ForwarderSpoolTest, SpoolsTheChannelsItsFilterDrops) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1}));
     ASSERT_EQ(this->dropped(), (std::vector<std::vector<std::uint32_t>>{{2}, {2}}));
+}
+
+/// @brief it should spool with a frame that it queued while the Core was reachable the
+/// channels that its filter dropped, once the Core is lost.
+TEST_F(ForwarderSpoolTest, SpoolsTheChannelsItsFilterDropsFromAQueuedFrame) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = pair_header(),
+         .filter = drop_second()}
+    );
+    ASSERT_NIL(forwarder.write(pair_frame(0)));
+    server->await_started(1);
+    ASSERT_NIL(forwarder.write(pair_frame(1)));
+    server->lose();
+    ASSERT_NIL(forwarder.close());
+    const auto spooled = this->spooled();
+    ASSERT_NE(std::ranges::find(spooled, 1.0F), spooled.end());
+    const auto dropped = this->dropped();
+    ASSERT_EQ(dropped.size(), spooled.size());
+    for (const auto &d: dropped)
+        ASSERT_EQ(d, std::vector<std::uint32_t>{2});
+}
+
+/// @brief it should spool with each frame the channels that the control state did not
+/// let the task write, both from its queue and from a spill.
+TEST_F(ForwarderSpoolTest, SpoolsTheChannelsARoutedWriteDidNotKeep) {
+    const auto server = std::make_shared<StuckFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .spool = this->spool,
+         .segment_header = pair_header()}
+    );
+    for (int i = 0; i < 10; i++) {
+        const auto value = static_cast<float>(i);
+        x::telem::Frame kept;
+        kept.emplace(1, x::telem::Series(value));
+        ASSERT_NIL(forwarder.write(
+            pair_frame(value),
+            ::driver::control::Routed{.checked = true, .kept = std::move(kept)}
+        ));
+    }
+    ASSERT_NIL(forwarder.close());
+    auto spooled = this->spooled();
+    std::ranges::sort(spooled);
+    ASSERT_EQ(spooled, (std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    for (const auto &dropped: this->dropped())
+        ASSERT_EQ(dropped, std::vector<std::uint32_t>{2});
+}
+
+/// @brief it should send an outage through backlog writers on the channels that the
+/// authority filter kept, open a new one when they change, and drop and count the
+/// samples of a channel whose index the filter dropped.
+TEST_F(ForwarderSpoolTest, SendsWholeGroupsOfAnOutageThroughTheBacklogWriter) {
+    const auto server = factory({freighter::UNREACHABLE});
+    const auto dropping = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = trio_header(),
+         .filter = drop_second_while(dropping)}
+    );
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
+    ASSERT_NIL(forwarder.write(trio_frame(0)));
+    *dropping = true;
+    for (int i = 1; i < 3; i++)
+        ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->persisted->size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persist_only_configs.size(), 2);
+    ASSERT_EQ(
+        server->persist_only_configs.at(0).channels,
+        (std::vector<synnax::channel::Key>{1, 2, 3})
+    );
+    ASSERT_EQ(
+        server->persist_only_configs.at(1).channels,
+        std::vector<synnax::channel::Key>{1}
+    );
+    ASSERT_EQ(server->persisted->at(0).size(), 3);
+    for (int i = 1; i < 3; i++)
+        ASSERT_EQ(
+            *server->persisted->at(i).channels,
+            std::vector<synnax::channel::Key>{1}
+        );
+    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, 2);
+    ASSERT_EQ(this->spooled(), std::vector<float>{});
 }
 
 /// @brief it should spool the frames queued before an authority change with the
@@ -5571,6 +5701,35 @@ TEST_F(ForwarderSpoolTest, SpillsTheChannelsItsFilterDrops) {
     ASSERT_EQ(spooled, (std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
     for (const auto &dropped: this->dropped())
         ASSERT_EQ(dropped, std::vector<std::uint32_t>{2});
+}
+
+/// @brief it should send a spill whose frames lack channels that the authority filter
+/// dropped through the backlog writer, which drops and counts the samples of a channel
+/// whose index the filter dropped, and not through the live writer.
+TEST_F(ForwarderSpoolTest, SendsASpillWithDroppedChannelsThroughTheBacklogWriter) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .spool = this->spool,
+         .segment_header = trio_header(),
+         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    constexpr int frames = 20;
+    ASSERT_NIL(forwarder.write(trio_frame(0)));
+    server->await_started(1);
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+    server->allow(frames);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    ASSERT_NIL(forwarder.close());
+    const auto persisted = server->persisted_values().size();
+    ASSERT_GT(persisted, 0);
+    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, persisted);
+    ASSERT_EQ(forwarder.dropped().total(), persisted);
+    ASSERT_TRUE(this->spool->segments().empty());
 }
 
 /// @brief it should keep the spilled frames when only the disk sync of the spill
