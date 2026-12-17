@@ -350,24 +350,34 @@ type Ends struct {
 }
 
 // ends returns the ends of the range from start to end in c, and false when no durable
-// pointer of c lies in the range.
-func (c *keyEntry) ends(start, end telem.TimeStamp) (Ends, bool) {
+// pointer of c lies in the range. With pre, the records of pre stand for the segments
+// that a part holds.
+func (c *keyEntry) ends(start, end telem.TimeStamp, pre *Preload) (Ends, bool) {
 	e, found := Ends{Key: c.key}, false
-	for _, seg := range c.segs {
-		for _, p := range seg.dur.pointers.All() {
-			if p.First >= end || p.Last < start {
-				continue
-			}
-			found = true
-			if p.First < start {
-				e.Left = &Edge{Segment: seg.vis, Pointer: p}
-			}
-			if p.Last >= end {
-				e.Right = &Edge{Segment: seg.vis, Pointer: p}
-			}
-		}
+	for seg, ptrs := range c.stored(pre) {
+		found = e.add(seg, ptrs, start, end) || found
 	}
 	return e, found
+}
+
+// add sets the ends of e to the pointers of ptrs, the durable pointers of seg, that
+// hold start or end, and reports whether one of ptrs lies in the range from start to
+// end.
+func (e *Ends) add(seg Segment, ptrs Pointers, start, end telem.TimeStamp) bool {
+	found := false
+	for _, p := range ptrs.All() {
+		if p.First >= end || p.Last < start {
+			continue
+		}
+		found = true
+		if p.First < start {
+			e.Left = &Edge{Segment: seg, Pointer: p}
+		}
+		if p.Last >= end {
+			e.Right = &Edge{Segment: seg, Pointer: p}
+		}
+	}
+	return found
 }
 
 // pending returns the writer of the first visible pointer of c that reaches the range
@@ -399,20 +409,27 @@ func (s *State) pending(
 	return nil, span{}, false
 }
 
-// addStamps sets the Stamps of e, when e is not nil.
-func (s *State) addStamps(e *Edge) {
+// addStamps sets the Stamps of e, when e is not nil. It takes the records of the clock
+// in parts over the whole pointer of e, which can pass the deleted range, from pre. It
+// sets pre.missing when pre lacks them.
+func (s *State) addStamps(pre *preloads, e *Edge) {
 	if e == nil {
 		return
 	}
 	p := e.Pointer
+	clock := s.core.channels[e.Segment.Clock]
+	records, ok := pre.of(clock, p.First, p.Last)
+	if !ok {
+		return
+	}
 	from := p.Alignment.SampleIndex()
 	to := from + p.Samples
-	for _, seg := range s.core.channels[e.Segment.Clock].segs {
-		for _, q := range seg.dur.pointers.All() {
+	for seg, ptrs := range clock.stored(records) {
+		for _, q := range ptrs.All() {
 			first := q.Alignment.SampleIndex()
 			if q.Alignment.DomainIndex() == p.Alignment.DomainIndex() &&
 				first < to && first+q.Samples > from {
-				e.Stamps = append(e.Stamps, Ref{Segment: seg.vis, Pointer: q})
+				e.Stamps = append(e.Stamps, Ref{Segment: seg, Pointer: q})
 			}
 		}
 	}
@@ -427,6 +444,8 @@ type Delete struct {
 	s    *State
 	done chan error
 	c    *claim
+	// pre holds the preloads of the begin in progress.
+	pre preloads
 	// claimed holds the entry of each key that c claims.
 	claimed []*keyEntry
 	// logged is the first Tombstone of the entry of the delete, which the owner matches
@@ -456,6 +475,8 @@ func (r *beginDeleteRequest) run(s *State) {
 	}
 	last := r.end - 1
 	entries := make([]*keyEntry, 0, len(r.keys))
+	pres := make([]*Preload, 0, len(r.keys))
+	users := map[uint32][]Segment{}
 	for _, key := range r.keys {
 		ch := s.core.channels[key]
 		if ch == nil {
@@ -493,21 +514,38 @@ func (r *beginDeleteRequest) run(s *State) {
 			)
 			return
 		}
-		entries = append(entries, ch)
+		pl, _ := r.d.pre.of(ch, r.start, last)
+		entries, pres = append(entries, ch), append(pres, pl)
+		s.core.addUsers(users, &r.d.pre, ch, r.start, last)
 	}
 	if r.released = inFlight(entries); r.released != nil {
 		r.d.done <- nil
 		return
 	}
-	for _, ch := range entries {
-		ch.claims = append(ch.claims, r.d.c)
-		if e, ok := ch.ends(r.start, r.end); ok {
-			s.addStamps(e.Left)
-			s.addStamps(e.Right)
-			r.d.Ends = append(r.d.Ends, e)
+	var ends []Ends
+	if !r.d.pre.missing {
+		for i, ch := range entries {
+			if e, ok := ch.ends(r.start, r.end, pres[i]); ok {
+				s.addStamps(&r.d.pre, e.Left)
+				s.addStamps(&r.d.pre, e.Right)
+				ends = append(ends, e)
+			}
 		}
 	}
-	r.d.claimed = entries
+	if r.d.pre.missing {
+		r.d.done <- errMissing
+		return
+	}
+	for i, ch := range entries {
+		ch.claims = append(ch.claims, r.d.c)
+		if pres[i] != nil {
+			s.core.putBack(ch, pres[i].Segments)
+		}
+	}
+	for key, records := range users {
+		s.core.putBack(s.core.channels[key], records)
+	}
+	r.d.Ends, r.d.claimed = ends, entries
 	r.d.done <- nil
 }
 
@@ -542,10 +580,12 @@ func (s *State) BeginDelete(
 	}
 	for {
 		r := &beginDeleteRequest{d: d, keys: keys, drops: drops, start: start, end: end}
-		if err := s.enqueue(r); err != nil {
-			return nil, err
-		}
-		if err := wait(s, d.done); err != nil {
+		if err := s.preloaded(&d.pre, func() error {
+			if err := s.enqueue(r); err != nil {
+				return err
+			}
+			return wait(s, d.done)
+		}); err != nil {
 			return nil, err
 		}
 		if r.released == nil {

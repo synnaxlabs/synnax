@@ -12,6 +12,8 @@ package state
 import (
 	"iter"
 	"slices"
+
+	"github.com/synnaxlabs/x/telem"
 )
 
 // Pointers are the committed ranges of a segment, in stream order. A Pointers is a
@@ -71,6 +73,17 @@ func (l Pointers) All() iter.Seq2[int, Pointer] {
 			yield(len(l.head), l.last)
 		}
 	}
+}
+
+// Reaching returns the first pointer of l that shares a stamp with the range from first
+// to last, and false when there is none.
+func (l Pointers) Reaching(first, last telem.TimeStamp) (Pointer, bool) {
+	for _, p := range l.All() {
+		if p.First <= last && first <= p.Last {
+			return p, true
+		}
+	}
+	return Pointer{}, false
 }
 
 func (l Pointers) equal(other Pointers) bool {
