@@ -26,7 +26,7 @@ var _ = Describe("SimpleHTTPBranch", func() {
 		// get serves a handler that panics with value and requests it once.
 		get := func(os string, value any) {
 			GinkgoHelper()
-			b := MustSucceed(server.Serve(server.Config{
+			b := run(server.Config{
 				Listeners:  []server.Listener{{Address: "localhost:0"}},
 				Security:   server.SecurityConfig{Insecure: new(true)},
 				FaultGuard: exits.Guard(os),
@@ -36,8 +36,7 @@ var _ = Describe("SimpleHTTPBranch", func() {
 					}),
 					server.RoutingPolicyServeAlwaysPreferInsecure,
 				)},
-			}))
-			DeferCleanup(b.Close)
+			})
 			tr := &http.Transport{DisableKeepAlives: true}
 			DeferCleanup(tr.CloseIdleConnections)
 			client := &http.Client{Transport: tr}

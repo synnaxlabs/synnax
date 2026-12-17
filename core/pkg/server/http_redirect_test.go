@@ -40,7 +40,7 @@ var _ = Describe("HttpRedirect", func() {
 			"/usr/local/synnax/certs/node.key",
 		))
 		received := false
-		b := MustSucceed(server.Serve(server.Config{
+		b := run(server.Config{
 			Listeners: []server.Listener{{
 				Address: "localhost:0",
 				TLS:     prov.TLSConfigFor(src),
@@ -56,7 +56,7 @@ var _ = Describe("HttpRedirect", func() {
 					server.RoutingPolicyServeAlwaysPreferSecure,
 				),
 			},
-		}))
+		})
 
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		tr := &http.Transport{
@@ -68,7 +68,6 @@ var _ = Describe("HttpRedirect", func() {
 		resp := MustSucceed(client.Get("http://" + b.Addresses()[0].String()))
 		Expect(resp.StatusCode).To(Equal(http.StatusOK))
 		Expect(received).To(BeTrue())
-		Expect(b.Close()).To(Succeed())
 	})
 
 	Describe("Redirect target", func() {
@@ -84,14 +83,14 @@ var _ = Describe("HttpRedirect", func() {
 				"/usr/local/synnax/certs/node.crt",
 				"/usr/local/synnax/certs/node.key",
 			))
-			b = MustOpen(server.Serve(server.Config{
+			b = run(server.Config{
 				Listeners: []server.Listener{
 					{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
 					{Address: "synnax.test:0", TLS: prov.TLSConfigFor(src)},
 				},
 				Security: server.SecurityConfig{Insecure: new(false)},
 				Branches: []server.Branch{server.NewHTTPRedirectBranch()},
-			}))
+			})
 		})
 		const (
 			loopback = 0

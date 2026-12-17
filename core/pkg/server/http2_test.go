@@ -85,7 +85,7 @@ var _ = Describe("HTTP/2", func() {
 			secure <- ctx.Sec.TLS.Used
 			return next(ctx)
 		}))
-		srv := MustSucceed(server.Serve(server.Config{
+		srv := run(server.Config{
 			Listeners: []server.Listener{
 				{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
 			},
@@ -126,8 +126,7 @@ var _ = Describe("HTTP/2", func() {
 					ReadTimeout: 100 * time.Millisecond,
 				},
 			},
-		}))
-		DeferCleanup(srv.Close)
+		})
 		base = "https://" + srv.Addresses()[0].String()
 	})
 
@@ -320,15 +319,14 @@ var _ = Describe("HTTP/2", func() {
 
 var _ = Describe("A TLS client on an insecure Core", func() {
 	It("Should get the SETTINGS of gRPC as its first record", func() {
-		srv := MustSucceed(server.Serve(server.Config{
+		srv := run(server.Config{
 			Listeners: []server.Listener{{Address: "localhost:0"}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{
 				&server.GRPCBranch{},
 				&server.SecureHTTPBranch{},
 			},
-		}))
-		DeferCleanup(srv.Close)
+		})
 		conn := tls.Client(
 			MustSucceed(net.Dial("tcp", srv.Addresses()[0].String())),
 			&tls.Config{InsecureSkipVerify: true},
@@ -341,12 +339,11 @@ var _ = Describe("A TLS client on an insecure Core", func() {
 	})
 
 	It("Should close with a FIN after the answer, not a reset", func() {
-		srv := MustSucceed(server.Serve(server.Config{
+		srv := run(server.Config{
 			Listeners: []server.Listener{{Address: "localhost:0"}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches:  []server.Branch{&server.GRPCBranch{}},
-		}))
-		DeferCleanup(srv.Close)
+		})
 		conn := MustSucceed(net.Dial("tcp", srv.Addresses()[0].String()))
 		DeferCleanup(conn.Close)
 		Expect(conn.SetDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
@@ -389,14 +386,13 @@ func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 		KeySize: testutil.SmallKeySize,
 	}))
 	src := MustSucceed(auto.NewSource(ca, "localhost:0"))
-	srv := MustSucceed(server.Serve(server.Config{
+	srv := run(server.Config{
 		Listeners: []server.Listener{
 			{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
 		},
 		Security: server.SecurityConfig{Insecure: new(false)},
 		Branches: branches,
-	}))
-	DeferCleanup(srv.Close)
+	})
 	l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 	return srv.Addresses()[0].String(), certPool(MustSucceed(l.TrustAnchorsPEM()))
 }

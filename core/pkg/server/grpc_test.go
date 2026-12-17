@@ -74,19 +74,19 @@ func (t healthTransport) BindTo(reg grpc.ServiceRegistrar) {
 }
 
 var _ = Describe("gRPC", func() {
-	It("Should start a gRPC server", func() {
-		b := MustSucceed(server.Serve(server.Config{
+	It("Should start a gRPC server", func(ctx SpecContext) {
+		_, stop := start(server.Config{
 			Listeners: []server.Listener{{Address: "localhost:0"}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches:  []server.Branch{&server.GRPCBranch{}},
-		}))
-		Expect(b.Close()).To(Succeed())
+		})
+		stop(ctx)
 	})
 
 	It("Should hold a stream past MaxConcurrentStreams until one closes", func(
 		ctx SpecContext,
 	) {
-		b := MustSucceed(server.Serve(server.Config{
+		b := run(server.Config{
 			Listeners: []server.Listener{{Address: "localhost:0"}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
@@ -95,8 +95,7 @@ var _ = Describe("gRPC", func() {
 				},
 				MaxConcurrentStreams: 1,
 			}},
-		}))
-		DeferCleanup(b.Close)
+		})
 		conn := MustSucceed(grpc.NewClient(
 			b.Addresses()[0].String(),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -123,15 +122,14 @@ var _ = Describe("gRPC", func() {
 	})
 
 	It("Should close a connection that stops answering pings", func() {
-		b := MustSucceed(server.Serve(server.Config{
+		b := run(server.Config{
 			Listeners: []server.Listener{{Address: "localhost:0"}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
 				KeepaliveTime:    time.Second,
 				KeepaliveTimeout: 100 * time.Millisecond,
 			}},
-		}))
-		DeferCleanup(b.Close)
+		})
 		conn := MustSucceed(net.Dial("tcp", b.Addresses()[0].String()))
 		DeferCleanup(conn.Close)
 		// The headers of a gRPC call, then silence: the client reads the Core's pings
@@ -206,7 +204,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
 		healthSrv = health.NewServer()
-		b := MustSucceed(server.Serve(server.Config{
+		b := run(server.Config{
 			Listeners: []server.Listener{{Address: "localhost:0"}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
@@ -214,8 +212,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 					healthTransport{Server: healthSrv},
 				},
 			}},
-		}))
-		DeferCleanup(b.Close)
+		})
 		closed = openSilent(b.Addresses()[0].String(), grpcRequest())
 		unmatched = openSilent(b.Addresses()[0].String(), []byte(http2Preface))
 		secureAddr, anchors := serveSecure(
@@ -232,7 +229,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 			}),
 		))
 		DeferCleanup(conn.Close)
-		watchCtx, cancel := context.WithCancel(context.Background())
+		watchCtx, cancel := context.WithCancel(GinkgoT().Context())
 		DeferCleanup(cancel)
 		stream = MustSucceed(
 			healthpb.NewHealthClient(conn).

@@ -10,6 +10,7 @@
 package server
 
 import (
+	"context"
 	"crypto/tls"
 	"io"
 	"net"
@@ -108,13 +109,14 @@ type Branch interface {
 	// Routing returns the BranchRouting for this Branch.
 	Routing() BranchRouting
 	// Init initializes the branch, creating any underlying servers and binding
-	// transports. Init is called synchronously before Serve, ensuring that the
-	// branch is fully initialized before any goroutines are launched.
-	Init(ctx BranchContext)
-	// Serve starts the branch and should block until the branch exits abnormally or is
-	// stopped by calling Stop. Init must be called before Serve.
-	Serve(ctx BranchContext) error
-	// Stop stops the branch gracefully. Stop is safe to call even if Init has not been
-	// called.
-	Stop()
+	// transports. Open calls Init on each Branch before Serve.
+	Init(bc BranchContext)
+	// Serve serves the connections that bc.Lis accepts until bc.Lis closes, or until
+	// the branch fails. Each request runs on a child of ctx, unless the protocol owns
+	// the request context, as gRPC does. The Server calls Serve once for each listener
+	// that the Branch serves.
+	Serve(ctx context.Context, bc BranchContext) error
+	// Stop ends the connections that the Branch still serves after each Serve returns.
+	// ctx bounds a graceful end of those connections.
+	Stop(ctx context.Context)
 }
