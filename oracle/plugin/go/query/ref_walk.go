@@ -1510,7 +1510,7 @@ func walkedRefInfo(
 	}
 	inElem := mode == leafMap || mode == leafRequired && !slices.ContainsFunc(
 		ref.sites,
-		func(s refSite) bool { return !s.inElem() },
+		func(s refSite) bool { return !s.inElem() && resetAt(s.steps) < 0 },
 	)
 	extract := func(s refSite) (refInfo, error) {
 		named := s.field
