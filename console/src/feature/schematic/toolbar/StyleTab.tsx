@@ -147,14 +147,15 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const mainValues = mainColors
     .flatMap(({ field, of }) => of().colors(field, (c) => fallbackOf(field, c)))
     .map((v, _, all) => ({ ...v, fallback: all[0].fallback }));
+  const colorConfigs = filter(configs, (c) => c.variant !== "vacuum");
   const secondary = SECONDARY_COLORS.map(([field, label]) => ({
     field,
     label,
-    sel: over((c) => Category.mainColorOf(c) !== field),
+    sel: over((c) => c.variant !== "vacuum" && Category.mainColorOf(c) !== field),
   })).filter(({ field, sel }) => sel.has(field));
-  const refs = colorRefsOf(configs);
+  const refs = colorRefsOf(colorConfigs);
   const hasColors = mainColors.length > 0 || secondary.length > 0 || refs.length > 0;
-  const colored = [...configs.values()].filter(colorsOf).length;
+  const colored = [...colorConfigs.values()].filter(colorsOf).length;
 
   const joined = over(
     (c) =>

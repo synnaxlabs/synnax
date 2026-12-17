@@ -35,6 +35,7 @@ from synnax.resource import ID
 from synnax.telem import (
     CrudeDataType,
     CrudeSeries,
+    CrudeTimeRange,
     CrudeTimestamp,
     DataType,
     MultiSeries,
@@ -121,7 +122,7 @@ class Channel(Payload):
     @overload
     def read(
         self,
-        start_or_range: TimeRange,
+        start_or_range: CrudeTimeRange,
     ) -> MultiSeries: ...
 
     @overload
@@ -133,12 +134,13 @@ class Channel(Payload):
 
     def read(
         self,
-        start_or_range: CrudeTimestamp | TimeRange,
+        start_or_range: CrudeTimestamp | CrudeTimeRange,
         end: CrudeTimestamp | None = None,
     ) -> MultiSeries:
         """Reads telemetry from the channel between the two timestamps.
 
-        :param start_or_range: The starting timestamp of the range to read from.
+        :param start_or_range: The starting timestamp of the range to read from, or the
+            whole range, such as a (start, end) tuple.
         :param end: The ending timestamp of the range to read from.
         :returns: A tuple containing a numpy array of the telemetry and a TimeRange
         representing the range of telemetry. The start of the time range represents
@@ -361,6 +363,7 @@ class Client:
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -390,6 +393,7 @@ class Client:
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -416,6 +420,7 @@ class Client:
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -447,6 +452,7 @@ class Client:
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -481,6 +487,7 @@ class Client:
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -539,6 +546,8 @@ class Client:
         :param builtin: Keeps only built-in or only other channels.
         :param virtual: Keeps only virtual channels, calculated ones included, or only
             the other channels.
+        :param used: Keeps channels with a stored read or write link, or those with
+            none when false. Records the caller cannot retrieve count.
         :param calculated: Keeps only the channels that calculations write, or only
             the other channels.
         :param path: Keeps channels at this full path: the names of the channel's

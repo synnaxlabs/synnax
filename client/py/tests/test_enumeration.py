@@ -111,6 +111,13 @@ class TestEnumerationClient:
             "Pump",
             "Switch",
             "Light",
+            "Line contents",
+        ]
+        assert [(e.value, e.name) for e in builtins[-1].entries] == [
+            (0, "Empty"),
+            (1, "Gas"),
+            (2, "Liquid"),
+            (3, "Two phase"),
         ]
         assert [(e.value, e.name) for e in builtins[0].entries] == [
             (0, "Closed"),

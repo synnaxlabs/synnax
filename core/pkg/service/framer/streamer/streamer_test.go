@@ -176,6 +176,27 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).Error().To(MatchError("untimed_keys: channel 2 is not requested"))
 		})
 
+		DescribeTable("Should accept untimed keys that the streamer requests",
+			func(keys, untimed channel.Keys) {
+				Expect(streamer.Config{Keys: keys, UntimedKeys: untimed}.Validate()).
+					To(Succeed())
+			},
+			Entry("no untimed keys", channel.Keys{1, 2}, nil),
+			Entry("no keys and no untimed keys", nil, nil),
+			Entry("a requested key", channel.Keys{1, 2}, channel.Keys{2}),
+			Entry("a requested key twice", channel.Keys{1, 2}, channel.Keys{2, 2}),
+			Entry(
+				"every key of a request that repeats a key",
+				channel.Keys{1, 1, 2},
+				channel.Keys{1, 2},
+			),
+		)
+
+		It("Should refuse an untimed key of a streamer that requests no keys", func() {
+			Expect(streamer.Config{UntimedKeys: channel.Keys{1}}.Validate()).
+				To(MatchError("untimed_keys: channel 1 is not requested"))
+		})
+
 		It(
 			"Should fail on a request that marks a key untimed but does not request it",
 			func(

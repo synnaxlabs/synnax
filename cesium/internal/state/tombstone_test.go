@@ -420,7 +420,33 @@ var _ = Describe("Tombstone", func() {
 				&log.Intent{Key: 6},
 				&log.Drop{Key: 6},
 			}),
+			Entry("with a Drop and a create of the key again", []log.Record{
+				&log.Intent{Key: 6},
+				&log.Drop{Key: 6},
+				&log.Create{Segment: 9, Key: 6, Clock: 5, Version: 1, DataType: 8},
+			}),
 		)
+
+		It("Should refuse a Tombstone of a key that the delete does not claim, with "+
+			"nothing logged", func() {
+			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, 35))
+			Expect(d.Log(both(6, 5))).To(SatisfyAll(
+				MatchError(channel.ErrNotFound),
+				MatchError(ContainSubstring("channel <5>")),
+			))
+			Expect(a.tombstones()).To(BeEmpty())
+			released(6, 5)
+		})
+
+		It("Should refuse a Tombstone of a key that only another delete claims, with "+
+			"nothing logged", func() {
+			other := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 0, 35))
+			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, 35))
+			Expect(d.Log(both(6, 5))).To(MatchError(channel.ErrNotFound))
+			Expect(a.tombstones()).To(BeEmpty())
+			Expect(other.Release()).To(Succeed())
+			released(6, 5)
+		})
 
 		It("Should end a delete with no Tombstone at once", func() {
 			d := MustSucceed(s.BeginDelete([]uint32{6, 5}, s.Drops(), 0, 35))

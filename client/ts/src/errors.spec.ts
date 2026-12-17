@@ -52,6 +52,7 @@ import {
   Unreachable,
   UnsupportedRuntimeError,
   UntrustedCertificate,
+  UploadRejectedError,
   ValidationError,
 } from "@/index";
 import { status } from "@/status";
@@ -72,6 +73,7 @@ const NOT_SENT = new Set([
   HTTPStatusError.TYPE,
   RequestTooLarge.TYPE,
   UnsupportedRuntimeError.TYPE,
+  UploadRejectedError.TYPE,
 ]);
 
 // The Core sends sy.internal for a panic. InternalError holds the client's own failure
@@ -93,6 +95,14 @@ const payloadData = (type: string): string =>
     : "message";
 
 describe("decode", () => {
+  test.each([
+    ["sy.querying", UnexpectedError],
+    ["sy.validation_failed", UnexpectedError],
+    ["sy.auth.access_denied_other", AuthError],
+  ])("does not decode %s as a refusal", (type, expected) => {
+    expect(errors.decode({ type, data: "unknown" })).toBeInstanceOf(expected);
+  });
+
   test("decodes every error type the Core sends to its own class", async () => {
     const classes = [
       ...Object.values(await import("@/index")),
@@ -174,6 +184,18 @@ describe("error", () => {
       const payload = errors.encode(new NotFoundError("nope"));
       expect(payload.type).toBe(NotFoundError.TYPE);
       expect(payload.data).toBe("nope");
+    });
+
+    test("round trips a refused Sift upload with its heading and reason", () => {
+      const err = new UploadRejectedError("Failed to upload to Sift", "no channels");
+      expect(err.message).toBe("Failed to upload to Sift: no channels");
+      const decoded = errors.decode(errors.encode(err));
+      expect(decoded).toBeInstanceOf(UploadRejectedError);
+      expect(decoded?.message).toBe(err.message);
+      expect((decoded as UploadRejectedError).toStatus()).toEqual({
+        message: "Failed to upload to Sift",
+        description: "no channels",
+      });
     });
 
     test("round trips a synnax error through the registry", () => {

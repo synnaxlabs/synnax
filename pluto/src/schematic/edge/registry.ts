@@ -18,10 +18,14 @@ import { Hydraulic } from "@/schematic/edge/hydraulic";
 import { Jacketed } from "@/schematic/edge/jacketed";
 import { Pipe } from "@/schematic/edge/pipe";
 import { Pneumatic } from "@/schematic/edge/pneumatic";
+import { Power } from "@/schematic/edge/power";
 import type { Spec } from "@/schematic/edge/spec";
+import { Vacuum } from "@/schematic/edge/vacuum";
 
 export const REGISTRY = {
   pipe: Pipe.spec,
+  vacuum: Vacuum.spec,
+  power: Power.spec,
   electric: Electric.spec,
   jacketed: Jacketed.spec,
   hydraulic: Hydraulic.spec,

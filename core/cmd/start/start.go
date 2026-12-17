@@ -63,8 +63,9 @@ type CoreConfig struct {
 	// license against.
 	//
 	// [OPTIONAL] - Defaults to version.Get()
-	Version              string
-	insecure             *bool
+	Version  string
+	insecure *bool
+	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
 	debug                *bool
@@ -137,7 +138,6 @@ func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
 func (c CoreConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("insecure", c.insecure)
-	v.NotNil("fips", c.fips)
 	v.Ternaryf(
 		"key_exchange",
 		!c.keyExchange.IsValid(),
@@ -440,7 +440,7 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err = b.commitUpdate(); err != nil {
 		return err
 	}
-	router, err := b.openAPI(runCtx)
+	router, err := b.openAPI()
 	if err != nil || runCtx.Err() != nil {
 		return err
 	}
@@ -621,7 +621,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 		Storage:            b.storage,
 		ErrorHandler:       b.faults.Handle,
 		RootCredentials:    b.cfg.rootCredentials,
-		FIPS:               b.cfg.fips,
+		FIPS:               new(lo.FromPtr(b.cfg.fips)),
 		WeakPasswordHashes: b.cfg.weakPasswordHashes,
 		SessionIdleTimeout: b.cfg.sessionIdleTimeout,
 		IdempotencyTTL:     b.cfg.idempotencyTTL,
@@ -687,7 +687,7 @@ func (b *boot) commitUpdate() error {
 
 // openAPI opens the API and its transports, sets the branches of the server, and
 // returns the router of the HTTP branch.
-func (b *boot) openAPI(ctx context.Context) (*http.Router, error) {
+func (b *boot) openAPI() (*http.Router, error) {
 	errs := api.NewErrorCodec()
 	apiLayer, err := api.NewLayer(api.LayerConfig{
 		Instrumentation: b.cfg.Child("api"),
@@ -700,8 +700,7 @@ func (b *boot) openAPI(ctx context.Context) (*http.Router, error) {
 		return nil, err
 	}
 
-	// ctx ends when shutdown starts, before the server drains in-flight requests.
-	r, err := http.NewRouter(context.WithoutCancel(ctx), http.RouterConfig{
+	r, err := http.NewRouter(http.RouterConfig{
 		Instrumentation:     b.cfg.Instrumentation,
 		Errors:              errs,
 		StreamWriteDeadline: b.cfg.slowConsumerTimeout,

@@ -95,6 +95,9 @@ class Where(BaseModel):
         calculated: Matches the channels that calculations write, or every other channel
             when false. It counts every calculation, also one that the subject cannot
             retrieve.
+        used: Matches channels that a record reads or writes through a stored link, or
+            channels with no such link when false. Records the caller cannot retrieve
+            count.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -114,6 +117,7 @@ class Where(BaseModel):
     within: list[group_.Key] | None = None
     grouped: bool | None = None
     calculated: bool | None = None
+    used: filter.Bool | None = None
 
     @field_validator("groups", "within", mode="before")
     @classmethod
@@ -141,6 +145,7 @@ WhereInput = TypedDict(
         "within": group_.Key | list[group_.Key],
         "grouped": bool,
         "calculated": bool,
+        "used": filter.BoolInput,
     },
     total=False,
 )

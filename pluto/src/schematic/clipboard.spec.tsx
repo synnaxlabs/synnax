@@ -140,9 +140,17 @@ const copyAndPaste = async (
 describe("schematic clipboard", () => {
   describe("useClipboard", () => {
     it("writes the selected nodes and edges with their configs on copy", async () => {
-      const result = await renderClipboard(await createSchematic(), {
-        selected: ["n1", "n2", "e1"],
+      const e = pipe("e1", "n1", "n2");
+      const live = {
+        states: [{ key: "rate", source: { type: "local" as const, value: -40 } }],
+        glow: "flowing" as const,
+        stalenessTimeout: 8000000000,
+      };
+      const schem = await createSchematic({
+        ...GRAPH,
+        edges: [{ ...e, config: { variant: "pipe", ...live } }],
       });
+      const result = await renderClipboard(schem, { selected: ["n1", "n2", "e1"] });
       const data = createDataTransfer();
       const event = createClipboardEvent(data);
       act(() => result.current.clipboard.onCopy(event, xy.ZERO));
@@ -158,6 +166,7 @@ describe("schematic clipboard", () => {
       const n1 = payload.nodes.find((n: schematic.Node) => n.key === "n1");
       expect(n1.config).toMatchObject(tank("Pump"));
       expect(payload.edges[0].config).toEqual({
+        ...live,
         variant: "pipe",
         bends: [],
         segments: [],

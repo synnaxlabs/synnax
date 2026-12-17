@@ -184,7 +184,8 @@ const broker = await client.mqtt.brokers.create({
 | `keep_alive`       | 30 s                    | In the **Advanced** section. 1 to 65535 seconds.                                      |
 | `sparkplug.groups` | `[]`                    | The Sparkplug B groups that the **Add data** dialog searches. Empty searches all.     |
 
-In TypeScript, the keep alive is in nanoseconds.
+In code, `keep_alive` is a `TimeSpan`, such as `30 * sy.TimeSpan.SECOND` in Python or
+`TimeSpan.seconds(30)` in TypeScript.
 
 A broker allows one connection for each client ID. If you set `client_id`, make sure
 that no other client uses the same value, or the two clients disconnect each other.

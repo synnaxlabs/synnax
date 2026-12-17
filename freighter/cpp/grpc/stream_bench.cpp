@@ -91,3 +91,70 @@ static void BM_StreamSend(benchmark::State &state) {
     reader.join();
 }
 BENCHMARK(BM_StreamSend)->Arg(64)->Arg(1600)->Arg(400000)->UseRealTime();
+
+namespace {
+const std::string CERT_PATH = "freighter/cpp/grpc/testutil/test_cert.pem";
+const std::string KEY_PATH = "freighter/cpp/grpc/testutil/test_key.pem";
+
+/// @brief a TLS 1.3 server that accepts only ML-KEM-1024, as a Core in a strict
+/// mode does.
+freighter::grpc::testutil::Server tls_server() {
+    return freighter::grpc::testutil::Server(
+        freighter::grpc::testutil::tls_credentials(
+            CERT_PATH,
+            KEY_PATH,
+            {GRPC_TLS_GROUP_MLKEM1024}
+        )
+    );
+}
+
+std::shared_ptr<freighter::grpc::Pool> tls_pool() {
+    auto [creds, err] = freighter::grpc::ssl_credentials(CERT_PATH);
+    if (err) throw std::runtime_error(err.message());
+    return std::make_shared<freighter::grpc::Pool>(creds);
+}
+}
+
+/// Opens a new TLS connection and stream, and closes them, as a Driver does when it
+/// connects to a Core.
+static void BM_TLSConnect(benchmark::State &state) {
+    const auto server = tls_server();
+    x::bench::Latency latency;
+    for (auto _: state) {
+        const auto start = std::chrono::steady_clock::now();
+        Client client(tls_pool(), server.target);
+        const auto stream = open(client);
+        close(*stream);
+        latency.record(std::chrono::steady_clock::now() - start);
+    }
+    latency.report(state);
+}
+BENCHMARK(BM_TLSConnect)->UseRealTime();
+
+/// Sends a message over TLS and waits for the server to echo it.
+static void BM_TLSStreamRoundTrip(benchmark::State &state) {
+    const auto server = tls_server();
+    Client client(tls_pool(), server.target);
+    const auto stream = open(client);
+    Message msg;
+    const std::string payload(state.range(0), 'x');
+    x::bench::Latency latency;
+    for (auto _: state) {
+        const auto start = std::chrono::steady_clock::now();
+        msg.set_payload(payload);
+        if (const auto err = stream->send(msg)) {
+            state.SkipWithError(err.message());
+            break;
+        }
+        auto [res, err] = stream->receive();
+        latency.record(std::chrono::steady_clock::now() - start);
+        if (err) {
+            state.SkipWithError(err.message());
+            break;
+        }
+        benchmark::DoNotOptimize(res);
+    }
+    latency.report(state);
+    close(*stream);
+}
+BENCHMARK(BM_TLSStreamRoundTrip)->Arg(64)->Arg(1600)->Arg(400000)->UseRealTime();
