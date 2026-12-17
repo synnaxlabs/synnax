@@ -884,6 +884,28 @@ var _ = Describe("ProgramState", func() {
 			Expect(highest).To(BeZero())
 		})
 
+		It("Should move a stamp at now past those of a clock that is ahead", func() {
+			const ahead = flushNow + 5*telem.SecondTS
+			cycle(s, ahead)
+			index, highest := cycle(s, flushNow)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(ahead + 1)))
+			Expect(highest).To(Equal(ahead + 1))
+		})
+
+		It("Should move a repeat past a body write that followed a clock that is ahead",
+			func() {
+				const ahead = flushNow + 5*telem.SecondTS
+				cycle(s, ahead)
+				writeValue(s, 1, telem.NewSeriesV[float32](1))
+				index, highest := flush(s)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(ahead + 1)))
+				Expect(highest).To(Equal(ahead + 1))
+				index, highest = cycle(s, ahead)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(ahead + 2)))
+				Expect(highest).To(BeZero())
+			},
+		)
+
 		Context("On an index that two channels share", func() {
 			var grouped *channels.ProgramState
 			BeforeEach(func() {
