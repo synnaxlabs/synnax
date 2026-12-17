@@ -215,11 +215,17 @@ reaches a Core through the webview's TLS unless the Core uses `cnsa2`
 which does not run in FIPS mode.
 
 - **Module**: Every Console build uses the OpenSSL FIPS provider 3.5.9 of phase 17 in
-  both modes, through `rustls-openssl`, and drops aws-lc-rs. NIST tested that module on
-  Windows, macOS, and Linux. The AWS-LC FIPS module (certificates 5595 and 5596) was
+  both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`. The SHA-512 and
+  ML-DSA-87 check of update statements (`console/src-tauri/src/release/statement.rs`)
+  moves to the `openssl` crate, since the module has both. NIST tested the module on
+  Windows, macOS, Ubuntu, and Debian. On other Linux, Red Hat included, the Console logs
+  the same line as the Driver. The AWS-LC FIPS module (certificates 5595 and 5596) was
   tested only on Amazon Linux 2023. The provider has ML-KEM-1024, so `cnsa2` still
   works. The Console bundles the module and the setup tool, and runs the setup into its
-  app data folder when the checksum does not match, as the embedded Driver does.
+  app data folder when the checksum does not match. The proxy starts before the
+  single-instance check (`console/src-tauri/src/main.rs:45`), so two Console processes
+  can run the setup at once: as in the embedded Driver, file names hold a hash of the
+  module, and each file is written under a temporary name and renamed.
 - **Webview crypto**: The login challenge and its random values
   (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
@@ -242,9 +248,9 @@ which does not run in FIPS mode.
 - **Analytics**: Events go through the proxy too, in both modes, so they never use the
   webview's TLS (`console/src/app/analytics/start.ts:26`).
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
-  no 1024-bit DH. The build drops `ring` and aws-lc-rs. The updater checks the Ed25519
-  and ML-DSA-87 signatures of phase 8 (`console/src-tauri/src/release.rs`) before the
-  plugin's minisign check, which is not relied on.
+  no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
+  signatures of phase 8 (`console/src-tauri/src/release.rs`) before the plugin's
+  minisign check, which is not relied on.
 
 A Console in a plain browser, and the Python and TypeScript clients, use the
 cryptography of the user's browser, Python, or Node, which we do not choose.
@@ -259,7 +265,8 @@ cryptography of the user's browser, Python, or Node, which we do not choose.
   validated module", because NIST does not let a product call itself validated.
 
 No assessor has seen this design. The second start in §2.1, the overlay in §2.3, the
-setup that the Core runs in §2.7, and the Console's proxy in §2.8 need that review.
+setup that the Core runs in §2.7, and the Console's proxy and setup in §2.8 need that
+review.
 
 ### 2.10 Warnings
 
@@ -313,7 +320,7 @@ OpenSSL to it, phase 16 removes BoringSSL, and phase 17 adds the FIPS module.
 | 24    | Document FIPS mode                                | `site/docs/src/docs/reference/enterprise`                                                                                                                                                                                                                                                    | 22, 23        |
 | 25    | Refuse X25519 alone, ChaCha20, and short RSA keys | `core/pkg/security`, `freighter/cpp/grpc`                                                                                                                                                                                                                                                    | 7, 10         |
 | 26    | Refuse old hashes and license keys in both modes  | `core/pkg/service/auth/password`, `core/pkg/service/license`                                                                                                                                                                                                                                 | 3, 5          |
-| 27    | Build the Console with the OpenSSL FIPS module    | `console/src-tauri/Cargo.toml`, `console/src-tauri/build.rs`, `console/src-tauri/src/tls_proxy.rs`, `console/src-tauri/tauri.desktop.conf.json`, `.github/workflows/build.tauri.yaml`, `.github/workflows/ci.yaml`                                                                           | 17            |
+| 27    | Build the Console with the OpenSSL FIPS module    | `console/src-tauri/Cargo.toml`, `console/src-tauri/build.rs`, `console/src-tauri/src/tls_proxy.rs`, `console/src-tauri/src/release`, `console/src-tauri/tauri.conf.json`, `.github/workflows/build.synnax.yaml`, `.github/workflows/build.tauri.yaml`, `.github/workflows/ci.yaml`           | 17            |
 | 28    | Move the Console's WebCrypto uses to Rust         | `console/src-tauri/src`, `console/src/platform/core`                                                                                                                                                                                                                                         | 27            |
 | 29    | Remove the Console's other unvalidated crypto     | `console/src-tauri/src/keychain.rs`, `console/src-tauri/src/release.rs`, `console/src-tauri/Cargo.toml`                                                                                                                                                                                      | 8, 27         |
 | 30    | Send all Console traffic through the TLS proxy    | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/platform/core`, `console/src/platform/shell`, `console/src/feature/auth`, `console/src/app/analytics`                                                                                                         | 22, 28, 29    |
