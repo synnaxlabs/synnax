@@ -222,14 +222,13 @@ describe("Status.List.Item", () => {
         }),
       );
       fireEvent.click(trigger);
-      for (const [i, lbl] of added.entries()) {
+      // The picks do not wait for the Core, so its echo of one can come after the next.
+      for (const lbl of added) {
         const search = await screen.findByPlaceholderText("Search labels...");
         fireEvent.change(search, { target: { value: lbl.name } });
         fireEvent.click(await screen.findByRole("option", { name: lbl.name }));
-        // The cache takes each write of the Core, even one older than a later add, so
-        // the next add waits for this one.
-        await waitFor(() => expect(written.at(-1)).toHaveLength(i + 1));
       }
+      await waitFor(() => expect(written.at(-1)).toHaveLength(added.length));
       expect(written.at(-1)).toEqual(added.map(({ key }) => key));
       const names = added.map(({ name }) => name);
       await waitFor(() => expect(tagNames()).toEqual(names));
