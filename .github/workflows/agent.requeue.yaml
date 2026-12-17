@@ -81,8 +81,9 @@ jobs:
           role-to-assume: ${{ vars.AGENT_RUNNER_ROLE_ARN }}
           aws-region: us-east-1
 
+      # The step that runs the report job again needs the scripts on every path.
       - name: Check out the scripts
-        if: steps.run.outputs.requeue == 'true'
+        if: always()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
@@ -176,13 +177,15 @@ jobs:
             since=$(date -u -d '-1 day' +%FT%TZ)
             failed=0
             for status in failure cancelled; do
-              runs=$(gh api "$review/runs?created=>$since&status=$status&per_page=100" \
+              runs=$(.github/scripts/gh_api.sh \
+                "$review/runs?created=>$since&status=$status&per_page=100" \
                 --jq ".workflow_runs[]
                   | select(.display_title | IN(\"$pr\", \"$pr repeat\")) | .id")
               for id in $runs; do
                 jobs="repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest"
                 if [ "$status" = failure ] || grep -qx failure \
-                  <<< "$(gh api "$jobs" --jq '.jobs[].conclusion')"; then
+                  <<< "$(.github/scripts/gh_api.sh "$jobs" \
+                    --jq '.jobs[].conclusion')"; then
                   failed=$((failed + 1))
                 fi
               done
@@ -206,7 +209,7 @@ jobs:
         if: always() && steps.requeue.outputs.rerun != 'true'
         run: |
           hold="Hold the report for a later attempt"
-          job=$(gh api --paginate \
+          job=$(.github/scripts/gh_api.sh --paginate \
             "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?filter=latest" \
             --jq ".jobs[] | select(any(.steps[]; .name == \"$hold\"))
               | [.id, if any(.steps[]; .name == \"$hold\" and

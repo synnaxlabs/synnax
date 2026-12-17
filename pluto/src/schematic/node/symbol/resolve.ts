@@ -47,6 +47,8 @@ export const resolveBuiltin = (
     frame = framed.frame;
   } else if (config != null && name === "immersion_coil")
     spec = Exchangers.coil(config, tubes, scale);
+  else if (config?.mountingHeight != null && Sensors.isMountable(name))
+    spec = Sensors.drawMounted(name, config, tube, scale);
   else if (config?.probeDepth != null && Sensors.isProbe(name))
     spec = Sensors.drawProbe(name, config, tube, scale);
   else if (sized != null && tube != null) spec = sized(tube, scale, tubes);

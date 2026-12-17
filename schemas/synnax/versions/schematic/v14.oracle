@@ -379,6 +379,40 @@ NodeConfig union on variant extends v13.NodeConfig {
             @validate max 10000
             @validate min 0.1
         }
+        impeller_height   float64?            {
+            @doc value    "is the blade height in pixels at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
+        stack_height      float64?            {
+            @doc value    "is the stack height above its inlet in pixels at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
+        port_spacing      float64?            {
+            @doc value    """
+                is the distance between the two pressure ports in pixels at unit scale.
+            """
+            @validate max 10000
+            @validate min 0.1
+        }
+        mounting_height   float64?            {
+            @doc value    """
+                is the height from the mount to the sensor head in pixels at unit scale.
+            """
+            @validate max 10000
+            @validate min 0.1
+        }
+        coil_depth        float64?            {
+            @doc value    "is the depth of the coil winding in pixels at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
+        coil_span         float64?            {
+            @doc value    "is the width of the coil winding in pixels at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
         turns             uint8?              {
             @doc value    "is the number of turns of an immersion coil."
             @validate max 12

@@ -18,6 +18,7 @@ import {
   createTestClient,
   describeNameOrder,
   expectLive,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -347,9 +348,7 @@ describe("CAN bus", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["can_bus" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.can.buses.dispatch(
         s.key,
         can.bus.set({ path: ["name"], value: `${token} renamed` }),
