@@ -35,6 +35,7 @@ import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
 import { ERASE_COMMAND } from "@/table/commands";
 import { ContextMenu } from "@/table/contextMenu";
+import { DragOver } from "@/table/dragOver";
 import { Indicator } from "@/table/indicator";
 import { Move } from "@/table/move";
 import {
@@ -48,7 +49,6 @@ import {
   useRows,
   useUndo,
 } from "@/table/queries";
-import { DragOver } from "@/table/dragOver";
 import { Row } from "@/table/Row";
 import { Selection } from "@/table/selection";
 import { useKey } from "@/table/Suspended";
@@ -605,22 +605,22 @@ export const Table = ({
               <tbody>
                 <Aether.Composite path={path}>
                   <Selection.Context value={selected}>
+                    {showIndicators && (
+                      <Indicator.Columns
+                        columns={columns}
+                        rows={rows}
+                        selected={selected}
+                        editable={editable}
+                        onSelect={handleColSelect}
+                        onSelectAll={handleSelectAll}
+                        onResize={handleColResize}
+                        onMovePress={editable ? colMove.press : undefined}
+                        shifts={colShifts}
+                      />
+                    )}
                     <DragOver.Context
                       value={dragOverCell == null ? NO_CELLS : [dragOverCell]}
                     >
-                      {showIndicators && (
-                        <Indicator.Columns
-                          columns={columns}
-                          rows={rows}
-                          selected={selected}
-                          editable={editable}
-                          onSelect={handleColSelect}
-                          onSelectAll={handleSelectAll}
-                          onResize={handleColResize}
-                          onMovePress={editable ? colMove.press : undefined}
-                          shifts={colShifts}
-                        />
-                      )}
                       {rows.map((row, rowIndex) => (
                         <Row
                           key={row.key}
