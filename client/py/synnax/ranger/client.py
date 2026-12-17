@@ -774,7 +774,7 @@ class Client:
         :param stages: Keeps ranges in this stage, or in any stage in the list, at the
             Core's clock.
         :param recent: Keeps ranges that overlap the span ending now, or starting now if
-            negative.
+            negative. A number counts nanoseconds, as in a range record.
         :param and_: Keeps ranges that match every filter in the list.
         :param or_: Keeps ranges that match any filter in the list.
         :param not_: Keeps ranges that do not match the filter.

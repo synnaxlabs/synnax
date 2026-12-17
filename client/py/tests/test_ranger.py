@@ -1208,6 +1208,16 @@ class TestRangeRetrieveFilters:
         res = client.ranges.retrieve(key=keys, recent=timedelta(minutes=90))
         assert {r.key for r in res} == {done.key, running.key}
 
+    def test_recent_number(self, client: sy.Synnax, staged: list[sy.Range]) -> None:
+        """Should read a number or a decimal string for recent as nanoseconds"""
+        done, running, _ = staged
+        keys = [r.key for r in staged]
+        nanoseconds = int(90 * sy.TimeSpan.MINUTE)
+        res = client.ranges.retrieve(key=keys, recent=nanoseconds)
+        assert {r.key for r in res} == {done.key, running.key}
+        res = client.ranges.retrieve(key=keys, recent=str(nanoseconds))
+        assert {r.key for r in res} == {done.key, running.key}
+
     def test_order_by_end(
         self,
         client: sy.Synnax,
