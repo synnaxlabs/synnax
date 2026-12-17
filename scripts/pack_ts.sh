@@ -31,15 +31,20 @@ for name in "$package" $deps; do
     pnpm --filter "@synnaxlabs/$name" pack --out "$work/$name.tgz" > /dev/null
     filters+=(--filter "@synnaxlabs/$name")
 done
-# Without a lockfile, pnpm installs the newest release of each other dependency, so a
-# release on the registry can change the result of the checks on an unchanged commit.
+# Without a lockfile, a package manager installs the newest release of each other
+# dependency, so a release on the registry can change the result of the checks on an
+# unchanged commit. pins.json holds the versions in the workspace lockfile, for the
+# projects that install the tarballs.
 pins=$(pnpm "${filters[@]}" list --prod --depth 0 --json | node -e '
-    const pins = new Map();
-    for (const p of JSON.parse(require("fs").readFileSync(0, "utf8")))
+    const fs = require("fs");
+    const pins = {};
+    for (const p of JSON.parse(fs.readFileSync(0, "utf8")))
         for (const [name, d] of Object.entries(p.dependencies ?? {}))
-            if (!name.startsWith("@synnaxlabs/")) pins.set(name, d.version);
-    for (const [name, version] of pins) console.log(`  "${name}": ${version}`);
-')
+            if (!name.startsWith("@synnaxlabs/")) pins[name] = d.version;
+    fs.writeFileSync(process.argv[1], JSON.stringify(pins));
+    for (const [name, version] of Object.entries(pins))
+        console.log(`  "${name}": ${version}`);
+' "$work/pins.json")
 
 # The overrides keep pnpm from fetching the Synnax dependencies from the registry, and
 # pin the other dependencies to the versions in the workspace lockfile.
