@@ -1375,12 +1375,14 @@ var _ = Describe("Delete on the pointer log of a key whose directory is gone", f
 	})
 })
 
-// gapSyncFS holds each sync of the root directory that starts after the directory
-// target is gone, until release closes. It sends on held when it holds a sync.
+// gapSyncFS holds each sync of the root directory that starts while it is armed and
+// the directory target is gone, until release closes. It sends on held when it holds
+// a sync.
 type gapSyncFS struct {
 	xfs.FS
 	dir     string
 	target  string
+	armed   *atomic.Bool
 	held    chan struct{}
 	release chan struct{}
 }
@@ -1392,7 +1394,7 @@ func (f gapSyncFS) Sub(name string) (xfs.FS, error) {
 }
 
 func (f gapSyncFS) SyncDir(name string) error {
-	if path.Join(f.dir, name) == "" {
+	if path.Join(f.dir, name) == "" && f.armed.Load() {
 		if exists, err := f.FS.Exists(f.target); err == nil && !exists {
 			select {
 			case f.held <- struct{}{}:
@@ -1411,6 +1413,7 @@ var _ = Describe("Delete on the pointer log before the removal is durable", func
 		fs := gapSyncFS{
 			FS:      xfs.NewMem(),
 			target:  strconv.Itoa(int(data)),
+			armed:   &atomic.Bool{},
 			held:    make(chan struct{}, 1),
 			release: make(chan struct{}),
 		}
@@ -1418,6 +1421,7 @@ var _ = Describe("Delete on the pointer log before the removal is durable", func
 		released := sync.OnceFunc(func() { close(fs.release) })
 		DeferCleanup(released)
 		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		fs.armed.Store(true)
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		Eventually(fs.held).Should(Receive())
 		Expect(fs.Exists(fs.target)).To(BeFalse())
