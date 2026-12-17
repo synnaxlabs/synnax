@@ -1404,6 +1404,30 @@ describe("remote", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it("should drop a live channel that the Core deletes between its retrieve and its watch", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const statuses: cstatus.Crude[] = [];
+      const client = connect(core);
+      const retrieve = client.channels.retrieve.bind(client.channels);
+      vi.spyOn(client.channels, "retrieve").mockImplementation(async (ch) => {
+        const found = await retrieve(ch);
+        // The delete lands before the source watches the channel, so no change of
+        // the watch reports it.
+        core.delete(key);
+        return found;
+      });
+      const y = create(
+        client,
+        { channel: key, window: dynamicWindow(TimeSpan.minutes(1)) },
+        { onStatusChange: (s) => statuses.push(s) },
+      );
+      await expect.poll(() => y.value().status, POLL).toBe(telem.DELETED_STATUS);
+      core.advance(TimeSpan.seconds(1));
+      expect(y.value().data[1].series).toEqual([]);
+      expect(statuses).toEqual([]);
+    });
+
     it("should drop the samples of a channel deleted while it draws, and post nothing", async () => {
       const core = createCore();
       const { key } = core.data[0];
