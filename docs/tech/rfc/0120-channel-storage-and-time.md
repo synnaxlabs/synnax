@@ -1124,12 +1124,13 @@ new fields and no break):
    never opens a data channel without its index. From Phase 50 authority is per channel,
    and the rule holds only for a segment spooled with index keys, so such a segment
    still drains its good frames.
-3. **Phases**: RFC 0113 Phase 7, built in `driver/spool`, took item 2 and #6165's
-   index-keyed records, since item 1 needs the time groups of Phase 30 and the group
-   positions of Phase 31. Phase 31 here follows RFC 0113 Phase 7: it adds the fields of
-   item 1 to #6165's records, fills them in the forwarder, and drains them and an
-   index-keyed segment, with a spec that spools a group with no index and drains it, and
-   one that spools on one release and drains on the next with no loss.
+3. **Phases**: RFC 0113 Phase 7 built #6165's index-keyed records in `driver/spool`.
+   Item 2 is not built yet, and it stays with RFC 0113. Item 1 waits for the time groups
+   of Phase 30 and the group positions of Phase 31. Phase 31 here follows RFC 0113 Phase
+   7: it adds the fields of item 1 to #6165's records, fills them in the forwarder, and
+   drains them and an index-keyed segment, with a spec that spools a group with no index
+   and drains it, and one that spools on one release and drains on the next with no
+   loss.
 4. **Calculations on a rack** (RFC 0113 §3.5): The Driver runs a calculation through a
    C++ twin of the join node, with the live rules of §4.7, built at Phase 55 in
    `arc/cpp/stl`, so a rack never pairs inputs of two clocks by position (hard rule 2).

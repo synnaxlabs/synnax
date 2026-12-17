@@ -452,10 +452,10 @@ outage and offline data is dropped with a count; phase 7 keeps it.
 Dependencies on other RFCs: the phase table names only phases of this RFC, so the issues
 of these phases take their blockers from this table too.
 
-| Phase    | Waits for                                                                                                    |
-| -------- | ------------------------------------------------------------------------------------------------------------ |
-| 7        | Nothing: it is built, with item 2 of RFC 0120 §4.9, Amendments to RFC 0113, and RFC 0120 Phase 31 follows it |
-| 10 to 11 | RFC 0120 Phase 55, the C++ join of rack calculations                                                         |
+| Phase    | Waits for                                                                                                                           |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 7        | Nothing: it is built, except item 2 of RFC 0120 §4.9, Amendments to RFC 0113, which is still to build. RFC 0120 Phase 31 follows it |
+| 10 to 11 | RFC 0120 Phase 55, the C++ join of rack calculations                                                                                |
 
 | Phase | Scope                                                      | Touches                                                                                                                      | Depends on         |
 | ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------ |
