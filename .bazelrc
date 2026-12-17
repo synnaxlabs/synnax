@@ -58,7 +58,7 @@ common --@curl//:ssl_lib=openssl
 # gRPC asks OpenSSL not to clean up at exit, but it reads the system trust store before
 # that request, so OpenSSL registers OPENSSL_cleanup with atexit anyway. The cleanup
 # then races the detached gRPC threads that still hold OpenSSL state at exit.
-build --per_file_copt=external/openssl\+/crypto/init\.c@-DOPENSSL_NO_ATEXIT
+build --per_file_copt=external/openssl[+]/crypto/init[.]c@-DOPENSSL_NO_ATEXIT
 
 # Static linking keeps hidden symbol visibility from breaking shared library links.
 build --dynamic_mode=off
