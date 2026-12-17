@@ -360,8 +360,9 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			bounds telem.TimeRange,
 			untimed channel.Keys,
 		) (*framer.Iterator, error) {
+			read := keys.Lookup(len(readUntimed))
 			for _, key := range readUntimed {
-				if keys.Contains(key) {
+				if read.Contains(key) {
 					untimed = append(untimed, key)
 				}
 			}
@@ -388,8 +389,9 @@ func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 			"a read cannot take both latest and earliest",
 		)
 	}
+	read := req.Keys.Lookup(len(req.UntimedKeys))
 	for _, key := range req.UntimedKeys {
-		if !req.Keys.Contains(key) {
+		if !read.Contains(key) {
 			return nil, errors.Wrapf(
 				validate.ErrValidation,
 				"untimed_keys: channel %d is not requested",
@@ -492,11 +494,14 @@ func (s *Service) untimed(
 	if err != nil {
 		return nil, err
 	}
+	var (
+		read   = channel.KeysFromChannels(channels).Lookup(len(channels))
+		marked = untimed.Lookup(len(channels))
+	)
 	untimed = slices.Clone(untimed)
-	keys := channel.KeysFromChannels(channels)
 	for _, ch := range channels {
 		index := ch.Index()
-		if index == 0 || keys.Contains(index) || untimed.Contains(ch.Key()) {
+		if index == 0 || read.Contains(index) || marked.Contains(ch.Key()) {
 			continue
 		}
 		if !allowed(framer.ResourceIDs(channel.Keys{index})[0]) {
@@ -519,13 +524,17 @@ func writableClocks(
 	if err != nil {
 		return nil, err
 	}
-	keys := channel.KeysFromChannels(channels)
-	var clocks channel.Keys
+	var (
+		keys    = set.New(channel.KeysFromChannels(channels)...)
+		checked = set.New[channel.Key]()
+		clocks  channel.Keys
+	)
 	for _, ch := range channels {
 		index := ch.Index()
-		if index == 0 || keys.Contains(index) || clocks.Contains(index) {
+		if index == 0 || keys.Contains(index) || checked.Contains(index) {
 			continue
 		}
+		checked.Add(index)
 		if allowed(framer.ResourceIDs(channel.Keys{index})[0]) {
 			clocks = append(clocks, index)
 		}
@@ -541,14 +550,15 @@ func unopenedIndexes(channels []channel.Channel) channel.Keys {
 		dist[i] = ch.Distribution()
 	}
 	var (
-		keys    = channel.KeysFromChannels(channels)
+		keys    = set.New(channel.KeysFromChannels(channels)...)
 		stored  = distchannel.ToStorage(dist)
 		stamped = distchannel.StampedIndexes(stored)
 		indexes channel.Keys
 	)
 	for _, ch := range stored {
 		index, ok := stamped[ch.Key]
-		if k := channel.Key(index); ok && !keys.Contains(k) && !indexes.Contains(k) {
+		if k := channel.Key(index); ok && !keys.Contains(k) {
+			keys.Add(k)
 			indexes = append(indexes, k)
 		}
 	}

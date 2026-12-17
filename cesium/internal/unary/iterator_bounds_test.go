@@ -39,3 +39,82 @@ var _ = Describe("Empty iterator bounds", func() {
 		Expect(i.View()).To(Equal(i.Bounds()))
 	})
 })
+
+var _ = Describe("Iterator at an edge of its bounds", func() {
+	var db *unary.DB
+	BeforeEach(func(ctx SpecContext) {
+		mem := fs.NewMem()
+		indexDB := MustOpen(unary.Open(ctx, unary.Config{
+			FS: MustSucceed(mem.Sub("index")),
+			Channel: channel.Channel{
+				Key: 1, Index: 1, IsIndex: true, DataType: telem.TimestampT,
+			},
+			Instrumentation: PanicLogger(),
+		}))
+		db = MustOpen(unary.Open(ctx, unary.Config{
+			FS:              MustSucceed(mem.Sub("data")),
+			Channel:         channel.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+			Instrumentation: PanicLogger(),
+		}))
+		db.SetIndex(indexDB.Index())
+		Expect(unary.Write(
+			ctx,
+			indexDB,
+			10*telem.SecondTS,
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+		)).To(Succeed())
+		Expect(unary.Write(
+			ctx,
+			db,
+			10*telem.SecondTS,
+			telem.NewSeriesV[int64](1, 2, 3),
+		)).To(Succeed())
+		Expect(unary.Write(
+			ctx,
+			indexDB,
+			20*telem.SecondTS,
+			telem.NewSeriesSecondsTSV(20, 21, 22),
+		)).To(Succeed())
+		Expect(unary.Write(
+			ctx,
+			db,
+			20*telem.SecondTS,
+			telem.NewSeriesV[int64](4, 5, 6),
+		)).To(Succeed())
+	})
+
+	bounds := telem.TimeRange{Start: 10 * telem.SecondTS, End: 22*telem.SecondTS + 1}
+
+	values := func(i *unary.Iterator) []int64 {
+		GinkgoHelper()
+		var v []int64
+		for s := range i.Value().Series() {
+			v = append(v, s.Unmarshal[int64]()...)
+		}
+		return v
+	}
+
+	It("Should read the first domain after a Prev at the start", func(
+		ctx SpecContext,
+	) {
+		i := MustOpen(db.OpenIterator(unary.IterRange(bounds)))
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		Expect(i.Next(ctx, 11*telem.Second)).To(BeTrue())
+		Expect(values(i)).To(Equal([]int64{1, 2, 3, 4}))
+		Expect(i.Prev(ctx, unary.AutoSpan)).To(BeFalse())
+		Expect(i.Next(ctx, 20*telem.Second)).To(BeTrue())
+		Expect(values(i)).To(Equal([]int64{1, 2, 3, 4, 5, 6}))
+	})
+
+	It("Should read the last domain after a Next at the end", func(
+		ctx SpecContext,
+	) {
+		i := MustOpen(db.OpenIterator(unary.IterRange(bounds)))
+		Expect(i.SeekLast(ctx)).To(BeTrue())
+		Expect(i.Prev(ctx, 11*telem.Second)).To(BeTrue())
+		Expect(values(i)).To(Equal([]int64{3, 4, 5, 6}))
+		Expect(i.Next(ctx, unary.AutoSpan)).To(BeFalse())
+		Expect(i.Prev(ctx, 20*telem.Second)).To(BeTrue())
+		Expect(values(i)).To(Equal([]int64{1, 2, 3, 4, 5, 6}))
+	})
+})

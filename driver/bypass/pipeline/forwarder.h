@@ -244,7 +244,9 @@ struct ForwarderConfig {
     /// before it commits and lets the live writer send new frames.
     x::telem::TimeSpan backlog_slice = 50 * x::telem::MILLISECOND;
     /// @brief how long the backlog writer waits while another writer holds the time
-    /// range of its frames. Past it, the forwarder drops and counts those frames.
+    /// range of its frames. Past it, the forwarder drops and counts those frames. Also
+    /// how long it waits for the drainer while the drainer does not move its earliest
+    /// mark on the channels. Past it, the backlog writer stops waiting for the drainer.
     x::telem::TimeSpan held_wait = 5 * x::telem::MINUTE;
     /// @brief warns while the queue lags, as report() says. Once a frame drops, it
     /// reports the drop count instead, or with a spool fault that it reports first,
@@ -460,6 +462,13 @@ class Forwarder {
     /// @brief when another writer began to hold the time range of the backlog, or
     /// none while no writer holds it.
     std::optional<std::chrono::steady_clock::time_point> held_since;
+    /// @brief the earliest mark of the drainer that the backlog waits for, and when
+    /// the backlog began to wait for it. None while only the drainer does not block it.
+    std::optional<x::telem::Timestamp> drainer_mark;
+    std::chrono::steady_clock::time_point drainer_since;
+    /// @brief true once the drainer kept its mark for held_wait while the backlog
+    /// waited for it. The backlog then stops waiting for the drainer until it ends.
+    bool drainer_expired = false;
     /// @brief true once a hold outlasted held_wait. The backlog writer then commits
     /// each frame alone, and the forwarder drops each frame that the Core refuses.
     bool held_expired = false;
@@ -2212,8 +2221,9 @@ class Forwarder {
     /// past it.
     /// @param alone commits each frame alone, so a refusal of a commit names one frame.
     /// @param ordered yields with SPILL_YIELD and sets turn_blocked at a frame that
-    /// another writer has earlier spooled frames for. Only the backlog writer waits, so
-    /// a replay on the live writer does not hold back newer frames.
+    /// another forwarder or the drainer has earlier spooled frames for. Only the
+    /// backlog writer waits, so a replay on the live writer does not hold back newer
+    /// frames.
     x::errors::Error replay(
         ::driver::pipeline::Writer &writer,
         Spill &run,
@@ -2302,14 +2312,18 @@ class Forwarder {
                 // The marks of the segment stay at its first frame that the Core has
                 // not confirmed, so a later replay of that frame keeps its place.
                 // Before the replay yields to an earlier writer, it confirms its
-                // frames, or that writer would wait for this mark. Only the drainer
-                // waits for this forwarder, as the live writer keeps the Core from
-                // taking the frames of the drainer.
+                // frames, or that writer would wait for this mark. The backlog writer
+                // then closes, so its claim leaves the gap free for that writer.
                 const auto time = fr && this->order != nullptr
                                     ? spool::first_timestamp(reader->header, *fr)
                                     : std::nullopt;
                 if (ordered && time &&
-                    this->order->blocked(this->owner, *fr->channels, *time)) {
+                    this->order->blocked(
+                        this->owner,
+                        *fr->channels,
+                        *time,
+                        !this->drainer_expired
+                    )) {
                     if (unconfirmed > 0)
                         if (const auto c_err = confirm(before)) return c_err;
                     this->order->advance(key, *time);
@@ -2453,12 +2467,42 @@ class Forwarder {
         this->refused_ranges.clear();
         this->end_hold();
         this->end_turn_wait();
+        this->drainer_expired = false;
     }
 
     /// @brief ends the wait of the backlog for earlier frames of another writer.
     void end_turn_wait() {
+        this->drainer_mark.reset();
         if (!std::exchange(this->turn_blocked, false)) return;
         this->order->set_done(this->owner);
+    }
+
+    /// @returns true while the backlog still waits for its turn. A wait for the drainer
+    /// alone ends once the drainer keeps its earliest mark for held_wait, as when it
+    /// cannot send a segment, so the backlog never waits on it for good.
+    bool turn_waits() {
+        const bool drainer = !this->drainer_expired;
+        const auto &channels = this->turn_channels;
+        if (!this->order->blocked(this->owner, channels, this->turn_time, drainer))
+            return false;
+        if (!drainer ||
+            this->order->blocked(this->owner, channels, this->turn_time, false)) {
+            this->drainer_mark.reset();
+            return true;
+        }
+        const auto mark = this->order->first_drainer(channels);
+        const auto now = this->clock();
+        if (!this->drainer_mark || mark != this->drainer_mark) {
+            this->drainer_mark = mark;
+            this->drainer_since = now;
+            return true;
+        }
+        if (now - this->drainer_since < this->held_wait) return true;
+        LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                     << " stopped waiting for the drainer, which kept its mark for "
+                     << std::chrono::duration<double>(this->held_wait).count() << " s";
+        this->drainer_expired = true;
+        return false;
     }
 
     /// @brief forgets a hold of the backlog, so the next one waits held_wait again.
@@ -2478,7 +2522,8 @@ class Forwarder {
     }
 
     /// @brief removes the segment key, which holds no frame after its read offset,
-    /// and gives it to the drainer when the removal fails.
+    /// and gives it to the drainer when the removal fails. The Core holds its frames,
+    /// so no backlog writer waits for it.
     void remove_read(const std::uint64_t key) {
         auto [reader, err] = this->spool->open_reader(key);
         std::uint64_t end = 0;
@@ -2491,6 +2536,7 @@ class Forwarder {
         reader.reset();
         if (err) {
             this->spool->share(key);
+            this->order->remove_segment(key);
             return;
         }
         if (const auto rm_err = this->spool->remove(key))
@@ -2642,8 +2688,7 @@ class Forwarder {
         const auto now = std::chrono::steady_clock::now();
         if (now < this->backlog_at) return x::errors::NIL;
         // The backlog opens no writer until its turn comes.
-        if (this->turn_blocked &&
-            this->order->blocked(this->owner, this->turn_channels, this->turn_time)) {
+        if (this->turn_blocked && this->turn_waits()) {
             this->backlog_at = now + ORDER_POLL;
             return x::errors::NIL;
         }

@@ -31,10 +31,9 @@ import (
 var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 	// branches returns the branches of a Core in the order that it serves them, with a
 	// running router that adds one to a unary request and to each message of a stream.
-	branches := func(ctx context.Context) []server.Branch {
+	branches := func() []server.Branch {
 		GinkgoHelper()
 		router := MustSucceed(fhttp.NewRouter(
-			ctx,
 			fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 		))
 		router.NewUnaryServer[int, int]("/api/basic").BindHandler(
@@ -86,19 +85,19 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 
 	Describe("Insecure", func() {
 		// serve serves the branches on an insecure Core and returns its address.
-		serve := func(ctx context.Context) string {
+		serve := func() string {
 			GinkgoHelper()
 			srv := MustSucceed(server.Serve(server.Config{
 				Listeners: []server.Listener{{Address: localhost}},
 				Security:  server.SecurityConfig{Insecure: new(true)},
-				Branches:  branches(ctx),
+				Branches:  branches(),
 			}))
 			DeferCleanup(srv.Close)
 			return xnet.HostPort(srv.Addresses()[0], 0)
 		}
 
 		It("Should serve a unary call over HTTP/1.1", func(ctx SpecContext) {
-			addr := serve(ctx)
+			addr := serve()
 			req := MustSucceed(http.NewRequestWithContext(
 				ctx,
 				http.MethodPost,
@@ -116,12 +115,12 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 		})
 
 		It("Should serve a stream over HTTP/1.1", func(ctx SpecContext) {
-			echo(ctx, &ws.Dialer{}, "ws://"+serve(ctx)+"/api/echo")
+			echo(ctx, &ws.Dialer{}, "ws://"+serve()+"/api/echo")
 		})
 	})
 
 	It("Should serve a stream over TLS", func(ctx SpecContext) {
-		addr, anchors := serveSecure(branches(ctx)...)
+		addr, anchors := serveSecure(branches()...)
 		echo(
 			ctx,
 			&ws.Dialer{TLSClientConfig: &tls.Config{RootCAs: anchors}},

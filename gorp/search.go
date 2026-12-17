@@ -143,7 +143,7 @@ func (s *SearchIndex[K, E]) Filter(term string) Filter[K, E] {
 		return s.tiers(ctx, snap, term)
 	}
 	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 			return gate[K, E](ctx, snap, tiers, nil)
 		},
 		tiers: tiers,

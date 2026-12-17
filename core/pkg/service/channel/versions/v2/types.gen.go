@@ -118,6 +118,9 @@ type Where struct {
 	// when false. It counts every calculation, also one that the subject cannot
 	// retrieve.
 	Calculated *bool `json:"calculated,omitzero" msgpack:"calculated,omitempty"`
+	// Used matches channels that a record reads or writes through a stored link, or
+	// channels with no such link when false. Records the caller cannot retrieve count.
+	Used *filter.Bool `json:"used,omitzero" msgpack:"used,omitempty"`
 }
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a

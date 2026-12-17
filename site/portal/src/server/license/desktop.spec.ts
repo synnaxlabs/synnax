@@ -160,6 +160,16 @@ describe("desktop ledger", () => {
       });
     });
 
+    it("should store scheme 2 for a machine that sends scheme 2 hashes", async () => {
+      const { key, activation } = await linkMachine([HASH_A, `2:${HASH_B}`]);
+      expect(activation.fingerprintScheme).toBe(2);
+      expect((await activationRow(activation.key)).fingerprintScheme).toBe(2);
+      expect(readKey(key)).toMatchObject({
+        fingerprints: [HASH_B],
+        fingerprint_scheme: 2,
+      });
+    });
+
     it("should record the link", async () => {
       const linked = await linkMachine();
       expect(await eventsOf("link")).toEqual([
@@ -328,6 +338,20 @@ describe("desktop ledger", () => {
         jti: lic.key,
         fingerprints: [HASH_A],
         exp: expiryFrom(RENEWED).getTime() / 1000,
+      });
+    });
+
+    it("should sign the scheme stored on the seat", async () => {
+      const linked = await linkMachine([HASH_A, `2:${HASH_B}`]);
+      await store.query
+        .update(schema.activation)
+        .set({ fingerprintScheme: 1 })
+        .where(eq(schema.activation.key, linked.activation.key));
+      const machine = await resolve(store, linked.secret);
+      const { key } = await renew(store, signer(), { machine, now: RENEWED });
+      expect(readKey(key)).toMatchObject({
+        fingerprints: [HASH_A],
+        fingerprint_scheme: 1,
       });
     });
 

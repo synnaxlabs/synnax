@@ -712,4 +712,78 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(values(out[calc.Key()])).To(HaveEach(float32(14)))
 		})
 	})
+
+	Describe("Inputs", func() {
+		It("Should read an input that a calculation names twice", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "twice", span(1, 10), seconds)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "twice_sum",
+				Expression: "return twice + twice",
+			}))
+			out := read(
+				ctx,
+				iterator.Config{Keys: []channel.Key{calc.Key(), calc.Index()}},
+				iterator.AutoSpan,
+			)
+			Expect(values(out[calc.Key()])).To(Equal(
+				[]float32{2, 4, 6, 8, 10, 12, 14, 16, 18, 20},
+			))
+			Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(span(1, 10)...)))
+		})
+
+		It("Should read inputs of one index beside that index", func(
+			ctx SpecContext,
+		) {
+			index := &channel.Channel{
+				Name:     "shared_time",
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, index)
+			})).To(Succeed())
+			data := []channel.Channel{
+				{
+					Name:       "shared_a",
+					DataType:   telem.Float32T,
+					LocalIndex: index.LocalKey,
+				},
+				{
+					Name:       "shared_b",
+					DataType:   telem.Float32T,
+					LocalIndex: index.LocalKey,
+				},
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &data)
+			})).To(Succeed())
+			keys := []channel.Key{index.Key(), data[0].Key(), data[1].Key()}
+			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Start:            secs(1),
+				Keys:             keys,
+				EnableAutoCommit: new(true),
+				ControlSubject:   testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeries(stampsAt(1, 2, 3)),
+				telem.NewSeriesV[float32](1, 2, 3),
+				telem.NewSeriesV[float32](10, 20, 30),
+			}))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name: "shared_sum",
+				Expression: "return shared_a + shared_b + " +
+					"f32(shared_time) / 1000000000.0",
+			}))
+			out := read(
+				ctx,
+				iterator.Config{Keys: []channel.Key{calc.Key(), calc.Index()}},
+				iterator.AutoSpan,
+			)
+			Expect(values(out[calc.Key()])).To(Equal([]float32{12, 24, 36}))
+			Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(1, 2, 3)))
+		})
+	})
 })

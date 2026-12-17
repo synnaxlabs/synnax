@@ -72,7 +72,6 @@ var _ = Describe("HTTP/2", func() {
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		anchors = certPool(MustSucceed(l.TrustAnchorsPEM()))
 		router := MustSucceed(fhttp.NewRouter(
-			ctx,
 			fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 		))
 		router.NewUnaryServer[int, int]("/api/basic").BindHandler(

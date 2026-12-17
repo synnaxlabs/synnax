@@ -346,6 +346,22 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 		Expect(out.StrokeWidth).To(BeEquivalentTo(3))
 	})
 
+	It(
+		"Should keep old lines unbound with the default glow and timeout",
+		func(ctx SpecContext) {
+			out := MustSucceed(
+				v14.MigrateSegmentedEdgeConfig(
+					ctx,
+					v13.SegmentedEdgeConfig{StrokeWidth: 3},
+				),
+			)
+			Expect(out.States).To(BeEmpty())
+			Expect(out.Glow).To(Equal(v14.GlowChanging))
+			Expect(out.StalenessTimeout).To(Equal(5 * telem.Second))
+			Expect(out.Validate()).To(Succeed())
+		},
+	)
+
 	It("Should give the edge an empty small label", func(ctx SpecContext) {
 		out := MustSucceed(
 			v14.MigrateSegmentedEdgeConfig(

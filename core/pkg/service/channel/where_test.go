@@ -128,7 +128,8 @@ var _ = Describe("Where", Ordered, func() {
 		))
 	})
 
-	DescribeTable("Should return a path error for an operator that sets no operator",
+	DescribeTable(
+		"Should return a path error for an operator that sets no operator",
 		func(tree, message string) {
 			var w channel.Where
 			Expect(json.Unmarshal([]byte(tree), &w)).To(Succeed())
@@ -137,6 +138,11 @@ var _ = Describe("Where", Ordered, func() {
 				MatchError(message),
 			))
 		},
+		Entry(
+			"an empty used",
+			`{"used":{}}`,
+			"used: no operator set: validation error",
+		),
 		Entry("an empty key", `{"key":{}}`, "key: no operator set: validation error"),
 		Entry(
 			"case_insensitive alone",

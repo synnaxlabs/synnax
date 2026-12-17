@@ -38,14 +38,12 @@ var _ = Describe("HTTP", func() {
 	)
 	// serve serves the router and fallback on a new insecure server.
 	serve := func(
-		ctx context.Context,
 		fallback http.Handler,
 		debug bool,
 		configure ...func(*server.SecureHTTPBranch),
 	) *server.SecureHTTPBranch {
 		GinkgoHelper()
 		router = MustSucceed(fhttp.NewRouter(
-			ctx,
 			fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 		))
 		router.NewUnaryServer[int, int]("/api/basic").BindHandler(
@@ -81,7 +79,7 @@ var _ = Describe("HTTP", func() {
 	}
 
 	It("Should serve the router under /api/", func(ctx context.Context) {
-		serve(ctx, nil, false)
+		serve(nil, false)
 		res := do(ctx, http.MethodPost, "/api/basic", jsonHeader())
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		var got int
@@ -92,7 +90,7 @@ var _ = Describe("HTTP", func() {
 	It(
 		"Should send a request outside /api/ to the fallback",
 		func(ctx context.Context) {
-			serve(ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			serve(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusTeapot)
 			}), false)
 			Expect(do(ctx, http.MethodGet, "/channels", nil).StatusCode).
@@ -103,7 +101,7 @@ var _ = Describe("HTTP", func() {
 	)
 
 	It("Should answer 404 outside /api/ without a fallback", func(ctx context.Context) {
-		serve(ctx, nil, false)
+		serve(nil, false)
 		Expect(do(ctx, http.MethodGet, "/channels", nil).StatusCode).
 			To(Equal(http.StatusNotFound))
 	})
@@ -111,7 +109,7 @@ var _ = Describe("HTTP", func() {
 	Describe("Timeouts", func() {
 		It("Should end a request whose body stalls", func(ctx context.Context) {
 			readErr := make(chan error, 1)
-			serve(ctx, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			serve(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 				_, err := io.ReadAll(r.Body)
 				readErr <- err
 			}), false, func(b *server.SecureHTTPBranch) {
@@ -135,7 +133,6 @@ var _ = Describe("HTTP", func() {
 					release  = make(chan struct{})
 				)
 				serve(
-					ctx,
 					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						MustSucceed(io.ReadAll(r.Body))
 						close(read)
@@ -174,7 +171,6 @@ var _ = Describe("HTTP", func() {
 					done    = make(chan struct{})
 				)
 				branch := serve(
-					ctx,
 					http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 						defer close(done)
 						close(started)
@@ -213,7 +209,7 @@ var _ = Describe("HTTP", func() {
 		It(
 			"Should let a page on any origin read a response",
 			func(ctx context.Context) {
-				serve(ctx, nil, false)
+				serve(nil, false)
 				header := jsonHeader()
 				header.Set("Origin", "https://example.com")
 				res := do(ctx, http.MethodPost, "/api/basic", header)
@@ -223,7 +219,7 @@ var _ = Describe("HTTP", func() {
 		)
 
 		It("Should answer a preflight request", func(ctx context.Context) {
-			serve(ctx, nil, false)
+			serve(nil, false)
 			res := do(ctx, http.MethodOptions, "/api/basic", http.Header{
 				"Origin":                         {"https://example.com"},
 				"Access-Control-Request-Method":  {"POST"},
@@ -240,7 +236,7 @@ var _ = Describe("HTTP", func() {
 
 	DescribeTable("Should serve pprof only in debug mode",
 		func(ctx context.Context, debug bool, status int) {
-			serve(ctx, nil, debug)
+			serve(nil, debug)
 			Expect(do(ctx, http.MethodGet, "/debug/pprof/", nil).StatusCode).
 				To(Equal(status))
 		},
@@ -249,7 +245,7 @@ var _ = Describe("HTTP", func() {
 	)
 
 	It("Should interrupt a request in flight when it stops", func(ctx context.Context) {
-		branch := serve(ctx, nil, false)
+		branch := serve(nil, false)
 		entered := make(chan struct{})
 		router.NewUnaryServer[int, int]("/api/wait").BindHandler(
 			func(ctx context.Context, _ int) (int, error) {
@@ -284,7 +280,7 @@ var _ = Describe("HTTP", func() {
 	It("Should end an open stream on Stop while the router runs", func(
 		ctx SpecContext,
 	) {
-		branch := serve(ctx, nil, false)
+		branch := serve(nil, false)
 		var (
 			entered = make(chan struct{})
 			ended   = make(chan error, 1)

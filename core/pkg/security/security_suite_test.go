@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// A build with GOFIPS140 set, such as core/go.sh test, turns FIPS mode on by default.
+// This keeps the normal mode of a Core release. A spec sets fips140=on explicitly.
+//
+//go:debug fips140=off
 package security_test
 
 import (
@@ -15,9 +19,7 @@ import (
 	"log"
 	"net"
 	"os"
-	"slices"
 	"testing"
-	_ "unsafe"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -103,47 +105,9 @@ func acceptAll(lis net.Listener) {
 	}
 }
 
-// The specs read and set the TLS 1.3 cipher suite lists of crypto/tls, which a cnsa2
-// provider changes for the whole process.
-//
-//go:linkname tls13Suites crypto/tls.defaultCipherSuitesTLS13
-var tls13Suites []uint16
-
-//go:linkname tls13SuitesNoAES crypto/tls.defaultCipherSuitesTLS13NoAES
-var tls13SuitesNoAES []uint16
-
-var (
-	defaultTLS13Suites      = slices.Clone(tls13Suites)
-	defaultTLS13SuitesNoAES = slices.Clone(tls13SuitesNoAES)
-)
-
-// setTLS13Suites sets both TLS 1.3 cipher suite lists of the process to suites.
-func setTLS13Suites(suites []uint16) {
-	tls13Suites = slices.Clone(suites)
-	tls13SuitesNoAES = slices.Clone(suites)
-}
-
-// resetTLS13Suites restores the default TLS 1.3 cipher suite lists.
-func resetTLS13Suites() {
-	tls13Suites = slices.Clone(defaultTLS13Suites)
-	tls13SuitesNoAES = slices.Clone(defaultTLS13SuitesNoAES)
-}
-
 const (
 	nodeCertPath = "/usr/local/synnax/certs/node.crt"
 	nodeKeyPath  = "/usr/local/synnax/certs/node.key"
 )
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
-
-// The check runs after the cleanup of each spec, so no spec can leave the TLS 1.3
-// cipher suite lists of the process changed for the next spec.
-var _ = BeforeEach(func() {
-	DeferCleanup(func() {
-		Expect(tls13Suites).To(
-			Equal(defaultTLS13Suites),
-			"a spec left the TLS 1.3 suites changed",
-		)
-		Expect(tls13SuitesNoAES).To(Equal(defaultTLS13SuitesNoAES))
-	})
-})

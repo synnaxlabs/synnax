@@ -13,7 +13,6 @@ package certificate
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -25,9 +24,8 @@ import (
 	certificatepb "github.com/synnaxlabs/synnax/pkg/service/certificate/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -159,15 +157,9 @@ func (dispatchRequestTranslator) Backward(
 	if err != nil {
 		return certificate.DispatchRequest{}, err
 	}
-	acts := make([]svccertificate.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err = json.Codec.Decode(b, &acts[i]); err != nil {
-			return certificate.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svccertificate.Action](req.Actions)
+	if err != nil {
+		return certificate.DispatchRequest{}, err
 	}
 	return certificate.DispatchRequest{
 		Key:         key,

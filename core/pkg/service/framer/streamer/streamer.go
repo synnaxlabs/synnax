@@ -104,10 +104,11 @@ func throttleRateError(rate telem.Rate) error {
 
 // validateUntimed adds an error to v for each key of untimed that keys does not hold.
 func validateUntimed(v *validate.Validator, keys, untimed channel.Keys) {
+	requested := keys.Lookup(len(untimed))
 	for _, key := range untimed {
 		v.Ternaryf(
 			"untimed_keys",
-			!keys.Contains(key),
+			!requested.Contains(key),
 			"channel %d is not requested",
 			key,
 		)

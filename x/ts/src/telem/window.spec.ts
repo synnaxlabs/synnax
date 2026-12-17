@@ -86,4 +86,9 @@ describe("resolveWindow", () => {
     const tr = resolveWindow(staticWindow(new TimeRange(5n, end)), now);
     expect([tr.start.valueOf(), tr.end.valueOf()]).toEqual([5n, end]);
   });
+
+  it("should return the exact range of a static window before the epoch", () => {
+    const tr = resolveWindow(staticWindow(new TimeRange(-5n, 5n)), now);
+    expect([tr.start.valueOf(), tr.end.valueOf()]).toEqual([-5n, 5n]);
+  });
 });
