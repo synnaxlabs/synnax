@@ -165,9 +165,6 @@ bool Acquisition::run_once(Run &run) {
     // normal end clears it earlier, before the close.
     x::defer::defer forget([this] { this->set_writer(nullptr); });
     x::errors::Error source_err;
-    // A temporary read error whose frame the loop writes before it waits on the
-    // breaker.
-    x::errors::Error read_err;
     // A running breaker means the pipeline user has not called stop.
     while (this->breaker.running()) {
         if (fr.empty() && authorities.empty()) {
@@ -183,7 +180,7 @@ bool Acquisition::run_once(Run &run) {
                     source_err = err;
                     break;
                 }
-                read_err = err;
+                run.read_err = err;
             } else if (fr.empty() && authorities.empty()) {
                 this->breaker.reset();
                 continue;
@@ -216,8 +213,8 @@ bool Acquisition::run_once(Run &run) {
             fr.clear();
             run.rewrite = false;
         }
-        if (read_err) {
-            const auto err = std::exchange(read_err, x::errors::NIL);
+        if (run.read_err) {
+            const auto err = std::exchange(run.read_err, x::errors::NIL);
             if (this->breaker.wait(err.message())) continue;
             source_err = err;
             break;

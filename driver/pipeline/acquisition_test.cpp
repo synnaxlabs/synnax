@@ -654,6 +654,34 @@ TEST(AcquisitionPipeline, WritesFrameOfTemporaryReadErrorThenBacksOff) {
     ASSERT_EQ(writes->size(), 3);
 }
 
+/// @brief it should back off after it writes a frame that came with a temporary read
+/// error on a reopened writer, without a reset of the retry count.
+TEST(AcquisitionPipeline, BacksOffAfterRewriteOfTemporaryReadErrorFrame) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(
+        writes,
+        std::vector<x::errors::Error>{},
+        std::vector{freighter::UNREACHABLE},
+        std::vector{1}
+    );
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector<x::errors::Error>{},
+        TEMPORARY
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(2)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    ASSERT_MATCHES(source->stopped_err, errors::TEMPORARY_HARDWARE_ERROR);
+    ASSERT_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
+    ASSERT_EQ(writes->size(), 3);
+}
+
 /// @brief it should set the authorities that come with a temporary read error before
 /// it writes the frame.
 TEST(AcquisitionPipeline, SetsAuthoritiesOfTemporaryReadError) {

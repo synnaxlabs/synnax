@@ -306,6 +306,9 @@ class Acquisition final : public Base {
         Authorities authorities;
         /// @brief true when a write of fr already failed.
         bool rewrite = false;
+        /// @brief the temporary read error that came with fr. The run waits on the
+        /// breaker after it writes fr, even when the write comes on a later writer.
+        x::errors::Error read_err;
         /// @brief the refusals of the writer for its control subject since the last
         /// other open result.
         SubjectRefusals refusals;

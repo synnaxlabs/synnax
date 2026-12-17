@@ -948,6 +948,38 @@ TEST_F(SourceClaimTest, testStreamSourceRestartsAfterTemporaryError) {
     ASSERT_NIL(source.stop());
 }
 
+/// @brief it should return no samples with a temporary read error, so the pipeline
+/// writes no partial frame before it backs off.
+TEST_F(SourceClaimTest, testUnarySourceClearsFrameOnTemporaryError) {
+    parse_config(false);
+    const auto mock = std::make_shared<device::Mock>();
+    mock->read_values = {{"AIN0", 1.5}};
+    mock->read_errors = {x::errors::NIL, UNREACHABLE};
+    devs->dev = mock;
+    UnarySource source(devs, std::move(*cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::telem::Frame fr(0);
+    ASSERT_OCCURRED_AS(read_once(source, fr).error, ljm::UNREACHABLE);
+    EXPECT_TRUE(fr.empty());
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should return no series with a temporary stream read error, so the
+/// pipeline writes no empty frame before it backs off.
+TEST_F(SourceClaimTest, testStreamSourceClearsFrameOnTemporaryError) {
+    parse_config(false);
+    const auto mock = std::make_shared<device::Mock>();
+    mock->stream_data = {1, 2};
+    mock->stream_read_errors = {UNREACHABLE};
+    devs->dev = mock;
+    StreamSource source(devs, std::move(*cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::telem::Frame fr(0);
+    ASSERT_OCCURRED_AS(read_once(source, fr).error, ljm::UNREACHABLE);
+    EXPECT_TRUE(fr.empty());
+    ASSERT_NIL(source.stop());
+}
+
 /// @brief it should drop the scans that LJM fills with its dummy value and warn that
 /// the device skipped samples.
 TEST_F(SourceClaimTest, testStreamSourceDropsSkippedScans) {
