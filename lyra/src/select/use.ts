@@ -92,7 +92,7 @@ export interface UseMultipleProps<K extends record.Key> extends CursorProps<K> {
   onChange: (next: K[], extra: UseOnChangeExtra<K>) => void;
   /**
    * Whether an unmodified click replaces the selection instead of adding to it. Shift
-   * and control still extend and toggle.
+   * still extends, and Ctrl (⌘ on macOS) still toggles.
    */
   replaceOnSingle?: boolean;
   /** Whether to close the enclosing dialog after a selection. */
@@ -104,8 +104,9 @@ export interface UseMultipleProps<K extends record.Key> extends CursorProps<K> {
 /**
  * hasModifier reports whether a pointer event carries a selection modifier, meaning
  * the gesture is aimed at the selection rather than at the item: shift extends a
- * range from the anchor, control (or command) toggles a single key. A row that
- * activates on click routes to the enclosing selection instead when this is true.
+ * range from the anchor, Ctrl (⌘ on macOS) toggles a single key, and ⌃ on macOS opens
+ * the context menu. A row that activates on click routes to the enclosing selection
+ * instead when this is true.
  */
 export const hasModifier = (e: {
   shiftKey: boolean;
@@ -250,7 +251,8 @@ export const useSingle = <K extends record.Key>({
  * Drives a multi-entry selection over the options of the enclosing frame. Shift extends
  * a range from the last click, Ctrl (⌘ on macOS) toggles one key, and a plain click
  * adds or removes unless `replaceOnSingle` is set. On macOS, a ⌃ click opens the
- * context menu, so it leaves the selection alone.
+ * context menu, so it leaves the selection alone. The platform comes from the
+ * enclosing `Shortcut.Provider`; outside one, Ctrl and ⌘ both toggle.
  */
 export const useMultiple = <K extends record.Key>({
   value = [],
