@@ -15,7 +15,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"path"
 	"slices"
 	"strings"
@@ -27,7 +26,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/place"
-	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -550,12 +548,6 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 			Expect(write(ctx, db.DB, slot(0), other)).To(Succeed())
 			cutClock(ctx)
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			if !invariants.Enabled {
-				// The state still holds a copy of each record in a part, so the first
-				// load had clock2.
-				expectOld(ctx, iter)
-				return
-			}
 			_, stamps := readOld(ctx, iter)
 			Expect(stamps).To(BeEmpty())
 			Expect(iter.Error()).To(MatchError(index.ErrDiscontinuous))
@@ -688,7 +680,7 @@ var _ = Describe("The parts that a read takes", func() {
 			Expect(iter.SeekLast(ctx)).To(BeTrue())
 			iter.SetBounds(stamp(0).Range(stamp(2020)))
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
-			Expect(iter.Close()).To(MatchError(os.ErrNotExist))
+			Expect(iter.Close()).To(MatchError(place.ErrCorrupt))
 		})
 
 	It("Should widen the bounds over a new head after an empty read", func(
@@ -730,7 +722,7 @@ var _ = Describe("The parts that a read takes", func() {
 			db.reopen(ctx)
 			Expect(db.fs.Remove(db.parts()[0])).To(Succeed())
 			Expect(db.Read(ctx, telem.TimeRangeMax, data1)).
-				Error().To(MatchError(os.ErrNotExist))
+				Error().To(MatchError(place.ErrCorrupt))
 			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{data1},
 				Bounds:   stamp(3000).Range(stamp(3020)),

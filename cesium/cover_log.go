@@ -398,6 +398,31 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	return dirs, err
 }
 
+// countOldFiles adds the deaths that replay queued to the live counts. No new delete
+// can start until the orphan pass ends. A failed scan leaves the files of each key
+// it could not count, or all old files when files is nil.
+func (e *engine) countOldFiles(files map[oldFile]int, unread set.Set[ChannelKey]) {
+	for f := range files {
+		if unread.Contains(f.key) {
+			delete(files, f)
+		}
+	}
+	e.cover.Lock()
+	if files == nil {
+		files = make(map[oldFile]int)
+	} else {
+		for _, d := range e.cover.dead {
+			if d.File != 0 && !unread.Contains(d.Key) {
+				files[oldFile{key: d.Key, n: d.File}]++
+			}
+		}
+	}
+	e.cover.oldFiles = files
+	free := e.free()
+	e.cover.Unlock()
+	e.unlinkLater(free)
+}
+
 // lastOfFile reports whether no other segment names the file of d: always for a segment
 // file, and for an old data file once the unlink of each version 0 segment that names
 // it has taken it.
@@ -408,7 +433,12 @@ func (e *engine) lastOfFile(d state.Dead) bool {
 	f := oldFile{key: d.Key, n: d.File}
 	e.cover.Lock()
 	defer e.cover.Unlock()
-	if e.cover.oldFiles[f]--; e.cover.oldFiles[f] > 0 {
+	n := e.cover.oldFiles[f]
+	if n == 0 {
+		return false
+	}
+	if n > 1 {
+		e.cover.oldFiles[f] = n - 1
 		return false
 	}
 	delete(e.cover.oldFiles, f)

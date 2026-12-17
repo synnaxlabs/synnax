@@ -184,11 +184,6 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e.stored = set.New[ChannelKey]()
 	for _, ch := range snapshot.Channels {
 		e.stored.Add(ch.Key)
-		for seg := range ch.All() {
-			if seg.File != 0 {
-				e.cover.oldFiles[oldFile{key: ch.Key, n: seg.File}]++
-			}
-		}
 	}
 	// A head whose sealed segment records pass the part size, such as the head of a
 	// conversion, asks for a switch, which moves them to a part.
@@ -842,21 +837,25 @@ func segmentFile(name string) bool {
 // cleans the root.
 func (e *engine) orphans(snapshot *state.Snapshot) error {
 	named := make(map[uint64]int64)
+	files := make(map[oldFile]int)
 	name := func(key ChannelKey, seg state.Segment) {
+		if seg.File != 0 {
+			files[oldFile{key: key, n: seg.File}]++
+			return
+		}
 		com := e.committed(key, seg)
 		named[seg.ID] = com.FileOffset(com.Length)
 	}
 	keys := make([]ChannelKey, len(snapshot.Channels))
 	for i, ch := range snapshot.Channels {
 		keys[i] = ch.Key
-		for seg := range ch.All() {
-			name(ch.Key, *seg)
-		}
 	}
-	unread, err := e.scanParts(keys, name)
+	unread, err := e.scanSegments(keys, name)
 	if err != nil {
+		e.countOldFiles(nil, nil)
 		return err
 	}
+	e.countOldFiles(files, unread)
 	infos, err := e.fs.List("")
 	if err != nil {
 		return err
@@ -873,10 +872,10 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 	return nil
 }
 
-// scanParts calls f with each live record in parts of each key of keys, which are in
-// rising order, and returns the keys that a part it cannot read can hold. It sends the
-// error of each such part to the error handler.
-func (e *engine) scanParts(
+// scanSegments calls f with each live record of keys in one load. A switch can move
+// a record from the head to a part between loads. It returns the keys that a part it
+// cannot read can hold and sends each such error to the error handler.
+func (e *engine) scanSegments(
 	keys []ChannelKey,
 	f func(key ChannelKey, record state.Segment),
 ) (set.Set[ChannelKey], error) {
@@ -887,9 +886,16 @@ func (e *engine) scanParts(
 	e.state.Load(keys, chs)
 	var parts []state.Part
 	for _, ch := range chs {
-		if ch != nil && ch.Oldest != 0 {
+		if ch == nil {
+			continue
+		}
+		for seg := range ch.All() {
+			if seg.Part == 0 {
+				f(ch.Key, *seg)
+			}
+		}
+		if ch.Oldest != 0 {
 			parts = ch.Parts
-			break
 		}
 	}
 	holds := func(ch *state.Channel, part uint64) bool {

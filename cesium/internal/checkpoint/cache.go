@@ -1053,11 +1053,14 @@ func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 	if err != nil && !bareEOF(err) {
 		return nil, err
 	}
-	if err == nil || got != size-1 {
+	if err == nil {
 		return nil, p.mismatch()
 	}
 	b := buf.data[:got]
 	h, err := partFormat.checkFile(f, b, p.ID)
+	if err == nil && got != size-1 {
+		err = p.mismatch()
+	}
 	if err != nil {
 		return nil, err
 	}
