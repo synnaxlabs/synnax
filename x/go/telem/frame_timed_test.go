@@ -127,7 +127,7 @@ var _ = Describe("KeepTimed", func() {
 		// timed returns the keys of a frame from clocked that KeepTimed keeps for
 		// the data keys up to n.
 		timed := func(n uint32, kept ...uint32) []uint32 {
-			var out []uint32
+			out := make([]uint32, 0, 2*n+uint32(len(kept)))
 			for i := range n {
 				out = append(out, i, 1000+i)
 			}

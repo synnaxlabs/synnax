@@ -174,7 +174,7 @@ var _ = Describe("Declared clocks", func() {
 		// onClocks returns the series of keys 1 to n, each on its own clock 100 + key,
 		// and the time series of each clock in clocks.
 		onClocks := func(n int, clocks ...channel.Key) framer.Frame {
-			var entries []keyed
+			entries := make([]keyed, 0, n+len(clocks))
 			for k := range channel.Key(n) {
 				clock := uint32(101 + k)
 				entries = append(entries, keyed{
