@@ -103,6 +103,7 @@ cc_test(
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
         "@googletest//:gtest_main",
+        "@grpc//:grpc++",
     ],
 )
 
