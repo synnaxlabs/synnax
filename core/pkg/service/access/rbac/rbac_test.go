@@ -397,20 +397,23 @@ var _ = Describe("Service", func() {
 				},
 			)
 
-			It("Should reject a subject that cannot hold roles", func(ctx SpecContext) {
-				Expect(rbacSvc.NewEnforcer(tx).Allowed(
-					ctx,
-					obj1,
-					access.ActionRetrieve,
-				)).Error().To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("cannot hold roles")),
-				))
-			})
+			It(
+				"Should reject a subject that cannot hold a role",
+				func(ctx SpecContext) {
+					Expect(rbacSvc.NewEnforcer(tx).Allowed(
+						ctx,
+						obj1,
+						access.ActionRetrieve,
+					)).Error().To(And(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("cannot hold a role")),
+					))
+				},
+			)
 		})
 
 		Describe("Policies", func() {
-			It("Should return the policies of the subject's roles", func(
+			It("Should return the policies of the subject's role", func(
 				ctx SpecContext,
 			) {
 				r := &role.Role{Name: "held"}
@@ -534,7 +537,7 @@ var _ = Describe("Service", func() {
 			)
 		})
 
-		Describe("Policies of the subject's roles", func() {
+		Describe("Policies of the subject's role", func() {
 			var held, other *policy.Policy
 			BeforeEach(func(ctx SpecContext) {
 				r := &role.Role{Name: "held"}
@@ -903,7 +906,7 @@ var _ = Describe("Service", func() {
 			return ps
 		}
 
-		It("Should match the policies of a subject's roles", func(ctx SpecContext) {
+		It("Should match the policies of a subject's role", func(ctx SpecContext) {
 			Expect(retrieve(ctx, policy.MatchSubjects(subject))).
 				To(ConsistOf(heldPolicy))
 		})
@@ -973,12 +976,12 @@ var _ = Describe("Service", func() {
 		})
 
 		It(
-			"Should return a validation error for a subject that cannot hold roles",
+			"Should return a validation error for a subject that cannot hold a role",
 			func(ctx SpecContext) {
 				Expect(rbacSvc.RolesOf(ctx, tx, resource.ID{
 					Type: resource.TypeChannel,
 					Key:  "ch1",
-				})).Error().To(MatchError(ContainSubstring("cannot hold roles")))
+				})).Error().To(MatchError(ContainSubstring("cannot hold a role")))
 			},
 		)
 	})
@@ -1021,7 +1024,7 @@ var _ = Describe("Service", func() {
 				To(MatchError(access.ErrDenied))
 		})
 
-		It("Should reject a subject that cannot hold roles", func(ctx SpecContext) {
+		It("Should reject a subject that cannot hold a role", func(ctx SpecContext) {
 			Expect(rbacSvc.NewEnforcer(tx).Enforce(ctx, access.Request{
 				Subject: resource.ID{Type: resource.TypeChannel, Key: "ch1"},
 				Objects: []resource.ID{{Type: resource.TypeChannel, Key: "ch1"}},
