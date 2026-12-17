@@ -639,11 +639,10 @@ go_bench:
   - .github/bench-go.json
   - .github/scripts/compare_go_bench.py
   - .github/workflows/bench.go.yaml
+  - alamos/go/**/!(*_test).go
+  - arc/go/**/!(*_test).go
   - arc/go/go.mod
   - arc/go/go.sum
-  - arc/go/ir/**/!(*_test).go
-  - arc/go/runtime/node/**/!(*_test).go
-  - arc/go/runtime/scheduler/**/!(*_test).go
   - arc/go/runtime/scheduler/*bench_test.go
   - cesium/**/!(*_test).go
   - cesium/*bench_test.go
