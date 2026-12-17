@@ -200,17 +200,18 @@ describe("Check: the re-read of a calculation dispatch", () => {
 
   beforeEach(async () => {
     ({ client, frames, retrieves } = openHeldClient());
-    output = await client.channels.create({
+    const created = await client.calculations.create({
       name: id.create(),
-      dataType: DataType.INT32,
       expression: INITIAL,
     });
+    calculation = created.key;
+    output = await client.channels.retrieve(created.output);
     expect(output.dataType).toEqual(DataType.INT32);
-    const key = output.payload.calculation;
-    if (key == null) throw new Error("the output names no calculation");
-    calculation = key;
-    await client.channels.retrieve(output.key);
-    await waitForCacheCurrent(client);
+    // The dispatch re-reads only the cached outputs that name their calculation.
+    expect(output.payload.calculation).toEqual(calculation);
+    // The read of the output is a cache miss. Wait out the refetch that a miss can
+    // start, or a case can hold that refetch in place of the re-read.
+    await countRequests(client);
     expect(frames.opened).toBe(true);
   });
 
@@ -286,16 +287,15 @@ describe("Check: the re-read of a calculation create and delete", () => {
   const cached = (key: channel.Key) => {
     const ch = client.channels.store.get(key);
     if (ch == null) throw new Error("the client does not cache the channel");
-    const { calculated, expression, dataType, payload } = ch;
+    const { calculated, dataType, payload } = ch;
     return {
       calculated,
-      expression,
       dataType: dataType.toString(),
       calculation: payload.calculation,
     };
   };
 
-  const NONE = { calculated: false, expression: "", calculation: undefined };
+  const NONE = { calculated: false, calculation: undefined };
 
   it(
     "Should cache every created calculation from the re-read alone",
@@ -310,13 +310,11 @@ describe("Check: the re-read of a calculation create and delete", () => {
       ]);
       expect(cached(a)).toEqual({
         calculated: true,
-        expression: INITIAL,
         dataType: "int32",
         calculation: first.key,
       });
       expect(cached(b)).toEqual({
         calculated: true,
-        expression: "return i64(2)",
         dataType: "int64",
         calculation: second.key,
       });
@@ -366,7 +364,6 @@ describe("Check: the re-read of a calculation create and delete", () => {
     const { key } = await create;
     const want = {
       calculated: true,
-      expression: INITIAL,
       dataType: "int32",
       calculation: key,
     };
@@ -417,7 +414,6 @@ describe("Check: the re-read of a calculation create and delete", () => {
     await client.calculations.delete(key);
     expect(cached(output)).toEqual({
       calculated: true,
-      expression: NEXT,
       dataType: "float64",
       calculation: next.key,
     });

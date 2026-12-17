@@ -411,6 +411,45 @@ var _ = Describe("Multi", func() {
 		})
 	})
 
+	Describe("Values", func() {
+		It("Should return every value that some key holds", func() {
+			Expect(m.Values(nil)).To(Equal(set.New("a", "b")))
+		})
+
+		It("Should drop a value once no key holds it", func() {
+			m.Stage(nil, 1, []string{"b"})
+			Expect(m.Values(nil)).To(Equal(set.New("b")))
+			m.StageDelete(nil, 2)
+			Expect(m.Values(nil)).To(Equal(set.New("b")))
+			m.StageDelete(nil, 1)
+			Expect(m.Values(nil)).To(BeEmpty())
+		})
+
+		It("Should show staged changes only to their scope", func() {
+			m.Stage(txn, 1, []string{"c"})
+			Expect(m.Values(txn)).To(Equal(set.New("b", "c")))
+			m.StageDelete(txn, 2)
+			Expect(m.Values(txn)).To(Equal(set.New("c")))
+			Expect(m.Values(nil)).To(Equal(set.New("a", "b")))
+		})
+
+		It("Should return the load error", func() {
+			failed := index.NewMulti[*scope, int, string](index.DefaultRetained)
+			_, finish := failed.Populate()
+			finish(errLoad)
+			Expect(failed.Values(nil)).Error().To(MatchError(errLoad))
+		})
+	})
+
+	Describe("CommittingValues", func() {
+		It("Should return the values that a scope in its commit maps to a key", func() {
+			m.Stage(txn, 3, []string{"c", "a"})
+			Expect(m.CommittingValues()).To(BeNil())
+			txn.committing = true
+			Expect(m.CommittingValues()).To(ConsistOf("c", "a"))
+		})
+	})
+
 	Describe("Held", func() {
 		held := func(s *scope, key int) []string {
 			GinkgoHelper()
