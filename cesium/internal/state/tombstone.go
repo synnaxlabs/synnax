@@ -228,8 +228,11 @@ func (c *core) tombstone(t *log.Tombstone) error {
 			}
 		}
 		if samples(vis) < samples(s.vis.Pointers) {
-			// A part holds the record before the cut.
 			gone, s.vis.Part = true, 0
+		}
+		if s.dur.sealed && samples(dur) < samples(s.dur.pointers) {
+			// A part may hold the record before the cut.
+			ch.kill(Kill{Key: t.Key, Segment: s.vis.ID, Generation: c.generation})
 		}
 		s.vis.Pointers, s.visSpan = vis, spanOf(vis)
 		s.dur.pointers, s.dur.span = dur, spanOf(dur)

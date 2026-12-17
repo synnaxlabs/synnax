@@ -349,9 +349,12 @@ var _ = Describe("Reads on the pointer log", func() {
 
 	It("Should give a read of a segment its own open of the file while another read "+
 		"of it waits inside a read", func(ctx SpecContext) {
-		fs := newReadGateFS(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		dir := strconv.FormatUint(uint64(data), 10)
+		open := newOpenFS(xfs.NewMem())
+		DeferCleanup(func() { Expect(open.openUnder(dir)).To(BeEmpty()) })
+		fs := newReadGateFS(open)
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		keys := []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(
 			ctx,
@@ -371,8 +374,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		dir := strconv.FormatUint(uint64(data), 10) + "/"
-		fs.arm(dir)
+		fs.arm(dir + "/")
 		first := make(chan error, 1)
 		go func() {
 			_, err := db.Read(ctx, telem.TimeRangeMax, data)
@@ -383,7 +385,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(fr.Get(data).Series).To(HaveLen(1))
 		close(fs.g.release)
 		Eventually(first).Should(Receive(BeNil()))
-		Expect(fs.segmentOpensUnder(dir)).To(Equal(2))
+		Expect(fs.segmentOpensUnder(dir + "/")).To(Equal(2))
 	})
 
 	It("Should open each segment file once across reads of its ranges", func(

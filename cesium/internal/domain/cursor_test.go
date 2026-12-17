@@ -50,6 +50,7 @@ var _ = Describe("Cursor", func() {
 					Expect(c.Alignment()).To(Equal(telem.NewAlignment(0, 0)))
 					Expect(c.Location()).To(BeZero())
 					Expect(c.Clock()).To(BeZero())
+					Expect(c.Error()).To(Succeed())
 					r := MustSucceed(c.OpenReader(ctx))
 					b := make([]byte, 2)
 					Expect(r.ReadAt(b, 0)).To(Equal(2))
@@ -237,6 +238,13 @@ var _ = Describe("Cursor", func() {
 					Expect(c.Clock()).To(Equal(uint32(7)))
 					Expect(c.Close()).To(Succeed())
 				})
+
+			It("Should give the error that stopped a move of its ranges", func() {
+				it := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+				c := domain.NewCursor(failedRanges{it}, telem.TimeRangeMax)
+				Expect(c.Error()).To(MatchError(ErrFault))
+				Expect(c.Close()).To(Succeed())
+			})
 		})
 	}
 })
@@ -245,3 +253,8 @@ var _ = Describe("Cursor", func() {
 type clockedRanges struct{ *domain.Iterator }
 
 func (clockedRanges) Clock() uint32 { return 7 }
+
+// failedRanges is ranges that a failed move stopped.
+type failedRanges struct{ *domain.Iterator }
+
+func (failedRanges) Error() error { return ErrFault }

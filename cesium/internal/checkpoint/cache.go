@@ -10,6 +10,7 @@
 package checkpoint
 
 import (
+	"cmp"
 	"encoding/binary"
 	"os"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // defaultCacheSize is the budget of the part cache of an owner whose Config sets none.
@@ -43,6 +45,7 @@ type shard struct {
 	budget int
 	mu     struct {
 		sync.Mutex
+		order   *partOrder
 		parts   map[uint64]*namedPart
 		entries *lru.Cache[cacheKey, cacheEntry]
 	}
@@ -63,18 +66,19 @@ type decodeBuffer struct {
 // A layout entry holds all channels when they fit in one chunk and the budget.
 // Otherwise each key has a separate entry.
 type cacheKey struct {
-	part   uint64
-	key    uint32
-	layout bool
+	part        uint64
+	key         uint32
+	layout      bool
+	first, last telem.TimeStamp
 }
 
 type packedPart struct {
-	id       uint64
-	channels []channel
+	id, generation uint64
+	channels       []channel
 }
 
 func (p *packedPart) size() int {
-	size := 128 + 32*cap(p.channels)
+	size := 192 + 48*cap(p.channels)
 	for _, ch := range p.channels {
 		size += recordsSize(ch.segs)
 	}
@@ -90,17 +94,19 @@ func recordsSize(segs []state.Segment) int {
 	return size
 }
 
-func (p *packedPart) records(key uint32) []state.Segment {
+func (p *packedPart) records(key uint32) batch {
 	i := sort.Search(len(p.channels), func(i int) bool {
 		return p.channels[i].key >= key
 	})
 	if i == len(p.channels) || p.channels[i].key != key {
-		return nil
+		return batch{}
 	}
-	return p.channels[i].segs
+	return batch{p.channels[i].segs, int(p.channels[i].first), p.generation}
 }
 
 type cacheEntry struct {
+	window  *Window
+	first   int
 	packed  *packedPart
 	layout  *partLayout
 	records []state.Segment
@@ -158,7 +164,7 @@ func (c *Cache) invalidate(id uint64) {
 }
 
 // A part identity never repeats. Dead marks differ between heads.
-func (c *Cache) name(parts []part) {
+func (c *Cache) name(parts []part, heads []state.Part) {
 	for _, p := range parts {
 		s := c.shardOf(p.ID)
 		s.mu.Lock()
@@ -170,6 +176,26 @@ func (c *Cache) name(parts []part) {
 		}
 		s.mu.Unlock()
 	}
+	s := c.shardOf(0)
+	var order *partOrder
+	budget := s.budget
+	if len(heads) > 0 {
+		o := newOrder(heads, parts)
+		size := o.size + 72*cap(parts) + 8*(cap(o.byFirst)+cap(o.byLast))
+		if size <= budget {
+			order, budget = o, budget-size
+			o.available = budget
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mu.order = order
+	for _, old := range s.mu.entries.SetBudget(budget, c.required) {
+		if old.packed != nil {
+			c.invalidate(old.packed.id)
+		}
+	}
+	c.evict(s)
 }
 
 // Forget drops the part id, which no read may use. The entries of a part that the cache
@@ -177,20 +203,96 @@ func (c *Cache) name(parts []part) {
 func (c *Cache) Forget(id uint64) {
 	s := c.shardOf(id)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if len(c.slots) > 0 {
 		c.invalidate(id)
 	}
 	delete(s.mu.parts, id)
+	s.mu.Unlock()
+	s = c.shardOf(0)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if o := s.mu.order; o != nil {
+		if _, ok := slices.BinarySearchFunc(o.heads, id, byID); ok {
+			s.mu.order = nil
+			s.mu.entries.SetBudget(s.budget, c.required)
+		}
+	}
 }
 
-// Records returns the segment records of key in the part id, in rising order of
-// identity, or none when the part holds no record of key. The part must be one that the
-// cache names. The caller must not change the records.
-// Records reads only the chunks that hold them, and reads a chunk that fails its check
-// a second time. It returns an error that wraps place.ErrCorrupt when a chunk fails
-// twice, or when the file is not the part that the head names.
-func (c *Cache) Records(id uint64, key uint32) ([]state.Segment, error) {
+func (c *Cache) named(id uint64) (part, bool) {
+	s := c.shardOf(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.mu.parts[id]
+	if p == nil {
+		return part{}, false
+	}
+	return p.part, true
+}
+
+// Range returns the live records of key in parts, the parts of a head in rising order
+// of identity with their dead marks in that head, from part oldest to part newest. A
+// record is live when its dead mark is clear and no kill of kills marks it. kills are
+// kills of key. The caller must not change the records. Range reads only the chunks
+// that hold them, and reads a chunk that fails its check a second time. It returns an
+// error that wraps place.ErrCorrupt when a chunk fails twice, or when a file is not the
+// part that the head names.
+func (c *Cache) Range(
+	key uint32,
+	parts []state.Part,
+	oldest, newest uint64,
+	kills []state.Kill,
+) ([]state.Segment, error) {
+	lo, hi, err := rangeOf(key, parts, oldest, newest)
+	if err != nil {
+		return nil, err
+	}
+	var out []state.Segment
+	for _, hp := range parts[lo:hi] {
+		e, err := c.records(hp.ID, key)
+		if err != nil {
+			return nil, err
+		}
+		for i, seg := range e.segs {
+			if live(hp.Dead, e.first+i, e.generation, seg.ID, kills) {
+				out = append(out, seg)
+			}
+		}
+	}
+	return out, nil
+}
+
+// rangeOf returns the positions in parts from that of part oldest to the one after part
+// newest, the part range of key.
+func rangeOf(
+	key uint32,
+	parts []state.Part,
+	oldest, newest uint64,
+) (lo, hi int, err error) {
+	lo, foundOldest := slices.BinarySearchFunc(parts, oldest, byID)
+	hi, foundNewest := slices.BinarySearchFunc(parts, newest, byID)
+	if !foundOldest || !foundNewest || hi < lo {
+		return 0, 0, errors.Newf(
+			"key %d names parts %d to %d, which its head does not name",
+			key,
+			oldest,
+			newest,
+		)
+	}
+	return lo, hi + 1, nil
+}
+
+// byID orders p against the part id.
+func byID(p state.Part, id uint64) int { return cmp.Compare(p.ID, id) }
+
+// first is the position of segs[0] in the part, before dead marks and kills.
+type batch struct {
+	segs       []state.Segment
+	first      int
+	generation uint64
+}
+
+func (c *Cache) records(id uint64, key uint32) (batch, error) {
 	if len(c.slots) > 0 {
 		if p := c.slot(id).Load(); p != nil && p.id == id {
 			return p.records(key), nil
@@ -201,7 +303,7 @@ func (c *Cache) Records(id uint64, key uint32) ([]state.Segment, error) {
 	p := s.mu.parts[id]
 	if p == nil {
 		s.mu.Unlock()
-		return nil, errors.Newf("part %d is not one that the cache names", id)
+		return batch{}, errors.Newf("part %d is not one that the cache names", id)
 	}
 	k := cacheKey{part: id, key: key}
 	if p.packed {
@@ -216,26 +318,35 @@ func (c *Cache) Records(id uint64, key uint32) ([]state.Segment, error) {
 		if !hit {
 			channels, err := c.loadPacked(p)
 			if err != nil {
-				return nil, err
+				return batch{}, err
 			}
-			e.packed = &packedPart{id: id, channels: channels}
+			e.packed = &packedPart{id: id, generation: p.Generation, channels: channels}
 			c.put(k, e, e.packed.size())
 		}
 		return e.packed.records(key), nil
 	}
 	if hit {
-		return e.records, nil
+		return batch{e.records, e.first, p.Generation}, nil
 	}
 	l, err := c.layout(p)
 	if err != nil {
-		return nil, err
+		return batch{}, err
 	}
-	segs, err := c.loadRecords(l, key)
+	segs, first, err := c.loadRecords(l, key)
 	if err != nil {
-		return nil, err
+		return batch{}, err
 	}
-	c.put(k, cacheEntry{records: segs}, 64+recordsSize(segs))
-	return segs, nil
+	c.put(k, cacheEntry{records: segs, first: first}, 64+recordsSize(segs))
+	return batch{segs, first, p.Generation}, nil
+}
+
+// channelSize counts the segments, their pointers, the time order and the clocks.
+func channelSize(ch *state.Channel) int {
+	size := 256 + 4*cap(ch.Clocks())
+	for _, seg := range ch.Sealed() {
+		size += 120 + 72*seg.Pointers.Len()
+	}
+	return size
 }
 
 func (c *Cache) get(k cacheKey) (cacheEntry, bool) {
@@ -245,21 +356,38 @@ func (c *Cache) get(k cacheKey) (cacheEntry, bool) {
 	return s.mu.entries.Get(k)
 }
 
-// A single shard keeps its newest entry even if it alone exceeds the budget. With
-// multiple shards, return a larger entry to the reader without retaining it.
+func (c *Cache) required(e cacheEntry) bool {
+	return len(c.shards) == 1 && e.window == nil
+}
+
 func (c *Cache) put(k cacheKey, e cacheEntry, size int) {
 	s := c.shardOf(k.part)
-	if len(c.shards) > 1 && size > s.budget {
-		return
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.mu.parts[k.part] == nil || !s.mu.entries.Put(k, e, size) {
+	o := s.mu.order
+	available := s.budget
+	if o != nil {
+		available = o.available
+	}
+	if size > available && !c.required(e) {
 		return
 	}
-	if e.packed != nil {
+	if e.window != nil {
+		if o == nil || !sameParts(o.heads, e.window.parts) {
+			return
+		}
+		s.mu.entries.Delete(k)
+	}
+	if k.part != 0 && s.mu.parts[k.part] == nil {
+		return
+	}
+	if s.mu.entries.Put(k, e, size) && e.packed != nil {
 		c.slot(k.part).Store(e.packed)
 	}
+	c.evict(s)
+}
+
+func (c *Cache) evict(s *shard) {
 	for {
 		old, ok := s.mu.entries.Evict(nil)
 		if !ok {
@@ -301,10 +429,7 @@ func (c *Cache) header(f xfs.File, p *namedPart, sector []byte) (Header, error) 
 	}); err != nil {
 		return Header{}, err
 	}
-	if err = p.check(h, c.db); err != nil {
-		return Header{}, err
-	}
-	return h, nil
+	return h, p.check(h, c.db)
 }
 
 func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
@@ -326,22 +451,27 @@ func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 		c.mu.spare = buf
 		c.mu.Unlock()
 	}()
-	if uint64(cap(buf.data)) < p.Length {
-		buf.data = make([]byte, p.Length)
+	// One extra byte distinguishes an exact file from a longer one without a Stat.
+	size := int(p.Length) + 1
+	if cap(buf.data) < size {
+		buf.data = make([]byte, size)
 	}
-	b := buf.data[:p.Length]
-	h, err := c.header(f, p, b[:sectorSize])
+	got, err := f.ReadAt(buf.data[:size], 0)
+	if err != nil && !bareEOF(err) {
+		return nil, err
+	}
+	if err == nil || got != size-1 {
+		return nil, p.mismatch()
+	}
+	b := buf.data[:got]
+	h, err := partFormat.checkFile(f, b, p.ID)
+	if errors.Is(err, ErrIncomplete) {
+		return nil, partFormat.corrupt("%s", err.Error())
+	}
 	if err != nil {
 		return nil, err
 	}
-	if err = twice(f, b[h.chunks:], h.chunks, func() error {
-		return partFormat.checkChunkTable(b, h)
-	}); err != nil {
-		return nil, err
-	}
-	if err = twice(f, b[bodyStart:h.chunks], bodyStart, func() error {
-		return partFormat.checkChunk(b, h, 0)
-	}); err != nil {
+	if err = p.check(h, c.db); err != nil {
 		return nil, err
 	}
 	secs, err := partFormat.sectionsOf(b[h.table:h.chunks], h)
@@ -352,7 +482,7 @@ func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 	if cap(buf.ptrs) < n {
 		buf.ptrs = make([]state.Pointer, n)
 	}
-	return partFormat.parseChannels(b, secs, buf.ptrs[:n])
+	return partFormat.parseChannels(b, secs, nil, buf.ptrs[:n])
 }
 
 func (c *Cache) loadLayout(p *namedPart) (l *partLayout, err error) {
@@ -427,25 +557,26 @@ func (c *Cache) loadChannels(f xfs.File, l *partLayout) error {
 	return nil
 }
 
-// loadRecords reads the segment records of key in the part of l, with their pointers.
+// loadRecords reads the segment records of key in the part of l, with their pointers,
+// and returns them with the index of the first one among the records of the part.
 func (c *Cache) loadRecords(
 	l *partLayout,
 	key uint32,
-) (segs []state.Segment, err error) {
+) (segs []state.Segment, first int, err error) {
 	i, ok := slices.BinarySearch(l.keys, key)
 	if !ok {
-		return nil, nil
+		return nil, 0, nil
 	}
 	ss, ps := l.secs[sectionSegs], l.secs[sectionPtrs]
 	segSize, ptrSize := uint64(partFormat.sizes[sectionSegs]),
 		uint64(partFormat.sizes[sectionPtrs])
-	first, end := uint64(l.firsts[i]), ss.count
+	lo, end := uint64(l.firsts[i]), ss.count
 	if i+1 < len(l.keys) {
 		end = uint64(l.firsts[i+1])
 	}
 	f, err := c.fs.Open(PartName(l.h.Generation), os.O_RDONLY)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() {
 		if err = errors.Join(err, f.Close()); err != nil {
@@ -454,35 +585,35 @@ func (c *Cache) loadRecords(
 	}()
 	// The record after the last one of key gives the end of its pointer records.
 	next := min(end+1, ss.count)
-	sb, err := c.read(f, l, ss.off+first*segSize, ss.off+next*segSize)
+	sb, err := c.read(f, l, ss.off+lo*segSize, ss.off+next*segSize)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	segs, starts, err := decodeRecords(sb, key, end-first, ps.count)
+	segs, starts, err := decodeRecords(sb, key, end-lo, ps.count)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !slices.IsSorted(starts) {
-		return nil, partFormat.corrupt(
+		return nil, 0, partFormat.corrupt(
 			"pointer records of key %d in part %d are out of order",
 			key,
 			l.h.Generation,
 		)
 	}
-	lo, hi := starts[0], starts[end-first]
-	pb, err := c.read(f, l, ps.off+lo*ptrSize, ps.off+hi*ptrSize)
+	plo, phi := starts[0], starts[end-lo]
+	pb, err := c.read(f, l, ps.off+plo*ptrSize, ps.off+phi*ptrSize)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	ptrs := make([]state.Pointer, hi-lo)
+	ptrs := make([]state.Pointer, phi-plo)
 	for j := range ptrs {
 		ptrs[j] = decodePointer(pb[uint64(j)*ptrSize:])
 	}
 	for j := range segs {
-		a, b := starts[j]-lo, starts[j+1]-lo
+		a, b := starts[j]-plo, starts[j+1]-plo
 		segs[j].Pointers = state.NewPointers(ptrs[a:b]...)
 	}
-	return segs, nil
+	return segs, int(lo), nil
 }
 
 // decodeRecords decodes the segment records in b, of which the first owned belong to

@@ -94,8 +94,8 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 		c, _, stop := partOwner(fs)
 		c.Head(2, withSealed(sealed(1, 10)))
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
-		// Segment 1 is gone at switch 3, so no record of the part of head 2 lives.
-		c.Head(3, withSealed(sealed(2, 20)))
+		// Switch 3 kills segment 1, so no record of the part of head 2 lives.
+		c.Head(3, withKills(withSealed(sealed(2, 20)), 3, 1))
 		Expect(stop()).To(Succeed())
 		Expect(loadIDs(fs, 3)).To(Equal([]uint64{2, 100}))
 		Expect(loadIDs(fs, 2)).To(Equal([]uint64{1, 100}))
@@ -112,9 +112,14 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 		c.Head(2, s)
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
 		Expect(keys(fs, 2)).To(Equal([]uint32{5, 6}))
-		// Key 6 is gone at switch 3. Three of the four records of the part live, so
-		// the switch keeps the part.
-		c.Head(3, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
+		// A Drop of key 6 kills all its records at switch 3. Three of the four records
+		// of the part live, so the switch keeps the part.
+		dropped := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+		dropped.Kills = append(
+			dropped.Kills,
+			state.Kill{Key: 6, All: true, Generation: 3},
+		)
+		c.Head(3, dropped)
 		Expect(stop()).To(Succeed())
 		Expect(partNames(fs)).To(Equal([]string{partFile}))
 		Expect(keys(fs, 3)).To(Equal([]uint32{5}))
@@ -139,7 +144,13 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 			OnFailed:   failed.on,
 			Executor:   goExec,
 			PartSize:   1,
-			OnParted: func(_ []state.Tag, ids []uint64) {
+			OnParted: func(
+				_ uint64,
+				_ []state.Tag,
+				_ []state.PartRange,
+				_ []state.Part,
+				ids []uint64,
+			) {
 				mu.Lock()
 				defer mu.Unlock()
 				dropped = append(dropped, ids)
@@ -150,7 +161,7 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
 		Expect(partNames(fs)).To(Equal([]string{partFile}))
 		// Head 2 still names part 1, so a read may still use it after switch 3.
-		c.Head(3, withSealed(sealed(2, 20)))
+		c.Head(3, withKills(withSealed(sealed(2, 20)), 3, 1))
 		Eventually(func() error { return readErr(fs, 3) }).Should(Succeed())
 		Expect(loadIDs(fs, 3)).To(Equal([]uint64{2, 100}))
 		c.Head(4, withSealed(sealed(2, 20)))

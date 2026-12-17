@@ -525,7 +525,7 @@ func (r *reader) pointers(
 	ch channel.Channel,
 ) (_ []pointer, _ map[fileKey]telem.TimeRange, err error) {
 	key := ch.Key
-	b, err := r.readFile(fmt.Sprintf("%d/index.domain", key))
+	b, err := r.readFile(fileName(key, 0))
 	if errors.Is(err, os.ErrNotExist) {
 		r.w.warn(
 			key,

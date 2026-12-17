@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -426,6 +427,92 @@ var _ = Describe("Conversion on the pointer log", func() {
 		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
 		closeDB()
 		Expect(xfs.ReadFile(disk, "7/1.domain")).To(Equal([]byte{1, 2, 3, 4}))
+	})
+
+	It("Should convert again at the open after one that could not write the first head",
+		func(ctx SpecContext) {
+			root := oldRootOf("two-writers")
+			keys := keysOf(root)
+			disk := xfs.NewMem()
+			Expect(oldlayout.Write(disk, root...)).To(Succeed())
+			head := &failOnce{match: func(op, name string) bool {
+				return op == "open" && strings.HasPrefix(name, checkpoint.Name(1))
+			}}
+			head.armed.Store(true)
+			fs := failOnceFS{FS: disk, fails: []*failOnce{head}}
+			Expect(cesium.Open(ctx, "", cesium.WithFS(fs), cesium.WithPointerLog())).
+				Error().To(MatchError(errInjected))
+			Expect(head.armed.Load()).To(BeFalse())
+			db, closeDB := openConverted(ctx, disk)
+			Expect(bytesOf(ctx, db, keys)).To(Equal(heldBy(ctx, root)))
+			closeDB()
+		})
+
+	It("Should keep an old data file whose segments a part holds until a delete takes "+
+		"each segment that names it", func(ctx SpecContext) {
+		const (
+			bound = 4096
+			n     = 2*bound + 1
+		)
+		var (
+			keys   = []cesium.ChannelKey{1}
+			stamps = make([]telem.TimeStamp, n)
+			ptrs   = make([]oldlayout.Pointer, n)
+			disk   = xfs.NewMem()
+		)
+		for i := range n {
+			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+			ptrs[i] = oldlayout.Pointer{
+				Start:  stamps[i],
+				End:    stamps[i] + 1,
+				File:   1,
+				Offset: uint32(8 * i),
+				Size:   8,
+			}
+		}
+		Expect(oldlayout.Write(disk, oldlayout.Key{
+			Channel: oldlayout.Channel{
+				Name:     "time",
+				Key:      1,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+				Version:  3,
+			},
+			Counter:  1,
+			Pointers: ptrs,
+			Files:    map[uint16][]byte{1: telem.NewSeriesV(stamps...).Data},
+		})).To(Succeed())
+		// The part size of 1 byte moves the three sealed segments to a part.
+		_, closeDB := openConverted(ctx, disk, cesium.WithPartSize(1))
+		_, first := MustSucceed2(checkpoint.Read(disk, 1))
+		Expect(first.Channels[0].Len()).To(Equal(3))
+		Eventually(func(g Gomega) {
+			_, _, err := checkpoint.Read(disk, 2)
+			g.Expect(err).ToNot(HaveOccurred())
+		}).WithTimeout(10 * time.Second).Should(Succeed())
+		closeDB()
+		for deleted := bound; deleted < n; deleted += bound {
+			db, closeDB := openConverted(ctx, disk)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				keys,
+				stamps[deleted-bound].Range(stamps[deleted]),
+			)).To(Succeed())
+			closeDB()
+			Expect(disk.Exists("1/1.domain")).To(BeTrue())
+			db, closeDB = openConverted(ctx, disk)
+			Expect(bytesOf(ctx, db, keys)).To(Equal(map[cesium.ChannelKey][]byte{
+				1: telem.NewSeriesV(stamps[deleted:]...).Data,
+			}))
+			closeDB()
+		}
+		db, closeDB := openConverted(ctx, disk)
+		Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
+		Eventually(disk.Exists).
+			WithArguments("1/1.domain").
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
+		closeDB()
 	})
 
 	It("Should split an old data file with more pointers than the seal bound into "+
