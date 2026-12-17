@@ -44,9 +44,8 @@ var _ = Describe("Rehasher", func() {
 	stored := func(ctx SpecContext) []byte {
 		GinkgoHelper()
 		var s auth.Session
-		Expect(table.NewRetrieve().
-			Where(gorp.MatchKeys[auth.SessionKey, *auth.Session](key)).
-			Entry(&s).
+		Expect(gorp.BindValue(table.NewRetrieve().
+			Where(gorp.MatchKeys[auth.SessionKey, *auth.Session](key)), &s).
 			Exec(ctx, db)).To(Succeed())
 		return s.Hash
 	}
