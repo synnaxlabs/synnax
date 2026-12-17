@@ -521,6 +521,39 @@ class TestClient:
         client.schematics.rename(s.key, "After Rename")
         assert client.schematics.retrieve(key=s.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should add nodes and an edge to a schematic, then move a node."""
+        s = client.schematics.create(name="Edit", project=project.key)
+        a = schematic.Node(
+            key="a",
+            position=spatial.XY(x=0, y=0),
+            config=schematic.TextBoxNodeConfig(value="Inlet"),
+        )
+        b = schematic.Node(
+            key="b", position=spatial.XY(x=100, y=0), config=schematic.TankNodeConfig()
+        )
+        edge = schematic.Edge(
+            key="e",
+            source=schematic.Handle(node="a", param="outlet"),
+            target=schematic.Handle(node="b", param="inlet"),
+            config=schematic.PipeEdgeConfig(),
+        )
+        moved = spatial.XY(x=200, y=50)
+        client.schematics.dispatch(
+            s.key,
+            [
+                schematic.set_node(schematic.SetNodePayload(node=a)),
+                schematic.set_node(schematic.SetNodePayload(node=b)),
+                schematic.add_edge(schematic.AddEdgePayload(edge=edge)),
+                schematic.set_node_position(
+                    schematic.SetNodePositionPayload(key="b", position=moved)
+                ),
+            ],
+        )
+        got = client.schematics.retrieve(key=s.key)
+        assert got.nodes == [a, b.model_copy(update={"position": moved})]
+        assert got.edges == [edge]
+
     def test_delete(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should delete a schematic."""
         s = client.schematics.create(name="To Delete", project=project.key)
@@ -692,6 +725,23 @@ class TestSymbolClient:
         s = client.schematics.symbols.create(_symbol("Before Rename", parent_group))
         client.schematics.symbols.rename(s.key, "After Rename")
         assert client.schematics.symbols.retrieve(key=s.key).name == "After Rename"
+
+    def test_dispatch(self, client: sy.Synnax, parent_group: group.Group) -> None:
+        """Should apply actions to a symbol."""
+        s = client.schematics.symbols.create(_symbol("Before", parent_group))
+        markup = "<svg><circle r='1'/></svg>"
+        client.schematics.symbols.dispatch(
+            s.key,
+            [
+                symbol.set(symbol.SetPayload(path=["name"], value="After")),
+                symbol.set(
+                    symbol.SetPayload(path=["data", "drawing", "markup"], value=markup)
+                ),
+            ],
+        )
+        got = client.schematics.symbols.retrieve(key=s.key)
+        assert got.name == "After"
+        assert got.data.drawing == symbol.SVGDrawing(markup=markup)
 
     def test_delete(self, client: sy.Synnax, parent_group: group.Group) -> None:
         """Should delete symbols."""

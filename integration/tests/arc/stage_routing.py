@@ -43,9 +43,9 @@ func band() {value f64} (low bool, high bool, seen f64) {
     seen = value
 }
 
-start_stage_routing_cmd => main
+start_stage_routing_cmd => main()
 
-sequence main {
+sequence main() {
     stage select_hold {
         "select_hold" -> routing_stage_log
         routing_flag -> select() -> {

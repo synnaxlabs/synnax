@@ -49,7 +49,8 @@ go: &go
   - .github/scripts/go_mod_download.sh
   - .github/scripts/go_compile_cpu.py
   - .github/scripts/go_build_suites.py
-  - .github/scripts/go_shard_suites.sh
+  - .github/scripts/go_shard_suites.py
+  - .github/go-suite-times/**
   - .github/workflows/test.go.yaml
   - .golangci.yaml
   - scripts/check_go_generate.sh
@@ -359,6 +360,7 @@ py_packages:
   - .github/scripts/build_py.sh
   - .github/scripts/pin_internal_deps.sh
   - .github/workflows/test.py.packages.yaml
+  - scripts/check_frozen_py.sh
   - scripts/check_wheels_py.sh
   - "*/py/hatch_build.py"
 

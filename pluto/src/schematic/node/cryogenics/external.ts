@@ -8,4 +8,10 @@
 // included in the file licenses/APL.txt.
 
 export { GROUP } from "@/schematic/node/cryogenics/group";
-export { BUILTINS, NAMES, PARTS } from "@/schematic/node/cryogenics/symbols";
+export {
+  BUILTINS,
+  fixedEnds,
+  NAMES,
+  PARTS,
+  SIZED,
+} from "@/schematic/node/cryogenics/symbols";

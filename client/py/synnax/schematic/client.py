@@ -36,7 +36,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, renaming, copying, and deleting schematics.
+    """Client for creating, retrieving, editing, copying, and deleting schematics.
 
     A schematic is a diagram of symbols and the connections between them. Every
     schematic belongs to a project.
@@ -177,8 +177,23 @@ class Client:
         :param name: The new name for the schematic.
         :raises NotFoundError: If no schematic exists for key.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a schematic, in order, in one transaction.
+
+        :param key: The key of the schematic.
+        :param actions: The actions to apply, such as ``schematic.set_node`` and
+            ``schematic.add_edge``.
+        :raises NotFoundError: If no schematic has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/schematic/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:

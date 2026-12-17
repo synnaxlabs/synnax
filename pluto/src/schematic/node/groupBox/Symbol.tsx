@@ -42,6 +42,7 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      resizeValue={wall?.dimensions}
       onResize={handleResize}
     >
       <Primitive
