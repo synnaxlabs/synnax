@@ -21,6 +21,10 @@ import (
 // a delete or a Drop may change it before the Replace applies.
 var ErrStale = errors.New("segment changed during its rewrite")
 
+// ErrNotLogged marks the error of a Replace whose entry the log refused and does not
+// hold, so no open applies it.
+var ErrNotLogged = errors.New("the log does not hold the entry")
+
 // Candidate is a segment that passes the candidate test of a rewrite.
 type Candidate struct {
 	// Key is the key whose samples the segment holds.
@@ -179,7 +183,8 @@ func (s *State) checkReplace(old *segEntry, r *log.Replace) error {
 // Replace checks r, the Replace of a sealed segment by the copy of its durable pointers
 // in a new segment from NewID, then logs a Create of the new segment and r in one
 // entry. It returns once the state applies the entry, or with the error of the log that
-// refused it. It returns an error that wraps ErrStale, and logs nothing, when the
+// refused it, marked with ErrNotLogged unless the log can hold the entry. It returns an
+// error that wraps ErrStale, and logs nothing, when the
 // durable pointers of the old segment differ from those of r, when a delete of its key
 // or its clock is in flight, or when its key has a delete intent. Until the entry
 // applies or fails, BeginDelete of the key or the clock waits. The caller runs one
@@ -197,6 +202,9 @@ func (s *State) Replace(r *log.Replace) error {
 func (s *State) endReplace(records []log.Record, err error) {
 	if s.rep == nil {
 		return
+	}
+	if !errors.Is(err, log.ErrSyncFailed) {
+		err = errors.Mark(err, ErrNotLogged)
 	}
 	for _, rec := range records {
 		if r, ok := rec.(*log.Replace); ok && r.Old == s.rep.old {

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -365,12 +366,74 @@ var _ = Describe("Compaction on the pointer log", func() {
 			))
 		})
 
-		Context("Failed removal", func() {
+		Context("Storage faults", func() {
 			var faults *syncFaults
 			BeforeEach(func() {
 				faults = &syncFaults{}
 				fs = syncFaultFS{FS: fs, faults: faults}
 			})
+			// failed advances the clock past each wait of the compactor, and returns
+			// the reported errors.
+			failed := func() []error {
+				if fake.Pending() > base {
+					fake.Advance(time.Second)
+				}
+				return reported()
+			}
+
+			It("Should remove the copy of a rewrite that a full log refuses, and "+
+				"rewrite the segment again after the next delete", func(
+				ctx SpecContext,
+			) {
+				old := sealed(ctx, data, telem.NewSeries(count(n)), last)
+				base = fake.Pending()
+				done := replaced(data, old)
+				deleteRange(ctx, data, 0, n/3)
+				Eventually(fake.Pending).Should(Equal(base + 1))
+				Expect(files(data)).To(HaveLen(3))
+				faults.logFull.Store(true)
+				Eventually(failed).Should(ContainElement(SatisfyAll(
+					MatchError(syscall.ENOSPC),
+					MatchError(ContainSubstring("rewrite of segment")),
+				)))
+				Expect(files(data)).To(SatisfyAll(HaveLen(2), HaveKey(old)))
+				faults.logFull.Store(false)
+				deleteRange(ctx, data, n/3, n/2)
+				Eventually(func() bool {
+					failed()
+					return done()
+				}).Should(BeTrue())
+				Expect(values(ctx)).To(Equal(append(count(n)[n/2:], -1)))
+			})
+
+			It(
+				"Should keep the copy of a rewrite after a failed log sync, and make no "+
+					"other until the next open",
+				func(ctx SpecContext) {
+					old := sealed(ctx, data, telem.NewSeries(count(n)), last)
+					write(ctx, text, telem.NewSeriesV("a", "b"), 1<<23)
+					base = fake.Pending()
+					done := replaced(data, old)
+					deleteRange(ctx, data, 0, n/3)
+					Eventually(fake.Pending).Should(Equal(base + 1))
+					// The signal of this delete waits until the rewrite ends.
+					deleteRange(ctx, text, 1<<23, 1<<23+1)
+					faults.logSyncs.Store(true)
+					Eventually(failed).Should(ContainElement(SatisfyAll(
+						MatchError(cesium.ErrLogSyncFailed),
+						MatchError(ContainSubstring("rewrite of segment")),
+					)))
+					Consistently(func() int {
+						failed()
+						return len(files(data))
+					}, 50*time.Millisecond).Should(Equal(3))
+					faults.logSyncs.Store(false)
+					closeDB(ctx)
+					open(ctx)
+					Eventually(done).Should(BeTrue())
+					Expect(values(ctx)).To(Equal(append(count(n)[n/3:], -1)))
+				},
+			)
 
 			It("Should report a stale copy that it cannot remove as a failed clean",
 				func(ctx SpecContext) {
@@ -380,12 +443,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 					Eventually(fake.Pending).Should(Equal(base + 1))
 					deleteRange(ctx, data, n/3, n/2)
 					faults.segmentRemoves.Store(true)
-					Eventually(func() []error {
-						if fake.Pending() > base {
-							fake.Advance(time.Second)
-						}
-						return reported()
-					}).Should(ContainElement(SatisfyAll(
+					Eventually(failed).Should(ContainElement(SatisfyAll(
 						beMarked(cesium.ErrCleanFailed),
 						MatchError(errRemoveFault),
 						MatchError(ContainSubstring("removal of the rewrite file")),

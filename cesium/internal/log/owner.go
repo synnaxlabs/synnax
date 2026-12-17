@@ -100,7 +100,8 @@ type Config struct {
 	OnDurable func(sequence uint64, records []Record)
 	// OnRefused gets the records of each entry that the log refuses and the error that
 	// refuses it, before the entry's ack. The log calls it on its step, or on the
-	// caller of Append for an entry refused at once. It must return at once.
+	// caller of Append for an entry refused at once. It must return at once. The log
+	// does not hold the entry, unless the error wraps ErrSyncFailed.
 	//
 	// [REQUIRED]
 	OnRefused func(records []Record, err error)
