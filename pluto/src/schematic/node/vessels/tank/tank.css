@@ -27,15 +27,20 @@
     overflow: visible;
 }
 
+/* Only the ring is cut at nozzles. A stroke on the fill closes each opening. */
+.pluto-tank__body,
+.pluto-tank__ring,
+.pluto-tank__tint {
+    stroke: none;
+}
+
 .pluto-tank__ring {
     fill: var(--pluto-symbol-display);
-    stroke: none;
 }
 
 /* The schematic fills the tint while the tank is selected. */
 .pluto-tank__tint {
     fill: none;
-    stroke: none;
 }
 
 /* Supports are solid steel in the theme's grays: members in front of the vessel stand

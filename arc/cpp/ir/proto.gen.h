@@ -259,6 +259,8 @@ Activation::to_proto() const {
         if (err) return {{}, err};
         pb.set_kind(v);
     }
+    for (const auto &item: this->path)
+        pb.add_path(item);
     return {pb, x::errors::NIL};
 }
 
@@ -275,6 +277,8 @@ Activation::from_proto(const ::arc::ir::pb::Activation &pb) {
         if (err) return {{}, err};
         cpp.kind = v;
     }
+    for (const auto &item: pb.path())
+        cpp.path.push_back(item);
     return {cpp, x::errors::NIL};
 }
 
@@ -338,6 +342,8 @@ inline std::pair<::arc::ir::pb::Scope, x::errors::Error> Scope::to_proto() const
         *pb.add_transitions() = v;
     }
     pb.set_label(this->label);
+    for (const auto &item: this->start)
+        pb.add_start(item);
     return {pb, x::errors::NIL};
 }
 
@@ -374,6 +380,8 @@ Scope::from_proto(const ::arc::ir::pb::Scope &pb) {
         ))
         return {{}, err};
     cpp.label = pb.label();
+    for (const auto &item: pb.start())
+        cpp.start.push_back(item);
     return {cpp, x::errors::NIL};
 }
 

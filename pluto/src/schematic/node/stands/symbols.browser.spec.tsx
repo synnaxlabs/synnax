@@ -16,7 +16,9 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Node } from "@/schematic/node";
+import { resolveBuiltin } from "@/schematic/node/symbol/resolve";
 import { renderOnPipe } from "@/schematic/node/symboltest";
+import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -29,11 +31,13 @@ const MEDIUM = color.construct("#2bc46b");
 interface DrawnProps {
   name: string;
   values: Map<string, number>;
+  tubes?: Map<string, number>;
+  scale?: number;
 }
 
 /** Drawn draws the built-in with each state at its value, as a node does. */
-const Drawn = ({ name, values }: DrawnProps): ReactElement => {
-  const spec = Node.BUILTINS.get(name);
+const Drawn = ({ name, values, tubes, scale }: DrawnProps): ReactElement => {
+  const { spec } = resolveBuiltin(name, tubes, scale);
   if (spec == null) throw new Error(`${name} is not a built-in`);
   const paints = Node.Custom.usePaints(spec, values, {
     builtin: true,
@@ -49,10 +53,15 @@ const Drawn = ({ name, values }: DrawnProps): ReactElement => {
   );
 };
 
-const draw = async (name: string, values: Map<string, number>): Promise<Element> => {
+const draw = async (
+  name: string,
+  values: Map<string, number>,
+  tubes?: Map<string, number>,
+  scale?: number,
+): Promise<Element> => {
   const { container } = await renderThemed(
     <SynnaxWrapper>
-      <Drawn name={name} values={values} />
+      <Drawn name={name} values={values} tubes={tubes} scale={scale} />
     </SynnaxWrapper>,
   );
   return container;
@@ -207,6 +216,67 @@ describe("Test stands", () => {
       expect(closed.map(([key]) => key)).toEqual([]);
     });
   });
+
+  it.each(["gas_generator", "thruster", "injector"])(
+    "should meet both pipe walls at each opening on %s",
+    async (name) => {
+      const widths = new Map([
+        ["1", 6],
+        ["2", 10],
+        ["3", 14],
+        ["4", 20],
+      ]);
+      if (name === "thruster") widths.delete("2");
+      for (const scale of [0.5, 1, 2]) {
+        const spec = resolveBuiltin(name, widths, scale).spec!;
+        const container = await draw(name, active(1), widths, scale);
+        const svg = await vi.waitUntil(() =>
+          container.querySelector<SVGSVGElement>("svg[viewBox]"),
+        );
+        const { width, height } = svg.viewBox.baseVal;
+        const matrix = svg
+          .querySelector<SVGGElement>("g[transform]")!
+          .transform.baseVal.consolidate()!.matrix;
+        const paths = [
+          ...svg.querySelectorAll<SVGPathElement>('path[stroke-linecap="butt"]'),
+        ];
+        for (const { key, orientation, position } of spec.handles) {
+          const size = widths.get(key);
+          if (size == null) continue;
+          const [dx, dy] = INWARD[orientation];
+          const x = width * position.x - matrix.e;
+          const y = height * position.y - matrix.f;
+          const r = (size - Tube.WALL) / (2 * scale);
+          const covered = (offset: number) =>
+            paths.some((path) =>
+              path.isPointInStroke(
+                new DOMPoint(x + dx * 0.05 + dy * offset, y + dy * 0.05 - dx * offset),
+              ),
+            );
+          expect(covered(-r), `${key} at ${scale}`).toBe(true);
+          expect(covered(r), `${key} at ${scale}`).toBe(true);
+          expect(covered(0), key).toBe(false);
+        }
+      }
+    },
+  );
+
+  it.each(["gas_generator", "thruster", "injector"])(
+    "should join the walls of %s without exposed caps at any zoom",
+    async (name) => {
+      const container = await renderOnPipe(name, Tube.DEFAULT_WIDTH);
+      const wall = await find(container, ".pluto-stand__wall");
+      const handle = container.querySelector<HTMLElement>(".react-flow__handle")!;
+      const node = container.closest<HTMLElement>(".react-flow__viewport")!;
+      for (const zoom of [0.5, 1, 7]) {
+        node.style.transform = `scale(${zoom})`;
+        const bounds = handle.getBoundingClientRect();
+        expect(bounds.width / zoom).toBeCloseTo(3, 1);
+        expect(bounds.height / zoom).toBeCloseTo(3, 1);
+        expect(computed(wall, "stroke-linecap")).toBe("butt");
+      }
+    },
+  );
 
   it("should fill each fuel port of the thruster into its manifold", async () => {
     const { svg, points } = await mouths("thruster");

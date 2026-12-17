@@ -324,6 +324,34 @@ class Client:
             "/arc/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
+    def rename(self, key: Key, name: str) -> None:
+        """Renames an Arc.
+
+        :param key: The key of the Arc to rename.
+        :param name: The new name for the Arc. The name of a module must be an
+            identifier.
+        :raises NotFoundError: If no Arc has the key.
+        :raises ValidationError: If the name is invalid.
+        """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to an Arc, in order, in one transaction.
+
+        :param key: The key of the Arc.
+        :param actions: The actions to apply, such as ``arc.set_node`` and
+            ``arc.add_edge``. To replace the text of an Arc, use :meth:`set_text`.
+        :raises NotFoundError: If no Arc has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
+        self._client.send("/arc/dispatch", req, Empty)
+
     def set_text(self, key: Key, text: str) -> None:
         """Replaces the text of the text-mode Arc with key. Edits that other editors
         make between the read and the write merge into the result.
@@ -353,11 +381,7 @@ class Client:
             )
             actions.append(actions_gen.insert_char(payload))
             origin = id_
-        self._client.send(
-            "/arc/dispatch",
-            DispatchRequest[Key, actions_gen.Action](key=key, actions=actions),
-            Empty,
-        )
+        self.dispatch(key, actions)
 
     def update_task(
         self,
