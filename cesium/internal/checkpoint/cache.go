@@ -224,17 +224,6 @@ func (c *Cache) named(id uint64) (part, bool) {
 	return p.part, true
 }
 
-// Records returns the segment records of key in the part id, in rising order of
-// identity, or none when the part holds no record of key. The part must be one that the
-// cache names. The caller must not change the records.
-// Records reads only the chunks that hold them, and reads a chunk that fails its check
-// a second time. It returns an error that wraps place.ErrCorrupt when a chunk fails
-// twice, or when the file is not the part that the head names.
-func (c *Cache) Records(id uint64, key uint32) ([]state.Segment, error) {
-	e, err := c.records(id, key)
-	return e.segs, err
-}
-
 // Range returns the live records of key in parts, the parts of a head in rising order
 // of identity with their dead marks in that head, from part oldest to part newest. A
 // record is live when its dead mark is clear and no kill of kills marks it. kills are

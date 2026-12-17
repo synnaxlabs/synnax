@@ -231,8 +231,6 @@ type Range struct {
 	// Segment holds Pointer. The caller must not change it.
 	Segment *Segment
 	Pointer Pointer
-	// Index is the position of Pointer in the pointers of Segment.
-	Index int
 	// Start is the start of the time range of Pointer, as Pointer.StartAfter gives it.
 	Start telem.TimeStamp
 }
@@ -252,7 +250,7 @@ func (c *Channel) At(i int) (Range, bool) {
 		return Range{}, false
 	}
 	seg, p := c.pointer(i)
-	r := Range{Segment: seg, Pointer: p, Index: int(c.order[i].ptr), Start: p.First}
+	r := Range{Segment: seg, Pointer: p, Start: p.First}
 	if i > 0 {
 		_, prev := c.pointer(i - 1)
 		r.Start = p.StartAfter(prev)
