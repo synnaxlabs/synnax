@@ -122,14 +122,12 @@ func (r lostRoot) stored(i int) bool {
 }
 
 // stamp returns the position of the stamp that sample i of key reads at when no stamp
-// is
-// lost. The pointer with the early start holds one stamp more than samples, as an old
-// delete leaves it. The conversion starts it one stamp later for the fixed type of key
-// 2
-// when its count is proven: its own last stamp is good, and no other stamp of its range
-// is lost, past the last stamp of an index file, which the end of its index pointer
-// gives. Else its samples read as v0.62.0 reads them, one stamp early, as the text of
-// key 3 always does.
+// is lost. The pointer with the early start holds one stamp more than samples, as an
+// old delete leaves it. The conversion starts it one stamp later for the fixed type of
+// key 2 when its count is proven: its own last stamp is good, and no other stamp of its
+// range is lost, past the last stamp of an index file, which the end of its index
+// pointer gives. Else its samples read as v0.62.0 reads them, one stamp early, as the
+// text of key 3 always does.
 func (r lostRoot) stamp(key cesium.ChannelKey, i int) int {
 	if r.kind < lostEarly || i < r.early() || i >= r.start {
 		return i
