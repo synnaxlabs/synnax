@@ -70,7 +70,9 @@ runs:
         EXE: ${{ steps.name.outputs.exe }}
         FREIGHTER: ${{ inputs.freighter }}
       run: |
-        if [ "$CORE" = true ]; then go -C core build -o "$DIR/synnax$EXE" .; fi
+        if [ "$CORE" = true ]; then
+          GOFIPS140=$(cat core/fips140.version) go -C core build -o "$DIR/synnax$EXE" .
+        fi
         if [ "$FREIGHTER" = true ]; then
           go -C freighter/integration build -o "$DIR/freighter$EXE" .
         fi

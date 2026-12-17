@@ -931,12 +931,23 @@ jobs:
           CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
           read -ra tags <<< "$GO_BUILD_TAGS"
-          go build -p 4 "${tags[@]}" -gcflags=all=-dwarf=false \
+          GOFIPS140=$(cat fips140.version) go build -p 4 "${tags[@]}" \
+            -gcflags=all=-dwarf=false \
             -ldflags="-w -s \
               -X github.com/synnaxlabs/synnax/pkg/version.version=$CORE_VERSION \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
+
+      - name: Check that the Core holds the Go FIPS module
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
+        working-directory: core
+        shell: bash
+        run: |
+          info=$(go version -m "synnax-v$VERSION$EXE")
+          echo "$info" | grep "GOFIPS140=\|DefaultGODEBUG="
+          echo "$info" | grep -q "GOFIPS140=$(cat fips140.version)"
+          echo "$info" | grep -q "DefaultGODEBUG=.*fips140=off"
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'
