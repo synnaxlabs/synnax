@@ -27,14 +27,17 @@ const SamplesPerReadLimit = 100_000_000
 // channels at sampleRate holds at most 100,000,000 samples, as the max_samples_per_read
 // rule of a read config requires. A read holds floor(sampleRate / streamRate) samples
 // of each channel, and of one channel when there are none. FitSamplesPerRead changes
-// nothing while streamRate is not positive or the read already fits.
+// nothing while streamRate is not positive or the read already fits. It reads each rate
+// as lowered to telem.MaxRate, so it gives the same result before and after the rates
+// are bounded.
 func FitSamplesPerRead(sampleRate telem.Rate, streamRate *telem.Rate, channels int) {
 	n := float64(max(channels, 1))
+	sampleRate = min(sampleRate, telem.MaxRate)
 	fits := func(r telem.Rate) bool {
 		return r <= 0 ||
 			math.Floor(float64(sampleRate)/float64(r))*n <= SamplesPerReadLimit
 	}
-	if fits(*streamRate) {
+	if fits(min(*streamRate, telem.MaxRate)) {
 		return
 	}
 	r := telem.Rate(float64(sampleRate) * n / SamplesPerReadLimit)

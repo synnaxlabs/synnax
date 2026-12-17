@@ -50,6 +50,18 @@ var _ = Describe("FitSamplesPerRead", func() {
 		Entry("at the limit", telem.Rate(1e8), telem.Rate(1), 1),
 		Entry("below the limit", telem.Rate(1e4), telem.Rate(10), 100),
 		Entry("a zero stream rate", telem.Rate(1e12), telem.Rate(0), 1),
+		Entry(
+			"a sample rate above the bound",
+			telem.Rate(1e12),
+			telem.Rate(25),
+			1,
+		),
+		Entry(
+			"both rates above the bound",
+			telem.Rate(1e13),
+			telem.Rate(1e12),
+			1,
+		),
 	)
 
 	It("Should leave a read that holds at most the limit", func() {
