@@ -540,12 +540,12 @@ var _ = Describe("Compiler", func() {
 				ID:   901,
 			}}
 			prog := MustSucceed(text.Parse(text.Text{Raw: `
-			sequence main {
+			sequence main() {
 				r := count_ch + 1
 				r = count_ch + 2
 			}
 			inline stage {
-			    inline main
+			    inline main()
 			}`}))
 			inter, diag := text.Analyze(ctx, prog, NewRoot(nil, resolver...))
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
@@ -4799,9 +4799,9 @@ var _ = Describe("Compiler", func() {
 			for _, sink := range sinks {
 				writes.WriteString("d -> " + sink.Name + "\n")
 			}
-			prog := MustSucceed(text.Parse(text.Text{Raw: "sequence main {\n" +
+			prog := MustSucceed(text.Parse(text.Text{Raw: "sequence main() {\n" +
 				declarations + "\nstage s1 {\n" + writes.String() +
-				"}\n}\ninline stage {\ninline main\n}"}))
+				"}\n}\ninline stage {\ninline main()\n}"}))
 			inter, diag := text.Analyze(ctx, prog, NewRoot(nil, sinks...))
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			for i, f := range inter.Functions {

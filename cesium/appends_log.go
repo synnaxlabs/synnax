@@ -14,9 +14,8 @@ import (
 	"sync"
 )
 
-// appendGate lets the close of the engine wait for the calls in progress whose entries
-// must reach the log while the state and the log run: writer syncs, writer closes, and
-// range deletes. Use newAppendGate.
+// appendGate tracks active seeks, reads, writer syncs, writer closes and range deletes.
+// It excludes idle iterators and calls to emit. Use newAppendGate.
 type appendGate struct {
 	// mu guards closed, bound, and next, so no enter adds to active after close starts
 	// to wait.

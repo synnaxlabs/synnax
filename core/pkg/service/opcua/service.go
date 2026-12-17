@@ -15,6 +15,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -111,6 +112,9 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
+// ScanTaskType is the type of the task that tests and browses OPC UA servers.
+const ScanTaskType = "opc_scan"
+
 // danglingServers clears each config reference to a server that did not move into the
 // typed server table, such as a dropped device.
 const danglingServers = "v63_opcua_config_dangling_servers"
@@ -187,7 +191,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            "opc_scan",
+			Type:            ScanTaskType,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,
@@ -218,6 +222,12 @@ func validateReadConfig(c *ReadConfig) error {
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
 		v.GreaterThan("stream_rate", c.StreamRate, 0)
+		config.ValidateReadSize(
+			v,
+			c.SampleRate,
+			c.StreamRate,
+			lo.CountBy(c.Channels, func(ch ReadChannel) bool { return !ch.Disabled }),
+		)
 	}
 	return v.Error()
 }
