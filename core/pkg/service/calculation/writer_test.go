@@ -1514,6 +1514,7 @@ var _ = Describe("Writer", func() {
 			It("Should make a calculation automatic when a set clears its primary",
 				func(ctx SpecContext) {
 					c, _, fast := createNamed(ctx)
+					Expect(c.PrimaryNamed).To(BeTrue())
 					apply(ctx, c.Key, calculation.NewSetAction(calculation.SetPayload{
 						Path:  []string{"primary"},
 						Value: nil,
@@ -1676,12 +1677,16 @@ var _ = Describe("Writer", func() {
 			Expect(repicks).To(BeEmpty())
 		})
 
-		It("Should keep a primary that the new text still reads", func(
+		It("Should keep a named primary that the new text still reads", func(
 			ctx SpecContext,
 		) {
 			fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
 			out := createVirtual(ctx, "out")
-			c := calculation.Calculation{Output: out.Key(), Expression: "return fast"}
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return fast",
+				Primary:    new(fast.Key()),
+			}
 			Expect(create(ctx, &c)).To(Succeed())
 			stored(ctx, "faster", every(start, 10*telem.Millisecond, 17))
 			var computed []calculation.Action
