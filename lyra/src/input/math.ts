@@ -11,7 +11,7 @@ import { errors } from "@synnaxlabs/x";
 
 // Users type the Greek capital omega or the ohm sign, which look the same.
 const OHM = "Ω";
-const OHM_SIGN = "Ω";
+const OHM_SIGN = "Ω";
 const OHMS = [OHM, OHM_SIGN];
 
 // mathjs has no Ω, so a private instance adds it with SI prefixes such as kΩ. The
