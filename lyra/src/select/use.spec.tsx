@@ -380,6 +380,29 @@ describe("useSelect", () => {
   });
 });
 
+describe("opensMenu", () => {
+  it("should report a Control click on macOS", () => {
+    expect(Select.opensMenu({ ctrlKey: true }, "macOS")).toBe(true);
+  });
+
+  it.each([undefined, "Windows", "Linux"] as const)(
+    "should not report a Control click on %s",
+    (os) => expect(Select.opensMenu({ ctrlKey: true }, os)).toBe(false),
+  );
+});
+
+describe("togglesKey", () => {
+  it.each([
+    ["macOS", { ctrlKey: false, metaKey: true }, true],
+    ["macOS", { ctrlKey: true, metaKey: false }, false],
+    ["Windows", { ctrlKey: true, metaKey: false }, true],
+    [undefined, { ctrlKey: false, metaKey: true }, true],
+    ["Linux", { ctrlKey: false, metaKey: false }, false],
+  ] as const)("should read %s %o as %s", (os, mods, expected) => {
+    expect(Select.togglesKey(mods, os)).toBe(expected);
+  });
+});
+
 describe("hasModifier", () => {
   it.each([
     ["shift", { shiftKey: true, ctrlKey: false, metaKey: false }],

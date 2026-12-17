@@ -12,6 +12,7 @@ import {
   type location,
   type optional,
   type record,
+  type runtime,
   unique,
 } from "@synnaxlabs/x";
 import { type KeyboardEvent, useEffect, useRef } from "react";
@@ -113,6 +114,19 @@ export const hasModifier = (e: {
   ctrlKey: boolean;
   metaKey: boolean;
 }): boolean => e.shiftKey || e.ctrlKey || e.metaKey;
+
+/**
+ * opensMenu reports whether a click opens the context menu instead of acting on the
+ * selection. On macOS, a ⌃ click does.
+ */
+export const opensMenu = (e: { ctrlKey: boolean }, os?: runtime.OS): boolean =>
+  os === "macOS" && e.ctrlKey;
+
+/** togglesKey reports whether a click toggles one key: ⌘ on macOS, Ctrl elsewhere. */
+export const togglesKey = (
+  e: { ctrlKey: boolean; metaKey: boolean },
+  os?: runtime.OS,
+): boolean => (os === "macOS" ? e.metaKey : e.ctrlKey || e.metaKey);
 
 /** Return value for the {@link useSingle} and {@link useMultiple} hooks. */
 export interface UseReturn<K extends record.Key> extends Omit<
@@ -268,7 +282,7 @@ export const useMultiple = <K extends record.Key>({
 }: UseMultipleProps<K>): UseReturn<K> => {
   const shiftValueRef = useRef<K | null>(null);
   const modifiers = BaseCursor.useModifiersRef();
-  const mac = Shortcut.useContext().os === "macOS";
+  const { os } = Shortcut.useContext();
   const { close } = Dialog.useContext();
   const valueRef = useSyncedRef(value);
   const order = useOrder<K>();
@@ -299,15 +313,14 @@ export const useMultiple = <K extends record.Key>({
     return subscribe(select);
   }, [autoSelectOnNone, onChange, value, getOrder, subscribe]);
   const onSelect = (key: K): void => {
-    const { shiftKey, ctrlKey, metaKey } = modifiers.current;
-    if (mac && ctrlKey) return;
+    if (opensMenu(modifiers.current, os)) return;
     setCursor(key);
     const shiftValue = shiftValueRef.current;
     let nextSelected: K[];
     const value = array.toArray(valueRef.current).filter((v) => v != null);
     const order = getOrder();
-    const toggle = mac ? metaKey : ctrlKey || metaKey;
-    if (toggle && replaceOnSingle)
+    const { shiftKey } = modifiers.current;
+    if (togglesKey(modifiers.current, os) && replaceOnSingle)
       if (value.includes(key)) nextSelected = array.remove(value, key);
       else nextSelected = [...value, key];
     else if (shiftKey && shiftValue !== null && !order.includes(shiftValue)) {

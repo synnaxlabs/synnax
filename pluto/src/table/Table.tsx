@@ -12,6 +12,7 @@ import "@/table/Table.css";
 import { table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, id, math, xy } from "@synnaxlabs/x";
@@ -271,6 +272,7 @@ export const Table = ({
   const lastSelectedRef = useRef<string | null>(null);
   const rowsRef = useSyncedRef(rows);
   const tableElRef = useRef<HTMLTableElement>(null);
+  const { os } = Shortcut.useContext();
 
   const selectedRows = fullySelectedRows(rows, selected);
   const selectedCols = fullySelectedCols(rows, columns, selected);
@@ -328,10 +330,16 @@ export const Table = ({
   const tableHasFocus = (): boolean =>
     tableElRef.current?.contains(document.activeElement) === true;
 
+  // On macOS, a ⌃ click also sends a contextmenu event, which selects as a right click
+  // does.
+  const ignoresClick = (ev: React.MouseEvent): boolean =>
+    ev.type !== "contextmenu" && Select.opensMenu(ev, os);
+
   const handleCellSelect = (cellKey: string, ev: React.MouseEvent) => {
     if (!editable) return;
+    if (ignoresClick(ev)) return;
     tableElRef.current?.focus({ preventScroll: true });
-    const { shiftKey, ctrlKey, metaKey, type } = ev;
+    const { shiftKey, type } = ev;
     if (type === "contextmenu" && selectedRef.current.includes(cellKey)) return;
     if (shiftKey && lastSelectedRef.current != null) {
       const start = findCellPosition(rowsRef.current, lastSelectedRef.current);
@@ -341,7 +349,7 @@ export const Table = ({
         return;
       }
     }
-    if (ctrlKey || metaKey) {
+    if (Select.togglesKey(ev, os)) {
       const next = new Set(selectedRef.current);
       if (next.has(cellKey)) next.delete(cellKey);
       else next.add(cellKey);
@@ -354,11 +362,11 @@ export const Table = ({
   };
 
   const handleRowSelect = (index: number, ev: React.MouseEvent) => {
-    if (!editable || consumeRowMoved()) return;
+    if (!editable || consumeRowMoved() || ignoresClick(ev)) return;
     tableElRef.current?.focus({ preventScroll: true });
     const row = rowsRef.current[index];
     if (row == null) return;
-    const { shiftKey, ctrlKey, metaKey, type } = ev;
+    const { shiftKey, type } = ev;
     if (
       type === "contextmenu" &&
       row.cells.every((k) => selectedRef.current.includes(k))
@@ -377,7 +385,7 @@ export const Table = ({
         return;
       }
     }
-    if (ctrlKey || metaKey) {
+    if (Select.togglesKey(ev, os)) {
       const next = new Set(selectedRef.current);
       for (const k of row.cells) next.add(k);
       lastSelectedRef.current = row.cells.at(-1) ?? null;
@@ -389,12 +397,12 @@ export const Table = ({
   };
 
   const handleColSelect = (index: number, ev: React.MouseEvent) => {
-    if (!editable || consumeColMoved()) return;
+    if (!editable || consumeColMoved() || ignoresClick(ev)) return;
     tableElRef.current?.focus({ preventScroll: true });
     const colCells = rowsRef.current
       .map((r) => r.cells[index])
       .filter((k): k is string => k != null);
-    const { shiftKey, ctrlKey, metaKey, type } = ev;
+    const { shiftKey, type } = ev;
     if (
       type === "contextmenu" &&
       colCells.every((k) => selectedRef.current.includes(k))
@@ -416,7 +424,7 @@ export const Table = ({
         return;
       }
     }
-    if (ctrlKey || metaKey) {
+    if (Select.togglesKey(ev, os)) {
       const next = new Set(selectedRef.current);
       for (const k of colCells) next.add(k);
       lastSelectedRef.current = colCells.at(-1) ?? null;
