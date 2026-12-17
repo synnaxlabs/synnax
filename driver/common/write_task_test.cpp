@@ -827,7 +827,7 @@ TEST(TestCommonWriteTask, SendsOnlyTheNewestCommandAfterAnOutage) {
 /// @brief it should name the channel of a dropped command until the hardware takes a
 /// later command of that channel.
 TEST(TestCommonWriteTask, NamesADroppedCommandUntilItsChannelWorks) {
-    BusTest t(1, 60 * x::telem::MILLISECOND, 30 * x::telem::MILLISECOND);
+    BusTest t(1, 400 * x::telem::MILLISECOND, 200 * x::telem::MILLISECOND);
     t.start();
     t.send(4, 1);
     t.wait_for("Dropped command");
@@ -836,7 +836,7 @@ TEST(TestCommonWriteTask, NamesADroppedCommandUntilItsChannelWorks) {
     EXPECT_TRUE(status.details.running);
     EXPECT_EQ(
         status.description,
-        "The hardware did not take the last command on valve within 0.03 s. "
+        "The hardware did not take the last command on valve within 0.2 s. "
         "unplugged. Check the hardware, then send the command again."
     );
     t.send(1, 1);

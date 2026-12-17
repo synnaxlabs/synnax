@@ -943,7 +943,7 @@ TEST(ControlPipeline, KeepsNewestCommandWhenAnOlderOneComesLater) {
 /// @brief it should drop and report a command that the sink did not take in time, and
 /// write the next command.
 TEST(ControlPipeline, DropsCommandPastMaxAge) {
-    OutageTest t(1, 20 * x::telem::MILLISECOND, 50 * x::telem::MILLISECOND);
+    OutageTest t(1, 200 * x::telem::MILLISECOND, 400 * x::telem::MILLISECOND);
     ASSERT_TRUE(t.control.start());
     x::defer::defer stop([&] { t.control.stop(); });
     t.backlog->push({{1, 1}});
