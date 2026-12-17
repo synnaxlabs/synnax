@@ -57,11 +57,12 @@ var _ = Describe("The gRPC matcher", func() {
 		Expect(opErr.Op).To(Equal("write"))
 		return false
 	}
-	// expectClosed expects the Core to close conn before its deadline.
+	// expectClosed expects the Core to close conn before its deadline. The Core can
+	// answer client SETTINGS before it closes, so the read may return bytes.
 	expectClosed := func(conn *tls.Conn) {
 		GinkgoHelper()
-		Expect(io.Copy(io.Discard, conn)).Error().
-			To(Or(Succeed(), Not(MatchError(os.ErrDeadlineExceeded))))
+		_, err := io.Copy(io.Discard, conn)
+		Expect(err).To(Or(Succeed(), Not(MatchError(os.ErrDeadlineExceeded))))
 	}
 
 	It("Should close a connection that sends a frame larger than 16 KiB", func() {
