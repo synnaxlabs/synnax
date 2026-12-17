@@ -22,6 +22,7 @@ import {
 } from "@/feature/ni/task/testutil";
 import {
   clickDeploy,
+  commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
   findChannelListItem,
@@ -475,5 +476,57 @@ describe("CounterRead disabled channels", () => {
     first.unmount();
     const second = await renderCounterRead(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
+  });
+});
+
+describe("CounterRead range units", () => {
+  it.each([
+    ["ci_period", {}, "s"],
+    ["ci_frequency", { units: "Ticks" }, "ticks"],
+    ["ci_velocity_angular", { units: "Degrees/s" }, "°/s"],
+    ["ci_duty_cycle", {}, "Hz"],
+  ] as const)("should show a %s range in %s", async (type, overrides, units) => {
+    await renderCounterRead(
+      createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await waitFor(() => expect(screen.getAllByText(units)).toHaveLength(2));
+  });
+
+  it("should follow the selected units", async () => {
+    await renderCounterRead(
+      createConfig([createChannel("ci_period", 0, { name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await waitFor(() => expect(screen.getAllByText("s")).toHaveLength(2));
+    await selectFromDropdown("Seconds", "Ticks");
+    await waitFor(() => expect(screen.getAllByText("ticks")).toHaveLength(2));
+  });
+
+  it("should convert a period range typed in another unit", async () => {
+    await renderCounterRead(
+      createConfig([createChannel("ci_period", 0, { name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    const max = await screen.findByLabelText<HTMLInputElement>("Maximum value");
+    commitFieldInput(max, "50 ms");
+    await waitFor(() => expect(max.value).toBe("0.05"));
+  });
+
+  it("should show a scaled range in the scaled units", async () => {
+    const scale: NI.Task.Scale = {
+      type: "linear",
+      slope: 10,
+      yIntercept: 0,
+      preScaledUnits: "Hz",
+      scaledUnits: "rpm",
+    };
+    await renderCounterRead(
+      createConfig([
+        createChannel("ci_frequency", 0, { customScale: scale, name: "chan" }),
+      ]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await waitFor(() => expect(screen.getAllByText("rpm")).toHaveLength(2));
   });
 });

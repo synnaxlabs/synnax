@@ -19,6 +19,7 @@ import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { COUNTER_INPUT } from "@/feature/ni/task/ports";
+import { ciRangeUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,
   SelectCIChannelTypeField,
@@ -60,6 +61,13 @@ type Variant<K extends CIChannelType> = Extract<CIChannel, { type: K }>;
 interface FormProps<K extends CIChannelType = CIChannelType> {
   path: deep.Path<Variant<K>>;
 }
+
+type RangeType = Extract<CIChannel, { range: unknown }>["type"];
+
+const RangeFields: FC<FormProps<RangeType>> = ({ path }) => {
+  const channel = Form.useFieldValue(path);
+  return <MinMaxValueFields path={path} {...ciRangeUnits(channel)} />;
+};
 
 const CI_FREQ_UNITS_NAMES = {
   Hz: "Hz",
@@ -421,7 +429,7 @@ const FrequencyForm: FC<FormProps<"ci_frequency">> = ({ path }) => {
   const { showMeasTime, showDivisor } = useMeasMethodVisibility(path);
   return (
     <>
-      <MinMaxValueFields path={path} />
+      <RangeFields path={path} />
       <EdgeField path={path.edge} />
       <UnitsField path={path.units} />
       <InputTerminalField path={path} />
@@ -436,7 +444,7 @@ const PeriodForm: FC<FormProps<"ci_period">> = ({ path }) => {
   const { showMeasTime, showDivisor } = useMeasMethodVisibility(path);
   return (
     <>
-      <MinMaxValueFields path={path} />
+      <RangeFields path={path} />
       <StartingEdgeField path={path.startingEdge} />
       <PeriodUnitsField path={path.units} />
       <InputTerminalField path={path} />
@@ -500,7 +508,7 @@ const CHANNEL_FORMS: { [K in CIChannelType]: FC<FormProps<K>> } = {
   ci_period: PeriodForm,
   ci_pulse_width: ({ path }) => (
     <>
-      <MinMaxValueFields path={path} />
+      <RangeFields path={path} />
       <StartingEdgeField path={path.startingEdge} />
       <PulseWidthUnitsField path={path.units} />
       <InputTerminalField path={path} />
@@ -508,13 +516,13 @@ const CHANNEL_FORMS: { [K in CIChannelType]: FC<FormProps<K>> } = {
   ),
   ci_semi_period: ({ path }) => (
     <>
-      <MinMaxValueFields path={path} />
+      <RangeFields path={path} />
       <SemiPeriodUnitsField path={path.units} />
     </>
   ),
   ci_two_edge_sep: ({ path }) => (
     <>
-      <MinMaxValueFields path={path} />
+      <RangeFields path={path} />
       <TwoEdgeSepUnitsField path={path.units} />
       <FirstEdgeField path={path.firstEdge} />
       <SecondEdgeField path={path.secondEdge} />
@@ -522,7 +530,7 @@ const CHANNEL_FORMS: { [K in CIChannelType]: FC<FormProps<K>> } = {
   ),
   ci_velocity_linear: ({ path }) => (
     <>
-      <MinMaxValueFields path={path} />
+      <RangeFields path={path} />
       <LinearVelocityUnitsField path={path.units} />
       <DistPerPulseField path={path.distPerPulse} />
       <DecodingTypeField path={path.decodingType} />
@@ -532,7 +540,7 @@ const CHANNEL_FORMS: { [K in CIChannelType]: FC<FormProps<K>> } = {
   ),
   ci_velocity_angular: ({ path }) => (
     <>
-      <MinMaxValueFields path={path} />
+      <RangeFields path={path} />
       <AngularVelocityUnitsField path={path.units} />
       <PulsesPerRevField path={path.pulsesPerRev} />
       <DecodingTypeField path={path.decodingType} />
@@ -544,7 +552,7 @@ const CHANNEL_FORMS: { [K in CIChannelType]: FC<FormProps<K>> } = {
   ci_position_angular: AngularPositionForm,
   ci_duty_cycle: ({ path }) => (
     <>
-      <MinMaxValueFields path={path} />
+      <RangeFields path={path} />
       <ActiveEdgeField path={path.activeEdge} />
       <InputTerminalField path={path} />
     </>
