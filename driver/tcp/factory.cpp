@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/tcp/json.gen.h"
 #include "client/cpp/tcp/server/json.gen.h"
 #include "client/cpp/tcp/server/types.gen.h"

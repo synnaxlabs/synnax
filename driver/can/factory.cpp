@@ -15,6 +15,7 @@
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/can/json.gen.h"
 #include "client/cpp/can/types.gen.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/uuid/uuid.h"
 

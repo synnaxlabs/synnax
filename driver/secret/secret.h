@@ -16,8 +16,15 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/certificate/types.gen.h"
+#include "client/cpp/rack/key.h"
+#include "client/cpp/secret/secret.h"
+#include "client/cpp/task/types.gen.h"
 #include "x/cpp/errors/errors.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::secret {
 /// @brief configures a Reader.

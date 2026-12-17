@@ -14,6 +14,7 @@
 
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/synnax.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/thread/rt/rt.h"

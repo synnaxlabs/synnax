@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "client/cpp/modbus/json.gen.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/task/json.gen.h"
 
 #include "driver/common/write_task.h"

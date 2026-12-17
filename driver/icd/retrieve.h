@@ -16,10 +16,13 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
-#include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/codec/json.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::icd {
 /// @brief Resources holds the ICDs, channels, and enumerations that the messages of a

@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/modbus/device/server.h"

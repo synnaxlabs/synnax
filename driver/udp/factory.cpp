@@ -11,6 +11,7 @@
 #include <string>
 #include <utility>
 
+#include "client/cpp/synnax.h"
 #include "client/cpp/udp/json.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/uuid/uuid.h"

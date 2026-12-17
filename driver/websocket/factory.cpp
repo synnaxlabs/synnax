@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/tls/types.gen.h"
 #include "client/cpp/websocket/json.gen.h"
 #include "client/cpp/websocket/server/json.gen.h"

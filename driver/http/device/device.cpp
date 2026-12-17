@@ -20,6 +20,8 @@
 #endif
 #include <curl/curl.h>
 
+#include "client/cpp/synnax.h"
+
 #include "driver/curl/curl.h"
 #include "driver/curl/secrets.h"
 #include "driver/http/device/device.h"

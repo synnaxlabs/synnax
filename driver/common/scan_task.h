@@ -22,6 +22,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/status/status.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
