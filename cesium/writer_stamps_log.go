@@ -13,6 +13,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"sort"
 
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -293,12 +294,48 @@ func (p *placer) locate(ctx context.Context) error {
 		p.stop(index.NewDiscontinuousStampError(p.start))
 		return nil
 	}
-	cursor, ok, err := p.st.Cursor(p.start)
+	at, ok, err := p.uncommitted(ctx)
 	if err != nil || !ok {
 		return err
 	}
-	p.started, p.ahead, p.anchor, p.next, p.from = true, true, cursor, cursor, p.start
+	p.started, p.ahead, p.anchor, p.next, p.from = true, true, at, at, p.start
 	return nil
+}
+
+// maxCursorReads bounds the reads of the uncommitted stamps of the clock that a commit
+// or a new segment of its writer makes stale, before the placer takes the next stamp.
+const maxCursorReads = 3
+
+// uncommitted returns the alignment of the stamp that equals start among the stamps
+// that the writer of the clock wrote and did not commit yet, or its next alignment
+// when none does, and true. It returns false when no writer of the clock published its
+// next stamp. A read that a commit or a new segment of that writer makes stale reads
+// again. The first commit of the samples checks the stamp at the alignment again, so a
+// stale read never stores a sample under another stamp.
+func (p *placer) uncommitted(ctx context.Context) (telem.Alignment, bool, error) {
+	cursor, ok, err := p.st.Cursor(p.start)
+	if err != nil || !ok {
+		return 0, false, err
+	}
+	for range maxCursorReads {
+		at, found, readErr := p.e.uncommittedStamp(ctx, p.clock, cursor, p.start)
+		again, ok, err := p.st.Cursor(p.start)
+		if err != nil || !ok {
+			return 0, false, err
+		}
+		if !again.Same(cursor) {
+			cursor = again
+			continue
+		}
+		if readErr != nil {
+			return 0, false, readErr
+		}
+		if found {
+			return at, true, nil
+		}
+		return again.Next, true, nil
+	}
+	return cursor.Next, true, nil
 }
 
 // ended returns true when the samples are ahead on a stretch that no writer of the
@@ -338,6 +375,39 @@ func (p *placer) unstoredAt(k uint32) (telem.Alignment, error) {
 	a := telem.NewAlignment(p.unstored, p.unstamped)
 	p.unstamped += k
 	return a, nil
+}
+
+// uncommittedStamp returns the alignment of the stamp of clock that equals at among the
+// stamps from cursor.Stamps to cursor.Next, which the writer of the clock wrote in its
+// open segment and did not commit, and true. It returns false when none equals at, or
+// when the cursor does not place those stamps in one segment and stretch. The stamps
+// have no checksum yet, so it reads them as stored, with no check.
+func (e *engine) uncommittedStamp(
+	ctx context.Context,
+	clock ChannelKey,
+	cursor state.Cursor,
+	at telem.TimeStamp,
+) (telem.Alignment, bool, error) {
+	from, next := cursor.Stamps, cursor.Next
+	if cursor.Segment.ID == 0 || from == 0 ||
+		from.DomainIndex() != next.DomainIndex() || from >= next {
+		return 0, false, nil
+	}
+	n := int(next.SampleIndex() - from.SampleIndex())
+	com := e.committed(clock, cursor.Segment)
+	h := e.budget.Open(e.fs, segmentName(clock, cursor.Segment.ID))
+	var err error
+	stamp := func(i int) telem.TimeStamp {
+		s, sErr := com.Stamp(nil, h, com.Length, i)
+		err = errors.Join(err, sErr)
+		return telem.TimeStamp(s)
+	}
+	k := sort.Search(n, func(i int) bool { return err != nil || stamp(i) >= at })
+	found := err == nil && k < n && stamp(k) == at
+	if err = errors.Join(err, h.Close(), ctx.Err()); err != nil {
+		return 0, false, err
+	}
+	return from.AddSamples(uint32(k)), found, nil
 }
 
 // searchStamps returns the index in ref's pointer of the first stamp of clock at or
