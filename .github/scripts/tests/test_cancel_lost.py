@@ -96,7 +96,9 @@ def checks(*jobs: dict[str, Any]) -> str:
 
 
 def tree(workflows: dict[str, str]) -> str:
-    entries = [{"name": n, "object": {"text": t}} for n, t in workflows.items()]
+    entries: list[dict[str, Any]] = [
+        {"name": n, "object": {"text": t}} for n, t in workflows.items()
+    ]
     entries.append({"name": "README", "object": None})
     return json.dumps({"data": {"repository": {"object": {"entries": entries}}}})
 
@@ -217,7 +219,8 @@ def test_sweep_starts_merge_rerun_before_it_cancels_a_merge_group() -> None:
     read = Api(runs(group), checks(LOST), tree(WORKFLOWS))
     write = Api("", "")
     lines, ok = sweep(read, write, REPO, "main", WORKFLOWS, NOW)
-    assert ok and len(lines) == 1
+    assert ok
+    assert len(lines) == 1
     assert write.calls[0] == (
         f"repos/{REPO}/actions/workflows/merge.rerun.yaml/dispatches",
         *("-X", "POST", "-f", "ref=main", "-f", f"inputs[run]={RUN['id']}"),
@@ -232,7 +235,8 @@ def test_sweep_cancels_a_merge_group_when_merge_rerun_fails_to_start(
     read = Api(runs(group), checks(LOST), tree(WORKFLOWS))
     write = Api(failed(), "")
     lines, ok = sweep(read, write, REPO, "main", WORKFLOWS, NOW)
-    assert ok and len(lines) == 1
+    assert ok
+    assert len(lines) == 1
     assert write.calls[1][0].endswith("/cancel")
     assert "Could not start Merge - Rerun" in capsys.readouterr().out
 
@@ -255,7 +259,8 @@ def test_sweep_goes_on_after_a_failed_request(
     write = Api("")
     lines, ok = sweep(read, write, REPO, "main", WORKFLOWS, NOW)
     assert not ok
-    assert len(lines) == 1 and lines[0].startswith("Cancelled run 7:")
+    assert len(lines) == 1
+    assert lines[0].startswith("Cancelled run 7:")
     assert f"Could not check or cancel run {RUN['id']}" in capsys.readouterr().out
 
 
@@ -313,4 +318,5 @@ def test_gh_calls_gh_api_or_the_retry_wrapper(monkeypatch: pytest.MonkeyPatch) -
     assert cancel_lost._gh("x", retry=False) == "out"
     assert cancel_lost._gh("x", retry=True) == "out"
     assert seen[0] == ["gh", "api", "x"]
-    assert seen[1][0].endswith("gh_api.sh") and seen[1][1:] == ["x"]
+    assert seen[1][0].endswith("gh_api.sh")
+    assert seen[1][1:] == ["x"]
