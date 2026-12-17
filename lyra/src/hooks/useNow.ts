@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { useLayoutEffect, useState } from "react";
 
 import { useClock } from "@/hooks/clock";
@@ -24,10 +24,11 @@ const MAX_DELAY_MS = 2 ** 31 - 1;
  *
  * @example const now = useNow((now) => now.add(TimeSpan.SECOND));
  */
-export const useNow = (next: (now: TimeStamp) => TimeStamp | null): TimeStamp => {
+export const useNow = (next: (now: TimeStamp) => CrudeTimeStamp | null): TimeStamp => {
   const clock = useClock();
   const [now, setNow] = useState(clock);
-  const instant = next(now)?.valueOf() ?? null;
+  const nextInstant = next(now);
+  const instant = nextInstant == null ? null : new TimeStamp(nextInstant).valueOf();
   useLayoutEffect(() => {
     if (instant == null) return;
     const current = clock();

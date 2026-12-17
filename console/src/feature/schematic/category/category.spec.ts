@@ -90,6 +90,34 @@ describe("Category", () => {
           ...fields,
         });
 
+      it("keeps pipe sized fittings out of scale edits and pastes supported lengths", () => {
+        const vent = symbol("vent", { scale: 2 });
+        const stack = symbol("vent_stack", { scale: 3, stackHeight: 70 });
+        expect(Category.paste(vent, stack, ["style"])).toMatchObject({
+          scale: 3,
+          stackHeight: 70,
+        });
+        expect(Category.paste(stack, vent, ["style"])).toMatchObject({ scale: 2 });
+        expect(Category.paste(stack, symbol("flare_stack"), ["style"])).toMatchObject({
+          scale: 3,
+          stackHeight: 70,
+        });
+        const dpt = symbol("differential_pressure_transmitter", {
+          mountingHeight: 60,
+          portSpacing: 90,
+        });
+        const pressure = Category.paste(dpt, symbol("pressure_transmitter"), ["style"]);
+        expect(pressure).toMatchObject({ mountingHeight: 60 });
+        expect(pressure).not.toHaveProperty("portSpacing");
+        const paddle = symbol("paddle_agitator", { impellerHeight: 20 });
+        expect(
+          Category.paste(paddle, symbol("anchor_agitator"), ["style"]),
+        ).toMatchObject({ impellerHeight: 20 });
+        expect(
+          Category.paste(paddle, symbol("propeller_agitator"), ["style"]),
+        ).not.toHaveProperty("impellerHeight");
+      });
+
       it("pastes only dimensions that both drawings use in a mixed selection", () => {
         const source = symbol("two_impeller_agitator", {
           shaftLength: 90,
@@ -149,6 +177,25 @@ describe("Category", () => {
         expect(
           Category.paste(symbol("valve", { scale: 0.05 }), source, ["style"]),
         ).toMatchObject({ scale: 0.28, turns: 3, tubeSize: 2 });
+      });
+
+      it("pastes coil dimensions but leaves a fitted coil at its tank scale", () => {
+        const source = symbol("immersion_coil", {
+          scale: 3,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+        const target = symbol("immersion_coil", { scale: 1.5 });
+        expect(Category.paste(source, target, ["style"], true)).toMatchObject({
+          scale: 1.5,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+        expect(Category.paste(source, target, ["style"])).toMatchObject({
+          scale: 3,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
       });
 
       it("pastes coverage only between jackets and preserves each level channel", () => {

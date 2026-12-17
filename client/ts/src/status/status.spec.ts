@@ -836,6 +836,7 @@ describe("Status", () => {
       try {
         const initial = await list.retrieve();
         expect(initial.records.map((s) => s.key)).toEqual([member]);
+        await waitForStreamLive(client.connection);
         await client.statuses.editLabels(joiner, { added: [lbl.key] });
         await expect
           .poll(() => list.getCached()?.records.some((s) => s.key === joiner))
