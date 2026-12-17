@@ -213,13 +213,23 @@ jobs:
         if: runner.os == 'Linux' && inputs.directories != ''
         run: python3 scripts/check_client_includes_cpp.py
 
-      # The Core image is only for Linux, so Windows runs a native Core. The bot keeps
-      # its processes between jobs, so a Core that an earlier job left running stops
-      # first.
-      - name: Stop the native Core
+      # The Core image is only for Linux, so Windows runs a native Core. A bot hosts
+      # several runners, so each runner's Core takes a port from its name, and the specs
+      # read it from SYNNAX_TEST_PORT. The port stays the same across jobs, which keeps
+      # the cached test results.
+      - name: Choose the native Core port
         if:
           &native runner.os == 'Windows' && inputs.core_image != '' &&
           inputs.native_artifact != ''
+        shell: bash
+        run: |
+          sum=$(printf '%s' "$RUNNER_NAME" | cksum | cut -d ' ' -f 1)
+          echo "SYNNAX_TEST_PORT=$((10000 + sum % 30000))" >> "$GITHUB_ENV"
+
+      # The bot keeps its processes between jobs, so a Core that an earlier job on this
+      # runner left running stops first.
+      - name: Stop the native Core
+        if: *native
         shell: powershell
         run: &stop-native |
           Get-Process synnax -ErrorAction SilentlyContinue |
@@ -234,6 +244,7 @@ jobs:
         with:
           artifact: ${{ inputs.native_artifact }}
           core: true
+          port: ${{ env.SYNNAX_TEST_PORT }}
 
       - name: Choose the test tags
         id: tags
