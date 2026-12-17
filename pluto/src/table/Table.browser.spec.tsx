@@ -253,6 +253,19 @@ describe("Table", () => {
       ]);
     });
 
+    it("should fill every column of a table with no rows for a drop right of it", async () => {
+      const { channels, surface, container, configs } = await renderTable({
+        rows: [],
+        columns: 2,
+      });
+      fireEvent.drop(surface, at(container, 60, -10));
+      await waitFor(async () =>
+        expect(await configs()).toEqual([
+          [BLANK, BLANK, { ...VALUE, channel: channels[0] }],
+        ]),
+      );
+    });
+
     it("should make a one-cell column in an empty table", async () => {
       const { channels, surface, container, configs } = await renderTable({
         rows: [],

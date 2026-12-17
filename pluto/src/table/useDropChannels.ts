@@ -56,17 +56,15 @@ interface Drop {
 const addColumn = (t: table.Table, keys: channel.Key[]): Drop => {
   const actions: table.Action[] = [];
   const size = t.rows.at(-1)?.size ?? BASE_ROW_SIZE;
-  if (t.rows.length > 0)
-    for (let y = t.rows.length; y < keys.length; y++)
-      actions.push(
-        table.addRow({
-          index: math.MAX_UINT32,
-          size,
-          cells: t.columns.map(textCell),
-        }),
-      );
-  const count = Math.max(t.rows.length, keys.length);
-  const cells = Array.from({ length: count }, (_, y) =>
+  for (let y = t.rows.length; y < keys.length; y++)
+    actions.push(
+      table.addRow({
+        index: math.MAX_UINT32,
+        size,
+        cells: t.columns.map(textCell),
+      }),
+    );
+  const cells = Array.from({ length: Math.max(t.rows.length, keys.length) }, (_, y) =>
     y < keys.length ? valueCell(keys[y]) : textCell(),
   );
   actions.push(
