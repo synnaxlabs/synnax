@@ -14,16 +14,16 @@ cc_library(
     name = "errors",
     srcs = ["errors.cpp"],
     hdrs = ["errors.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        "//x/cpp/errors",
-        "//x/cpp/json",
-    ],
     implementation_deps = [
         "//arc/cpp/errors",
         "//client/cpp/auth",
         "//freighter/cpp:freighter",
         "//x/cpp/filter",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//x/cpp/errors",
+        "//x/cpp/json",
     ],
 )
 
