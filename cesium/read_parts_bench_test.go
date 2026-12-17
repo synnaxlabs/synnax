@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -181,27 +182,36 @@ func createPartsHistory(
 	if parts != wantParts {
 		b.Fatalf("found %d parts, want %d", parts, wantParts)
 	}
+	dir := b.TempDir()
 	return func() (*cesium.DB, func()) {
-		disk := newDisk(b)
+		disk, remove := newDisk(b, dir)
 		if err := xfs.CopyDir(fs, disk, ""); err != nil {
 			b.Fatal(err)
 		}
 		db, stop := runPartsDB(b, ctx, disk, clock, size)
 		writePartsStretch(b, ctx, db, keys, days*samplesPerDay, 1)
-		return db, stop
+		return db, func() { stop(); remove() }
 	}
 }
 
-func newDisk(b *testing.B) xfs.FS {
+// newDisk returns an empty directory for one copy, and a func that removes it. With
+// BENCH_DISK=os, the directory is a folder of dir, so that each copy goes after its
+// batch, not at the end of the benchmark.
+func newDisk(b *testing.B, dir string) (xfs.FS, func()) {
 	b.Helper()
 	if os.Getenv("BENCH_DISK") != "os" {
-		return xfs.NewMem()
+		return xfs.NewMem(), func() {}
 	}
-	disk, err := xfs.Default.Sub(b.TempDir())
+	name := filepath.Join(dir, "copy")
+	disk, err := xfs.Default.Sub(name)
 	if err != nil {
 		b.Fatal(err)
 	}
-	return disk
+	return disk, func() {
+		if err := os.RemoveAll(name); err != nil {
+			b.Error(err)
+		}
+	}
 }
 
 func readBounds(
