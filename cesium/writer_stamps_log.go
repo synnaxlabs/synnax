@@ -58,8 +58,8 @@ type placer struct {
 	ahead bool
 	// anchor is the alignment of the first sample when it took an alignment of the
 	// writer of the clock that it did not commit, until a write or a commit finds start
-	// there. misplaced
-	// is true once one found another stamp there, so no sample of the writer stores.
+	// there. misplaced is true once one found another stamp there, so no sample of the
+	// writer stores.
 	anchor    telem.Alignment
 	misplaced bool
 	// unplaced counts the samples of a stored writer that it wrote before its first
