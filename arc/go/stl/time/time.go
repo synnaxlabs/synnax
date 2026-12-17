@@ -226,7 +226,7 @@ func NewHost(
 	if rt == nil {
 		return h, nil
 	}
-	v := validate.New("arc.time")
+	v := validate.New()
 	v.NotNil("strings", stringState)
 	v.NotNil("report", report)
 	if err := v.Error(); err != nil {

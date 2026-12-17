@@ -124,7 +124,7 @@ var _ = Describe("Create interleavings", func() {
 		db := openDBOnFS(ctx, opHoldFS{FS: fs, holds: []*opHold{create}})
 		stop := GoRun(ctx, db.Run)
 		closeDB := sync.OnceValue(func() error {
-			return errors.Join(stop(), db.Close())
+			return errors.Join(stop(), db.Close(ctx))
 		})
 		DeferCleanup(func() { Expect(closeDB()).To(Succeed()) })
 		holdWhile(create)
@@ -216,7 +216,7 @@ var _ = Describe("Create interleavings", func() {
 				Clock:    index,
 				Start:    3 * telem.SecondTS,
 			}))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		},
 	)
 })

@@ -10,8 +10,9 @@
 # included in the file licenses/APL.txt.
 
 # Installs this checkout's preview script and the applied settings on the running
-# preview host through SSM, then smoke-tests the script there. Run it after terraform
-# apply. The previews keep running, and the host keeps its address.
+# preview host through SSM, then smoke-tests the script there. Run it after a plain
+# terraform apply, which needs no variables. The previews keep running, and the host
+# keeps its address.
 
 set -euo pipefail
 

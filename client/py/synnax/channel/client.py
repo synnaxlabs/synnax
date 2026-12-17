@@ -21,11 +21,9 @@ from synnax.channel.types_gen import (
     CountLimitedResponse,
     Cursor,
     New,
-    Operation,
     Order,
     Payload,
     RetrieveRequest,
-    Status,
     Use,
     Where,
     WhereInput,
@@ -65,11 +63,8 @@ class Channel(Payload):
         index: Key = 0,
         leaseholder: node.Key = 0,
         key: Key = 0,
-        virtual: bool | None = None,
-        expression: str = "",
-        operations: list[Operation] | None = None,
+        virtual: bool = False,
         concurrency: control.Concurrency = control.Concurrency.exclusive,
-        status: Status | None = None,
         group: group_.Key | None = None,
         uses: list[Use] | None = None,
         calculated: bool = False,
@@ -92,12 +87,6 @@ class Channel(Payload):
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
         channels do not store any data, and are used for streaming purposes only.
-        :param expression: An optional Arc expression that defines the channel as a
-        calculation of another channel. If this is set, the channel will be
-        automatically configured as virtual.
-        :param operations: A list of operations to apply to the channel. Operations
-        include aggregations like min, max, avg over a time duration or triggered by
-        a reset channel.
         :param group: The group the channel sits in, if any.
         :param uses: The records that read or write the channel, set only when a
             retrieve asks for them.
@@ -111,10 +100,6 @@ class Channel(Payload):
         from the channel. This is provided by the Synnax py during calls to
         .channels.create() and .channels.retrieve() and should not be set by the caller.
         """
-        if operations is None:
-            operations = []
-        if virtual is None:
-            virtual = len(expression) > 0
         super().__init__(
             data_type=DataType(data_type),
             name=name,
@@ -123,10 +108,7 @@ class Channel(Payload):
             is_index=is_index,
             index=index,
             virtual=virtual,
-            expression=expression,
-            operations=operations,
             concurrency=concurrency,
-            status=status,
             group=group,
             uses=uses,
             calculated=calculated,
@@ -219,8 +201,6 @@ class Channel(Payload):
             is_index=self.is_index,
             virtual=self.virtual,
             builtin=self.builtin,
-            expression=self.expression,
-            operations=self.operations,
             concurrency=self.concurrency,
             group=self.group,
             description=self.description,
@@ -276,9 +256,7 @@ class Client:
         index: Key = 0,
         is_index: bool = False,
         leaseholder: node.Key = 0,
-        virtual: bool | None = None,
-        expression: str = "",
-        operations: list[Operation] | None = None,
+        virtual: bool = False,
         group: group_.Key | None = None,
         description: str = "",
         retrieve_if_name_exists: bool = False,
@@ -303,9 +281,7 @@ class Client:
         is_index: bool = False,
         index: Key = 0,
         leaseholder: node.Key = 0,
-        virtual: bool | None = None,
-        expression: str = "",
-        operations: list[Operation] | None = None,
+        virtual: bool = False,
         group: group_.Key | None = None,
         description: str = "",
         retrieve_if_name_exists: bool = False,
@@ -314,9 +290,7 @@ class Client:
 
         Overload 1:
         :param data_type: The data type of the samples in the channel. For example,
-            `"float32"`. An index channel defaults to sy.DataType.TIMESTAMP. A
-            calculated channel leaves it out, and the Core derives it from the
-            expression.
+            `"float32"`. An index channel defaults to sy.DataType.TIMESTAMP.
         :param name: A name for the channel.
         :param is_index: Boolean indicating whether the channel is an index. Index
         channels should have a data type of sy.DataType.TIMESTAMP.
@@ -324,15 +298,14 @@ class Client:
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
-        channels do not store any data, and are used for streaming purposes only.
-        :param expression: An optional expression that defines the channel as a
-        calculation of another channel. If this is set, the channel will be
-        automatically configured as virtual.
+        channels do not store any data, and are used for streaming purposes only. To
+        compute a channel from others, use ``client.calculations.create``.
         :param group: The group to create the channel in, if any.
         :param description: Free text that says what the channel holds.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
         channel with the same name in the same folder, if one exists.
         :returns: The created channel.
+        :raises ValidationError: If a channel that is not an index has no data type.
 
         Overload 2:
 
@@ -353,18 +326,18 @@ class Client:
         if channels is None:
             if is_index and data_type is None:
                 data_type = DataType.TIMESTAMP
-            if operations is None:
-                operations = []
+            if data_type is None:
+                raise ValidationError(
+                    "a channel that is not an index needs a data type"
+                )
             _channels = [
                 New(
                     name=name,
                     leaseholder=leaseholder,
-                    data_type=None if data_type is None else DataType(data_type),
+                    data_type=DataType(data_type),
                     index=index,
                     is_index=is_index,
-                    virtual=virtual if virtual is not None else len(expression) > 0,
-                    expression=expression,
-                    operations=operations,
+                    virtual=virtual,
                     group=group,
                     description=description,
                 )
@@ -387,6 +360,8 @@ class Client:
         is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
+        calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -399,7 +374,6 @@ class Client:
         not_data_types: list[CrudeDataType] | None = ...,
         node_key: node.Key | None = ...,
         search_term: str = ...,
-        include_status: bool = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
         one: bool = ...,
@@ -416,6 +390,8 @@ class Client:
         is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
+        calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -425,7 +401,6 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
-        include_status: bool = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
         one: bool = ...,
@@ -442,6 +417,8 @@ class Client:
         is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
+        calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -451,7 +428,6 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
-        include_status: bool = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
         one: bool = ...,
@@ -473,6 +449,8 @@ class Client:
         is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
+        calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -485,7 +463,6 @@ class Client:
         not_data_types: list[CrudeDataType] | None = ...,
         node_key: node.Key | None = ...,
         search_term: str = ...,
-        include_status: bool = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
         one: Literal[True],
@@ -507,6 +484,8 @@ class Client:
         is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
+        calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -522,7 +501,6 @@ class Client:
         limit: int | None = ...,
         order: Order | None = ...,
         after: Cursor | None = ...,
-        include_status: bool = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
         one: Literal[False] = ...,
@@ -540,7 +518,6 @@ class Client:
         limit: int | None = None,
         order: Order | None = None,
         after: Cursor | None = None,
-        include_status: bool = False,
         include_uses: bool = False,
         include_path: bool = False,
         one: bool = False,
@@ -565,7 +542,11 @@ class Client:
         :param data_type: Keeps channels with this data type.
         :param is_index: Keeps only index or only non-index channels.
         :param builtin: Keeps only built-in or only other channels.
-        :param virtual: Keeps only virtual channels that are not calculated, or only
+        :param virtual: Keeps only virtual channels, calculated ones included, or only
+            the other channels.
+        :param used: Keeps channels with a stored read or write link, or those with
+            none when false. Records the caller cannot retrieve count.
+        :param calculated: Keeps only the channels that calculations write, or only
             the other channels.
         :param path: Keeps channels at this full path: the names of the channel's
             folders from the top, then its name, joined by '.', such as
@@ -587,8 +568,6 @@ class Client:
         :param order: The order of the channels. Defaults to no set order.
         :param after: Retrieves the channels past this position in the order: the key of
             the last channel of the page before, and its value of the order field.
-        :param include_status: Attaches each channel's status. A channel with no
-            status gets None.
         :param include_uses: Attaches the records that read or write each channel
             and that the caller can retrieve. A task config shows as its task.
         :param include_path: Attaches each channel's path. A channel gets None when the
@@ -618,7 +597,6 @@ class Client:
             and after is None
         ):
             lookup = lookup_request(channel)
-            lookup.include_status = include_status
             lookup.include_uses = include_uses
             lookup.include_path = include_path
             return self._sugar(self._retriever.filter(lookup))[0]
@@ -655,7 +633,6 @@ class Client:
             limit=limit,
             order=order,
             after=after,
-            include_status=include_status,
             include_uses=include_uses,
             include_path=include_path,
         )
@@ -705,17 +682,6 @@ class Client:
         :param group: The key of the group to move the channels into.
         """
         self._creator.set_group(normalize(keys), group)
-
-    def set_expression(self, key: Key, expression: str) -> None:
-        """Sets the expression of a calculated channel. The Core infers the data type
-        of the channel from the new expression.
-
-        :param key: The key of the calculated channel.
-        :param expression: The new expression.
-        :raises NotFoundError: If no channel has the given key.
-        :raises ValidationError: If the channel is not calculated.
-        """
-        self._creator.set_expression(key, expression)
 
     def _sugar(self, channels: list[Payload]) -> list[Channel]:
         sugared: list[Channel] = []

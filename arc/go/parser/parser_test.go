@@ -16,6 +16,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
@@ -121,6 +122,14 @@ var _ = Describe("Parser", func() {
 			Expect(*diags).ToNot(BeEmpty())
 			Expect((*diags)[0].Range.Start.Line).To(Equal(uint32(2)))
 			Expect((*diags)[0].Range.Start.Character).To(Equal(uint32(15)))
+		})
+
+		It("Should reject a space after a name that starts the expression", func() {
+			_, diags := parser.ParseExpressionAt("len (ch)", at)
+			Expect(*diags).To(HaveLen(1))
+			Expect((*diags)[0].Code).To(Equal(codes.ParenSpacing.Code))
+			Expect((*diags)[0].Range.End.Line).To(Equal(uint32(2)))
+			Expect((*diags)[0].Range.End.Character).To(Equal(uint32(15)))
 		})
 	})
 
@@ -306,14 +315,14 @@ var _ = Describe("Parser", func() {
 		})
 
 		It("Should parse an exported sequence", func() {
-			prog := mustParseProgram(`export sequence s { stage a {} }`)
+			prog := mustParseProgram(`export sequence s() { stage a {} }`)
 			item := prog.TopLevelItem(0)
 			Expect(item.EXPORT()).NotTo(BeNil())
 			Expect(item.SequenceDeclaration().IDENTIFIER().GetText()).To(Equal("s"))
 		})
 
 		It("Should parse an exported stage", func() {
-			prog := mustParseProgram(`export stage s {}`)
+			prog := mustParseProgram(`export stage s() {}`)
 			item := prog.TopLevelItem(0)
 			Expect(item.EXPORT()).NotTo(BeNil())
 			Expect(item.StageDeclaration().IDENTIFIER().GetText()).To(Equal("s"))
@@ -665,7 +674,7 @@ controller(
 
 		It("Should parse func invocation with anonymous input in flow", func() {
 			prog := mustParseProgram(`
-func average () {first chan f64, second chan f64} chan f64 {
+func average() {first chan f64, second chan f64} chan f64 {
     return (first + second) / 2
 }
 
@@ -711,7 +720,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 
 		It("Should parse empty input in flow chains", func() {
 			prog := mustParseProgram(`
-func average () {first chan f64, second chan f64} chan f64 {
+func average() {first chan f64, second chan f64} chan f64 {
     return (first + second) / 2
 }
 
@@ -737,7 +746,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			// Verify average has empty input
 			avgInput := node2.Function().InputValues()
 			Expect(avgInput).NotTo(BeNil())
-			Expect(avgInput.LPAREN()).NotTo(BeNil())
+			Expect(avgInput.CALL_LPAREN()).NotTo(BeNil())
 			Expect(avgInput.RPAREN()).NotTo(BeNil())
 			Expect(avgInput.NamedInputValues()).To(BeNil())
 			Expect(avgInput.AnonymousInputValues()).To(BeNil())
@@ -754,7 +763,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			Expect(
 				parser.Parse(`myfunc(ox_pt_1, second: ox_pt_2) -> output`),
 			).Error().
-				To(MatchError(ContainSubstring("1:22 error [E1000]: syntax error: mismatched input")))
+				To(MatchError(ContainSubstring("1:22 error [E1000]: syntax error: no viable alternative")))
 		})
 
 		It("Should parse a name touching its paren as a function node", func() {
@@ -768,20 +777,132 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			Expect(values).To(HaveLen(1))
 		})
 
-		DescribeTable("Should read a name apart from its paren as two items",
-			func(code string) {
-				prog := mustParseProgram(code)
-				items := prog.AllTopLevelItem()
-				Expect(items).To(HaveLen(2))
-				first := items[0].FlowStatement().AllFlowNode()
-				Expect(first).To(HaveLen(2))
-				Expect(first[1].Identifier().IDENTIFIER().GetText()).To(Equal("filter"))
-				second := items[1].FlowStatement().AllFlowNode()
-				Expect(second[0].Expression()).NotTo(BeNil())
+		It("Should read a name and a paren on the next line as two items", func() {
+			prog := mustParseProgram("sensor -> filter\n(50.0) -> out")
+			items := prog.AllTopLevelItem()
+			Expect(items).To(HaveLen(2))
+			first := items[0].FlowStatement().AllFlowNode()
+			Expect(first).To(HaveLen(2))
+			Expect(first[1].Identifier().IDENTIFIER().GetText()).To(Equal("filter"))
+			second := items[1].FlowStatement().AllFlowNode()
+			Expect(second[0].Expression()).NotTo(BeNil())
+		})
+
+		DescribeTable(
+			"Should reject a space between a name and its paren",
+			func(code, position string) {
+				Expect(parser.Parse(code)).Error().To(MatchError(
+					Equal(position + " error [E1004]: space before '('"),
+				))
 			},
-			Entry("same line", "sensor -> filter (50.0) -> out"),
-			Entry("next line", "sensor -> filter\n(50.0) -> out"),
+			Entry("function declaration",
+				"func greet (text str) str {\n    return text\n}", "1:10"),
+			Entry("function declaration with a new line",
+				"func greet\n(text str) str {\n    return text\n}", "1:10"),
+			Entry("function declaration with no parameters", "func tick () {}", "1:9"),
+			Entry("sequence declaration",
+				"sequence main (x str) { stage a { } }", "1:13"),
+			Entry("stage declaration", "stage hold (x str) { }", "1:10"),
+			Entry("stage declaration with a new line",
+				"stage hold\n(x str) { }", "1:10"),
+			Entry("call in a function",
+				"func f() i64 {\n    return twice (2)\n}", "2:16"),
+			Entry(
+				"call with a tab",
+				"func f() i64 {\n    return twice\t(2)\n}",
+				"2:16",
+			),
+			Entry("call of a module member",
+				"func f() f64 {\n    return math.abs (x)\n}", "2:19"),
+			Entry("function in a flow", `tick -> greet ("hello") -> log`, "1:13"),
+			Entry(
+				"function at the start of a program",
+				`greet ("hello") -> log`,
+				"1:5",
+			),
+			Entry("function with a named value in a flow",
+				"time.interval (period=1s) -> tick", "1:13"),
+			Entry("member named as a keyword in a flow",
+				"sensor -> stable.for (1s) -> out", "1:20"),
+			Entry("sequence in a flow", `tick => main ("a")`, "1:12"),
+			Entry("channel before a second item in a stage",
+				"stage a() {\n    1 -> valve (p > 5) => next\n}", "2:14"),
 		)
+
+		DescribeTable("Should accept a space before a paren that follows no name",
+			func(code string) { mustParseProgram(code) },
+			Entry("output list", "func f() (a f64, b f64) {\n    a = 1.0\n}"),
+			Entry("condition", "func f() {\n    if (x > 1) {\n    }\n}"),
+			Entry("cast", "func f() f64 {\n    return f64 (x)\n}"),
+			Entry("operator", "func f() u8 {\n    return a and (b)\n}"),
+			Entry("import block", "import (\n    time\n    math\n)"),
+		)
+
+		It("Should give each space before a paren its own error", func() {
+			_, diag := parser.Parse("func f (x i64) i64 {\n    return twice (x)\n}")
+			Expect(*diag).To(HaveLen(2))
+		})
+
+		It("Should attach a fix that removes the space", func() {
+			_, diag := parser.Parse("func greet  (text str) str {\n    return text\n}")
+			gap := protocol.Range{
+				Start: protocol.Position{Line: 0, Character: 10},
+				End:   protocol.Position{Line: 0, Character: 12},
+			}
+			Expect((*diag)[0].Range).To(Equal(gap))
+			Expect((*diag)[0].Fixes).To(HaveLen(1))
+			Expect((*diag)[0].Fixes[0].Title).To(Equal("Remove the space before `(`"))
+			Expect((*diag)[0].Fixes[0].Edits).To(Equal(
+				[]protocol.TextEdit{{Range: gap, NewText: ""}},
+			))
+		})
+
+		It("Should attach a fix that removes a new line in a declaration", func() {
+			_, diag := parser.Parse(
+				"func greet\n  (text str) str {\n    return text\n}",
+			)
+			Expect((*diag)[0].Fixes[0].Edits[0].Range).To(Equal(protocol.Range{
+				Start: protocol.Position{Line: 0, Character: 10},
+				End:   protocol.Position{Line: 1, Character: 2},
+			}))
+		})
+
+		It("Should attach no fix when a comment sits before the paren", func() {
+			_, diag := parser.Parse(
+				"func greet /* in */ (text str) str {\n    return text\n}",
+			)
+			Expect(*diag).To(HaveLen(1))
+			Expect((*diag)[0].Fixes).To(BeEmpty())
+		})
+
+		It("Should leave an empty list after a space to its own error", func() {
+			mustParseProgram("sequence main () { stage a { } }")
+			mustParseProgram("stage hold () { }")
+		})
+
+		It("Should give the position of a space in the body of a calculation", func() {
+			body := "return twice (2)"
+			_, diag := parser.ParseBody(body)
+			Expect(parser.UnwrapDiagnostics(diag, body)).To(MatchError(
+				Equal("1:12 error [E1004]: space before '('"),
+			))
+		})
+
+		It("Should start a top-level item at a paren after an expression", func() {
+			prog := mustParseProgram("a -> b + 1\n(len(ch)) -> out")
+			Expect(prog.AllTopLevelItem()).To(HaveLen(2))
+		})
+
+		It("Should start a stage item at a paren after an expression", func() {
+			prog := mustParseProgram("stage a() {\n  p > limit\n  (p > 5) => next\n}")
+			body := prog.TopLevelItem(0).StageDeclaration().Body()
+			Expect(body.AllBodyItem()).To(HaveLen(2))
+		})
+
+		It("Should start a statement at a paren after a name", func() {
+			block := MustSucceed(parser.ParseBlock("{\n  n := twice\n  (2)\n}"))
+			Expect(block.AllStatement()).To(HaveLen(2))
+		})
 
 		It("Should parse a dotted name touching its paren as a function node", func() {
 			prog := mustParseProgram(`time.interval(1s) -> tick`)
@@ -811,7 +932,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 		})
 
 		It("Should parse a stage item call as a function", func() {
-			prog := mustParseProgram(`stage s { time.wait(2s) }`)
+			prog := mustParseProgram(`stage s() { time.wait(2s) }`)
 			body := prog.TopLevelItem(0).StageDeclaration().Body()
 			Expect(body.BodyItem(0).SingleInvocation().Function()).NotTo(BeNil())
 		})
@@ -850,6 +971,20 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				Expect(local.IDENTIFIER().GetText()).To(Equal("x"))
 				Expect(local.DECLARE()).NotTo(BeNil())
 				Expect(local.Expression()).NotTo(BeNil())
+			})
+
+			It("Should parse named arguments in the call of a declaration", func() {
+				stmt := mustParseStatement("a := fill(valve=valve_cmd, limit=50.0)")
+				local := stmt.VariableDeclaration().LocalVariable()
+				_, call := parser.ExpressionCall(local.Expression())
+				Expect(call).NotTo(BeNil())
+				Expect(call.ArgumentList()).To(BeNil())
+				Expect(call.NamedInputValues().AllNamedInputValue()).To(HaveLen(2))
+			})
+
+			It("Should fail on named and positional arguments in one call", func() {
+				Expect(parser.ParseExpression("fill(50.0, valve=valve_cmd)")).Error().
+					To(MatchError(ContainSubstring("syntax error")))
 			})
 
 			It("Should parse typed variable declaration", func() {
@@ -2180,7 +2315,7 @@ sensor -> demux() -> {
 		Context("Sequence Declarations", func() {
 			It("Should parse a simple sequence with stages", func() {
 				prog := mustParseProgram(`
-sequence main {
+sequence main() {
     stage precheck { }
     stage pressurization { }
 }`)
@@ -2240,14 +2375,6 @@ sequence main(
 				Expect(inputs[1].Literal().GetText()).To(Equal("50.0"))
 			})
 
-			It("Should parse a space between the name and the list", func() {
-				prog := mustParseProgram(
-					`sequence main (limit f64) { stage press { } }`,
-				)
-				seq := prog.TopLevelItem(0).SequenceDeclaration()
-				Expect(seq.InputList().AllInput()).To(HaveLen(1))
-			})
-
 			It("Should parse an exported sequence with parameters", func() {
 				prog := mustParseProgram(
 					`export sequence main(limit f64) { stage a { } }`,
@@ -2259,8 +2386,8 @@ sequence main(
 
 			It("Should give no input list to a sequence or stage without one", func() {
 				prog := mustParseProgram(`
-sequence main { stage press { } }
-stage hold { }`)
+sequence main() { stage press { } }
+stage hold() { }`)
 				Expect(
 					prog.TopLevelItem(0).SequenceDeclaration().InputList(),
 				).To(BeNil())
@@ -2291,7 +2418,7 @@ stage hold { }`)
 		Context("Stage Items", func() {
 			It("Should parse stage with multiple transitions", func() {
 				prog := mustParseProgram(`
-sequence seq {
+sequence seq() {
     stage hold {
         condition1 => next,
         condition2 => next
@@ -2308,7 +2435,7 @@ sequence seq {
 
 			It("Should parse stage with single transition", func() {
 				prog := mustParseProgram(`
-sequence seq {
+sequence seq() {
     stage test {
         condition => next
     }
@@ -2331,7 +2458,7 @@ sequence seq {
 		Context("Transitions", func() {
 			It("Should parse transitions in stage items", func() {
 				prog := mustParseProgram(`
-sequence seq {
+sequence seq() {
     stage test {
         condition1 => next,
         condition2 => target,
@@ -2355,7 +2482,7 @@ sequence seq {
 		Context("Complex Sequences", func() {
 			It("Should parse sequence with multiple stages", func() {
 				prog := mustParseProgram(`
-sequence main {
+sequence main() {
     stage precheck {
         sensor_ok => next,
         abort_btn => abort
@@ -2392,21 +2519,21 @@ sequence main {
 					).To(HaveLen(expectedItems))
 				},
 				Entry("newline-separated transitions, no commas", `
-sequence seq {
+sequence seq() {
     stage hold {
         condition1 => next
         condition2 => next
     }
 }`, 2),
 				Entry("newline-separated flows, no commas", `
-sequence seq {
+sequence seq() {
     stage fire {
         1 -> ox_cmd
         1 -> fuel_cmd
     }
 }`, 2),
 				Entry("mixed flows and invocations, no commas", `
-sequence seq {
+sequence seq() {
     stage settle {
         0 -> vent_cmd
         wait(duration=2s)
@@ -2414,7 +2541,7 @@ sequence seq {
     }
 }`, 3),
 				Entry("mix of comma-separated and newline-separated items", `
-sequence seq {
+sequence seq() {
     stage mixed {
         1 -> a,
         1 -> b
@@ -2423,18 +2550,18 @@ sequence seq {
 }`, 3),
 				Entry(
 					"comma-separated inline on one line",
-					`sequence seq { stage s { 1 -> a, 1 -> b } }`,
+					`sequence seq() { stage s { 1 -> a, 1 -> b } }`,
 					2,
 				),
 				Entry("newline-separated with trailing comma still valid", `
-sequence seq {
+sequence seq() {
     stage s {
         1 -> a
         1 -> b,
     }
 }`, 2),
 				Entry("all legacy comma-separated form still parses", `
-sequence seq {
+sequence seq() {
     stage s {
         1 -> a,
         1 -> b,
@@ -2453,28 +2580,28 @@ sequence seq {
 					Expect(seq.Body().AllBodyItem()).To(HaveLen(expectedItems))
 				},
 				Entry("newline-separated, no commas (legacy form)", `
-sequence main {
+sequence main() {
     1 -> valve_a
     1 -> valve_b
 }`, 2),
 				Entry(
 					"comma-separated on one line",
-					`sequence main { 1 -> valve_a, 1 -> valve_b }`,
+					`sequence main() { 1 -> valve_a, 1 -> valve_b }`,
 					2,
 				),
 				Entry("comma-separated across multiple lines", `
-sequence main {
+sequence main() {
     1 -> valve_a,
     1 -> valve_b,
 }`, 2),
 				Entry("mixed commas and newlines", `
-sequence main {
+sequence main() {
     1 -> valve_a,
     1 -> valve_b
     1 -> valve_c
 }`, 3),
 				Entry("mixed flows and invocations with commas", `
-sequence main {
+sequence main() {
     1 -> valve_a,
     wait(duration=2s),
     0 -> valve_a

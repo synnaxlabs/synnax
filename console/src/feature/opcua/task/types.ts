@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, opcua, type task } from "@synnaxlabs/client";
+import { type channel, opcua, rack, type task } from "@synnaxlabs/client";
 import { map } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Device } from "@/feature/opcua/device";
 import { Task } from "@/platform/task";
 
-export const PREFIX = "opc";
+export const PREFIX = rack.integrationZ.enum.opc;
 
 export interface ReadChannel extends opcua.ReadChannel {}
 export interface WriteChannel extends opcua.WriteChannel {}
@@ -81,7 +81,7 @@ const deploySamplingZ = z.discriminatedUnion("type", [
 ]);
 
 export const deployReadConfigZ = opcua.readConfigZ
-  .extend({
+  .safeExtend({
     device: Task.deviceKeyZ,
     sampleRate: z.number().positive().max(10000),
     sampling: deploySamplingZ,

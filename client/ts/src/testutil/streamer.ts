@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { EOF } from "@synnaxlabs/freighter";
-import { disposable } from "@synnaxlabs/x";
+import { DataType, disposable, errors } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
@@ -71,5 +71,88 @@ export class PushStreamer implements framer.Streamer {
 
   [Symbol.asyncIterator](): AsyncIterator<framer.Frame> {
     return this;
+  }
+}
+
+/** Returns whether a JSON series of frame holds marker. */
+const holds = (frame: framer.Frame, marker: string): boolean =>
+  frame.uniqueNames.some((name) => {
+    const series = frame.get(name);
+    return (
+      series.dataType?.equals(DataType.JSON) === true &&
+      series.toStrings().some((sample) => sample.includes(marker))
+    );
+  });
+
+interface Reader {
+  resolve: (frame: framer.Frame) => void;
+  reject: (error: Error) => void;
+}
+
+/** Wraps the streamers of a client, and holds their frames from hold() on. */
+export class FrameHold {
+  opened = false;
+  private holding = false;
+  private error: Error | null = null;
+  private readonly held: framer.Frame[] = [];
+  private readonly ready: framer.Frame[] = [];
+  private readonly readers: Reader[] = [];
+
+  wrap(inner: framer.Streamer): framer.Streamer {
+    this.opened = true;
+    void this.pump(inner);
+    return new Proxy(inner, {
+      get: (target, prop) => {
+        if (prop === "read") return async () => await this.next();
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }
+
+  hold(): void {
+    this.holding = true;
+  }
+
+  /** Releases the held frames up to the first that holds the marker, if one does. */
+  releaseThrough(marker: string): boolean {
+    const i = this.held.findIndex((frame) => holds(frame, marker));
+    if (i === -1) return false;
+    this.held.splice(0, i + 1).forEach((frame) => this.deliver(frame));
+    return true;
+  }
+
+  releaseAll(): void {
+    this.holding = false;
+    this.held.splice(0).forEach((frame) => this.deliver(frame));
+  }
+
+  private async pump(inner: framer.Streamer): Promise<void> {
+    try {
+      for (;;) {
+        const frame = await inner.read();
+        if (this.holding) this.held.push(frame);
+        else this.deliver(frame);
+      }
+    } catch (exc) {
+      const error = errors.fromUnknown(exc);
+      this.error = error;
+      this.readers.splice(0).forEach(({ reject }) => reject(error));
+    }
+  }
+
+  private deliver(frame: framer.Frame): void {
+    const reader = this.readers.shift();
+    if (reader != null) reader.resolve(frame);
+    else this.ready.push(frame);
+  }
+
+  private async next(): Promise<framer.Frame> {
+    const frame = this.ready.shift();
+    if (frame != null) return frame;
+    if (this.error != null) throw this.error;
+    return await new Promise((resolve, reject) =>
+      this.readers.push({ resolve, reject }),
+    );
   }
 }

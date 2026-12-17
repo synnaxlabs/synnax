@@ -383,7 +383,8 @@ Feature wrappers with real logic (`TareButton`, `EnableDisableButton`,
 
 The bare token remains the theme default, so `pluto--rounded`, the roughly 50 existing
 `var()` sites, and the canvas renderer keep reading "the default" without naming a step.
-The canvas mirror computes `Math.round(radius.tiny * base)` px.
+The canvas mirror computes `Math.round(radius.tiny * base)` px. Overlay cards drawn on a
+canvas use the small step, `Math.round(radius.small * base)` px.
 
 ### 6.2 API
 

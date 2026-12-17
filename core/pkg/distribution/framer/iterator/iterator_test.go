@@ -240,7 +240,9 @@ var _ = Describe("Read failure", func() {
 		store := &storage.Layer{
 			KV:   kv,
 			Gorp: gorp.Wrap(kv),
-			TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faulty)))),
+			TS: DeferCloseContext(
+				MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faulty))),
+			),
 		}
 		StartRun(store.Run)
 		host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
@@ -338,6 +340,50 @@ var _ = Describe("Time", func() {
 			UntimedKeys: channel.Keys{data.Key()},
 		})
 		Expect(fr.KeysSlice()).To(Equal([]channel.Key{data.Key()}))
+	})
+
+	It("Should send an index read alone with no other time", func(ctx SpecContext) {
+		fr := read(ctx, iterator.Config{Keys: channel.Keys{index.Key()}})
+		Expect(fr.KeysSlice()).To(Equal([]channel.Key{index.Key()}))
+		Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
+	})
+
+	It("Should send the stamps of a requested index once beside a data channel", func(
+		ctx SpecContext,
+	) {
+		fr := read(ctx, iterator.Config{Keys: channel.Keys{data.Key(), index.Key()}})
+		Expect(fr.Get(data.Key()).Series).To(HaveLen(1))
+		Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
+	})
+
+	It("Should time a key beside an untimed key of the same index", func(
+		ctx SpecContext,
+	) {
+		other := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:       "clocked_other",
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}}))[0]
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:           channel.Keys{other.Key()},
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
+		}))
+		Expect(w.Write(frame.NewUnary(
+			other.Key(),
+			telem.NewSeriesV[float32](4, 5, 6),
+		))).To(BeTrue())
+		MustCommit(w)
+		Expect(w.Close()).To(Succeed())
+		fr := read(ctx, iterator.Config{
+			Keys:        channel.Keys{data.Key(), other.Key()},
+			UntimedKeys: channel.Keys{data.Key()},
+		})
+		Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
+		Expect(fr.Get(index.Key()).Series[0]).To(
+			MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
+		)
 	})
 
 	It("Should send a requested index at the alignments of each series that it times "+

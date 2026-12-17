@@ -429,7 +429,7 @@ var _ = Describe("Service", func() {
 				Message: "Status unknown",
 			}
 			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return mStat.NewMigrationWriter(tx).Set(ctx, stored)
+				return mStat.NewMigrationWriter(tx).Set(ctx, &stored)
 			})).To(Succeed())
 			MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
 				DB:     mDB,
@@ -445,59 +445,33 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Group", func() {
-		It(
-			"Should keep a chassis only in a group under its rack",
-			func(ctx SpecContext) {
-				r := create(ctx)
-				under := group.Group{
-					Key:    uuid.New(),
-					Name:   "Pumps",
-					Parent: new(r.Rack.ResourceID()),
-					Scope:  resource.TypeDevice,
-				}
-				top := group.Group{
-					Key:   uuid.New(),
-					Name:  "Top",
-					Scope: resource.TypeDevice,
-				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
-					Entries(&[]group.Group{under, top}).
-					Exec(ctx, tx)).To(Succeed())
-				move := func(g group.Key) error {
-					act := chassis.NewSetAction(chassis.SetPayload{
-						Path:  []string{"group"},
-						Value: g,
-					})
-					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
-				}
-				Expect(move(under.Key)).To(Succeed())
-				var got chassis.Chassis
-				Expect(svc.NewRetrieve().
-					Where(chassis.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(Equal(&under.Key))
-				other := rack.Rack{Name: "Other"}
-				Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				toOther := chassis.NewSetAction(chassis.SetPayload{
-					Path:  []string{"rack"},
-					Value: other.Key,
-				})
-				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
-				got = chassis.Chassis{}
-				Expect(svc.NewRetrieve().
-					Where(chassis.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(BeNil())
-				Expect(
-					move(top.Key),
-				).To(MatchError(ContainSubstring("does not sit under rack")))
-				r.Key, r.Group = uuid.Nil(), &top.Key
-				Expect(svc.NewWriter(tx).Create(ctx, &r)).
-					To(MatchError(ContainSubstring("does not sit under rack")))
-			},
-		)
-	})
+	racktestutil.DescribeGroups(
+		"chassis",
+		func() racktestutil.Groups[chassis.Key, chassis.Action] {
+			return racktestutil.Groups[chassis.Key, chassis.Action]{
+				Tx:    tx,
+				Racks: env.Rack,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (chassis.Key, rack.Key, error) {
+					e := newChassis()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) chassis.Action {
+					return chassis.NewSetAction(
+						chassis.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key chassis.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

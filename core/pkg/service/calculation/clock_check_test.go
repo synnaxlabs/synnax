@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
@@ -36,19 +35,8 @@ var _ = Describe("Check: the clock of the free index of a calculated input", fun
 	BeforeEach(func(ctx SpecContext) {
 		node = disttestutil.NewNode(ctx)
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: channeltestutil.NameRules(),
-		}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
+		groups := channeltestutil.OpenGroups(ctx, node.DB)
+		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
 		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channels,

@@ -351,6 +351,11 @@ describe("coreZ", () => {
     expect(parsed).not.toHaveProperty("secure");
   });
 
+  it("should read a password that a release before 0.61 saved as empty", () => {
+    const parsed = Core.storedCoreZ.parse({ ...ALPHA, password: "seldon" });
+    expect(parsed.password).toBe("");
+  });
+
   // 0.62 stored secure, 0.63 stored insecure, and neither stored cnsa2.
   it.each<[string, object]>([
     ["0.62", { secure: true }],
@@ -389,6 +394,7 @@ describe("coreZ", () => {
       "oidc",
       "password",
       "port",
+      "token",
       "user",
       "username",
     ]);
@@ -440,6 +446,12 @@ describe("PERSIST_EXCLUDE", () => {
     const [purge] = Core.PERSIST_EXCLUDE;
     expect(purge(state)[Core.SLICE_NAME].cores.alpha).not.toHaveProperty("oidc");
     expect(state[Core.SLICE_NAME].cores.alpha.oidc).toEqual(oidc);
+  });
+
+  it("should keep every redeemed token out of the stored state", () => {
+    const state = { [Core.SLICE_NAME]: withCores({ ...ALPHA, token: "sys_invited" }) };
+    const [purge] = Core.PERSIST_EXCLUDE;
+    expect(purge(state)[Core.SLICE_NAME].cores.alpha).not.toHaveProperty("token");
   });
 });
 

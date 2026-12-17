@@ -16,6 +16,7 @@ import { render } from "vitest-browser-react";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Pumps } from "@/schematic/node/pumps";
 
 const MARKUP =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
@@ -109,6 +110,59 @@ describe("Custom.Drawing motion", () => {
   afterEach(async () => {
     vi.unstubAllGlobals();
     await commands.emulateReducedMotion(false);
+  });
+
+  describe("built-in cycles", () => {
+    const spec = Pumps.BUILTINS.pump;
+    const readings = { active: reading(1) };
+    it("should keep the pivot while turning and hold the angle through stale data", async () => {
+      const { frame, attr, pending, rerender, unmount } = await setup({
+        spec,
+        readings,
+        builtin: true,
+      });
+      const position = () => attr(".pluto-pump__rotor", "transform");
+      const rest = position();
+      frame(0);
+      frame(100);
+      const moving = position();
+      expect(moving).toBe(`${rest} rotate(9)`);
+      await rerender({ readings: { active: reading(1, true) } });
+      expect(pending()).toBe(0);
+      expect(position()).toBe(moving);
+      await rerender({ readings });
+      frame(2000);
+      expect(position()).toBe(moving);
+      frame(2100);
+      expect(position()).toBe(`${rest} rotate(18)`);
+      await unmount();
+      expect(pending()).toBe(0);
+    });
+    it("should ease down to rest, then stop asking for frames", async () => {
+      const { frame, attr, pending, rerender } = await setup({
+        spec,
+        readings,
+        builtin: true,
+      });
+      frame(0);
+      await rerender({ readings: { active: reading(0) } });
+      frame(100);
+      expect(attr(".pluto-pump__rotor", "transform")).toContain("rotate(7.");
+      for (let now = 200; now <= 4000; now += 100) frame(now);
+      expect(pending()).toBe(0);
+    });
+    it("should respect disabled motion and the system setting", async () => {
+      const { pending, rerender } = await setup({
+        spec,
+        readings,
+        builtin: true,
+        motionDisabled: true,
+      });
+      expect(pending()).toBe(0);
+      await commands.emulateReducedMotion(true);
+      await rerender({ motionDisabled: false });
+      expect(pending()).toBe(0);
+    });
   });
 
   describe("provider", () => {

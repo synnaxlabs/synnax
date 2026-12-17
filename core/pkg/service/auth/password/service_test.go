@@ -11,9 +11,13 @@ package password_test
 
 import (
 	"context"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"fmt"
 	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -48,6 +52,33 @@ func storedHash(
 	return p.Hash
 }
 
+// pbkdf2SHA256 returns the PBKDF2 hash with HMAC-SHA-256 and one iteration that a Core
+// with FIPS stored before HMAC-SHA-512.
+func pbkdf2SHA256(plaintext string) []byte {
+	GinkgoHelper()
+	salt := []byte("0123456789abcdef")
+	key := MustSucceed(pbkdf2.Key(sha256.New, plaintext, salt, 1, sha256.Size))
+	return fmt.Appendf(nil,
+		"$pbkdf2-sha256$i=1$%s$%s",
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(key),
+	)
+}
+
+// argon2idHash returns the Argon2id hash of plaintext with memory in KiB and time.
+func argon2idHash(plaintext string, memory, time uint32) []byte {
+	salt := []byte("0123456789abcdef")
+	key := argon2.IDKey([]byte(plaintext), salt, time, memory, 1, 32)
+	return fmt.Appendf(nil,
+		"$argon2id$v=%d$m=%d,t=%d,p=1$%s$%s",
+		argon2.Version,
+		memory,
+		time,
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(key),
+	)
+}
+
 // createHash bypasses the writer to plant a hash made by any algorithm.
 func createHash(
 	ctx context.Context,
@@ -58,7 +89,9 @@ func createHash(
 ) {
 	GinkgoHelper()
 	Expect(
-		gorp.WrapWriter[password.Key, password.Password](db).Set(ctx, password.Password{
+		gorp.WrapWriter[password.Key, *password.Password](
+			db,
+		).Set(ctx, &password.Password{
 			Key:      uuid.New(),
 			Subject:  subject,
 			Username: username,
@@ -70,7 +103,13 @@ func createHash(
 var _ = Describe("ServiceConfig", func() {
 	var cfg password.ServiceConfig
 	BeforeEach(func() {
-		cfg = password.ServiceConfig{DB: db, FIPS: new(true), WeakHashes: new(true)}
+		cfg = password.ServiceConfig{
+			DB:                  db,
+			FIPS:                new(true),
+			WeakHashes:          new(true),
+			MaxConcurrentHashes: 3,
+			HashWait:            time.Second,
+		}
 	})
 	Describe("Override", func() {
 		It("Should take each field from the override when the base is zero", func() {
@@ -78,6 +117,8 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(result.DB).To(Equal(db))
 			Expect(*result.FIPS).To(BeTrue())
 			Expect(*result.WeakHashes).To(BeTrue())
+			Expect(result.MaxConcurrentHashes).To(Equal(3))
+			Expect(result.HashWait).To(Equal(time.Second))
 		})
 		It("Should keep each field from the base when the override is zero", func() {
 			result := cfg.Override(password.ServiceConfig{})
@@ -107,6 +148,16 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(
 				cfg.Validate(),
 			).To(MatchError(ContainSubstring("weak_hashes: must be non-nil")))
+		})
+		It("Should return an error when MaxConcurrentHashes is zero", func() {
+			cfg.MaxConcurrentHashes = 0
+			Expect(cfg.Validate()).To(MatchError(ContainSubstring(
+				"max_concurrent_hashes",
+			)))
+		})
+		It("Should return an error when HashWait is zero", func() {
+			cfg.HashWait = 0
+			Expect(cfg.Validate()).To(MatchError(ContainSubstring("hash_wait")))
 		})
 	})
 })
@@ -217,7 +268,17 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Set(ctx, bob, name, hash(fips, "p"))
 			})).To(Succeed())
-			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha256$"))
+			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha512$"))
+			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
+			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$argon2id$"))
+		},
+	)
+	It(
+		"Should check and replace a PBKDF2 hash with HMAC-SHA-256",
+		func(ctx SpecContext) {
+			bob := subject()
+			name := uuid.New().String()
+			createHash(ctx, db, bob, name, pbkdf2SHA256("p"))
 			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
 			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$argon2id$"))
 		},
@@ -326,6 +387,94 @@ var _ = Describe("Service", func() {
 	})
 })
 
+var _ = Describe("Hash slots", func() {
+	var (
+		svc   *password.Service
+		slow  string
+		known string
+	)
+	BeforeEach(func(ctx SpecContext) {
+		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:                  db,
+			WeakHashes:          new(true),
+			MaxConcurrentHashes: 1,
+			HashWait:            50 * time.Millisecond,
+		}))
+		slow = uuid.New().String()
+		createHash(ctx, db, subject(), slow, argon2idHash("p", 64*1024, 8))
+		known = uuid.New().String()
+		bob := subject()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Set(ctx, bob, known, hash(svc, "p"))
+		})).To(Succeed())
+	})
+	DescribeTable(
+		"Should fail while a slow check holds the only slot",
+		func(
+			ctx SpecContext,
+			attempt func(context.Context) error,
+			expected error,
+		) {
+			done := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				Expect(svc.Authenticate(ctx, proof(slow, "wrong"))).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+			}()
+			Eventually(func() error { return attempt(ctx) }).
+				WithPolling(time.Millisecond).
+				Should(MatchError(expected))
+			Eventually(done).WithTimeout(time.Minute).Should(BeClosed())
+			Expect(svc.Authenticate(ctx, proof("nobody", "p"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		},
+		Entry(
+			"with ErrBusy for a known username",
+			func(ctx context.Context) error {
+				_, err := svc.Authenticate(ctx, proof(known, "p"))
+				return err
+			},
+			auth.ErrBusy,
+		),
+		Entry(
+			"with ErrBusy for an unknown username",
+			func(ctx context.Context) error {
+				_, err := svc.Authenticate(ctx, proof("nobody", "p"))
+				return err
+			},
+			auth.ErrBusy,
+		),
+		Entry(
+			"with ErrBusy for a proof before a new hash",
+			func(ctx context.Context) error {
+				creds := auth.PasswordProof{Username: known, Password: "p"}
+				_, err := svc.HashProven(ctx, creds, "new")
+				return err
+			},
+			auth.ErrBusy,
+		),
+		Entry(
+			"with the context error when the context ends first",
+			func(ctx context.Context) error {
+				cancelled, cancel := context.WithCancel(ctx)
+				cancel()
+				_, err := svc.Authenticate(cancelled, proof(known, "p"))
+				return err
+			},
+			context.Canceled,
+		),
+	)
+	It("Should check and upgrade a hash with one slot", func(ctx SpecContext) {
+		alice := subject()
+		name := uuid.New().String()
+		createHash(ctx, db, alice, name, pbkdf2SHA256("p"))
+		Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "p"))).Subject).
+			To(Equal(alice))
+		Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$argon2id$"))
+	})
+})
+
 var _ = Describe("Hash strength", func() {
 	DescribeTable(
 		"Should store the parameters of each new hash",
@@ -346,7 +495,7 @@ var _ = Describe("Hash strength", func() {
 				To(Equal(alice))
 		},
 		Entry("Argon2id at the OWASP parameters", false, nil, "m=19456,t=2,p=1"),
-		Entry("PBKDF2 at the OWASP iteration count", true, nil, "i=600000"),
+		Entry("PBKDF2 at the OWASP iteration count", true, nil, "i=210000"),
 		Entry("weak Argon2id", false, new(true), "m=8,t=1,p=1"),
 		Entry("weak PBKDF2", true, new(true), "i=1"),
 	)
@@ -387,23 +536,14 @@ var _ = Describe("Weak hashes", func() {
 			Expect(parts[len(parts)-3]).To(Equal(params))
 		},
 		Entry("Argon2id", false, "m=19456,t=2,p=1"),
-		Entry("PBKDF2", true, "i=600000"),
+		Entry("PBKDF2", true, "i=210000"),
 	)
 
 	DescribeTable(
 		"Should keep an Argon2id hash that is not weaker than a current one",
 		func(ctx SpecContext, memory, time uint32) {
 			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
-			salt := []byte("0123456789abcdef")
-			key := argon2.IDKey([]byte("p"), salt, time, memory, 1, 32)
-			stored := fmt.Appendf(nil,
-				"$argon2id$v=%d$m=%d,t=%d,p=1$%s$%s",
-				argon2.Version,
-				memory,
-				time,
-				base64.RawStdEncoding.EncodeToString(salt),
-				base64.RawStdEncoding.EncodeToString(key),
-			)
+			stored := argon2idHash("p", memory, time)
 			alice := subject()
 			name := uuid.New().String()
 			createHash(ctx, db, alice, name, stored)
@@ -437,17 +577,47 @@ var _ = Describe("Service with FIPS", func() {
 			WeakHashes: new(true),
 		}))
 	})
-	It("Should hash new passwords with PBKDF2", func(ctx SpecContext) {
+	It("Should hash new passwords with PBKDF2 and HMAC-SHA-512", func(ctx SpecContext) {
 		alice := subject()
 		name := uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "secret"))
 		})).To(Succeed())
-		Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$pbkdf2-sha256$"))
+		stored := storedHash(ctx, svc, alice)
+		Expect(stored).To(HavePrefix("$pbkdf2-sha512$"))
+		parts := strings.Split(string(stored), "$")
+		key := MustSucceed(base64.RawStdEncoding.DecodeString(parts[len(parts)-1]))
+		Expect(key).To(HaveLen(sha512.Size))
 		Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "secret"))).Subject).
 			To(Equal(alice))
 		Expect(svc.Authenticate(ctx, proof(name, "wrong"))).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
+	})
+	Describe("With a PBKDF2 hash with HMAC-SHA-256", func() {
+		var (
+			alice resource.ID
+			name  string
+			old   []byte
+		)
+		BeforeEach(func(ctx SpecContext) {
+			alice = subject()
+			name = uuid.New().String()
+			old = pbkdf2SHA256("secret")
+			createHash(ctx, db, alice, name, old)
+		})
+		It("Should accept the password and store it with HMAC-SHA-512", func(
+			ctx SpecContext,
+		) {
+			Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "secret"))).Subject).
+				To(Equal(alice))
+			Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$pbkdf2-sha512$"))
+			MustSucceed(svc.Authenticate(ctx, proof(name, "secret")))
+		})
+		It("Should reject a wrong password and keep the hash", func(ctx SpecContext) {
+			Expect(svc.Authenticate(ctx, proof(name, "wrong"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(storedHash(ctx, svc, alice)).To(Equal(old))
+		})
 	})
 	It("Should refuse a bcrypt hash", func(ctx SpecContext) {
 		name := uuid.New().String()

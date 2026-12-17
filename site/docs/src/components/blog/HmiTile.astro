@@ -1,0 +1,71 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import Card from "@/components/blog/Card.astro";
+import Image from "@/components/media/Image.astro";
+---
+
+<Card
+    href="/blog/history-of-the-hmi"
+    title="Does red mean closed? Or does it mean it's about to blow up?"
+    summary="How the industrial operator screen got its look, from a gallery of lamps in 1904 to the touch screen on a destroyer."
+    published="2026-12-14"
+    category="History"
+>
+    <div class="hmi-tile">
+        <Image
+            id="blog/history-of-the-hmi/1948_naca_lewis_central_control_room"
+            extension="jpg"
+            themed={false}
+            alt=""
+            sizes="min(100vw, 960px)"
+            class="hmi-tile__photo"
+        />
+    </div>
+</Card>
+
+<style>
+    /* The photo fades into the card toward the text. */
+    .hmi-tile {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        mask-image: linear-gradient(to right, transparent 4%, black 58%);
+    }
+
+    /* The crop keeps the two operators, at the photo's right edge, in view at every
+       card width. */
+    .hmi-tile :global(.hmi-tile__photo) {
+        display: block;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        object-fit: cover;
+        object-position: 92% 40%;
+        filter: grayscale(1) contrast(1.04);
+        transform: scale(1.3);
+        transform-origin: 99% 48%;
+    }
+
+    @media (prefers-color-scheme: dark) {
+        .hmi-tile {
+            opacity: 0.85;
+        }
+    }
+
+    @media (width <= 600px) {
+        .hmi-tile {
+            mask-image: linear-gradient(to bottom, transparent 0%, black 55%);
+        }
+    }
+</style>

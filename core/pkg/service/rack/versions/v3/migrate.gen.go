@@ -14,14 +14,19 @@ package v3
 import (
 	"context"
 
+	"github.com/samber/lo"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 )
 
 func autoMigrateRack(_ context.Context, old v2.Rack) (Rack, error) {
+	integrations := lo.FilterMap(old.Integrations, func(v string, _ int) (Integration, bool) {
+		e := Integration(v)
+		return e, e.IsValid()
+	})
 	return Rack{
 		Key:          old.Key,
 		Name:         old.Name,
 		Embedded:     old.Embedded,
-		Integrations: old.Integrations,
+		Integrations: integrations,
 	}, nil
 }

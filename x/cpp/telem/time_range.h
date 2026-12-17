@@ -42,6 +42,9 @@ public:
         return tr.start >= start && tr.end <= end;
     }
 
+    /// @brief returns true if the end of the TimeRange is Timestamp::max().
+    [[nodiscard]] bool is_open_ended() const { return this->end.is_max(); }
+
     bool operator==(const TimeRange &other) const {
         return start == other.start && end == other.end;
     }

@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <functional>
+#include <string>
+#include <vector>
+
 #include "gtest/gtest.h"
 
 #include "driver/control/state.h"
@@ -32,6 +36,18 @@ void acquire(
             }}
         }
     );
+}
+
+/// @brief returns a reconnect that adds name to calls and returns connected.
+std::function<bool()> record(
+    std::vector<std::string> &calls,
+    const std::string &name,
+    const bool connected = true
+) {
+    return [&calls, name, connected] {
+        calls.emplace_back(name);
+        return connected;
+    };
 }
 
 TEST(StatesTest, AuthorizedWhenNoState) {
@@ -110,45 +126,6 @@ TEST(StatesTest, FilterAllUnauthorized) {
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     auto filtered = states.filter(frame, ARC);
-    ASSERT_TRUE(filtered.empty());
-}
-
-TEST(StatesTest, MoveFilterAllPass) {
-    States states;
-    acquire(states, ARC, 200);
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
-    frame.emplace(2, x::telem::Series(static_cast<float>(99.0)));
-    auto filtered = states.filter(std::move(frame), ARC);
-    ASSERT_EQ(filtered.size(), 2);
-    ASSERT_FLOAT_EQ(filtered.at<float>(1, 0), 42.0f);
-    ASSERT_FLOAT_EQ(filtered.at<float>(2, 0), 99.0f);
-}
-
-TEST(StatesTest, MoveFilterPartialPass) {
-    States states;
-    acquire(states, OPERATOR, 250);
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
-    frame.emplace(2, x::telem::Series(static_cast<float>(99.0)));
-    auto filtered = states.filter(std::move(frame), ARC);
-    ASSERT_EQ(filtered.size(), 1);
-    ASSERT_FLOAT_EQ(filtered.at<float>(2, 0), 99.0f);
-}
-
-TEST(StatesTest, MoveFilterNonePass) {
-    States states;
-    acquire(states, OPERATOR, 250);
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
-    auto filtered = states.filter(std::move(frame), ARC);
-    ASSERT_TRUE(filtered.empty());
-}
-
-TEST(StatesTest, MoveFilterEmptyFrame) {
-    States states;
-    x::telem::Frame frame;
-    auto filtered = states.filter(std::move(frame), ARC);
     ASSERT_TRUE(filtered.empty());
 }
 
@@ -1152,14 +1129,8 @@ TEST(StatesTest, DisconnectOutdatesAnOpenRead) {
 TEST(StatesTest, SetConnectsGatesInGateOrder) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
-        calls.emplace_back("arc");
-        return true;
-    });
-    states.open_gate(OPERATOR, 2, {1}, {100}, [&calls] {
-        calls.emplace_back("operator");
-        return true;
-    });
+    states.open_gate(ARC, 1, {1}, {100}, record(calls, "arc"));
+    states.open_gate(OPERATOR, 2, {1}, {100}, record(calls, "operator"));
     states.disconnect();
     states.set({});
     ASSERT_EQ(calls, std::vector<std::string>{"arc"});
@@ -1173,14 +1144,8 @@ TEST(StatesTest, SetConnectsGatesInGateOrder) {
 TEST(StatesTest, SetConnectsTheNextGateWhenAReopenFails) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
-        calls.emplace_back("arc");
-        return true;
-    });
-    states.open_gate(OPERATOR, 2, {1}, {100}, [&calls] {
-        calls.emplace_back("operator");
-        return true;
-    });
+    states.open_gate(ARC, 1, {1}, {100}, record(calls, "arc"));
+    states.open_gate(OPERATOR, 2, {1}, {100}, record(calls, "operator"));
     states.disconnect();
     states.set({});
     states.closed_on_core(ARC, 1);
@@ -1192,14 +1157,8 @@ TEST(StatesTest, SetConnectsTheNextGateWhenAReopenFails) {
 TEST(StatesTest, CloseGateConnectsTheNextGate) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
-        calls.emplace_back("arc");
-        return true;
-    });
-    states.open_gate(OPERATOR, 2, {1}, {100}, [&calls] {
-        calls.emplace_back("operator");
-        return true;
-    });
+    states.open_gate(ARC, 1, {1}, {100}, record(calls, "arc"));
+    states.open_gate(OPERATOR, 2, {1}, {100}, record(calls, "operator"));
     states.disconnect();
     states.set({});
     states.close_gate(ARC, 1);
@@ -1213,14 +1172,8 @@ TEST(StatesTest, CloseGateConnectsTheNextGate) {
 TEST(StatesTest, SetSkipsAGateThatCannotReopen) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
-        calls.emplace_back("arc");
-        return false;
-    });
-    states.open_gate(OPERATOR, 2, {1}, {100}, [&calls] {
-        calls.emplace_back("operator");
-        return true;
-    });
+    states.open_gate(ARC, 1, {1}, {100}, record(calls, "arc", false));
+    states.open_gate(OPERATOR, 2, {1}, {100}, record(calls, "operator"));
     states.disconnect();
     states.set({});
     ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
@@ -1285,10 +1238,7 @@ TEST(StatesTest, CloseAfterCloseGateStartsNoOtherGate) {
 TEST(StatesTest, AWriterWhoseStreamWasLostRejoinsAfterTheSet) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
-        calls.emplace_back("arc");
-        return true;
-    });
+    states.open_gate(ARC, 1, {1}, {100}, record(calls, "arc"));
     states.opened_on_core(ARC, 1);
     states.disconnect();
     states.set({});
@@ -1304,17 +1254,11 @@ TEST(StatesTest, AWriterWhoseStreamWasLostRejoinsAfterTheSet) {
 TEST(StatesTest, AClosedGateDoesNotRejoinOnItsLastClose) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
-        calls.emplace_back("arc");
-        return true;
-    });
+    states.open_gate(ARC, 1, {1}, {100}, record(calls, "arc"));
     states.opened_on_core(ARC, 1);
     states.disconnect();
     states.set({});
-    states.open_gate(OPERATOR, 2, {1}, {100}, [&calls] {
-        calls.emplace_back("operator");
-        return true;
-    });
+    states.open_gate(OPERATOR, 2, {1}, {100}, record(calls, "operator"));
     states.close_gate(ARC, 1);
     states.closed_on_core(ARC, 1);
     ASSERT_TRUE(calls.empty());

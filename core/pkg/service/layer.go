@@ -261,7 +261,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 
 // Validate implements config.Config.
 func (c LayerConfig) Validate() error {
-	v := validate.New("service")
+	v := validate.New()
 	v.NotNil("distribution", c.Distribution)
 	v.NotNil("storage", c.Storage)
 	v.NotNil("security", c.Security)
@@ -372,6 +372,8 @@ type Layer struct {
 	// PagerDuty owns the stored configuration records of the pagerduty_alert task
 	// type.
 	PagerDuty *pdruntime.Service
+	// mqttFactory runs the connections of the MQTT tasks.
+	mqttFactory *mqtt.Factory
 	// MQTT owns the MQTT brokers and the stored configuration records of the MQTT task
 	// types.
 	MQTT *mqtt.Service
@@ -424,10 +426,25 @@ type Layer struct {
 	// Signals propagates changes to distribution and service layer data structures
 	// through free channels in Synnax.
 	Signals *signals.Provider
+	// siftFactory runs the Sift uploads, which outlive the tasks that claim them.
+	siftFactory *sift.Factory
+	// History publishes the history changes of the channels stored on the Core.
+	History *history.Publisher
 	// closer is for properly shutting down the service layer.
 	closer io.MultiCloser
 	// guard orders Run against Close.
 	guard lifetime.Guard
+}
+
+// Start starts the lifetimes of the Layer on s, nested in ctx: the services, the tasks
+// of the Driver, and the Driver. The tasks outlive the Driver, so that each one can
+// finish its work when the Driver stops it. The closer of the services closes the
+// Layer. Start returns the context of the services, for a lifetime that uses them.
+func (l *Layer) Start(ctx context.Context, s *lifetime.Stack) context.Context {
+	serviceLife := s.Go(ctx, "service", l.Run, l.Close)
+	tasksLife := s.Go(serviceLife, "driver tasks", l.Driver.RunTasks, nil)
+	s.Go(tasksLife, "driver", l.Driver.Run, l.Driver.StopTasks)
+	return serviceLife
 }
 
 // Run runs the goroutines of the services in the Layer until ctx ends or one of them
@@ -439,20 +456,26 @@ func (l *Layer) Run(ctx context.Context) error {
 	}
 	defer l.guard.End()
 	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return l.Channel.Run(ctx) })
 	g.Go(func() error { return l.Signals.Run(ctx) })
+	g.Go(func() error { return l.History.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
+	g.Go(func() error { return l.OIDC.Run(ctx) })
 	g.Go(func() error { return l.Idempotency.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
 	g.Go(func() error { return l.Rack.Run(ctx) })
+	g.Go(func() error { return l.mqttFactory.Run(ctx) })
 	g.Go(func() error { return l.Metrics.Run(ctx) })
 	g.Go(func() error { return l.Framer.Run(ctx) })
-	g.Go(func() error { return l.Driver.Run(ctx) })
+	g.Go(func() error { return l.Arc.Run(ctx) })
+	g.Go(func() error { return l.siftFactory.Run(ctx) })
 	return g.Wait()
 }
 
 // Close shuts down the service layer, returning any error encountered. Call it after
-// Run returns: while Run runs, Close returns an error and closes nothing.
+// Run and the runs of the Driver return: while one of them runs, Close returns an
+// error.
 func (l *Layer) Close(context.Context) error {
 	if first, err := l.guard.Close(); !first || err != nil {
 		return err
@@ -493,6 +516,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		if secretsFolder, err = openSecretsFolder(cfg.SecretsDir); err != nil {
 			return nil, err
 		}
+	}
+	// A wrong secrets key must fail before any service stores data under it.
+	if err = secret.CheckEncryptionKey(
+		ctx,
+		cfg.Distribution.DB,
+		cfg.SecretsKey,
+	); err != nil {
+		return nil, err
 	}
 	l = &Layer{}
 	if l.IdempotencySecret, err = hkdf.Key(
@@ -648,6 +679,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			return u.Holder.Table == string(resource.TypeCalculation) &&
 				u.Direction == channel.DirectionWrite
 		},
+		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
+			return l.Calculation.Written(ctx, snap)
+		},
 	}); !ok(err, l.Channel) {
 		return nil, err
 	}
@@ -727,11 +761,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
-	if closer, err := history.Publish(ctx, history.Config{
-		Instrumentation: cfg.Child("framer_history"),
-		Framer:          cfg.Distribution.Framer,
-		Signals:         l.Signals,
-	}); !ok(err, closer) {
+	if l.History, err = history.NewPublisher(ctx, history.Config{
+		Framer:  cfg.Distribution.Framer,
+		Signals: l.Signals,
+	}); !ok(err, l.History) {
 		return nil, err
 	}
 	if closer, err := l.Signals.PublishJSON(
@@ -745,7 +778,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = l.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[group.Key, group.Group]{
+		signals.TableConfig[group.Key, *group.Group]{
 			Changes:  l.Group.Changes,
 			Resource: group.ResourceID,
 		},
@@ -764,7 +797,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = l.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[label.Key, label.Label]{
+		signals.TableConfig[label.Key, *label.Label]{
 			Changes:  l.Label.Changes,
 			Resource: label.ResourceID,
 		},
@@ -783,7 +816,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = l.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[color.Key, color.Named]{
+		signals.TableConfig[color.Key, *color.Named]{
 			SetName:    "sy_color_set",
 			DeleteName: "sy_color_delete",
 			Changes:    l.Color.Changes,
@@ -804,12 +837,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = l.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[calculation.Key, calculation.Calculation]{
-			SetName:      "sy_calculation_set",
-			DeleteName:   "sy_calculation_delete",
-			Changes:      l.Calculation.Changes,
-			Resource:     calculation.ResourceID,
-			SetCheck:     l.Calculation.Readable,
+		signals.TableConfig[calculation.Key, *calculation.Calculation]{
+			SetName:    "sy_calculation_set",
+			DeleteName: "sy_calculation_delete",
+			Changes:    l.Calculation.Changes,
+			Resource:   calculation.ResourceID,
+			SetCheck: func(
+				c *calculation.Calculation,
+			) func(allowed func(resource.ID) bool) bool {
+				return l.Calculation.Readable(*c)
+			},
 			DeleteChecks: l.Calculation.DeleteChecks,
 		},
 	); !ok(err, nil) {
@@ -828,7 +865,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = l.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[enumeration.Key, enumeration.Enumeration]{
+		signals.TableConfig[enumeration.Key, *enumeration.Enumeration]{
 			SetName:    "sy_enumeration_set",
 			DeleteName: "sy_enumeration_delete",
 			Changes:    l.Enumeration.Changes,
@@ -849,7 +886,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = l.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[status.Key, status.Status[any]]{
+		signals.TableConfig[status.Key, *status.Status[any]]{
 			Changes:  l.Status.Changes,
 			Resource: status.ResourceID,
 		},
@@ -955,7 +992,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = l.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[rack.Key, rack.Rack]{
+		signals.TableConfig[rack.Key, *rack.Rack]{
 			Changes:  l.Rack.Changes,
 			Resource: rack.Key.ResourceID,
 		},
@@ -1175,14 +1212,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
-		Signals:         l.Signals,
 		Status:          l.Status,
-		Rack:            l.Rack,
-		References: []gorp.Reference[device.Key, device.Device]{
-			sift.APIKeyReference(l.Secret),
-			opcua.PasswordReference(l.Secret),
-			opcua.CertificateReference(l.Certificate),
-		},
 	}); !ok(err, l.Device) {
 		return nil, err
 	}
@@ -1454,7 +1484,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
-			resource.TypeDevice:          l.Device.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
 			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
 			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),
@@ -1618,7 +1647,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
-	mqttFactory, err := mqtt.OpenFactory(mqtt.FactoryConfig{
+	if l.mqttFactory, err = mqtt.OpenFactory(mqtt.FactoryConfig{
 		Instrumentation: cfg.Child("mqtt"),
 		DB:              cfg.Distribution.DB,
 		Brokers:         l.MQTT.Brokers,
@@ -1628,11 +1657,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Framer:          l.Framer,
 		Status:          l.Status,
 		ICD:             l.ICD,
-	})
-	if !ok(err, mqttFactory) {
+	}); !ok(err, l.mqttFactory) {
 		return nil, err
 	}
-	siftFactory, err := sift.OpenFactory(sift.FactoryConfig{
+	if l.siftFactory, err = sift.OpenFactory(sift.FactoryConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
@@ -1644,8 +1672,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Framer:          l.Framer,
 		Label:           l.Label,
 		Task:            l.Task,
-	})
-	if !ok(err, siftFactory) {
+	}); !ok(err, l.siftFactory) {
 		return nil, err
 	}
 	fileFactory, err := file.NewFactory(file.FactoryConfig{
@@ -1670,8 +1697,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			arcFactory,
 			pdFactory,
 			kafkaFactory,
-			mqttFactory,
-			siftFactory,
+			l.mqttFactory,
+			l.siftFactory,
 			fileFactory,
 		},
 		HostKey: cfg.Distribution.Identity.HostKey,
@@ -1819,6 +1846,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.command_channel"}:       keep,
 			{Table: "schematic", Name: "nodes.config.state_channel"}:         retarget,
 			{Table: "schematic", Name: "nodes.config.commands.channel"}:      keep,
+			{Table: "schematic", Name: "edges.config.states.source.command"}: keep,
+			{Table: "schematic", Name: "edges.config.states.source.key"}:     retarget,
 			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,

@@ -101,42 +101,11 @@ const BrokersField = (): ReactElement => {
   );
 };
 
-const TRANSPORT_ITEMS = (
-  <>
-    <Select.Item itemKey="plaintext">Plaintext</Select.Item>
-    <Select.Item itemKey="tls">TLS</Select.Item>
-  </>
-);
-
 const TransportFields = (): ReactElement => {
-  const { set } = Form.useContext();
-  const transport = Form.useFieldValue(path.transport);
   const name = Form.useFieldValue(path.name);
   const rack = Form.useFieldValue(path.rack);
-  const handleType = (type: kafka.cluster.TransportType) =>
-    set(
-      path.transport,
-      type === "tls" ? { type, serverTrust: { type: "system_roots" } } : { type },
-    );
   return (
-    <>
-      <Input.Item label="Transport" padHelpText={false}>
-        <Select.Simple<kafka.cluster.TransportType>
-          value={transport.type}
-          onChange={handleType}
-          resourceName="transport"
-        >
-          {TRANSPORT_ITEMS}
-        </Select.Simple>
-      </Input.Item>
-      {transport.type === "tls" && (
-        <TLS.Field
-          path={deep.variant(path.transport, "type", "tls")}
-          rack={rack}
-          name={name || DEFAULT_NAME}
-        />
-      )}
-    </>
+    <TLS.TransportField path={path.transport} rack={rack} name={name || DEFAULT_NAME} />
   );
 };
 

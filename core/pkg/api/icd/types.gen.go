@@ -34,7 +34,7 @@ type Sample struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Sample) Validate() error {
-	v := validate.New("Sample")
+	v := validate.New()
 	v.Ternaryf("format", !s.Format.IsValid(), "invalid format: %v", s.Format)
 	return v.Error()
 }
@@ -56,7 +56,7 @@ type ShapesResponse struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ShapesResponse) Validate() error {
-	v := validate.New("ShapesResponse")
+	v := validate.New()
 	for i := range s.Samples {
 		v.Exec(func() error { return validate.PathedError(s.Samples[i].Validate(), "samples", strconv.Itoa(i)) })
 	}
@@ -102,7 +102,7 @@ type Order struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Order) Validate() error {
-	v := validate.New("Order")
+	v := validate.New()
 	v.Ternaryf("field", !o.Field.IsValid(), "invalid field: %v", o.Field)
 	return v.Error()
 }
@@ -126,7 +126,7 @@ type RetrieveRequest struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveRequest) Validate() error {
-	v := validate.New("RetrieveRequest")
+	v := validate.New()
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
 	}
@@ -145,7 +145,7 @@ type RetrieveResponse struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveResponse) Validate() error {
-	v := validate.New("RetrieveResponse")
+	v := validate.New()
 	for i := range r.ICDs {
 		v.Exec(func() error { return validate.PathedError(r.ICDs[i].Validate(), "icds", strconv.Itoa(i)) })
 	}

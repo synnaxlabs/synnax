@@ -10,6 +10,7 @@
 package labjack_test
 
 import (
+	"encoding/json/v2"
 	"math/rand/v2"
 	"uuid"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -278,6 +280,51 @@ var _ = Describe("Service", func() {
 			Entry("thermocouple wrong pair", "thermocouple", "AIN0", 2),
 		)
 
+		It("Should bound the samples that one read holds", func(ctx SpecContext) {
+			in := msgpack.EncodedJSON{
+				"sample_rate": 1e9,
+				"stream_rate": 1,
+				"channels": []any{
+					map[string]any{
+						"type": "analog", "key": "a", "port": "AIN0",
+						"scale": map[string]any{"type": "none"},
+					},
+					map[string]any{
+						"type": "analog", "key": "b", "port": "AIN1", "disabled": true,
+						"scale": map[string]any{"type": "none"},
+					},
+				},
+			}
+			By("Refusing the config in the generated validation")
+			var parsed labjack.ReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
+			Expect(parsed.Validate()).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+			parsed.StreamRate = 10
+			if err := parsed.Validate(); err != nil {
+				Expect(err.Error()).ToNot(ContainSubstring("sample_rate"))
+			}
+			By("Refusing an import at the current version as a save refuses it")
+			_, saveErr := svc.Read.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(saveErr).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+			current := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+					Normalize(ctx, db),
+			)
+			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", current)).
+				Error().To(MatchError(saveErr.Error()))
+			By("Raising the stream rate of an older import, counting enabled channels")
+			older := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+					Normalize(ctx, db),
+			)
+			Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
+		})
+
 		It("Should lower a stored range to the largest range of the model", func(
 			ctx SpecContext,
 		) {
@@ -359,6 +406,53 @@ var _ = Describe("Service", func() {
 			Entry("T8", "T8", 12.0),
 		)
 
+		// Two thermocouples at 30,000,000 samples per read: a T7 reads one shared CJC
+		// register and fits the bound with three registers, and a T8 reads a CJC
+		// register per thermocouple and does not fit with four.
+		thermocoupleConfig := func(model string) msgpack.EncodedJSON {
+			return msgpack.EncodedJSON{
+				"device":      legacy.TypedKey(legacyKeys[model]).String(),
+				"sample_rate": 30_000_000,
+				"stream_rate": 1,
+				"channels": []any{
+					map[string]any{"type": "thermocouple", "port": "AIN0"},
+					map[string]any{"type": "thermocouple", "port": "AIN1"},
+					map[string]any{"type": "analog", "port": "AIN2", "disabled": true},
+				},
+			}
+		}
+
+		It("Should count one CJC register for thermocouples that share it", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(
+				svc.Read.Prepare(ctx, db, uuid.New(), "", thermocoupleConfig("T7")),
+			)
+		})
+
+		It("Should count the CJC register of each thermocouple on a T8", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Read.Prepare(
+				ctx, db, uuid.New(), "", thermocoupleConfig("T8"),
+			)).Error().To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+		})
+
+		It("Should raise the stream rate of an older import until its registers fit",
+			func(ctx SpecContext) {
+				in := thermocoupleConfig("T8")
+				in["sample_rate"] = 1e9
+				older := MustSucceed(
+					MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+						Normalize(ctx, db),
+				)
+				Expect(older["stream_rate"]).To(BeNumerically("~", 40, 1e-6))
+				MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "", older))
+			},
+		)
+
 		It("Should lower a stored range above the largest range of the model on open",
 			func(ctx SpecContext) {
 				fresh := DeferClose(gorp.Wrap(memkv.New()))
@@ -409,8 +503,8 @@ var _ = Describe("Service", func() {
 					Device:   goneLegacy,
 					Channels: []v2.ReadChannel{analog},
 				}
-				Expect(gorp.NewCreate[uuid.UUID, v2.ReadConfig]().
-					Entries(&[]v2.ReadConfig{stored, orphan}).
+				Expect(gorp.NewCreate[uuid.UUID, *v2.ReadConfig]().
+					Entries(&[]*v2.ReadConfig{&stored, &orphan}).
 					Exec(ctx, fresh)).To(Succeed())
 				writeConfig := func(dev string) v2.WriteConfig {
 					var cfg v2.WriteConfig
@@ -419,8 +513,8 @@ var _ = Describe("Service", func() {
 				}
 				storedWrite := writeConfig(t7Legacy)
 				orphanWrite := writeConfig(goneLegacy)
-				Expect(gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
-					Entries(&[]v2.WriteConfig{storedWrite, orphanWrite}).
+				Expect(gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
+					Entries(&[]*v2.WriteConfig{&storedWrite, &orphanWrite}).
 					Exec(ctx, fresh)).To(Succeed())
 				MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 					DB:     fresh,
@@ -428,9 +522,12 @@ var _ = Describe("Service", func() {
 				}))
 				retrieve := func(key uuid.UUID) labjack.ReadConfig {
 					var got labjack.ReadConfig
-					Expect(gorp.NewRetrieve[uuid.UUID, labjack.ReadConfig]().
-						Where(gorp.MatchKeys[uuid.UUID, labjack.ReadConfig](key)).
-						Entry(&got).Exec(ctx, fresh)).To(Succeed())
+					Expect(
+						gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+							Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](key)),
+							&got).
+							Exec(ctx, fresh),
+					).To(Succeed())
 					return got
 				}
 				got := retrieve(stored.Key)
@@ -443,9 +540,12 @@ var _ = Describe("Service", func() {
 				By("Keying and clearing the devices of write configs the same way")
 				retrieveWrite := func(key uuid.UUID) labjack.WriteConfig {
 					var got labjack.WriteConfig
-					Expect(gorp.NewRetrieve[uuid.UUID, labjack.WriteConfig]().
-						Where(gorp.MatchKeys[uuid.UUID, labjack.WriteConfig](key)).
-						Entry(&got).Exec(ctx, fresh)).To(Succeed())
+					Expect(
+						gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *labjack.WriteConfig]().
+							Where(gorp.MatchKeys[uuid.UUID, *labjack.WriteConfig](key)),
+							&got).
+							Exec(ctx, fresh),
+					).To(Succeed())
 					return got
 				}
 				Expect(retrieveWrite(storedWrite.Key).Device).
@@ -606,14 +706,15 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	DescribeTable("Should reject a scan config whose rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a scan config with an invalid rate",
+		func(ctx SpecContext, rate float64, msg string) {
 			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 				"rate": rate,
-			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
+			})).Error().To(MatchError(ContainSubstring(msg)))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "rate: must be greater than 0"),
+		Entry("negative", -1.0, "rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "rate: must be less than or equal to 1e+09"),
 	)
 
 	DescribeTable(
@@ -636,17 +737,56 @@ var _ = Describe("Service", func() {
 			"negative stream rate",
 			10.0,
 			-1.0,
-			"stream_rate: must be greater than 0",
+			"stream_rate: must be greater than or equal to 0",
+		),
+		Entry(
+			"stream rate above 1 GHz",
+			10.0,
+			2e9,
+			"stream_rate: must be less than or equal to 1e+09",
+		),
+		Entry(
+			"too many samples per read",
+			1e17,
+			1.0,
+			"sample_rate: must be at most 100,000,000 times the stream rate",
 		),
 	)
 
-	DescribeTable("Should reject a write config whose state rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a write config with an invalid state rate",
+		func(ctx SpecContext, rate float64, msg string) {
 			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 				"state_rate": rate,
-			})).Error().To(MatchError(ContainSubstring("state_rate: must be greater than 0")))
+			})).Error().To(MatchError(ContainSubstring(msg)))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "state_rate: must be greater than 0"),
+		Entry("negative", -1.0, "state_rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "state_rate: must be less than or equal to 1e+09"),
+	)
+
+	DescribeTable("Should bound an imported rate above 1 GHz by its version",
+		func(ctx SpecContext, store func() config.Store, field string) {
+			s := store()
+			in := msgpack.EncodedJSON{field: 1e10}
+			By("Refusing an import at the current version as a save refuses it")
+			_, saveErr := s.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(saveErr).To(MatchError(ContainSubstring(
+				field + ": must be less than or equal to 1e+09",
+			)))
+			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Version(), in)).
+				Normalize(ctx, db))
+			Expect(s.Prepare(ctx, db, uuid.New(), "", current)).
+				Error().To(MatchError(saveErr.Error()))
+			By("Lowering the rate of an older import to 1 GHz")
+			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Version()-1, in)).
+				Normalize(ctx, db))
+			Expect(older[field]).To(BeNumerically("==", 1e9))
+		},
+		Entry("scan rate", func() config.Store { return svc.Scan }, "rate"),
+		Entry(
+			"write state rate",
+			func() config.Store { return svc.Write },
+			"state_rate",
+		),
 	)
 })

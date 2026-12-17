@@ -178,6 +178,104 @@ describe("Schematic toolbar Symbols", () => {
     });
   });
 
+  describe("symbol set", () => {
+    type Store = Awaited<ReturnType<typeof renderSymbolsToolbar>>["store"];
+    const toolbarOf = (store: Store, key: string) =>
+      documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.toolbar;
+
+    it("should offer the full set first, with its groups", async () => {
+      const { key, store } = await renderSymbolsToolbar();
+      await screen.findByText("Gauge");
+      expect(toolbarOf(store, key)?.symbolSet).toBe("full");
+      expect(screen.getByText("Full").closest("button")?.className).toContain(
+        "lyra--selected",
+      );
+      expect(screen.getByText("Sensors")).toBeDefined();
+    });
+
+    it("should show the ISO groups and the group's twin on a pick of ISO", async () => {
+      const { key, store } = await renderSymbolsToolbar();
+      fireEvent.click(await screen.findByText("Valves"));
+      await screen.findByText("Globe");
+      fireEvent.click(screen.getByText("ISO"));
+      await waitFor(() =>
+        expect(toolbarOf(store, key)).toMatchObject({
+          symbolSet: "iso",
+          selectedSymbolGroup: "iso_valves",
+        }),
+      );
+      expect(await screen.findByText("Normally open solenoid")).toBeDefined();
+      expect(screen.queryByText("Globe")).toBeNull();
+      expect(screen.queryByText("Sensors")).toBeNull();
+      fireEvent.click(screen.getByText("Full"));
+      await waitFor(() =>
+        expect(toolbarOf(store, key)).toMatchObject({
+          symbolSet: "full",
+          selectedSymbolGroup: "valves",
+        }),
+      );
+    });
+
+    it("should keep the general group in both sets", async () => {
+      const { key, store } = await renderSymbolsToolbar();
+      await screen.findByText("Gauge");
+      fireEvent.click(screen.getByText("ISO"));
+      await waitFor(() =>
+        expect(toolbarOf(store, key)).toMatchObject({
+          symbolSet: "iso",
+          selectedSymbolGroup: "general",
+        }),
+      );
+      expect(screen.getByText("Gauge")).toBeDefined();
+    });
+
+    it("should add an ISO symbol by its name, with no ISO in the label", async () => {
+      const { key } = await renderSymbolsToolbar();
+      fireEvent.click(await screen.findByText("ISO"));
+      fireEvent.click(await screen.findByText("Valves"));
+      fireEvent.click(await screen.findByText("Ball"));
+      await waitFor(async () => {
+        const retrieved = await client.schematics.retrieve(key);
+        expect(retrieved.nodes).toHaveLength(1);
+        expect(retrieved.nodes[0].config).toMatchObject({
+          variant: "symbol",
+          spec: { type: "builtin", name: "iso_ball_valve" },
+          label: { label: "Ball valve" },
+        });
+      });
+    });
+
+    it("should search only the symbols of the picked set", async () => {
+      const { key } = await renderSymbolsToolbar();
+      fireEvent.click(await screen.findByText("ISO"));
+      const search = screen.getByPlaceholderText("Search symbols...");
+      fireEvent.change(search, { target: { value: "tank" } });
+      const [tank] = await screen.findAllByText("Tank");
+      expect(screen.getAllByText("Tank")).toHaveLength(1);
+      fireEvent.click(tank);
+      await waitFor(async () => {
+        const retrieved = await client.schematics.retrieve(key);
+        expect(retrieved.nodes[0]?.config).toMatchObject({
+          spec: { type: "builtin", name: "iso_tank" },
+        });
+      });
+    });
+  });
+
+  it("adds an instrument bubble with its tag inside it", async () => {
+    const { key } = await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText("Sensors"));
+    fireEvent.click(await screen.findByText("Field bubble"));
+    await waitFor(async () => {
+      const retrieved = await client.schematics.retrieve(key);
+      expect(retrieved.nodes).toHaveLength(1);
+      expect(retrieved.nodes[0].config).toMatchObject({
+        spec: { type: "builtin", name: "instrument_bubble" },
+        label: { label: "PT 101", orientation: "center" },
+      });
+    });
+  });
+
   it("lists remote symbols for a remote group and adds them as symbol nodes", async () => {
     const name = uniqueName("custom_sym");
     const { grp, symbols } = await createRemoteSymbolGroup([name]);
@@ -458,6 +556,23 @@ describe("Schematic toolbar Symbols drag preview", () => {
     });
     expect(layer()?.querySelector(".pluto-symbol__drawing")).toBeInstanceOf(Element);
     expect(layer()?.querySelector(".pluto-custom-drawing")).toBeNull();
+  });
+
+  it.each([
+    ["T junction", 3],
+    ["Cross junction", 4],
+    ["Olet tee", 3],
+    ["Block tee", 4],
+  ])("should keep the open arms of a %s when a drag starts", async (name, arms) => {
+    await renderSchematic(DraggableToolbar, { sessionState: { editable: true } });
+    fireEvent.click(await screen.findByText("Vessels"));
+    const label = await screen.findByText(name);
+    const icon = label.closest('[draggable="true"]')?.querySelector("svg");
+    expect(icon?.querySelectorAll(".pluto-lines__core")).toHaveLength(arms);
+    fireEvent.dragStart(label, { dataTransfer: new DataTransfer() });
+    const drag = layer()?.querySelector("svg");
+    expect(drag?.getAttribute("width")).toBe(String(Schematic.Node.JUNCTION_SIZE));
+    expect(drag?.innerHTML).toBe(icon?.innerHTML);
   });
 
   it("should picture a valve inside the box that its node keeps", async () => {

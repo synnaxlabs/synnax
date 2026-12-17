@@ -19,21 +19,25 @@ import { resource } from "@/resource";
 import { status } from "@/status";
 
 export const SAMPLES = ["raw", "calibrated", "scaled", "calibrated_scaled"] as const;
-export const samplesZ = z.enum(SAMPLES);
+const samplesZSchema = z.enum(SAMPLES);
+type SamplesZSchema = typeof samplesZSchema;
+export interface SamplesZ extends SamplesZSchema {}
+export const samplesZ: SamplesZ = samplesZSchema;
 export type Samples = z.infer<typeof samplesZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** OpMode is a synchronization mode that a slave lists in its SII. */
-export const opModeZ = z.object({
+const opModeZSchema = z.object({
   /** name is the name of the mode, such as DC-Synchron. */
-  name: z.string().optional(),
+  name: zod.nullToUndefined(z.string()),
   /** assignActivate is the value of the DC activation registers 0x0980 and 0x0981. */
   assignActivate: zod.uint16.default(0),
   /** sync0Cycle is the SYNC0 cycle, absent when sync0_factor sets the cycle. */
-  sync0Cycle: telem.numericTimeSpanZ.optional(),
+  sync0Cycle: zod.nullToUndefined(telem.numericTimeSpanZ),
   /**
    * sync0Factor is the SYNC0 cycle as a multiple of the bus cycle when positive, or as
    * a fraction of it when negative.
@@ -49,10 +53,12 @@ export const opModeZ = z.object({
   /** sync1Shift is the SYNC1 shift after SYNC0. */
   sync1Shift: telem.numericTimeSpanZ.default(0),
 });
+type OpModeZSchema = typeof opModeZSchema;
+export interface OpModeZ extends OpModeZSchema {}
+/** OpMode is a synchronization mode that a slave lists in its SII. */
+export const opModeZ: OpModeZ = opModeZSchema;
 export interface OpMode extends z.infer<typeof opModeZ> {}
-
-/** OpModeChoice is the synchronization mode that the user chose for a slave. */
-export const opModeChoiceZ = z.object({
+const opModeChoiceZSchema = z.object({
   /** index is the index of the mode in the op_modes of the slave. */
   index: zod.uint16,
   /**
@@ -61,18 +67,24 @@ export const opModeChoiceZ = z.object({
    */
   assignActivate: zod.uint16,
   /** sync0Cycle replaces the SYNC0 cycle of the mode when present. */
-  sync0Cycle: telem.numericTimeSpanZ.check(z.gte(1), z.lte(4294967295)).optional(),
+  sync0Cycle: zod.nullToUndefined(
+    telem.numericTimeSpanZ.check(z.gte(1), z.lte(4294967295)),
+  ),
   /** sync1Cycle replaces the SYNC1 cycle of the mode when present. */
-  sync1Cycle: telem.numericTimeSpanZ.check(z.gte(1), z.lte(4294967295)).optional(),
+  sync1Cycle: zod.nullToUndefined(
+    telem.numericTimeSpanZ.check(z.gte(1), z.lte(4294967295)),
+  ),
 });
+type OpModeChoiceZSchema = typeof opModeChoiceZSchema;
+export interface OpModeChoiceZ extends OpModeChoiceZSchema {}
+/** OpModeChoice is the synchronization mode that the user chose for a slave. */
+export const opModeChoiceZ: OpModeChoiceZ = opModeChoiceZSchema;
 export interface OpModeChoice extends z.infer<typeof opModeChoiceZ> {}
-
-/** PDOEntry holds the fields of a PDO entry that a scan found on a slave. */
-export const pdoEntryZ = z.object({
+const pdoEntryZSchema = z.object({
   /** name is the name of the entry, such as Input. */
   name: z.string(),
   /** pdoName is the name of the PDO that holds the entry, such as Channel 1. */
-  pdoName: z.string().optional(),
+  pdoName: zod.nullToUndefined(z.string()),
   /** index is the CoE object dictionary index of the entry. */
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the entry. */
@@ -82,10 +94,12 @@ export const pdoEntryZ = z.object({
   /** dataType is the data type of the entry. */
   dataType: z.string(),
 });
+type PDOEntryZSchema = typeof pdoEntryZSchema;
+export interface PDOEntryZ extends PDOEntryZSchema {}
+/** PDOEntry holds the fields of a PDO entry that a scan found on a slave. */
+export const pdoEntryZ: PDOEntryZ = pdoEntryZSchema;
 export interface PDOEntry extends z.infer<typeof pdoEntryZ> {}
-
-/** ReadBinding is the channel that a slave maps for one input entry. */
-export const readBindingZ = z.object({
+const readBindingZSchema = z.object({
   /** index is the CoE object dictionary index of the input entry. */
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the input entry. */
@@ -95,10 +109,12 @@ export const readBindingZ = z.object({
   /** channel is the channel that holds the samples of the entry. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
+type ReadBindingZSchema = typeof readBindingZSchema;
+export interface ReadBindingZ extends ReadBindingZSchema {}
+/** ReadBinding is the channel that a slave maps for one input entry. */
+export const readBindingZ: ReadBindingZ = readBindingZSchema;
 export interface ReadBinding extends z.infer<typeof readBindingZ> {}
-
-/** StartupParameterBase carries the fields that every startup parameter shares. */
-export const startupParameterBaseZ = z.object({
+const startupParameterBaseZSchema = z.object({
   /** index is the CoE object dictionary index of the object. */
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the object. */
@@ -106,10 +122,12 @@ export const startupParameterBaseZ = z.object({
   /** name is what the parameter sets, for display. */
   name: z.string().default(""),
 });
+type StartupParameterBaseZSchema = typeof startupParameterBaseZSchema;
+export interface StartupParameterBaseZ extends StartupParameterBaseZSchema {}
+/** StartupParameterBase carries the fields that every startup parameter shares. */
+export const startupParameterBaseZ: StartupParameterBaseZ = startupParameterBaseZSchema;
 export interface StartupParameterBase extends z.infer<typeof startupParameterBaseZ> {}
-
-/** WriteBinding is the pair of channels that a slave maps for one output entry. */
-export const writeBindingZ = z.object({
+const writeBindingZSchema = z.object({
   /** index is the CoE object dictionary index of the output entry. */
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the output entry. */
@@ -117,32 +135,36 @@ export const writeBindingZ = z.object({
   /** command is the channel that commands the entry. */
   command: channel.keyZ.refine((v) => v !== 0, "Command is required"),
   /** state is the channel that holds the state of the entry. */
-  state: channel.keyZ.optional(),
+  state: zod.nullToUndefined(channel.keyZ),
 });
+type WriteBindingZSchema = typeof writeBindingZSchema;
+export interface WriteBindingZ extends WriteBindingZSchema {}
+/** WriteBinding is the pair of channels that a slave maps for one output entry. */
+export const writeBindingZ: WriteBindingZ = writeBindingZSchema;
 export interface WriteBinding extends z.infer<typeof writeBindingZ> {}
-
-/** Address is the address of a CoE object of a slave. */
-export const addressZ = z.object({
+const addressZSchema = z.object({
   /** index is the CoE object dictionary index of the object. */
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the object. */
   subIndex: zod.uint8,
 });
+type AddressZSchema = typeof addressZSchema;
+export interface AddressZ extends AddressZSchema {}
+/** Address is the address of a CoE object of a slave. */
+export const addressZ: AddressZ = addressZSchema;
 export interface Address extends z.infer<typeof addressZ> {}
-
-/** Option is a value that a setting takes. */
-export const optionZ = z.object({
+const optionZSchema = z.object({
   /** value is the value of the option. */
   value: z.number(),
   /** name is the name of the option, for display. */
   name: z.string(),
 });
+type OptionZSchema = typeof optionZSchema;
+export interface OptionZ extends OptionZSchema {}
+/** Option is a value that a setting takes. */
+export const optionZ: OptionZ = optionZSchema;
 export interface Option extends z.infer<typeof optionZ> {}
-
-/**
- * Calibration is how the Driver turns the raw counts of an entry into physical values.
- */
-export const calibrationZ = z.object({
+const calibrationZSchema = z.object({
   /** dataType is the data type of the gain and offset. */
   dataType: z.string(),
   /** index is the CoE object dictionary index of the gain and offset. */
@@ -156,111 +178,164 @@ export const calibrationZ = z.object({
   /** rawOffset is true when the offset adds to raw counts, before the gain. */
   rawOffset: z.boolean().default(false),
 });
+type CalibrationZSchema = typeof calibrationZSchema;
+export interface CalibrationZ extends CalibrationZSchema {}
+/**
+ * Calibration is how the Driver turns the raw counts of an entry into physical values.
+ */
+export const calibrationZ: CalibrationZ = calibrationZSchema;
 export interface Calibration extends z.infer<typeof calibrationZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of slaves. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-export const inputEntryZ = pdoEntryZ.extend({
+const inputEntryZSchema = pdoEntryZ.extend({
   pdoIndex: zod.uint16.min(6656).max(7167),
 });
+type InputEntryZSchema = typeof inputEntryZSchema;
+export interface InputEntryZ extends InputEntryZSchema {}
+export const inputEntryZ: InputEntryZ = inputEntryZSchema;
 export interface InputEntry extends z.infer<typeof inputEntryZ> {}
 
-export const outputEntryZ = pdoEntryZ.extend({
+const outputEntryZSchema = pdoEntryZ.extend({
   pdoIndex: zod.uint16.min(5632).max(6143),
 });
+type OutputEntryZSchema = typeof outputEntryZSchema;
+export interface OutputEntryZ extends OutputEntryZSchema {}
+export const outputEntryZ: OutputEntryZ = outputEntryZSchema;
 export interface OutputEntry extends z.infer<typeof outputEntryZ> {}
 
-/** Int8StartupParameter writes a int8 value. */
-export const int8StartupParameterZ = startupParameterBaseZ.extend({
+const int8StartupParameterZSchema = startupParameterBaseZ.extend({
   dataType: z.literal("int8"),
   /** value is the value written to the object. */
   value: zod.int8,
 });
+type Int8StartupParameterZSchema = typeof int8StartupParameterZSchema;
+export interface Int8StartupParameterZ extends Int8StartupParameterZSchema {}
+/** Int8StartupParameter writes a int8 value. */
+export const int8StartupParameterZ: Int8StartupParameterZ = int8StartupParameterZSchema;
 export interface Int8StartupParameter extends z.infer<typeof int8StartupParameterZ> {}
 
-/** Int16StartupParameter writes a int16 value. */
-export const int16StartupParameterZ = startupParameterBaseZ.extend({
+const int16StartupParameterZSchema = startupParameterBaseZ.extend({
   dataType: z.literal("int16"),
   /** value is the value written to the object. */
   value: zod.int16,
 });
+type Int16StartupParameterZSchema = typeof int16StartupParameterZSchema;
+export interface Int16StartupParameterZ extends Int16StartupParameterZSchema {}
+/** Int16StartupParameter writes a int16 value. */
+export const int16StartupParameterZ: Int16StartupParameterZ =
+  int16StartupParameterZSchema;
 export interface Int16StartupParameter extends z.infer<typeof int16StartupParameterZ> {}
 
-/** Int32StartupParameter writes a int32 value. */
-export const int32StartupParameterZ = startupParameterBaseZ.extend({
+const int32StartupParameterZSchema = startupParameterBaseZ.extend({
   dataType: z.literal("int32"),
   /** value is the value written to the object. */
   value: z.int32(),
 });
+type Int32StartupParameterZSchema = typeof int32StartupParameterZSchema;
+export interface Int32StartupParameterZ extends Int32StartupParameterZSchema {}
+/** Int32StartupParameter writes a int32 value. */
+export const int32StartupParameterZ: Int32StartupParameterZ =
+  int32StartupParameterZSchema;
 export interface Int32StartupParameter extends z.infer<typeof int32StartupParameterZ> {}
 
-/** Int64StartupParameter writes a int64 value. */
-export const int64StartupParameterZ = startupParameterBaseZ.extend({
+const int64StartupParameterZSchema = startupParameterBaseZ.extend({
   dataType: z.literal("int64"),
   /** value is the value written to the object. */
   value: z.number(),
 });
+type Int64StartupParameterZSchema = typeof int64StartupParameterZSchema;
+export interface Int64StartupParameterZ extends Int64StartupParameterZSchema {}
+/** Int64StartupParameter writes a int64 value. */
+export const int64StartupParameterZ: Int64StartupParameterZ =
+  int64StartupParameterZSchema;
 export interface Int64StartupParameter extends z.infer<typeof int64StartupParameterZ> {}
 
-/** Uint8StartupParameter writes a uint8 value. */
-export const uint8StartupParameterZ = startupParameterBaseZ.extend({
+const uint8StartupParameterZSchema = startupParameterBaseZ.extend({
   dataType: z.literal("uint8"),
   /** value is the value written to the object. */
   value: zod.uint8,
 });
+type Uint8StartupParameterZSchema = typeof uint8StartupParameterZSchema;
+export interface Uint8StartupParameterZ extends Uint8StartupParameterZSchema {}
+/** Uint8StartupParameter writes a uint8 value. */
+export const uint8StartupParameterZ: Uint8StartupParameterZ =
+  uint8StartupParameterZSchema;
 export interface Uint8StartupParameter extends z.infer<typeof uint8StartupParameterZ> {}
 
-/** Uint16StartupParameter writes a uint16 value. */
-export const uint16StartupParameterZ = startupParameterBaseZ.extend({
+const uint16StartupParameterZSchema = startupParameterBaseZ.extend({
   dataType: z.literal("uint16"),
   /** value is the value written to the object. */
   value: zod.uint16,
 });
+type Uint16StartupParameterZSchema = typeof uint16StartupParameterZSchema;
+export interface Uint16StartupParameterZ extends Uint16StartupParameterZSchema {}
+/** Uint16StartupParameter writes a uint16 value. */
+export const uint16StartupParameterZ: Uint16StartupParameterZ =
+  uint16StartupParameterZSchema;
 export interface Uint16StartupParameter extends z.infer<
   typeof uint16StartupParameterZ
 > {}
 
-/** Uint32StartupParameter writes a uint32 value. */
-export const uint32StartupParameterZ = startupParameterBaseZ.extend({
+const uint32StartupParameterZSchema = startupParameterBaseZ.extend({
   dataType: z.literal("uint32"),
   /** value is the value written to the object. */
   value: z.uint32(),
 });
+type Uint32StartupParameterZSchema = typeof uint32StartupParameterZSchema;
+export interface Uint32StartupParameterZ extends Uint32StartupParameterZSchema {}
+/** Uint32StartupParameter writes a uint32 value. */
+export const uint32StartupParameterZ: Uint32StartupParameterZ =
+  uint32StartupParameterZSchema;
 export interface Uint32StartupParameter extends z.infer<
   typeof uint32StartupParameterZ
 > {}
 
-/** Uint64StartupParameter writes a uint64 value. */
-export const uint64StartupParameterZ = startupParameterBaseZ.extend({
+const uint64StartupParameterZSchema = startupParameterBaseZ.extend({
   dataType: z.literal("uint64"),
   /** value is the value written to the object. */
   value: z.number(),
 });
+type Uint64StartupParameterZSchema = typeof uint64StartupParameterZSchema;
+export interface Uint64StartupParameterZ extends Uint64StartupParameterZSchema {}
+/** Uint64StartupParameter writes a uint64 value. */
+export const uint64StartupParameterZ: Uint64StartupParameterZ =
+  uint64StartupParameterZSchema;
 export interface Uint64StartupParameter extends z.infer<
   typeof uint64StartupParameterZ
 > {}
 
-/** Float32StartupParameter writes a float32 value. */
-export const float32StartupParameterZ = startupParameterBaseZ.extend({
+const float32StartupParameterZSchema = startupParameterBaseZ.extend({
   dataType: z.literal("float32"),
   /** value is the value written to the object. */
   value: z.number(),
 });
+type Float32StartupParameterZSchema = typeof float32StartupParameterZSchema;
+export interface Float32StartupParameterZ extends Float32StartupParameterZSchema {}
+/** Float32StartupParameter writes a float32 value. */
+export const float32StartupParameterZ: Float32StartupParameterZ =
+  float32StartupParameterZSchema;
 export interface Float32StartupParameter extends z.infer<
   typeof float32StartupParameterZ
 > {}
 
-/** Float64StartupParameter writes a float64 value. */
-export const float64StartupParameterZ = startupParameterBaseZ.extend({
+const float64StartupParameterZSchema = startupParameterBaseZ.extend({
   dataType: z.literal("float64"),
   /** value is the value written to the object. */
   value: z.number(),
 });
+type Float64StartupParameterZSchema = typeof float64StartupParameterZSchema;
+export interface Float64StartupParameterZ extends Float64StartupParameterZSchema {}
+/** Float64StartupParameter writes a float64 value. */
+export const float64StartupParameterZ: Float64StartupParameterZ =
+  float64StartupParameterZSchema;
 export interface Float64StartupParameter extends z.infer<
   typeof float64StartupParameterZ
 > {}
@@ -277,15 +352,13 @@ export const STARTUP_PARAMETER_TYPES = [
   "float32",
   "float64",
 ] as const;
-export const startupParameterTypeZ = z.enum(STARTUP_PARAMETER_TYPES);
+const startupParameterTypeZSchema = z.enum(STARTUP_PARAMETER_TYPES);
+type StartupParameterTypeZSchema = typeof startupParameterTypeZSchema;
+export interface StartupParameterTypeZ extends StartupParameterTypeZSchema {}
+export const startupParameterTypeZ: StartupParameterTypeZ = startupParameterTypeZSchema;
 export type StartupParameterType = z.infer<typeof startupParameterTypeZ>;
 
-/**
- * StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP, before
- * the slave moves to SAFE-OP. Its data type sets the size of the write and the type of
- * its value.
- */
-export const startupParameterZ = z.discriminatedUnion("dataType", [
+const startupParameterZSchema = z.discriminatedUnion("dataType", [
   int8StartupParameterZ,
   int16StartupParameterZ,
   int32StartupParameterZ,
@@ -297,6 +370,14 @@ export const startupParameterZ = z.discriminatedUnion("dataType", [
   float32StartupParameterZ,
   float64StartupParameterZ,
 ]);
+type StartupParameterZSchema = typeof startupParameterZSchema;
+export interface StartupParameterZ extends StartupParameterZSchema {}
+/**
+ * StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP, before
+ * the slave moves to SAFE-OP. Its data type sets the size of the write and the type of
+ * its value.
+ */
+export const startupParameterZ: StartupParameterZ = startupParameterZSchema;
 export type StartupParameter =
   | Int8StartupParameter
   | Int16StartupParameter
@@ -324,20 +405,24 @@ export const STARTUP_PARAMETER_SCHEMAS: {
   float64: float64StartupParameterZ,
 };
 
-export const conditionZ = addressZ.extend({
+const conditionZSchema = addressZ.extend({
   values: zod.nullToUndefined(z.number().array()),
-  above: z.number().optional(),
+  above: zod.nullToUndefined(z.number()),
 });
+type ConditionZSchema = typeof conditionZSchema;
+export interface ConditionZ extends ConditionZSchema {}
+export const conditionZ: ConditionZ = conditionZSchema;
 export interface Condition extends z.infer<typeof conditionZ> {}
 
-export const catalogEntryZ = addressZ.extend({
-  onlyReadBy: z.string().optional(),
-  calibration: calibrationZ.optional(),
+const catalogEntryZSchema = addressZ.extend({
+  onlyReadBy: zod.nullToUndefined(z.string()),
+  calibration: zod.nullToUndefined(calibrationZ),
 });
+type CatalogEntryZSchema = typeof catalogEntryZSchema;
+export interface CatalogEntryZ extends CatalogEntryZSchema {}
+export const catalogEntryZ: CatalogEntryZ = catalogEntryZSchema;
 export interface CatalogEntry extends z.infer<typeof catalogEntryZ> {}
-
-/** StatusDetails identifies the slave and rack that a status pertains to. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the slave belongs to. */
   rack: rack.keyZ,
   /** slave is the key of the slave. */
@@ -345,6 +430,10 @@ export const statusDetailsZ = z.object({
   /** connected is true when the Driver found the slave on the bus in its last scan. */
   connected: z.boolean().default(false),
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails identifies the slave and rack that a status pertains to. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
 /** Where is a filter that selects EtherCAT slaves. */
@@ -379,55 +468,63 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of slaves: the sort value and the key of a slave.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the slave at the position. */
   key: keyZ,
   /** name is the name of the slave at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of slaves: the sort value and the key of a slave.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/** PDOs holds the PDO entries of a slave. */
-export const pdOsZ = z.object({
+const pdOsZSchema = z.object({
   /** inputs are the entries that the slave sends. */
   inputs: inputEntryZ.array().default(() => []),
   /** outputs are the entries that the slave receives. */
   outputs: outputEntryZ.array().default(() => []),
 });
+type PDOsZSchema = typeof pdOsZSchema;
+export interface PDOsZ extends PDOsZSchema {}
+/** PDOs holds the PDO entries of a slave. */
+export const pdOsZ: PDOsZ = pdOsZSchema;
 export interface PDOs extends z.infer<typeof pdOsZ> {}
 
-export const catalogModeZ = addressZ.extend({
+const catalogModeZSchema = addressZ.extend({
   value: z.number(),
   unlisted: z.boolean().default(false),
   shared: z.boolean().default(false),
-  sharedWith: z.string().optional(),
-  onlyReadBy: z.string().optional(),
-  bus: zod.uint8.min(1).max(2).optional(),
-  opMode: opModeChoiceZ.optional(),
-  unlistedAssignActivate: zod.uint16.optional(),
+  sharedWith: zod.nullToUndefined(z.string()),
+  onlyReadBy: zod.nullToUndefined(z.string()),
+  bus: zod.nullToUndefined(zod.uint8.min(1).max(2)),
+  opMode: zod.nullToUndefined(opModeChoiceZ),
+  unlistedAssignActivate: zod.nullToUndefined(zod.uint16),
   switch: startupParameterZ.array().default(() => []),
 });
+type CatalogModeZSchema = typeof catalogModeZSchema;
+export interface CatalogModeZ extends CatalogModeZSchema {}
+export const catalogModeZ: CatalogModeZ = catalogModeZSchema;
 export interface CatalogMode extends z.infer<typeof catalogModeZ> {}
 
-export const settingZ = addressZ.extend({
+const settingZSchema = addressZ.extend({
   name: z.string(),
   dataType: z.string(),
   default: z.number(),
-  value: z.number().optional(),
+  value: zod.nullToUndefined(z.number()),
   unit: z.string().default(""),
   options: zod.nullToUndefined(optionZ.array()),
-  min: z.number().optional(),
-  max: z.number().optional(),
+  min: zod.nullToUndefined(z.number()),
+  max: zod.nullToUndefined(z.number()),
   visibleWhen: conditionZ.array().default(() => []),
 });
+type SettingZSchema = typeof settingZSchema;
+export interface SettingZ extends SettingZSchema {}
+export const settingZ: SettingZ = settingZSchema;
 export interface Setting extends z.infer<typeof settingZ> {}
-
-/** Requirement is a rule that rejects a set of setting values. */
-export const requirementZ = z.object({
+const requirementZSchema = z.object({
   /** when are the conditions that make the rule apply. */
   when: conditionZ.array().default(() => []),
   /** then must hold when each condition in when holds. */
@@ -435,13 +532,15 @@ export const requirementZ = z.object({
   /** message tells the user why the rule rejects a value. */
   message: z.string(),
 });
+type RequirementZSchema = typeof requirementZSchema;
+export interface RequirementZ extends RequirementZSchema {}
+/** Requirement is a rule that rejects a set of setting values. */
+export const requirementZ: RequirementZ = requirementZSchema;
 export interface Requirement extends z.infer<typeof requirementZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve slaves. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the slaves that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the slaves. An absent order returns them in no set order. */
@@ -451,10 +550,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve slaves. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** CatalogInput is an input of a slave and its settings. */
-export const catalogInputZ = z.object({
+const catalogInputZSchema = z.object({
   /** entries are the entries that read the input, in every PDO layout. */
   entries: catalogEntryZ.array().default(() => []),
   /** settings are the settings of the input. */
@@ -462,21 +563,25 @@ export const catalogInputZ = z.object({
   /** requires are the rules on the settings of the input. */
   requires: requirementZ.array().default(() => []),
 });
+type CatalogInputZSchema = typeof catalogInputZSchema;
+export interface CatalogInputZ extends CatalogInputZSchema {}
+/** CatalogInput is an input of a slave and its settings. */
+export const catalogInputZ: CatalogInputZ = catalogInputZSchema;
 export interface CatalogInput extends z.infer<typeof catalogInputZ> {}
-
-/** Settings are the settings that the catalog of a slave describes. */
-export const settingsZ = z.object({
+const settingsZSchema = z.object({
   /** device are the settings of the whole slave. */
   device: settingZ.array().default(() => []),
   /** channels are the inputs of the slave and their settings. */
   channels: catalogInputZ.array().default(() => []),
   /** mode is the mode of the slave, if its catalog describes one. */
-  mode: catalogModeZ.optional(),
+  mode: zod.nullToUndefined(catalogModeZ),
 });
+type SettingsZSchema = typeof settingsZSchema;
+export interface SettingsZ extends SettingsZSchema {}
+/** Settings are the settings that the catalog of a slave describes. */
+export const settingsZ: SettingsZ = settingsZSchema;
 export interface Settings extends z.infer<typeof settingsZ> {}
-
-/** Slave is an EtherCAT slave: one module on the bus of a master. */
-export const slaveZ = z.object({
+const slaveZSchema = z.object({
   /** key uniquely identifies the slave. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack the slave is connected to. */
@@ -504,9 +609,9 @@ export const slaveZ = z.object({
    * switchedAt is when the Driver last switched the slave to Synnax only. Absent when
    * it never has.
    */
-  switchedAt: telem.timeStampZ.optional(),
+  switchedAt: zod.nullToUndefined(telem.timeStampZ),
   /** settings are the settings that the catalog describes, read at the last scan. */
-  settings: settingsZ.optional(),
+  settings: zod.nullToUndefined(settingsZ),
   /**
    * identifier is the prefix of the slave's channel names. The slave is unconfigured
    * while it is empty.
@@ -518,15 +623,15 @@ export const slaveZ = z.object({
    * opMode is the synchronization mode the Driver sets up. Absent lets the Driver pick
    * it.
    */
-  opMode: opModeChoiceZ.optional(),
+  opMode: zod.nullToUndefined(opModeChoiceZ),
   /** startupParameters are the CoE objects the Driver writes to the slave in PRE-OP. */
   startupParameters: startupParameterZ.array().default(() => []),
   /** readIndex is the index channel of the channels that the slave reads into. */
-  readIndex: channel.keyZ.optional(),
+  readIndex: zod.nullToUndefined(channel.keyZ),
   /**
    * writeStateIndex is the index channel of the state channels of the slave's outputs.
    */
-  writeStateIndex: channel.keyZ.optional(),
+  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   /** readBindings are the channels of the input entries. */
   readBindings: readBindingZ.array().default(() => []),
   /** writeBindings are the channels of the output entries. */
@@ -534,10 +639,12 @@ export const slaveZ = z.object({
   /** status is the current operational status of the slave. */
   status: statusZ.optional(),
 });
+type SlaveZSchema = typeof slaveZSchema;
+export interface SlaveZ extends SlaveZSchema {}
+/** Slave is an EtherCAT slave: one module on the bus of a master. */
+export const slaveZ: SlaveZ = slaveZSchema;
 export interface Slave extends z.infer<typeof slaveZ> {}
-
-/** Identity holds the slave fields that the scanner owns. */
-export const identityZ = z.object({
+const identityZSchema = z.object({
   /** rack is the key of the rack the slave is connected to. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** serial is the serial number of the slave. 0 when the slave reports none. */
@@ -564,14 +671,20 @@ export const identityZ = z.object({
    */
   switchedAt: telem.timeStampZ.optional(),
 });
+type IdentityZSchema = typeof identityZSchema;
+export interface IdentityZ extends IdentityZSchema {}
+/** Identity holds the slave fields that the scanner owns. */
+export const identityZ: IdentityZ = identityZSchema;
 export interface Identity extends z.infer<typeof identityZ> {}
 export interface New extends z.input<typeof slaveZ> {}
-
-/** RetrieveResponse holds the slaves a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** slaves are the slaves the request selects. */
   slaves: slaveZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the slaves a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("ethercat_slave");

@@ -300,7 +300,9 @@ var _ = Describe("Sibling names over stored names in another form", func() {
 				Name:  "Stand A\u030A brk3",
 				Scope: resource.TypeChannel,
 			}
-			Expect(gorp.WrapWriter[group.Key, group.Group](fresh.DB).Set(ctx, stored)).
+			Expect(
+				gorp.WrapWriter[group.Key, *group.Group](fresh.DB).Set(ctx, &stored),
+			).
 				To(Succeed())
 			createV062(ctx, fresh.DB)
 			MustOpen(channel.OpenService(ctx, cfg))

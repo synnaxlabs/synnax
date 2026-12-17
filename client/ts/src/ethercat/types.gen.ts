@@ -15,9 +15,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { etherCATSlave } from "@/ethercat/slave";
 import { task } from "@/task";
-
-/** BaseReadChannel carries the fields every EtherCAT read channel shares. */
-export const baseReadChannelZ = z.object({
+const baseReadChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** name is the human-readable channel name. */
@@ -27,12 +25,14 @@ export const baseReadChannelZ = z.object({
   /** channel is the Synnax channel that raw samples are written to. */
   channel: channel.keyZ.default(0),
   /** device is the key of the slave the channel reads from, if any. */
-  device: etherCATSlave.keyZ.optional(),
+  device: zod.nullToUndefined(etherCATSlave.keyZ),
 });
+type BaseReadChannelZSchema = typeof baseReadChannelZSchema;
+export interface BaseReadChannelZ extends BaseReadChannelZSchema {}
+/** BaseReadChannel carries the fields every EtherCAT read channel shares. */
+export const baseReadChannelZ: BaseReadChannelZ = baseReadChannelZSchema;
 export interface BaseReadChannel extends z.infer<typeof baseReadChannelZ> {}
-
-/** BaseWriteChannel carries the fields every EtherCAT write channel shares. */
-export const baseWriteChannelZ = z.object({
+const baseWriteChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** name is the human-readable channel name. */
@@ -48,18 +48,20 @@ export const baseWriteChannelZ = z.object({
   /** stateChannelName is the human-readable name of the state channel. */
   stateChannelName: z.string().default(""),
   /** device is the key of the slave the channel writes to, if any. */
-  device: etherCATSlave.keyZ.optional(),
+  device: zod.nullToUndefined(etherCATSlave.keyZ),
 });
+type BaseWriteChannelZSchema = typeof baseWriteChannelZSchema;
+export interface BaseWriteChannelZ extends BaseWriteChannelZSchema {}
+/** BaseWriteChannel carries the fields every EtherCAT write channel shares. */
+export const baseWriteChannelZ: BaseWriteChannelZ = baseWriteChannelZSchema;
 export interface BaseWriteChannel extends z.infer<typeof baseWriteChannelZ> {}
 
-export const scanConfigZ = task.scanConfigZ;
+const scanConfigZSchema = task.scanConfigZ;
+type ScanConfigZSchema = typeof scanConfigZSchema;
+export interface ScanConfigZ extends ScanConfigZSchema {}
+export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
-
-/**
- * StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP, before
- * the slave moves to SAFE-OP.
- */
-export const startupParameterZ = z.object({
+const startupParameterZSchema = z.object({
   /** index is the CoE object dictionary index of the object. */
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the object. */
@@ -71,17 +73,23 @@ export const startupParameterZ = z.object({
   /** name is what the parameter sets, for display. */
   name: z.string().default(""),
 });
+type StartupParameterZSchema = typeof startupParameterZSchema;
+export interface StartupParameterZ extends StartupParameterZSchema {}
+/**
+ * StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP, before
+ * the slave moves to SAFE-OP.
+ */
+export const startupParameterZ: StartupParameterZ = startupParameterZSchema;
 export interface StartupParameter extends z.infer<typeof startupParameterZ> {}
 
-/** EntryReadChannel addresses a PDO entry by its CoE index and sub-index. */
-export const entryReadChannelZ = baseReadChannelZ.extend({
+const entryReadChannelZSchema = baseReadChannelZ.extend({
   type: z.literal("entry"),
   /** index is the CoE object dictionary index of the PDO entry. */
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the PDO entry. */
   subIndex: zod.uint8,
   /** dataType is the data type of the PDO entry. Absent until an entry is picked. */
-  dataType: z.string().min(1, "Data type is required").optional(),
+  dataType: zod.nullToUndefined(z.string().min(1, "Data type is required")),
   /**
    * calibrated is true when the Driver turns the raw counts of the entry into physical
    * values, with the gain and offset that the slave stores for the entry.
@@ -93,31 +101,45 @@ export const entryReadChannelZ = baseReadChannelZ.extend({
    */
   scale: task.scaleZ.prefault({ type: "none" }),
 });
+type EntryReadChannelZSchema = typeof entryReadChannelZSchema;
+export interface EntryReadChannelZ extends EntryReadChannelZSchema {}
+/** EntryReadChannel addresses a PDO entry by its CoE index and sub-index. */
+export const entryReadChannelZ: EntryReadChannelZ = entryReadChannelZSchema;
 export interface EntryReadChannel extends z.infer<typeof entryReadChannelZ> {}
 
-/**
- * UnresolvedReadChannel is a channel whose PDO entry name matched no single entry on
- * its slave. It must be given an entry before the task runs.
- */
-export const unresolvedReadChannelZ = baseReadChannelZ.extend({
+const unresolvedReadChannelZSchema = baseReadChannelZ.extend({
   type: z.literal("unresolved"),
   /** pdo is the entry name that matched no single entry on the slave. */
   pdo: z.string(),
 });
+type UnresolvedReadChannelZSchema = typeof unresolvedReadChannelZSchema;
+export interface UnresolvedReadChannelZ extends UnresolvedReadChannelZSchema {}
+/**
+ * UnresolvedReadChannel is a channel whose PDO entry name matched no single entry on
+ * its slave. It must be given an entry before the task runs.
+ */
+export const unresolvedReadChannelZ: UnresolvedReadChannelZ =
+  unresolvedReadChannelZSchema;
 export interface UnresolvedReadChannel extends z.infer<typeof unresolvedReadChannelZ> {}
 
 export const READ_CHANNEL_TYPES = ["entry", "unresolved"] as const;
-export const readChannelTypeZ = z.enum(READ_CHANNEL_TYPES);
+const readChannelTypeZSchema = z.enum(READ_CHANNEL_TYPES);
+type ReadChannelTypeZSchema = typeof readChannelTypeZSchema;
+export interface ReadChannelTypeZ extends ReadChannelTypeZSchema {}
+export const readChannelTypeZ: ReadChannelTypeZ = readChannelTypeZSchema;
 export type ReadChannelType = z.infer<typeof readChannelTypeZ>;
 
+const readChannelZSchema = z.discriminatedUnion("type", [
+  entryReadChannelZ,
+  unresolvedReadChannelZ,
+]);
+type ReadChannelZSchema = typeof readChannelZSchema;
+export interface ReadChannelZ extends ReadChannelZSchema {}
 /**
  * ReadChannel is a single EtherCAT read channel (TxPDO, slave to master). The type
  * field selects how the PDO entry is addressed.
  */
-export const readChannelZ = z.discriminatedUnion("type", [
-  entryReadChannelZ,
-  unresolvedReadChannelZ,
-]);
+export const readChannelZ: ReadChannelZ = readChannelZSchema;
 export type ReadChannel = EntryReadChannel | UnresolvedReadChannel;
 
 export const READ_CHANNEL_SCHEMAS: {
@@ -127,48 +149,61 @@ export const READ_CHANNEL_SCHEMAS: {
   unresolved: unresolvedReadChannelZ,
 };
 
-/** EntryWriteChannel addresses a PDO entry by its CoE index and sub-index. */
-export const entryWriteChannelZ = baseWriteChannelZ.extend({
+const entryWriteChannelZSchema = baseWriteChannelZ.extend({
   type: z.literal("entry"),
   /** index is the CoE object dictionary index of the PDO entry. */
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the PDO entry. */
   subIndex: zod.uint8,
   /** dataType is the data type of the PDO entry. Absent until an entry is picked. */
-  dataType: z.string().min(1, "Data type is required").optional(),
+  dataType: zod.nullToUndefined(z.string().min(1, "Data type is required")),
   /**
    * stopValue is the value the entry takes when the task stops. The bus sends it before
    * the slaves leave OP.
    */
   stopValue: z.number().default(0),
 });
+type EntryWriteChannelZSchema = typeof entryWriteChannelZSchema;
+export interface EntryWriteChannelZ extends EntryWriteChannelZSchema {}
+/** EntryWriteChannel addresses a PDO entry by its CoE index and sub-index. */
+export const entryWriteChannelZ: EntryWriteChannelZ = entryWriteChannelZSchema;
 export interface EntryWriteChannel extends z.infer<typeof entryWriteChannelZ> {}
 
-/**
- * UnresolvedWriteChannel is a channel whose PDO entry name matched no single entry on
- * its slave. It must be given an entry before the task runs.
- */
-export const unresolvedWriteChannelZ = baseWriteChannelZ.extend({
+const unresolvedWriteChannelZSchema = baseWriteChannelZ.extend({
   type: z.literal("unresolved"),
   /** pdo is the entry name that matched no single entry on the slave. */
   pdo: z.string(),
 });
+type UnresolvedWriteChannelZSchema = typeof unresolvedWriteChannelZSchema;
+export interface UnresolvedWriteChannelZ extends UnresolvedWriteChannelZSchema {}
+/**
+ * UnresolvedWriteChannel is a channel whose PDO entry name matched no single entry on
+ * its slave. It must be given an entry before the task runs.
+ */
+export const unresolvedWriteChannelZ: UnresolvedWriteChannelZ =
+  unresolvedWriteChannelZSchema;
 export interface UnresolvedWriteChannel extends z.infer<
   typeof unresolvedWriteChannelZ
 > {}
 
 export const WRITE_CHANNEL_TYPES = ["entry", "unresolved"] as const;
-export const writeChannelTypeZ = z.enum(WRITE_CHANNEL_TYPES);
+const writeChannelTypeZSchema = z.enum(WRITE_CHANNEL_TYPES);
+type WriteChannelTypeZSchema = typeof writeChannelTypeZSchema;
+export interface WriteChannelTypeZ extends WriteChannelTypeZSchema {}
+export const writeChannelTypeZ: WriteChannelTypeZ = writeChannelTypeZSchema;
 export type WriteChannelType = z.infer<typeof writeChannelTypeZ>;
 
+const writeChannelZSchema = z.discriminatedUnion("type", [
+  entryWriteChannelZ,
+  unresolvedWriteChannelZ,
+]);
+type WriteChannelZSchema = typeof writeChannelZSchema;
+export interface WriteChannelZ extends WriteChannelZSchema {}
 /**
  * WriteChannel is a single EtherCAT write channel (RxPDO, master to slave). The type
  * field selects how the PDO entry is addressed.
  */
-export const writeChannelZ = z.discriminatedUnion("type", [
-  entryWriteChannelZ,
-  unresolvedWriteChannelZ,
-]);
+export const writeChannelZ: WriteChannelZ = writeChannelZSchema;
 export type WriteChannel = EntryWriteChannel | UnresolvedWriteChannel;
 
 export const WRITE_CHANNEL_SCHEMAS: {
@@ -177,30 +212,52 @@ export const WRITE_CHANNEL_SCHEMAS: {
   entry: entryWriteChannelZ,
   unresolved: unresolvedWriteChannelZ,
 };
-
+const slaveStartupParametersZSchema = z.object({
+  /** device is the key of the slave the parameters are written to, if any. */
+  device: zod.nullToUndefined(etherCATSlave.keyZ),
+  /** parameters are the parameters written to the slave, in order. */
+  parameters: startupParameterZ.array().default(() => []),
+});
+type SlaveStartupParametersZSchema = typeof slaveStartupParametersZSchema;
+export interface SlaveStartupParametersZ extends SlaveStartupParametersZSchema {}
 /**
  * SlaveStartupParameters holds the startup parameters that a read task writes to one
  * slave.
  */
-export const slaveStartupParametersZ = z.object({
-  /** device is the key of the slave the parameters are written to, if any. */
-  device: etherCATSlave.keyZ.optional(),
-  /** parameters are the parameters written to the slave, in order. */
-  parameters: startupParameterZ.array().default(() => []),
-});
+export const slaveStartupParametersZ: SlaveStartupParametersZ =
+  slaveStartupParametersZSchema;
 export interface SlaveStartupParameters extends z.infer<
   typeof slaveStartupParametersZ
 > {}
 
-export const writeConfigZ = task.persistConfigZ.extend({
-  stateRate: z.number().gt(0).default(25),
-  executionRate: z.number().gt(0).default(1000),
+const writeConfigZSchema = task.persistConfigZ.extend({
+  stateRate: z.number().gt(0).max(1000000000).default(25),
+  executionRate: z.number().gt(0).max(1000000000).default(1000),
   channels: writeChannelZ.array().default(() => []),
 });
+type WriteConfigZSchema = typeof writeConfigZSchema;
+export interface WriteConfigZ extends WriteConfigZSchema {}
+export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
-export const readConfigZ = task.readConfigZ.extend({
-  channels: readChannelZ.array().default(() => []),
-  startupParameters: slaveStartupParametersZ.array().default(() => []),
-});
+const readConfigZSchema = task.readConfigZ
+  .extend({
+    channels: readChannelZ.array().default(() => []),
+    startupParameters: slaveStartupParametersZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      message:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
+type ReadConfigZSchema = typeof readConfigZSchema;
+export interface ReadConfigZ extends ReadConfigZSchema {}
+export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}

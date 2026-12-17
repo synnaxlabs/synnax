@@ -16,6 +16,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -40,34 +41,34 @@ type legacyProperties struct {
 
 // DeviceMigration returns the migration that moves each Sift device of legacy into the
 // environment table, under device.TypedKey of its key, and deletes the device. The
-// environment keeps the secret of the device's API key and its status. A device whose
-// properties do not decode, whose URI does not parse, or whose environment is invalid
-// is dropped. A device that already has an environment is skipped. A stream config
-// whose device did not move loses its environment, and each upload status takes the
-// key of the environment of its device.
+// environment keeps the secret of the device's API key and its status. A device with no
+// API key, or whose secret was deleted, moves with no API key and an error status. A
+// device whose properties do not decode, whose URI does not parse, or whose environment
+// is invalid is dropped. A device that already has an environment is skipped. A stream
+// config whose device did not move loses its environment, and each upload status takes
+// the key of the environment of its device.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_sift_typed_environments",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, Make), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, Make), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
-			w := legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err := s.move(ctx, tx, ins, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -97,13 +98,11 @@ func (s *Service) move(
 		device.Drop(ins, d, errors.Wrap(err, "properties do not decode").Error())
 		return nil
 	}
-	next := environment.Environment{
-		Key:    key,
-		Rack:   d.Rack,
-		Name:   d.Name,
-		APIKey: props.APIKey,
-	}
+	next := environment.Environment{Key: key, Rack: d.Rack, Name: d.Name}
 	next.SetDefaults()
+	if next.APIKey, err = s.keptAPIKey(ctx, tx, props.APIKey); err != nil {
+		return err
+	}
 	if next.Address, err = parseURI(props.URI); err != nil {
 		device.Drop(ins, d, err.Error())
 		return nil
@@ -123,9 +122,32 @@ func (s *Service) move(
 		device.Drop(ins, d, err.Error())
 		return nil
 	}
+	// Create gave an environment with no API key an error status that says to set one.
+	if next.APIKey == nil {
+		return nil
+	}
 	return device.CarryStatus[environment.StatusDetails](
 		ctx, tx, s.cfg.Status, d.Key, next.ResourceID(),
 	)
+}
+
+// keptAPIKey returns key when it names a stored secret, and nil when the device had no
+// API key or a user deleted its secret.
+func (s *Service) keptAPIKey(
+	ctx context.Context,
+	tx gorp.Tx,
+	key secret.Key,
+) (*secret.Key, error) {
+	if key == uuid.Nil() {
+		return nil, nil
+	}
+	exists, err := s.cfg.Secret.NewRetrieve().
+		Where(secret.MatchKeys(key)).
+		Exists(ctx, tx)
+	if err != nil || !exists {
+		return nil, err
+	}
+	return &key, nil
 }
 
 // parseURI splits a legacy Sift URI into an address, after it drops an http or https
@@ -160,8 +182,7 @@ func (s *Service) clearMissingEnvironments(
 	ins alamos.Instrumentation,
 ) error {
 	var cfgs []StreamConfig
-	if err := gorp.NewRetrieve[uuid.UUID, StreamConfig]().
-		Entries(&cfgs).
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *StreamConfig](), &cfgs).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -198,7 +219,9 @@ func (s *Service) clearMissingEnvironments(
 		c.Device = nil
 		cleared = append(cleared, c)
 	}
-	return gorp.WrapWriter[uuid.UUID, StreamConfig](tx).Set(ctx, cleared...)
+	return gorp.WrapWriter[uuid.UUID, *StreamConfig](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(cleared)...)
 }
 
 // rekeyUploads sets the device of each upload status to device.TypedKey of the legacy

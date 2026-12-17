@@ -25,6 +25,7 @@ from tests.driver.ni_task import (
     retrieve_present_device,
 )
 from tests.driver.task import create_channel, create_index
+from tests.hitl import temperature
 from tests.hitl.crio_case import CRIOCase
 from tests.hitl.loopback import run_loopback
 from x import spatial
@@ -35,9 +36,6 @@ _LEVELS = [(3.0, -1.5), (-2.5, 4.5), (0.5, -0.5)]
 # Wide over the few millivolts that the station measures, and far under the volts
 # between two levels or two channels.
 _LEVEL_TOLERANCE_V = 0.05
-_ROOM_C = (10.0, 45.0)
-_TEMPERATURE_SAMPLES = 4
-_TEMPERATURE_TIMEOUT = 15 * sy.TimeSpan.SECOND
 
 
 class CRIOAnalogRead(CRIOCase, NIAnalogReadTaskCase):
@@ -169,20 +167,7 @@ class CRIOThermocoupleRead(CRIOCase, NIAnalogReadTaskCase):
 
     def run(self) -> None:
         assert self.tsk is not None
-        key = self._channel_keys(self.tsk)[0]
-        temperatures: list[float] = []
-        timer = sy.Timer()
-        with (
-            self.tsk.run(timeout=self.COMMAND_TIMEOUT),
-            self.client.open_streamer(key) as streamer,
-        ):
-            while len(temperatures) < _TEMPERATURE_SAMPLES:
-                if timer.elapsed() > _TEMPERATURE_TIMEOUT:
-                    self.fail(f"Read {len(temperatures)} temperatures in 15 s")
-                frame = streamer.read(timeout=_TEMPERATURE_TIMEOUT)
-                if frame is not None:
-                    temperatures.extend(frame[key].to_numpy().tolist())
-        low, high = _ROOM_C
-        if not all(low <= t <= high for t in temperatures):
-            self.fail(f"TC0 read {temperatures} °C, not {low} to {high} °C")
-        self.log(f"TC0 read {temperatures} °C")
+        tc0 = self._channel_keys(self.tsk)[0]
+        temperature.check(
+            self, [temperature.Probe(key=tc0, name="TC0", bounds=temperature.ROOM_C)]
+        )

@@ -99,6 +99,20 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         "startup_parameters",
         std::vector<SlaveStartupParameters>{}
     );
+    if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("channels"))
+        x::json::check_samples_per_read(
+            parser,
+            "sample_rate",
+            result.sample_rate.hz(),
+            result.stream_rate.hz(),
+            result.channels,
+            [](const auto &item) {
+                return std::visit([](const auto &v) { return !v.disabled; }, item);
+            },
+            100000000,
+            "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none"
+        );
     return result;
 }
 
@@ -139,8 +153,13 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     }();
     if (!parser.field_has_err("state_rate") && result.state_rate.hz() <= 0)
         parser.field_err("state_rate", "must be greater than 0");
+    if (!parser.field_has_err("state_rate") && result.state_rate.hz() > 1000000000)
+        parser.field_err("state_rate", "must be less than or equal to 1e+09");
     if (!parser.field_has_err("execution_rate") && result.execution_rate.hz() <= 0)
         parser.field_err("execution_rate", "must be greater than 0");
+    if (!parser.field_has_err("execution_rate") &&
+        result.execution_rate.hz() > 1000000000)
+        parser.field_err("execution_rate", "must be less than or equal to 1e+09");
     return result;
 }
 

@@ -132,9 +132,37 @@ export const resolve = (value: string, property: string = "color"): string => {
   return computed;
 };
 
+/** How strongly a drop target shows that it can take the current drag. */
+export type DropHighlight = "none" | "light" | "strong";
+
+/**
+ * @returns the drop highlight that the element shows, as an overlay or as its own fill.
+ * @throws {Error} if the theme does not tell the light and strong highlights apart.
+ */
+export const dropHighlight = (el: Element): DropHighlight => {
+  const light = resolve("var(--haul-background)", "background-color");
+  const strong = resolve("var(--haul-over-background)", "background-color");
+  if (light === strong) throw new Error("the drop highlight tokens are not set");
+  const fills = [getComputedStyle(el, "::before"), getComputedStyle(el)].map((s) =>
+    s.getPropertyValue("background-color"),
+  );
+  if (fills.includes(strong)) return "strong";
+  if (fills.includes(light)) return "light";
+  return "none";
+};
+
 /** @returns the computed value of a CSS property on the element. */
 export const computed = (el: Element, property: string): string =>
   getComputedStyle(el).getPropertyValue(property);
+
+/**
+ * Resolves once a floating dialog shows. The frame shows it only once a resize
+ * observation places it, and WebKit can draw no frame, and so observe nothing, for
+ * longer than a poll waits. Only the spec timeout limits the wait.
+ */
+export const placed = async (dialog: Element): Promise<void> => {
+  while (computed(dialog, "opacity") !== "1") await scheduler.nextFrame();
+};
 
 /** A text treatment: Inter, Inter with tabular digits, or monospace. */
 export type Treatment = "prose" | "numeric" | "code";

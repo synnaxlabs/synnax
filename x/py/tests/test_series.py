@@ -418,6 +418,18 @@ class TestSeries:
         assert converted.alignment_multiple == 4
         assert converted.alignment_bounds.upper == 8
 
+    def test_astype_crude(self) -> None:
+        """Should convert to a data type given as a string or a NumPy type"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        assert s.astype("float64").data_type == telem.DataType.FLOAT64
+        assert s.astype(np.int32).data_type == telem.DataType.INT32
+
+    def test_astype_unknown_name(self) -> None:
+        """Should raise a ValueError for a name that is no data type"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        with pytest.raises(ValueError, match="not a valid data type"):
+            s.astype("float")
+
     def test_clock_defaults_to_zero(self) -> None:
         """Should give a series no clock unless one is set"""
         assert telem.Series([1, 2], data_type=telem.DataType.INT8).clock == 0
@@ -540,10 +552,21 @@ class TestSeries:
         assert s.data_type == telem.DataType.TIMESTAMP
         assert list(s) == [telem.Timestamp(10**9), telem.Timestamp(2 * 10**9)]
 
-    def test_construction_from_datetime64_out_of_range(self) -> None:
+    @pytest.mark.parametrize(
+        ("value", "unit"),
+        [("3000-01-01", "s"), ("1000-01-01", "D"), ("3000", "Y"), ("3000-01", "M")],
+    )
+    def test_construction_from_datetime64_out_of_range(
+        self, value: str, unit: str
+    ) -> None:
         """Should reject a datetime64 that does not fit in nanoseconds"""
         with pytest.raises(OverflowError):
-            telem.Series(np.array(["3000-01-01"], dtype="datetime64[s]"))
+            telem.Series(np.array([value], dtype=f"datetime64[{unit}]"))
+
+    def test_construction_from_datetime64_with_nat(self) -> None:
+        """Should keep a NaT beside an in-range datetime64 of a coarse unit"""
+        s = telem.Series(np.array(["1970-01-02", "NaT"], dtype="datetime64[D]"))
+        assert s[0] == telem.Timestamp(86_400 * 10**9)
 
     def test_construction_from_datetime64_list(self) -> None:
         """Should build a timestamp series from a list of datetime64"""

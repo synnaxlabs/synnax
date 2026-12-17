@@ -42,11 +42,11 @@ type WriterConfig struct {
 	//
 	// [REQUIRED]
 	Clock channel.Key
-	// Start marks the start of the writer's claim. When Start is zero, the claim starts
-	// at the time the writer opens. If a sample exists for any channel at a non-zero
-	// Start, the writer fails to open. The domains of the clock start at the first
-	// timestamp written to it, not at Start. The region moves back to a domain that
-	// starts before it.
+	// Start marks the start of the writer's claim. When Start is zero, the writer
+	// claims no time until its first write. If a sample exists for any channel at a
+	// non-zero Start, the writer fails to open. The domains of the clock start at the
+	// first timestamp written to it, not at Start. The claim moves back to a domain
+	// that starts before it.
 	//
 	// A writer that writes channels without their clock needs a Start that is a sample
 	// of the clock.
@@ -54,11 +54,19 @@ type WriterConfig struct {
 	// [OPTIONAL]
 	Start telem.TimeStamp
 	// Bounded limits the writer's claim to the time it has committed, so that it can
-	// write behind a live writer. The writer fails to open when another writer holds
-	// its Start, and a commit fails when it reaches another writer's claim.
+	// write behind a live writer. The writer fails to open when another writer holds a
+	// non-zero Start, and a commit fails when it reaches another writer's claim.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Bounded bool
+	// Inheriting opens the writer to take channels from another writer through
+	// DB.Handoff. On the pointer log layout, the writer then takes no claim on a
+	// channel that another writer that is not Bounded claims. Its writes of that
+	// channel fail until a Handoff moves the channel to it, and fail for its whole life
+	// when no Handoff does. Without Inheriting, the open fails on such a channel.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Inheriting bool
 	// Unstored makes the writer check, claim, stamp, and commit its frames as any
 	// writer does, and write no sample to disk. It does not check the order of the
 	// clock's stamps. It stamps its series in an alignment domain of its own. On the
@@ -98,7 +106,7 @@ var _ config.Config[WriterConfig] = WriterConfig{}
 
 // Validate implements config.Config.
 func (c WriterConfig) Validate() error {
-	v := validate.New("cesium.writer_config")
+	v := validate.New()
 	v.NotEmptySlice("channels", c.Channels)
 	v.Ternary("clock", c.Clock == 0, "must be set")
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
@@ -111,6 +119,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Channels = override.Slice(c.Channels, other.Channels)
 	c.Clock = override.Numeric(c.Clock, other.Clock)
 	c.Bounded = c.Bounded || other.Bounded
+	c.Inheriting = c.Inheriting || other.Inheriting
 	c.Unstored = c.Unstored || other.Unstored
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)
@@ -240,7 +249,7 @@ func openClockWriter(
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Combine(err, idx.Close())
+			err = errors.Combine(err, idx.Close(ctx))
 		}
 	}()
 	// The clock opens first, so that it holds its claim before its channels do.

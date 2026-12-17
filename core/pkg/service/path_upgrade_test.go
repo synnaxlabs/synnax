@@ -39,11 +39,10 @@ const (
 func statusDescriptions(ctx context.Context, n testutil.Node, message string) []string {
 	GinkgoHelper()
 	var statuses []status.Status[any]
-	Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
+	Expect(gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]]().
 		Where(gorp.Match(func(_ gorp.Context, s *status.Status[any]) (bool, error) {
 			return s.Message == message, nil
-		})).
-		Entries(&statuses).
+		})), &statuses).
 		Exec(ctx, n.DB)).To(Succeed())
 	descriptions := make([]string, len(statuses))
 	for i, s := range statuses {
@@ -57,9 +56,8 @@ func statusDescriptions(ctx context.Context, n testutil.Node, message string) []
 func listsOf(ctx context.Context, n testutil.Node, key arc.Key) [2][]channel.Key {
 	GinkgoHelper()
 	var a arc.Arc
-	Expect(gorp.NewRetrieve[arc.Key, arc.Arc]().
-		Where(gorp.MatchKeys[arc.Key, arc.Arc](key)).
-		Entry(&a).
+	Expect(gorp.BindValue(gorp.NewRetrieve[arc.Key, *arc.Arc]().
+		Where(gorp.MatchKeys[arc.Key, *arc.Arc](key)), &a).
 		Exec(ctx, n.DB)).To(Succeed())
 	return [2][]channel.Key{a.Base().Reads, a.Base().Writes}
 }
@@ -82,10 +80,9 @@ func apply(
 
 // setExpression returns the action that sets the expression of a calculation.
 func setExpression(expression string) calculation.Action {
-	return calculation.NewSetAction(calculation.SetPayload{
-		Path:  []string{"expression"},
-		Value: expression,
-	})
+	return calculation.NewSetExpressionAction(
+		calculation.SetExpressionPayload{Expression: expression},
+	)
 }
 
 var _ = Describe("Path upgrade", func() {

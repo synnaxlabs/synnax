@@ -16,6 +16,10 @@ from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel
+from websockets.asyncio.server import (
+    ServerConnection as AsyncServerConnection,
+    serve as async_serve,
+)
 from websockets.protocol import State
 from websockets.sync.server import ServerConnection
 
@@ -185,6 +189,33 @@ class TestFailedOpen:
             await client.stream("/", Empty, Empty)
         assert await asyncio.to_thread(closed.wait, 2)
 
+    @pytest.mark.asyncio
+    async def test_async_canceled(self, host: str) -> None:
+        """Should drop the connection at once when the open is canceled while the server
+        hangs."""
+        accepted: asyncio.Future[AsyncServerConnection] = asyncio.Future()
+
+        async def handler(ws: AsyncServerConnection) -> None:
+            ws.transport.pause_reading()
+            accepted.set_result(ws)
+            await ws.wait_closed()
+
+        async with async_serve(handler, host, 0) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            client = create_async_ws_client(URL(host=host, port=port))
+            opening = asyncio.create_task(client.stream("/", Empty, Empty))
+            ws = await accepted
+            # Lets the client finish the handshake and wait for the open ack.
+            await asyncio.sleep(0.05)
+            opening.cancel()
+            # Less than the time that the closing handshake waits for the server.
+            _, waiting = await asyncio.wait([opening], timeout=5)
+            ws.transport.resume_reading()
+            assert not waiting
+            assert opening.cancelled()
+            async with asyncio.timeout(5):
+                await ws.wait_closed()
+
     def test_sync(self, failed_open_endpoint: tuple[URL, threading.Event]) -> None:
         """Should close the connection when the server does not ack the open."""
         url, closed = failed_open_endpoint
@@ -246,6 +277,97 @@ def parts_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
         resume.set()
 
 
+@pytest.fixture
+def fragments_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
+    """Returns the URL of a server that sends a message in two WebSocket fragments, the
+    second one once the event is set, and then a second message.
+    """
+    codec = JSONCodec()
+    resume = threading.Event()
+
+    def encode(type_: Literal["data", "open"], id_: int, message: str) -> bytes:
+        msg = Message(id=id_, message=message)
+        return codec.encode(WebsocketMessage[Message](type=type_, payload=msg))
+
+    def handler(ws: ServerConnection) -> None:
+        ws.send(encode("open", 0, ""))
+        encoded = encode("data", 1, _LONG)
+
+        def fragments() -> Iterator[bytes]:
+            yield encoded[:_PART_SIZE]
+            resume.wait(5)
+            yield encoded[_PART_SIZE:]
+
+        ws.send(fragments())
+        ws.send(encode("data", 2, "done"))
+        for _ in ws:
+            pass
+
+    with serve_in_thread(handler, host) as url:
+        yield url, resume
+        resume.set()
+
+
+_BURST = 500
+
+
+@pytest.fixture
+def burst_endpoint(host: str) -> Iterator[URL]:
+    """Returns the URL of a server that sends numbered messages with short gaps."""
+    codec = JSONCodec()
+
+    def handler(ws: ServerConnection) -> None:
+        for i in range(_BURST + 1):
+            msg = WebsocketMessage[Message](
+                type="open" if i == 0 else "data", payload=Message(id=i, message="")
+            )
+            ws.send(codec.encode(msg))
+            if i % 10 == 0:
+                time.sleep(0.001)
+        for _ in ws:
+            pass
+
+    with serve_in_thread(handler, host) as url:
+        yield url
+
+
+@pytest.mark.asyncio
+class TestAsyncTimeout:
+    async def test_fragments(
+        self, fragments_endpoint: tuple[URL, threading.Event]
+    ) -> None:
+        """Should keep the fragments of a message across a receive that times out."""
+        url, resume = fragments_endpoint
+        stream = await create_async_ws_client(url).stream("/", Message, Message)
+        with pytest.raises(TimeoutError):
+            await stream.receive(timeout=0.1)
+        resume.set()
+        assert await stream.receive(timeout=5) == Message(id=1, message=_LONG)
+        assert await stream.receive() == Message(id=2, message="done")
+        await stream.close()
+
+    @pytest.mark.parametrize("timeout", [0, 0.0001])
+    async def test_no_loss(self, burst_endpoint: URL, timeout: float) -> None:
+        """Should lose and reorder no message while most receives time out."""
+        stream = await create_async_ws_client(burst_endpoint).stream(
+            "/", Message, Message
+        )
+        ids: list[int] = []
+        timeouts = 0
+        async with asyncio.timeout(30):
+            while len(ids) < _BURST:
+                try:
+                    msg = await stream.receive(timeout=timeout)
+                except TimeoutError:
+                    timeouts += 1
+                    continue
+                assert msg.id is not None
+                ids.append(msg.id)
+        assert ids == list(range(1, _BURST + 1))
+        assert timeouts > 0
+        await stream.close()
+
+
 class TestParts:
     @pytest.mark.asyncio
     async def test_async(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
@@ -270,6 +392,20 @@ class TestParts:
             await asyncio.wait_for(stream.receive(), 0.1)
         resume.set()
         assert await stream.receive() == Message(id=1, message=_LONG)
+        assert await stream.receive() == Message(id=2, message="done")
+        await stream.close()
+
+    @pytest.mark.asyncio
+    async def test_async_timeout(
+        self, parts_endpoint: tuple[URL, threading.Event]
+    ) -> None:
+        """Should keep the parts of a message across a receive that times out."""
+        url, resume = parts_endpoint
+        stream = await create_async_ws_client(url).stream("/", Message, Message)
+        with pytest.raises(TimeoutError):
+            await stream.receive(timeout=0.1)
+        resume.set()
+        assert await stream.receive(timeout=5) == Message(id=1, message=_LONG)
         assert await stream.receive() == Message(id=2, message="done")
         await stream.close()
 
@@ -467,20 +603,20 @@ class TestSyncWebsocket:
         """Should return immediately when empty, and the frame once it is available"""
         stream = sync_client.stream("/eventuallyResponseWithMessage", Message, Message)
         stream.send(Message(id=1, message="hello"))
+        # The server answers only after the second message, so this poll must come back
+        # empty instead of blocking.
+        with pytest.raises(TimeoutError):
+            stream.receive(timeout=0)
+        stream.send(Message(id=2, message="release"))
         msg: Message | None = None
-        # The server holds the answer back, so the early polls must come back empty
-        # instead of blocking.
-        empty_polls = 0
-        for _ in range(100):
+        for _ in range(1000):
             try:
                 msg = stream.receive(timeout=0)
                 break
             except TimeoutError:
-                empty_polls += 1
-                time.sleep(0.05)
+                time.sleep(0.01)
         assert msg is not None, "the server never answered"
         assert msg.id == 1
-        assert empty_polls > 0, "receive(timeout=0) blocked until the answer arrived"
 
     def test_receive_error(self, sync_client: WebsocketClient) -> None:
         """Should correctly decode a custom error from the server."""

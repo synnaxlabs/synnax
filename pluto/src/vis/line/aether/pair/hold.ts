@@ -21,6 +21,7 @@ import {
 import type { telem } from "@/telem/aether";
 import { grow } from "@/vis/line/aether/grow";
 import { clocksMatch } from "@/vis/line/aether/pair/pair";
+import { render } from "@/vis/render";
 
 // The number of x's last intervals that set its hold limit.
 const LAST_INTERVALS = 16;
@@ -241,7 +242,6 @@ const holds = (xs: Series[], y: Series): boolean => {
   return true;
 };
 
-// Returns true when a series of y holds x.
 const holdsAny = (xs: Series[], ys: Series[]): boolean => {
   for (let i = 0; i < ys.length; i++) if (holds(xs, ys[i])) return true;
   return false;
@@ -419,7 +419,6 @@ class Held {
     this.pending.timeRange.end = end;
   }
 
-  /** Releases the held series. */
   release(): void {
     this.final?.release();
     this.pending?.release();
@@ -457,7 +456,7 @@ const firstAfter = (
 // Returns the GL offset of the series of x that holds for the stamp, or of x's first
 // series with a sample when none does. x has a sample.
 const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number =>
-  Number(xs[lastAtOrBefore(xTimes, stamp)!.series].glOffset);
+  Number(render.glOffset(xs[lastAtOrBefore(xTimes, stamp)!.series]));
 
 /**
  * Hold pairs the samples of y with the samples of x by time when no series of x is on

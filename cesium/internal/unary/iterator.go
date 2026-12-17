@@ -78,7 +78,7 @@ func (i IteratorConfig) Override(other IteratorConfig) IteratorConfig {
 
 // Validate implements config.Config.
 func (i IteratorConfig) Validate() error {
-	v := validate.New("unary.iterator_config")
+	v := validate.New()
 	v.Positive("auto_chunk_size", i.AutoChunkSize)
 	// A read without a reduction keeps every sample.
 	if i.Reduction.Variant != nil {
@@ -214,9 +214,10 @@ const AutoSpan telem.TimeSpan = -1
 
 // SetBounds sets the iterator's bounds and empties its frame, so Valid returns false
 // until a Next or Prev reads data. Next and Prev read from the view, which SetBounds
-// puts at the end of the bounds.
+// puts at the end of the bounds. Inverted bounds give an empty range at their end.
 func (i *Iterator) SetBounds(tr telem.TimeRange) {
-	i.bounds = tr
+	tr.Start = min(tr.Start, tr.End)
+	i.bounds, i.seek = tr, tr.End
 	i.groupSize, i.groups = 0, i.groups[:0]
 	i.internal.SetBounds(tr)
 	i.seekReset(i.bounds.End)
@@ -416,6 +417,9 @@ func (i *Iterator) Next(ctx context.Context, span telem.TimeSpan) (ok bool) {
 	}()
 	if i.atEnd() {
 		i.reset(i.bounds.End.SpanRange(0))
+		// The cursor can lie on a domain before the view, from which a Prev would not
+		// reach the domains after it.
+		i.place(ctx, i.bounds.End-1)
 		return ok
 	}
 	// A step past either end, a seek that finds no domain, or SetBounds leaves the
@@ -869,6 +873,9 @@ func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) (ok bool) {
 
 	if i.atStart() {
 		i.reset(i.bounds.Start.SpanRange(0))
+		// The cursor can lie on a domain after the view, from which a Next would not
+		// reach the domains before it.
+		i.place(ctx, i.bounds.Start)
 		return ok
 	}
 	// A Prev reads only before view.Start, so it places the cursor just before it.

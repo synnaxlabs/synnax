@@ -311,6 +311,24 @@ class TestReadTests:
             "client/ts/src/framer/streamer.spec.ts: Streamer > closes"
         ]
 
+    def test_should_name_a_pytest_test_by_the_package_of_its_run(self) -> None:
+        log = (
+            "rootdir: /home/runner/work/synnax/synnax/x/py\n"
+            "FAILED tests/test_a.py::test_a - assert False\n"
+            "rootdir: /home/runner/work/synnax/synnax/freighter/py\n"
+            "FAILED tests/test_http.py::test_b - assert False\n"
+        )
+        assert keys(log) == [
+            "x/py/tests/test_a.py: test_a",
+            "freighter/py/tests/test_http.py: test_b",
+        ]
+
+    def test_should_name_a_pytest_test_in_a_container_from_the_repository_root(
+        self,
+    ) -> None:
+        log = "rootdir: /synnax/freighter/py\nFAILED tests/test_http.py::test_a\n"
+        assert keys(log) == ["freighter/py/tests/test_http.py: test_a"]
+
     def test_should_name_pytest_ids_with_spaces(self) -> None:
         assert [t.name for t in read(PYTEST_IDS).tests] == [
             "TestTimeStamp::test_add[stamp + stamp]",

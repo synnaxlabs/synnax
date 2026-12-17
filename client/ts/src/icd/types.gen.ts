@@ -21,52 +21,71 @@ export const CHECKSUM_ALGORITHMS = [
   "crc16_modbus",
   "crc32",
 ] as const;
-export const checksumAlgorithmZ = z.enum(CHECKSUM_ALGORITHMS);
+const checksumAlgorithmZSchema = z.enum(CHECKSUM_ALGORITHMS);
+type ChecksumAlgorithmZSchema = typeof checksumAlgorithmZSchema;
+export interface ChecksumAlgorithmZ extends ChecksumAlgorithmZSchema {}
+export const checksumAlgorithmZ: ChecksumAlgorithmZ = checksumAlgorithmZSchema;
 export type ChecksumAlgorithm = z.infer<typeof checksumAlgorithmZ>;
 
 export const BYTE_ORDERS = ["little_endian", "big_endian"] as const;
-export const byteOrderZ = z.enum(BYTE_ORDERS);
+const byteOrderZSchema = z.enum(BYTE_ORDERS);
+type ByteOrderZSchema = typeof byteOrderZSchema;
+export interface ByteOrderZ extends ByteOrderZSchema {}
+export const byteOrderZ: ByteOrderZ = byteOrderZSchema;
 export type ByteOrder = z.infer<typeof byteOrderZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
 export const IMPORT_FORMATS = ["dbc", "csv", "xlsx", "xtce"] as const;
-export const importFormatZ = z.enum(IMPORT_FORMATS);
+const importFormatZSchema = z.enum(IMPORT_FORMATS);
+type ImportFormatZSchema = typeof importFormatZSchema;
+export interface ImportFormatZ extends ImportFormatZSchema {}
+export const importFormatZ: ImportFormatZ = importFormatZSchema;
 export type ImportFormat = z.infer<typeof importFormatZ>;
 
 export const LENGTH_SIZES = ["one", "two", "four"] as const;
-export const lengthSizeZ = z.enum(LENGTH_SIZES);
+const lengthSizeZSchema = z.enum(LENGTH_SIZES);
+type LengthSizeZSchema = typeof lengthSizeZSchema;
+export interface LengthSizeZ extends LengthSizeZSchema {}
+export const lengthSizeZ: LengthSizeZ = lengthSizeZSchema;
 export type LengthSize = z.infer<typeof lengthSizeZ>;
-
-/** JSONBaseMatch carries the parts every JSON match rule shares. */
-export const jsonBaseMatchZ = z.object({
+const jsonBaseMatchZSchema = z.object({
   /** pointer is the JSON Pointer to the value the rule tests. */
   pointer: z.string().default(""),
 });
+type JSONBaseMatchZSchema = typeof jsonBaseMatchZSchema;
+export interface JSONBaseMatchZ extends JSONBaseMatchZSchema {}
+/** JSONBaseMatch carries the parts every JSON match rule shares. */
+export const jsonBaseMatchZ: JSONBaseMatchZ = jsonBaseMatchZSchema;
 export interface JSONBaseMatch extends z.infer<typeof jsonBaseMatchZ> {}
-
-/** Checksum is the CRC that ends a sync frame and covers every byte before it. */
-export const checksumZ = z.object({
+const checksumZSchema = z.object({
   /** algorithm is the CRC that the checksum holds. */
   algorithm: checksumAlgorithmZ,
   /** byteOrder is the byte order of the checksum. */
   byteOrder: byteOrderZ.default("little_endian"),
 });
+type ChecksumZSchema = typeof checksumZSchema;
+export interface ChecksumZ extends ChecksumZSchema {}
+/** Checksum is the CRC that ends a sync frame and covers every byte before it. */
+export const checksumZ: ChecksumZ = checksumZSchema;
 export interface Checksum extends z.infer<typeof checksumZ> {}
-
-/** Word maps one device word to one entry of an enumeration. */
-export const wordZ = z.object({
+const wordZSchema = z.object({
   /** text is the word that the device sends or receives. */
   text: z.string(),
   /** entry is the key of the entry of the enumeration that the word stands for. */
   entry: z.string(),
 });
+type WordZSchema = typeof wordZSchema;
+export interface WordZ extends WordZSchema {}
+/** Word maps one device word to one entry of an enumeration. */
+export const wordZ: WordZ = wordZSchema;
 export interface Word extends z.infer<typeof wordZ> {}
-
-/** Sample is a document that a sample read, as a person reads it. */
-export const sampleZ = z.object({
+const sampleZSchema = z.object({
   /** format is the format of the whole document. */
   format: payload.formatZ,
   /**
@@ -77,17 +96,25 @@ export const sampleZ = z.object({
   /** truncated is true when the Core cut the document at the sample limit. */
   truncated: z.boolean(),
 });
+type SampleZSchema = typeof sampleZSchema;
+export interface SampleZ extends SampleZSchema {}
+/** Sample is a document that a sample read, as a person reads it. */
+export const sampleZ: SampleZ = sampleZSchema;
 export interface Sample extends z.infer<typeof sampleZ> {}
-
-/** ShapesRequest asks for the shapes of documents that a client read from a device. */
-export const shapesRequestZ = z.object({
+const shapesRequestZSchema = z.object({
   /** documents are the documents, such as the bodies of responses, in order. */
   documents: binary.bytesZ.array().default(() => []),
 });
+type ShapesRequestZSchema = typeof shapesRequestZSchema;
+export interface ShapesRequestZ extends ShapesRequestZSchema {}
+/** ShapesRequest asks for the shapes of documents that a client read from a device. */
+export const shapesRequestZ: ShapesRequestZ = shapesRequestZSchema;
 export interface ShapesRequest extends z.infer<typeof shapesRequestZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of icds. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -99,31 +126,44 @@ export type MessageKey = z.infer<typeof messageKeyZ>;
 export const fieldKeyZ = z.uuid();
 export type FieldKey = z.infer<typeof fieldKeyZ>;
 
-/** ConstantTimestampDefault is one fixed timestamp. */
-export const constantTimestampDefaultZ = z.object({
+const constantTimestampDefaultZSchema = z.object({
   type: z.literal("constant"),
   /** value is the timestamp that the default gives. */
   value: telem.timeStampZ,
 });
+type ConstantTimestampDefaultZSchema = typeof constantTimestampDefaultZSchema;
+export interface ConstantTimestampDefaultZ extends ConstantTimestampDefaultZSchema {}
+/** ConstantTimestampDefault is one fixed timestamp. */
+export const constantTimestampDefaultZ: ConstantTimestampDefaultZ =
+  constantTimestampDefaultZSchema;
 export interface ConstantTimestampDefault extends z.infer<
   typeof constantTimestampDefaultZ
 > {}
 
-/** NowTimestampDefault is the time of each write. A read ignores it. */
-export const nowTimestampDefaultZ = z.object({
+const nowTimestampDefaultZSchema = z.object({
   type: z.literal("now"),
 });
+type NowTimestampDefaultZSchema = typeof nowTimestampDefaultZSchema;
+export interface NowTimestampDefaultZ extends NowTimestampDefaultZSchema {}
+/** NowTimestampDefault is the time of each write. A read ignores it. */
+export const nowTimestampDefaultZ: NowTimestampDefaultZ = nowTimestampDefaultZSchema;
 export interface NowTimestampDefault extends z.infer<typeof nowTimestampDefaultZ> {}
 
 export const TIMESTAMP_DEFAULT_TYPES = ["constant", "now"] as const;
-export const timestampDefaultTypeZ = z.enum(TIMESTAMP_DEFAULT_TYPES);
+const timestampDefaultTypeZSchema = z.enum(TIMESTAMP_DEFAULT_TYPES);
+type TimestampDefaultTypeZSchema = typeof timestampDefaultTypeZSchema;
+export interface TimestampDefaultTypeZ extends TimestampDefaultTypeZSchema {}
+export const timestampDefaultTypeZ: TimestampDefaultTypeZ = timestampDefaultTypeZSchema;
 export type TimestampDefaultType = z.infer<typeof timestampDefaultTypeZ>;
 
-/** TimestampDefault is the default of a timestamp field. */
-export const timestampDefaultZ = z.discriminatedUnion("type", [
+const timestampDefaultZSchema = z.discriminatedUnion("type", [
   constantTimestampDefaultZ,
   nowTimestampDefaultZ,
 ]);
+type TimestampDefaultZSchema = typeof timestampDefaultZSchema;
+export interface TimestampDefaultZ extends TimestampDefaultZSchema {}
+/** TimestampDefault is the default of a timestamp field. */
+export const timestampDefaultZ: TimestampDefaultZ = timestampDefaultZSchema;
 export type TimestampDefault = ConstantTimestampDefault | NowTimestampDefault;
 
 export const TIMESTAMP_DEFAULT_SCHEMAS: {
@@ -133,29 +173,41 @@ export const TIMESTAMP_DEFAULT_SCHEMAS: {
   now: nowTimestampDefaultZ,
 };
 
-/** ConstantUUIDDefault is one fixed UUID. */
-export const constantUUIDDefaultZ = z.object({
+const constantUUIDDefaultZSchema = z.object({
   type: z.literal("constant"),
   /** value is the UUID that the default gives. */
   value: z.uuid(),
 });
+type ConstantUUIDDefaultZSchema = typeof constantUUIDDefaultZSchema;
+export interface ConstantUUIDDefaultZ extends ConstantUUIDDefaultZSchema {}
+/** ConstantUUIDDefault is one fixed UUID. */
+export const constantUUIDDefaultZ: ConstantUUIDDefaultZ = constantUUIDDefaultZSchema;
 export interface ConstantUUIDDefault extends z.infer<typeof constantUUIDDefaultZ> {}
 
-/** RandomUUIDDefault is a new random UUID for each write. A read ignores it. */
-export const randomUUIDDefaultZ = z.object({
+const randomUUIDDefaultZSchema = z.object({
   type: z.literal("random"),
 });
+type RandomUUIDDefaultZSchema = typeof randomUUIDDefaultZSchema;
+export interface RandomUUIDDefaultZ extends RandomUUIDDefaultZSchema {}
+/** RandomUUIDDefault is a new random UUID for each write. A read ignores it. */
+export const randomUUIDDefaultZ: RandomUUIDDefaultZ = randomUUIDDefaultZSchema;
 export interface RandomUUIDDefault extends z.infer<typeof randomUUIDDefaultZ> {}
 
 export const UUID_DEFAULT_TYPES = ["constant", "random"] as const;
-export const uuidDefaultTypeZ = z.enum(UUID_DEFAULT_TYPES);
+const uuidDefaultTypeZSchema = z.enum(UUID_DEFAULT_TYPES);
+type UUIDDefaultTypeZSchema = typeof uuidDefaultTypeZSchema;
+export interface UUIDDefaultTypeZ extends UUIDDefaultTypeZSchema {}
+export const uuidDefaultTypeZ: UUIDDefaultTypeZ = uuidDefaultTypeZSchema;
 export type UUIDDefaultType = z.infer<typeof uuidDefaultTypeZ>;
 
-/** UUIDDefault is the default of a UUID field. */
-export const uuidDefaultZ = z.discriminatedUnion("type", [
+const uuidDefaultZSchema = z.discriminatedUnion("type", [
   constantUUIDDefaultZ,
   randomUUIDDefaultZ,
 ]);
+type UUIDDefaultZSchema = typeof uuidDefaultZSchema;
+export interface UUIDDefaultZ extends UUIDDefaultZSchema {}
+/** UUIDDefault is the default of a UUID field. */
+export const uuidDefaultZ: UUIDDefaultZ = uuidDefaultZSchema;
 export type UUIDDefault = ConstantUUIDDefault | RandomUUIDDefault;
 
 export const UUID_DEFAULT_SCHEMAS: {
@@ -165,83 +217,106 @@ export const UUID_DEFAULT_SCHEMAS: {
   random: randomUUIDDefaultZ,
 };
 
-/** FloatWriteValue is a fixed float. */
-export const floatWriteValueZ = z.object({
+const floatWriteValueZSchema = z.object({
   type: z.literal("float"),
   /** value is the raw value, before scale and offset. */
   value: payload.floatZ,
 });
+type FloatWriteValueZSchema = typeof floatWriteValueZSchema;
+export interface FloatWriteValueZ extends FloatWriteValueZSchema {}
+/** FloatWriteValue is a fixed float. */
+export const floatWriteValueZ: FloatWriteValueZ = floatWriteValueZSchema;
 export interface FloatWriteValue extends z.infer<typeof floatWriteValueZ> {}
 
-/** IntegerWriteValue is a fixed signed integer. */
-export const integerWriteValueZ = z.object({
+const integerWriteValueZSchema = z.object({
   type: z.literal("integer"),
   /** value is the raw value, before scale and offset. */
   value: payload.integerZ,
 });
+type IntegerWriteValueZSchema = typeof integerWriteValueZSchema;
+export interface IntegerWriteValueZ extends IntegerWriteValueZSchema {}
+/** IntegerWriteValue is a fixed signed integer. */
+export const integerWriteValueZ: IntegerWriteValueZ = integerWriteValueZSchema;
 export interface IntegerWriteValue extends z.infer<typeof integerWriteValueZ> {}
 
-/** UnsignedWriteValue is a fixed unsigned integer. */
-export const unsignedWriteValueZ = z.object({
+const unsignedWriteValueZSchema = z.object({
   type: z.literal("unsigned"),
   /** value is the raw value, before scale and offset. */
   value: payload.unsignedZ,
 });
+type UnsignedWriteValueZSchema = typeof unsignedWriteValueZSchema;
+export interface UnsignedWriteValueZ extends UnsignedWriteValueZSchema {}
+/** UnsignedWriteValue is a fixed unsigned integer. */
+export const unsignedWriteValueZ: UnsignedWriteValueZ = unsignedWriteValueZSchema;
 export interface UnsignedWriteValue extends z.infer<typeof unsignedWriteValueZ> {}
 
-/** StringWriteValue is a fixed string. */
-export const stringWriteValueZ = z.object({
+const stringWriteValueZSchema = z.object({
   type: z.literal("string"),
   /** value is the string. */
   value: z.string(),
 });
+type StringWriteValueZSchema = typeof stringWriteValueZSchema;
+export interface StringWriteValueZ extends StringWriteValueZSchema {}
+/** StringWriteValue is a fixed string. */
+export const stringWriteValueZ: StringWriteValueZ = stringWriteValueZSchema;
 export interface StringWriteValue extends z.infer<typeof stringWriteValueZ> {}
 
-/** BooleanWriteValue is a fixed boolean. */
-export const booleanWriteValueZ = z.object({
+const booleanWriteValueZSchema = z.object({
   type: z.literal("boolean"),
   /** value is the boolean. */
   value: z.boolean(),
 });
+type BooleanWriteValueZSchema = typeof booleanWriteValueZSchema;
+export interface BooleanWriteValueZ extends BooleanWriteValueZSchema {}
+/** BooleanWriteValue is a fixed boolean. */
+export const booleanWriteValueZ: BooleanWriteValueZ = booleanWriteValueZSchema;
 export interface BooleanWriteValue extends z.infer<typeof booleanWriteValueZ> {}
 
-/** TimestampWriteValue is a fixed timestamp. */
-export const timestampWriteValueZ = z.object({
+const timestampWriteValueZSchema = z.object({
   type: z.literal("timestamp"),
   /** value is the timestamp. */
   value: telem.timeStampZ,
 });
+type TimestampWriteValueZSchema = typeof timestampWriteValueZSchema;
+export interface TimestampWriteValueZ extends TimestampWriteValueZSchema {}
+/** TimestampWriteValue is a fixed timestamp. */
+export const timestampWriteValueZ: TimestampWriteValueZ = timestampWriteValueZSchema;
 export interface TimestampWriteValue extends z.infer<typeof timestampWriteValueZ> {}
 
-/** JSONWriteValue is a fixed JSON value. */
-export const jsonWriteValueZ = z.object({
+const jsonWriteValueZSchema = z.object({
   type: z.literal("json"),
   /** value is the JSON text of the value. */
   value: z.string(),
 });
+type JSONWriteValueZSchema = typeof jsonWriteValueZSchema;
+export interface JSONWriteValueZ extends JSONWriteValueZSchema {}
+/** JSONWriteValue is a fixed JSON value. */
+export const jsonWriteValueZ: JSONWriteValueZ = jsonWriteValueZSchema;
 export interface JSONWriteValue extends z.infer<typeof jsonWriteValueZ> {}
 
-/** UUIDWriteValue is a fixed UUID. */
-export const uuidWriteValueZ = z.object({
+const uuidWriteValueZSchema = z.object({
   type: z.literal("uuid"),
   /** value is the UUID. */
   value: z.uuid(),
 });
+type UUIDWriteValueZSchema = typeof uuidWriteValueZSchema;
+export interface UUIDWriteValueZ extends UUIDWriteValueZSchema {}
+/** UUIDWriteValue is a fixed UUID. */
+export const uuidWriteValueZ: UUIDWriteValueZ = uuidWriteValueZSchema;
 export interface UUIDWriteValue extends z.infer<typeof uuidWriteValueZ> {}
 
-/** BytesWriteValue is fixed bytes. */
-export const bytesWriteValueZ = z.object({
+const bytesWriteValueZSchema = z.object({
   type: z.literal("bytes"),
   /** value is the base64 text of the value. */
   value: z.string(),
 });
+type BytesWriteValueZSchema = typeof bytesWriteValueZSchema;
+export interface BytesWriteValueZ extends BytesWriteValueZSchema {}
+/** BytesWriteValue is fixed bytes. */
+export const bytesWriteValueZ: BytesWriteValueZ = bytesWriteValueZSchema;
 export interface BytesWriteValue extends z.infer<typeof bytesWriteValueZ> {}
 
-/**
- * WriteValue is a fixed value that a write binding sends as its field. Its type is the
- * kind of the field.
- */
-export const writeValueZ = z.discriminatedUnion("type", [
+const writeValueZSchema = z.discriminatedUnion("type", [
   floatWriteValueZ,
   integerWriteValueZ,
   unsignedWriteValueZ,
@@ -252,6 +327,13 @@ export const writeValueZ = z.discriminatedUnion("type", [
   uuidWriteValueZ,
   bytesWriteValueZ,
 ]);
+type WriteValueZSchema = typeof writeValueZSchema;
+export interface WriteValueZ extends WriteValueZSchema {}
+/**
+ * WriteValue is a fixed value that a write binding sends as its field. Its type is the
+ * kind of the field.
+ */
+export const writeValueZ: WriteValueZ = writeValueZSchema;
 export type WriteValue =
   | FloatWriteValue
   | IntegerWriteValue
@@ -277,34 +359,46 @@ export const WRITE_VALUE_SCHEMAS: {
   bytes: bytesWriteValueZ,
 };
 
-/** IntegerRawValue is a signed integer. */
-export const integerRawValueZ = z.object({
+const integerRawValueZSchema = z.object({
   type: z.literal("integer"),
   /** value is the signed value. */
   value: payload.integerZ,
 });
+type IntegerRawValueZSchema = typeof integerRawValueZSchema;
+export interface IntegerRawValueZ extends IntegerRawValueZSchema {}
+/** IntegerRawValue is a signed integer. */
+export const integerRawValueZ: IntegerRawValueZ = integerRawValueZSchema;
 export interface IntegerRawValue extends z.infer<typeof integerRawValueZ> {}
 
-/** UnsignedRawValue is an unsigned integer. */
-export const unsignedRawValueZ = z.object({
+const unsignedRawValueZSchema = z.object({
   type: z.literal("unsigned"),
   /** value is the unsigned value. */
   value: payload.unsignedZ,
 });
+type UnsignedRawValueZSchema = typeof unsignedRawValueZSchema;
+export interface UnsignedRawValueZ extends UnsignedRawValueZSchema {}
+/** UnsignedRawValue is an unsigned integer. */
+export const unsignedRawValueZ: UnsignedRawValueZ = unsignedRawValueZSchema;
 export interface UnsignedRawValue extends z.infer<typeof unsignedRawValueZ> {}
 
 export const RAW_VALUE_TYPES = ["integer", "unsigned"] as const;
-export const rawValueTypeZ = z.enum(RAW_VALUE_TYPES);
+const rawValueTypeZSchema = z.enum(RAW_VALUE_TYPES);
+type RawValueTypeZSchema = typeof rawValueTypeZSchema;
+export interface RawValueTypeZ extends RawValueTypeZSchema {}
+export const rawValueTypeZ: RawValueTypeZ = rawValueTypeZSchema;
 export type RawValueType = z.infer<typeof rawValueTypeZ>;
 
+const rawValueZSchema = z.discriminatedUnion("type", [
+  integerRawValueZ,
+  unsignedRawValueZ,
+]);
+type RawValueZSchema = typeof rawValueZSchema;
+export interface RawValueZ extends RawValueZSchema {}
 /**
  * RawValue is a raw value of an integer binary field. It matches a decoded value that
  * is the same number, whatever its variant.
  */
-export const rawValueZ = z.discriminatedUnion("type", [
-  integerRawValueZ,
-  unsignedRawValueZ,
-]);
+export const rawValueZ: RawValueZ = rawValueZSchema;
 export type RawValue = IntegerRawValue | UnsignedRawValue;
 
 export const RAW_VALUE_SCHEMAS: {
@@ -314,53 +408,71 @@ export const RAW_VALUE_SCHEMAS: {
   unsigned: unsignedRawValueZ,
 };
 
-/** FloatJSONMatch matches a JSON number equal to a float. */
-export const floatJSONMatchZ = jsonBaseMatchZ.extend({
+const floatJSONMatchZSchema = jsonBaseMatchZ.extend({
   type: z.literal("float"),
   /** value is the float the value must equal. */
   value: payload.floatZ,
 });
+type FloatJSONMatchZSchema = typeof floatJSONMatchZSchema;
+export interface FloatJSONMatchZ extends FloatJSONMatchZSchema {}
+/** FloatJSONMatch matches a JSON number equal to a float. */
+export const floatJSONMatchZ: FloatJSONMatchZ = floatJSONMatchZSchema;
 export interface FloatJSONMatch extends z.infer<typeof floatJSONMatchZ> {}
 
-/** IntegerJSONMatch matches a JSON number equal to a signed integer. */
-export const integerJSONMatchZ = jsonBaseMatchZ.extend({
+const integerJSONMatchZSchema = jsonBaseMatchZ.extend({
   type: z.literal("integer"),
   /** value is the signed integer the value must equal. */
   value: payload.integerZ,
 });
+type IntegerJSONMatchZSchema = typeof integerJSONMatchZSchema;
+export interface IntegerJSONMatchZ extends IntegerJSONMatchZSchema {}
+/** IntegerJSONMatch matches a JSON number equal to a signed integer. */
+export const integerJSONMatchZ: IntegerJSONMatchZ = integerJSONMatchZSchema;
 export interface IntegerJSONMatch extends z.infer<typeof integerJSONMatchZ> {}
 
-/** UnsignedJSONMatch matches a JSON number equal to an unsigned integer. */
-export const unsignedJSONMatchZ = jsonBaseMatchZ.extend({
+const unsignedJSONMatchZSchema = jsonBaseMatchZ.extend({
   type: z.literal("unsigned"),
   /** value is the unsigned integer the value must equal. */
   value: payload.unsignedZ,
 });
+type UnsignedJSONMatchZSchema = typeof unsignedJSONMatchZSchema;
+export interface UnsignedJSONMatchZ extends UnsignedJSONMatchZSchema {}
+/** UnsignedJSONMatch matches a JSON number equal to an unsigned integer. */
+export const unsignedJSONMatchZ: UnsignedJSONMatchZ = unsignedJSONMatchZSchema;
 export interface UnsignedJSONMatch extends z.infer<typeof unsignedJSONMatchZ> {}
 
-/** StringJSONMatch matches an equal JSON string. */
-export const stringJSONMatchZ = jsonBaseMatchZ.extend({
+const stringJSONMatchZSchema = jsonBaseMatchZ.extend({
   type: z.literal("string"),
   /** value is the string the value must equal. */
   value: z.string(),
 });
+type StringJSONMatchZSchema = typeof stringJSONMatchZSchema;
+export interface StringJSONMatchZ extends StringJSONMatchZSchema {}
+/** StringJSONMatch matches an equal JSON string. */
+export const stringJSONMatchZ: StringJSONMatchZ = stringJSONMatchZSchema;
 export interface StringJSONMatch extends z.infer<typeof stringJSONMatchZ> {}
 
-/** BooleanJSONMatch matches an equal JSON boolean. */
-export const booleanJSONMatchZ = jsonBaseMatchZ.extend({
+const booleanJSONMatchZSchema = jsonBaseMatchZ.extend({
   type: z.literal("boolean"),
   /** value is the boolean the value must equal. */
   value: z.boolean(),
 });
+type BooleanJSONMatchZSchema = typeof booleanJSONMatchZSchema;
+export interface BooleanJSONMatchZ extends BooleanJSONMatchZSchema {}
+/** BooleanJSONMatch matches an equal JSON boolean. */
+export const booleanJSONMatchZ: BooleanJSONMatchZ = booleanJSONMatchZSchema;
 export interface BooleanJSONMatch extends z.infer<typeof booleanJSONMatchZ> {}
 
+const presentJSONMatchZSchema = jsonBaseMatchZ.extend({
+  type: z.literal("present"),
+});
+type PresentJSONMatchZSchema = typeof presentJSONMatchZSchema;
+export interface PresentJSONMatchZ extends PresentJSONMatchZSchema {}
 /**
  * PresentJSONMatch matches a document that holds a value other than null at the
  * pointer.
  */
-export const presentJSONMatchZ = jsonBaseMatchZ.extend({
-  type: z.literal("present"),
-});
+export const presentJSONMatchZ: PresentJSONMatchZ = presentJSONMatchZSchema;
 export interface PresentJSONMatch extends z.infer<typeof presentJSONMatchZ> {}
 
 export const JSON_MATCH_TYPES = [
@@ -371,11 +483,13 @@ export const JSON_MATCH_TYPES = [
   "boolean",
   "present",
 ] as const;
-export const jsonMatchTypeZ = z.enum(JSON_MATCH_TYPES);
+const jsonMatchTypeZSchema = z.enum(JSON_MATCH_TYPES);
+type JSONMatchTypeZSchema = typeof jsonMatchTypeZSchema;
+export interface JSONMatchTypeZ extends JSONMatchTypeZSchema {}
+export const jsonMatchTypeZ: JSONMatchTypeZ = jsonMatchTypeZSchema;
 export type JSONMatchType = z.infer<typeof jsonMatchTypeZ>;
 
-/** JSONMatch selects the JSON documents that belong to a message. */
-export const jsonMatchZ = z.discriminatedUnion("type", [
+const jsonMatchZSchema = z.discriminatedUnion("type", [
   floatJSONMatchZ,
   integerJSONMatchZ,
   unsignedJSONMatchZ,
@@ -383,6 +497,10 @@ export const jsonMatchZ = z.discriminatedUnion("type", [
   booleanJSONMatchZ,
   presentJSONMatchZ,
 ]);
+type JSONMatchZSchema = typeof jsonMatchZSchema;
+export interface JSONMatchZ extends JSONMatchZSchema {}
+/** JSONMatch selects the JSON documents that belong to a message. */
+export const jsonMatchZ: JSONMatchZ = jsonMatchZSchema;
 export type JSONMatch =
   | FloatJSONMatch
   | IntegerJSONMatch
@@ -402,28 +520,29 @@ export const JSON_MATCH_SCHEMAS: {
   present: presentJSONMatchZ,
 };
 
-/** DelimitedFraming ends each frame with a delimiter. */
-export const delimitedFramingZ = z.object({
+const delimitedFramingZSchema = z.object({
   type: z.literal("delimited"),
   /** delimiter is the text whose UTF-8 bytes end each frame. */
   delimiter: z.string().min(1, "Delimiter is required").default("\n"),
 });
+type DelimitedFramingZSchema = typeof delimitedFramingZSchema;
+export interface DelimitedFramingZ extends DelimitedFramingZSchema {}
+/** DelimitedFraming ends each frame with a delimiter. */
+export const delimitedFramingZ: DelimitedFramingZ = delimitedFramingZSchema;
 export interface DelimitedFraming extends z.infer<typeof delimitedFramingZ> {}
 
-/** FixedFraming splits the stream into frames of one length. */
-export const fixedFramingZ = z.object({
+const fixedFramingZSchema = z.object({
   type: z.literal("fixed"),
   /** length is the number of bytes in each frame, from 1 to 65536. */
   length: z.uint32().min(1).max(65536).default(1),
 });
+type FixedFramingZSchema = typeof fixedFramingZSchema;
+export interface FixedFramingZ extends FixedFramingZSchema {}
+/** FixedFraming splits the stream into frames of one length. */
+export const fixedFramingZ: FixedFramingZ = fixedFramingZSchema;
 export interface FixedFraming extends z.infer<typeof fixedFramingZ> {}
 
-/**
- * SyncFraming starts each frame with a sync sequence and a length field. A frame that
- * the task reads starts at the sync sequence and has no checksum, so the message layout
- * of an ICD can hold the header fields.
- */
-export const syncFramingZ = z.object({
+const syncFramingZSchema = z.object({
   type: z.literal("sync"),
   /** sync is the byte sequence that starts each frame. */
   sync: binary.bytesZ.check(zod.minBytes(1, { label: "Sync" })),
@@ -446,38 +565,58 @@ export const syncFramingZ = z.object({
    */
   maxLength: z.uint32().min(1).max(65536).default(65536),
 });
+type SyncFramingZSchema = typeof syncFramingZSchema;
+export interface SyncFramingZ extends SyncFramingZSchema {}
+/**
+ * SyncFraming starts each frame with a sync sequence and a length field. A frame that
+ * the task reads starts at the sync sequence and has no checksum, so the message layout
+ * of an ICD can hold the header fields.
+ */
+export const syncFramingZ: SyncFramingZ = syncFramingZSchema;
 export interface SyncFraming extends z.infer<typeof syncFramingZ> {}
 
+const cobsFramingZSchema = z.object({
+  type: z.literal("cobs"),
+});
+type CobsFramingZSchema = typeof cobsFramingZSchema;
+export interface CobsFramingZ extends CobsFramingZSchema {}
 /**
  * CobsFraming stuffs each frame with consistent overhead byte stuffing (COBS) and ends
  * it with a zero byte.
  */
-export const cobsFramingZ = z.object({
-  type: z.literal("cobs"),
-});
+export const cobsFramingZ: CobsFramingZ = cobsFramingZSchema;
 export interface CobsFraming extends z.infer<typeof cobsFramingZ> {}
 
+const slipFramingZSchema = z.object({
+  type: z.literal("slip"),
+});
+type SlipFramingZSchema = typeof slipFramingZSchema;
+export interface SlipFramingZ extends SlipFramingZSchema {}
 /**
  * SlipFraming escapes each frame with the serial line internet protocol (SLIP, RFC
  * 1055) and ends it with an END byte.
  */
-export const slipFramingZ = z.object({
-  type: z.literal("slip"),
-});
+export const slipFramingZ: SlipFramingZ = slipFramingZSchema;
 export interface SlipFraming extends z.infer<typeof slipFramingZ> {}
 
 export const FRAMING_TYPES = ["delimited", "fixed", "sync", "cobs", "slip"] as const;
-export const framingTypeZ = z.enum(FRAMING_TYPES);
+const framingTypeZSchema = z.enum(FRAMING_TYPES);
+type FramingTypeZSchema = typeof framingTypeZSchema;
+export interface FramingTypeZ extends FramingTypeZSchema {}
+export const framingTypeZ: FramingTypeZ = framingTypeZSchema;
 export type FramingType = z.infer<typeof framingTypeZ>;
 
-/** Framing splits a byte stream into frames. The type field selects how. */
-export const framingZ = z.discriminatedUnion("type", [
+const framingZSchema = z.discriminatedUnion("type", [
   delimitedFramingZ,
   fixedFramingZ,
   syncFramingZ,
   cobsFramingZ,
   slipFramingZ,
 ]);
+type FramingZSchema = typeof framingZSchema;
+export interface FramingZ extends FramingZSchema {}
+/** Framing splits a byte stream into frames. The type field selects how. */
+export const framingZ: FramingZ = framingZSchema;
 export type Framing =
   DelimitedFraming | FixedFraming | SyncFraming | CobsFraming | SlipFraming;
 
@@ -490,9 +629,7 @@ export const FRAMING_SCHEMAS: {
   cobs: cobsFramingZ,
   slip: slipFramingZ,
 };
-
-/** States links a field to an enumeration and spells its entries for a device. */
-export const statesZ = z.object({
+const statesZSchema = z.object({
   /** enumeration is the enumeration whose entries the field holds. */
   enumeration: enumeration.keyZ,
   /**
@@ -504,17 +641,23 @@ export const statesZ = z.object({
     .check(zod.uniqueBy<Word, "text">("text", () => "must be unique"))
     .default(() => []),
 });
+type StatesZSchema = typeof statesZSchema;
+export interface StatesZ extends StatesZSchema {}
+/** States links a field to an enumeration and spells its entries for a device. */
+export const statesZ: StatesZ = statesZSchema;
 export interface States extends z.infer<typeof statesZ> {}
-
-/**
- * ShapesResponse holds the documents of a request and the shapes of its JSON documents.
- */
-export const shapesResponseZ = z.object({
+const shapesResponseZSchema = z.object({
   /** samples are the documents as a person reads them, in the order of the request. */
   samples: sampleZ.array().default(() => []),
   /** shapes are the shapes of the JSON documents. */
   shapes: json.shapeZ.array().default(() => []),
 });
+type ShapesResponseZSchema = typeof shapesResponseZSchema;
+export interface ShapesResponseZ extends ShapesResponseZSchema {}
+/**
+ * ShapesResponse holds the documents of a request and the shapes of its JSON documents.
+ */
+export const shapesResponseZ: ShapesResponseZ = shapesResponseZSchema;
 export interface ShapesResponse extends z.infer<typeof shapesResponseZ> {}
 
 /** Where is a filter that selects ICDs. */
@@ -531,18 +674,18 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/** Cursor is a position in an order of icds: the sort value and the key of a icd. */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the icd at the position. */
   key: keyZ,
   /** name is the name of the icd at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/** Cursor is a position in an order of icds: the sort value and the key of a icd. */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/** BaseField carries the parts every message field shares. */
-export const baseFieldZ = z.object({
+const baseFieldZSchema = z.object({
   /** key is the unique identifier for the field within its message. */
   key: fieldKeyZ.default(uuid.create),
   /** name is the name of the field, unique within its message. */
@@ -564,10 +707,12 @@ export const baseFieldZ = z.object({
    */
   max: z.number().optional(),
 });
+type BaseFieldZSchema = typeof baseFieldZSchema;
+export interface BaseFieldZ extends BaseFieldZSchema {}
+/** BaseField carries the parts every message field shares. */
+export const baseFieldZ: BaseFieldZ = baseFieldZSchema;
 export interface BaseField extends z.infer<typeof baseFieldZ> {}
-
-/** ReadBinding writes the value of one message field to a channel. */
-export const readBindingZ = z.object({
+const readBindingZSchema = z.object({
   /** field is the key of the message field to read. */
   field: fieldKeyZ,
   /** channel is the channel the value of the field is written to. */
@@ -577,19 +722,24 @@ export const readBindingZ = z.object({
    * Absent takes the default of the field's kind. The Core ignores it once the channel
    * exists.
    */
-  dataType: z.string().optional(),
+  dataType: zod.nullToUndefined(z.string()),
 });
+type ReadBindingZSchema = typeof readBindingZSchema;
+export interface ReadBindingZ extends ReadBindingZSchema {}
+/** ReadBinding writes the value of one message field to a channel. */
+export const readBindingZ: ReadBindingZ = readBindingZSchema;
 export interface ReadBinding extends z.infer<typeof readBindingZ> {}
-
-/** WriteBaseBinding carries the parts every write binding shares. */
-export const writeBaseBindingZ = z.object({
+const writeBaseBindingZSchema = z.object({
   /** field is the key of the message field to fill. */
   field: fieldKeyZ,
 });
+type WriteBaseBindingZSchema = typeof writeBaseBindingZSchema;
+export interface WriteBaseBindingZ extends WriteBaseBindingZSchema {}
+/** WriteBaseBinding carries the parts every write binding shares. */
+export const writeBaseBindingZ: WriteBaseBindingZ = writeBaseBindingZSchema;
 export interface WriteBaseBinding extends z.infer<typeof writeBaseBindingZ> {}
 
-/** CANIdentifier matches a CAN frame by arbitration identifier. */
-export const canIdentifierZ = z.object({
+const canIdentifierZSchema = z.object({
   type: z.literal("can"),
   /** id is the CAN arbitration identifier. */
   id: z.uint32().default(0),
@@ -605,27 +755,40 @@ export const canIdentifierZ = z.object({
    */
   mask: z.uint32().optional(),
 });
+type CANIdentifierZSchema = typeof canIdentifierZSchema;
+export interface CANIdentifierZ extends CANIdentifierZSchema {}
+/** CANIdentifier matches a CAN frame by arbitration identifier. */
+export const canIdentifierZ: CANIdentifierZ = canIdentifierZSchema;
 export interface CANIdentifier extends z.infer<typeof canIdentifierZ> {}
 
-/** FieldIdentifier matches a binary frame by the raw value of one of its fields. */
-export const fieldIdentifierZ = z.object({
+const fieldIdentifierZSchema = z.object({
   type: z.literal("field"),
   /** field is the key of the message field that holds the identifier. */
   field: fieldKeyZ,
   /** value is the raw value the field must hold. */
   value: rawValueZ,
 });
+type FieldIdentifierZSchema = typeof fieldIdentifierZSchema;
+export interface FieldIdentifierZ extends FieldIdentifierZSchema {}
+/** FieldIdentifier matches a binary frame by the raw value of one of its fields. */
+export const fieldIdentifierZ: FieldIdentifierZ = fieldIdentifierZSchema;
 export interface FieldIdentifier extends z.infer<typeof fieldIdentifierZ> {}
 
 export const IDENTIFIER_TYPES = ["can", "field"] as const;
-export const identifierTypeZ = z.enum(IDENTIFIER_TYPES);
+const identifierTypeZSchema = z.enum(IDENTIFIER_TYPES);
+type IdentifierTypeZSchema = typeof identifierTypeZSchema;
+export interface IdentifierTypeZ extends IdentifierTypeZSchema {}
+export const identifierTypeZ: IdentifierTypeZ = identifierTypeZSchema;
 export type IdentifierType = z.infer<typeof identifierTypeZ>;
 
-/** Identifier selects which frames on a bus belong to a binary message. */
-export const identifierZ = z.discriminatedUnion("type", [
+const identifierZSchema = z.discriminatedUnion("type", [
   canIdentifierZ,
   fieldIdentifierZ,
 ]);
+type IdentifierZSchema = typeof identifierZSchema;
+export interface IdentifierZ extends IdentifierZSchema {}
+/** Identifier selects which frames on a bus belong to a binary message. */
+export const identifierZ: IdentifierZ = identifierZSchema;
 export type Identifier = CANIdentifier | FieldIdentifier;
 
 export const IDENTIFIER_SCHEMAS: {
@@ -634,9 +797,7 @@ export const IDENTIFIER_SCHEMAS: {
   can: canIdentifierZ,
   field: fieldIdentifierZ,
 };
-
-/** RetrieveRequest is a request to retrieve icds. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the icds that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the icds. An absent order returns them in no set order. */
@@ -646,19 +807,29 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeUses includes the uses of each record. */
   includeUses: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve icds. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
-export const textBaseFieldZ = baseFieldZ.extend({
+const textBaseFieldZSchema = baseFieldZ.extend({
   default: payload.floatZ.optional(),
 });
+type TextBaseFieldZSchema = typeof textBaseFieldZSchema;
+export interface TextBaseFieldZ extends TextBaseFieldZSchema {}
+export const textBaseFieldZ: TextBaseFieldZ = textBaseFieldZSchema;
 export interface TextBaseField extends z.infer<typeof textBaseFieldZ> {}
 
-export const jsonBaseFieldZ = baseFieldZ.extend({
+const jsonBaseFieldZSchema = baseFieldZ.extend({
   pointer: z.string().default(""),
 });
+type JSONBaseFieldZSchema = typeof jsonBaseFieldZSchema;
+export interface JSONBaseFieldZ extends JSONBaseFieldZSchema {}
+export const jsonBaseFieldZ: JSONBaseFieldZ = jsonBaseFieldZSchema;
 export interface JSONBaseField extends z.infer<typeof jsonBaseFieldZ> {}
 
-export const binaryBaseFieldZ = baseFieldZ.extend({
+const binaryBaseFieldZSchema = baseFieldZ.extend({
   startBit: zod.uint16.default(0),
   bitLength: zod.uint8.min(1).max(64).default(8),
   byteOrder: byteOrderZ.default("little_endian"),
@@ -668,24 +839,28 @@ export const binaryBaseFieldZ = baseFieldZ.extend({
     .array()
     .default(() => []),
 });
+type BinaryBaseFieldZSchema = typeof binaryBaseFieldZSchema;
+export interface BinaryBaseFieldZ extends BinaryBaseFieldZSchema {}
+export const binaryBaseFieldZ: BinaryBaseFieldZ = binaryBaseFieldZSchema;
 export interface BinaryBaseField extends z.infer<typeof binaryBaseFieldZ> {}
-
-/** ReadMessage reads one message of an ICD. */
-export const readMessageZ = z.object({
+const readMessageZSchema = z.object({
   /** message is the key of the ICD message to read. */
   message: messageKeyZ,
   /**
    * index is the key of the field whose channel indexes the others. Absent when the
    * task stamps samples on arrival, or with the timestamp of the Kafka record.
    */
-  index: fieldKeyZ.optional(),
+  index: zod.nullToUndefined(fieldKeyZ),
   /** bindings are the fields the task reads. A field with no binding is not read. */
   bindings: readBindingZ.array().default(() => []),
 });
+type ReadMessageZSchema = typeof readMessageZSchema;
+export interface ReadMessageZ extends ReadMessageZSchema {}
+/** ReadMessage reads one message of an ICD. */
+export const readMessageZ: ReadMessageZ = readMessageZSchema;
 export interface ReadMessage extends z.infer<typeof readMessageZ> {}
 
-/** ChannelWriteBinding fills a field with the values of a command channel. */
-export const channelWriteBindingZ = writeBaseBindingZ.extend({
+const channelWriteBindingZSchema = writeBaseBindingZ.extend({
   type: z.literal("channel"),
   /**
    * channel is the command channel whose values the field sends. 0 means that a client
@@ -697,27 +872,40 @@ export const channelWriteBindingZ = writeBaseBindingZ.extend({
    * field. Absent takes float64 for a scaled field and the default of the field's kind
    * for any other. The Core ignores it once the channel exists.
    */
-  dataType: z.string().optional(),
+  dataType: zod.nullToUndefined(z.string()),
 });
+type ChannelWriteBindingZSchema = typeof channelWriteBindingZSchema;
+export interface ChannelWriteBindingZ extends ChannelWriteBindingZSchema {}
+/** ChannelWriteBinding fills a field with the values of a command channel. */
+export const channelWriteBindingZ: ChannelWriteBindingZ = channelWriteBindingZSchema;
 export interface ChannelWriteBinding extends z.infer<typeof channelWriteBindingZ> {}
 
-/** ValueWriteBinding fills a field with a fixed value. */
-export const valueWriteBindingZ = writeBaseBindingZ.extend({
+const valueWriteBindingZSchema = writeBaseBindingZ.extend({
   type: z.literal("value"),
   /** value is the fixed value that the field sends. */
   value: writeValueZ,
 });
+type ValueWriteBindingZSchema = typeof valueWriteBindingZSchema;
+export interface ValueWriteBindingZ extends ValueWriteBindingZSchema {}
+/** ValueWriteBinding fills a field with a fixed value. */
+export const valueWriteBindingZ: ValueWriteBindingZ = valueWriteBindingZSchema;
 export interface ValueWriteBinding extends z.infer<typeof valueWriteBindingZ> {}
 
 export const WRITE_BINDING_TYPES = ["channel", "value"] as const;
-export const writeBindingTypeZ = z.enum(WRITE_BINDING_TYPES);
+const writeBindingTypeZSchema = z.enum(WRITE_BINDING_TYPES);
+type WriteBindingTypeZSchema = typeof writeBindingTypeZSchema;
+export interface WriteBindingTypeZ extends WriteBindingTypeZSchema {}
+export const writeBindingTypeZ: WriteBindingTypeZ = writeBindingTypeZSchema;
 export type WriteBindingType = z.infer<typeof writeBindingTypeZ>;
 
-/** WriteBinding fills one message field with a command channel or a fixed value. */
-export const writeBindingZ = z.discriminatedUnion("type", [
+const writeBindingZSchema = z.discriminatedUnion("type", [
   channelWriteBindingZ,
   valueWriteBindingZ,
 ]);
+type WriteBindingZSchema = typeof writeBindingZSchema;
+export interface WriteBindingZ extends WriteBindingZSchema {}
+/** WriteBinding fills one message field with a command channel or a fixed value. */
+export const writeBindingZ: WriteBindingZ = writeBindingZSchema;
 export type WriteBinding = ChannelWriteBinding | ValueWriteBinding;
 
 export const WRITE_BINDING_SCHEMAS: {
@@ -727,33 +915,45 @@ export const WRITE_BINDING_SCHEMAS: {
   value: valueWriteBindingZ,
 };
 
-/** DelimitedTextField is a field read from one item of a delimited text line. */
-export const delimitedTextFieldZ = textBaseFieldZ.extend({
+const delimitedTextFieldZSchema = textBaseFieldZ.extend({
   encoding: z.literal("delimited"),
   /** position is the zero-based item index after splitting on the delimiter. */
   position: z.uint32().default(0),
 });
+type DelimitedTextFieldZSchema = typeof delimitedTextFieldZSchema;
+export interface DelimitedTextFieldZ extends DelimitedTextFieldZSchema {}
+/** DelimitedTextField is a field read from one item of a delimited text line. */
+export const delimitedTextFieldZ: DelimitedTextFieldZ = delimitedTextFieldZSchema;
 export interface DelimitedTextField extends z.infer<typeof delimitedTextFieldZ> {}
 
-/** TaggedTextField is a field read from the text that follows a tag. */
-export const taggedTextFieldZ = textBaseFieldZ.extend({
+const taggedTextFieldZSchema = textBaseFieldZ.extend({
   encoding: z.literal("tagged"),
   /** tag is the text that comes just before the value in the line. */
   tag: z.string(),
 });
+type TaggedTextFieldZSchema = typeof taggedTextFieldZSchema;
+export interface TaggedTextFieldZ extends TaggedTextFieldZSchema {}
+/** TaggedTextField is a field read from the text that follows a tag. */
+export const taggedTextFieldZ: TaggedTextFieldZ = taggedTextFieldZSchema;
 export interface TaggedTextField extends z.infer<typeof taggedTextFieldZ> {}
 
 export const TEXT_FIELD_TYPES = ["delimited", "tagged"] as const;
-export const textFieldTypeZ = z.enum(TEXT_FIELD_TYPES);
+const textFieldTypeZSchema = z.enum(TEXT_FIELD_TYPES);
+type TextFieldTypeZSchema = typeof textFieldTypeZSchema;
+export interface TextFieldTypeZ extends TextFieldTypeZSchema {}
+export const textFieldTypeZ: TextFieldTypeZ = textFieldTypeZSchema;
 export type TextFieldType = z.infer<typeof textFieldTypeZ>;
 
-/**
- * TextField is a field read from a text line. With no default, a write needs a channel.
- */
-export const textFieldZ = z.discriminatedUnion("encoding", [
+const textFieldZSchema = z.discriminatedUnion("encoding", [
   delimitedTextFieldZ,
   taggedTextFieldZ,
 ]);
+type TextFieldZSchema = typeof textFieldZSchema;
+export interface TextFieldZ extends TextFieldZSchema {}
+/**
+ * TextField is a field read from a text line. With no default, a write needs a channel.
+ */
+export const textFieldZ: TextFieldZ = textFieldZSchema;
 export type TextField = DelimitedTextField | TaggedTextField;
 
 export const TEXT_FIELD_SCHEMAS: {
@@ -763,8 +963,7 @@ export const TEXT_FIELD_SCHEMAS: {
   tagged: taggedTextFieldZ,
 };
 
-/** FloatJSONField is a JSON number read as a float. */
-export const floatJSONFieldZ = jsonBaseFieldZ.extend({
+const floatJSONFieldZSchema = jsonBaseFieldZ.extend({
   type: z.literal("float"),
   /** states links the field to an enumeration. */
   states: statesZ.optional(),
@@ -775,10 +974,13 @@ export const floatJSONFieldZ = jsonBaseFieldZ.extend({
    */
   default: payload.floatZ.optional(),
 });
+type FloatJSONFieldZSchema = typeof floatJSONFieldZSchema;
+export interface FloatJSONFieldZ extends FloatJSONFieldZSchema {}
+/** FloatJSONField is a JSON number read as a float. */
+export const floatJSONFieldZ: FloatJSONFieldZ = floatJSONFieldZSchema;
 export interface FloatJSONField extends z.infer<typeof floatJSONFieldZ> {}
 
-/** IntegerJSONField is a JSON number read as a signed integer. */
-export const integerJSONFieldZ = jsonBaseFieldZ.extend({
+const integerJSONFieldZSchema = jsonBaseFieldZ.extend({
   type: z.literal("integer"),
   /** states links the field to an enumeration. */
   states: statesZ.optional(),
@@ -789,10 +991,13 @@ export const integerJSONFieldZ = jsonBaseFieldZ.extend({
    */
   default: payload.integerZ.optional(),
 });
+type IntegerJSONFieldZSchema = typeof integerJSONFieldZSchema;
+export interface IntegerJSONFieldZ extends IntegerJSONFieldZSchema {}
+/** IntegerJSONField is a JSON number read as a signed integer. */
+export const integerJSONFieldZ: IntegerJSONFieldZ = integerJSONFieldZSchema;
 export interface IntegerJSONField extends z.infer<typeof integerJSONFieldZ> {}
 
-/** UnsignedJSONField is a JSON number read as an unsigned integer. */
-export const unsignedJSONFieldZ = jsonBaseFieldZ.extend({
+const unsignedJSONFieldZSchema = jsonBaseFieldZ.extend({
   type: z.literal("unsigned"),
   /** states links the field to an enumeration. */
   states: statesZ.optional(),
@@ -803,40 +1008,52 @@ export const unsignedJSONFieldZ = jsonBaseFieldZ.extend({
    */
   default: payload.unsignedZ.optional(),
 });
+type UnsignedJSONFieldZSchema = typeof unsignedJSONFieldZSchema;
+export interface UnsignedJSONFieldZ extends UnsignedJSONFieldZSchema {}
+/** UnsignedJSONField is a JSON number read as an unsigned integer. */
+export const unsignedJSONFieldZ: UnsignedJSONFieldZ = unsignedJSONFieldZSchema;
 export interface UnsignedJSONField extends z.infer<typeof unsignedJSONFieldZ> {}
 
-/** StringJSONField is a JSON string. */
-export const stringJSONFieldZ = jsonBaseFieldZ.extend({
+const stringJSONFieldZSchema = jsonBaseFieldZ.extend({
   type: z.literal("string"),
   /** enumValues maps text labels in the document to values. */
   enumValues: payload.stringEntryZ.array().default(() => []),
   /** default is the value when a read finds none or no channel is bound. */
   default: z.string().optional(),
 });
+type StringJSONFieldZSchema = typeof stringJSONFieldZSchema;
+export interface StringJSONFieldZ extends StringJSONFieldZSchema {}
+/** StringJSONField is a JSON string. */
+export const stringJSONFieldZ: StringJSONFieldZ = stringJSONFieldZSchema;
 export interface StringJSONField extends z.infer<typeof stringJSONFieldZ> {}
 
-/** BooleanJSONField is a JSON boolean. */
-export const booleanJSONFieldZ = jsonBaseFieldZ.extend({
+const booleanJSONFieldZSchema = jsonBaseFieldZ.extend({
   type: z.literal("boolean"),
   /** states links the field to an enumeration. */
   states: statesZ.optional(),
   /** default is the value when a read finds none or no channel is bound. */
   default: z.boolean().optional(),
 });
+type BooleanJSONFieldZSchema = typeof booleanJSONFieldZSchema;
+export interface BooleanJSONFieldZ extends BooleanJSONFieldZSchema {}
+/** BooleanJSONField is a JSON boolean. */
+export const booleanJSONFieldZ: BooleanJSONFieldZ = booleanJSONFieldZSchema;
 export interface BooleanJSONField extends z.infer<typeof booleanJSONFieldZ> {}
 
-/** TimestampJSONField is a timestamp held in a JSON number or string. */
-export const timestampJSONFieldZ = jsonBaseFieldZ.extend({
+const timestampJSONFieldZSchema = jsonBaseFieldZ.extend({
   type: z.literal("timestamp"),
   /** timeFormat is the encoding of the timestamp. */
   timeFormat: payload.timeFormatZ,
   /** default is the value when a read finds none or no channel is bound. */
   default: zod.nullToUndefined(timestampDefaultZ),
 });
+type TimestampJSONFieldZSchema = typeof timestampJSONFieldZSchema;
+export interface TimestampJSONFieldZ extends TimestampJSONFieldZSchema {}
+/** TimestampJSONField is a timestamp held in a JSON number or string. */
+export const timestampJSONFieldZ: TimestampJSONFieldZ = timestampJSONFieldZSchema;
 export interface TimestampJSONField extends z.infer<typeof timestampJSONFieldZ> {}
 
-/** JSONJSONField is any JSON value. */
-export const jsonJSONFieldZ = jsonBaseFieldZ.extend({
+const jsonJSONFieldZSchema = jsonBaseFieldZ.extend({
   type: z.literal("json"),
   /**
    * default is the JSON text of the value when a read finds none or no channel is
@@ -844,18 +1061,24 @@ export const jsonJSONFieldZ = jsonBaseFieldZ.extend({
    */
   default: z.string().optional(),
 });
+type JSONJSONFieldZSchema = typeof jsonJSONFieldZSchema;
+export interface JSONJSONFieldZ extends JSONJSONFieldZSchema {}
+/** JSONJSONField is any JSON value. */
+export const jsonJSONFieldZ: JSONJSONFieldZ = jsonJSONFieldZSchema;
 export interface JSONJSONField extends z.infer<typeof jsonJSONFieldZ> {}
 
-/** UUIDJSONField is a UUID held in a JSON string. */
-export const uuidJSONFieldZ = jsonBaseFieldZ.extend({
+const uuidJSONFieldZSchema = jsonBaseFieldZ.extend({
   type: z.literal("uuid"),
   /** default is the value when a read finds none or no channel is bound. */
   default: zod.nullToUndefined(uuidDefaultZ),
 });
+type UUIDJSONFieldZSchema = typeof uuidJSONFieldZSchema;
+export interface UUIDJSONFieldZ extends UUIDJSONFieldZSchema {}
+/** UUIDJSONField is a UUID held in a JSON string. */
+export const uuidJSONFieldZ: UUIDJSONFieldZ = uuidJSONFieldZSchema;
 export interface UUIDJSONField extends z.infer<typeof uuidJSONFieldZ> {}
 
-/** BytesJSONField is base64 text held in a JSON string. */
-export const bytesJSONFieldZ = jsonBaseFieldZ.extend({
+const bytesJSONFieldZSchema = jsonBaseFieldZ.extend({
   type: z.literal("bytes"),
   /**
    * default is the base64 text of the value when a read finds none or no channel is
@@ -863,13 +1086,13 @@ export const bytesJSONFieldZ = jsonBaseFieldZ.extend({
    */
   default: z.string().optional(),
 });
+type BytesJSONFieldZSchema = typeof bytesJSONFieldZSchema;
+export interface BytesJSONFieldZ extends BytesJSONFieldZSchema {}
+/** BytesJSONField is base64 text held in a JSON string. */
+export const bytesJSONFieldZ: BytesJSONFieldZ = bytesJSONFieldZSchema;
 export interface BytesJSONField extends z.infer<typeof bytesJSONFieldZ> {}
 
-/**
- * JSONField is a field read from a JSON document. With no default, or a now or random
- * default, a read needs its value. With no default, a write needs a channel.
- */
-export const jsonFieldZ = z.discriminatedUnion("type", [
+const jsonFieldZSchema = z.discriminatedUnion("type", [
   floatJSONFieldZ,
   integerJSONFieldZ,
   unsignedJSONFieldZ,
@@ -880,6 +1103,13 @@ export const jsonFieldZ = z.discriminatedUnion("type", [
   uuidJSONFieldZ,
   bytesJSONFieldZ,
 ]);
+type JSONFieldZSchema = typeof jsonFieldZSchema;
+export interface JSONFieldZ extends JSONFieldZSchema {}
+/**
+ * JSONField is a field read from a JSON document. With no default, or a now or random
+ * default, a read needs its value. With no default, a write needs a channel.
+ */
+export const jsonFieldZ: JSONFieldZ = jsonFieldZSchema;
 export type JSONField =
   | FloatJSONField
   | IntegerJSONField
@@ -905,10 +1135,7 @@ export const JSON_FIELD_SCHEMAS: {
   bytes: bytesJSONFieldZ,
 };
 
-/**
- * FloatBinaryField is a field whose raw bits are an IEEE 754 float of 32 or 64 bits.
- */
-export const floatBinaryFieldZ = binaryBaseFieldZ.extend({
+const floatBinaryFieldZSchema = binaryBaseFieldZ.extend({
   kind: z.literal("float"),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
@@ -916,10 +1143,15 @@ export const floatBinaryFieldZ = binaryBaseFieldZ.extend({
    */
   default: payload.floatZ.optional(),
 });
+type FloatBinaryFieldZSchema = typeof floatBinaryFieldZSchema;
+export interface FloatBinaryFieldZ extends FloatBinaryFieldZSchema {}
+/**
+ * FloatBinaryField is a field whose raw bits are an IEEE 754 float of 32 or 64 bits.
+ */
+export const floatBinaryFieldZ: FloatBinaryFieldZ = floatBinaryFieldZSchema;
 export interface FloatBinaryField extends z.infer<typeof floatBinaryFieldZ> {}
 
-/** IntegerBinaryField is a field whose raw bits are a two's complement integer. */
-export const integerBinaryFieldZ = binaryBaseFieldZ.extend({
+const integerBinaryFieldZSchema = binaryBaseFieldZ.extend({
   kind: z.literal("integer"),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
@@ -927,10 +1159,13 @@ export const integerBinaryFieldZ = binaryBaseFieldZ.extend({
    */
   default: payload.integerZ.optional(),
 });
+type IntegerBinaryFieldZSchema = typeof integerBinaryFieldZSchema;
+export interface IntegerBinaryFieldZ extends IntegerBinaryFieldZSchema {}
+/** IntegerBinaryField is a field whose raw bits are a two's complement integer. */
+export const integerBinaryFieldZ: IntegerBinaryFieldZ = integerBinaryFieldZSchema;
 export interface IntegerBinaryField extends z.infer<typeof integerBinaryFieldZ> {}
 
-/** UnsignedBinaryField is a field whose raw bits are an unsigned integer. */
-export const unsignedBinaryFieldZ = binaryBaseFieldZ.extend({
+const unsignedBinaryFieldZSchema = binaryBaseFieldZ.extend({
   kind: z.literal("unsigned"),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
@@ -938,21 +1173,31 @@ export const unsignedBinaryFieldZ = binaryBaseFieldZ.extend({
    */
   default: payload.unsignedZ.optional(),
 });
+type UnsignedBinaryFieldZSchema = typeof unsignedBinaryFieldZSchema;
+export interface UnsignedBinaryFieldZ extends UnsignedBinaryFieldZSchema {}
+/** UnsignedBinaryField is a field whose raw bits are an unsigned integer. */
+export const unsignedBinaryFieldZ: UnsignedBinaryFieldZ = unsignedBinaryFieldZSchema;
 export interface UnsignedBinaryField extends z.infer<typeof unsignedBinaryFieldZ> {}
 
 export const BINARY_FIELD_TYPES = ["float", "integer", "unsigned"] as const;
-export const binaryFieldTypeZ = z.enum(BINARY_FIELD_TYPES);
+const binaryFieldTypeZSchema = z.enum(BINARY_FIELD_TYPES);
+type BinaryFieldTypeZSchema = typeof binaryFieldTypeZSchema;
+export interface BinaryFieldTypeZ extends BinaryFieldTypeZSchema {}
+export const binaryFieldTypeZ: BinaryFieldTypeZ = binaryFieldTypeZSchema;
 export type BinaryFieldType = z.infer<typeof binaryFieldTypeZ>;
 
-/**
- * BinaryField is a field read from a bit range of a binary payload. With no default, a
- * write needs a channel.
- */
-export const binaryFieldZ = z.discriminatedUnion("kind", [
+const binaryFieldZSchema = z.discriminatedUnion("kind", [
   floatBinaryFieldZ,
   integerBinaryFieldZ,
   unsignedBinaryFieldZ,
 ]);
+type BinaryFieldZSchema = typeof binaryFieldZSchema;
+export interface BinaryFieldZ extends BinaryFieldZSchema {}
+/**
+ * BinaryField is a field read from a bit range of a binary payload. With no default, a
+ * write needs a channel.
+ */
+export const binaryFieldZ: BinaryFieldZ = binaryFieldZSchema;
 export type BinaryField = FloatBinaryField | IntegerBinaryField | UnsignedBinaryField;
 
 export const BINARY_FIELD_SCHEMAS: {
@@ -962,9 +1207,7 @@ export const BINARY_FIELD_SCHEMAS: {
   integer: integerBinaryFieldZ,
   unsigned: unsignedBinaryFieldZ,
 };
-
-/** WriteMessage sends one message of an ICD. */
-export const writeMessageZ = z.object({
+const writeMessageZSchema = z.object({
   /** message is the key of the ICD message to send. */
   message: messageKeyZ,
   /**
@@ -973,10 +1216,13 @@ export const writeMessageZ = z.object({
    */
   bindings: writeBindingZ.array().default(() => []),
 });
+type WriteMessageZSchema = typeof writeMessageZSchema;
+export interface WriteMessageZ extends WriteMessageZSchema {}
+/** WriteMessage sends one message of an ICD. */
+export const writeMessageZ: WriteMessageZ = writeMessageZSchema;
 export interface WriteMessage extends z.infer<typeof writeMessageZ> {}
 
-/** BinaryPayload is a payload of raw bytes. */
-export const binaryPayloadZ = z.object({
+const binaryPayloadZSchema = z.object({
   format: z.literal("binary"),
   /** length is the payload length in bytes. When absent the length is variable. */
   length: zod.uint16.optional(),
@@ -988,10 +1234,13 @@ export const binaryPayloadZ = z.object({
   /** fields are the values the payload carries. */
   fields: binaryFieldZ.array().default(() => []),
 });
+type BinaryPayloadZSchema = typeof binaryPayloadZSchema;
+export interface BinaryPayloadZ extends BinaryPayloadZSchema {}
+/** BinaryPayload is a payload of raw bytes. */
+export const binaryPayloadZ: BinaryPayloadZ = binaryPayloadZSchema;
 export interface BinaryPayload extends z.infer<typeof binaryPayloadZ> {}
 
-/** TextPayload is a payload of one text line. */
-export const textPayloadZ = z.object({
+const textPayloadZSchema = z.object({
   format: z.literal("text"),
   /** delimiter splits the items of the line. */
   delimiter: z.string().min(1, "Delimiter is required").default(","),
@@ -1003,10 +1252,13 @@ export const textPayloadZ = z.object({
   /** fields are the values the line carries. */
   fields: textFieldZ.array().default(() => []),
 });
+type TextPayloadZSchema = typeof textPayloadZSchema;
+export interface TextPayloadZ extends TextPayloadZSchema {}
+/** TextPayload is a payload of one text line. */
+export const textPayloadZ: TextPayloadZ = textPayloadZSchema;
 export interface TextPayload extends z.infer<typeof textPayloadZ> {}
 
-/** JSONPayload is a payload of one JSON document. */
-export const jsonPayloadZ = z.object({
+const jsonPayloadZSchema = z.object({
   format: z.literal("json"),
   /**
    * match selects the documents that belong to the message. When absent every document
@@ -1016,14 +1268,21 @@ export const jsonPayloadZ = z.object({
   /** fields are the values the document carries. */
   fields: jsonFieldZ.array().default(() => []),
 });
+type JSONPayloadZSchema = typeof jsonPayloadZSchema;
+export interface JSONPayloadZ extends JSONPayloadZSchema {}
+/** JSONPayload is a payload of one JSON document. */
+export const jsonPayloadZ: JSONPayloadZ = jsonPayloadZSchema;
 export interface JSONPayload extends z.infer<typeof jsonPayloadZ> {}
 
-/** Payload is the layout of a message's payload. */
-export const payloadZ = z.discriminatedUnion("format", [
+const payloadZSchema = z.discriminatedUnion("format", [
   binaryPayloadZ,
   textPayloadZ,
   jsonPayloadZ,
 ]);
+type PayloadZSchema = typeof payloadZSchema;
+export interface PayloadZ extends PayloadZSchema {}
+/** Payload is the layout of a message's payload. */
+export const payloadZ: PayloadZ = payloadZSchema;
 export type Payload = BinaryPayload | TextPayload | JSONPayload;
 
 export const PAYLOAD_SCHEMAS: {
@@ -1033,9 +1292,7 @@ export const PAYLOAD_SCHEMAS: {
   text: textPayloadZ,
   json: jsonPayloadZ,
 };
-
-/** Message is the layout of one message a system sends or receives. */
-export const messageZ = z.object({
+const messageZSchema = z.object({
   /** key is the unique identifier for the message within its ICD. */
   key: messageKeyZ.default(uuid.create),
   /** name is the name of the message, unique within its ICD. */
@@ -1048,13 +1305,12 @@ export const messageZ = z.object({
    */
   cycleTime: telem.timeSpanZ.optional(),
 });
+type MessageZSchema = typeof messageZSchema;
+export interface MessageZ extends MessageZSchema {}
+/** Message is the layout of one message a system sends or receives. */
+export const messageZ: MessageZ = messageZSchema;
 export interface Message extends z.infer<typeof messageZ> {}
-
-/**
- * ICD is an interface control document: the messages a system sends and receives, and
- * how to parse each one.
- */
-export const icdZ = z.object({
+const icdZSchema = z.object({
   /** key is the unique identifier for the ICD. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the ICD. */
@@ -1072,14 +1328,23 @@ export const icdZ = z.object({
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
 });
+type ICDZSchema = typeof icdZSchema;
+export interface ICDZ extends ICDZSchema {}
+/**
+ * ICD is an interface control document: the messages a system sends and receives, and
+ * how to parse each one.
+ */
+export const icdZ: ICDZ = icdZSchema;
 export interface ICD extends z.infer<typeof icdZ> {}
 export interface New extends z.input<typeof icdZ> {}
-
-/** RetrieveResponse holds the icds a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** icds are the icds the request selects. */
   icds: icdZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the icds a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("icd");

@@ -12,6 +12,7 @@ package history_test
 import (
 	"context"
 	"slices"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -23,17 +24,47 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
+	svcsignals "github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-// openStreamer streams sy_history_change. next flushes the publisher, then reads
-// published lists until one holds a change to key and returns that change.
-func openStreamer(ctx context.Context, key channel.Key) (
+// openPublisher opens a Signals provider and a history publisher on it. clock times the
+// flush interval. It only advances when a spec flushes, so every change before it
+// merges.
+func openPublisher(ctx context.Context) (
+	sigs *svcsignals.Provider,
+	pub *history.Publisher,
+	clock *timetestutil.Clock,
+) {
+	GinkgoHelper()
+	sigs = MustOpen(svcsignals.New(svcsignals.Config{
+		DB:      db,
+		Channel: channelSvc,
+		Framer:  distFramer,
+	}))
+	clock = timetestutil.NewClock(time.Now())
+	pub = MustOpen(history.NewPublisher(ctx, history.Config{
+		Framer:        distFramer,
+		Signals:       sigs,
+		FlushInterval: flushInterval,
+		Clock:         clock,
+	}))
+	return sigs, pub, clock
+}
+
+// openStreamer streams sy_history_change. next flushes the publisher on clock, then
+// reads published lists until one holds a change to key and returns that change.
+func openStreamer(
+	ctx context.Context,
+	key channel.Key,
+	clock *timetestutil.Clock,
+) (
 	next func() distframer.HistoryChange,
 ) {
 	GinkgoHelper()
@@ -48,7 +79,7 @@ func openStreamer(ctx context.Context, key channel.Key) (
 		SendOpenAck: true,
 	}))
 	requests, responses := confluencetestutil.Attach(streamer, 10)
-	sCtx, cancel := signal.Isolated()
+	sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	DeferCleanup(func() {
 		requests.Close()
@@ -134,10 +165,29 @@ func historyChange(
 	return distframer.HistoryChange{Key: key, TimeRange: start.Range(end)}
 }
 
+// changeHistory writes to key into the past of its data, and returns the change.
+func changeHistory(ctx context.Context, key channel.Key) distframer.HistoryChange {
+	GinkgoHelper()
+	write(ctx, key, 20, 21)
+	write(ctx, key, 10, 11)
+	return historyChange(key, 10*telem.SecondTS, 11*telem.SecondTS+1)
+}
+
 var _ = Describe("History", func() {
+	var clock *timetestutil.Clock
+	BeforeEach(func(ctx SpecContext) {
+		var (
+			sigs *svcsignals.Provider
+			pub  *history.Publisher
+		)
+		sigs, pub, clock = openPublisher(ctx)
+		StartRun(sigs.Run)
+		StartRun(pub.Run)
+	})
+
 	It("Should publish a write into the past", func(ctx SpecContext) {
 		key := createIndex(ctx)
-		next := openStreamer(ctx, key)
+		next := openStreamer(ctx, key, clock)
 		write(ctx, key, 20, 21)
 		write(ctx, key, 10, 11)
 		Expect(next()).To(Equal(
@@ -149,7 +199,7 @@ var _ = Describe("History", func() {
 		"Should merge changes to one channel within a flush into one change",
 		func(ctx SpecContext) {
 			key := createIndex(ctx)
-			next := openStreamer(ctx, key)
+			next := openStreamer(ctx, key, clock)
 			write(ctx, key, 20, 21)
 			write(ctx, key, 10, 11)
 			write(ctx, key, 5, 6)
@@ -172,7 +222,7 @@ var _ = Describe("History", func() {
 
 	It("Should publish a delete", func(ctx SpecContext) {
 		key := createIndex(ctx)
-		next := openStreamer(ctx, key)
+		next := openStreamer(ctx, key, clock)
 		write(ctx, key, 10, 11, 12, 13)
 		tr := (11 * telem.SecondTS).Range(13 * telem.SecondTS)
 		Expect(framerSvc.DeleteTimeRange(ctx, channel.Keys{key}, tr)).To(Succeed())
@@ -182,7 +232,7 @@ var _ = Describe("History", func() {
 	DescribeTable(
 		"Should reject an invalid config",
 		func(ctx SpecContext, cfg history.Config, msg string) {
-			Expect(history.Publish(ctx, cfg)).Error().To(MatchError(msg))
+			Expect(history.NewPublisher(ctx, cfg)).Error().To(MatchError(msg))
 		},
 		Entry(
 			"without a framer or signals",
@@ -195,5 +245,105 @@ var _ = Describe("History", func() {
 			"framer: must be non-nil\nsignals: must be non-nil\n"+
 				"flush_interval: must be positive",
 		),
+	)
+})
+
+var _ = Describe("Publisher", func() {
+	It("Should publish a change made before Run", func(ctx SpecContext) {
+		sigs, pub, clock := openPublisher(ctx)
+		StartRun(sigs.Run)
+		key := createIndex(ctx)
+		next := openStreamer(ctx, key, clock)
+		change := changeHistory(ctx, key)
+		Consistently(clock.Pending).Should(BeZero())
+		StartRun(pub.Run)
+		Expect(next()).To(Equal(change))
+	})
+
+	It("Should return an error from a Run after Close", func(ctx SpecContext) {
+		_, pub, _ := openPublisher(ctx)
+		Expect(pub.Close()).To(Succeed())
+		Expect(pub.Run(ctx)).To(MatchError(ContainSubstring("run called after close")))
+	})
+
+	It("Should stop Run on Close", func(ctx SpecContext) {
+		_, pub, clock := openPublisher(ctx)
+		StartRun(pub.Run)
+		changeHistory(ctx, createIndex(ctx))
+		Eventually(clock.Pending).Should(Equal(1))
+		Expect(pub.Close()).To(Succeed())
+		Expect(pub.Run(ctx)).To(MatchError(ContainSubstring("run called after close")))
+	})
+
+	It("Should close after Run returns", func(ctx SpecContext) {
+		_, pub, _ := openPublisher(ctx)
+		stop := StartRun(pub.Run)
+		stop()
+		Expect(pub.Close()).To(Succeed())
+		Expect(pub.Close()).To(Succeed())
+	})
+
+	It("Should return an error from a second Run", func(ctx SpecContext) {
+		_, pub, _ := openPublisher(ctx)
+		StartRun(pub.Run)
+		Expect(pub.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+	})
+
+	It("Should return when the ctx of Run ends", func(ctx SpecContext) {
+		_, pub, clock := openPublisher(ctx)
+		runCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		errs := make(chan error, 1)
+		go func() { errs <- pub.Run(runCtx) }()
+		changeHistory(ctx, createIndex(ctx))
+		Eventually(clock.Pending).Should(Equal(1))
+		cancel()
+		Eventually(errs).Should(Receive(BeNil()))
+	})
+
+	DescribeTable(
+		"Should stop beside the Signals provider in any order",
+		func(ctx SpecContext, signalsFirst bool) {
+			sigs, pub, clock := openPublisher(ctx)
+			stopSigs := StartRun(sigs.Run)
+			stopPub := StartRun(pub.Run)
+			key := createIndex(ctx)
+			next := openStreamer(ctx, key, clock)
+			change := changeHistory(ctx, key)
+			Expect(next()).To(Equal(change))
+			write(ctx, key, 5, 6)
+			Eventually(clock.Pending).Should(Equal(1))
+			clock.Advance(flushInterval.Duration())
+			if signalsFirst {
+				stopSigs()
+				stopPub()
+			} else {
+				stopPub()
+				stopSigs()
+			}
+		},
+		Entry("with the Signals provider first", true),
+		Entry("with the publisher first", false),
+	)
+
+	DescribeTable(
+		"Should close beside the Signals provider in any order",
+		func(ctx SpecContext, signalsFirst bool) {
+			sigs, pub, clock := openPublisher(ctx)
+			StartRun(sigs.Run)
+			StartRun(pub.Run)
+			changeHistory(ctx, createIndex(ctx))
+			Eventually(clock.Pending).Should(Equal(1))
+			clock.Advance(flushInterval.Duration())
+			if signalsFirst {
+				Expect(sigs.Close()).To(Succeed())
+				Expect(pub.Close()).To(Succeed())
+			} else {
+				Expect(pub.Close()).To(Succeed())
+				Expect(sigs.Close()).To(Succeed())
+			}
+		},
+		Entry("with the Signals provider first", true),
+		Entry("with the publisher first", false),
 	)
 })

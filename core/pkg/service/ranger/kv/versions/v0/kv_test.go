@@ -64,14 +64,14 @@ var _ = Describe("NormalizeKeys", func() {
 				e.GorpKey(),
 				e,
 			)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, v0.Pair]{
+			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *v0.Pair]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.NormalizeKeys},
 			}))
 			var res v0.Pair
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[string, v0.Pair](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[string, *v0.Pair](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},
@@ -112,17 +112,17 @@ var _ = Describe("RecoverKVPairKeys", func() {
 	open := func(
 		ctx SpecContext,
 		migrations ...gorp.Migration,
-	) *gorp.Table[string, v0.Pair] {
+	) *gorp.Table[string, *v0.Pair] {
 		GinkgoHelper()
-		return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, v0.Pair]{
+		return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *v0.Pair]{
 			DB:         db,
 			Migrations: migrations,
 		}))
 	}
-	retrieve := func(ctx SpecContext, table *gorp.Table[string, v0.Pair]) []v0.Pair {
+	retrieve := func(ctx SpecContext, table *gorp.Table[string, *v0.Pair]) []v0.Pair {
 		GinkgoHelper()
 		var res []v0.Pair
-		Expect(table.NewRetrieve().Entries(&res).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValues(table.NewRetrieve(), &res).Exec(ctx, db)).To(Succeed())
 		return res
 	}
 	expectLegacyRowsDeleted := func() {

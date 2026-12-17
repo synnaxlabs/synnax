@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,14 +20,17 @@ import threading
 import time
 import urllib.error
 from collections.abc import Iterator
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeBlob, FakeGH
+from scripts_common import FakeBlob, FakeGH, git
 
 from agent.agent import (
+    APPLY,
+    HUMAN,
     LIMITED,
     MAX_RESUMES,
     PERMISSIONS,
@@ -38,6 +42,7 @@ from agent.agent import (
     default_title,
     gh_auth,
     git_auth,
+    held_note,
     instructions,
     keep_token,
     main,
@@ -59,6 +64,10 @@ TEMPLATE = """## Linear issue
 ## Description
 
 <!-- What changed and why. -->
+
+## Performance
+
+<!-- The measured cost. -->
 
 ## Review tier
 
@@ -329,6 +338,14 @@ class TestInstructions:
         )
         assert "title.txt" in text
         assert "description.md" in text
+        assert "performance.md" in text
+
+    def test_should_ask_a_new_pr_for_a_search_by_file(self, tmp_path: Path) -> None:
+        opts = Options(prompt="p", agent="claude", output="pr")
+        search = '.path == "<file>"'
+        assert search in instructions(opts, out=tmp_path)
+        opts = Options(prompt="p", agent="claude", output="comment", pr=12)
+        assert search not in instructions(opts, out=tmp_path)
 
 
 class TestRenderBody:
@@ -339,17 +356,129 @@ class TestRenderBody:
             TEMPLATE,
             issue="SY-12",
             description="Fixed it.",
+            performance="No runtime code path changes.",
             labels=["bug", "review/bot"],
         )
         assert "<!--" not in body
         assert "[SY-12](https://linear.app/synnax/issue/SY-12)" in body
         assert "## Description\n\nFixed it.\n" in body
+        assert "## Performance\n\nNo runtime code path changes.\n" in body
         assert body.endswith("## Review tier\n\n`review/bot`\n")
 
     def test_should_write_none_without_an_issue(self) -> None:
         assert "## Linear issue\n\nNone\n" in render_body(
-            TEMPLATE, issue="", description="d", labels=[]
+            TEMPLATE, issue="", description="d", performance="p", labels=[]
         )
+
+    def test_should_keep_the_performance_text_out_of_the_description(self) -> None:
+        body = render_body(
+            TEMPLATE,
+            issue="",
+            description="d\n\n## Performance\n\nSee below.",
+            performance="Costs nothing.",
+            labels=["review/bot"],
+        )
+        assert "\n### Performance\n\nSee below.\n" in body
+        assert body.endswith(
+            "\n## Performance\n\nCosts nothing.\n\n## Review tier\n\n`review/bot`\n"
+        )
+
+    @pytest.mark.parametrize(
+        ("performance", "section"),
+        [
+            ("## Performance\n\nCosts nothing.", "Costs nothing."),
+            (
+                "# Cost\n\nNone.\n\n## Memory\n\nNone.",
+                "### Cost\n\nNone.\n\n### Memory",
+            ),
+            ("### Cost\n\nNone.", "### Cost\n\nNone."),
+            ("## Performance impact\n\nNone.", "### Performance impact\n\nNone."),
+        ],
+    )
+    def test_should_keep_a_heading_from_ending_the_performance_section(
+        self, performance: str, section: str
+    ) -> None:
+        body = render_body(
+            TEMPLATE, issue="", description="d", performance=performance, labels=[]
+        )
+        assert f"\n## Performance\n\n{section}\n" in body
+
+    @pytest.mark.parametrize(
+        ("description", "section"),
+        [
+            ("Fixed it.\n\n## Why\n\nIt broke.", "Fixed it.\n\n### Why\n\nIt broke."),
+            ("# Summary\n\nFixed it.", "### Summary\n\nFixed it."),
+            (
+                "## Linear issue\n\n[SY-1](<>)\n\n## Description\n\nFixed it.",
+                "Fixed it.",
+            ),
+            ("## Description\n\nFixed it.", "Fixed it."),
+            ("```sh\n# a comment\n```", "```sh\n# a comment\n```"),
+        ],
+    )
+    def test_should_keep_a_heading_from_ending_the_description_section(
+        self, description: str, section: str
+    ) -> None:
+        body = render_body(
+            TEMPLATE, issue="", description=description, performance="p", labels=[]
+        )
+        assert f"\n## Description\n\n{section}\n\n## Performance\n" in body
+        assert len(re.findall(r"^## Linear issue$", body, flags=re.MULTILINE)) == 1
+
+    def test_should_keep_the_sections_an_agent_adds_to_a_copied_template(
+        self,
+    ) -> None:
+        body = render_body(
+            TEMPLATE,
+            issue="",
+            description=(
+                "## Description\n\nFixed it.\n\n## Performance\n\n```sh\n"
+                "# run the bench\n```\n\nFast.\n\n## Notes\n\nA note.\n\n"
+                "## Review tier\n\n`review/bot`\n\n## Test plan\n\nRan it."
+            ),
+            performance="",
+            labels=[],
+        )
+        assert (
+            "## Description\n\nFixed it.\n\n### Notes\n\nA note.\n\n### Test plan"
+            "\n\nRan it.\n\n## Performance\n\n```sh\n# run the bench\n```\n\nFast.\n"
+        ) in body
+
+    def test_should_keep_a_linear_issue_heading_with_no_description_after_it(
+        self,
+    ) -> None:
+        body = render_body(
+            TEMPLATE,
+            issue="",
+            description="## Linear issue\n\nSY-1\n\nFixed it.",
+            performance="p",
+            labels=[],
+            extra="Agent: claude.",
+        )
+        assert "### Linear issue\n\nSY-1\n\nFixed it.\n\nAgent: claude.\n" in body
+
+    @pytest.mark.parametrize(
+        ("performance", "section"), [("", "Fast."), ("Measured.", "Measured.")]
+    )
+    def test_should_take_the_sections_of_a_copied_template(
+        self, performance: str, section: str
+    ) -> None:
+        body = render_body(
+            TEMPLATE,
+            issue="SY-1",
+            description=(
+                "## Linear issue\n\nNone\n\n## Description\n\nFixed it.\n\n"
+                "## Performance\n\nFast.\n\n## Review tier\n\n`review/bot`"
+            ),
+            performance=performance,
+            labels=["review/bot"],
+            extra="![shot](u)\n\nAgent: claude.",
+        )
+        assert body.endswith(
+            "## Description\n\nFixed it.\n\n![shot](u)\n\nAgent: claude.\n\n"
+            f"## Performance\n\n{section}\n\n## Review tier\n\n`review/bot`\n"
+        )
+        assert "### " not in body
 
 
 @pytest.fixture(autouse=True)
@@ -372,6 +501,7 @@ import json, os, pathlib
 out = pathlib.Path(os.environ["AGENT_OUT_DIR"])
 pathlib.Path("fixed.txt").write_text("fixed")
 (out / "title.txt").write_text("SY-1: Fix the thing")
+(out / "performance.md").write_text("Costs nothing.")
 (out / "issue.txt").write_text("SY-1")
 (out / "labels.txt").write_text("review/bot")
 (out / "images" / "shot.png").write_bytes(b"png")
@@ -394,11 +524,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "token")
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     return root
-
-
-def git(root: Path, *args: str) -> str:
-    cmd = ["git", "-C", str(root), *args]
-    return subprocess.check_output(cmd, text=True).strip()
 
 
 # Prints its argument as the result of a Claude Code stream-json run.
@@ -601,6 +726,89 @@ class TestMain:
         assert summary.read_text() == f"{line}\n\nDone.\n"
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_sum_the_turns_and_tokens_of_each_result(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should sum the turns, seconds, and tokens of each result event of a run that
+        waits for a background task, and take the cost and final message from the
+        last."""
+        usage = {
+            "input_tokens": 10,
+            "cache_read_input_tokens": 900_000,
+            "cache_creation_input_tokens": 89_990,
+            "output_tokens": 5_000,
+        }
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Bash"]},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 40,
+                "duration_ms": 2_000_000,
+                "total_cost_usd": 2.0,
+                "usage": usage,
+                "result": "waiting",
+            },
+            {"type": "system", "subtype": "init", "tools": ["Bash"]},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 1,
+                "duration_ms": 3_000,
+                "total_cost_usd": 2.24,
+                "usage": usage,
+                "result": "Done.",
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == "Done.\n"
+        assert captured.err == (
+            "Claude Code ended with success after 41 turns and 2003 s. Tools: none."
+            " Denied: none. API errors: none. Cost: $2.24. Tokens: 20 input, 1,800,000"
+            " cache read, 179,980 cache write, 10,000 output, cache read 91% of input."
+            " Final message: 5 characters.\n"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_leave_out_token_counts_that_are_not_integers(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should leave out a token count that is not an integer, and all tokens when
+        the usage is not an object, instead of failing the summary."""
+        result = {"type": "result", "subtype": "success", "is_error": False}
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Read"]},
+            {**result, "usage": "secret", "result": "waiting"},
+            {
+                **result,
+                "usage": {
+                    "input_tokens": 0,
+                    "cache_read_input_tokens": "secret",
+                    "cache_creation_input_tokens": None,
+                    "output_tokens": True,
+                },
+                "result": "Done.",
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        assert capsys.readouterr().err == (
+            "Claude Code ended with success after 0 turns and 0 s. Tools: none."
+            " Denied: none. API errors: none. Tokens: 0 input, 0 cache read, 0 cache"
+            " write, 0 output. Final message: 5 characters.\n"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_log_how_a_run_ended_at_its_time_limit(
         self,
         tmp_path: Path,
@@ -676,6 +884,7 @@ class TestMain:
         assert "dry run: gh pr create" in err
         assert "[SY-1](https://linear.app/synnax/issue/SY-1)" in err
         assert "![shot.png](file://" in err
+        assert "## Performance\n\nCosts nothing.\n" in err
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_write_the_report_as_a_step_output(
@@ -805,6 +1014,32 @@ class TestMain:
         assert "The agent made no changes" in capsys.readouterr().out
         assert not output.exists()
         assert git(repo, "rev-list", "--count", "HEAD") == "1"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_open_no_pr_for_a_duplicate(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should deliver neither a commit nor an edit that the agent left."""
+        fake = tmp_path / "duplicate-agent"
+        fake.write_text(
+            "#!/bin/sh\n"
+            "echo a > a.txt && git add a.txt && git commit -qm a\n"
+            "echo b > b.txt\n"
+            'printf 12 > "$AGENT_OUT_DIR/duplicate.txt"\n'
+            f"{RESULT} 'Stopped.'\n"
+        )
+        fake.chmod(0o755)
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        argv = ["--prompt", "Fix it", "--agent", "claude", "--bin", str(fake)]
+        assert main(argv) == 0
+        assert "already makes this change: 12" in capsys.readouterr().out
+        assert not output.exists()
+        assert git(repo, "status", "--porcelain") == "?? b.txt"
 
     def test_should_let_a_report_agent_push(self, tmp_path: Path) -> None:
         text = instructions(
@@ -1503,3 +1738,240 @@ class TestAppToken:
         git_auth = "password=ghs_1" if pushes else ""
         out = capsys.readouterr().out
         assert out == f"::add-mask::ghs_1\ngh=ghs_1 git={git_auth}\n"
+
+
+def change_agent(tmp_path: Path, script: str) -> list[str]:
+    """A fake Claude Code that runs the shell script in the checkout, then writes the
+    PR files of FAKE_AGENT and picks review/bot."""
+    fake = tmp_path / "change-agent"
+    fake.write_text(
+        FAKE_AGENT.replace(
+            'pathlib.Path("fixed.txt").write_text("fixed")',
+            f"import subprocess\nsubprocess.run(['sh', '-ec', {script!r}], check=True)",
+        )
+    )
+    fake.chmod(0o755)
+    return ["--prompt", "Fix the thing", "--agent", "claude", "--bin", str(fake)]
+
+
+MIXED = (
+    "echo fixed > fixed.txt; mkdir -p .github/workflows;"
+    " echo ci > .github/workflows/ci.yaml"
+)
+
+
+@dataclass
+class Remote:
+    origin: Path
+    gh: FakeGH
+    output: Path
+    summary: Path
+
+    def branches(self) -> list[str]:
+        out = git(
+            self.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads"
+        )
+        return out.splitlines()
+
+    def tree(self, branch: str) -> list[str]:
+        return git(self.origin, "ls-tree", "-r", "--name-only", branch).splitlines()
+
+
+@pytest.fixture
+def remote(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blob: FakeBlob
+) -> Remote:
+    """A bare origin of repo, a fake gh that opens PR 1, and the files of the step
+    outputs and the step summary, for run 77."""
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "--quiet", "--bare", str(origin))
+    git(repo, "remote", "add", "origin", str(origin))
+    gh = FakeGH(tmp_path)
+    gh.serve("pr create", "https://github.com/synnaxlabs/synnax/pull/1")
+    gh.serve("pr comment")
+    monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("VERCEL_BLOB_API_URL", blob.url)
+    output, summary = tmp_path / "github_output", tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("GITHUB_RUN_ID", "77")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
+    return Remote(origin=origin, gh=gh, output=output, summary=summary)
+
+
+def patch_args(tmp_path: Path, key: Path) -> list[str]:
+    return ["--patch", str(tmp_path / "change"), "--patch-key", str(key)]
+
+
+@pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")
+@pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+class TestHeldWorkflows:
+    """Tests for a change to a workflow, which no agent pushes."""
+
+    def test_should_ask_no_token_for_workflows(self) -> None:
+        assert "workflows" not in PERMISSIONS
+        with pytest.raises(SystemExit):
+            parse(["--prompt", "x", "--agent", "claude", "--workflows"], env={})
+
+    def test_should_push_only_the_files_outside_workflows(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        argv = [*change_agent(tmp_path, MIXED), *patch_args(tmp_path, gpg_key[1])]
+        assert main(argv) == 0
+        [branch] = remote.branches()
+        assert "fixed.txt" in remote.tree(branch)
+        assert ".github/workflows/ci.yaml" not in remote.tree(branch)
+        assert git(remote.origin, "rev-list", "--count", branch) == "2"
+        create, comment = remote.gh.calls()[-2:]
+        assert create[:3] == ["pr", "create", "--base"]
+        labels = [create[i + 1] for i, arg in enumerate(create) if arg == "--label"]
+        assert labels == [HUMAN]
+        assert comment[:3] == [
+            "pr",
+            "comment",
+            "https://github.com/synnaxlabs/synnax/pull/1",
+        ]
+        note = Path(comment[comment.index("--body-file") + 1]).read_text()
+        assert "`.github/workflows/ci.yaml`" in note
+        assert f"{APPLY} 77" in note
+        assert note.strip() in remote.summary.read_text()
+        assert "held<<" in remote.output.read_text()
+
+    def test_should_push_nothing_for_a_change_to_workflows_alone(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        script = "mkdir -p .github/workflows; echo ci > .github/workflows/ci.yaml"
+        argv = [*change_agent(tmp_path, script), *patch_args(tmp_path, gpg_key[1])]
+        assert main(argv) == 0
+        assert remote.branches() == []
+        assert remote.gh.calls() == []
+        assert f"{APPLY} 77" in capsys.readouterr().out
+        assert (tmp_path / "change" / "change.patch.asc").is_file()
+
+    def test_should_save_the_whole_change_encrypted(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        gpg, key = gpg_key
+        argv = [*change_agent(tmp_path, MIXED), *patch_args(tmp_path, key)]
+        assert main(argv) == 0
+        armor = (tmp_path / "change" / "change.patch.asc").read_text()
+        assert armor.startswith("-----BEGIN PGP MESSAGE-----")
+        assert "workflows" not in armor
+        plain = subprocess.run(
+            [*gpg, "--decrypt"], input=armor, capture_output=True, text=True
+        ).stdout
+        assert "+++ b/fixed.txt" in plain
+        assert "+++ b/.github/workflows/ci.yaml" in plain
+        info = json.loads((tmp_path / "change" / "change.json").read_text())
+        assert info["held"] == [".github/workflows/ci.yaml"]
+        assert info["branch"] == remote.branches()[0]
+        assert info["pr"] is None
+
+    def test_should_keep_the_change_when_the_push_is_refused(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        hook = remote.origin / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\necho refused >&2\nexit 1\n")
+        hook.chmod(0o755)
+        argv = [*fake_agent(tmp_path), *patch_args(tmp_path, gpg_key[1])]
+        with pytest.raises(subprocess.CalledProcessError):
+            main(argv)
+        assert remote.branches() == []
+        assert (tmp_path / "change" / "change.patch.asc").is_file()
+
+    @pytest.mark.parametrize(
+        ("setup", "script", "tier"),
+        [
+            (
+                "",
+                "mkdir -p .github/actions/a; echo x > .github/actions/a/action.yaml",
+                HUMAN,
+            ),
+            ("", "mkdir -p .github/scripts; echo x > .github/scripts/gh.py", HUMAN),
+            ("", "mkdir -p .github/agents; echo x > .github/agents/setup.sh", HUMAN),
+            ("", "mkdir -p scripts/agent; echo x > scripts/agent/agent.py", HUMAN),
+            ("", "mkdir -p .github/scripts; echo x > '.github/scripts/café.py'", HUMAN),
+            (".github/scripts/gh.py", "git mv .github/scripts/gh.py gh.py", HUMAN),
+            ("", "echo x > .github/dependabot.yml", "review/bot"),
+            ("", "echo x > fixed.txt", "review/bot"),
+        ],
+    )
+    def test_should_ask_a_person_to_review_a_change_to_ci(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        setup: str,
+        script: str,
+        tier: str,
+    ) -> None:
+        if setup:
+            (repo / setup).parent.mkdir(parents=True, exist_ok=True)
+            (repo / setup).write_text("a file with enough lines to be a rename\n" * 5)
+            git(repo, "add", "--all")
+            git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "s")
+        argv = [*change_agent(tmp_path, script), "--labels", "bug,review/bot"]
+        assert main(argv) == 0
+        create = remote.gh.calls()[-1]
+        labels = [create[i + 1] for i, arg in enumerate(create) if arg == "--label"]
+        assert labels == ["bug", tier]
+        body = Path(create[create.index("--body-file") + 1]).read_text()
+        assert f"## Review tier\n\n`{tier}`\n" in body
+
+    def test_should_comment_on_the_pr_when_it_holds_back_every_file(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        git(repo, "push", "--quiet", "origin", "HEAD:refs/heads/pr-branch")
+        before = git(remote.origin, "rev-parse", "pr-branch")
+        remote.gh.serve(
+            "pr view", {"headRefName": "pr-branch", "isCrossRepository": False}
+        )
+        remote.gh.serve("pr checkout")
+        script = "mkdir -p .github/workflows; echo ci > .github/workflows/ci.yaml"
+        argv = [*change_agent(tmp_path, script), *patch_args(tmp_path, gpg_key[1])]
+        assert main([*argv, "--pr", "3"]) == 0
+        assert git(remote.origin, "rev-parse", "pr-branch") == before
+        comment = remote.gh.calls()[-1]
+        assert comment[:3] == ["pr", "comment", "3"]
+        body = Path(comment[comment.index("--body-file") + 1]).read_text()
+        assert "`.github/workflows/ci.yaml`" in body
+        assert f"{APPLY} 77" in body
+        info = json.loads((tmp_path / "change" / "change.json").read_text())
+        assert (info["branch"], info["pr"]) == ("pr-branch", 3)
+
+    def test_should_say_the_change_is_lost_when_it_was_not_saved(
+        self, repo: Path, tmp_path: Path, remote: Remote
+    ) -> None:
+        assert main(change_agent(tmp_path, MIXED)) == 0
+        comment = remote.gh.calls()[-1]
+        note = Path(comment[comment.index("--body-file") + 1]).read_text()
+        assert "could not save the change, so it is lost" in note
+        assert APPLY not in note
+
+    def test_should_name_the_artifact_in_the_command(self) -> None:
+        note = held_note(["a"], run_id="77", check_run_id="5", saved=True)
+        assert f"{APPLY} 77 5\n" in note
+        assert f"{APPLY} 77\n" in held_note(
+            ["a"], run_id="77", check_run_id=None, saved=True
+        )

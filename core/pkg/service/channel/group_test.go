@@ -392,8 +392,8 @@ var _ = Describe("Group", Ordered, func() {
 			func(ctx SpecContext) {
 				calc := createFree(ctx, UniqueChannelName(), nil)
 				calc.LocalIndex = 0
-				Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
-					Set(ctx, calc)).To(Succeed())
+				Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
+					Set(ctx, &calc)).To(Succeed())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
 				})).To(Succeed())

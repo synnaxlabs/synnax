@@ -125,7 +125,7 @@ type pass struct {
 // end. Each request also goes to the stream of the requested stored channels, when
 // there is one.
 type pacer struct {
-	confluence.UnarySink[Request]
+	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
 	framer *framer.Service
 	// stored reads the requested stored channels, or is nil when the read requests
@@ -186,16 +186,16 @@ type clockKeys struct {
 
 // add adds ch to the group of its index, and returns the position of the group.
 func (c *clockKeys) add(ch channel.Channel) int {
-	c.channels[ch.Key()] = ch
 	i, ok := c.byIndex[ch.Index()]
 	if !ok {
 		i = len(c.keys)
 		c.byIndex[ch.Index()] = i
 		c.keys = append(c.keys, []channel.Key{ch.Index()})
 	}
-	if !slices.Contains(c.keys[i], ch.Key()) {
+	if _, added := c.channels[ch.Key()]; !added && ch.Key() != ch.Index() {
 		c.keys[i] = append(c.keys[i], ch.Key())
 	}
+	c.channels[ch.Key()] = ch
 	return i
 }
 
@@ -211,7 +211,7 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Combine(err, p.close())
+			err = errors.Combine(err, p.close(ctx))
 		}
 	}()
 	chunk := int64(maxClockChunk)
@@ -397,6 +397,7 @@ func resetKeys(ops []calculation.Operation) set.Set[channel.Key] {
 
 // Flow implements confluence.Segment.
 func (p *pacer) Flow(sCtx signal.Context, opts ...confluence.Option) {
+	opts = append(opts, confluence.DeferErr(func() error { return p.close(sCtx) }))
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(p.Out)
 	if p.stored != nil {
@@ -470,38 +471,59 @@ func (p *pacer) run(
 	req Request,
 	send func(framer.Frame) error,
 ) (bool, error) {
-	if p.err != nil && req.Command != CommandSetBounds {
-		return false, nil
-	}
 	var (
 		ok  bool
 		err error
 	)
 	switch req.Command {
 	case CommandSeekFirst:
+		p.clearErr()
 		ok, err = p.seek(p.bounds.Start, true)
 	case CommandSeekGE:
+		p.clearErr()
 		ok, err = p.seek(max(req.Stamp, p.bounds.Start), true)
 	case CommandSeekLast:
+		p.clearErr()
 		ok, err = p.seek(p.bounds.End, false)
 	case CommandSeekLE:
+		p.clearErr()
 		ok, err = p.seek(min(req.Stamp, p.bounds.End-1)+1, false)
 	case CommandNext:
+		if p.err != nil {
+			return false, p.err
+		}
 		ok, err = p.next(ctx, req.Span, send)
 	case CommandPrev:
+		if p.err != nil {
+			return false, p.err
+		}
 		ok, err = p.prev(ctx, req.Span, send)
 	case CommandSetBounds:
 		p.bounds, p.positioned, p.pass, p.pending = req.Bounds, false, pass{}, framer.Frame{}
+		p.clearErr()
 		ok = true
 	case CommandValid:
 		return p.positioned && p.valid, nil
 	case CommandError:
-		return true, nil
+		return p.err == nil, nil
 	default:
 		return false, errors.Newf("unknown iterator command %v", req.Command)
 	}
 	p.valid = ok && err == nil
 	return ok, err
+}
+
+// clearErr clears the read error of the pacer and of each clock, so that Close does
+// not return a fault that a seek or SetBounds has cleared. A clock fails a read only
+// when the pacer does, so a pacer with no error has no clock to clear.
+func (p *pacer) clearErr() {
+	if p.err == nil {
+		return
+	}
+	p.err = nil
+	for _, c := range p.clocks {
+		c.it.SetBounds(p.bounds)
+	}
 }
 
 // seek moves the read to at, forward when forward is true, and closes the open pass. It
@@ -732,7 +754,7 @@ func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error)
 // windowed operation then starts at the start of the window that holds that stamp. Each
 // clock reads from the earliest from of the modules whose chains hold it.
 func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error {
-	if err := p.closeCalculators(); err != nil {
+	if err := p.closeCalculators(ctx); err != nil {
 		return err
 	}
 	p.pending = framer.Frame{}
@@ -757,15 +779,19 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 		}
 		from = min(from, m.from)
 	}
-	for i, c := range p.clocks {
-		earliest := telem.TimeStampMax
-		for _, m := range p.modules {
-			if slices.Contains(m.clocks, i) {
-				earliest = min(earliest, m.from)
-			}
+	earliest := make([]telem.TimeStamp, len(p.clocks))
+	for i := range earliest {
+		earliest[i] = telem.TimeStampMax
+	}
+	for i := range p.modules {
+		m := &p.modules[i]
+		for _, c := range m.clocks {
+			earliest[c] = min(earliest[c], m.from)
 		}
-		c.through, c.ended, c.stamps = earliest-1, false, nil
-		if !c.it.SetBounds(telem.TimeRange{Start: earliest, End: end}) ||
+	}
+	for i, c := range p.clocks {
+		c.through, c.ended, c.stamps = earliest[i]-1, false, nil
+		if !c.it.SetBounds(telem.TimeRange{Start: earliest[i], End: end}) ||
 			!c.it.SeekFirst() {
 			if err := c.it.Error(); err != nil {
 				return err
@@ -950,18 +976,19 @@ func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
 	return now, later, next
 }
 
-func (p *pacer) closeCalculators() error {
+func (p *pacer) closeCalculators(ctx context.Context) error {
 	var err error
 	for _, c := range p.calcs {
-		err = errors.Join(err, c.Close())
+		err = errors.Join(err, c.Close(ctx))
 	}
 	p.calcs = p.calcs[:0]
 	return err
 }
 
-// close closes the calculators, the clocks, and the stream of the stored channels.
-func (p *pacer) close() error {
-	err := p.closeCalculators()
+// close closes the calculators on ctx, the clocks, and the stream of the stored
+// channels.
+func (p *pacer) close(ctx context.Context) error {
+	err := p.closeCalculators(ctx)
 	for _, c := range p.clocks {
 		err = errors.Join(err, c.it.Close())
 	}

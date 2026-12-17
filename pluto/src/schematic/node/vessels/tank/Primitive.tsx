@@ -10,9 +10,16 @@
 import "@/schematic/node/vessels/tank/tank.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { border, color, type location, xy } from "@synnaxlabs/x";
+import { border, box, color, xy } from "@synnaxlabs/x";
 import { useNodeId } from "@xyflow/react";
-import { type CSSProperties, type ReactElement, useId, useRef } from "react";
+import {
+  type CSSProperties,
+  type ReactElement,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
@@ -20,6 +27,12 @@ import { Border } from "@/schematic/node/common/border";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
+import {
+  DEFAULTS,
+  ON_HEADS,
+  placed,
+  pointOf,
+} from "@/schematic/node/vessels/tank/nozzles";
 import {
   cuts,
   floor,
@@ -30,19 +43,27 @@ import {
 import {
   body,
   contents,
-  type Corner,
   corners,
   cssRadius,
-  depth,
   frame,
   inset,
+  length,
   ring,
 } from "@/schematic/node/vessels/tank/wall";
+import { port } from "@/schematic/port";
+import { Tube } from "@/schematic/tube";
 
 interface RenderProps extends Partial<
   Pick<
     schematic.TankNodeConfig,
-    "dimensions" | "borderRadius" | "ends" | "shape" | "heads" | "supports"
+    | "dimensions"
+    | "jacketCoverage"
+    | "borderRadius"
+    | "ends"
+    | "shape"
+    | "heads"
+    | "supports"
+    | "nozzles"
   >
 > {
   strokeColor?: color.Crude;
@@ -50,10 +71,10 @@ interface RenderProps extends Partial<
   className?: string;
   boxBorderRadius?: number;
   strokeWidth?: number;
+  /** preview draws the tank alone, with no handles, in a box that holds all of its
+   * drawing, so a host can scale it to fit. */
+  preview?: boolean;
 }
-
-/** NOZZLE is how far across the width a corner port sits from its wall, in %. */
-const NOZZLE = 25;
 
 /** FAR reaches past any support, so a mask from it holds the whole stand. */
 const FAR = 1e5;
@@ -74,6 +95,8 @@ const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null =>
   return (
     <>
       <defs>
+        {/* A mask's shapes take the stroke of the symbol around it, and a light stroke
+            in a mask shows the supports along the outline and each pipe's band. */}
         <mask
           id={id}
           maskUnits="userSpaceOnUse"
@@ -81,6 +104,7 @@ const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null =>
           y={-FAR}
           width={2 * FAR}
           height={2 * FAR}
+          stroke="none"
         >
           <path d={EVERYWHERE} fill="white" />
           <path d={outline + pipes} fill="black" />
@@ -111,33 +135,57 @@ const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null =>
 /** Port is a handle on the wall where a pipe can enter the tank. */
 interface Port {
   id: string;
-  side: location.Outer;
-  /** left and top place the handle, in percent of the tank's size. */
-  left: number;
-  top: number;
+  nozzle: schematic.Nozzle;
+  /** at is where the nozzle meets the outer edge of the wall, in pixels from the
+   * tank's top left, kept a pixel inside the box. */
+  at: xy.XY;
 }
 
-export const Tank = ({
-  className,
+/** INSET is how far inside its box a handle on the edge of the box sits, in pixels. */
+const INSET = 1;
+
+/** MARGIN is the room a preview keeps around its drawing for strokes, in pixels. */
+const MARGIN = 1;
+
+/** BOX holds the points of a box, which has no heads to hold the others. */
+const BOX = Object.fromEntries(
+  Object.entries(DEFAULTS).filter(([key]) => !ON_HEADS.has(key)),
+);
+
+export const useGeometry = ({
   dimensions = Border.DEFAULT_DIMENSIONS,
   borderRadius = Border.DEFAULT_RADIUS,
   boxBorderRadius,
-  strokeColor,
-  fillColor,
-  strokeWidth = Border.DEFAULT_STROKE_WIDTH,
+  jacketCoverage,
+  strokeWidth: widthProp,
   ends,
   shape,
   heads,
   supports,
-}: RenderProps): ReactElement => {
+  nozzles,
+}: Pick<
+  RenderProps,
+  | "dimensions"
+  | "borderRadius"
+  | "jacketCoverage"
+  | "boxBorderRadius"
+  | "strokeWidth"
+  | "ends"
+  | "shape"
+  | "heads"
+  | "supports"
+  | "nozzles"
+>) => {
   const node = useNodeId();
   const held = Handle.useHeld(node);
-  const wallRef = useRef<SVGSVGElement>(null);
-  const flanged = Handle.useEnds(ends) === "flanged";
+
+  const look = Handle.useEnds(ends);
   const { width, height } = dimensions;
   const vessel = boxBorderRadius == null;
+  const strokeWidth = widthProp ?? (vessel ? Tube.WALL : Border.DEFAULT_STROKE_WIDTH);
   const outer = vessel
     ? corners(dimensions, {
+        jacketCoverage,
         shape,
         heads,
         borderRadius: border.constructRadius(borderRadius),
@@ -153,73 +201,135 @@ export const Tank = ({
   // A handle sits at a percent of the node's box, which holds the supports below the
   // tank.
   const toNode = height / (height + below);
-  const refreshDeps = `${width} ${height} ${radiusCSS} ${below}`;
-  const leftOffset = Border.pixelToPercent(1, width);
-  const topOffset = Border.pixelToPercent(1, height);
-  const nozzle = (NOZZLE / 100) * width;
-  // A corner nozzle sits on the outline a quarter of the way in, in % of the height.
-  const sag = (c: Corner): number => Border.pixelToPercent(depth(c, nozzle), height);
-  // Corner nozzles sit on the heads of a vessel, and a box has none.
-  const corner = (p: Port): Port[] => (vessel ? [p] : []);
-  const ports: Port[] = [
-    { id: "1", side: "top", left: 50, top: topOffset },
-    ...corner({
-      id: "2",
-      side: "top",
-      left: NOZZLE,
-      top: Math.max(sag(outer.topLeft), topOffset),
-    }),
-    ...corner({
-      id: "3",
-      side: "top",
-      left: 100 - NOZZLE,
-      top: Math.max(sag(outer.topRight), topOffset),
-    }),
-    { id: "4", side: "bottom", left: 50, top: 100 - topOffset },
-    ...corner({
-      id: "5",
-      side: "bottom",
-      left: NOZZLE,
-      top: Math.min(100 - sag(outer.bottomLeft), 100 - topOffset),
-    }),
-    ...corner({
-      id: "6",
-      side: "bottom",
-      left: 100 - NOZZLE,
-      top: Math.min(100 - sag(outer.bottomRight), 100 - topOffset),
-    }),
-    { id: "7", side: "left", left: leftOffset, top: 50 },
-    { id: "8", side: "right", left: 100 - leftOffset, top: 50 },
-  ];
+  const outlets = vessel ? placed(nozzles) : BOX;
+  const ports: Port[] = Object.entries(outlets)
+    .filter(([, nozzle]) => jacketCoverage == null || nozzle.edge !== "top")
+    .map(([id, nozzle]) => {
+      const { x, y } = pointOf(dimensions, outer, nozzle);
+      return {
+        id,
+        nozzle,
+        at: {
+          x: Math.min(Math.max(x, INSET), width - INSET),
+          y: Math.min(Math.max(y, INSET), height - INSET),
+        },
+      };
+    });
   const middle = inset(outer, strokeWidth / 2);
-  const nozzles = vessel
-    ? ports.flatMap(({ id, side, left, top }) => {
-        const tube = held.get(id)?.tube;
-        if (tube == null) return [];
-        const flat = side === "top" || side === "bottom";
-        const along = flat ? (left / 100) * width : (top / 100) * height;
-        const at = frame(dimensions, middle, strokeWidth, side, along);
-        const opening = Nozzle.opening(at, tube, strokeWidth, 1, flanged);
-        // A pipe's look starts where the flange stands.
-        const start = xy.translate(at.at, xy.scale(at.out, opening.start));
-        return [{ id, opening, start }];
+  const drawn = vessel
+    ? ports.flatMap(({ id, nozzle, at: point }) => {
+        const line = held.get(id);
+        const blind =
+          line == null &&
+          nozzle.blind &&
+          (held.size === 0 ||
+            !ports.some((p) => held.has(p.id) && port.samePoint(p.at, point)));
+        if (line?.tube == null && !blind) return [];
+        const { edge, at } = nozzle;
+        const along = at * length(dimensions, edge);
+        const where = frame(dimensions, middle, strokeWidth, edge, along);
+        const flanged = (nozzle.ends ?? look) === "flanged";
+        const tube = line?.tube ?? Nozzle.BLIND;
+        const opening = Nozzle.opening(where, tube, strokeWidth, 1, { flanged, blind });
+        // The pipe and its look begin at the face of the nozzle's neck.
+        const start = xy.translate(where.at, xy.scale(where.out, opening.start));
+        const stub =
+          opening.stub == null
+            ? undefined
+            : {
+                width: opening.stub.width,
+                tip: xy.translate(where.at, xy.scale(where.out, opening.stub.reach)),
+              };
+        return [{ id, opening, start, stub }];
       })
     : [];
-  const openings = nozzles.map(({ opening }) => opening);
-  Handle.useReportStarts(wallRef, new Map(nozzles.map(({ id, start }) => [id, start])));
-  const fillCSS = color.cssString(fillColor);
+  const openings = drawn.map(({ opening }) => opening);
+  const covers = openings.flatMap((o) => o.covers);
+  const stubs = new Map(
+    drawn.flatMap(({ id, stub }) => (stub == null ? [] : [[id, stub]])),
+  );
+
   const outline = body(outer, dimensions);
   const pipes: Pipe[] = vessel
-    ? ports.flatMap(({ id, side, left, top }) => {
+    ? ports.flatMap(({ id, nozzle, at }): Pipe[] => {
         const line = held.get(id);
-        if (line == null) return [];
-        const at = { x: (left / 100) * width, y: (top / 100) * height };
-        return [{ side, at, width: line.tube?.width }];
+        const side = nozzle.edge;
+        if (line != null) return [{ side, at, width: line.tube?.width }];
+        const stub = stubs.get(id);
+        if (stub == null) return [];
+        const { tip } = stub;
+        const length = {
+          top: at.y - tip.y,
+          bottom: tip.y - at.y,
+          left: at.x - tip.x,
+          right: tip.x - at.x,
+        }[side];
+        return [{ side, at, width: stub.width, length }];
       })
     : [];
   const supported = vessel
     ? stand({ dimensions, corners: outer, shape, supports, pipes })
     : [];
+  return {
+    openings,
+    covers,
+    // The wall and its covers wind clockwise. One path paints a translucent fill
+    // once, including the pixels where a neck meets the wall.
+    coverPath: covers.map((c) => c.d).join(""),
+    drawn,
+    outer,
+    dimensions,
+    strokeWidth,
+    outline,
+    supported,
+    pipes,
+    radiusCSS,
+    below,
+    ports,
+    toNode,
+    vessel,
+  };
+};
+
+export type Geometry = ReturnType<typeof useGeometry>;
+
+export const Tank = (props: RenderProps): ReactElement => {
+  const geometry = useGeometry(props);
+  return <Drawing {...props} geometry={geometry} />;
+};
+
+export const Drawing = ({
+  geometry,
+  strokeColor,
+  fillColor,
+  className,
+  preview = false,
+  live = false,
+}: Pick<RenderProps, "strokeColor" | "fillColor" | "className" | "preview"> & {
+  geometry: Geometry;
+  live?: boolean;
+}): ReactElement => {
+  const {
+    openings,
+    coverPath,
+    drawn,
+    outer,
+    dimensions,
+    strokeWidth,
+    outline,
+    supported,
+    pipes,
+    radiusCSS,
+    below,
+    ports,
+    toNode,
+    vessel,
+  } = geometry;
+  const { width, height } = dimensions;
+  const wallRef = useRef<SVGSVGElement>(null);
+  Handle.useReportStarts(wallRef, new Map(drawn.map(({ id, start }) => [id, start])));
+  const fillCSS = color.cssString(fillColor);
+  const interior = outline + coverPath;
   // Lugs reach past the sides and leave the node's box as it is, so a change to the
   // supports reads them again.
   const ref = useRef<HTMLDivElement>(null);
@@ -227,6 +337,64 @@ export const Tank = ({
     ref,
     supported.map((support) => support.map(({ d }) => d).join()).join(),
   );
+  // A preview fits its box to all of its drawing, as supports and blind nozzles reach
+  // past the tank's box. Until it measures, it shows the box and what stands below it.
+  const drawingRef = useRef<SVGGElement>(null);
+  const [measured, setMeasured] = useState<box.Box | null>(null);
+  useLayoutEffect(() => {
+    const g = drawingRef.current;
+    if (!preview || g == null || typeof g.getBBox !== "function") return;
+    const { x, y, width: w, height: h } = g.getBBox();
+    const next = box.construct(x - MARGIN, y - MARGIN, w + 2 * MARGIN, h + 2 * MARGIN);
+    setMeasured((prev) => (prev != null && box.equals(prev, next) ? prev : next));
+  });
+  const drawing = (
+    <>
+      <Stand supports={supported} outline={interior} pipes={cuts(pipes)} />
+      <Nozzle.Openings
+        openings={openings}
+        live={live}
+        body={
+          <>
+            {fillCSS != null && (
+              <path className={CSS.BE("tank", "body")} d={interior} fill={fillCSS} />
+            )}
+            <path className={CSS.BE("tank", "tint")} d={outline} />
+          </>
+        }
+        strokeWidth={strokeWidth}
+        contents={contents(outer, dimensions, strokeWidth)}
+      >
+        <path
+          className={CSS.BE("tank", "ring")}
+          d={ring(outer, dimensions, strokeWidth)}
+          fillRule="evenodd"
+        />
+      </Nozzle.Openings>
+    </>
+  );
+  const symbolColor = color.rgbaString(strokeColor);
+  if (preview) {
+    const f = measured ?? box.construct(0, 0, width, height + below);
+    return (
+      <Primitive.Div
+        className={CSS.cls(className, CSS.B("tank"), CSS.symbolColored)}
+        style={{ [Primitive.SYMBOL_COLOR]: symbolColor }}
+      >
+        <svg
+          className={CSS.BE("tank", "drawing")}
+          viewBox={`${box.left(f)} ${box.top(f)} ${box.width(f)} ${box.height(f)}`}
+          width={box.width(f)}
+          height={box.height(f)}
+        >
+          <g ref={drawingRef}>{drawing}</g>
+        </svg>
+      </Primitive.Div>
+    );
+  }
+  const refreshDeps = `${width} ${height} ${radiusCSS} ${below} ${ports
+    .map(({ id, at }) => `${id}:${at.x},${at.y}`)
+    .join(" ")}`;
   const style: CSSProperties = {
     width,
     height,
@@ -234,7 +402,7 @@ export const Tank = ({
     borderRadius: radiusCSS,
     // The node's box grows down to hold the tank's supports, and keeps its top left.
     marginBottom: below > 0 ? below : undefined,
-    [Primitive.SYMBOL_COLOR]: color.rgbaString(strokeColor),
+    [Primitive.SYMBOL_COLOR]: symbolColor,
   };
   return (
     <Primitive.Div
@@ -247,33 +415,18 @@ export const Tank = ({
         className={CSS.BE("tank", "wall")}
         viewBox={`0 0 ${width} ${height}`}
       >
-        <Stand supports={supported} outline={outline} pipes={cuts(pipes)} />
-        {fillCSS != null && (
-          <path className={CSS.BE("tank", "body")} d={outline} fill={fillCSS} />
-        )}
-        <path className={CSS.BE("tank", "tint")} d={outline} />
-        <Nozzle.Openings
-          openings={openings}
-          fill={fillCSS}
-          strokeWidth={strokeWidth}
-          contents={contents(outer, dimensions, strokeWidth)}
-        >
-          <path
-            className={CSS.BE("tank", "ring")}
-            d={ring(outer, dimensions, strokeWidth)}
-            fillRule="evenodd"
-          />
-        </Nozzle.Openings>
+        {drawing}
       </svg>
       <Handle.Boundary refreshDeps={refreshDeps} orientation="left">
-        {ports.map(({ id, side, left, top }) => (
+        {ports.map(({ id, nozzle, at }) => (
           <Handle.Handle
             key={id}
-            location={side}
+            location={nozzle.edge}
             orientation="left"
-            left={left}
-            top={top * toNode}
+            left={Border.pixelToPercent(at.x, width)}
+            top={Border.pixelToPercent(at.y, height) * toNode}
             id={id}
+            isConnectableEnd={!vessel}
           />
         ))}
       </Handle.Boundary>

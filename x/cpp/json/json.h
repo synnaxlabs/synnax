@@ -226,7 +226,6 @@ class Parser {
         return {T(), IntegerRead::OUT_OF_RANGE};
     }
 
-    /// @brief converts a JSON key to the key type of the map.
     template<typename K>
     std::pair<K, bool>
     convert_key(const std::string &json_key, const std::string &path) {
@@ -263,7 +262,6 @@ class Parser {
         return {K{}, false};
     }
 
-    /// @brief joins path segments for error reports.
     [[nodiscard]] static std::string
     join_path(const std::string &parent, const std::string &child) {
         return parent.empty() ? child : parent + "." + child;
@@ -824,6 +822,35 @@ void check_increasing(
         if (!key.empty()) item_path += "." + key;
         parser.field_err(item_path, "must be greater than the item before it");
     }
+}
+
+/// @brief binds message at path when one read holds more than limit samples. A read
+/// holds floor(sample_rate / stream_rate) samples of each item that counted accepts,
+/// or of one item when none does. It binds nothing while stream_rate is not positive.
+/// @param parser the parser to bind the error to.
+/// @param path the path of the sample rate field.
+/// @param sample_rate the sample rate, in Hz.
+/// @param stream_rate the stream rate, in Hz.
+/// @param items the items that a read samples.
+/// @param counted returns true for an item that a read samples.
+/// @param limit the most samples that one read may hold.
+/// @param message the error message.
+template<typename T, typename Counted>
+void check_samples_per_read(
+    const Parser &parser,
+    const std::string &path,
+    const double sample_rate,
+    const double stream_rate,
+    const std::vector<T> &items,
+    Counted counted,
+    const std::int64_t limit,
+    const std::string &message
+) {
+    if (stream_rate <= 0) return;
+    const auto n = std::count_if(items.begin(), items.end(), counted);
+    const double samples = std::floor(sample_rate / stream_rate) *
+                           static_cast<double>(std::max<std::ptrdiff_t>(n, 1));
+    if (!(samples <= static_cast<double>(limit))) parser.field_err(path, message);
 }
 
 /// @brief binds the error that error_of returns for each item i of items at path.i,

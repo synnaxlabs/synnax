@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Metrics", func() {
@@ -135,30 +136,30 @@ var _ = Describe("Metrics", func() {
 			Expect(ch.DataType).To(Equal(telem.TimestampT))
 			Expect(ch.IsIndex).To(BeTrue())
 		})
-		It("Should create CPU metric channel", func(ctx SpecContext) {
-			expectedName := names[1]
-			var ch channel.Channel
+		DescribeTable("Should create a metric channel on the index channel", func(
+			ctx SpecContext,
+			i int,
+		) {
+			var idx, ch channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
+				Where(channel.MatchNames(names[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB),
+			).To(Succeed())
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(names[i])).
 				Entry(&ch).
 				Exec(ctx, dist.DB),
 			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
+			Expect(ch.Name).To(Equal(names[i]))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
-		It("Should create memory metric channel", func(ctx SpecContext) {
-			expectedName := names[2]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
+			Expect(ch.LocalIndex).To(Equal(idx.LocalKey))
+		},
+			Entry("CPU", 1),
+			Entry("memory", 2),
+			Entry("ts size", 4),
+			Entry("kv (pebble) size", 5),
+		)
 		It(
 			"Should create total disk size metric channel as calculated",
 			func(ctx SpecContext) {
@@ -183,30 +184,6 @@ var _ = Describe("Metrics", func() {
 				))
 			},
 		)
-		It("Should create ts size metric channel", func(ctx SpecContext) {
-			expectedName := names[4]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
-		It("Should create kv (pebble) size metric channel", func(ctx SpecContext) {
-			expectedName := names[5]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
 		It("Should reuse existing channels", func(ctx SpecContext) {
 			svc2 := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statusSvc,
@@ -462,6 +439,53 @@ var _ = Describe("Metrics", func() {
 					To(BeEquivalentTo(count))
 			},
 		)
+		It("Should return while ctx is live after the writer failed", func(
+			ctx SpecContext,
+		) {
+			ticks := make(chan time.Time)
+			svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Channel:     channelSvc,
+				Calculation: calcSvc,
+				Group:       groupSvc,
+				Framer:      framerSvc,
+				HostKey:     dist.Identity.HostKey,
+				DB:          dist.DB,
+				Storage:     dist.Storage,
+				Status:      statusSvc,
+				NewTicker: func(time.Duration) (<-chan time.Time, func()) {
+					return ticks, func() {}
+				},
+			}))
+			var idx channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB)).To(Succeed())
+			// The writer stamps each frame with the current time, which this stored
+			// domain covers, so its first write fails.
+			tr := telem.Now().SpanRange(telem.Hour)
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Start:          tr.Start,
+				Keys:           channel.Keys{idx.Key()},
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(
+				idx.Key(), telem.NewSeriesV(tr.Start, tr.End-1),
+			))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(framerSvc.DeleteTimeRange(ctx, channel.Keys{idx.Key()}, tr)).
+					To(Succeed())
+			})
+			errs := make(chan error, 1)
+			go func() { errs <- svc.Run(ctx) }()
+			By("Collecting more frames than the pipeline can buffer")
+			for range 100 {
+				Eventually(ticks).Should(BeSent(time.Time{}))
+			}
+			Expect(svc.Close()).To(Succeed())
+			Eventually(errs).Should(Receive(MatchError(validate.ErrValidation)))
+		})
 	})
 	Describe("Writer Control Subject", func() {
 		var (

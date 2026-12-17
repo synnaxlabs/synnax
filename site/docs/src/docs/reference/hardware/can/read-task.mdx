@@ -182,21 +182,19 @@ await task.start();
 
 ## Task options
 
-| Console label | Client field           | Default | Notes                                                     |
-| ------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| CAN bus       | `device`               |         | The key of the bus.                                       |
-| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
-
-TypeScript uses camel case, such as `autoStart`.
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | **CAN bus** in the Console. The key of the bus.           |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
 
 Entry settings:
 
-| Setting                            | Default | Notes                                                |
-| ---------------------------------- | ------- | ---------------------------------------------------- |
-| ICD <small>`icd`</small>           |         | The ICD that holds the messages.                     |
-| Messages <small>`messages`</small> |         | The messages to read, and the channel of each field. |
-| Disabled <small>`disabled`</small> | Off     | The task skips a disabled entry.                     |
+| Field      | Default | Notes                                                |
+| ---------- | ------- | ---------------------------------------------------- |
+| `icd`      |         | The ICD that holds the messages.                     |
+| `messages` |         | The messages to read, and the channel of each field. |
+| `disabled` | `false` | The task skips a disabled entry.                     |
 
 <Divider.Divider x />
 
@@ -261,6 +259,19 @@ An entry has a query.
 <Problem.Fix>
 
 Remove `poll` from the entry.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"a CAN device sends frames on its own, so remove the start request"}>
+<Problem.Cause>
+
+An entry has a start request.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Remove `start_request` from the entry.
 
 </Problem.Fix>
 </Problem.Item>

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -19,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/http/json.gen.h"
@@ -155,6 +157,7 @@ ReadTaskConfig create_config(
 struct Options {
     x::telem::TimeSpan timeout = x::telem::SECOND;
     std::size_t max_concurrent_requests = DEFAULT_MAX_CONCURRENT_REQUESTS;
+    std::map<std::string, std::string> auth_query_params;
 };
 
 /// @brief builds the source of cfg against the server at base_url the way
@@ -170,6 +173,7 @@ std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_sour
             .base_url = base_url,
             .timeout = opts.timeout,
             .max_concurrent_requests = opts.max_concurrent_requests,
+            .auth_query_params = opts.auth_query_params,
             .tls = {.verification_disabled = true},
         },
         cfg.endpoints
@@ -704,6 +708,53 @@ TEST(HTTPReadTask, AllEndpoints4xxBacksOff) {
         std::string::npos
     );
     EXPECT_NE(res.error.data().find("/b returned 403: forbidden"), std::string::npos);
+}
+
+/// @brief a rejected request should be named without the API key in its query.
+TEST(HTTPReadTask, RejectionLeavesOutQueryAPIKey) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/a", "unauthorized", 401)}}
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    const auto [fr, res] = read_once(
+        client,
+        create_config(create_value_endpoints(client, {"/a"})),
+        server.base_url(),
+        Options{.auth_query_params = {{"api_key", "hunter2"}}}
+    );
+    ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
+    EXPECT_NE(
+        res.error.data().find("GET " + server.base_url() + "/a returned 401"),
+        std::string::npos
+    );
+    EXPECT_EQ(res.error.data().find("hunter2"), std::string::npos);
+}
+
+/// @brief a failed request should be named without the API key in its query.
+TEST(HTTPReadTask, FailureLeavesOutQueryAPIKey) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {value_route("/slow", 2 * x::telem::SECOND)}}
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    const auto [fr, res] = read_once(
+        client,
+        create_config(create_value_endpoints(client, {"/slow"})),
+        server.base_url(),
+        Options{
+            .timeout = 100 * x::telem::MILLISECOND,
+            .auth_query_params = {{"api_key", "hunter2"}},
+        }
+    );
+    ASSERT_OCCURRED_AS(res.error, errors::UNREACHABLE_ERROR);
+    EXPECT_NE(
+        res.error.data().find("GET " + server.base_url() + "/slow failed"),
+        std::string::npos
+    );
+    EXPECT_EQ(res.error.data().find("hunter2"), std::string::npos);
 }
 
 /// @brief every endpoint rejected with a 5xx status should return a temporary error,
@@ -1485,7 +1536,8 @@ TEST(HTTPReadTask, FailedRequestWritesNothingWhenFilled) {
         cfg.nan_fill_enabled = true;
         const auto [fr, res] = read_once(client, std::move(cfg), server.base_url());
         ASSERT_NIL(res.error);
-        EXPECT_FALSE(res.warning.empty());
+        EXPECT_EQ(res.warning.message, "Failed to read some data");
+        EXPECT_THAT(res.warning.description, ::testing::HasSubstr("/api/down"));
         EXPECT_FALSE(fr.contains(down.channels[0].key));
         EXPECT_FALSE(fr.contains(down.index.key));
         EXPECT_EQ(fr.at<double>(up.channels[0].key, 0), 1.5);

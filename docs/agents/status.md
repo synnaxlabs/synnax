@@ -12,6 +12,7 @@ The text of every status. Where the Console shows one, and when it toasts, is in
   - `message`: what happened, in one short line: "Failed to start task", "Started task".
     A status that reports a state names the state: "Driver not running".
   - `description`: why, and what to do now, in full sentences. Raw error text goes here.
+    Put a command, flag, path, or variable in backticks; the Console shows it as code.
 
   If the message alone does not tell the outcome, or it says "because", split it. A
   status that repeats reuses its key, and a local status keeps changing numbers out of

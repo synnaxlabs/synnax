@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
+import type { dimensions } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -23,13 +24,33 @@ export const Symbol = ({
   draggable,
   locked = false,
   onLockChange,
+  config: { wall, name },
+  position,
+  onConfigChange,
 }: NodeProps<Config>): ReactElement => {
   const members = useMembers(nodeKey);
+  // A container keeps the size of its wall, so a resize sets it. A group fits its
+  // members.
+  const handleResize =
+    wall == null
+      ? undefined
+      : (dimensions: dimensions.Dimensions) =>
+          onConfigChange({ wall: { ...wall, dimensions } });
   return (
-    <Grid.Grid allowCenter allowRotate={false} editable={selected} nodeKey={nodeKey}>
+    <Grid.Grid
+      allowCenter
+      allowRotate={false}
+      editable={selected}
+      nodeKey={nodeKey}
+      resizeValue={wall?.dimensions}
+      onResize={handleResize}
+    >
       <Primitive
         nodeKey={nodeKey}
         members={members}
+        wall={wall}
+        name={name}
+        position={position}
         className={CSS.cls(CSS.selected(selected))}
       />
       {/* A group inside a locked group gets no chip. A locked box is not draggable

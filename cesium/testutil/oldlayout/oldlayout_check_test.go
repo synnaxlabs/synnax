@@ -75,7 +75,7 @@ var _ = Describe("Check: the old layout against v0.62.0 and the old open path", 
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 
 	It("Should read a root of v0.62.0 that holds a virtual channel, whose directory "+
@@ -128,10 +128,10 @@ var _ = Describe("Check: the old layout against v0.62.0 and the old open path", 
 			old := xfs.NewMem()
 			db := open(ctx, old, cesium.WithFileSizeCap(48*telem.Byte))
 			write(ctx, db)
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			roundTrip(old)
 			again := open(ctx, old, cesium.WithFileSizeCap(48*telem.Byte))
-			Expect(again.Close()).To(Succeed())
+			Expect(again.Close(ctx)).To(Succeed())
 			roundTrip(old)
 		},
 		Entry("channels with no samples", func(ctx context.Context, db *cesium.DB) {
