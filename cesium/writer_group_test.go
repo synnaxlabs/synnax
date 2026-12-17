@@ -100,6 +100,34 @@ var _ = Describe("Writer groups", func() {
 		Expect(read(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 	})
 
+	It("Should hand the keys of a group to a writer of the same group", func(
+		ctx SpecContext,
+	) {
+		write := func(w *cesium.Writer, second telem.TimeStamp, value int64) {
+			GinkgoHelper()
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(second),
+					telem.NewSeriesV(value),
+				},
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+		}
+		from := MustSucceed(db.OpenWriter(ctx, group(index, data)))
+		write(from, 10, 1)
+		cfg := group(index, data)
+		cfg.Start = 10*telem.SecondTS + 1
+		cfg.Inheriting = true
+		to := MustSucceed(db.OpenWriter(ctx, cfg))
+		Expect(db.Handoff(ctx, from, to)).To(Succeed())
+		Expect(from.Close(ctx)).To(Succeed())
+		write(to, 11, 2)
+		Expect(to.Close(ctx)).To(Succeed())
+		Expect(read(ctx, index)).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
+		Expect(read(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+	})
+
 	It("Should refuse a group with neither its index in the keys nor a start", func(
 		ctx SpecContext,
 	) {
