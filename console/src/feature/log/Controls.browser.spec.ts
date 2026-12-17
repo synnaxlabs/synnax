@@ -188,6 +188,16 @@ describe("log/Controls search", () => {
     expect(screen.queryByLabelText("Search text")).toBeNull();
   });
 
+  it("should keep Escape in the search box from the commands around it", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    const onKeyDown = vi.fn();
+    document.addEventListener("keydown", onKeyDown);
+    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Escape" });
+    document.removeEventListener("keydown", onKeyDown);
+    expect(onKeyDown).not.toHaveBeenCalled();
+  });
+
   it("should show a stored search without taking the focus", async () => {
     await renderLog(Content, {
       additionalRegistry: REGISTRY,
