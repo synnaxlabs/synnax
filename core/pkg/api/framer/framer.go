@@ -512,6 +512,25 @@ func (s *Service) untimed(
 	return untimed, nil
 }
 
+// replyClocks returns each distinct index of the stored channels of channels that
+// channels holds, and then writable.
+func replyClocks(channels []channel.Channel, writable channel.Keys) channel.Keys {
+	var (
+		keys   = set.New(channel.KeysFromChannels(channels)...)
+		seen   = set.New[channel.Key]()
+		clocks channel.Keys
+	)
+	for _, ch := range channels {
+		index := ch.Index()
+		if index == 0 || !keys.Contains(index) || seen.Contains(index) {
+			continue
+		}
+		seen.Add(index)
+		clocks = append(clocks, index)
+	}
+	return append(clocks, writable...)
+}
+
 // writableClocks returns the index of each channel in channels that channels does not
 // hold and that subject may create, by enforcer. A writer of channels writes only these
 // indexes.
@@ -975,6 +994,10 @@ type WriterResponse struct {
 	End        telem.TimeStamp `json:"end"`
 	Command    WriterCommand   `json:"command"`
 	Authorized bool            `json:"authorized"`
+	// Clocks holds, in the reply to the open command only, each distinct index of the
+	// writer's stored channels that the writer may write, in no set order. A client
+	// takes a channel's clock from its index, not from Clocks.
+	Clocks channel.Keys `json:"clocks"`
 }
 
 type WriterStream = freighter.ServerStream[WriterRequest, WriterResponse]
@@ -1115,7 +1138,10 @@ func (s *Service) openWriter(
 		)
 	}
 
-	var clocks channel.Keys
+	var (
+		clocks   channel.Keys
+		channels []channel.Channel
+	)
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		enforcer := s.access.NewEnforcer(snap)
 		if err = enforcer.Enforce(ctx, access.Request{
@@ -1125,7 +1151,6 @@ func (s *Service) openWriter(
 		}); err != nil {
 			return err
 		}
-		var channels []channel.Channel
 		if err = s.channel.NewRetrieve().
 			Entries(&channels).
 			Where(channel.MatchKeys(req.Config.Keys...)).
@@ -1180,6 +1205,7 @@ func (s *Service) openWriter(
 	if err := stream.Send(WriterResponse{
 		Command: framer.WriterCommandOpen,
 		Err:     errors.Payload{Type: errors.TypeNil},
+		Clocks:  replyClocks(channels, clocks),
 	}); err != nil {
 		return nil, errors.Combine(err, release(w))
 	}
