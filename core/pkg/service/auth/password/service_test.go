@@ -67,10 +67,10 @@ func pbkdf2SHA256(plaintext string) []byte {
 	)
 }
 
-// argon2idHash returns the Argon2id hash of plaintext with memory in KiB and time.
-func argon2idHash(plaintext string, memory, time uint32) []byte {
+// argon2idHash returns the Argon2id hash of "p" with memory in KiB and time.
+func argon2idHash(memory, time uint32) []byte {
 	salt := []byte("0123456789abcdef")
-	key := argon2.IDKey([]byte(plaintext), salt, time, memory, 1, 32)
+	key := argon2.IDKey([]byte("p"), salt, time, memory, 1, 32)
 	return fmt.Appendf(nil,
 		"$argon2id$v=%d$m=%d,t=%d,p=1$%s$%s",
 		argon2.Version,
@@ -417,7 +417,7 @@ var _ = Describe("Hash slots", func() {
 			HashWait:            50 * time.Millisecond,
 		}))
 		slow = uuid.New().String()
-		createHash(ctx, db, subject(), slow, argon2idHash("p", 64*1024, 8))
+		createHash(ctx, db, subject(), slow, argon2idHash(64*1024, 8))
 		known = uuid.New().String()
 		bob := subject()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -565,7 +565,7 @@ var _ = Describe("Weak hashes", func() {
 				DB:     db,
 				Cipher: aead,
 			}))
-			stored := argon2idHash("p", memory, time)
+			stored := argon2idHash(memory, time)
 			alice := subject()
 			name := uuid.New().String()
 			createHash(ctx, db, alice, name, stored)
@@ -702,7 +702,7 @@ var _ = Describe("Hash encryption", func() {
 			Expect(svc.Authenticate(ctx, proof("old", "wrong"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		},
-		Entry("Argon2id", argon2idHash("p", 8, 1)),
+		Entry("Argon2id", argon2idHash(8, 1)),
 		Entry(
 			"bcrypt",
 			MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost)),
@@ -726,7 +726,7 @@ var _ = Describe("Hash encryption", func() {
 				Key:      key,
 				Subject:  subject(),
 				Username: name,
-				Hash:     other.Seal(nil, nil, argon2idHash("p", 8, 1), key[:]),
+				Hash:     other.Seal(nil, nil, argon2idHash(8, 1), key[:]),
 			},
 		)).To(Succeed())
 		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
