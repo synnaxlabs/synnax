@@ -235,7 +235,7 @@ func (p *pointerPersist) syncData(key uint16) error {
 
 // scannedFiles is the count of data files past which dataFiles finds them in a set. A
 // scan of a few keys costs less than a hash.
-const scannedFiles = 8
+const scannedFiles = 64
 
 // dataFiles returns the key of each data file that a pointer of ptrs names, once.
 func dataFiles(ptrs []pointer) []uint16 {

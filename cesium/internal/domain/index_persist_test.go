@@ -1186,26 +1186,30 @@ var _ = Describe("Index replace", func() {
 
 		It("Should name each lost file once, in the order of the index, among many "+
 			"files", func(ctx SpecContext) {
-			const many = 10
-			entries := make([]stored, 0, many+3)
+			const many = 70
+			var (
+				entries = make([]stored, 0, many+3)
+				ranges  = make([][]telem.TimeRange, many)
+			)
+			add := func(i int, start telem.TimeStamp) {
+				entries = append(entries, stored{start, start + 1, uint16(20 + i)})
+				ranges[i] = append(ranges[i], (start * telem.SecondTS).
+					SpanRange(telem.Second))
+			}
+			for i := range many {
+				add(i, telem.TimeStamp(100+2*i))
+			}
+			add(0, 300)
+			add(many-1, 302)
+			writeIndex(append(entries, stored{400, 401, 1})...)
 			lines := make([]string, 0, many)
-			for i := range telem.TimeStamp(many) {
-				file := uint16(20 + i)
-				entries = append(entries, stored{2*i + 1, 2*i + 2, file})
+			for i, r := range ranges {
 				lines = append(lines, fmt.Sprintf(
-					"data file %d.domain does not exist, with the samples of "+
-						"[1970-01-01T00:00:%02dZ - :%02d (1s)]",
-					file,
-					2*i+1,
-					2*i+2,
+					"data file %d.domain does not exist, with the samples of %v",
+					20+i,
+					r,
 				))
 			}
-			entries = append(entries, stored{30, 31, 20}, stored{32, 33, 29})
-			lines[0] = "data file 20.domain does not exist, with the samples of " +
-				"[1970-01-01T00:00:01Z - :02 (1s) 1970-01-01T00:00:30Z - :31 (1s)]"
-			lines[many-1] = "data file 29.domain does not exist, with the samples of " +
-				"[1970-01-01T00:00:19Z - :20 (1s) 1970-01-01T00:00:32Z - :33 (1s)]"
-			writeIndex(append(entries, stored{59, 60, 1})...)
 			db := DeferClose(openFull())
 			write(ctx, db, 50*telem.SecondTS)
 			Expect(errs).To(ConsistOf(beMissing(lines...)))
