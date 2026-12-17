@@ -188,9 +188,10 @@ func (s *splitter) repairWhole(d pointer) (_ pointer, ok bool, err error) {
 // before its end, d starts one stamp later. With one sample more, d ends after the next
 // stamp, when no hole comes before that stamp, no other record holds it, and the stamp
 // after it rises. A d cut at the end of its file, or with a lost first stamp, has no
-// count to trust.
+// count to trust. A d of a variable type stays as stored, since its count takes a walk
+// of every sample.
 func (s *splitter) shifted(d pointer, from spot) (pointer, error) {
-	if d.cut || from.lost > 0 || !s.writeStart(d.start, from) {
+	if s.density == 0 || d.cut || from.lost > 0 || !s.writeStart(d.start, from) {
 		return d, nil
 	}
 	n, how, err := s.compare(d, from)

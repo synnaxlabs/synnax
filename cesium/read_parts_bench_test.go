@@ -182,34 +182,26 @@ func createPartsHistory(
 		b.Fatalf("found %d parts, want %d", parts, wantParts)
 	}
 	return func() (*cesium.DB, func()) {
-		disk, remove := newDisk(b)
+		disk := newDisk(b)
 		if err := xfs.CopyDir(fs, disk, ""); err != nil {
 			b.Fatal(err)
 		}
 		db, stop := runPartsDB(b, ctx, disk, clock, size)
 		writePartsStretch(b, ctx, db, keys, days*samplesPerDay, 1)
-		return db, func() { stop(); remove() }
+		return db, stop
 	}
 }
 
-func newDisk(b *testing.B) (xfs.FS, func()) {
+func newDisk(b *testing.B) xfs.FS {
 	b.Helper()
 	if os.Getenv("BENCH_DISK") != "os" {
-		return xfs.NewMem(), func() {}
+		return xfs.NewMem()
 	}
-	dir, err := os.MkdirTemp("", "parts")
+	disk, err := xfs.Default.Sub(b.TempDir())
 	if err != nil {
 		b.Fatal(err)
 	}
-	disk, err := xfs.Default.Sub(dir)
-	if err != nil {
-		b.Fatal(err)
-	}
-	return disk, func() {
-		if err := os.RemoveAll(dir); err != nil {
-			b.Error(err)
-		}
-	}
+	return disk
 }
 
 func readBounds(

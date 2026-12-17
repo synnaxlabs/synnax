@@ -1909,6 +1909,45 @@ var _ = Describe("Read", func() {
 			).To(ConsistOf(HaveKeyWithValue("file", "2/2.domain")))
 		})
 
+		It("Should not read the samples of a healthy text record", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 40, 50))
+			root.pointers(1, old{10, 51, 1, 0, 40})
+			root.channel(data(telem.StringT))
+			text := strs("a", "bb", "ccc", "dddd", "eeeee")
+			root.file(2, 1, text)
+			root.pointers(2, old{10, 51, 1, 0, uint32(len(text))})
+			var offs []int64
+			c := cfg()
+			c.FS = offsetFS{FS: fs, name: "2/1.domain", offs: &offs}
+			s := MustSucceed(convert.Read(c)).Snapshot
+			Expect(offs).To(BeEmpty())
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal([]state.Pointer{
+				ptr(10, 50, 1, 0, 0, uint32(len(text)), 5),
+			}))
+			Expect(logs.All()).To(BeEmpty())
+		})
+
+		It("Should read a text record with one stamp more than samples as the old "+
+			"layout does", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 40, 50, 60))
+			root.pointers(1, old{10, 61, 1, 0, 48})
+			root.channel(data(telem.StringT))
+			// An old delete stored the start of a record of the samples at 30, 40, and
+			// 50 one stamp early.
+			text := strs("c", "d", "e")
+			root.file(2, 1, text)
+			root.pointers(2, old{20, 51, 1, 0, uint32(len(text))})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal([]state.Pointer{
+				ptr(20, 40, 1, 1, 0, uint32(len(text)), 3),
+			}))
+			Expect(warned(
+				"moved a bound of a data pointer that an old delete stored one sample off",
+			)).To(BeEmpty())
+		})
+
 		It(
 			"Should drop an index pointer whose bytes the pointer before it in its file "+
 				"holds, with the data pointer that it times",
