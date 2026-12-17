@@ -399,6 +399,22 @@ Start the task again when the server is back.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item symptom={"The task stopped with a 501 or 505 status code."}>
+<Problem.Cause>
+
+The server does not support the method or the HTTP version of an endpoint. The task
+stops on the first such code, even when the other endpoints work, because the code comes
+back on every read.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the endpoint's **Method** to one that the server supports, then start the task
+again.
+
+</Problem.Fix>
+</Problem.Item>
+
 </Problem.List>
 
 For other problems, see [Troubleshoot hardware](/reference/hardware/troubleshooting).
