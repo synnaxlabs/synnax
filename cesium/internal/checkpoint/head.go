@@ -127,6 +127,7 @@ func encodeHead(
 // oldest and newest part that hold live records of the key, or 0 when no part does.
 type channel struct {
 	key            uint32
+	first          uint32
 	segs           []state.Segment
 	oldest, newest uint64
 }

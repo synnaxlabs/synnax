@@ -203,9 +203,10 @@ func New(cfg Config) (*Owner, error) {
 		o.cfg.CacheSize = defaultCacheSize
 	}
 	o.cache = newCache(cfg.FS, cfg.DB, o.cfg.CacheSize)
-	o.cache.name(o.index.refs())
+	parts := o.index.Parts()
+	o.cache.name(o.index.refs(), parts)
 	if tags := o.index.tags(); len(tags) > 0 && o.cfg.OnParted != nil {
-		o.cfg.OnParted(o.cfg.Live, tags, o.index.liveRanges(), o.index.Parts(), nil)
+		o.cfg.OnParted(o.cfg.Live, tags, o.index.liveRanges(), parts, nil)
 	}
 	if o.cfg.Live != 0 {
 		// The first step cleans the root against the head of recovery.
@@ -428,9 +429,10 @@ func (o *Owner) write(h head) error {
 		Slice()
 	slices.Sort(dropped)
 	o.older, o.index = live.Add(kept.Slice()...), pl.index
-	o.cache.name(refs)
+	parts := pl.index.Parts()
+	o.cache.name(refs, parts)
 	if o.cfg.OnParted != nil {
-		o.cfg.OnParted(h.generation, pl.tags(), ranges, pl.index.Parts(), dropped)
+		o.cfg.OnParted(h.generation, pl.tags(), ranges, parts, dropped)
 	}
 	if cleanErr != nil {
 		return cleanFailed(cleanErr, h.generation)

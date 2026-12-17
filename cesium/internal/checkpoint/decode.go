@@ -351,7 +351,8 @@ func (f *format) parseChannels(
 	for i := range channels {
 		r := b[cs.off+uint64(i)*size:]
 		key := binary.LittleEndian.Uint32(r)
-		first := uint64(binary.LittleEndian.Uint32(r[4:]))
+		pos := binary.LittleEndian.Uint32(r[4:])
+		first := uint64(pos)
 		end := ss.count
 		if uint64(i)+1 < cs.count {
 			end = uint64(binary.LittleEndian.Uint32(b[cs.off+uint64(i+1)*size+4:]))
@@ -371,6 +372,7 @@ func (f *format) parseChannels(
 		if err != nil {
 			return nil, err
 		}
+		c.first = pos
 		c.segs, err = f.parseSegments(b, secs, &sl, key, first, end, &nextPtr)
 		if err != nil {
 			return nil, err
