@@ -333,17 +333,17 @@ class Forwarder {
         std::shared_ptr<Spill>>;
 
     /// @brief the most bytes of sent frames that wait for the task thread to reuse.
-    static constexpr size_t MAX_SPENT_BYTES = size_t{1024} * 1024;
+    static constexpr size_t MAX_SPENT_BYTES = size_t{512} * 1024;
     /// @brief the live frames that the forwarder sends before a commit confirms that
     /// the Core took them: at most MAX_UNCONFIRMED_FRAMES, and MAX_UNCONFIRMED_BYTES
-    /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. The confirmed
-    /// frames of up to 64 KB then fit in spent, so the task thread reuses them; spent
-    /// takes the first of larger frames, and the forwarder thread frees the rest. A
+    /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. Spent takes the
+    /// first MAX_SPENT_BYTES of the confirmed frames, and the forwarder thread frees
+    /// the rest: at most one frame of frames under 32 KB, and more of larger frames. A
     /// commit stops sends for a round trip, so large frames commit once per
     /// MIN_UNCONFIRMED_FRAMES, or once the frames that all forwarders of the budget
     /// hold this way reach a 1/UNCONFIRMED_SHARE part of it, as the budget does not
     /// count them.
-    static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{512} * 1024;
+    static constexpr size_t MAX_UNCONFIRMED_BYTES = MAX_SPENT_BYTES;
     static constexpr size_t MAX_UNCONFIRMED_FRAMES = 1024;
     static constexpr size_t MIN_UNCONFIRMED_FRAMES = 16;
     static constexpr size_t UNCONFIRMED_SHARE = 16;
