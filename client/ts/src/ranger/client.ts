@@ -208,9 +208,11 @@ export class Range {
 
   /**
    * Writes telemetry to the channels, starting at the start of the range. It commits
-   * before it returns.
+   * before it returns. `time` in the data holds the time of the samples, never a
+   * channel of that name.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {ValidationError} if the data type does not match the channel's.
+   * @throws {ValidationError} if the data type does not match the channel's, or if
+   * `time` is the time of no channel in the write.
    */
   async write(
     channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
