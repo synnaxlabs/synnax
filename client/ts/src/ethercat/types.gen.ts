@@ -231,8 +231,8 @@ export interface SlaveStartupParameters extends z.infer<
 > {}
 
 const writeConfigZSchema = task.persistConfigZ.extend({
-  stateRate: z.number().gt(0).default(25),
-  executionRate: z.number().gt(0).default(1000),
+  stateRate: z.number().gt(0).max(1000000000).default(25),
+  executionRate: z.number().gt(0).max(1000000000).default(1000),
   channels: writeChannelZ.array().default(() => []),
 });
 type WriteConfigZSchema = typeof writeConfigZSchema;

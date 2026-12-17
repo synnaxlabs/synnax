@@ -317,6 +317,23 @@ var _ = Describe("Service", func() {
 					To(MatchError(auth.ErrInvalidToken))
 				Expect(storedHash(ctx)).To(Equal(legacy))
 			})
+			It(
+				"Should reject the token of a session that ends before its new hash",
+				func(
+					ctx SpecContext,
+				) {
+					// Authenticate reads the time after its read and before the new
+					// hash.
+					onNow = func() {
+						onNow = nil
+						Expect(endSessions(ctx, session.Key)).To(Succeed())
+					}
+					Expect(svc.Authenticate(ctx, token)).Error().
+						To(MatchError(auth.ErrInvalidToken))
+					Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
+						Exists(ctx, db)).To(BeFalse())
+				},
+			)
 		})
 		It("Should end a session whose method is turned off", func(ctx SpecContext) {
 			other := DeferClose(gorp.Wrap(memkv.New()))
@@ -443,8 +460,8 @@ var _ = Describe("Service", func() {
 					return keyProof(keyToken)
 				}),
 				Entry("when the API key rotates", func(context.Context) auth.Proof {
+					// in the clock tick that created the key
 					race = func(ctx context.Context) {
-						clock.Advance(time.Minute)
 						inTx(ctx, func(tx gorp.Tx) error {
 							_, _, err := keys.NewWriter(tx).Rotate(ctx, key, keyToken)
 							return err

@@ -13,7 +13,6 @@
 package password
 
 import (
-	"bytes"
 	"context"
 	"runtime"
 	"time"
@@ -375,7 +374,8 @@ func (s *Service) verifierFor(hash []byte) (verifier, bool) {
 	return nil, false
 }
 
-// rehash leaves the record alone when its hash changed after the check. The caller
+// rehash leaves the record alone when its hash changed after the check, and returns
+// auth.ErrInvalidCredentials when the record was deleted after the check. The caller
 // holds a hash slot.
 func (s *Service) rehash(
 	ctx context.Context,
@@ -387,15 +387,9 @@ func (s *Service) rehash(
 	if err != nil {
 		return err
 	}
-	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, *Password](key)).
-			Change(func(_ gorp.Context, p *Password) *Password {
-				if bytes.Equal(p.Hash, checked) {
-					p.Hash = hash
-				}
-				return p
-			}).
-			Exec(ctx, tx)
-	})
+	return auth.Rehasher[Key, *Password]{
+		Table: s.table,
+		Hash:  func(p *Password) *[]byte { return &p.Hash },
+		Gone:  auth.ErrInvalidCredentials,
+	}.Rehash(ctx, s.cfg.DB, key, checked, hash)
 }
