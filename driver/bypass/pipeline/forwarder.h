@@ -166,7 +166,9 @@ inline const x::errors::Error SPILL_SHARED("bypass.spill_shared", "");
 
 /// @brief a spill with frames that lack channels that the authority filter dropped. The
 /// forwarder gives its segments to the backlog writer, which sends whole groups, and
-/// opens a new live writer that starts at the next frame it sends.
+/// opens a new live writer that starts at the next frame it sends. Also a frame of that
+/// kind that the spool refused, after the live writer sent a frame, so the new live
+/// writer holds no time when the frame goes to the Core through a writer of its own.
 inline const x::errors::Error SPILL_BACKLOG("bypass.spill_backlog", "");
 
 /// @brief a backlog replay that sent its slice of frames and committed them, so the
@@ -628,6 +630,10 @@ class Forwarder {
     /// @brief true until the forwarder thread sends the first op of a Core writer,
     /// which does not count toward op_cost. Only the forwarder thread touches it.
     bool first_op = true;
+    /// @brief true once the live writer may have sent a frame. The Core then holds the
+    /// time from that frame on for the writer until it closes. Only the forwarder
+    /// thread touches it.
+    bool live_claimed = false;
     /// @brief the ops in a row that took stall() or longer. Only the forwarder thread
     /// touches it.
     int64_t slow_ops = 0;
@@ -2599,11 +2605,15 @@ class Forwarder {
         while (!run.unstored.empty()) {
             const auto &kept = run.unstored.front();
             if (kept.dropped.empty()) {
+                this->live_claimed = true;
                 if (const auto w_err = writer.write(kept.frame)) return w_err;
             } else {
                 if (const auto c_err = writer.commit();
                     c_err && !c_err.matches(x::errors::UNAUTHORIZED))
                     return c_err;
+                // The Core refuses another writer in the time that the live writer
+                // holds, so a new live writer opens first and sends kept.
+                if (this->live_claimed) return SPILL_BACKLOG;
                 if (const auto k_err = this->send_kept(kept)) return k_err;
             }
             run.unstored.pop_front();
@@ -3132,6 +3142,7 @@ class Forwarder {
     /// @returns SPILL_BACKLOG then, so a new live writer opens after the frames of run.
     x::errors::Error replay_live(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
+        if (!run.keys.empty()) this->live_claimed = true;
         if (!run.dropped || run.keys.empty()) return this->replay(writer, run);
         if (const auto c_err = writer.commit();
             c_err && !c_err.matches(x::errors::UNAUTHORIZED))
@@ -3144,8 +3155,10 @@ class Forwarder {
     /// @brief applies op to writer, and keeps the authorities that a reopened writer
     /// needs.
     x::errors::Error apply(::driver::pipeline::Writer &writer, const Op &op) {
-        if (const auto *fr = std::get_if<x::telem::Frame>(&op))
+        if (const auto *fr = std::get_if<x::telem::Frame>(&op)) {
+            this->live_claimed = true;
             return writer.write(*fr);
+        }
         if (const auto *run = std::get_if<std::shared_ptr<Spill>>(&op))
             return this->replay_live(writer, **run);
         const auto &auth = std::get<::driver::pipeline::Authorities>(op);
@@ -3357,6 +3370,7 @@ class Forwarder {
             size_t stale = this->queued_authorities();
             if (stale == 0 && this->on_open) this->on_open();
             this->first_op = true;
+            this->live_claimed = false;
             this->slow_ops = 0;
             this->settle();
             this->failures = 0;

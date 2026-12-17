@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <filesystem>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -384,6 +386,201 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     ASSERT_EQ(stored_values(*client, data, bounds), want);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief an index channel with two data channels, and frames of them that the specs
+/// below write through a Forwarder whose filter drops the second data channel.
+struct DroppedTrio {
+    std::shared_ptr<synnax::Synnax> client;
+    synnax::channel::Channel index;
+    synnax::channel::Channel data;
+    synnax::channel::Channel dropped;
+    x::telem::Timestamp base = x::telem::Timestamp::now() - x::telem::MINUTE;
+
+    DroppedTrio(): client(std::make_shared<synnax::Synnax>(new_test_client())) {
+        std::tie(this->index, this->data) = create_indexed_pair(*this->client);
+        this->dropped = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name("dropped"),
+            x::telem::FLOAT32_T,
+            this->index.key,
+            false
+        ));
+    }
+
+    [[nodiscard]] std::vector<synnax::channel::Key> keys() const {
+        return {this->index.key, this->data.key, this->dropped.key};
+    }
+
+    [[nodiscard]] spool::Header header() const {
+        return {
+            .cluster = x::uuid::create(),
+            .channels = {this->index.key, this->data.key, this->dropped.key},
+            .indexes = {this->index.key, this->index.key, this->index.key},
+            .data_types =
+                {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+        };
+    }
+
+    /// @returns a filter that drops the second data channel.
+    [[nodiscard]] Filter filter() const {
+        return [key = this->dropped.key](const x::telem::Frame &fr) {
+            x::telem::Frame out;
+            for (auto [k, series]: fr)
+                if (k != key) out.emplace(k, series.shallow_copy());
+            return out;
+        };
+    }
+
+    [[nodiscard]] x::telem::Frame at(const int i) const {
+        x::telem::Frame fr;
+        fr.emplace(
+            this->index.key,
+            x::telem::Series(this->base + x::telem::MILLISECOND * i)
+        );
+        fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace(this->dropped.key, x::telem::Series(static_cast<float>(i)));
+        return fr;
+    }
+
+    [[nodiscard]] x::telem::TimeRange bounds() const {
+        return {this->base, this->base + x::telem::SECOND};
+    }
+
+    [[nodiscard]] static std::vector<float> upto(const int n) {
+        std::vector<float> want(static_cast<size_t>(n));
+        for (size_t i = 0; i < want.size(); i++)
+            want[i] = static_cast<float>(i);
+        return want;
+    }
+};
+
+constexpr size_t TRIO_FRAME_SIZE = FRAME_OVERHEAD + 3 * SERIES_OVERHEAD +
+                                   sizeof(std::int64_t) + 2 * sizeof(float);
+
+/// @brief it should store each frame when a spill frame that the spool refused and
+/// that lacks a channel the authority filter dropped goes to the Core between the live
+/// frames before and after it, through a writer of its own.
+TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) {
+    const DroppedTrio trio;
+    const auto gate = std::make_shared<GatedCore>(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
+    );
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("factory_test_" + x::uuid::create().to_string());
+    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = dir})
+    );
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    auto opened = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        gate,
+        {.channels = trio.keys(),
+         .subject = {.key = "unstored_kept", .name = "unstored_kept"}},
+        {.budget = std::make_shared<Budget>(4 * TRIO_FRAME_SIZE),
+         .on_open = [opened] { *opened = true; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = spool,
+         .segment_header =
+             [calls, header = trio.header()] {
+                 // The first call is the claim at the open, before the spill.
+                 if ((*calls)++ == 0)
+                     return std::pair<spool::Header, x::errors::Error>{
+                         header,
+                         x::errors::NIL
+                     };
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             },
+         .filter = trio.filter()}
+    );
+    x::defer::defer release([&gate] { gate->allow(1'000'000); });
+    // The filter applies only while the Core is unreachable.
+    ASSERT_EVENTUALLY_TRUE(opened->load());
+    ASSERT_NIL(forwarder.write(trio.at(0)));
+    ASSERT_EVENTUALLY_EQ(gate->started.load(), 1);
+    constexpr int before = 20;
+    // Once the spool refuses, the writes wait for the Core.
+    std::thread writes([&] {
+        for (int i = 1; i < before; i++)
+            ASSERT_NIL(forwarder.write(trio.at(i)));
+    });
+    ASSERT_EVENTUALLY_GE(calls->load(), 2);
+    gate->allow(1'000'000);
+    writes.join();
+    constexpr int frames = 30;
+    for (int i = before; i < frames; i++)
+        ASSERT_NIL(forwarder.write(trio.at(i)));
+    const auto want = DroppedTrio::upto(frames);
+    ASSERT_EVENTUALLY_EQ(
+        stored_values(*trio.client, trio.data, trio.bounds()).size(),
+        want.size()
+    );
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(stored_values(*trio.client, trio.data, trio.bounds()), want);
+    // The Core holds no sample of the dropped channel for the unstored frames.
+    const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
+    ASSERT_LT(dropped.size(), want.size());
+    ASSERT_TRUE(std::ranges::is_sorted(dropped));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should store each frame when a spill segment that lacks a channel the
+/// authority filter dropped goes to the backlog writer, between the frames of the live
+/// writer before it and those of the new live writer after it.
+TEST(Forwarder, StoresASpillWithDroppedChannelsBetweenTwoLiveWriters) {
+    const DroppedTrio trio;
+    const auto gate = std::make_shared<GatedCore>(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
+    );
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("factory_test_" + x::uuid::create().to_string());
+    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = dir})
+    );
+    auto opened = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        gate,
+        {.channels = trio.keys(),
+         .subject = {.key = "backlog_kept", .name = "backlog_kept"}},
+        {.budget = std::make_shared<Budget>(4 * TRIO_FRAME_SIZE),
+         .on_open = [opened] { *opened = true; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = spool,
+         .segment_header =
+             [header = trio.header()] {
+                 return std::pair<spool::Header, x::errors::Error>{
+                     header,
+                     x::errors::NIL
+                 };
+             },
+         .filter = trio.filter()}
+    );
+    x::defer::defer release([&gate] { gate->allow(1'000'000); });
+    // The filter applies only while the Core is unreachable.
+    ASSERT_EVENTUALLY_TRUE(opened->load());
+    ASSERT_NIL(forwarder.write(trio.at(0)));
+    ASSERT_EVENTUALLY_EQ(gate->started.load(), 1);
+    constexpr int before = 20;
+    for (int i = 1; i < before; i++)
+        ASSERT_NIL(forwarder.write(trio.at(i)));
+    gate->allow(1'000'000);
+    constexpr int frames = 30;
+    for (int i = before; i < frames; i++)
+        ASSERT_NIL(forwarder.write(trio.at(i)));
+    const auto want = DroppedTrio::upto(frames);
+    ASSERT_EVENTUALLY_EQ(
+        stored_values(*trio.client, trio.data, trio.bounds()).size(),
+        want.size()
+    );
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(stored_values(*trio.client, trio.data, trio.bounds()), want);
+    // The Core holds no sample of the dropped channel for the spilled frames.
+    const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
+    ASSERT_LT(dropped.size(), want.size());
+    ASSERT_TRUE(std::ranges::is_sorted(dropped));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_TRUE(spool->segments().empty());
 }
 
 /// @brief it should read the range of the stored data that holds a time, from the time
