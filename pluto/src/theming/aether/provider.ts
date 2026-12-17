@@ -13,7 +13,7 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";
 
-const CONTEXT_KEY = "pluto-theming-context";
+const CONTEXT_KEY = aether.createContextKey<theme.Theme>("pluto-theming-context");
 
 // A ligature in Geist Mono is one cell wide, so it breaks a fixed character grid.
 const DESCRIPTORS: FontFaceDescriptors = { featureSettings: '"liga" 0' };
@@ -96,8 +96,7 @@ const fontSet = (): FontFaceSet => {
   throw new Error("This worker has no font set. Canvas text uses a fallback font.");
 };
 
-export const use = (ctx: aether.Context): theme.Theme =>
-  ctx.get<theme.Theme>(CONTEXT_KEY);
+export const use = (ctx: aether.Context): theme.Theme => ctx.get(CONTEXT_KEY);
 
 export const REGISTRY: aether.ComponentRegistry = {
   [Provider.TYPE]: Provider,

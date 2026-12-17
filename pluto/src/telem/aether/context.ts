@@ -10,7 +10,7 @@
 import { UnexpectedError } from "@synnaxlabs/client";
 import { array, deep, type destructor, id, type observe } from "@synnaxlabs/x";
 
-import type { aether } from "@/aether/aether";
+import { aether } from "@/aether/aether";
 import {
   CompoundFactory,
   type CreateOptions,
@@ -57,10 +57,9 @@ export class Context {
   }
 }
 
-export const CONTEXT_KEY = "pluto-telem-context";
+export const CONTEXT_KEY = aether.createContextKey<Context>("pluto-telem-context");
 
-export const useContext = (ctx: aether.Context): Context =>
-  ctx.get<Context>(CONTEXT_KEY);
+export const useContext = (ctx: aether.Context): Context => ctx.get(CONTEXT_KEY);
 
 export const setContext = (ctx: aether.Context, prov: Context): void =>
   ctx.set(CONTEXT_KEY, prov);

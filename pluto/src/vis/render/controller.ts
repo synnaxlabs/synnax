@@ -9,7 +9,7 @@
 
 import * as z from "zod";
 
-import type { aether } from "@/aether/aether";
+import { aether } from "@/aether/aether";
 import type { Priority } from "@/vis/render/loop";
 
 export const renderReasonZ = z.enum(["layout", "data", "tool"]);
@@ -34,7 +34,7 @@ export interface Controller {
   (reason: RenderReason, priority?: Priority, key?: string): void;
 }
 
-const CONTEXT_KEY = "pluto-vis-renderer";
+const CONTEXT_KEY = aether.createContextKey<Controller>("pluto-vis-renderer");
 
 export const control = (ctx: aether.Context, f: Controller): void => {
   ctx.set(CONTEXT_KEY, f, false);
@@ -45,7 +45,7 @@ export const control = (ctx: aether.Context, f: Controller): void => {
  * names the element with that key, so the view can redraw only what it changed.
  */
 export const useRequestor = (ctx: aether.Context, key?: string): Requestor => {
-  const f = ctx.get<Controller>(CONTEXT_KEY);
+  const f = ctx.get(CONTEXT_KEY);
   return key == null ? f : (reason, priority) => f(reason, priority, key);
 };
 

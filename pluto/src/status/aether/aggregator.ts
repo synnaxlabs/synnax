@@ -23,7 +23,7 @@ import {
 export const aggregatorStateZ = z.object({ statuses: status.statusZ().array() });
 export interface AggregatorState extends z.infer<typeof aggregatorStateZ> {}
 
-const CONTEXT_KEY = "status.aggregator";
+const CONTEXT_KEY = aether.createContextKey<ContextValue>("status.aggregator");
 
 /** The number of statuses the aggregator keeps for main to read. */
 export const HISTORY = 50;
@@ -56,21 +56,20 @@ export class Aggregator extends aether.Composite<typeof aggregatorStateZ> {
   }
 }
 
-export const useAdder = (ctx: aether.Context): Adder =>
-  ctx.get<ContextValue>(CONTEXT_KEY).add;
+export const useAdder = (ctx: aether.Context): Adder => ctx.get(CONTEXT_KEY).add;
 
 export const useOptionalAdder = (ctx: aether.Context): Adder => {
-  const agg = ctx.getOptional<ContextValue>(CONTEXT_KEY);
+  const agg = ctx.getOptional(CONTEXT_KEY);
   if (agg != null) return agg.add;
   return () => {};
 };
 export const useErrorHandler = (ctx: aether.Context): ErrorHandler => {
-  const { add, log } = ctx.get<ContextValue>(CONTEXT_KEY);
+  const { add, log } = ctx.get(CONTEXT_KEY);
   return createErrorHandler(add, log);
 };
 
 export const useAsyncErrorHandler = (ctx: aether.Context): AsyncErrorHandler => {
-  const { add, log } = ctx.get<ContextValue>(CONTEXT_KEY);
+  const { add, log } = ctx.get(CONTEXT_KEY);
   return createAsyncErrorHandler(add, log);
 };
 
