@@ -563,6 +563,18 @@ describe("local server", () => {
       ws.send(OPEN_ACK);
     };
 
+    // The client ages the stream from the keep-alive's send time, which comes before
+    // dial resolves. Returns that time.
+    const sendTimedKeepAliveFirst = async (): Promise<number> =>
+      await new Promise((resolve) => {
+        sendOpenAck = (ws) => {
+          const sent = performance.now();
+          sendKeepAlive(ws, sent);
+          ws.send(OPEN_ACK);
+          resolve(sent);
+        };
+      });
+
     test("should ask for the interval in the URL", async () => {
       await dial({}, undefined, { interval: TimeSpan.seconds(2) });
       const { req } = await connected;
@@ -570,15 +582,14 @@ describe("local server", () => {
     });
 
     test("should default the timeout to three intervals", async () => {
-      sendOpenAck = sendKeepAliveFirst;
+      const sent = sendTimedKeepAliveFirst();
       const stream = await dial({}, undefined, {
         interval: TimeSpan.milliseconds(100),
       });
-      const started = performance.now();
       await expect(stream.receive()).rejects.toThrow(
         "stream received no keep-alive for 300ms",
       );
-      expect(performance.now() - started).toBeGreaterThanOrEqual(250);
+      expect(performance.now() - (await sent)).toBeGreaterThanOrEqual(250);
     });
 
     test("should reject a timeout that is not longer than the interval", () => {
@@ -612,16 +623,15 @@ describe("local server", () => {
     });
 
     test("should fail a stalled stream with Unreachable", async () => {
-      sendOpenAck = sendKeepAliveFirst;
+      const sent = sendTimedKeepAliveFirst();
       const stream = await dial({}, undefined, keepAlive);
-      const started = performance.now();
       await expect(stream.receive()).rejects.toSatisfy(
         (err) =>
           Unreachable.matches(err) &&
           err.message === `stream received no keep-alive for ${TIMEOUT.toString()}` &&
           err.url.port === (server.address() as AddressInfo).port,
       );
-      const elapsed = performance.now() - started;
+      const elapsed = performance.now() - (await sent);
       expect(elapsed).toBeGreaterThanOrEqual(TIMEOUT.milliseconds - 50);
       expect(elapsed).toBeLessThan(TIMEOUT.milliseconds + DETECT_MARGIN.milliseconds);
       await expect(stream.send({ id: 0 })).rejects.toThrow(EOF);
