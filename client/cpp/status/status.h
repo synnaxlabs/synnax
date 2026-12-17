@@ -22,49 +22,16 @@
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/status/wire.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
-namespace api::status::pb {
-class RetrieveResponse;
-}
-
-namespace google::protobuf {
-class Empty;
-}
-
-namespace grpc::status {
-class DeleteRequest;
-class RetrieveRequest;
-class SetByKeyOrNameRequest;
-class SetByKeyOrNameResponse;
-class SetRequest;
-class SetResponse;
-}
-
 namespace synnax::status {
 
 const std::string STATUS_SET_CHANNEL_NAME = "sy_status_set";
-
-/// @brief Freighter retrieve transport.
-using RetrieveClient = freighter::
-    UnaryClient<grpc::status::RetrieveRequest, ::api::status::pb::RetrieveResponse>;
-
-/// @brief Freighter set transport.
-using SetClient = freighter::
-    UnaryClient<grpc::status::SetRequest, grpc::status::SetResponse>;
-
-/// @brief Freighter delete transport.
-using DeleteClient = freighter::
-    UnaryClient<grpc::status::DeleteRequest, google::protobuf::Empty>;
-
-/// @brief Freighter set-by-key-or-name transport.
-using SetByKeyOrNameClient = freighter::UnaryClient<
-    grpc::status::SetByKeyOrNameRequest,
-    grpc::status::SetByKeyOrNameResponse>;
 
 /// @brief Result of Client::set_by_key_or_name.
 struct SetByKeyOrNameResult {
@@ -99,10 +66,10 @@ public:
     template<typename Details = x::json::json>
     [[nodiscard]] x::errors::Error set(synnax::status::Status<Details> &status) const {
         if constexpr (std::is_same_v<Details, x::json::json>)
-            return this->set_json(status);
+            return wire::set(*this->set_client, status);
         else {
             auto j = to_json_details(status);
-            if (auto err = this->set_json(j)) return err;
+            if (auto err = wire::set(*this->set_client, j)) return err;
             status = from_json_details<Details>(std::move(j));
             return x::errors::NIL;
         }
@@ -120,13 +87,13 @@ public:
     [[nodiscard]] x::errors::Error
     set(std::vector<synnax::status::Status<Details>> &statuses) const {
         if constexpr (std::is_same_v<Details, x::json::json>)
-            return this->set_json(statuses).second;
+            return wire::set(*this->set_client, statuses).second;
         else {
             std::vector<Status<x::json::json>> j;
             j.reserve(statuses.size());
             for (const auto &s: statuses)
                 j.push_back(to_json_details(s));
-            const auto [n, err] = this->set_json(j);
+            const auto [n, err] = wire::set(*this->set_client, j);
             for (std::size_t i = 0; i < n; i++)
                 statuses[i] = from_json_details<Details>(std::move(j[i]));
             return err;
@@ -169,7 +136,7 @@ public:
     [[nodiscard]] std::
         pair<std::vector<synnax::status::Status<Details>>, x::errors::Error>
         retrieve(const Where &where, const RetrieveOptions &options = {}) const {
-        auto [j, err] = this->retrieve_json(where, options);
+        auto [j, err] = wire::retrieve(*this->retrieve_client, where, options);
         if constexpr (std::is_same_v<Details, x::json::json>)
             return {std::move(j), err};
         else {
@@ -256,14 +223,6 @@ private:
     std::shared_ptr<SetClient> set_client;
     std::shared_ptr<DeleteClient> delete_client;
     std::shared_ptr<SetByKeyOrNameClient> set_by_key_or_name_client;
-
-    [[nodiscard]] x::errors::Error set_json(Status<x::json::json> &status) const;
-    /// @returns the number of leading statuses that the response replaced, and an
-    /// error if one occurred.
-    [[nodiscard]] std::pair<std::size_t, x::errors::Error>
-    set_json(std::vector<Status<x::json::json>> &statuses) const;
-    [[nodiscard]] std::pair<std::vector<Status<x::json::json>>, x::errors::Error>
-    retrieve_json(const Where &where, const RetrieveOptions &options) const;
 
     /// @brief copies status with its details as JSON. Details that are
     /// std::monostate become null.
