@@ -28,11 +28,15 @@ LDFLAGS="-w -s -X $PKG.version=${VERSION:-} -X $PKG.gitCommit=${GIT_COMMIT:-unkn
 LDFLAGS="$LDFLAGS -X $PKG.buildDate=${BUILD_DATE:-unknown}"
 # Some Core packages take 2 GB each to compile. Eight at once ran a 16 GB build bot out
 # of memory.
-CGO_ENABLED=0 GOFIPS140=$FIPS140 go build -p 4 -trimpath -buildvcs=false -tags "$TAGS" \
-    -ldflags "$LDFLAGS" -o "$1/" .
+CGO_ENABLED=0 "$(dirname "$0")/go.sh" build -p 4 -trimpath -buildvcs=false \
+    -tags "$TAGS" -ldflags "$LDFLAGS" -o "$1/" .
 INFO=$(go version -m "$1/synnax")
 echo "$INFO" | grep -q "GOFIPS140=$FIPS140" || {
     echo "The Core does not hold the $FIPS140 Go FIPS module." >&2
+    exit 1
+}
+echo "$INFO" | grep -q -- "-tags=.*tlsoverlay" || {
+    echo "The Core cannot limit its TLS 1.3 cipher suites." >&2
     exit 1
 }
 echo "$INFO" | grep -q "DefaultGODEBUG=.*fips140=off" || {
