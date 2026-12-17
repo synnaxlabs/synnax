@@ -21,6 +21,7 @@
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -128,7 +129,10 @@ TEST(Sink, DropsEachCommandOfFailedFirstMessage) {
             .open = [clock, failure_time]
             -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
                 clock.advance(failure_time);
-                return {nullptr, {transport::UNREACHABLE_ERROR, "device is off"}};
+                return {
+                    nullptr,
+                    x::errors::Error(transport::UNREACHABLE_ERROR, "device is off")
+                };
             },
             .min_backoff = x::telem::TimeSpan::ZERO(),
         }
