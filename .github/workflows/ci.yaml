@@ -723,8 +723,7 @@ jobs:
     with:
       base: ${{ needs.changes.outputs.base }}
 
-  # Fails on a Go function that no main package or test of any module reaches, unless
-  # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
+  # Fails on a Go function that no main package or test of any module reaches.
   dead-code-go:
     name: Dead code (Go)
     needs: changes

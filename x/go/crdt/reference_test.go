@@ -95,9 +95,6 @@ func newRef(replica uint32) *refText {
 	}
 }
 
-// Replica returns the id of the replica that owns this document.
-func (t *refText) Replica() uint32 { return t.replica }
-
 // Snapshot captures the full current state of the document as the operations that
 // reconstruct it when applied to an empty document, in an order where every operation's
 // origin precedes it. It is used to bootstrap a replica joining an in-progress session.

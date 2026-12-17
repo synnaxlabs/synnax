@@ -65,14 +65,6 @@ func RecoverWithErrOnPanic() Option {
 	}
 }
 
-// RecoverWithoutErrOnPanic recovers the goroutine run in the segment and makes it exit
-// instead of panicking.
-func RecoverWithoutErrOnPanic() Option {
-	return func(fo *Options) {
-		fo.Signal = append(fo.Signal, signal.RecoverWithoutErrOnPanic())
-	}
-}
-
 // WithRetryOnPanic attempts to recover the segment if it panics and restarts it. If an
 // argument is passed into it, it retries at most that many times and exits with an
 // error if it panics on its last attempt. If at any retry the goroutine exits with or
