@@ -905,6 +905,25 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
 
+    def test_configure_removes_rack_of_stored_task_with_device(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should configure a stored task whose object holds no rack onto the rack of
+        its device."""
+        rack = client.racks.create(name=str(uuid4()))
+        server = _tcp_server(client, rack.key)
+        created = client.tasks.create(
+            name="test",
+            type="tcp_read",
+            rack=client.racks.create(name=str(uuid4())).key,
+            config={"device": str(server.key)},
+        )
+        tsk = client.tasks.retrieve(key=created.key)
+        tsk.rack = None
+        client.tasks.configure(tsk)
+        assert tsk.rack == rack.key
+        assert client.tasks.retrieve(key=tsk.key).rack == rack.key
+
     def test_configure_keeps_rack_of_task_without_device(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
