@@ -111,7 +111,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.type("synnax");
   await session.hold(300);
   await session.click(page.locator(".lyra-field__password input").first());
-  await session.type("seldon");
+  await session.type("synnax-test-password");
   await session.hold(500);
   await session.click(page.getByRole("button", { name: "Log in" }).first(), {
     zoom: false,
