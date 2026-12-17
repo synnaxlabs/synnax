@@ -17,6 +17,8 @@ import { Arc } from "@/feature/arc";
 import { retrieveRootDirectoryID } from "@/platform/arc/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import {
+  expandTreeRow,
+  findTreeRootDrop,
   findTreeRow,
   getTreeRow,
   openTreeRowContextMenu,
@@ -24,7 +26,12 @@ import {
 } from "@/platform/tree/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { awaitTextEditingElement, commitTextEdit, resolveFocusedTab } from "@/testutil";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  dragOnto,
+  resolveFocusedTab,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -128,6 +135,33 @@ describe("arc/tree", () => {
       await waitFor(async () => {
         const res = await client.arcs.retrieve({ key: arc.key });
         expect(res.directory).toBe(sub.key);
+      });
+    });
+  });
+
+  describe("drop below the rows", () => {
+    it("moves an Arc in a directory to the root directory", async () => {
+      const { arc, root } = await createArcInDirectory();
+      const sub = await client.arcs.directories.create({
+        parent: root.key,
+        name: uniqueName("sub"),
+      });
+      await client.arcs.directories.move(
+        clientArc.directory.resourceID(sub.key),
+        clientArc.resourceID(arc.key),
+      );
+      await renderLiveTree({
+        client,
+        root,
+        items: Arc.TREE_ITEMS,
+        rootItems: { arc_directory: Arc.TREE_ITEMS.arc_directory },
+      });
+      await findTreeRow(sub.name);
+      expandTreeRow(sub.name);
+      dragOnto(await findTreeRow(arc.name), await findTreeRootDrop());
+      await waitFor(async () => {
+        const res = await client.arcs.retrieve({ key: arc.key });
+        expect(res.directory).toBe(root.key);
       });
     });
   });

@@ -696,6 +696,14 @@ export const renderToolbar = async (
   return { store };
 };
 
+/** Finds the empty space below the rows of a tree, which takes drops on the root. */
+export const findTreeRootDrop = async (): Promise<HTMLElement> =>
+  await waitFor(() => {
+    const area = document.querySelector<HTMLElement>(".console-tree__root-drop");
+    if (area == null) throw new Error("no root drop area");
+    return area;
+  });
+
 /** Opens the search of a tree or toolbar and types the term. */
 export const searchTree = (term: string): void => {
   fireEvent.click(getIconButton(document.body, "search"));

@@ -132,7 +132,8 @@ const ResourceItem = ({
   const id = resource.parseID(itemKey);
   const treeResource = List.useItem<string, Resource>(itemKey);
   const Item = useItems()[id.type] ?? DefaultItem;
-  const { store, onDrop, onDragStart, onDragEnd } = useContext("Tree.itemRenderProp");
+  const { store, canDrop, onDrop, onDragStart, onDragEnd } =
+    useContext("Tree.itemRenderProp");
   const loading = useSyncExternalStore(
     (handler) => store.subscribeKey(handler, itemKey),
     () => store.isLoading(itemKey),
@@ -147,10 +148,16 @@ const ResourceItem = ({
   const onDropDrops = Haul.useDrop({
     type: Base.HAUL_TYPE,
     key: itemKey,
-    canDrop: ({ items: entities, source }) => {
+    canDrop: (state) => {
+      const { items: entities, source } = state;
       const keys = entities.map((item) => item.key);
       setDraggingOver(false);
-      if (target == null || source.type !== Base.HAUL_TYPE || keys.includes(itemKey))
+      if (
+        target == null ||
+        source.type !== Base.HAUL_TYPE ||
+        keys.includes(itemKey) ||
+        !canDrop(target.key, state)
+      )
         return false;
       return Access.updateGranted({
         client,
@@ -435,12 +442,14 @@ const Internal = ({
       : null;
   const RenameItem = renameID == null ? null : resolveItem(renameID.type);
 
-  // A drop on a node whose item takes none goes to the node's parent.
+  // A drop on a node whose item takes none goes to the node's parent. A search match
+  // shows under the root, so its parent is the nearest of its ancestors.
   const targetOf = (key: string): DropTarget | null => {
     const Item = resolveItem(resource.parseID(key).type);
     if (Item.droppable) return { key, Item };
-    const parent = store.getParent(key);
-    if (parent == null) return null;
+    const [parentID] = store.getAncestors(key);
+    if (parentID == null) return null;
+    const parent = resource.idToString(parentID);
     const ParentItem =
       parent === rootKey ? rootItem : resolveItem(resource.parseID(parent).type);
     return ParentItem?.droppable === true ? { key: parent, Item: ParentItem } : null;

@@ -14,6 +14,7 @@ import {
   group,
   impact,
   NotFoundError,
+  rack,
   resource,
   type Synnax,
   type table,
@@ -45,6 +46,7 @@ import { Tree } from "@/platform/tree";
 import {
   createResource,
   expandTreeRow,
+  findTreeRootDrop,
   findTreeRow,
   getTreeRow,
   openTreeRowContextMenu,
@@ -1091,20 +1093,13 @@ describe("folder impact dialog", () => {
 describe("folder drop outside a folder row", () => {
   const roles = new RoleClients(client);
 
-  const findRootDrop = async (): Promise<HTMLElement> =>
-    await waitFor(() => {
-      const area = document.querySelector<HTMLElement>(".console-tree__root-drop");
-      assertDefined(area);
-      return area;
-    });
-
   it("should move a channel in a folder to the top when dropped below the rows", async () => {
     const top = await createFolder();
     const from = await createFolder(top);
     const ch = await createChannel(from);
     await renderChannelTree(top);
     await openRow(from.name, ch.name);
-    const area = await findRootDrop();
+    const area = await findTreeRootDrop();
     const dataTransfer = new DataTransfer();
     fireEvent.dragStart(getTreeRow(ch.name), { dataTransfer });
     await waitFor(() => expect(area.hasAttribute("data-droppable")).toBe(true));
@@ -1136,12 +1131,59 @@ describe("folder drop outside a folder row", () => {
     const ch = await createChannel(from);
     await renderChannelTree(top, await roles.get("Viewer"));
     await openRow(from.name, ch.name);
-    const area = await findRootDrop();
+    const area = await findTreeRootDrop();
     const dataTransfer = new DataTransfer();
     fireEvent.dragStart(getTreeRow(ch.name), { dataTransfer });
+    await act(async () => {});
     fireEvent.dragOver(area, { dataTransfer });
     expect(area.hasAttribute("data-droppable")).toBe(false);
     fireEvent.drop(area, { dataTransfer });
     expect((await client.channels.retrieve(ch.key)).group).toBe(from.key);
+  });
+
+  it("should refuse a drop that leaves the channel in its folder", async () => {
+    const top = await createFolder();
+    const from = await createFolder(top);
+    const ch = await createChannel(from);
+    const beside = await createChannel(from);
+    await renderChannelTree(top);
+    await openRow(from.name, ch.name);
+    await findTreeRow(beside.name);
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(getTreeRow(ch.name), { dataTransfer });
+    await act(async () => {});
+    fireEvent.dragOver(getTreeRow(beside.name), { dataTransfer });
+    expect(getTreeRow(beside.name).hasAttribute("data-drag-over")).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("should move a rack in a group to the top of the device tree", async () => {
+    const g = await client.groups.create({ scope: "device", name: uniqueName("g") });
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    await client.batch.send(
+      client.groups.moveRequests([rack.resourceID(r.key)], group.resourceID(g.key)),
+    );
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, group: DeviceGroup },
+      rootItems: { device: DeviceGroup },
+      listRoot: (c) => [
+        Tree.createSource(
+          c.groups,
+          { where: { key: { in: [g.key] } } },
+          Tree.toResource("group"),
+        ),
+      ],
+    });
+    await openRow(g.name, r.name);
+    dragOnto(getTreeRow(r.name), await findTreeRootDrop());
+    await waitFor(async () =>
+      expect(
+        (await client.racks.retrieve({ where: { groups: [g.key] } })).map(
+          ({ key }) => key,
+        ),
+      ).toEqual([]),
+    );
   });
 });

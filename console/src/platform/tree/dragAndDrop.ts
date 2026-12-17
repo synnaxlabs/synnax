@@ -78,17 +78,15 @@ export const useDragAndDrop = ({
     const haulMoved = dropped.filter(({ key }) => !contained.has(key));
     const ancestors = isRoot ? [] : store.getAncestors(key);
     const above = new Set([key, ...resource.idToString(ancestors)]);
-    if (
-      haulMoved.length === 0 ||
-      haulMoved.some(({ key }) => above.has(key)) ||
-      haulMoved.every(({ key: moved }) => store.getParent(moved) === key)
-    )
+    if (haulMoved.length === 0 || haulMoved.some(({ key }) => above.has(key)))
       return null;
     const moved = haulMoved.map(({ key }) => ({
       id: resource.parseID(key),
       name: store.get(key)?.name ?? key,
       ancestors: store.getAncestors(key),
     }));
+    if (moved.every(({ ancestors }) => resource.idToString(ancestors[0]) === key))
+      return null;
     if (!item.canDrop({ source, items, root, destination, ancestors, moved }))
       return null;
     return { destination, ancestors, moved, haulMoved };
