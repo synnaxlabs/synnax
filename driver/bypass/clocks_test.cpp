@@ -14,6 +14,7 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -169,7 +170,7 @@ TEST_F(ClocksTest, NotAClocksFile) {
 TEST_F(ClocksTest, RetriesAFailedSave) {
     const auto missing = this->dir / "missing";
     const auto clocks = ASSERT_NIL_P(Clocks::open(missing / CLOCKS_FILE, "cluster"));
-    ASSERT_TRUE(clocks->set({data_channel(2, 1)}));
+    ASSERT_OCCURRED_AS(clocks->set({data_channel(2, 1)}), x::fs::FS_ERROR);
     std::filesystem::create_directories(missing);
     ASSERT_NIL(clocks->set({data_channel(2, 1)}));
     const auto reopened = ASSERT_NIL_P(Clocks::open(missing / CLOCKS_FILE, "cluster"));
