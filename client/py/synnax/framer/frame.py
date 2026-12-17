@@ -577,6 +577,22 @@ def is_dataframe(value: object) -> TypeIs[DataFrame]:
     return "pandas" in sys.modules and isinstance(value, DataFrame)
 
 
+def check_no_missing(column: object) -> None:
+    """Checks that a column of a DataFrame has no missing cell. Any other column passes.
+
+    :raises ValueError: If a cell is missing, with the name of the column.
+    """
+    if "pandas" not in sys.modules or not isinstance(column, pd.Series):
+        return
+    if not column.isna().any():
+        return
+    raise ValueError(
+        f"pandas column {column.name!r} has missing values. A blank cell and a NaN "
+        "sample look the same in pandas, so write a mapping of channels to data to "
+        "store NaN."
+    )
+
+
 def columns_of[C: channel.Key | str | channel.Payload](
     data: channel.Params | CrudeFrame[C],
 ) -> channel.Params:
