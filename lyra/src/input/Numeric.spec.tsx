@@ -50,9 +50,10 @@ const release = (el: HTMLElement, x: number): void => {
   fireEvent.pointerUp(el, pointer(x));
 };
 
-// Lets every evaluation that started settle.
+// Loads mathjs and lets every evaluation that started settle.
 const settle = async (): Promise<void> =>
   await act(async () => {
+    await import("mathjs");
     await scheduler.nextTask();
   });
 
