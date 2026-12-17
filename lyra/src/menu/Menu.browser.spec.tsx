@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { page, server, userEvent } from "vitest/browser";
 
 import { Menu } from "@/menu";
-import { ChooseMenu, Labels, MoveSub } from "@/menu/testutil";
+import { ChooseMenu, Labels, MoveSub, openFromKeyboard } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
@@ -81,17 +81,6 @@ const SubChooseMenu = ({ onChoose, onCreate }: SubChooseMenuProps): ReactElement
       </button>
     </Menu.ContextMenu>
   );
-};
-
-// A right click in WebKit moves the focus to the body, so the menu opens as the menu
-// keys open it: on the focused element, with no press.
-const openFromKeyboard = (element: Element): HTMLElement => {
-  if (!(element instanceof HTMLElement)) throw new Error("not an HTML element");
-  element.focus();
-  element.dispatchEvent(
-    new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-  );
-  return element;
 };
 
 interface TargetMenuProps {

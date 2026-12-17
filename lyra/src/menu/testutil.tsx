@@ -12,6 +12,22 @@ import type { ReactElement } from "react";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
 
+/**
+ * Opens the context menu of the element as the menu keys open it: on the focused
+ * element, with no press. A right click in WebKit moves the focus to the body, and the
+ * pointer move makes WebKit draw no frame for seconds, so a later Playwright click or
+ * hover waits on a frame that is late.
+ * @throws {Error} if the element is not an HTML element.
+ */
+export const openFromKeyboard = (element: Element): HTMLElement => {
+  if (!(element instanceof HTMLElement)) throw new Error("not an HTML element");
+  element.focus();
+  element.dispatchEvent(
+    new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+  );
+  return element;
+};
+
 export interface LabelsProps {
   /** The keys of the options, which the options show as their text. */
   data: string[];

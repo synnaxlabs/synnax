@@ -16,7 +16,7 @@ import { page, userEvent } from "vitest/browser";
 import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Menu } from "@/menu";
-import { Labels } from "@/menu/testutil";
+import { Labels, openFromKeyboard } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
@@ -87,8 +87,8 @@ const openContextMenu = async (
       <ContextMenu onChange={onChange} menu={items} />
     </Shortcut.Provider>,
   );
-  await userEvent.click(getByText("Opener"), { button: "right" });
-  const menu = page.getByRole("menu").element() as HTMLElement;
+  openFromKeyboard(getByText("Opener").element());
+  const menu = (await page.getByRole("menu").findElement()) as HTMLElement;
   await expect.poll(() => document.activeElement).toBe(menu);
   return menu;
 };
