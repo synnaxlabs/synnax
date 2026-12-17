@@ -153,7 +153,7 @@ var _ = Describe("Routes", Ordered, func() {
 		})).To(Succeed())
 		// The bare name keeps the channel through the lists of a compile that read it
 		// at the top.
-		Eventually(func(gm Gomega) []channel.Key {
+		Eventually(ctx, func(gm Gomega) []channel.Key {
 			var stored arc.Arc
 			gm.Expect(layer.Arc.NewRetrieve().
 				Where(arc.MatchKeys(a.Base().Key)).
@@ -184,7 +184,7 @@ var _ = Describe("Routes", Ordered, func() {
 		Expect(applied.Token).To(Equal(planned.Token))
 		Expect(applied.Entries).To(ContainElement(noted))
 		Expect(exists(ctx, ch.Key())).To(BeFalse())
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should plan a delete while a transaction waits for the write lock", func(
 		ctx SpecContext,
