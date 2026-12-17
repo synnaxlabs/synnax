@@ -22,6 +22,7 @@ import (
 	nethttp "net/http"
 	"os"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -153,7 +154,7 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
-	// FIPS restricts password hashing to PBKDF2, the one password hash NIST approves.
+	// FIPS refuses password hashes that NIST does not approve: bcrypt and Argon2id.
 	//
 	// [OPTIONAL] - Defaults to false.
 	FIPS *bool
@@ -517,7 +518,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			return nil, err
 		}
 	}
-	// A wrong secrets key must fail before any service stores data under it.
+	// A wrong secrets key must fail before any service stores data under it, such as
+	// the data key of the password hashes.
 	if err = secret.CheckEncryptionKey(
 		ctx,
 		cfg.Distribution.DB,
@@ -653,6 +655,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	l.TaskHolders = taskconfig.NewHolders(arc.DriftTable)
 	policies := channelPolicies(l.TaskHolders)
+	// The calculation graph changes data types on a goroutine of its own from the time
+	// it opens, which is before the line plot service opens.
+	var linePlots linePlotHandoff
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Instrumentation: cfg.Child("channel"),
 		Channel:         cfg.Distribution.Channel,
@@ -678,6 +683,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Computes: func(u channel.Use) bool {
 			return u.Holder.Table == string(resource.TypeCalculation) &&
 				u.Direction == channel.DirectionWrite
+		},
+		DataTypeChanged: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key channel.Key,
+			_ telem.DataType,
+		) error {
+			svc := linePlots.get(key)
+			if svc == nil {
+				return nil
+			}
+			return svc.NewWriter(tx).SyncKinds(ctx, key)
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
@@ -948,9 +965,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
+	passwordCipher, err := secret.OpenCipher(
+		ctx,
+		cfg.Distribution.DB,
+		cfg.SecretsKey,
+		"sy_password_data_key",
+	)
+	if !ok(err, nil) {
+		return nil, err
+	}
 	if l.Password, err = password.OpenService(ctx, password.ServiceConfig{
 		Instrumentation: cfg.Child("password"),
 		DB:              cfg.Distribution.DB,
+		Cipher:          passwordCipher,
 		FIPS:            cfg.FIPS,
 		WeakHashes:      cfg.WeakPasswordHashes,
 	}); !ok(err, l.Password) {
@@ -1144,7 +1171,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		ImEx:            l.ImEx,
 		Color:           l.Color,
 		Ranger:          l.Ranger,
+		Channel:         l.Channel,
 	}); !ok(err, l.LinePlot) {
+		return nil, err
+	}
+	missed := linePlots.set(l.LinePlot)
+	// The hook records a missed key inside a transaction, which holds the DB alone
+	// until it ends. This transaction waits for it, so it reads the data type that it
+	// commits.
+	if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return l.LinePlot.NewWriter(tx).SyncAllKinds(ctx, missed...)
+	}); err != nil {
 		return nil, err
 	}
 	if l.ICD, err = icd.OpenService(ctx, icd.ServiceConfig{
@@ -2085,4 +2122,33 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 		return nil, errors.Newf("secrets folder %s is not a folder", dir)
 	}
 	return os.DirFS(dir), nil
+}
+
+// linePlotHandoff hands the line plot service to the channel data type hook, which can
+// run on another goroutine before the service opens.
+type linePlotHandoff struct {
+	mu     sync.Mutex
+	svc    *lineplot.Service
+	missed []channel.Key
+}
+
+// get returns the line plot service, or nil and records key when it is not open.
+func (h *linePlotHandoff) get(key channel.Key) *lineplot.Service {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.svc == nil {
+		h.missed = append(h.missed, key)
+	}
+	return h.svc
+}
+
+// set hands over svc and returns the keys of the channels whose data types changed
+// before it.
+func (h *linePlotHandoff) set(svc *lineplot.Service) []channel.Key {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.svc = svc
+	missed := h.missed
+	h.missed = nil
+	return missed
 }

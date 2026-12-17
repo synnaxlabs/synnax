@@ -580,7 +580,9 @@ tls:
   - core/cmd/cert/**
   - core/cmd/listener/**
   - core/cmd/start/**
+  - core/fips140.version
   - core/go.mod
+  - core/go.sh
   - core/go.sum
   - core/pkg/security/**
   - core/pkg/server/**

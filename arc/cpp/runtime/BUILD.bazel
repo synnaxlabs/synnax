@@ -60,7 +60,10 @@ cc_binary(
 cc_test(
     name = "sequence_test",
     srcs = ["sequence_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//arc/cpp/runtime/testutil:compile",
         "//arc/cpp/runtime/testutil:harness",
@@ -75,7 +78,10 @@ cc_test(
 cc_test(
     name = "stage_entry_persistence_test",
     srcs = ["stage_entry_persistence_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//arc/cpp/runtime/testutil:compile",
         "//arc/cpp/runtime/testutil:harness",
