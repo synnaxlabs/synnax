@@ -45,6 +45,7 @@ inline Options new_test_options() {
     synnax_options_set_port(options.get(), cfg.port, nullptr);
     synnax_options_set_username(options.get(), "synnax", nullptr);
     synnax_options_set_password(options.get(), "seldon", nullptr);
+    synnax_options_set_insecure(options.get(), cfg.insecure.value_or(false), nullptr);
     return options;
 }
 
