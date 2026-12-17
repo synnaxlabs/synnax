@@ -207,6 +207,21 @@ describe("Symbol form", () => {
       },
     );
 
+    it("should reset the nominal pump rate and keep its source", async () => {
+      const rate = schematic.stateBindingZ.parse({
+        key: "rate",
+        source: { type: "local", value: -4 },
+      });
+      const { findByLabelText, findByText, value } = await render({
+        spec: { type: "builtin", name: "pump" },
+        states: [rate],
+      });
+      commit(await findByLabelText("Nominal"), "20");
+      fireEvent.click(await findByText("Reset"));
+      expect(value(path.states)).toEqual([rate]);
+      expect(await findByLabelText("Nominal")).toHaveProperty("value", "100");
+    });
+
     it("should replace the range of a number state", async () => {
       const { findByLabelText, value } = await render({ spec: heater });
       commit(await findByLabelText("Range end"), "50");

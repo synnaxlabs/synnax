@@ -70,7 +70,7 @@ describe("Segmented form", () => {
         source: { type: "local", value: 2 },
       });
       const wrapper = await createAsyncSynnaxWrapper({ client: createTestClient() });
-      const { findByLabelText, value } = await renderFormSuspended(
+      const { findByLabelText, findByText, value } = await renderFormSuspended(
         <Pipe.spec.Form tab="telemetry" />,
         {
           ...CONFIG,
@@ -103,6 +103,15 @@ describe("Segmented form", () => {
           ],
         ),
       );
+      fireEvent.click(await findByText("Reset"));
+      expect(value(path.states)).toEqual([
+        contents,
+        schematic.stateBindingZ.parse({
+          key: "rate",
+          source: { type: "local", value: -4 },
+        }),
+      ]);
+      expect(field).toHaveProperty("value", "100");
     },
   );
 
