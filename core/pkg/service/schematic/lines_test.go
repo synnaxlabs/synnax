@@ -102,6 +102,19 @@ var _ = Describe("Line bindings", func() {
 			"0.source.command",
 		),
 	)
+	It("Should refuse a line kind that lacks a bound state", func(ctx SpecContext) {
+		s := diagram(schematic.StateBinding{Key: "rate"})
+		createSchematic(ctx, &s)
+		Expect(dispatch(ctx, s.Key, "", []schematic.Action{
+			schematic.NewSetAction(schematic.SetPayload{
+				Path:  []string{"edges", "supply", "config", "variant"},
+				Value: "data",
+			}),
+		})).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("edges.0.config.states.0.key")),
+		))
+	})
 	It(
 		"Should check an added edge and later changes to its bindings",
 		func(ctx SpecContext) {

@@ -573,11 +573,14 @@ export const Paths = ({
   // Crossings that overlap need separate clips, or the second hole fills the first.
   const gaps = Part.join(cuts.map(shaped));
   const gapID = (i: number): string => `${id}-gaps-${i}`;
+  // Intersect the clips in defs so crossing edits never remount the live lines.
+  const clip = (i: number): string | undefined =>
+    i < 0 ? undefined : `url(#${gapID(i)})`;
   return (
     <>
       <defs>
         {gaps.map(({ d }, i) => (
-          <clipPath id={gapID(i)} key={i}>
+          <clipPath id={gapID(i)} key={i} clipPath={clip(i - 1)}>
             <path
               d={`M-100000,-100000H100000V100000H-100000Z${d}`}
               clipRule="evenodd"
@@ -587,14 +590,7 @@ export const Paths = ({
         {clips}
       </defs>
       <g>{highlights}</g>
-      {gaps.slice(1).reduce(
-        (content, _, i) => (
-          <g clipPath={`url(#${gapID(i + 1)})`}>{content}</g>
-        ),
-        <g clipPath={gaps.length > 0 ? `url(#${gapID(0)})` : undefined}>
-          {render(main)}
-        </g>,
-      )}
+      <g clipPath={clip(gaps.length - 1)}>{render(main)}</g>
       {bridges}
       <g>{labels}</g>
     </>

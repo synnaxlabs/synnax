@@ -1798,6 +1798,32 @@ describe("Schematic toolbar Properties", () => {
         .toEqual([[{ key: "rate", source, bounds }], [{ key: "rate", bounds }]]);
     });
 
+    it("saves a zero nominal rate on a pump and pipe together", async () => {
+      const { key, result } = await renderLines({
+        selected: ["n1", "e1"],
+        createConfig: () =>
+          schematic.symbolNodeConfigZ.parse({
+            variant: "symbol",
+            spec: { type: "builtin", name: "pump" },
+          }),
+      });
+      await openTab("Telemetry");
+      await screen.findByText("Nominal");
+      const input = getInputByItemLabel(result.container, "Nominal");
+      fireEvent.change(input, { target: { value: "0" } });
+      fireEvent.blur(input);
+      const stopped = [{ key: "rate", bounds: { upper: 0 } }];
+      await expect
+        .poll(async () =>
+          client.schematics.configsOf(await client.schematics.retrieve(key)),
+        )
+        .toMatchObject({
+          n1: { states: stopped },
+          e1: { states: stopped },
+          e2: { states: [] },
+        });
+    });
+
     it("sets the glow and staleness timeout of all selected lines", async () => {
       const { key, result } = await renderLines({ selected: ["e1", "e2"] });
       await openTab("Style");

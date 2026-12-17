@@ -11,11 +11,9 @@ import type { schematic } from "@synnaxlabs/client";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
 import { Channel } from "@/channel";
-import { BORE, DATA, Motion, WIRE } from "@/schematic/edge/common/lines/flow/motion";
 import type { Line } from "@/schematic/edge/common/lines/layout";
-import { CONTENTS } from "@/schematic/edge/common/segmented/states";
-import { RATE } from "@/schematic/flow/rate";
-import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
+import { Flow } from "@/schematic/flow";
+import { Custom } from "@/schematic/node/common/custom";
 import { bind } from "@/schematic/node/symbol/bind";
 import { SymbolNode } from "@/vis/symbolNode";
 
@@ -56,9 +54,9 @@ export const Live = ({
   const source = states.find(
     (s) => (s.key === "rate" || s.key === "messages") && bind.sourced(s),
   );
-  const upper = source?.bounds?.upper ?? RATE.bounds.upper;
+  const upper = source?.bounds?.upper ?? Flow.RATE.bounds.upper;
   const value = source == null ? 0 : (values.get(source.key) ?? 0);
-  const contents = values.get(CONTENTS.key) ?? CONTENTS.default;
+  const contents = values.get(Flow.CONTENTS.key) ?? Flow.CONTENTS.default;
   const missing = deleted || !Number.isFinite(value) || TINT[contents] == null;
   const stale = bind.stale(states, readings);
   const vacuum = line.variant === "vacuum";
@@ -70,16 +68,17 @@ export const Live = ({
     (!line.tubular && source != null && value === 0);
   const color = muted ? WALL : ink;
   const light = `color-mix(in srgb, ${ink} 52%, var(--pluto-gray-l11))`;
-  const pattern = line.variant === "data" ? DATA : line.tubular ? BORE : WIRE;
+  const pattern =
+    line.variant === "data" ? Flow.DATA : line.tubular ? Flow.BORE : Flow.WIRE;
   const marks = useRef<SVGGElement>(null);
   const halo = useRef<SVGPathElement>(null);
-  const [motion] = useState(() => new Motion());
-  const ctx = useMotionContext();
+  const [motion] = useState(() => new Flow.Motion());
+  const ctx = Custom.useMotionContext();
   const points = vacuum ? (line.drawn ?? line.points) : undefined;
   const path = useRef<SVGPathElement>(null);
   const length = useRef(0);
   useLayoutEffect(() => {
-    if (pattern === DATA && path.current != null)
+    if (pattern === Flow.DATA && path.current != null)
       length.current = path.current.getTotalLength();
   }, [d, pattern]);
   useLayoutEffect(() => () => ctx?.loop.delete(motion), [ctx, motion]);
@@ -115,7 +114,7 @@ export const Live = ({
     missing,
     empty,
   ]);
-  const count = pattern === BORE ? 6 : 8;
+  const count = pattern === Flow.BORE ? 6 : 8;
   const front = pattern.front * (contents === 1 ? 0.7 : 1);
   return (
     <>

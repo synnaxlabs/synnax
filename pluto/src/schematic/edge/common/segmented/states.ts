@@ -9,35 +9,26 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { RATE } from "@/schematic/flow/rate";
-export const CONTENTS: schematic.symbol.EnumerationState = {
-  type: "enumeration",
-  key: "contents",
-  name: "Contents",
-  enumeration: "9378b5d6-2281-49e9-ba44-98eff63d2cec",
-  default: 2,
-  match: { type: "exact" },
-};
-
+import { Flow } from "@/schematic/flow";
 const MESSAGES: schematic.symbol.NumberState = {
-  ...RATE,
+  ...Flow.RATE,
   key: "messages",
   name: "Messages",
 };
 
-const TUBE = [CONTENTS, RATE];
+const TUBE = [Flow.CONTENTS, Flow.RATE];
 const STATES = {
   pipe: TUBE,
   hose: TUBE,
   jacketed: TUBE,
   hydraulic: TUBE,
   pneumatic: TUBE,
-  capillary: [CONTENTS],
+  capillary: [Flow.CONTENTS],
   data: [MESSAGES],
-  electric: [RATE],
-  connection: [RATE],
-  vacuum: [RATE],
-  power: [RATE],
+  electric: [Flow.RATE],
+  connection: [Flow.RATE],
+  vacuum: [Flow.RATE],
+  power: [Flow.RATE],
 } satisfies Record<schematic.EdgeConfigType, schematic.symbol.State[]>;
 
 /** @returns the states a line can read, in the order its properties show them. */

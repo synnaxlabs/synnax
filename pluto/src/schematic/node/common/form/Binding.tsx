@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { deep } from "@synnaxlabs/x";
+import { type closedBounds, deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Channel } from "@/channel";
@@ -168,16 +168,17 @@ export const EntrySelect = ({
 
 interface NominalFieldProps {
   value?: number;
-  onChange: (nominal: number) => void;
+  onChange: (bounds: closedBounds.ClosedBounds) => void;
 }
 
-/** Only the upper bound sets the nominal rate. A negative reading reverses motion. */
+/** Only the upper bound sets the nominal rate. The unused lower bound must still be
+ * smaller when the nominal rate is zero. */
 export const NominalField = ({ value, onChange }: NominalFieldProps): ReactElement => (
   <Input.Item label="Nominal" padHelpText={false}>
     <Input.Numeric
       value={value}
       placeholder="Mixed"
-      onChange={onChange}
+      onChange={(upper) => onChange({ lower: upper === 0 ? -1 : 0, upper })}
       bounds={{ lower: 0, upper: Infinity }}
       tooltip="Rate at full speed. Zero stops motion."
     />
@@ -197,7 +198,7 @@ export const RateFields = ({
     <SourceField binding={binding} onChange={onChange} />
     <NominalField
       value={binding.bounds?.upper ?? state.bounds.upper}
-      onChange={(upper) => onChange({ bounds: { lower: 0, upper } })}
+      onChange={(bounds) => onChange({ bounds })}
     />
   </>
 );

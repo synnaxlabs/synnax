@@ -58,15 +58,17 @@ const draw = async (edges: schematic.Edge[], lines = edges.map((e) => line(e))) 
     additionalRegistry: symbolNode.REGISTRY,
     telemFactories: [factory],
   });
-  const { container } = await render(
+  const drawing = (lines: Edge.Lines.Line[]) => (
     <Wrapper>
       <svg>
         <Edge.Lines.Drawing lines={lines} edges={edges} drawOf={drawOf} />
       </svg>
-    </Wrapper>,
+    </Wrapper>
   );
+  const { container, rerender } = await render(drawing(lines));
+  const update = (next: Edge.Lines.Line[]) => rerender(drawing(next));
   const marks = container.querySelector<SVGGElement>('[id$="-flow"]')!;
-  return { container, marks, sources };
+  return { container, marks, sources, update };
 };
 describe("Live lines", () => {
   it("should follow contents and rate changes from independent channels and stop on missing data", async () => {
@@ -114,8 +116,31 @@ describe("Live lines", () => {
     const ln = line(e);
     for (const x of [45, 48])
       ln.bridges.push({ at: { x, y: 10 }, direction: { x: 0, y: 1 }, under: 8 });
-    const { container } = await draw([e], [ln]);
+    const single = { ...ln, bridges: ln.bridges.slice(0, 1) };
+    const { container, marks, update } = await draw([e], [single]);
+    const current = () => container.querySelector('[id$="-flow"]');
+    await update([ln]);
+    expect(current() === marks).toBe(true);
     expect(container.querySelectorAll('clipPath[id*="-gaps-"]')).toHaveLength(2);
+    const group = marks.parentElement!;
+    const svg = marks.ownerSVGElement!;
+    const probe = document.createElementNS(svg.namespaceURI, "rect");
+    probe.setAttribute("width", "100");
+    probe.setAttribute("height", "30");
+    group.append(probe);
+    const { left, top } = svg.getBoundingClientRect();
+    const visible = (x: number) =>
+      document.elementsFromPoint(left + x, top + 10).includes(probe);
+    expect([visible(30), visible(41), visible(46), visible(52), visible(60)]).toEqual([
+      true,
+      false,
+      false,
+      false,
+      true,
+    ]);
+    probe.remove();
+    await update([single]);
+    expect(current() === marks).toBe(true);
   });
   it("should keep a line static when only its nominal rate is set", async () => {
     const e = edge("pipe");

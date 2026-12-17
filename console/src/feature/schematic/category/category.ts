@@ -9,6 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
+import type { closedBounds } from "@synnaxlabs/x";
 
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -82,12 +83,9 @@ export const rateOf = (config: Config) => {
   return {
     key: state.key,
     name: state.name,
-    nominal: binding.bounds?.upper ?? state.bounds.upper,
-    withNominal: (upper: number) =>
-      Schematic.Node.Form.upsert(config.states, {
-        ...binding,
-        bounds: { lower: 0, upper },
-      }),
+    bounds: binding.bounds ?? state.bounds,
+    withBounds: (bounds: closedBounds.ClosedBounds) =>
+      Schematic.Node.Form.upsert(config.states, { ...binding, bounds }),
   };
 };
 
@@ -144,8 +142,8 @@ const writes = (
   if (category === "telemetry") {
     const src = rateOf(source);
     const dst = rateOf(target);
-    if (src != null && src.key === dst?.key && src.nominal !== dst.nominal)
-      out.push(["states", dst.withNominal(src.nominal)]);
+    if (src != null && src.key === dst?.key && src.bounds.upper !== dst.bounds.upper)
+      out.push(["states", dst.withBounds(src.bounds)]);
   }
   if (category === "label") {
     const from = labelOf(source);

@@ -9,15 +9,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import {
-  BORE,
-  DATA,
-  Motion,
-  type Track,
-} from "@/schematic/edge/common/lines/flow/motion";
-import { speed } from "@/schematic/flow/rate";
+import { Flow } from "@/schematic/flow";
 
-const createTrack = (): Track => {
+const createTrack = (): Flow.Track => {
   const svg = "http://www.w3.org/2000/svg";
   const marks = document.createElementNS(svg, "g");
   marks.append(document.createElementNS(svg, "path"));
@@ -25,7 +19,7 @@ const createTrack = (): Track => {
     marks,
     glow: document.createElementNS(svg, "path"),
     width: 7,
-    pattern: BORE,
+    pattern: Flow.BORE,
     total: 90,
     offset: 0,
   };
@@ -34,15 +28,15 @@ const sample = { fraction: 1, stale: false, glow: "changing" } as const;
 
 describe("line motion", () => {
   it("should map signed rates to speed with a dead zone and a cap", () => {
-    expect(speed(1)).toBe(66);
-    expect(speed(-0.25)).toBe(-33);
-    expect(speed(0.049)).toBe(0);
-    expect(speed(-0.05)).toBeLessThan(0);
-    expect(speed(2)).toBe(speed(1.5));
-    expect(speed(NaN)).toBe(0);
+    expect(Flow.speed(1)).toBe(66);
+    expect(Flow.speed(-0.25)).toBe(-33);
+    expect(Flow.speed(0.049)).toBe(0);
+    expect(Flow.speed(-0.05)).toBeLessThan(0);
+    expect(Flow.speed(2)).toBe(Flow.speed(1.5));
+    expect(Flow.speed(NaN)).toBe(0);
   });
   it("should ease from motion to rest without a jump and release the loop", () => {
-    const m = new Motion(),
+    const m = new Flow.Motion(),
       t = createTrack();
     const offset = () => Number(t.marks.getAttribute("stroke-dashoffset"));
     expect(m.update(t, sample, false)).toBe(true);
@@ -62,7 +56,7 @@ describe("line motion", () => {
     expect(t.glow.getAttribute("opacity")).toBe("0");
   });
   it("should freeze stale marks at 40% and respect reduced motion", () => {
-    const m = new Motion(),
+    const m = new Flow.Motion(),
       t = createTrack();
     m.update(t, { ...sample, glow: "flowing" }, false);
     m.step(0);
@@ -77,8 +71,8 @@ describe("line motion", () => {
     expect(t.marks.innerHTML).toBe(before);
   });
   it("should let the last packet arrive and then release the loop", () => {
-    const m = new Motion(),
-      t = { ...createTrack(), pattern: DATA };
+    const m = new Flow.Motion(),
+      t = { ...createTrack(), pattern: Flow.DATA };
     m.update(t, sample, false);
     m.step(0);
     m.step(100);
@@ -98,7 +92,7 @@ describe("line motion", () => {
         { x: 100, y: 0 },
       ],
     };
-    new Motion().update(t, { ...sample, fraction: -1 }, false);
+    new Flow.Motion().update(t, { ...sample, fraction: -1 }, false);
     expect(t.marks.firstElementChild?.getAttribute("d")).toContain("L32.5,0");
   });
 });

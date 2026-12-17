@@ -49,13 +49,13 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
             actions={<Reach count={items.length} total={total} />}
           >
             <Schematic.Node.Form.NominalField
-              value={MultiEdit.common(items.map(({ rate }) => rate.nominal))}
-              onChange={(upper) =>
+              value={MultiEdit.common(items.map(({ rate }) => rate.bounds.upper))}
+              onChange={(bounds) =>
                 change(
                   items.map(({ key, base, rate }) => ({
                     key,
                     base,
-                    next: { ...base, states: rate.withNominal(upper) },
+                    next: { ...base, states: rate.withBounds(bounds) },
                   })),
                 )
               }

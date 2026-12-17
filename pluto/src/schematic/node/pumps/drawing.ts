@@ -10,7 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { location } from "@synnaxlabs/x";
 
-import { RATE, speed } from "@/schematic/flow/rate";
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
@@ -768,9 +768,9 @@ const ACTIVE = "active";
 const NOMINAL = 0.25;
 
 const measured = (spec: schematic.symbol.Spec, value: number): number => {
-  const rate = spec.states.find((s) => s.key === RATE.key);
+  const rate = spec.states.find((s) => s.key === Flow.RATE.key);
   return rate?.type === "number" && rate.bounds.upper > 0
-    ? speed(value / rate.bounds.upper, NOMINAL)
+    ? Flow.speed(value / rate.bounds.upper, NOMINAL)
     : 0;
 };
 
@@ -780,7 +780,7 @@ export const displayValues = (
   spec: schematic.symbol.Spec,
   value: ReadonlyMap<string, number>,
 ): ReadonlyMap<string, number> => {
-  const rate = value.get(RATE.key);
+  const rate = value.get(Flow.RATE.key);
   if (rate == null || value.has(ACTIVE)) return value;
   const moving = measured(spec, rate) !== 0;
   const active = spec.states.find((s) => s.key === ACTIVE);
@@ -795,7 +795,7 @@ const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
   ease: 0.6,
   speed: (spec, readings) => {
     const active = readings[ACTIVE];
-    const rate = readings[RATE.key];
+    const rate = readings[Flow.RATE.key];
     if (
       active?.stale ||
       rate?.stale ||
@@ -882,7 +882,7 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
     svg,
     padding: Sketch.paddingOf({ x0, x1, y0, y1 }, UNIT),
     family: "pump",
-    states: [Custom.createFamilyState("pump"), RATE],
+    states: [Custom.createFamilyState("pump"), Flow.RATE],
     cycle: cycle(pump.motion),
     handles: SIDES.map((side) => ({
       key: HANDLE_KEYS[side],

@@ -8,6 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+export const CONTENTS: schematic.symbol.EnumerationState = {
+  type: "enumeration",
+  key: "contents",
+  name: "Contents",
+  enumeration: "9378b5d6-2281-49e9-ba44-98eff63d2cec",
+  default: 2,
+  match: { type: "exact" },
+};
+
 export const RATE: schematic.symbol.NumberState = {
   type: "number",
   key: "rate",

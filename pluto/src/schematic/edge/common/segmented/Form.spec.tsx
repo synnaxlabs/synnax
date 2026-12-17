@@ -62,44 +62,49 @@ describe("Segmented form", () => {
     expect(queryByText("Glow") != null).toBe(glow);
   });
 
-  it("edits a signed local rate and its nominal without changing the contents", async () => {
-    const contents = schematic.stateBindingZ.parse({
-      key: "contents",
-      source: { type: "local", value: 2 },
-    });
-    const wrapper = await createAsyncSynnaxWrapper({ client: createTestClient() });
-    const { findByLabelText, value } = await renderFormSuspended(
-      <Pipe.spec.Form tab="telemetry" />,
-      {
-        ...CONFIG,
-        states: [
-          contents,
-          schematic.stateBindingZ.parse({
-            key: "rate",
-            source: { type: "local", value: 5 },
-          }),
-        ],
-      },
-      Pipe.spec.configZ,
-      wrapper,
-    );
-    const field = await findByLabelText("Nominal");
-    fireEvent.change(field, { target: { value: "8" } });
-    fireEvent.blur(field);
-    const rate = await findByLabelText("Value", { selector: "input" });
-    fireEvent.change(rate, { target: { value: "-4" } });
-    fireEvent.blur(rate);
-    await waitFor(() =>
-      expect(value(path.states)).toMatchObject([
-        contents,
+  it.each([8, 0])(
+    "sets a nominal rate of %i without changing the contents",
+    async (upper) => {
+      const contents = schematic.stateBindingZ.parse({
+        key: "contents",
+        source: { type: "local", value: 2 },
+      });
+      const wrapper = await createAsyncSynnaxWrapper({ client: createTestClient() });
+      const { findByLabelText, value } = await renderFormSuspended(
+        <Pipe.spec.Form tab="telemetry" />,
         {
-          key: "rate",
-          source: { type: "local", value: -4 },
-          bounds: { lower: 0, upper: 8 },
+          ...CONFIG,
+          states: [
+            contents,
+            schematic.stateBindingZ.parse({
+              key: "rate",
+              source: { type: "local", value: 5 },
+            }),
+          ],
         },
-      ]),
-    );
-  });
+        Pipe.spec.configZ,
+        wrapper,
+      );
+      const field = await findByLabelText("Nominal");
+      fireEvent.change(field, { target: { value: String(upper) } });
+      fireEvent.blur(field);
+      const rate = await findByLabelText("Value", { selector: "input" });
+      fireEvent.change(rate, { target: { value: "-4" } });
+      fireEvent.blur(rate);
+      await waitFor(() =>
+        expect(schematic.stateBindingZ.array().parse(value(path.states))).toMatchObject(
+          [
+            contents,
+            {
+              key: "rate",
+              source: { type: "local", value: -4 },
+              bounds: { upper },
+            },
+          ],
+        ),
+      );
+    },
+  );
 
   it("should show the default stroke width of a new edge", () => {
     const { container } = renderPipeForm(CONFIG);

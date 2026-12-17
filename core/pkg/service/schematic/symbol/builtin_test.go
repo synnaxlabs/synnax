@@ -44,6 +44,17 @@ func commandNames(b symbol.Builtin) []string {
 	return lo.Map(b.Commands, func(c symbol.Command, _ int) string { return c.Name })
 }
 
+var _ = Describe("BuiltinNumber", func() {
+	It("Should keep the key and name and default the bounds to 0 and 100", func() {
+		Expect(symbol.BuiltinNumber("speed", "Rotor speed")).To(Equal(symbol.State{
+			Variant: symbol.NumberState{
+				BaseState: symbol.BaseState{Key: "speed", Name: "Rotor speed"},
+				Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+			},
+		}))
+	})
+})
+
 var _ = Describe("Builtins", func() {
 	everyBuiltin := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) TableEntry {
 		return Entry(b.Name, b)

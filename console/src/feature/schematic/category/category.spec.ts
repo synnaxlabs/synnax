@@ -95,6 +95,24 @@ describe("Category", () => {
       });
     });
 
+    it("pastes a zero nominal rate without replacing the pump source", () => {
+      const bounds = { lower: -1, upper: 0 };
+      const pipe = schematic.edgeConfigZ.parse({
+        variant: "pipe",
+        states: [{ key: "rate", bounds }],
+      });
+      const source = { type: "channel", key: 9 };
+      const pump = schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+        states: [{ key: "rate", source }],
+      });
+      const pasted = Category.paste(pipe, pump, ["telemetry"]);
+      expect(schematic.symbolNodeConfigZ.parse(pasted).states).toEqual([
+        { key: "rate", bounds, source },
+      ]);
+    });
+
     it("does not apply a message rate to a pump or copy its channel", () => {
       const source = schematic.edgeConfigZ.parse({
         variant: "data",

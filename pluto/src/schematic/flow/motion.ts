@@ -10,7 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
-import { speed } from "@/schematic/flow/rate";
+import { speed } from "@/schematic/flow/states";
 
 const PERIOD = 36;
 const PACKET = 12;
