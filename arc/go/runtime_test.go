@@ -240,7 +240,9 @@ func (h *runtimeHarness) Tick(ctx context.Context, elapsed telem.TimeSpan) {
 	}
 	h.cycleNow = cycle.Now
 	h.timeMod.SetNow(cycle.Now)
-	h.clock.Advance(h.scheduler.Next(ctx, cycle))
+	reserved := h.scheduler.Next(ctx, cycle)
+	h.clock.Advance(reserved)
+	h.channelState.SetReserved(reserved)
 }
 
 func (h *runtimeHarness) Ingest(channelKey uint32, data telem.Series) {

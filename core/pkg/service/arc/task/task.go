@@ -1033,7 +1033,9 @@ func (d *dataRuntime) next(
 	d.timeMod.SetNow(cycle.Now)
 	d.errorLogs.now = cycle.Now
 	d.budget.Reset()
-	d.clock.Advance(d.scheduler.Next(ctx, cycle))
+	reserved := d.scheduler.Next(ctx, cycle)
+	d.clock.Advance(reserved)
+	d.state.channel.SetReserved(reserved)
 	if err := d.budget.Err(); err != nil {
 		return err
 	}

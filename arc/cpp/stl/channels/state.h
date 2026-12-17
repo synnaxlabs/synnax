@@ -94,6 +94,8 @@ class State {
     std::vector<types::ChannelKey> active_write_keys;
     /// @brief holds the last timestamp of each index.
     std::unordered_map<types::ChannelKey, LastStamp> last_stamps;
+    /// @brief the last timestamp that the clock of this cycle gave to a node.
+    x::telem::Timestamp reserved = x::telem::Timestamp(0);
     /// @brief counts the channels that wrote to each index this cycle.
     std::unordered_map<types::ChannelKey, size_t> writers;
     /// @brief the first body write error since the last take_write_error.
@@ -171,8 +173,8 @@ class State {
     /// below the last one that the program supplied stays as it is.
     /// @param made the timestamp that the body writes to idx got this cycle, or
     /// NO_STAMP when they got none.
-    /// @param now the time of the cycle. A timestamp equal to made or now does not
-    /// count as supplied.
+    /// @param now the time of the cycle. A timestamp equal to made, or one that the
+    /// clock of this cycle gave to a node, does not count as supplied.
     /// @returns the last timestamp it moved that the program did not supply, or zero
     /// when there is none.
     x::telem::Timestamp break_ties(
@@ -243,6 +245,11 @@ public:
     /// @brief buffers data and time as write_value does, and returns its error.
     [[nodiscard]] x::errors::Error
     write_series(types::ChannelKey key, const Series &data, const Series &time);
+
+    /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
+    /// zero when it gave none. flush_into does not count the timestamps from now
+    /// through last as supplied.
+    void set_reserved(const x::telem::Timestamp last) { this->reserved = last; }
 
     /// @brief flushes read and write state directly into the provided frame, avoiding
     /// intermediate allocations. A channel alone on its index gets its samples in time

@@ -195,7 +195,9 @@ public:
                 };
                 this->time_module->set_now(cycle.now);
                 if (this->mod != nullptr) this->mod->reset_loop_budget();
-                this->clock.advance(this->scheduler->next(cycle));
+                const auto reserved = this->scheduler->next(cycle);
+                this->clock.advance(reserved);
+                this->state->set_reserved(reserved);
                 // The node that ran out reported the error, so the runtime only stops.
                 if (this->mod != nullptr && this->mod->loop_budget_used()) {
                     this->inputs.close();

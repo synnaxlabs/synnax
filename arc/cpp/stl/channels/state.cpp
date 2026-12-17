@@ -320,7 +320,8 @@ x::telem::Timestamp State::break_ties(
     auto &last = this->last_stamps[idx];
     for (size_t i = 0; i < times->size(); i++) {
         const auto stamp = times->at<x::telem::Timestamp>(static_cast<int>(i));
-        const auto supplied = stamp != made && stamp != now;
+        const bool own = stamp >= now && stamp <= std::max(now, this->reserved);
+        const bool supplied = stamp != made && !own;
         auto flushed = stamp;
         if (stamp < last.next && (!supplied || stamp >= last.supplied)) {
             flushed = last.next;
@@ -446,6 +447,7 @@ void State::reset() {
     this->positions.clear();
     this->active_write_keys.clear();
     this->last_stamps.clear();
+    this->reserved = x::telem::Timestamp(0);
 }
 
 }

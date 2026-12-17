@@ -57,6 +57,8 @@ type ProgramState struct {
 	dataTypes map[uint32]telem.DataType
 	// lastStamps holds the last timestamp of each index.
 	lastStamps map[uint32]lastStamp
+	// reserved is the last timestamp that the clock of this cycle gave to a node.
+	reserved telem.TimeStamp
 	// writers counts the channels that wrote to each index this cycle. Flush reuses it.
 	writers map[uint32]int
 	// writeErr is the first body write error since the last TakeWriteError.
@@ -96,6 +98,11 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 		ps.reads[key] = b
 	}
 }
+
+// SetReserved sets the last timestamp that the clock of this cycle gave to a node, or
+// zero when it gave none. Flush does not count the timestamps from now through last as
+// supplied.
+func (ps *ProgramState) SetReserved(last telem.TimeStamp) { ps.reserved = last }
 
 // Flush extracts buffered channel writes into a frame and clears the write buffer. Only
 // channels written in the current cycle are flushed. A channel alone on its index gets
@@ -327,8 +334,9 @@ type lastStamp struct{ supplied, next telem.TimeStamp }
 
 // breakTies moves each timestamp written to idx this cycle that repeats to 1ns after
 // the one before it. The first one follows the last timestamp of idx. A timestamp below
-// the last one that the program supplied stays as it is. A timestamp equal to now or to
-// made, the one that the body writes to idx got this cycle, does not count as supplied.
+// the last one that the program supplied stays as it is. A timestamp that the clock of
+// this cycle gave to a node, or equal to made, the one that the body writes to idx got,
+// does not count as supplied.
 // breakTies returns the last timestamp it moved that the program did not supply, or
 // zero when there is none.
 func (ps *ProgramState) breakTies(
@@ -339,7 +347,8 @@ func (ps *ProgramState) breakTies(
 	last := ps.lastStamps[idx]
 	stamps := unsafe.CastSlice[byte, telem.TimeStamp](ps.writes[idx].Data)
 	for i, stamp := range stamps {
-		supplied := stamp != made && stamp != now
+		reserved := stamp >= now && stamp <= max(now, ps.reserved)
+		supplied := stamp != made && !reserved
 		if stamp < last.next && (!supplied || stamp >= last.supplied) {
 			stamps[i] = last.next
 			if !supplied {

@@ -1679,6 +1679,52 @@ TEST(ChannelStateTest, RepeatedStamps_DoesNotCountAStampAtNowAsSupplied) {
     EXPECT_EQ(highest.nanoseconds(), 0);
 }
 
+/// @brief it should move a stamp at now past those of a device whose clock is ahead.
+TEST(ChannelStateTest, RepeatedStamps_MovesAStampAtNowPastAClockAhead) {
+    const auto ahead = (FLUSH_NOW + 5 * x::telem::SECOND).nanoseconds();
+    auto state = alone_on_index();
+    write_stamped(state, 1, 1.0f, ahead);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    write_stamped(state, 1, 2.0f, FLUSH_NOW.nanoseconds());
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), ahead + 1);
+    EXPECT_EQ(highest.nanoseconds(), ahead + 1);
+}
+
+/// @brief it should move a stamp below one that the clock of an earlier cycle gave to a
+/// node.
+TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowAReservedOne) {
+    const auto now = FLUSH_NOW.nanoseconds();
+    auto state = alone_on_index();
+    state.set_reserved(x::telem::Timestamp(now + 2));
+    write_stamped(state, 1, 1.0f, now + 2);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    EXPECT_EQ(first.at<int64_t>(2, 0), now + 2);
+    state.set_reserved(x::telem::Timestamp(0));
+    write_stamped(state, 1, 2.0f, SUPPLIED);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), now + 3);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should keep a stamp below one after the last that a cycle reserved.
+TEST(ChannelStateTest, RepeatedStamps_KeepsAFallBelowAStampAfterTheReservedOnes) {
+    const auto now = FLUSH_NOW.nanoseconds();
+    auto state = alone_on_index();
+    state.set_reserved(x::telem::Timestamp(now + 2));
+    write_stamped(state, 1, 1.0f, now + 3);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    write_stamped(state, 1, 2.0f, SUPPLIED);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+}
+
 /// @brief it should forget the last stamp on a reset.
 TEST(ChannelStateTest, RepeatedStamps_ResetForgetsTheLastStamp) {
     auto state = alone_on_index();

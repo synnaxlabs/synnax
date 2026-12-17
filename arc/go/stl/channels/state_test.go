@@ -906,6 +906,28 @@ var _ = Describe("ProgramState", func() {
 			},
 		)
 
+		It("Should move a stamp below one that the clock of a cycle reserved", func() {
+			s.SetReserved(flushNow + 2)
+			index, highest := cycle(s, flushNow+2)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 2)))
+			Expect(highest).To(BeZero())
+			s.SetReserved(0)
+			index, highest = cycle(s, stamp)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 3)))
+			Expect(highest).To(BeZero())
+		})
+
+		It(
+			"Should keep a stamp below one after the last that a cycle reserved",
+			func() {
+				s.SetReserved(flushNow + 2)
+				cycle(s, flushNow+3)
+				index, highest := cycle(s, stamp)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(stamp)))
+				Expect(highest).To(BeZero())
+			},
+		)
+
 		Context("On an index that two channels share", func() {
 			var grouped *channels.ProgramState
 			BeforeEach(func() {

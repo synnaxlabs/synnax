@@ -187,7 +187,9 @@ public:
         };
         this->cycle_now = cycle.now;
         this->time_mod->set_now(cycle.now);
-        this->clock.advance(this->sched->next(cycle));
+        const auto reserved = this->sched->next(cycle);
+        this->clock.advance(reserved);
+        this->node_state->set_reserved(reserved);
     }
 
     /// @brief the stamp the last tick ran with.
