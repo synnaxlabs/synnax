@@ -34,7 +34,8 @@
           "parameter": "dryRun",
           "value": "false"
         }
-      ]
+      ],
+      "responses": []
     },
     {
       "disabled": true,
@@ -64,7 +65,8 @@
           "parameter": "regionCode",
           "value": "us-west-2"
         }
-      ]
+      ],
+      "responses": []
     }
   ]
 }
