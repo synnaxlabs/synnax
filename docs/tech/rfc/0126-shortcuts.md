@@ -202,15 +202,16 @@ that delete puts them back, in the Go and TypeScript reducers alike (RFC 0041). 
 a node copies no key.
 
 No Console command takes F1 to F12 alone or with Shift, with two exceptions that follow
-platform conventions. F2 renames in the code editor, as in VS Code. Shift+F10 opens the
-context menu of the focused list, tree, or schematic, as in Windows
-(`pluto/src/schematic/Keys.tsx`). So a control key never takes F2 or Shift+F10, and a
-schematic has at most 22 keys. The host also takes some function keys before the page
-sees them: macOS can bind F11 to Show Desktop, and a browser keeps keys such as F11 and
-F12. The key list offers only the keys that reach the page on every host where the
-Console runs (open question 4). In the desktop Console, `tauri-plugin-prevent-default`
-takes the default of F3, F5, Shift+F5, and F7 (`console/src-tauri/src/main.rs`, the
-plugin builder). A control key still acts on these keys.
+platform conventions. F2 renames, as in VS Code and Windows: a symbol in the code
+editor, else the selected tree item or the focused tab. Shift+F10 opens the context menu
+of the focused list, tree, or schematic, as in Windows (`pluto/src/schematic/Keys.tsx`).
+So a control key never takes F2 or Shift+F10, and a schematic has at most 22 keys. The
+host also takes some function keys before the page sees them: macOS can bind F11 to Show
+Desktop, and a browser keeps keys such as F11 and F12. The key list offers only the keys
+that reach the page on every host where the Console runs (open question 4). In the
+desktop Console, `tauri-plugin-prevent-default` takes the default of F3, F5, Shift+F5,
+and F7 (`console/src-tauri/src/main.rs`, the plugin builder). A control key still acts
+on these keys.
 
 Control keys are not commands. The schematic reads its key list with a listener of its
 own, outside the command list and the field rule of §4.2 (`Listener.ts` in
