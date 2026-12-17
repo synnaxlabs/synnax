@@ -45,6 +45,8 @@ const createTab = (): panel.NewTab => ({
 export interface ProbeMosaicProps {
   /** The resource and view types whose tabs show {@link probeText}. */
   types: (resource.Type | string)[];
+  /** Real tab renderers, for a spec that drops onto a tab's content. */
+  tabs?: Panel.Tabs;
 }
 
 // Fixed over the bottom half of the viewport, below the rows a spec drags from, so a
@@ -59,8 +61,10 @@ const LAYOUT_STYLE: CSSProperties = {
 };
 
 /** Renders the layout, so a spec can drop a resource into it and see its tab open. */
-export const ProbeMosaic = ({ types }: ProbeMosaicProps): ReactElement => (
-  <Panel.RendererContext value={Object.fromEntries(types.map((t) => [t, PROBE]))}>
+export const ProbeMosaic = ({ types, tabs }: ProbeMosaicProps): ReactElement => (
+  <Panel.RendererContext
+    value={{ ...tabs, ...Object.fromEntries(types.map((t) => [t, PROBE])) }}
+  >
     <div style={LAYOUT_STYLE}>
       <Mosaic onCreateTab={createTab} />
     </div>
