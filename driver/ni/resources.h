@@ -11,8 +11,10 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
@@ -75,11 +77,24 @@ using ChassisKey = std::function<std::optional<
 std::vector<synnax::ni::device::Device>
 found_devices(const std::vector<Device> &scanned, const ChassisKey &chassis_key);
 
+/// @brief returns whether the Core refuses alias as the alias of a device. NI-DAQmx
+/// reads a comma, a colon, or a slash in an alias as a separator.
+bool refused_alias(const std::string &alias);
+
 /// @brief keeps the NI chassis and devices of a rack in step with the hardware that a
-/// scan finds. Resources is safe for concurrent use.
+/// scan finds. A scanned device whose alias the Core refuses is not created. A stored
+/// one keeps its stored alias and gets a warning status that names the alias. Resources
+/// is safe for concurrent use.
 class Resources {
     common::Sync<synnax::ni::chassis::Chassis> chassis;
     common::Sync<synnax::ni::device::Device> devices;
+    std::mutex mu;
+    /// @brief the match keys of the devices whose refused alias has been logged, so
+    /// the warning logs once each time a device gets such an alias. Requires mu.
+    std::unordered_set<std::string> refused;
+
+    /// @brief applies the rules for a refused alias to the found devices.
+    void refuse_aliases(std::vector<synnax::ni::device::Device> &found);
 
 public:
     Resources(

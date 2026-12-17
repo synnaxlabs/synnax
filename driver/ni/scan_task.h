@@ -54,7 +54,7 @@ class Scanner final : public common::Scanner {
     std::string experts;
     /// @brief the chassis and devices of the rack.
     std::unique_ptr<Resources> resources;
-    /// @brief keys of devices already logged as skipped for their model or alias.
+    /// @brief keys of devices already logged as ignored by the model filter.
     std::unordered_set<std::string> ignored_keys;
     /// @brief keys of devices whose last hardware read failed or was incomplete, so the
     /// warning logs once per run of failures.

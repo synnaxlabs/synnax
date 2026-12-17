@@ -625,9 +625,9 @@ TEST(ScannerTest, testStoresAlias) {
     EXPECT_FALSE(devices[0].identifier.has_value());
 }
 
-/// @brief it should skip a device whose alias has a comma, a colon, or a slash, which
-/// the Core refuses, and still store the other devices of the scan.
-TEST(ScannerTest, testSkipsAliasWithDelimiter) {
+/// @brief it should not create a device whose alias has a comma, a colon, or a slash,
+/// which the Core refuses, and still create the other devices of the scan.
+TEST(ScannerTest, testSkipsNewDeviceWithRefusedAlias) {
     const auto serial = unique_serial();
     CoreScanner s(
         std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
@@ -644,6 +644,58 @@ TEST(ScannerTest, testSkipsAliasWithDelimiter) {
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
     EXPECT_EQ(devices[0].alias, "Dev1");
+}
+
+/// @brief it should store a chassis whose alias has a slash, as the Core keeps no
+/// alias for a chassis, and put its module under it.
+TEST(ScannerTest, testStoresChassisWithSlashInAlias) {
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {.serial = unique_serial(),
+             .product = "NI cDAQ-9185",
+             .is_chassis = true,
+             .provides = "link",
+             .alias = "cDAQ/1"},
+            {.serial = unique_serial(), .product = "NI 9485", .connects_to = "link"},
+        })
+    );
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    const auto chassis = ASSERT_NIL_P(
+        s.client->ni.chassis.retrieve(synnax::ni::chassis::Where{.rack = s.rack.key})
+    );
+    ASSERT_EQ(chassis.size(), 1);
+    const auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].chassis, chassis[0].key);
+}
+
+/// @brief it should keep a stored device that gets a refused alias present, with its
+/// stored alias and a warning that names the new alias, and clear the warning once
+/// the alias is valid again.
+TEST(ScannerTest, testWarnsOnStoredDeviceWithRefusedAlias) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {.serial = unique_serial(), .product = "NI 9485"},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    api->resources[0].alias = "Dev/1";
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].alias, "Dev1");
+    auto status = devices[0].status.value();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Invalid device alias");
+    EXPECT_TRUE(status.description.contains("Dev/1"));
+    EXPECT_TRUE(status.details.connected);
+    api->resources[0].alias = "Dev2";
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].alias, "Dev2");
+    status = devices[0].status.value();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Device present");
 }
 
 /// @brief it should mark a stored device as disconnected when a scan finds no hardware.

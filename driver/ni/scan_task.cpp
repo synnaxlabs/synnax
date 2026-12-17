@@ -50,9 +50,6 @@ const auto SKIP_DEVICE_ERR = x::errors::Error("ni.skip_device", "");
 const std::size_t NO_DEVICES_LOG_MULTIPLIER = 12;
 const std::string MODEL_PREFIX = MAKE + " ";
 const std::regex IGNORED_MODEL("(cRIO|Unknown).*");
-/// @brief the characters that NI-DAQmx reads as a separator in a channel name, which
-/// an alias must not contain.
-const std::string ALIAS_DELIMITERS = ",:/";
 /// @brief the NI System Configuration expert that lists NI-DAQmx devices. Tasks address
 /// a device by its NI-DAQmx name, so a task can use only the devices that this expert
 /// lists. On NI Linux Real-Time, the searches of other experts delay hardware-timed
@@ -147,15 +144,6 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
         return {dev, SKIP_DEVICE_ERR};
     }
 
-    // The Core refuses such an alias, and refuses every device in a create with it.
-    if (dev.alias.find_first_of(ALIAS_DELIMITERS) != std::string::npos) {
-        if (this->ignored_keys.insert(dev.key).second)
-            LOG(WARNING) << SCAN_LOG_PREFIX << "skipping " << dev.model << " ("
-                         << dev.key << "): its alias " << dev.alias
-                         << " has a comma, a colon, or a slash. Rename it in NI MAX";
-        return {dev, SKIP_DEVICE_ERR};
-    }
-
     // Chassis and link properties are optional: a missing one is false or empty. A
     // module needs only the link it connects to, and a chassis only the link it
     // provides, so each reads one.
@@ -228,7 +216,7 @@ x::errors::Error Scanner::scan(const common::ScannerContext &ctx) {
     auto [found, err] = this->find(ctx);
     if (err) return err;
     for (auto &dev: found)
-        if (!dev.is_chassis) this->read_hardware(dev);
+        if (!dev.is_chassis && !refused_alias(dev.alias)) this->read_hardware(dev);
     return this->resources->sync(found);
 }
 

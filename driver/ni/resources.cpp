@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -26,6 +27,10 @@ std::optional<std::string> serial(const Device &dev) {
     if (dev.is_simulated || dev.key.empty()) return std::nullopt;
     return dev.key;
 }
+}
+
+bool refused_alias(const std::string &alias) {
+    return alias.find_first_of(",:/") != std::string::npos;
 }
 
 std::string match_key(const Device &scanned) {
@@ -98,7 +103,7 @@ x::errors::Error Resources::sync(const std::vector<Device> &scanned) {
     // A failed chassis sync can leave a chassis without a key, which would detach its
     // modules.
     if (const auto err = this->chassis.sync(found_chassis(scanned))) return err;
-    return this->devices.sync(found_devices(
+    auto found = found_devices(
         scanned,
         [this](const std::string &module, const std::string &chassis)
             -> std::optional<synnax::ni::chassis::Key> {
@@ -109,7 +114,37 @@ x::errors::Error Resources::sync(const std::vector<Device> &scanned) {
                 return d->chassis;
             return std::nullopt;
         }
-    ));
+    );
+    this->refuse_aliases(found);
+    return this->devices.sync(std::move(found));
+}
+
+void Resources::refuse_aliases(std::vector<synnax::ni::device::Device> &found) {
+    std::lock_guard lock(this->mu);
+    std::erase_if(found, [this](synnax::ni::device::Device &dev) {
+        const auto match = dev.serial.value_or(dev.resource_name);
+        if (!refused_alias(dev.alias)) {
+            this->refused.erase(match);
+            return false;
+        }
+        if (this->refused.insert(match).second)
+            LOG(WARNING) << SCAN_LOG_PREFIX << "the alias " << dev.alias << " of "
+                         << dev.name << " (" << match
+                         << ") has a comma, a colon, or a slash. Rename it in NI MAX";
+        const auto stored = this->devices.get(match);
+        // The Core refuses to create the device, and every device created with it.
+        if (!stored.has_value()) return true;
+        const auto alias = std::move(dev.alias);
+        dev.alias = stored->alias;
+        dev.status = synnax::ni::device::Status{
+            .variant = synnax::status::VARIANT_WARNING,
+            .message = "Invalid device alias",
+            .description = "The NI MAX alias " + alias +
+                           " has a comma, a colon, or a slash, which NI-DAQmx reads "
+                           "as a separator. Rename the device in NI MAX.",
+        };
+        return false;
+    });
 }
 
 std::optional<synnax::ni::device::Hardware>
