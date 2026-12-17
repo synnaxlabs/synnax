@@ -41,10 +41,6 @@ var _ = Describe("Address", func() {
 				Expect(addr.String()).To(Equal("localhost:8080"))
 			})
 
-			It("Should extract port string with colon", func() {
-				Expect(addr.PortString()).To(Equal(":8080"))
-			})
-
 			It("Should extract numeric port value", func() {
 				Expect(addr.Port()).To(Equal(8080))
 			})
@@ -59,11 +55,6 @@ var _ = Describe("Address", func() {
 				addr := address.Address("localhost:invalid")
 				Expect(addr.Port()).To(Equal(0))
 			})
-
-			It("Should still extract port string even if invalid", func() {
-				addr := address.Address("localhost:invalid")
-				Expect(addr.PortString()).To(Equal(":invalid"))
-			})
 		})
 	})
 
@@ -72,7 +63,6 @@ var _ = Describe("Address", func() {
 			addr := address.Address("[::1]:9090")
 			Expect(addr.Host()).To(Equal("::1"))
 			Expect(addr.Port()).To(Equal(9090))
-			Expect(addr.PortString()).To(Equal(":9090"))
 		})
 	})
 
@@ -81,7 +71,6 @@ var _ = Describe("Address", func() {
 			func(addr address.Address, host string) {
 				Expect(addr.Host()).To(Equal(host))
 				Expect(addr.Port()).To(Equal(0))
-				Expect(addr.PortString()).To(BeEmpty())
 			},
 			Entry("a bare host", address.Address("localhost"), "localhost"),
 			Entry("an unbracketed host with colons", address.Address("a:b:c"), "a"),

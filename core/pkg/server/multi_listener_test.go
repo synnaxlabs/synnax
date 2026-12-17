@@ -308,9 +308,9 @@ var _ = Describe("MultiListener", func() {
 				net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv6loopback}),
 			)
 			DeferCleanup(occupier.Close)
-			port := uint16(occupier.Addr().(*net.TCPAddr).Port)
-			s := serveLoopback(xnet.Address{Host: "localhost", Port: new(port)})
-			Expect(*s.Addresses()[0].Port).To(Equal(port))
+			port := MustSucceed(xnet.Parse(occupier.Addr().String())).Port
+			s := serveLoopback(xnet.Address{Host: "localhost", Port: port})
+			Expect(s.Addresses()[0].Port).To(Equal(port))
 			Expect(reachable("127.0.0.1", s.Addresses()[0])).To(BeTrue())
 			// The occupier, not the Core, accepts a dial to the IPv6 loopback port.
 			Expect(reachable("::1", s.Addresses()[0])).To(BeTrue())
