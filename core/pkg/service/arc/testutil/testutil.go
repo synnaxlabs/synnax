@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/x/testutil"
 )
 
 // awaitBound stops a wait that no commit will end, so a regression fails and does not
@@ -61,9 +62,7 @@ func AwaitLists(
 			Entry(&a).
 			Exec(ctx, db)).To(gomega.Succeed())
 		base := a.Base()
-		matched, err := matcher.Match(base)
-		gomega.Expect(err).ToNot(gomega.HaveOccurred())
-		if matched {
+		if testutil.MustSucceed(matcher.Match(base)) {
 			return
 		}
 		select {
