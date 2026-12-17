@@ -70,6 +70,7 @@ const writes = (
   source: Config,
   target: Config,
   category: Key,
+  fitted = false,
 ): Array<[string, unknown]> => {
   const out: Array<[string, unknown]> = [];
   // The main colors pair up, so neither pastes by name onto a second color.
@@ -90,7 +91,7 @@ const writes = (
       if (
         !has(target, f) ||
         !Schematic.takesStyle(source, f) ||
-        !Schematic.takesStyle(target, f)
+        !Schematic.takesStyle(target, f, fitted)
       )
         continue;
       if (f === "scale" && source.variant === "symbol")
@@ -141,10 +142,15 @@ export const applies = (source: Config, target: Config, category: Key): boolean 
  * paste never sets channels, label text, a position, or a field that the target does
  * not have. A color pastes onto the main color of the target.
  */
-export const paste = (source: Config, target: Config, categories: Key[]): Config => {
+export const paste = (
+  source: Config,
+  target: Config,
+  categories: Key[],
+  fitted = false,
+): Config => {
   const next: Record<string, unknown> = { ...target };
   for (const c of categories)
-    for (const [field, value] of writes(source, target, c))
+    for (const [field, value] of writes(source, target, c, fitted))
       if (value === undefined) delete next[field];
       else next[field] = value;
   return schematic.elementConfigZ.parse(next);

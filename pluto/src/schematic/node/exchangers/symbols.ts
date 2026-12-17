@@ -11,11 +11,10 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 import { coil, sized } from "@/schematic/node/exchangers/drawing";
 
-const px = (units: number): number =>
-  Math.round(units * Primitive.BASE_SCALE * 100) / 100;
+const { px } = Sketch;
 
 /** SIZED fits the pipes and keeps each exchanger in its original frame. */
 export const SIZED = {

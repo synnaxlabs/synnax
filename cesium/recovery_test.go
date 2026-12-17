@@ -539,16 +539,15 @@ var _ = Describe("Recovery", func() {
 			Executor:   func(f func()) { go f() },
 			PartSize:   1,
 		}))
-		ran := make(chan error, 1)
-		go func() { ran <- c.Run(context.Background()) }()
 		c.Head(2, &state.Snapshot{
 			Limits: state.Limits{Segments: 2, Alignments: 2},
 			Channels: []*state.Channel{state.NewChannel(1, state.Segment{
 				ID: 1, Clock: 1, Version: 1, DataType: 1, Sealed: true,
 			})},
 		})
-		c.Close()
-		Eventually(ran).Should(Receive(BeNil()))
+		stopped, stop := context.WithCancel(ctx)
+		stop()
+		c.Run(stopped)
 		Expect(failed).ToNot(Receive())
 		Expect(fs.Remove("0000000000000001.part")).To(Succeed())
 		// A switch makes the log of head 2 durable before the head.
@@ -643,11 +642,10 @@ var _ = Describe("Recovery", func() {
 			Executor:   func(f func()) { go f() },
 			PartSize:   1,
 		}))
-		ran := make(chan error, 1)
-		go func() { ran <- c.Run(context.Background()) }()
 		c.Head(2, s)
-		c.Close()
-		Eventually(ran).Should(Receive(BeNil()))
+		stopped, cancel := context.WithCancel(ctx)
+		cancel()
+		c.Run(stopped)
 		Expect(failed).ToNot(Receive())
 		written := parts()
 		Expect(written).ToNot(BeEmpty())

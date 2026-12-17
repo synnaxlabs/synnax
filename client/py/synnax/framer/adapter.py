@@ -19,7 +19,14 @@ import synnax.channel.payload as channel
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import NotFoundError, PathError, ValidationError
 from synnax.framer.codec import Codec
-from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
+from synnax.framer.frame import (
+    CrudeFrame,
+    Frame,
+    FramePayload,
+    K,
+    columns_of,
+    is_dataframe,
+)
 from synnax.telem import (
     CrudeSeries,
     DataType,
@@ -195,6 +202,13 @@ class ReadFrameAdapter:
         return fr
 
 
+def _is_frame(data: object) -> bool:
+    """Returns whether a write of data can leave out a column that the writer does not
+    hold.
+    """
+    return isinstance(data, (Frame, FramePayload)) or is_dataframe(data)
+
+
 class WriteFrameAdapter:
     _adapter: dict[str, channel.Key]
     # _extra holds the frame columns that name no channel of the writer, until the next
@@ -255,6 +269,40 @@ class WriteFrameAdapter:
     @property
     def keys(self) -> list[channel.Key]:
         return self._keys
+
+    def is_cached(self, channels_or_data: channel.Params | CrudeFrame[K]) -> bool:
+        """Returns False when an adapt of channels_or_data blocks on the Core to
+        retrieve a channel.
+        """
+        return len(self._uncached(channels_or_data)) == 0
+
+    def resolve(
+        self,
+        channels_or_data: channel.Params | CrudeFrame[K],
+        series: CrudeSeries | list[CrudeSeries] | None = None,
+    ) -> None:
+        """Retrieves the channels that an adapt of the same arguments needs, so that the
+        adapt does not block. Can run in a thread.
+
+        :raises: The error of the adapt, if a name is not a channel of the writer.
+        """
+        for name in self._uncached(channels_or_data):
+            if _is_frame(channels_or_data):
+                self._writer_key(name)
+            else:
+                self._adapt_to_key(name)
+        # Only the channels of the writer are cached, so the adapt of another one fails.
+        if not self.is_cached(channels_or_data):
+            self.adapt(channels_or_data, series)
+
+    def _uncached(self, channels_or_data: channel.Params | CrudeFrame[K]) -> list[str]:
+        columns = columns_of(channels_or_data)
+        if isinstance(columns, (str, channel.Key, channel.Payload)):
+            columns = [columns]
+        names = [c for c in columns if isinstance(c, str) and c not in self._adapter]
+        if len(names) == 0 or not _is_frame(channels_or_data):
+            return names
+        return [n for n in names if n not in self._extra]
 
     def _adapt_to_key(self, ch: channel.Payload | channel.Key | str) -> channel.Key:
         if isinstance(ch, channel.Key):

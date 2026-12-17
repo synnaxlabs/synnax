@@ -192,7 +192,10 @@ const agitator = (tank: Tank, parent: string, edges: readonly schematic.Edge[]) 
     config: {
       variant: "symbol",
       spec: { type: "builtin", name: "agitator" },
-      shaftLength: Math.min(10000, neck + tank.config.dimensions.height * 0.72),
+      shaftLength: Math.min(
+        10000,
+        neck + Math.round(tank.config.dimensions.height * 0.72),
+      ),
     },
   });
   actions.push(

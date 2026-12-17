@@ -48,17 +48,10 @@ const WALL_CLASS = "pluto-exchanger__wall";
 /** ROTOR marks the blades of a fan, which are lit while it runs. */
 const ROTOR = "pluto-exchanger__rotor";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
+const { round: n, polyline, xy, part, front: F } = Sketch;
 const Q = Math.PI / 2;
 
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
-
 const closed = (pts: Point[]): string => (pts.length === 0 ? "" : `${polyline(pts)}Z`);
-
-/** F paints shapes in the steel in front. */
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /** walls strokes d in the node's color, w wide. extra holds more attributes, each with
  * a leading space. */
@@ -763,6 +756,18 @@ const shellOf = (
   );
 };
 
+// Two tangent arcs join the winding to a fixed port. A deep offset adds a vertical
+// stretch between quarter turns. For a shallow one each arc covers half the rise.
+const offset = ([x, y]: Point, [endX, endY]: Point): string => {
+  const dx = (endX - x) / 2;
+  const dy = Math.min(dx, (endY - y) / 2);
+  const r = n((dx * dx + dy * dy) / (2 * dy));
+  return (
+    `A${r} ${r} 0 0 1 ${xy([x + dx, y + dy])}` +
+    `V${n(endY - dy)}A${r} ${r} 0 0 0 ${xy([endX, endY])}`
+  );
+};
+
 const winding = (
   ports: Point[],
   halfSpan: number,
@@ -770,12 +775,16 @@ const winding = (
   turns: number,
   sizing: Sizing,
   radius = Math.max(COIL, size / sizing.px) / 2 + 0.75,
+  inset = 0,
 ): string => {
-  const [[left, top], [right, bottom]] = ports;
+  const [[left, inlet], [right, outlet]] = ports;
+  const top = inlet + inset;
+  const bottom = outlet - inset;
   const bend = Math.min((bottom - top) / (4 * turns), radius);
   const span = halfSpan - bend;
   const drop = (bottom - top - 4 * turns * bend) / (2 * turns - 1);
-  let path = `M${n(left + TAPER)} ${top}`;
+  let path = `M${n(left + TAPER)} ${inlet}`;
+  if (n(inset) > 0) path += offset([left + TAPER, inlet], [-span, top]);
   let behind = "";
   for (let i = 0; i < 2 * turns; i++) {
     const front = i % 2 === 0;
@@ -783,7 +792,10 @@ const winding = (
     path += `L${front ? span : -span} ${n(y)}a${bend} ${bend} 0 0 ${front ? 1 : 0} 0 ${2 * bend}`;
     if (!front) behind += `M${span} ${n(y - drop)}L${-span} ${n(y)}`;
   }
-  path += `H${n(right - TAPER)}`;
+  path +=
+    n(inset) > 0
+      ? `H${span}${offset([span, bottom], [right - TAPER, outlet])}`
+      : `H${n(right - TAPER)}`;
   return (
     passage(path, size) +
     Sketch.stroke(behind, Sketch.GROUND, size, { extra: ' stroke-opacity="0.15"' }) +
@@ -1141,12 +1153,6 @@ type Behavior = "machine" | "still";
 
 const ACTIVE = "active";
 
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
-});
-
 /**
  * looksOf returns the parts and looks of an exchanger whose drawing is shapes. Its
  * media and the walls that hold them take the node's color, and a fan's blades are lit
@@ -1202,29 +1208,94 @@ const specOf = (
 };
 
 type CoilConfig = Partial<
-  Pick<schematic.SymbolNodeConfig, "turns" | "tubeSize" | "scale">
+  Pick<
+    schematic.SymbolNodeConfig,
+    "turns" | "tubeSize" | "scale" | "coilDepth" | "coilSpan"
+  >
 >;
 
-// Reserve room for either end to take the largest pipe without moving its port.
-const coilReach = (px: number): number =>
-  (COIL_HEIGHT * Math.max(COIL_MIN_SCALE, px) - Math.max(...Tube.WIDTHS)) / 2;
-
-/** The winding and limits that fit the current scale. Keep the requested size if
- * one turn fits. Shrinking the coil leaves the saved settings intact. */
-export const coilLimits = ({ turns = 4, tubeSize = 1, scale }: CoilConfig) => {
-  const reach = coilReach(Primitive.resolveScale(scale));
-  const sizes = (count: number) =>
-    Tube.WIDTHS.findLastIndex((width) => count * (width + WALL) <= reach) + 1;
-  const fittedSize = Math.min(tubeSize, sizes(1));
-  const pitch = Tube.WIDTHS[fittedSize - 1] + WALL;
-  const maxTurns = Math.min(12, Math.floor(reach / pitch));
-  const fittedTurns = Math.min(turns, maxTurns);
+// The bath sets the frame. Reserve room for the largest pipe on both ends before
+// fitting the tube size and turns. Editing depth leaves the fitted winding intact.
+const fitWinding = (config: CoilConfig, scale = config.scale) => {
+  const { turns = 4, tubeSize = 1, coilDepth, coilSpan } = config;
+  const px = Primitive.resolveScale(scale);
+  const factor = Math.max(1, COIL_MIN_SCALE / px);
+  const span = (COIL_WIDTH * factor) / 2;
+  const height = (COIL_HEIGHT * factor) / 2;
+  const room = COIL_HEIGHT * Math.max(COIL_MIN_SCALE, px) - Math.max(...Tube.WIDTHS);
+  const sizes = (count: number, depth: number) =>
+    Tube.WIDTHS.findLastIndex((width) => 2 * count * (width + WALL) <= depth) + 1;
+  const fittedSize = Math.min(tubeSize, sizes(1, room));
+  const size = Tube.WIDTHS[fittedSize - 1];
+  const pitch = 2 * (size + WALL);
+  const fittedTurns = Math.min(turns, Math.floor(room / pitch));
+  const minimum = fittedTurns * pitch;
+  const depth =
+    coilDepth == null ? room : Math.max(minimum, Math.min(room, coilDepth * px));
+  const radius = (size + WALL) / (2 * px);
+  const maxSpan = 2 * (span - TAPER - radius);
+  // Leave space for both bends and at least half a turn's rise so a narrow
+  // winding still reads as a coil at full depth.
+  const minSpan = Math.min(
+    maxSpan,
+    Math.max(4 * radius, room / (2 * fittedTurns * px)),
+  );
+  const width = Math.max(minSpan, Math.min(maxSpan, coilSpan ?? 92 * factor));
   return {
-    turns: fittedTurns,
-    tubeSize: fittedSize,
-    maxTurns,
-    maxTubeSize: sizes(fittedTurns),
+    px,
+    span,
+    height,
+    radius,
+    size,
+    width,
+    minSpan,
+    maxSpan,
+    depth: depth / px,
+    minDepth: minimum / px,
+    maxDepth: room / px,
+    limits: {
+      turns: fittedTurns,
+      tubeSize: fittedSize,
+      maxTurns: Math.min(12, Math.floor(depth / pitch)),
+      maxTubeSize: sizes(fittedTurns, depth),
+    },
   };
+};
+
+/** The turns and tubing that fit the winding at the current scale. */
+export const coilLimits = (config: CoilConfig) => fitWinding(config).limits;
+
+/** The winding expands about the center of its frame without moving the ports. */
+export const coilDimensions = (config: CoilConfig): Custom.Dimension[] => {
+  const { width, minSpan, maxSpan, depth, minDepth, maxDepth, radius, limits } =
+    fitWinding(config);
+  const x = COIL_WIDTH / 2;
+  const y = COIL_HEIGHT / 2;
+  // Use the right bend nearest the center, away from the corner controls.
+  const step = (depth - 2 * radius) / (2 * limits.turns - 1);
+  const gripY = y + (limits.turns % 2 === 0 ? step : -step) / 2;
+  return [
+    {
+      key: "coilSpan",
+      label: "Coil span",
+      value: width,
+      min: minSpan,
+      max: maxSpan,
+      axis: "x",
+      multiplier: 2,
+      at: { x: x + width / 2, y: gripY },
+    },
+    {
+      key: "coilDepth",
+      label: "Coil depth",
+      value: depth,
+      min: minDepth,
+      max: maxDepth,
+      axis: "y",
+      multiplier: 2,
+      at: { x, y: y + depth / 2 },
+    },
+  ];
 };
 
 /** Draws the coil independently of the bath. Each end takes the width of the
@@ -1234,28 +1305,28 @@ export const coil = (
   tubes?: Custom.Tubes,
   scale = config.scale,
 ): schematic.symbol.Spec => {
-  const px = Primitive.resolveScale(scale);
-  const { turns, tubeSize } = coilLimits({
-    turns: config.turns,
-    tubeSize: config.tubeSize,
+  const { px, size, span, height, width, depth, maxDepth, radius, limits } = fitWinding(
+    config,
     scale,
-  });
-  const size = Tube.WIDTHS[tubeSize - 1];
+  );
   const widths = ["1", "2"].map((key) => tubes?.get(key) ?? size);
-  const y = coilReach(px) / px;
-  const factor = Math.max(1, COIL_MIN_SCALE / px);
-  const span = (COIL_WIDTH * factor) / 2;
-  const height = (COIL_HEIGHT * factor) / 2;
+  const y = maxDepth / 2;
   const ports: Point[] = [
     [-span, -y],
     [span, y],
   ];
-  const radius = (size + WALL) / (2 * px);
-  const halfSpan = Math.min(46 * factor, span - TAPER - radius);
   const inset = (width: number) => height - y - Math.max(width, size) / (2 * px);
   return specOf(
     {
-      shapes: winding(ports, halfSpan, size, turns, { widths, px }, radius),
+      shapes: winding(
+        ports,
+        width / 2,
+        size,
+        limits.turns,
+        { widths, px },
+        radius,
+        (maxDepth - depth) / 2,
+      ),
       x0: -span,
       x1: span,
       y0: -height,

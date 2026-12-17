@@ -1311,6 +1311,23 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			},
 		)
 
+		It("Should check a present optional uuid for non_nil", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Cfg struct {
+					role uuid? {
+						@validate non_nil
+					}
+					owner uuid?
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToContain(`v.NonZero("role", *c.Role)`).
+				ToNotContain(`v.NonZero("owner"`)
+		})
+
 		It("Should emit NotEmptySlice for a required list", func() {
 			source := `
 				@go output "core/pkg/service/x"

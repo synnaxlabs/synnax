@@ -20,6 +20,7 @@ import { type RefObject, useEffect } from "react";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
+import { Gesture } from "@/schematic/gesture";
 import { Node } from "@/schematic/node";
 import { port } from "@/schematic/port";
 import { useSingleDispatch } from "@/schematic/queries";
@@ -477,9 +478,6 @@ export const usePen = (
       if (facing != null) s.source.handle.orientation = facing;
     };
 
-    const inside = (e: Event): boolean =>
-      e.target instanceof globalThis.Node && dom()?.contains(e.target) === true;
-
     const stop = (e: Event): void => {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -619,7 +617,7 @@ export const usePen = (
 
     const onPointerMove = (e: PointerEvent): void => {
       const s = session;
-      if (s == null || !inside(e)) return;
+      if (s == null || !Gesture.inside(dom(), e)) return;
       s.cursor = toFlow(e);
       aim(s);
       settle(s);
@@ -629,7 +627,7 @@ export const usePen = (
     const onPointerDown = (e: PointerEvent): void => {
       const s = session;
       if (s == null) return;
-      if (!inside(e)) return end();
+      if (!Gesture.inside(dom(), e)) return end();
       if (e.button !== 0) return;
       stop(e);
       if (s.target != null || preview(s).tap != null) finish(s);
@@ -638,7 +636,7 @@ export const usePen = (
 
     const onPointerUp = (e: PointerEvent): void => {
       const s = session;
-      if (s == null || (!s.holding && !inside(e))) return;
+      if (s == null || (!s.holding && !Gesture.inside(dom(), e))) return;
       stop(e);
       if (!s.holding) return;
       s.holding = false;
@@ -649,11 +647,11 @@ export const usePen = (
     };
 
     const onBlocked = (e: Event): void => {
-      if (session != null && inside(e)) stop(e);
+      if (session != null && Gesture.inside(dom(), e)) stop(e);
     };
 
     const onContextMenu = (e: MouseEvent): void => {
-      if (session == null || !inside(e)) return;
+      if (session == null || !Gesture.inside(dom(), e)) return;
       stop(e);
       end();
     };
@@ -707,7 +705,13 @@ export const usePen = (
     // on a port that holds one pipe, moves the end of that pipe once it moves.
     const onPress = (e: PointerEvent): void => {
       press = null;
-      if (session != null || drag != null || e.button !== 0 || !inside(e)) return;
+      if (
+        session != null ||
+        drag != null ||
+        e.button !== 0 ||
+        !Gesture.inside(dom(), e)
+      )
+        return;
       if (dom()?.classList.contains(EDITABLE) !== true) return;
       if (!(e.target instanceof Element)) return;
       const client = { x: e.clientX, y: e.clientY };

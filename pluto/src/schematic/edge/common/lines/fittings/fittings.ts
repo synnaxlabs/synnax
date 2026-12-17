@@ -11,27 +11,9 @@ import type { schematic } from "@synnaxlabs/client";
 import { xy } from "@synnaxlabs/x";
 
 import { Part } from "@/schematic/node/common/part";
+import { Sketch } from "@/schematic/node/common/sketch";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-
-/** box is a rectangle from x0 to x1 and y0 to y1 with corners of radius r. */
-const box = (x0: number, x1: number, y0: number, y1: number, r: number = 0): string => {
-  const k = Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2);
-  if (k <= 0) return `M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`;
-  const a = `A${n(k)} ${n(k)} 0 0 1`;
-  return (
-    `M${n(x0 + k)} ${n(y0)}H${n(x1 - k)}${a} ${n(x1)} ${n(y0 + k)}V${n(y1 - k)}` +
-    `${a} ${n(x1 - k)} ${n(y1)}H${n(x0 + k)}${a} ${n(x0)} ${n(y1 - k)}V${n(y0 + k)}` +
-    `${a} ${n(x0 + k)} ${n(y0)}Z`
-  );
-};
-
-const poly = (points: Array<[number, number]>): string =>
-  `M${points.map(([x, y]) => `${n(x)} ${n(y)}`).join("L")}Z`;
-
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
+const { round: n, box, polygon: poly, dot } = Sketch;
 
 /** Look is what a line draws where it meets a part: the ends look of a symbol or a tee,
  * a mate, or the body of an olet or block tee. A mate is the pipe's own ring of a
