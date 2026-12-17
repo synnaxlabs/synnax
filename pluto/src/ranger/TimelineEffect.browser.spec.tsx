@@ -185,4 +185,33 @@ describe("Ranger.TimelineEffect", () => {
       expect(effectText(STAGE_EFFECT)).toBeNull();
     });
   });
+
+  describe("formatting", () => {
+    // One millisecond past a whole second. A float64 rounds it down by 64 ns, to just
+    // before the millisecond.
+    const SECOND = TimeSpan.SECOND.valueOf();
+    const EXACT = new TimeStamp(
+      (NOW.valueOf() / SECOND) * SECOND + TimeSpan.MILLISECOND.valueOf(),
+    );
+
+    it("should show every nanosecond of a moved end", async () => {
+      const { container } = await renderThemed(
+        <Ranger.TimelineEffect
+          changes={[{ kind: "moved", bound: "end", before: NOW, after: EXACT }]}
+          resolution={TimeSpan.MILLISECOND}
+        />,
+      );
+      expect(container.textContent).toContain(".001");
+    });
+
+    it("should show every nanosecond of a cleared end", async () => {
+      const { container } = await renderThemed(
+        <Ranger.TimelineEffect
+          changes={[{ kind: "cleared", bound: "end", before: EXACT, after: MAX }]}
+          resolution={TimeSpan.MILLISECOND}
+        />,
+      );
+      expect(container.textContent).toContain(".001");
+    });
+  });
 });
