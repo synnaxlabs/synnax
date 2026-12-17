@@ -183,6 +183,8 @@ describe("Table", () => {
       expect(dropHighlight(surface)).toBe("none");
       expect(row.style.width).toBe("200px");
       expect(row.style.height).toBe("40px");
+      const addRow = container.querySelector(".pluto-table-frame__add-row") as Element;
+      expect(getComputedStyle(addRow).visibility).toBe("hidden");
     });
 
     it("should not highlight a table that is not editable", async () => {

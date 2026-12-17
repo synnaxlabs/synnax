@@ -587,6 +587,7 @@ export const Table = ({
             CSS.B("table-frame"),
             CSS.editable(editable),
             (rowShifts != null || colShifts != null) && CSS.BM("table-frame", "moving"),
+            dragOverSurface && CSS.BM("table-frame", "drop-row"),
           )}
           style={frameStyle}
           onPointerDown={handlePointerDown}
