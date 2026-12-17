@@ -80,10 +80,16 @@ type packedPart struct {
 func (p *packedPart) size() int {
 	size := 192 + 48*cap(p.channels)
 	for _, ch := range p.channels {
-		size += 112 * cap(ch.segs)
-		for _, seg := range ch.segs {
-			size += 48 * max(0, seg.Pointers.Len()-1)
-		}
+		size += recordsSize(ch.segs)
+	}
+	return size
+}
+
+// recordsSize estimates the bytes that segs hold in memory.
+func recordsSize(segs []state.Segment) int {
+	size := 112 * cap(segs)
+	for _, seg := range segs {
+		size += 48 * max(0, seg.Pointers.Len()-1)
 	}
 	return size
 }
@@ -330,11 +336,7 @@ func (c *Cache) records(id uint64, key uint32) (batch, error) {
 	if err != nil {
 		return batch{}, err
 	}
-	size := 64
-	for _, seg := range segs {
-		size += 96 + 48*seg.Pointers.Len()
-	}
-	c.put(k, cacheEntry{records: segs, first: first}, size)
+	c.put(k, cacheEntry{records: segs, first: first}, 64+recordsSize(segs))
 	return batch{segs, first, p.Generation}, nil
 }
 
@@ -397,7 +399,6 @@ func (c *Cache) evict(s *shard) {
 	}
 }
 
-// layout returns the layout of p.
 func (c *Cache) layout(p *namedPart) (*partLayout, error) {
 	k := cacheKey{part: p.ID, layout: true}
 	if e, ok := c.get(k); ok {

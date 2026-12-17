@@ -771,8 +771,9 @@ func (i *Domain) forwardStamp(
 	return approx, m, err
 }
 
-// seekFirstDomain measures the run from the first domain at or after ref. It returns a
-// miss when the run lacks ref or, with continuous, the sample at offset.
+// seekFirstDomain measures the effective domain from the first domain at or after ref.
+// It returns a miss when the effective domain lacks ref or, with continuous, the sample
+// at offset.
 func (i *Domain) seekFirstDomain(
 	ctx context.Context,
 	iter *domain.Cursor,
@@ -960,8 +961,8 @@ func (i *Domain) backwardStamp(
 	return approx, m, err
 }
 
-// seekLastDomain measures the run back from the last domain at or before ref. It moves
-// ref off the end of that run onto its last possible sample.
+// seekLastDomain measures the effective domain back from the last domain at or before
+// ref. It moves ref off the end of it onto its last possible sample.
 func (i *Domain) seekLastDomain(
 	ctx context.Context,
 	iter *domain.Cursor,
