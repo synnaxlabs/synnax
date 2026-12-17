@@ -122,3 +122,25 @@ test("string sample read", async ({ bench }) => {
     }),
   );
 });
+
+// Each data type takes its own branch of at and of the iterator, so a change to one
+// branch should not slow the others.
+test("sample read by data type", async ({ bench }) => {
+  const LENGTH = 1000;
+  const indexes = Array.from({ length: LENGTH }, (_, i) => i);
+  const series = {
+    float32: new Series(new Float32Array(indexes)),
+    int64: new Series(new BigInt64Array(indexes.map(BigInt))),
+    string: new Series(indexes.map((i) => `log line number ${i}`)),
+  };
+  const sink: { value: unknown } = { value: null };
+  for (const [name, s] of Object.entries(series))
+    await bench.compare(
+      bench(`${name} at`, () => {
+        for (let i = 0; i < LENGTH; i++) sink.value = s.at(i, true);
+      }),
+      bench(`${name} iterate`, () => {
+        for (const v of s) sink.value = v;
+      }),
+    );
+});
