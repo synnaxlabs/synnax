@@ -11,6 +11,7 @@ import {
   type channel,
   DataType,
   framer,
+  NotFoundError,
   type status as cstatus,
   ValidationError,
 } from "@synnaxlabs/client";
@@ -379,6 +380,24 @@ describe("remote", () => {
       expect(notified).toHaveBeenCalled();
       expect(source.value().status).toBe(telem.DELETED_STATUS);
       expect(Number.isNaN(source.value().data)).toBe(true);
+      expect(statuses).toEqual([]);
+    });
+
+    it("should report a channel as deleted when a read finds it gone", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const statuses: cstatus.Crude[] = [];
+      const client = connect(core, {
+        readLatest: async () => {
+          throw new NotFoundError(`channels not found matching [${key}]`);
+        },
+      });
+      const source = createNumber(client, key, {
+        onStatusChange: (s) => statuses.push(s),
+      });
+      source.value();
+      await expect.poll(() => source.value().status, POLL).toBe(telem.DELETED_STATUS);
+      expect(source.value().data).toBeNaN();
       expect(statuses).toEqual([]);
     });
 
@@ -1400,6 +1419,79 @@ describe("remote", () => {
       release();
       await expect.poll(() => landed, POLL).toBe(true);
       expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("should drop a live channel that the Core deletes between its retrieve and its watch", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const statuses: cstatus.Crude[] = [];
+      const client = connect(core);
+      const retrieve = client.channels.retrieve.bind(client.channels);
+      vi.spyOn(client.channels, "retrieve").mockImplementation(async (ch) => {
+        const found = await retrieve(ch);
+        // The delete lands before the source watches the channel, so no change of
+        // the watch reports it.
+        core.delete(key);
+        return found;
+      });
+      const y = create(
+        client,
+        { channel: key, window: dynamicWindow(TimeSpan.minutes(1)) },
+        { onStatusChange: (s) => statuses.push(s) },
+      );
+      await expect.poll(() => y.value().status, POLL).toBe(telem.DELETED_STATUS);
+      core.advance(TimeSpan.seconds(1));
+      expect(y.value().data[1].series).toEqual([]);
+      expect(statuses).toEqual([]);
+    });
+
+    it("should drop the samples of a channel deleted while it draws, and post nothing", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const statuses: cstatus.Crude[] = [];
+      const client = connect(core);
+      const retrieve = vi.spyOn(client.channels, "retrieve");
+      const y = create(
+        client,
+        { channel: key, window: dynamicWindow(TimeSpan.minutes(1)) },
+        { onStatusChange: (s) => statuses.push(s) },
+      );
+      await settle(y);
+      const drawn = y.value().data[1].series;
+      expect(drawn.length).toBeGreaterThan(0);
+      const counts = drawn.map((s) => s.refCount);
+      const notified = vi.fn();
+      y.onChange(notified);
+      core.delete(key);
+      expect(notified).toHaveBeenCalled();
+      expect(drawn.map((s) => s.refCount)).toEqual(counts.map((n) => n - 1));
+      const { data, status } = y.value();
+      expect(status).toBe(telem.DELETED_STATUS);
+      expect(data[1].series).toEqual([]);
+      core.advance(TimeSpan.seconds(1));
+      expect(y.value().data[1].series).toEqual([]);
+      expect(statuses).toEqual([]);
+      // A deleted channel never comes back, so the source does not retrieve it again.
+      expect(retrieve).toHaveBeenCalledTimes(1);
+    });
+
+    it("should report a channel as deleted when a read finds it gone, and post nothing", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const statuses: cstatus.Crude[] = [];
+      const client = connect(core, {
+        readRemote: async () => {
+          throw new NotFoundError(`channels not found matching [${key}]`);
+        },
+      });
+      const y = create(
+        client,
+        { channel: key },
+        { onStatusChange: (s) => statuses.push(s) },
+      );
+      await expect.poll(() => y.value().status, POLL).toBe(telem.DELETED_STATUS);
+      expect(y.value().data[1].series).toEqual([]);
+      expect(statuses).toEqual([]);
     });
 
     it("should report a deleted channel, post nothing, and park", async () => {
