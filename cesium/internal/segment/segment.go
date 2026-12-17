@@ -16,11 +16,13 @@ import (
 	"encoding/binary"
 	"io"
 	"math"
+	"os"
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -156,33 +158,39 @@ func (c Config) limited() (Config, error) {
 // diskBlock is the unit that a crash during a sync can zero as a whole.
 const diskBlock = 4096
 
-// Damage checks every committed byte of the open segment s in r that shares a disk
-// block with its end, since a crash during the next sync can zero that disk block. It
-// checks the tail against the TailCRC of s, and the last full block against its trailer
-// when the disk block starts in it. When a check fails, it returns the stream offset of
-// the disk block's first data byte and true, and whether the disk block holds the
-// trailer of the last full block, which is then lost.
+// Damage checks the tail and any full block whose trailer shares the last disk block.
+// It returns the start of the first failed block, true and whether that block was full.
+// It retries failed reads and checksum errors once. A missing file returns an error.
 func (s *Committed) Damage(
 	r io.ReaderAt,
-) (from int64, damaged, lostTrailer bool, err error) {
+) (from int64, damaged, fullFailed bool, err error) {
+	rd := NewReader(nil)
 	tail := s.Length - s.Length%BlockSize
-	buf := make([]byte, s.Length-tail)
-	if err = s.ReadStored(r, buf, tail); err != nil {
-		return 0, false, false, err
-	}
-	ok := place.Update(s.place(s.FileOffset(tail)).Start(), buf) == s.TailCRC
 	disk := s.FileOffset(s.Length) &^ (diskBlock - 1)
 	if tail > 0 && disk < s.FileOffset(tail) {
-		full, err := s.checkFull(r, tail-BlockSize, make([]byte, BlockSize))
+		err = rd.hold(r, *s, tail-BlockSize, tail, false)
+		if err == nil && s.Variable {
+			var trailer [variableTrailer]byte
+			_, _, err = s.trailerAt(rd, r, trailer[:], tail/BlockSize-1)
+		}
 		if err != nil {
+			if failedCheck(err) {
+				return tail - BlockSize, true, true, nil
+			}
 			return 0, false, false, err
 		}
-		ok = ok && full
 	}
-	if ok {
-		return 0, false, false, nil
+	if tail < s.Length {
+		err = rd.hold(r, *s, tail, s.Length, false)
+		if failedCheck(err) {
+			return tail, true, false, nil
+		}
 	}
-	return s.streamOffset(disk), true, tail > 0 && disk < s.FileOffset(tail), nil
+	return 0, false, false, err
+}
+
+func failedCheck(err error) bool {
+	return errors.Is(err, place.ErrCorrupt) && !errors.Is(err, os.ErrNotExist)
 }
 
 // checkFull reports whether the full block of s in r at stream offset start passes its
@@ -206,14 +214,44 @@ func (s *Committed) checkFull(r io.ReaderAt, start int64, data []byte) (bool, er
 		binary.LittleEndian.Uint32(t[body:]) == tcrc, nil
 }
 
-// streamOffset returns the stream offset of the first data byte of c at or after file
-// offset x.
-func (c Config) streamOffset(x int64) int64 {
-	stride := BlockSize + c.trailer()
-	if in := x % stride; in < BlockSize {
-		return x/stride*BlockSize + in
+// Cut returns the count and end offset of the first k of n samples at off, stopping
+// before any sample that ends past limit. It checks each block needed to read a length.
+func (s *Committed) Cut(
+	r io.ReaderAt,
+	off int64,
+	n, k uint32,
+	limit int64,
+) (uint32, int64, error) {
+	k = min(k, n)
+	limit = min(limit, s.Length)
+	if limit <= off || k == 0 {
+		return 0, off, nil
 	}
-	return (x/stride + 1) * BlockSize
+	if !s.Variable {
+		density := telem.DataTypeCode(s.DataType).DataType().Density()
+		if density == telem.UnknownDensity {
+			return 0, 0, errors.Wrapf(place.ErrCorrupt,
+				"segment %d has unknown fixed density for type %d", s.ID, s.DataType)
+		}
+		count := min(int64(k), density.SampleCount(telem.Size(limit-off)))
+		return uint32(count), off + int64(density.Size(count)), nil
+	}
+	rd := NewReader(nil)
+	var length [lengthSize]byte
+	for i := range k {
+		if off+lengthSize > limit {
+			return i, off, nil
+		}
+		if err := rd.Read(r, *s, length[:], off); err != nil {
+			return 0, 0, err
+		}
+		end := off + lengthSize + int64(binary.LittleEndian.Uint32(length[:]))
+		if end > limit {
+			return i, off, nil
+		}
+		off = end
+	}
+	return k, off, nil
 }
 
 // Resume returns the writer of the open segment s in h, at its committed stream length.
