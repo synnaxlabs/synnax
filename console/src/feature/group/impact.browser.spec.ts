@@ -1158,6 +1158,23 @@ describe("folder drop outside a folder row", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("should refuse a drop of a folder on a channel inside it", async () => {
+    const top = await createFolder();
+    const folder = await createFolder(top);
+    const ch = await createChannel(folder);
+    await renderChannelTree(top);
+    await openRow(folder.name, ch.name);
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(getTreeRow(folder.name), { dataTransfer });
+    await act(async () => {});
+    fireEvent.dragOver(getTreeRow(ch.name), { dataTransfer });
+    expect(getTreeRow(ch.name).hasAttribute("data-drag-over")).toBe(false);
+    fireEvent.drop(getTreeRow(ch.name), { dataTransfer });
+    expect(await retrieveChildGroupKeys(client, group.resourceID(top.key))).toEqual([
+      folder.key,
+    ]);
+  });
+
   it("should move a rack in a group to the top of the device tree", async () => {
     const g = await client.groups.create({ scope: "device", name: uniqueName("g") });
     const r = await client.racks.create({ name: uniqueName("rack") });
