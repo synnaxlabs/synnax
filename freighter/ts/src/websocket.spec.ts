@@ -195,7 +195,12 @@ describe("unreachable server", () => {
     [
       "a Bun expired certificate",
       withCode("TLS handshake failed", "CERT_HAS_EXPIRED"),
-      "runtime",
+      "untrusted",
+    ],
+    [
+      "a Bun certificate for another host",
+      withCode("TLS handshake failed", "ERR_TLS_CERT_ALTNAME_INVALID"),
+      "untrusted",
     ],
     ["a Deno refused dial", networkError("tcp connect error"), "unreachable"],
     [

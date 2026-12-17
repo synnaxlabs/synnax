@@ -145,12 +145,12 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values(n, 2*base)),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(telem.Second, 10, 0)
 					cfg := config([]cesium.ChannelKey{a, b})
 					iter := MustSucceed(db.OpenIterator(cfg))
-					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					next, done := make(chan bool, 1), make(chan struct{})
 					DeferCleanup(func() {
 						select {
@@ -170,7 +170,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					h.mu.Unlock()
 					go func() {
 						defer close(done)
-						next <- iter.Next(telem.TimeSpanMax)
+						next <- iter.Next(ctx, telem.TimeSpanMax)
 					}()
 					By(
 						"Holding the read inside its first file read of the held channel",
@@ -334,7 +334,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					// span returns the values from first to last, one more at each
 					// step.
@@ -352,9 +352,9 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 					move := func(forward bool) bool {
 						if forward {
-							return iter.Next(step)
+							return iter.Next(ctx, step)
 						}
-						return iter.Prev(step)
+						return iter.Prev(ctx, step)
 					}
 					read := func() []int64 {
 						series := iter.Value().Get(a)
@@ -381,11 +381,11 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					old, ahead, behind := 10, span(110, 119), span(100, 109)
 					if forward {
 						write(10, 19, 0)
-						Expect(iter.SeekFirst()).To(BeTrue())
+						Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					} else {
 						old, ahead, behind = 20, behind, ahead
 						write(20, 29, 0)
-						Expect(iter.SeekLast()).To(BeTrue())
+						Expect(iter.SeekLast(ctx)).To(BeTrue())
 					}
 					Expect(move(forward)).To(BeTrue())
 					Expect(read()).To(Equal(span(0, 9)))
@@ -490,7 +490,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(rewrite{first: 10_000, last: 19_000, step: 1_000})
 					for _, r := range writes {
@@ -512,8 +512,8 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 						}
 						return out
 					}
-					Expect(iter.SeekFirst()).To(BeTrue())
-					Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
+					Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(
 						read(),
 					).To(Equal([]int64{10_000, 11_000, 12_000, 13_000, 14_000}))
@@ -529,7 +529,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					}
 					// The bound makes a read that does not end fail instead of hang.
 					var after []int64
-					for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
+					for n := 0; n < 20 && iter.Next(ctx, cesium.AutoSpan); n++ {
 						after = append(after, read()...)
 					}
 					Expect(iter.Error()).To(Succeed())
@@ -594,7 +594,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(0, 12)
 					iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
@@ -612,8 +612,8 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 						}
 						return out
 					}
-					Expect(iter.SeekFirst()).To(BeTrue())
-					Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
+					Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(read()).To(Equal([]string{
 						"v0@10000", "v0@11000", "v0@12000", "v0@13000",
 					}))
@@ -625,7 +625,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					write(1, 0)
 					// The bound makes a read that does not end fail instead of hang.
 					var after []string
-					for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
+					for n := 0; n < 20 && iter.Next(ctx, cesium.AutoSpan); n++ {
 						after = append(after, read()...)
 					}
 					Expect(iter.Error()).To(Succeed())

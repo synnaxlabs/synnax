@@ -111,14 +111,13 @@ const NO_CHANNELS = <NoChannels />;
 interface TreeLayoutProps {
   where: channel.Where | undefined;
   term: string;
-  empty: ReactElement;
 }
 
 /**
  * Shows the channels under their groups, as the sidebar does. A filter or a search
  * shows only the matches, each under the groups that hold it.
  */
-const TreeLayout = ({ where, term, empty }: TreeLayoutProps): ReactElement => {
+const TreeLayout = ({ where, term }: TreeLayoutProps): ReactElement => {
   const search = useSearch(channel.TYPE_RESOURCE_ID, {
     term,
     filter: where,
@@ -130,8 +129,8 @@ const TreeLayout = ({ where, term, empty }: TreeLayoutProps): ReactElement => {
       <Tree.Tree
         root={channel.TYPE_RESOURCE_ID}
         listRoot={listTreeRoot}
-        emptyContent={empty}
-        emptyMatches={empty}
+        emptyContent={NO_CHANNELS}
+        emptyMatches={NO_CHANNELS}
         search={search}
       />
     </Flex.Box>
@@ -270,10 +269,9 @@ const listMenu = Component.renderProp(ListMenu);
 
 interface ListLayoutProps {
   list: PChannel.UseListReturn;
-  empty: ReactElement;
 }
 
-const ListLayout = ({ list, empty }: ListLayoutProps): ReactElement => {
+const ListLayout = ({ list }: ListLayoutProps): ReactElement => {
   View.useReportLoading(list.variant === "loading");
   if (list.variant === "error")
     return (
@@ -287,7 +285,7 @@ const ListLayout = ({ list, empty }: ListLayoutProps): ReactElement => {
   return (
     <View.Items<channel.Key>
       contextMenu={listMenu}
-      emptyContent={empty}
+      emptyContent={NO_CHANNELS}
       className={CSS.BE("channel-explorer", "list")}
       role="list"
       aria-label="Channels"
@@ -430,9 +428,9 @@ const Internal = (): ReactElement => {
         )}
       </View.Toolbar>
       {layout === "tree" ? (
-        <TreeLayout where={where} term={term} empty={NO_CHANNELS} />
+        <TreeLayout where={where} term={term} />
       ) : (
-        <ListLayout list={list} empty={NO_CHANNELS} />
+        <ListLayout list={list} />
       )}
     </View.Form>
   );

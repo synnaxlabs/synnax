@@ -308,7 +308,7 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 	var changed []channel.Channel
 	for cg := range reader {
 		if cg.Kind != gorp.ChangeDelete {
-			changed = append(changed, cg.Value)
+			changed = append(changed, *cg.Value)
 		}
 	}
 	if len(changed) == 0 {
@@ -739,7 +739,7 @@ func (s *Service) updateGroup(
 	for i, m := range mods {
 		calc, err := s.openCalculator(ctx, m)
 		if err != nil {
-			return errors.Join(err, calculator.Group(calculators[:i]).Close())
+			return errors.Join(err, calculator.Group(calculators[:i]).Close(ctx))
 		}
 		calculators[i] = calc
 	}

@@ -66,12 +66,19 @@ export const add = (
 
 type Outline = Pick<
   schematic.TankNodeConfig,
-  "dimensions" | "shape" | "heads" | "borderRadius"
+  "dimensions" | "shape" | "heads" | "borderRadius" | "jacketCoverage"
 >;
 
 /** outlineOf returns the corners of a tank's outer edge. */
-const outlineOf = ({ dimensions, shape, heads, borderRadius }: Outline): Corners =>
+export const outlineOf = ({
+  dimensions,
+  shape,
+  heads,
+  borderRadius,
+  jacketCoverage,
+}: Outline): Corners =>
   corners(dimensions, {
+    jacketCoverage,
     shape,
     heads,
     borderRadius: border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS),
@@ -178,6 +185,7 @@ export const spot = ({
     null;
   let nearest = reach;
   for (const edge of EDGES) {
+    if (edge === "top" && outline.jacketCoverage != null) continue;
     const [lo, hi] = zone(dims, c, edge);
     const along = clamp(isFlat(edge) ? cursor.x : cursor.y, lo, hi);
     const d = xy.distance(onWall(dims, c, edge, along), cursor);

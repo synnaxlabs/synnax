@@ -133,9 +133,9 @@ var (
 	labelSvc    *label.Service
 	framerSvc   *framer.Service
 	nodeFramer  *distframer.Service
-	uuidTable   *gorp.Table[uuid.UUID, testUUIDEntry]
-	numTable    *gorp.Table[uint32, testNumericEntry]
-	stringTable *gorp.Table[string, testStringEntry]
+	uuidTable   *gorp.Table[uuid.UUID, *testUUIDEntry]
+	numTable    *gorp.Table[uint32, *testNumericEntry]
+	stringTable *gorp.Table[string, *testStringEntry]
 	nameCounter atomic.Uint64
 )
 
@@ -224,15 +224,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
-	uuidTable = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, testUUIDEntry]{
-		DB:   db,
-		Name: uuidTableName,
-	}))
+	uuidTable = MustOpen(
+		gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *testUUIDEntry]{
+			DB:   db,
+			Name: uuidTableName,
+		}),
+	)
 	numTable = MustOpen(
-		gorp.OpenTable(ctx, gorp.TableConfig[uint32, testNumericEntry]{DB: db}),
+		gorp.OpenTable(ctx, gorp.TableConfig[uint32, *testNumericEntry]{DB: db}),
 	)
 	stringTable = MustOpen(
-		gorp.OpenTable(ctx, gorp.TableConfig[string, testStringEntry]{DB: db}),
+		gorp.OpenTable(ctx, gorp.TableConfig[string, *testStringEntry]{DB: db}),
 	)
 })
 

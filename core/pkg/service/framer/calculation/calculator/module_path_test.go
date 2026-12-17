@@ -97,7 +97,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 			Channel:        out,
 			Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
 		}))
-		c := MustOpen(calculator.Open(ctx, calculator.Config{Module: mod}))
+		c := MustOpenContext(calculator.Open(ctx, calculator.Config{Module: mod}))
 		fr := frame.NewUnary(inf.Key(), telem.NewSeriesV(1.5, 2.5))
 		written, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 		Expect(changed).To(BeTrue())

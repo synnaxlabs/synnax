@@ -288,10 +288,11 @@ class TestStart:
         assert fleet.started == []
         assert list(fleet.sent) == [WINDOWS]
 
-    def test_should_skip_a_spot_runner_with_no_capacity_and_warn(
-        self, fleet: Fleet, capsys: pytest.CaptureFixture[str]
+    @pytest.mark.parametrize("spot", [True, False])
+    def test_should_skip_a_runner_with_no_capacity_and_warn(
+        self, fleet: Fleet, capsys: pytest.CaptureFixture[str], spot: bool
     ) -> None:
-        fleet.found[UBUNTU] = instance("ubuntu-build-new", state="stopped", spot=True)
+        fleet.found[UBUNTU] = instance("ubuntu-build-new", state="stopped", spot=spot)
         fleet.refusals[UBUNTU] = refusal("InsufficientInstanceCapacity")
         assert send(fleet, start_stopped=True)
         assert list(fleet.sent) == [WINDOWS]
@@ -299,13 +300,13 @@ class TestStart:
         assert (
             "i-0aaa ubuntu-build-new: not started, InsufficientInstanceCapacity\n"
         ) in out
-        assert "\n::warning::AWS has no spot capacity to start i-0aaa. " in out
+        assert "\n::warning::AWS has no capacity to start i-0aaa. " in out
         assert "Started" not in out
 
     @pytest.mark.parametrize(
         ("spot", "error", "reason"),
         [
-            (False, "InsufficientInstanceCapacity", "InsufficientInstanceCapacity"),
+            (False, "UnauthorizedOperation", "UnauthorizedOperation"),
             (True, "UnauthorizedOperation", "UnauthorizedOperation"),
             (True, None, "RuntimeError"),
         ],

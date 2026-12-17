@@ -39,7 +39,8 @@
         { "case": "hitl/crio_driver" },
         { "case": "hitl/crio_ni" },
         { "case": "hitl/crio_arc" },
-        { "case": "hitl/crio_service" }
+        { "case": "hitl/crio_service" },
+        { "case": "hitl/crio_outage" }
       ]
     },
     {
@@ -55,7 +56,7 @@
       "tests": [
         { "case": "hitl/server2_driver" },
         { "case": "hitl/server2_service" },
-        { "case": "hitl/server2_network" },
+        { "case": "hitl/server2_outage" },
         { "case": "hitl/server2_labjack" },
         { "case": "hitl/server2_arc" }
       ]

@@ -404,7 +404,7 @@ var _ = Describe("Service", func() {
 			stored := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(stored.Run)
 			MustSucceed(gorp.OpenTable(
-				ctx, gorp.TableConfig[uuid.UUID, v1.ReadConfig]{DB: stored},
+				ctx, gorp.TableConfig[uuid.UUID, *v1.ReadConfig]{DB: stored},
 			))
 			key := uuid.New()
 			old := v1.ReadConfig{Channels: []v1.ReadChannel{
@@ -421,7 +421,7 @@ var _ = Describe("Service", func() {
 				}},
 			}}
 			old.SetKey(key)
-			Expect(gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
+			Expect(gorp.NewCreate[uuid.UUID, *v1.ReadConfig]().
 				Entry(&old).Exec(ctx, stored)).To(Succeed())
 			migrated := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 				DB: stored,
@@ -551,9 +551,9 @@ var _ = Describe("Service", func() {
 				}
 				var write v3.WriteConfig
 				write.Key, write.Device = key, "kept"
-				Expect(gorp.NewCreate[uuid.UUID, v3.ReadConfig]().
+				Expect(gorp.NewCreate[uuid.UUID, *v3.ReadConfig]().
 					Entry(&read).Exec(ctx, stored.DB)).To(Succeed())
-				Expect(gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+				Expect(gorp.NewCreate[uuid.UUID, *v3.WriteConfig]().
 					Entry(&write).Exec(ctx, stored.DB)).To(Succeed())
 				opened := MustOpen(
 					modbus.OpenService(ctx, modbus.ServiceConfig{

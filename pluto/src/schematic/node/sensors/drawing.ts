@@ -22,6 +22,7 @@ type Point = [x: number, y: number];
 const TAP = 9.5;
 /** WELL is how far a thermowell stands out of its pipe's wall. */
 const WELL = 7.5;
+export const PROBE_TIP = { temperature: Part.WELL_TIP, humidity: 1.7 };
 const MARGIN = 1;
 /** WIRE is the width of a line with no tube, which a current sensor's wire draws at. */
 const WIRE = 2;
@@ -146,7 +147,7 @@ const square = (y: number): string => {
 
 /** LineKind draws a sensor that stands on a pipe of half width a, along x, with the
  * pipe meeting it at the origin. */
-type LineKind = (a: number, px: number) => Sketch.Sketch;
+type LineKind = (a: number, px: number, depth?: number) => Sketch.Sketch;
 
 const LINE = {
   /** pressure draws a transmitter on an instrument tap. */
@@ -163,8 +164,8 @@ const LINE = {
   },
   /** temperature draws a transmitter on an extension neck and a union, on a
    * thermowell. */
-  temperature: (a) => {
-    const well = Part.shapesOf("well", a);
+  temperature: (a, _, depth) => {
+    const well = Part.well(a, depth == null ? undefined : depth - a);
     const y0 = -a - WELL;
     const top = y0 - 10;
     return {
@@ -176,16 +177,16 @@ const LINE = {
       x0: -8,
       x1: 8,
       y0: top - Sketch.HEAD - 0.5,
-      y1: a,
+      y1: depth == null ? a : Math.max(a, depth - a),
     };
   },
   /**
    * humidity draws a transmitter whose probe passes through a gland into the gas, with
    * a sintered filter at its tip.
    */
-  humidity: (a) => {
+  humidity: (a, _, depth) => {
     const top = -a - 9;
-    const tip = 1.5;
+    const tip = (depth == null ? PROBE_TIP.humidity : depth - a) - 0.2;
     const slots = [4.2, 2.6, 1].map((d) => `M-1.3 ${n(tip - d)}H1.3`).join("");
     return {
       shapes:
@@ -217,10 +218,13 @@ const LINE = {
    * top nozzle, with the pipe meeting it at the center of the flange's seam. Its horn
    * hangs in the pipe.
    */
-  level: (a) => {
+  level: (a, px) => {
     const flange = Part.shapesOf("flange", a);
     const mouth = 14;
-    const horn = `M-1.8 3L1.8 3L${n(a - 2.2)} ${mouth}H${n(-a + 2.2)}Z`;
+    const bore = a - Tube.WALL / px;
+    const neck = Math.min(1.8, bore);
+    const lip = bore - 0.7 / px;
+    const horn = `M${n(-neck)} 3L${n(neck)} 3L${n(lip)} ${mouth}H${n(-lip)}Z`;
     return {
       shapes:
         Sketch.group(' transform="rotate(90)"', flange.shapes) +
@@ -918,9 +922,10 @@ export const drawOnLine = (
   behavior: Behavior,
   tube: number = Tube.DEFAULT_WIDTH,
   scale?: number,
+  depth?: number,
 ): schematic.symbol.Spec => {
-  const px = kind === "level" ? 1 : Primitive.resolveScale(scale);
-  const sketch = LINE[kind](tube / (2 * px), px);
+  const px = Primitive.resolveScale(scale);
+  const sketch = LINE[kind](tube / (2 * px), px, depth);
   return build(Sketch.layoutOnLine(sketch, ports, MARGIN), sketch.shapes, behavior);
 };
 

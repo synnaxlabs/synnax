@@ -914,6 +914,7 @@ var _ = Describe("HTTP", func() {
 		Describe("Stream", func() {
 			var host string
 			BeforeEach(func() {
+				StartRun(app.Run)
 				srv := httptest.NewServer(app)
 				DeferCleanup(srv.Close)
 				host = srv.Listener.Addr().String()

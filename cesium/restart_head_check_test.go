@@ -182,9 +182,9 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 					synced++
 					Expect(commit(telem.TimeStamp(synced))).To(Succeed())
 				}
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-				Expect(errors.Join(stop(), db.Close())).To(Succeed())
+				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 				Expect(log.Prepare(image, 2, size)).To(Succeed())
 				m := &restartImager{disk: image}
 				m.armed.Store(true)
@@ -194,7 +194,7 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 					_, _, err := checkpoint.Read(image, 2)
 					return err
 				}).WithTimeout(time.Minute).Should(Succeed())
-				Expect(errors.Join(stop(), db.Close())).To(Succeed())
+				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 				m.armed.Store(false)
 				Expect(m.err).ToNot(HaveOccurred())
 				Expect(len(m.images)).To(BeNumerically(">", len(restartCrashes)))
@@ -204,7 +204,7 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 						Expect(err).ToNot(HaveOccurred(), img.step)
 						fr := MustSucceed(got.Read(ctx, telem.TimeRangeMax, clock))
 						Expect(fr.Len()).To(BeEquivalentTo(synced), img.step)
-						Expect(errors.Join(GoRun(ctx, got.Run)(), got.Close())).
+						Expect(errors.Join(GoRun(ctx, got.Run)(), got.Close(ctx))).
 							To(Succeed(), img.step)
 					}
 				}

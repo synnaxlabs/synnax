@@ -121,8 +121,6 @@ export const curve = (pts: Point[], r: number): string => {
   return `${d}L${n(lx)} ${n(ly)}`;
 };
 
-// ---- Outlines
-
 /** arcPoints returns count points on an ellipse around c, from angle a0 to a1. */
 export const arcPoints = (
   c: Point,
@@ -183,8 +181,6 @@ export const boxPoints = (
     ...arcPoints([x0, y0], r, r, 2 * q, 3 * q, 8),
   ];
 };
-
-// ---- Openings
 
 /** OUT is the way out of a body through each of its sides. */
 const OUT: Record<location.Outer, Point> = {
@@ -492,8 +488,6 @@ export const paint = (look: Steel, ...shapes: Shape[]): string => {
   return filled + stroke(lit, look.lit, 1);
 };
 
-// ---- Heads
-
 /**
  * display draws the bars of a display along d, w wide: a quiet track, and the bar that
  * fills along it with the value a part reads, marked with the class reading.
@@ -648,3 +642,144 @@ export const createBuiltin = (
   params: BuiltinParams,
 ): schematic.symbol.Spec =>
   Custom.createBuiltin({ svg, handles, padding, scale: PIXELS, ...params });
+
+/** clearance is the smallest scale at which attached pipes clear one another. */
+export const clearance = (
+  handles: Handle[],
+  widths: (number | undefined)[],
+  scale: number,
+): number => {
+  for (const [i, [, side, a]] of handles.entries()) {
+    const w = widths[i];
+    if (w == null) continue;
+    for (let j = 0; j < i; j++) {
+      const v = widths[j];
+      if (v == null) continue;
+      const [, other, b] = handles[j];
+      const dx = Math.abs(a[0] - b[0]);
+      const dy = Math.abs(a[1] - b[1]);
+      const horizontal = OUT[side][0] !== 0;
+      if (side === other) {
+        const span = horizontal ? dy : dx;
+        if (span > 0) scale = Math.max(scale, ((w + v) / 2 + WALL) / span);
+      } else if (horizontal !== (OUT[other][0] !== 0) && dx > 0 && dy > 0) {
+        // Perpendicular ends clear if either axis leaves room for the other pipe.
+        const [x, y] = horizontal ? [v, w] : [w, v];
+        scale = Math.max(scale, Math.min((x / 2 + WALL) / dx, (y / 2 + WALL) / dy));
+      }
+    }
+  }
+  return scale;
+};
+
+/** expand enlarges the artwork around its saved frame. Strokes keep their widths. */
+export const expand = (e: Sketch, factor: number): Sketch & { handles: Handle[] } => ({
+  shapes: group(` transform="scale(${factor})"`, e.shapes),
+  x0: e.x0 * factor,
+  y0: e.y0 * factor,
+  x1: e.x1 * factor,
+  y1: e.y1 * factor,
+  padding:
+    e.padding == null
+      ? undefined
+      : {
+          top: e.padding.top * factor,
+          right: e.padding.right * factor,
+          bottom: e.padding.bottom * factor,
+          left: e.padding.left * factor,
+        },
+  handles: (e.handles ?? []).map(([key, side, [x, y]]) => [
+    key,
+    side,
+    [x * factor, y * factor],
+  ]),
+});
+
+/** Width is the local outside width for a port. Unconnected ports keep their
+ * original drawing size. */
+export type Width = (key: string, fallback?: number) => number;
+
+const natural: Width = (_, fallback = Tube.DEFAULT_WIDTH) => fallback;
+
+/** sized keeps the original frame while fitting each opening to its own pipe. */
+export const sized = (
+  draw: (width: Width, px: number, tubes?: Custom.Tubes) => Sketch,
+  build: (layout: Layout, shapes: string) => schematic.symbol.Spec,
+  frame?: Custom.Frame,
+): Custom.Sized => {
+  const initial = draw(natural, 1);
+  const base = build(layout(initial), initial.shapes);
+  const handles = initial.handles ?? [];
+  const cache = new Map<string, schematic.symbol.Spec>();
+  return {
+    frame: frame ?? {
+      dimensions: {
+        width: n(initial.x1 - initial.x0),
+        height: n(initial.y1 - initial.y0),
+      },
+    },
+    draw: (tubes, scale) => {
+      if (tubes == null || tubes.size === 0) return base;
+      const px = Primitive.resolveScale(scale);
+      const widths = handles.map(([key]) => tubes.get(key));
+      const id = `${px}:${widths.join(",")}`;
+      const cached = cache.get(id);
+      if (cached != null) return cached;
+      const factor = clearance(handles, widths, px);
+      const sketch = draw(
+        (key, fallback) => {
+          const width = tubes.get(key);
+          // The wall stroke stays constant on screen. Scale the distance between
+          // wall centers, then restore the stroke that open subtracts.
+          return width == null
+            ? natural(key, fallback)
+            : (width - WALL) / factor + WALL;
+        },
+        factor,
+        tubes,
+      );
+      const artwork = factor === px ? sketch : expand(sketch, factor / px);
+      const spec = build(layout(artwork), artwork.shapes);
+      const oldest = cache.keys().next();
+      if (cache.size >= 32 && !oldest.done) cache.delete(oldest.value);
+      cache.set(id, spec);
+      return spec;
+    },
+  };
+};
+
+/** fit keeps the cut in the body at its original width so a curved wall does not
+ * move the port. A different pipe width tapers through the last half of the neck. */
+export const fit = (
+  portSize: number,
+  size: number,
+  fillet = FILLET,
+): Pick<Opening, "size" | "fillet" | "portSize" | "reach"> =>
+  portSize === size
+    ? { size, fillet }
+    : { size, portSize, fillet: fillet / 2, reach: fillet };
+
+/** taper joins a constant-width stroke inside a drawing to a pipe at the port.
+ * Overlap both ends by a pixel and the bore by one more to hide the join. */
+export const taper = (
+  at: Point,
+  side: location.Outer,
+  length: number,
+  bore: number,
+  width: number,
+  px: number,
+): { outer: string; inner: string } => {
+  const [dx, dy] = OUT[side];
+  const path = (inset: number): string => {
+    const a = (bore / 2 - inset) / px;
+    const b = (width / 2 - inset) / px;
+    const start = -length - (inset === 0 ? 1 : 2) / px;
+    const pt = (u: number, v: number): string =>
+      xy([at[0] + dx * v + Math.abs(dy) * u, at[1] + dy * v + Math.abs(dx) * u]);
+    return (
+      `M${pt(-a, start)}L${pt(a, start)}L${pt(a, -length)}L${pt(b, 0)}` +
+      `L${pt(b, 1 / px)}L${pt(-b, 1 / px)}L${pt(-b, 0)}L${pt(-a, -length)}Z`
+    );
+  };
+  return { outer: path(0), inner: path(WALL) };
+};

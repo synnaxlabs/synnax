@@ -193,6 +193,19 @@ describe("Sensors", () => {
       expect(computed(bar, "clip-path")).toBe("none");
     });
 
+    it.each([0.5, 1, 2, 4])(
+      "should fit the level transmitter flange to the pipe at scale %d",
+      async (scale) => {
+        for (const width of Tube.WIDTHS) {
+          const node = await renderOnPipe("level_transmitter", width, scale);
+          const ring = await vi.waitUntil(() =>
+            node.querySelector("svg .pluto--solid"),
+          );
+          expect(ring.getBoundingClientRect().width).toBeCloseTo(width + 6 * scale, 1);
+        }
+      },
+    );
+
     it.each([
       "pressure_transmitter",
       "temperature_transmitter",

@@ -19,6 +19,7 @@ import { labelInside } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Deleted } from "@/schematic/node/common/deleted";
+import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Indicator } from "@/schematic/node/common/indicator";
@@ -34,6 +35,7 @@ import {
   useResolved,
 } from "@/schematic/node/symbol/resolve";
 import { Warning } from "@/schematic/node/symbol/Warning";
+import { Vessels } from "@/schematic/node/vessels";
 import { Tooltip } from "@/schematic/tooltip";
 import { SymbolNode } from "@/vis/symbolNode";
 
@@ -97,6 +99,7 @@ const Drawn = ({
   spec,
   frame,
   builtin,
+  openPorts,
   missing,
   failed,
   invalid,
@@ -119,7 +122,11 @@ const Drawn = ({
   const paints = Custom.usePaints(spec, value, { nodeColor, builtin, defaulted });
   if (missing || failed || invalid)
     return <Warning cause={missing ? "missing" : failed ? "failed" : "invalid"} />;
-  const className = CSS.cls(CSS.B("symbol"), !builtin && CSS.BM("symbol", "custom"));
+  const className = CSS.cls(
+    CSS.B("symbol"),
+    !builtin && CSS.BM("symbol", "custom"),
+    openPorts && CSS.BM("symbol", "open-ports"),
+  );
   const drawing = spec != null && (
     <Custom.Drawing
       spec={spec}
@@ -234,13 +241,9 @@ export const Node = ({
     stalenessTimeout,
     motionDisabled,
   } = config;
-  const held = Handle.useHeld(nodeKey);
-  const tubes = new Map(
-    [...held].flatMap(([key, { tube }]) =>
-      tube == null ? [] : [[key, tube.width] as const],
-    ),
-  );
-  const resolved = useResolved(config.spec, tubes, scale);
+  const tubesOf = Handle.useTubes();
+  const tubes = tubesOf(nodeKey);
+  const resolved = useResolved(config.spec, tubes, scale, config);
   const size = Primitive.resolveScale(scale);
   const placed = placeAt(resolved, size, config);
   const place = (ratio: number): Custom.Placement | null => {
@@ -248,7 +251,7 @@ export const Node = ({
     const next = size * ratio;
     const drawing =
       config.spec.type === "builtin"
-        ? resolveBuiltin(config.spec.name, tubes, next)
+        ? resolveBuiltin(config.spec.name, tubes, next, config)
         : resolved;
     return placeAt(drawing, next, config);
   };
@@ -297,6 +300,7 @@ export const Node = ({
   }
   const unmatched = Custom.useUnmatched(bound.spec, value);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
+  const minimum = NodeForm.minimumScale(config);
   const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
   return (
     <Grid.Grid
@@ -305,6 +309,11 @@ export const Node = ({
       orientation={orientation}
       onRotate={onConfigChange}
       place={place}
+      minHeight={
+        minimum == null || placed == null
+          ? undefined
+          : (placed.frame.height * minimum) / size
+      }
       allowCenter={inside}
       {...scaleResize}
     >
@@ -358,17 +367,21 @@ export const Node = ({
 
 const NO_VALUES: Custom.StateValues = new Map();
 
-export const Preview = ({
-  color,
-  orientation,
-  mirrored,
-  scale,
-  motionDisabled,
-  ...rest
-}: PreviewProps<Config>): ReactElement => {
+export const Preview = (config: PreviewProps<Config>): ReactElement =>
+  config.spec.type === "builtin" && Vessels.JUNCTIONS.has(config.spec.name) ? (
+    <Vessels.JunctionPreview {...config} name={config.spec.name} />
+  ) : (
+    <DrawingPreview {...config} />
+  );
+
+const DrawingPreview = (config: PreviewProps<Config>): ReactElement => {
+  const { color, orientation, mirrored, scale, motionDisabled, states } = config;
   // A preview shows the drawing alone, so its host centers it. The frame keeps the box
   // of a node on the canvas, where stored positions need it.
-  const { frame: _, ...bound } = bindStates(useResolved(rest.spec), rest.states);
+  const { frame: _, ...bound } = bindStates(
+    useResolved(config.spec, undefined, scale, config),
+    states,
+  );
   return (
     <Drawn
       {...bound}
@@ -379,7 +392,7 @@ export const Preview = ({
       motionDisabled={motionDisabled}
       still
       value={NO_VALUES}
-      defaulted={bind.defaulted(rest.states)}
+      defaulted={bind.defaulted(states)}
     />
   );
 };
