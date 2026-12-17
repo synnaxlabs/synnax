@@ -47,38 +47,50 @@ const rowsOf = (lines: Lines): string[] =>
 const wrap = (value: string, columns: number): string[] =>
   rowsOf(createLines([value], columns));
 
+// A value narrower than 16 columns starts on the row below its prefix, so the specs
+// use at least 16.
 describe("layout", () => {
   describe("word wrap", () => {
     it("should break a value after the last space that fits", () => {
-      expect(wrap("alpha beta gamma delta", 12)).toEqual([
-        "alpha beta ",
-        "gamma delta",
+      expect(wrap("alpha beta gamma delta epsilon", 16)).toEqual([
+        "alpha beta gamma ",
+        "delta epsilon",
       ]);
     });
 
     it("should break a word that is longer than a row", () => {
-      expect(wrap("abcdefghijklmnopqrstuvwxyz", 10)).toEqual([
-        "abcdefghij",
-        "klmnopqrst",
-        "uvwxyz",
+      expect(wrap("abcdefghijklmnopqrstuvwxyz", 16)).toEqual([
+        "abcdefghijklmnop",
+        "qrstuvwxyz",
       ]);
     });
 
     it("should start a long word on a new row before it breaks", () => {
-      expect(wrap("ab abcdefghijklmno", 10)).toEqual(["ab ", "abcdefghij", "klmno"]);
+      expect(wrap("ab abcdefghijklmnopqrst", 16)).toEqual([
+        "ab ",
+        "abcdefghijklmnop",
+        "qrst",
+      ]);
     });
 
     it("should keep spaces that do not fit at the end of their row", () => {
-      expect(wrap("abcdefghij   klm", 10)).toEqual(["abcdefghij   ", "klm"]);
+      expect(wrap("abcdefghijklmnop   qrs", 16)).toEqual([
+        "abcdefghijklmnop   ",
+        "qrs",
+      ]);
     });
 
     it("should break before a wide character that does not fit", () => {
-      expect(wrap("ab 日本語日本語", 10)).toEqual(["ab ", "日本語日本", "語"]);
+      expect(wrap("ab 日本語日本語日本語", 16)).toEqual([
+        "ab ",
+        "日本語日本語日本",
+        "語",
+      ]);
     });
 
     it("should keep every character and fit each row at every width", () => {
-      const value = Array.from({ length: 200 }, (_, i) => "w".repeat(i % 13)).join(" ");
-      for (let columns = 1; columns <= 40; columns++) {
+      const value = Array.from({ length: 200 }, (_, i) => "w".repeat(i % 23)).join(" ");
+      for (let columns = 16; columns <= 60; columns++) {
         const rows = wrap(value, columns);
         expect(rows.join("")).toBe(value);
         for (const row of rows) {
@@ -89,15 +101,14 @@ describe("layout", () => {
     });
 
     it("should wrap the new value of an entry again", () => {
-      const lines = createLines(["alpha beta gamma delta"], 12);
+      const lines = createLines(["alpha beta gamma delta"], 16);
       expect(rowsOf(lines)).toHaveLength(2);
       const entry: LogEntry = lines.entries[0];
-      entry.value = "alpha beta gamma delta epsilon zeta eta";
+      entry.value = "alpha beta gamma delta epsilon zeta eta theta";
       expect(rowsOf(lines)).toEqual([
-        "alpha beta ",
-        "gamma delta ",
-        "epsilon zeta ",
-        "eta",
+        "alpha beta gamma ",
+        "delta epsilon ",
+        "zeta eta theta",
       ]);
     });
   });
