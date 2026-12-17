@@ -82,10 +82,16 @@ type packedPart struct {
 func (p *packedPart) size() int {
 	size := 192 + 48*cap(p.channels)
 	for _, ch := range p.channels {
-		size += 112 * cap(ch.segs)
-		for _, seg := range ch.segs {
-			size += 48 * max(0, seg.Pointers.Len()-1)
-		}
+		size += recordsSize(ch.segs)
+	}
+	return size
+}
+
+// recordsSize estimates the bytes that segs hold in memory.
+func recordsSize(segs []state.Segment) int {
+	size := 112 * cap(segs)
+	for _, seg := range segs {
+		size += 48 * max(0, seg.Pointers.Len()-1)
 	}
 	return size
 }
@@ -617,11 +623,7 @@ func (c *Cache) records(id uint64, key uint32, cachedOnly bool) (batch, bool, er
 		if e, err = c.loadKey(p, key); err != nil {
 			return batch{}, false, err
 		}
-		size := 64
-		for _, seg := range e.records {
-			size += 120 + 48*seg.Pointers.Len()
-		}
-		c.put(k, e, size)
+		c.put(k, e, 64+recordsSize(e.records)+24*cap(e.index))
 	}
 	return batch{e.records, e.first, p.Generation, e.index}, true, nil
 }

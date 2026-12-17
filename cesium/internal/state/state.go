@@ -17,7 +17,6 @@ import (
 	"cmp"
 	"iter"
 	"slices"
-	"sort"
 
 	"github.com/synnaxlabs/x/telem"
 )
@@ -312,7 +311,11 @@ func (c *Channel) segment(id uint64) *Segment {
 			return &c.open[i]
 		}
 	}
-	i := sort.Search(len(c.sealed), func(i int) bool { return c.sealed[i].ID >= id })
+	i, _ := slices.BinarySearchFunc(
+		c.sealed,
+		id,
+		func(s Segment, id uint64) int { return cmp.Compare(s.ID, id) },
+	)
 	return &c.sealed[i]
 }
 
