@@ -83,7 +83,7 @@ func run(
 	if err != nil {
 		return err
 	}
-	tlsConfig, err := newTLSConfig(addr, certFile, insecure)
+	tlsConfig, err := newTLSConfig(listenAddr.Host, certFile, insecure)
 	if err != nil {
 		return err
 	}
@@ -122,17 +122,17 @@ func run(
 	return srv.Close()
 }
 
-// newTLSConfig makes a CA and a node certificate for addr in memory and writes the PEM
+// newTLSConfig makes a CA and a node certificate for host in memory and writes the PEM
 // trust anchor to certFile.
 func newTLSConfig(
-	addr address.Address,
+	host string,
 	certFile string,
 	insecure bool,
 ) (*tls.Config, error) {
 	fs := xfs.NewMem()
 	ca, err := cert.NewFactory(cert.FactoryConfig{
 		FS:    fs,
-		Hosts: []address.Address{addr},
+		Hosts: []string{host},
 	})
 	if err != nil {
 		return nil, err
@@ -147,7 +147,7 @@ func newTLSConfig(
 	if err != nil {
 		return nil, err
 	}
-	src, err := auto.NewSource(ca, addr)
+	src, err := auto.NewSource(ca, host)
 	if err != nil {
 		return nil, err
 	}

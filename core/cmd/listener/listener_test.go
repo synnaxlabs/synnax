@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/tailscale"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
-	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -611,7 +610,7 @@ var _ = Describe("Listener", func() {
 				mldsaFS = xfs.NewMem()
 				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 					FS:           mldsaFS,
-					Hosts:        []address.Address{"localhost:9090"},
+					Hosts:        []string{"localhost"},
 					KeyAlgorithm: cert.KeyAlgorithmMLDSA65,
 				}))
 				Expect(f.CreateCAPair()).To(Succeed())
