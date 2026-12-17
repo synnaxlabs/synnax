@@ -14,7 +14,8 @@
 
 namespace synnax::details {
 std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg) {
-    cfg.override_tls_default();
+    if (const auto err = cfg.override_tls_default())
+        return std::make_shared<freighter::grpc::Pool>(err);
     const auto [tls, tls_err] = cfg.tls();
     if (tls_err) return std::make_shared<freighter::grpc::Pool>(tls_err);
     if (!tls.enabled)

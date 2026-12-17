@@ -38,12 +38,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
-		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		idx, data = db.createIndexed(ctx, telem.Int64T)
 	})
 	// openMode opens a session of name in mode on keys from start.
 	openMode := func(
@@ -136,12 +131,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 
 	It("Should sync a session that writes a clock of its own and data against the "+
 		"stamps of an idle session", func(ctx SpecContext) {
-		ownIdx, ownData := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: ownIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: ownData, Index: ownIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		ownIdx, ownData := db.createIndexed(ctx, telem.Int64T)
 		clock := idleClock(ctx)
 		both := open(
 			ctx,
@@ -310,12 +300,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 	It("Should keep the data of a session that closes while a persist-only session "+
 		"that holds the clock closes", func(ctx SpecContext) {
 		for range 50 {
-			idx, data = GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			idx, data = db.createIndexed(ctx, telem.Int64T)
 			clock := idleClockIn(ctx, writer.ModePersistOnly)
 			d := open(ctx, "data", []cesium.ChannelKey{data}, 11*telem.SecondTS, true)
 			Expect(d.Write(frame.NewUnary(
@@ -952,12 +937,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 					alamos.Instrumentation{},
 					cesium.WithFileSizeCap(32),
 				)
-				idx, text = GenerateChannelKey(), GenerateChannelKey()
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: text, Index: idx, DataType: telem.StringT},
-				)).To(Succeed())
+				idx, text = db.createIndexed(ctx, telem.StringT)
 			})
 
 			It("Should end the domain of a session that joined the clock and seals "+

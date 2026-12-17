@@ -14,7 +14,7 @@ import * as z from "zod";
 
 import { choice as platformChoice } from "@/components/platform/choice";
 
-// A draft is a .md file, so the collection skips it.
+// The notes of the next release are .md files in next/, so the collection skips them.
 const releases = defineCollection({
   loader: glob({ pattern: "*.mdx", base: "./src/releases" }),
   schema: z.object({

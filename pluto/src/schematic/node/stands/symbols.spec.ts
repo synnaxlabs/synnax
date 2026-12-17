@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Stands } from "@/schematic/node/stands";
+import { expectHandlesInBox, specOf } from "@/schematic/testutil";
 
 const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
 const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
@@ -146,12 +147,6 @@ const REPORTS = ["quick_disconnect", "flare_stack"];
 /** STILL show no state. */
 const STILL = ["injector", "composite_bottle", "steel_bottle", "vent_stack"];
 
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
 const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
   const look = spec.looks.find((l) => l.key === key);
   if (look == null) throw new Error(`expected the look ${key}`);
@@ -213,12 +208,7 @@ describe("Test stands", () => {
     });
 
     it("should keep each handle on the edge of its box or inside it", () => {
-      for (const { position } of specOf(name).handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(specOf(name));
     });
 
     it("should draw in pixels, with strokes that keep their width", () => {

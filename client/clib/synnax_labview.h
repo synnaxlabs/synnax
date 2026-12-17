@@ -58,7 +58,7 @@ SYNNAX_EXPORT int32_t
 synnax_options_set_api_key(SynnaxOptions options, const char *api_key, uint8_t *err);
 
 SYNNAX_EXPORT int32_t
-synnax_options_set_secure(SynnaxOptions options, int32_t secure, uint8_t *err);
+synnax_options_set_insecure(SynnaxOptions options, int32_t insecure, uint8_t *err);
 
 SYNNAX_EXPORT int32_t
 synnax_options_set_ca_cert(SynnaxOptions options, const char *ca_cert, uint8_t *err);

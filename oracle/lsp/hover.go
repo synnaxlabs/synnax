@@ -96,7 +96,11 @@ var hoverDocs = map[string]string{
 	"increasing": "**increasing** *[field]*\n\nEach item of a list is greater than " +
 		"the item before it, compared by the named field of a struct item.",
 	"max_length": "**max_length** *value*\n\nMaximum string length.",
-	"max_bytes":  "**max_bytes** *value*\n\nMaximum UTF-8 byte length of a string.",
+	"max_samples_per_read": "**max_samples_per_read** *max sample_rate stream_rate " +
+		"items [if|unless flag]*\n\nOne read holds floor(sample_rate / stream_rate) " +
+		"samples of each item that counts, and of one item when none does. The total " +
+		"must be at most max. An item counts if its bool flag is true, or unless it is.",
+	"max_bytes": "**max_bytes** *value*\n\nMaximum UTF-8 byte length of a string.",
 	"multiple_of": "**multiple_of** *value*\n\nAn integer or a telem.TimeSpan must be " +
 		"a whole multiple of this positive step. A telem.TimeSpan step may be a " +
 		"duration, such as 1s.",
