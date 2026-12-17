@@ -110,6 +110,7 @@ import (
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/lifetime"
@@ -1459,6 +1460,13 @@ var _ = Describe("Layer", func() {
 			Expect(reported[0]).To(MatchRegexp(`^[A-Z2-7]{26}$`))
 			Expect(logIn(ctx, l, reported[0])).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
+		})
+		It("Should fail to open when the report fails", func(ctx SpecContext) {
+			errReport := errors.New("stderr closed")
+			Expect(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials:    auth.Credentials{Username: "root"},
+				ReportRootPassword: func(string) error { return errReport },
+			})).Error().To(MatchError(errReport))
 		})
 		It("Should require the file when no password is given", func(
 			ctx SpecContext,
