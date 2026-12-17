@@ -56,7 +56,8 @@ import type {
 } from "@/platform/tree/types";
 import { useCopy } from "@/platform/tree/useCopy";
 
-interface InternalProps extends Pick<List.ScrollProps, "ref" | "onKeyDown"> {
+interface InternalProps
+  extends Pick<List.ScrollProps, "ref" | "onKeyDown">, Pick<TreeProps, "Selection"> {
   client: Client;
   root: resource.ID;
   /**
@@ -262,6 +263,7 @@ const Internal = ({
   rootContextMenu,
   results,
   className,
+  Selection,
   ref,
   onKeyDown,
 }: InternalProps): ReactElement => {
@@ -369,6 +371,18 @@ const Internal = ({
   });
   const treeRef = useRef<HTMLDivElement>(null);
   const combinedRef = useCombinedRefs(ref, treeRef);
+  const shown =
+    Selection != null && selected.length > 0 ? new Set(shape.keys) : undefined;
+  const visible = (keys: string[]) =>
+    keys
+      .filter(
+        (key) =>
+          shown?.has(key) &&
+          !store.isDraft(key) &&
+          !Store.isMoreKey(key) &&
+          store.getParent(key) != null,
+      )
+      .map((key) => resource.parseID(key));
   const renameID =
     selected.length === 1 && !Store.isMoreKey(selected[0])
       ? resource.parseID(selected[0])
@@ -416,6 +430,13 @@ const Internal = ({
       >
         {itemRenderProp}
       </Base.Tree>
+      {Selection != null && (
+        <Selection
+          state={state}
+          ids={visible(selected)}
+          current={() => visible(selectedRef.current)}
+        />
+      )}
     </Context>
   );
 };
@@ -431,10 +452,10 @@ const NoMatches = ({ noun, term }: NoMatchesProps): ReactElement => (
   </Text.Text>
 );
 
-interface AnswerProps extends Pick<
-  Search,
-  "noun" | "layout" | "fieldRef" | "resultsRef"
-> {
+interface AnswerProps
+  extends
+    Pick<TreeProps, "Selection">,
+    Pick<Search, "noun" | "layout" | "fieldRef" | "resultsRef"> {
   client: Client;
   root: resource.ID;
   answer: SearchAnswer;
@@ -450,6 +471,7 @@ const Answer = ({
   fieldRef,
   resultsRef,
   emptyMatches,
+  Selection,
 }: AnswerProps): ReactElement => {
   // A second Escape, in the field, closes the search.
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -473,6 +495,7 @@ const Answer = ({
         client={client}
         root={root}
         results={answer.results}
+        Selection={Selection}
         ref={resultsRef}
         onKeyDown={handleKeyDown}
         emptyContent={
@@ -491,6 +514,13 @@ const Answer = ({
   );
 };
 
+export interface SelectionProps {
+  state: TreeState;
+  ids: resource.ID[];
+  /** Reads the visible selection again before acting on it. */
+  current: () => resource.ID[];
+}
+
 export interface TreeProps {
   root?: resource.ID | null;
   /**
@@ -505,6 +535,8 @@ export interface TreeProps {
   search?: Search;
   /** Shows when the search finds nothing. Defaults to a line that names the term. */
   emptyMatches?: ReactNode;
+  /** Shows the selection of the visible tree below its rows. */
+  Selection?: FC<SelectionProps>;
 }
 
 export const Tree = ({
@@ -514,6 +546,7 @@ export const Tree = ({
   rootContextMenu,
   search,
   emptyMatches,
+  Selection,
 }: TreeProps): ReactElement | null => {
   const client = Synnax.use();
   if (root == null || client == null) return null;
@@ -532,6 +565,7 @@ export const Tree = ({
           fieldRef={search.fieldRef}
           resultsRef={search.resultsRef}
           emptyMatches={emptyMatches}
+          Selection={Selection}
         />
       )}
       <Internal
@@ -540,6 +574,7 @@ export const Tree = ({
         root={root}
         listRoot={listRoot}
         ref={search?.treeRef}
+        Selection={search?.answer == null ? Selection : undefined}
         emptyContent={emptyContent}
         rootContextMenu={rootContextMenu}
         className={search?.answer != null ? CSS.BM("tree", "hidden") : undefined}
