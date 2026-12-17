@@ -246,7 +246,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 	if err != nil {
 		return CoreConfig{}, err
 	}
-	fips, err := fipsFromViper(ins, ServiceConfigPath())
+	fips, err := FIPSFromViper(ins, ServiceConfigPath())
 	if err != nil {
 		return CoreConfig{}, err
 	}

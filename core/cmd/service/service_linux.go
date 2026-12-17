@@ -40,9 +40,6 @@ const (
 	home = "/var/lib/synnax"
 )
 
-// ConfigDir returns the directory where the service config file is stored.
-func ConfigDir() string { return filepath.Dir(ConfigPath()) }
-
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return cmdstart.ServiceConfigPath() }
 

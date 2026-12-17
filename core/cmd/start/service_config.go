@@ -38,11 +38,11 @@ func ServiceConfigPath() string {
 	return ""
 }
 
-// fipsFromViper returns the FIPS setting, or nil when no flag, environment variable, or
+// FIPSFromViper returns the FIPS setting, or nil when no flag, environment variable, or
 // config file sets it. An older install wrote fips: false to the service config file
-// whether or not the operator chose it, so in that file, when it has no config-version,
-// the line counts as not set.
-func fipsFromViper(
+// whether or not the operator chose it, so in the file at serviceConfigPath, when it
+// has no config-version, the line counts as not set.
+func FIPSFromViper(
 	ins alamos.Instrumentation,
 	serviceConfigPath string,
 ) (*bool, error) {
