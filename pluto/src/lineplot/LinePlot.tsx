@@ -671,8 +671,7 @@ const XAxis = ({
       if (query.isLive(cached)) setX(cached);
       else
         handleError(async () => {
-          if (client == null)
-            throw new DisconnectedError("Cannot set the x channel: no Core connected.");
+          if (client == null) throw new DisconnectedError();
           setX(await client.channels.retrieve(channels[0].key));
         }, "Failed to set the x channel");
       return [...channels, ...ranges];

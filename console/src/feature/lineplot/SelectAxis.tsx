@@ -105,8 +105,7 @@ export const XAxisChannelSelect = ({
         return dispatch(
           lineplot.setXChannel(lineplot.xChannelPayload(undefined, kind)),
         );
-      if (client == null)
-        throw new DisconnectedError("Cannot set the x channel: no Core connected.");
+      if (client == null) throw new DisconnectedError();
       const ch = await client.channels.retrieve(key);
       dispatch(lineplot.setXChannel(lineplot.xChannelPayload(ch, kind)));
     }, "Failed to set the x channel");
