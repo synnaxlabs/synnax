@@ -46,6 +46,16 @@ func usernameError(msg string) error {
 	return validate.PathedError(validate.Errorf("%s", msg), "username")
 }
 
+// SameUsername reports whether a and b are the same username: equal, or equal after the
+// username rule folds their case.
+func SameUsername(a, b string) bool {
+	if a == b {
+		return true
+	}
+	key := foldUsername(a)
+	return key != "" && key == foldUsername(b)
+}
+
 // foldUsername returns the key that compares usernames without case under the RFC 8265
 // UsernameCaseMapped profile. It returns "" for a name the profile refuses, so such a
 // name matches only itself.

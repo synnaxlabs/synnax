@@ -124,6 +124,17 @@ var _ = Describe("Username", func() {
 			Expect(identity.Subject).To(Equal(alice))
 		})
 	})
+	DescribeTable(
+		"SameUsername",
+		func(a, b string, same bool) {
+			Expect(password.SameUsername(a, b)).To(Equal(same))
+		},
+		Entry("equal", "alice", "alice", true),
+		Entry("another case", "Alice", "ALICE", true),
+		Entry("different", "alice", "bob", false),
+		Entry("equal and refused by the rule", "al ice", "al ice", true),
+		Entry("another case and refused by the rule", "al ice", "AL ICE", false),
+	)
 	Describe("Find", func() {
 		It("Should find a password by its exact username", func(ctx SpecContext) {
 			alice := subject()
