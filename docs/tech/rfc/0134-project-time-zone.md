@@ -44,18 +44,16 @@ incident reads the wrong data.
 
 ### 4.0 The project field
 
-`schemas/synnax/project.oracle` gains `time_zone string?`, an IANA name. The project
+`schemas/synnax/project.oracle` gains `time_zone telem.TimeZone?` (§4.4). The project
 owns the zone, because a user setting lets two people on one call read different clocks
 and a Core-wide setting forces one zone on teams that watch different sites. A team that
 watches two sites in their own zones splits the project. A new project has no zone,
 because the creator's zone is wrong when the creator is not at the site.
 
-The Core checks the name with `x/go/tz` on every create and set. It rejects an unknown,
-blank, or non-canonical name (`america/chicago`), instead of a rewrite, because
-`Writer.Apply` broadcasts the client's own actions and a rewrite would differ from what
-client caches reduce. A Remove clears the zone without a check. A `tz.Database` is not
-safe for concurrent use, so each check opens its own over one shared index. The zone is
-a plain string, not an Oracle enum, because the IANA list changes with each release.
+The type's validation runs on every create and set. It rejects an unknown, blank, or
+non-canonical name (`america/chicago`), instead of a rewrite, because `Writer.Apply`
+broadcasts the client's own actions and a rewrite would differ from what client caches
+reduce. A Remove clears the zone without a check.
 
 Project v4 adds the field with the generated `autoMigrateProject`. The clients set it
 with `patch.Set`, and Phase 2 adds `time_zone` to the hand-written path action documents
@@ -65,10 +63,8 @@ project bundle's manifest carries the zone on export and import.
 ### 4.1 Who can change it
 
 Anyone with update access to the project, the same check as a rename. Locking it during
-a run was rejected: no notion of a run in progress exists. A change reaches every open
-window through the project's change stream and shows a toast: name "Project", message
-"Time zone changed", and a description that names the new zone. Open: the description
-does not name who changed the zone, which needs the user in the change stream.
+a run was rejected: no notion of a run in progress exists. As with a rename, a change
+shows no toast; other windows update through the project's change stream.
 
 ### 4.2 The migration from logs
 
@@ -104,12 +100,16 @@ time zone", with a description that names the zone.
 
 ### 4.4 Times in `x`
 
-`TimeZone` is `"local" | "UTC"` (`schemas/x/telem.oracle:365`). The zone-aware methods
-of `TimeStamp` take a hand-written `telem.DisplayZone` instead: `"local"`, `"UTC"`, or
-an IANA name. The generated `TimeZone` stays until Phase 9, so Phase 1 changes no
-schema. Formatting and offsets use `Intl.DateTimeFormat` with `timeZone`, cached per
-zone and format, because a new formatter costs 22 to 35 µs. No zone library is added:
-`Intl` covers all IANA zones, and the cost is that ticks and offsets are our code.
+`telem.TimeZone` (`schemas/x/telem.oracle:365`) becomes the one zone type: an Oracle
+named string, like `Name` in `schemas/synnax/channel.oracle:45`, that holds an IANA
+name. The type validates itself with `x/go/tz` in Go and `Intl` in TypeScript. Unset
+means the computer's zone, so `"local"` is not a value. The zone-aware methods of
+`TimeStamp` take it. Phase 1 gives the log schema its own copy of the old
+`"local" | "UTC"` enum, and after Phase 9 the enum lives only in the versioned log
+schemas that the migration reads. Formatting and offsets use `Intl.DateTimeFormat` with
+`timeZone`, cached per zone and format, because a new formatter costs 22 to 35 µs. No
+zone library is added: `Intl` covers all IANA zones, and the cost is that ticks and
+offsets are our code.
 
 ### 4.5 Line plots
 
@@ -123,13 +123,20 @@ When the project has a zone and the axis has no title, the axis shows `Time (CDT
 `Time (CST/CDT)` for a domain that crosses a change. The label comes from the plotted
 domain. A tag at the axis end was rejected, because it reads as a tick. The DOM
 (`pluto/src/lineplot/Axis.tsx`) and the worker (`pluto/src/lineplot/aether/axis.ts`) use
-the same string. The tooltip, range strip, and legend format in the display zone.
+the same string. A tick adds the zone label only when its text would repeat an earlier
+tick's, as in the repeated hour at fine zoom; day and week ticks never do. The tooltip,
+range strip, and legend format in the display zone.
 
 ### 4.6 Logs
 
 Line times and day rows use the display zone. When the project has a zone, each day row
 ends with the zone label: `Tue, Dec 15, 2026 · CDT`. The zone selects leave the log
 toolbar; keeping them as an override would put two zones on one screen.
+
+On the night clocks go back, only the rows in the repeated hour carry the zone label, on
+both passes: `01:30:12 CDT`. There is no divider row. Copy and export write RFC 3339
+times with the offset. No checked tool (Grafana, Kibana, Windows Event Viewer) marks the
+hour, so `journalctl`'s offset formats are the model.
 
 ### 4.7 Toasts and statuses
 
@@ -145,8 +152,9 @@ range picker, t0, interface control document values, and the log's "go to" box. 
 with no time means the start of that day. A typed `UTC`, `Z`, offset, or IANA name wins
 for that entry, because pasted ISO times end in `Z`. A short name such as `CST` counts
 only when it is the display zone's own, because short names are ambiguous. The
-suggestion shows the result in the display zone. On the night clocks go back, an
-ambiguous time takes the first moment; a time in the forward gap is an error.
+suggestion shows the result in the display zone. As in Temporal's `compatible`, an
+ambiguous time takes the earlier instant and a time in the forward gap moves forward.
+The field then shows the zone label beside the value.
 
 PR #8380's `local` or `UTC` branches in `lyra/src/input/time` become one path that takes
 the display zone from the provider.
@@ -166,9 +174,10 @@ before the version badge (`console/src/app/nav/bar/Top.tsx`). Its tooltip gives 
 zone name and the computer's time, and a click opens the setting.
 
 The setting is a "Time zone" item in the project's context menu, shown with update
-access. It opens a searchable list with a "None" entry. Open: the list shows every
-`Intl.supportedValuesOf("timeZone")` name, and may put the zones of existing projects
-first.
+access. It opens a searchable list with a "None" entry. Each row shows the IANA name,
+with the current label and offset dimmed beside it (`America/Chicago  CDT · UTC−5`), and
+search matches all three. The zones of other projects come first, then the computer's
+zone, then the rest from A to Z. Only the IANA name is stored.
 
 ### 4.10 Client changes
 
@@ -198,7 +207,7 @@ after the setting exists.
 
 | Phase | Scope                                    | Touches                                                                                                                                                                         | Depends on       |
 | ----- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| 1     | Format times in any IANA zone in `x`     | `x/ts/src/telem`                                                                                                                                                                | -                |
+| 1     | Format times in any IANA zone in `x`     | `schemas/x/telem.oracle`, `schemas/synnax/log.oracle`, `x/go/telem`, `x/ts/src/telem`                                                                                           | -                |
 | 2     | Add an optional time zone to projects    | `schemas/synnax/project.oracle`, `core/pkg/service/project`, `core/pkg/service/imex`, `client/ts/src/project`, `client/py/synnax/project`                                       | -                |
 | 3     | Add a display zone provider              | `lyra/src`, `pluto/src/telem`, `console/src/app/pluto`                                                                                                                          | 1                |
 | 4     | Draw line plot times in the display zone | `pluto/src/vis/axis`, `pluto/src/lineplot`                                                                                                                                      | 3                |
