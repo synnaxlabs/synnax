@@ -19,6 +19,8 @@ export interface CellProps extends React.ComponentPropsWithRef<"td"> {
   // added. Otherwise rows render 1px taller than rowYCursor advances and the
   // canvas value drifts upward down the table.
   height: number;
+  /** Whether the table can take the current drag. */
+  droppable?: boolean;
   /** Whether a drag that the table can drop is over the cell. */
   dragOver?: boolean;
 }
@@ -31,6 +33,7 @@ export const Cell = ({
   className,
   selected = false,
   height,
+  droppable = false,
   dragOver = false,
   style,
   ...rest
@@ -41,7 +44,7 @@ export const Cell = ({
     <td
       ref={ref}
       {...rest}
-      data-droppable={dragOver || undefined}
+      data-droppable={droppable || undefined}
       data-drag-over={dragOver || undefined}
       style={mergedStyle}
       className={CSS.cls(CSS.BE("table", "cell"), CSS.selected(selected), className)}

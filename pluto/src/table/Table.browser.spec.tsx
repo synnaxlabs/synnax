@@ -160,16 +160,22 @@ describe("Table", () => {
 
     const BLANK = table.textCellConfigZ.parse({ variant: "text" });
 
-    it("should highlight only the cell under a channel drag", async () => {
+    it("should lightly highlight the cells during a channel drag", async () => {
       const { surface, cell } = await renderTable();
-      expect(dropHighlight(cell("label"))).toBe("none");
+      await waitFor(() => expect(dropHighlight(cell("label"))).toBe("light"));
+      expect(dropHighlight(cell("value"))).toBe("light");
+      expect(dropHighlight(surface)).toBe("none");
+    });
+
+    it("should strongly highlight only the cell under a channel drag", async () => {
+      const { surface, cell } = await renderTable();
       fireEvent.dragEnter(cell("label"), DRAG);
       await waitFor(() => expect(dropHighlight(cell("label"))).toBe("strong"));
-      expect(dropHighlight(cell("value"))).toBe("none");
+      expect(dropHighlight(cell("value"))).toBe("light");
       expect(dropHighlight(surface)).toBe("none");
       fireEvent.dragEnter(cell("value"), DRAG);
       await waitFor(() => expect(dropHighlight(cell("value"))).toBe("strong"));
-      expect(dropHighlight(cell("label"))).toBe("none");
+      expect(dropHighlight(cell("label"))).toBe("light");
     });
 
     it("should show a placeholder row under the table during a channel drag outside the cells", async () => {

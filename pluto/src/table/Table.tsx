@@ -35,7 +35,7 @@ import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
 import { ERASE_COMMAND } from "@/table/commands";
 import { ContextMenu } from "@/table/contextMenu";
-import { DragOver } from "@/table/dragOver";
+import { DragOver, Droppable } from "@/table/dragOver";
 import { Indicator } from "@/table/indicator";
 import { Move } from "@/table/move";
 import {
@@ -297,7 +297,7 @@ export const Table = ({
   const dropChannels = useDropChannels({ onSelectionChange: focusSelection });
   const [enteredCell, setEnteredCell] = useState<string | null>(null);
   const {
-    "data-droppable": _,
+    "data-droppable": droppable,
     "data-drag-over": dragOver,
     onDragEnter,
     ...dropProps
@@ -318,8 +318,8 @@ export const Table = ({
     setEnteredCell(cellKeyOf(e.target) ?? null);
     onDragEnter(e);
   };
-  // Only the cell under the drag shows the drop highlight. Outside the cells, a
-  // placeholder row shows where the drop adds rows.
+  // The cells show the light drop highlight, and only the cell under the drag shows
+  // the strong one. Outside the cells, a placeholder row shows where rows go.
   const dragOverCell = dragOver === true ? enteredCell : null;
   const dragOverSurface = dragOver === true && enteredCell == null;
 
@@ -618,32 +618,34 @@ export const Table = ({
                         shifts={colShifts}
                       />
                     )}
-                    <DragOver.Context
-                      value={dragOverCell == null ? NO_CELLS : [dragOverCell]}
-                    >
-                      {rows.map((row, rowIndex) => (
-                        <Row
-                          key={row.key}
-                          index={rowIndex}
-                          itemKey={row.key}
-                          resourceKey={key}
-                          cells={row.cells}
-                          columns={colSizes}
-                          x={cellXOrigin}
-                          y={rowYs[rowIndex]}
-                          size={row.size}
-                          editable={editable}
-                          last={rowIndex === rows.length - 1}
-                          showIndicator={showIndicators}
-                          onSelect={handleRowSelect}
-                          onResize={handleRowResize}
-                          onCellSelect={handleCellSelect}
-                          onMovePress={editable ? rowMove.press : undefined}
-                          shift={rowShifts?.[rowIndex]}
-                          colShifts={colShifts}
-                        />
-                      ))}
-                    </DragOver.Context>
+                    <Droppable value={droppable === true}>
+                      <DragOver.Context
+                        value={dragOverCell == null ? NO_CELLS : [dragOverCell]}
+                      >
+                        {rows.map((row, rowIndex) => (
+                          <Row
+                            key={row.key}
+                            index={rowIndex}
+                            itemKey={row.key}
+                            resourceKey={key}
+                            cells={row.cells}
+                            columns={colSizes}
+                            x={cellXOrigin}
+                            y={rowYs[rowIndex]}
+                            size={row.size}
+                            editable={editable}
+                            last={rowIndex === rows.length - 1}
+                            showIndicator={showIndicators}
+                            onSelect={handleRowSelect}
+                            onResize={handleRowResize}
+                            onCellSelect={handleCellSelect}
+                            onMovePress={editable ? rowMove.press : undefined}
+                            shift={rowShifts?.[rowIndex]}
+                            colShifts={colShifts}
+                          />
+                        ))}
+                      </DragOver.Context>
+                    </Droppable>
                   </Selection.Context>
                 </Aether.Composite>
               </tbody>
