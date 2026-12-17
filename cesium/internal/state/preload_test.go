@@ -370,6 +370,7 @@ var _ = Describe("Preloads", func() {
 			rec := commit(3, 1, 0, 10, 30, slot(seg, 12))
 			records[5] = []state.Segment{left}
 			Expect(data.Commit(nil, rec)).Error().To(MatchError(index.ErrDiscontinuous))
+			parted(6)
 			records[5] = []state.Segment{right, left}
 			Expect(data.Commit(nil, rec)).Error().To(Succeed())
 		})
