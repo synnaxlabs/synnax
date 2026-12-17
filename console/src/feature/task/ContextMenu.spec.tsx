@@ -57,7 +57,10 @@ describe("Task.ContextMenu", () => {
     await renderMenu(<Task.ContextMenu keys={[t.key]} />);
     fireEvent.click(await screen.findByText("Copy configuration as JSON"));
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
-    expect(JSON.parse(writeText.mock.calls[0][0])).toEqual(config);
+    expect(JSON.parse(writeText.mock.calls[0][0])).toEqual({
+      sample_rate: 10,
+      channels: [],
+    });
   });
 
   it("should be the menu of the Arc for the task of an Arc", async () => {
