@@ -316,6 +316,10 @@ var _ = Describe("Switch", func() {
 				By("Leaving that failure out for an entry that no log file takes")
 				Expect(l.Append(deleteEntry(log.MaxFrame)).Wait()).Error().
 					To(MatchError(HaveSuffix(full)))
+				Expect(l.Append(deleteEntry(logSize)).Wait()).Error().
+					To(MatchError(HaveSuffix(full)))
+				Expect(l.Append(commitEntry(logSize - reserve)).Wait()).Error().
+					To(MatchError(HaveSuffix("log file is full")))
 				refused := And(
 					MatchError(ContainSubstring("log file is full")),
 					MatchError(ContainSubstring("the file of log 4 is not ready")),
