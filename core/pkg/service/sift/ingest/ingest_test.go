@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gleak"
 	runsv2 "github.com/sift-stack/sift/go/gen/sift/runs/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -1210,6 +1211,81 @@ var _ = Describe("Engine", func() {
 					rec.last().Positions,
 				).To(Equal(ingest.Positions{idx.Key(): at(0)}))
 				Expect(rec.samples()).To(BeZero())
+			})
+
+		It("Should close its live stream when the context ends", func(ctx SpecContext) {
+			idx := createIndex(ctx)
+			ch := createData(ctx, idx, telem.Float64T)
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+				CheckpointInterval: 10 * telem.Millisecond,
+			})
+			before := gleak.Goroutines()
+			sCtx, cancel := context.WithCancel(ctx)
+			done := make(chan error, 1)
+			go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+			write(ctx, idx, []telem.TimeStamp{at(1)},
+				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
+			Eventually(func() []fake.Point {
+				return server.Points("stand", ch.Name)
+			}).Should(Equal([]fake.Point{point(at(1), 1.0)}))
+			cancel()
+			Eventually(done).Should(Receive(MatchError(context.Canceled)))
+			// The connection to Sift stays open until the spec ends.
+			Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(
+				before,
+				gleak.IgnoringCreator("google.golang.org/grpc/internal/transport..."),
+				gleak.IgnoringCreator("google.golang.org/grpc.(*Server).handleRawConn"),
+			))
+		})
+
+		It("Should return an error when it cannot open its live stream",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+				})).To(Succeed())
+				Expect(e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil)).
+					To(MatchError(query.ErrNotFound))
+				Expect(server.Streams()).To(BeZero())
+			})
+
+		It("Should return nil when stopped while its live stream fails to open",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+				})).To(Succeed())
+				e.Stop()
+				Expect(e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil)).
+					To(Succeed())
+				Expect(server.Streams()).To(BeZero())
+			})
+
+		It("Should return nil when stopped while its live stream opens",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()})
+				e.Stop()
+				Expect(e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil)).
+					To(Succeed())
+				Expect(server.Streams()).To(BeZero())
+			})
+
+		It("Should not open its live stream when the context has ended",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()})
+				sCtx, cancel := context.WithCancel(ctx)
+				cancel()
+				Expect(e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil)).
+					To(MatchError(context.Canceled))
+				Expect(server.Streams()).To(BeZero())
 			})
 
 		It("Should confirm what it sent when stopped", func(ctx SpecContext) {

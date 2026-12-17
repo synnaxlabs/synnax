@@ -32,6 +32,7 @@ type Writer struct {
 	table      *gorp.Table[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
+	lines      map[EdgeConfigType]symbol.Builtin
 	outlines   set.Set[string]
 	dispatcher actions.Dispatcher[Key, Action]
 }

@@ -70,6 +70,13 @@ Where filter Channel {
             retrieve.
         """
     }
+    used        filter.Bool        {
+        @doc value """
+            matches channels that a record reads or writes through a stored link, or
+            channels with no such link when false. Records the caller cannot retrieve
+            count.
+        """
+    }
 
     @doc value  "is a filter that selects channels."
     @go marshal

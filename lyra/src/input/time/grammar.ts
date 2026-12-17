@@ -7,12 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type CrudeTimeStamp,
-  type StringTimeStamp,
-  TimeSpan,
-  TimeStamp,
-} from "@synnaxlabs/x";
+import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { Text as TelemText } from "@/telem/text";
 
@@ -157,10 +152,6 @@ export const roundNumeric = (
   // bigint division truncates toward zero, so the half step takes the value's sign.
   return ((ns + (ns < 0n ? -half : half)) / size) * size;
 };
-
-/** Converts a form value to an instant. */
-export const fromString = (value: StringTimeStamp): TimeStamp =>
-  new TimeStamp(BigInt(value));
 
 /**
  * An instant the way a reading names it: `Today 14:05`. Digits below `resolution` are

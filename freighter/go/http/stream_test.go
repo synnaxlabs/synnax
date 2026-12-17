@@ -39,7 +39,7 @@ var _ = Describe("Stream", Ordered, func() {
 
 	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
-		router := MustSucceed(fhttp.NewRouter(context.Background(), fhttp.RouterConfig{
+		router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 			Errors:              errorCodec(),
 			StreamWriteDeadline: testutil.WriteDeadline,
 		}))
@@ -104,7 +104,7 @@ var _ = Describe("Stream", Ordered, func() {
 		It("Should release the stream when a server middleware rejects it", func(
 			ctx SpecContext,
 		) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -127,7 +127,7 @@ var _ = Describe("Stream", Ordered, func() {
 
 	Describe("Concurrent send and receive", func() {
 		It("Should not race a Send against a Receive", func(ctx SpecContext) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -170,7 +170,7 @@ var _ = Describe("Stream", Ordered, func() {
 
 	Describe("Receive after the stream ends", func() {
 		It("Should return the same error on every call", func(ctx SpecContext) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -192,7 +192,7 @@ var _ = Describe("Stream", Ordered, func() {
 
 	Describe("Server receive after the client closes", func() {
 		It("Should return the same error on every call", func(ctx SpecContext) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -223,7 +223,7 @@ var _ = Describe("Stream", Ordered, func() {
 		It("Should not read the connection from two goroutines", func(
 			ctx SpecContext,
 		) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -262,7 +262,7 @@ var _ = Describe("Stream", Ordered, func() {
 
 	Describe("Negative write deadline", func() {
 		It("Should send with no write deadline", func(ctx SpecContext) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: -1,
 			}))
@@ -291,7 +291,7 @@ var _ = Describe("Stream", Ordered, func() {
 		It("Should fail a stream whose peer sends a message past the limit", func(
 			ctx SpecContext,
 		) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:                 errorCodec(),
 				StreamWriteDeadline:    testutil.WriteDeadline,
 				StreamMessageSizeLimit: 64,
@@ -324,7 +324,7 @@ var _ = Describe("Stream", Ordered, func() {
 			func(ctx SpecContext) {
 				const contentType = "application/x-test"
 				codecCtx := make(chan context.Context, 1)
-				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 					Errors:              errorCodec(),
 					StreamWriteDeadline: testutil.WriteDeadline,
 				}))
@@ -367,7 +367,7 @@ var _ = Describe("Stream", Ordered, func() {
 			params  chan freighter.Params
 		)
 		BeforeEach(func(ctx SpecContext) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -452,10 +452,7 @@ var _ = Describe("Stream", func() {
 	Describe("Keep-alive", func() {
 		var ownAddr address.Address
 		BeforeEach(func() {
-			// The router outlives this setup node, so it cannot take its context.
-			life, cancel := context.WithCancel(context.Background())
-			DeferCleanup(cancel)
-			router := MustSucceed(fhttp.NewRouter(life, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -575,7 +572,7 @@ var _ = Describe("Stream", func() {
 		It("Should end a blocked Receive when a keep-alive cannot be sent", func(
 			ctx SpecContext,
 		) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -639,11 +636,8 @@ var _ = Describe("Stream", func() {
 			) error,
 		) address.Address {
 			GinkgoHelper()
-			// The router outlives this node, so it cannot take its context.
-			life, cancel := context.WithCancel(context.Background())
-			DeferCleanup(cancel)
 			cfg.Errors = errorCodec()
-			router := MustSucceed(fhttp.NewRouter(life, cfg))
+			router := MustSucceed(fhttp.NewRouter(cfg))
 			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
 				"/",
 			)
@@ -858,7 +852,7 @@ var _ = Describe("Stream", func() {
 		It(
 			"should stop serving a stream whose peer never answers the close message",
 			func(ctx SpecContext) {
-				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 					Errors:              errorCodec(),
 					StreamWriteDeadline: testutil.WriteDeadline,
 				}))

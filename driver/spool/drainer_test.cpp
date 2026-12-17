@@ -448,9 +448,9 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
     const auto other = this->spool->order().owner();
     // The first segment sends t0 and t1, then waits at t4 for the second at t2.
     ASSERT_EVENTUALLY_FALSE(
-        this->spool->order().blocked(other, {first_only.key}, at(3), true)
+        this->spool->order().blocked(other, {first_only.key}, at(3))
     );
-    ASSERT_TRUE(this->spool->order().blocked(other, {first_only.key}, at(5), true));
+    ASSERT_TRUE(this->spool->order().blocked(other, {first_only.key}, at(5)));
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     ASSERT_EQ(this->spool->segments().size(), 2);
     ASSERT_EQ(drainer->lost().frames, 0);

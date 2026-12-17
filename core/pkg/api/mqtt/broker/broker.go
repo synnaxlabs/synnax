@@ -140,9 +140,7 @@ func (s *Service) Create(
 	return CreateResponse{Brokers: req.Brokers}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one broker. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one broker.
 type DispatchRequest = actions.DispatchRequest[broker.Key, broker.Action]
 
 // Dispatch applies the action sequence to the broker atomically. Subscribers to

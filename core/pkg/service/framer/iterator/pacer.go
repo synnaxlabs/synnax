@@ -186,16 +186,16 @@ type clockKeys struct {
 
 // add adds ch to the group of its index, and returns the position of the group.
 func (c *clockKeys) add(ch channel.Channel) int {
-	c.channels[ch.Key()] = ch
 	i, ok := c.byIndex[ch.Index()]
 	if !ok {
 		i = len(c.keys)
 		c.byIndex[ch.Index()] = i
 		c.keys = append(c.keys, []channel.Key{ch.Index()})
 	}
-	if !slices.Contains(c.keys[i], ch.Key()) {
+	if _, added := c.channels[ch.Key()]; !added && ch.Key() != ch.Index() {
 		c.keys[i] = append(c.keys[i], ch.Key())
 	}
+	c.channels[ch.Key()] = ch
 	return i
 }
 
@@ -779,15 +779,19 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 		}
 		from = min(from, m.from)
 	}
-	for i, c := range p.clocks {
-		earliest := telem.TimeStampMax
-		for _, m := range p.modules {
-			if slices.Contains(m.clocks, i) {
-				earliest = min(earliest, m.from)
-			}
+	earliest := make([]telem.TimeStamp, len(p.clocks))
+	for i := range earliest {
+		earliest[i] = telem.TimeStampMax
+	}
+	for i := range p.modules {
+		m := &p.modules[i]
+		for _, c := range m.clocks {
+			earliest[c] = min(earliest[c], m.from)
 		}
-		c.through, c.ended, c.stamps = earliest-1, false, nil
-		if !c.it.SetBounds(telem.TimeRange{Start: earliest, End: end}) ||
+	}
+	for i, c := range p.clocks {
+		c.through, c.ended, c.stamps = earliest[i]-1, false, nil
+		if !c.it.SetBounds(telem.TimeRange{Start: earliest[i], End: end}) ||
 			!c.it.SeekFirst() {
 			if err := c.it.Error(); err != nil {
 				return err

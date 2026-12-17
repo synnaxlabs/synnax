@@ -148,9 +148,7 @@ func withoutStatus(p bus.Bus) bus.Bus {
 	return p
 }
 
-// DispatchRequest carries an action sequence to apply to one bus. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one bus.
 type DispatchRequest = actions.DispatchRequest[bus.Key, bus.Action]
 
 // Dispatch applies the action sequence to the bus atomically. Subscribers to the bus

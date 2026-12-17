@@ -17,8 +17,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/x/errors"
-	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -38,26 +38,17 @@ const csvFlushSize = 64 << 10
 // its ' characters. A latest or earliest read holds only the newest or oldest rows. A
 // read of a channel whose index it does not include, or a read under a limit reduction,
 // fails before the first byte. A read that fails after the first byte truncates the
-// body. ctx bounds the iterators the encoder opens.
-func NewCSVEncoder(ctx context.Context) xhttp.Encoder { return csvEncoder{ctx: ctx} }
+// body.
+func NewCSVEncoder() http.Encoder { return csvEncoder{} }
 
-type csvEncoder struct{ ctx context.Context }
+type csvEncoder struct{}
 
 // ContentType implements http.Encoder.
 func (csvEncoder) ContentType() string { return "text/csv" }
 
-// Encode implements encoding.Encoder. It holds the whole read in memory, so prefer
-// EncodeStream.
-func (e csvEncoder) Encode(value any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, value); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// EncodeStream implements encoding.Encoder. value must be a ReadResponse.
-func (e csvEncoder) EncodeStream(w io.Writer, value any) error {
+// EncodeStream implements http.Encoder. value must be a ReadResponse. ctx bounds the
+// iterators that the encoder opens.
+func (csvEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) error {
 	res, err := readResponse(value)
 	if err != nil {
 		return err
@@ -67,7 +58,7 @@ func (e csvEncoder) EncodeStream(w io.Writer, value any) error {
 		return err
 	}
 	columns := csvColumns(groups)
-	if err = openColumns(e.ctx, res, columns); err != nil {
+	if err = openColumns(ctx, res, columns); err != nil {
 		return err
 	}
 	buf := append(make([]byte, 0, csvFlushSize), timeColumn...)

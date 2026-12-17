@@ -9,7 +9,7 @@
 
 import { type ni, type rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { preloadMath, settleMath } from "@synnaxlabs/lyra/testutil";
+import { settleMath } from "@synnaxlabs/lyra/testutil";
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -82,7 +82,6 @@ const renderAnalogRead = async (
 };
 
 describe("AnalogRead", () => {
-  preloadMath();
   it("should tare a float channel from its button while the task runs", async () => {
     const dev = await createNIDevice(client);
     const float = await client.channels.create({

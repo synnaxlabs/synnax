@@ -517,6 +517,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			return nil, err
 		}
 	}
+	// A wrong secrets key must fail before any service stores data under it.
+	if err = secret.CheckEncryptionKey(
+		ctx,
+		cfg.Distribution.DB,
+		cfg.SecretsKey,
+	); err != nil {
+		return nil, err
+	}
 	l = &Layer{}
 	if l.IdempotencySecret, err = hkdf.Key(
 		sha256.New,
@@ -1838,6 +1846,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.command_channel"}:       keep,
 			{Table: "schematic", Name: "nodes.config.state_channel"}:         retarget,
 			{Table: "schematic", Name: "nodes.config.commands.channel"}:      keep,
+			{Table: "schematic", Name: "edges.config.states.source.command"}: keep,
+			{Table: "schematic", Name: "edges.config.states.source.key"}:     retarget,
 			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
