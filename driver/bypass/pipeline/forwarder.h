@@ -336,10 +336,9 @@ class Forwarder {
     static constexpr size_t MAX_SPENT_BYTES = size_t{512} * 1024;
     /// @brief the live frames that the forwarder sends before a commit confirms that
     /// the Core took them: at most MAX_UNCONFIRMED_FRAMES, and MAX_UNCONFIRMED_BYTES
-    /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. Spent takes the
-    /// first MAX_SPENT_BYTES of the confirmed frames, and the forwarder thread frees
-    /// the rest: at most one frame of frames under 32 KB, and more of larger frames. A
-    /// commit stops sends for a round trip, so large frames commit once per
+    /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. take() moves the
+    /// confirmed frames into spent until spent holds MAX_SPENT_BYTES, and frees the
+    /// rest. A commit stops sends for a round trip, so large frames commit once per
     /// MIN_UNCONFIRMED_FRAMES, or once the frames that all forwarders of the budget
     /// hold this way reach a 1/UNCONFIRMED_SHARE part of it, as the budget does not
     /// count them.
