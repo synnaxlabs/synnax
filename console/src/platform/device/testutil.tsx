@@ -150,16 +150,19 @@ export interface CreateTestDeviceOptions extends Partial<
   location?: string;
 }
 
+const createRunningStatus = (name: string): rack.Status =>
+  status.create<typeof rack.statusDetailsZ>({
+    name,
+    variant: "success",
+    message: "Driver is running",
+    details: { running: true },
+  });
+
 const reportRackRunning = async (client: Synnax, r: rack.Rack): Promise<void> => {
-  await client.statuses.set(
-    status.create<typeof rack.statusDetailsZ>({
-      owner: rack.resourceID(r.key),
-      name: r.name,
-      variant: "success",
-      message: "Driver is running",
-      details: { running: true },
-    }),
-  );
+  await client.statuses.set({
+    ...createRunningStatus(r.name),
+    owner: rack.resourceID(r.key),
+  });
 };
 
 const HEARTBEAT_PERIOD = TimeSpan.seconds(1);
@@ -202,9 +205,13 @@ export const createRunningRack = async (
   client: Synnax,
   integration: rack.Integration,
 ): Promise<rack.Rack> => {
+  const name = uniqueName("rack");
+  // A rack created with no status gets an unknown one. A command to the rack fails
+  // when the change stream delivers that status after the command is sent.
   const r = await client.racks.create({
-    name: uniqueName("rack"),
+    name,
     integrations: [integration],
+    status: createRunningStatus(name),
   });
   onTestFinished(await startRackHeartbeat(client, r));
   return r;
