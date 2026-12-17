@@ -163,8 +163,11 @@ with the timestamp of the trigger value it came from. Two rules keep values whos
 timestamps meet:
 
 - A trigger timestamp that repeats moves to 1 ns after the one before it.
-- A trigger timestamp at or before a time that the automation itself wrote to the
-  channel moves to 1 ns after that write.
+- A trigger timestamp at or before a time that the automation itself wrote to the index
+  of the channel moves to 1 ns after the last timestamp on that index.
+
+A trigger timestamp before the last trigger timestamp on the index does not move. The
+write fails, and the automation stops.
 
 Values that a function body writes to a channel get the current time, 1 ns apart. A
 function that reads a channel gets its latest value, or 0 before the first value.
