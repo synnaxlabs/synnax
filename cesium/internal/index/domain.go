@@ -1044,30 +1044,11 @@ func (i *Domain) search(
 	ts telem.TimeStamp,
 	r domain.RangeReader,
 ) (Approximation[int64], error) {
-	var (
-		start int64
-		end   = sampleCount(r.Size()) - 1
-		read  = newStampReader()
-		midTS telem.TimeStamp
-		found = false
-		err   error
-	)
-	for start <= end {
-		mid := (start + end) / 2
-		if midTS, err = read(r, byteSize(mid)); err != nil {
-			return Exactly[int64](0), err
-		}
-		if midTS < ts {
-			start = mid + 1
-		} else {
-			found = found || midTS == ts
-			end = mid - 1
-		}
+	lower, upper, err := r.Search(ts)
+	if err != nil {
+		return Exactly[int64](0), err
 	}
-	if found {
-		return Exactly(start), nil
-	}
-	return Between(end, end+1), nil
+	return Between(lower, upper), nil
 }
 
 func newStampReader() func(r io.ReaderAt, offset telem.Size) (telem.TimeStamp, error) {
