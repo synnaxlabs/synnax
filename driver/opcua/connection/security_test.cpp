@@ -255,13 +255,22 @@ TEST_F(SecurityTest, ValidationDisabled) {
 /// @brief it should accept a server certificate with a name that Go refuses when
 /// validation is disabled.
 TEST_F(SecurityTest, ValidationDisabledNameGoRefuses) {
-    // The DER of a PrintableString CN=PLC_01, which Go refuses for its underscore.
-    const auto id = ASSERT_NIL_P(
+    auto id = ASSERT_NIL_P(
         certificate::create(
             testutil::SERVER_APPLICATION_URI,
-            "#1306504C435F3031",
+            "PLC",
             "localhost",
             x::telem::DAY
+        )
+    );
+    // A PrintableString CN=PLC_01, which Go refuses for its underscore.
+    id.certificate = ASSERT_NIL_P(
+        x::x509::Certificate::parse(
+            x::x509::testutil::create_printable_named(
+                id.certificate.pem(),
+                id.private_key,
+                "PLC_01"
+            )
         )
     );
     ASSERT_EQ(id.certificate.subject(), "CN=PLC_01");

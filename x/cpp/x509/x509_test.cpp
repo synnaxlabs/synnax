@@ -165,8 +165,15 @@ TEST(CertificateTest, NamesGoRefuses) {
     const auto plc = ASSERT_NIL_P(Certificate::parse(CERT_PLC));
     ASSERT_EQ(plc.subject(), "CN=PLC_01");
     ASSERT_EQ(plc.issuer(), "CN=PLC_01");
-    ASSERT_EQ(ASSERT_NIL_P(Certificate::parse(CERT_BAD_UTF8)).subject(), "CN=badutf8");
     ASSERT_EQ(ASSERT_NIL_P(Certificate::parse(CERT_BAD_BMP)).subject(), "CN=badbmp");
+}
+
+/// @brief it should refuse a certificate whose name holds a UTF8String that is not
+/// valid UTF-8, and name the cause.
+TEST(CertificateTest, InvalidUtf8NameRefused) {
+    const auto [cert, err] = Certificate::parse(CERT_BAD_UTF8);
+    ASSERT_MATCHES(err, INVALID);
+    ASSERT_EQ(err.data(), "Failed to parse certificate: invalid utf8string");
 }
 
 /// @brief it should clamp the validity period to the range of a Timestamp, as the

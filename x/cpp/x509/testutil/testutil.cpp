@@ -108,4 +108,48 @@ std::string create_der_holding(
     EVP_PKEY_free(pk);
     return der;
 }
+
+std::string create_printable_named(
+    const std::string &cert,
+    const std::string &key,
+    const std::string &common_name
+) {
+    BIO *cert_bio = BIO_new_mem_buf(cert.data(), static_cast<int>(cert.size()));
+    X509 *crt = PEM_read_bio_X509(cert_bio, nullptr, nullptr, nullptr);
+    BIO_free(cert_bio);
+    BIO *key_bio = BIO_new_mem_buf(key.data(), static_cast<int>(key.size()));
+    EVP_PKEY *pk = PEM_read_bio_PrivateKey(key_bio, nullptr, nullptr, nullptr);
+    BIO_free(key_bio);
+    X509_NAME *name = X509_NAME_new();
+    BIO *out = BIO_new(BIO_s_mem());
+    std::string pem;
+    [&] {
+        ASSERT_NE(crt, nullptr);
+        ASSERT_NE(pk, nullptr);
+        ASSERT_EQ(
+            X509_NAME_add_entry_by_txt(
+                name,
+                "CN",
+                V_ASN1_PRINTABLESTRING,
+                reinterpret_cast<const unsigned char *>(common_name.c_str()),
+                -1,
+                -1,
+                0
+            ),
+            1
+        );
+        ASSERT_EQ(X509_set_subject_name(crt, name), 1);
+        ASSERT_EQ(X509_set_issuer_name(crt, name), 1);
+        ASSERT_GT(X509_sign(crt, pk, EVP_sha256()), 0);
+        ASSERT_EQ(PEM_write_bio_X509(out, crt), 1);
+        char *data = nullptr;
+        const long len = BIO_get_mem_data(out, &data);
+        pem.assign(data, static_cast<size_t>(len));
+    }();
+    BIO_free(out);
+    X509_NAME_free(name);
+    EVP_PKEY_free(pk);
+    X509_free(crt);
+    return pem;
+}
 }
