@@ -43,7 +43,7 @@ ALL_SAME = [same(n) for n in ("oracle", "client-ts", "client-py", "core", "drive
 
 def pull(head_repo: str = "synnaxlabs/synnax") -> dict[str, Any]:
     return {
-        "head": {"repo": {"full_name": head_repo}},
+        "head": {"repo": {"full_name": head_repo}, "ref": "fix"},
         "base": {"repo": {"full_name": "synnaxlabs/synnax"}},
     }
 
@@ -289,8 +289,6 @@ class FakeGH:
         self.labels: list[str] = []
         self.author = "User"
         self.ref = "fix"
-        self.body: str | None = None
-        self.issue_labels: dict[int, list[str]] = {}
         self.comments: list[dict[str, Any]] = []
         self.timeline: list[dict[str, Any]] = []
         self.writes: list[tuple[tuple[str, ...], str | None]] = []
@@ -310,15 +308,8 @@ class FakeGH:
                     "base": same,
                     "labels": labels,
                     "user": user,
-                    "body": self.body,
                 }
             )
-        if len(args) == 2 and args[1].startswith(f"repos/{REPO}/issues/"):
-            number = int(args[1].rsplit("/", 1)[1])
-            if number not in self.issue_labels:
-                raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 404")
-            names = self.issue_labels[number]
-            return json.dumps({"labels": [{"name": n} for n in names]})
         if args[:3] == ("api", "--paginate", f"{TIMELINE}?per_page=100"):
             jq = args[args.index("--jq") + 1]
             return subprocess.run(
@@ -368,39 +359,12 @@ class TestMain:
         monkeypatch.setenv("PR", "5")
         return fake
 
-    @pytest.mark.parametrize(
-        ("ref", "body"),
-        [
-            ("agent/issue-1630-empty-plot", None),
-            ("agent/other", "Fixes #1630"),
-            ("agent/other", "Text.\r\n\r\nRefs #404\r\nRefs #1630\r\n\r\nMore."),
-        ],
-    )
-    def test_raises_an_agent_pull_request_for_a_public_issue(
-        self, gh: FakeGH, ref: str, body: str | None
-    ) -> None:
-        gh.author, gh.labels, gh.ref, gh.body = "Bot", [BOT], ref, body
-        gh.issue_labels = {1630: ["bug", "agent/start"]}
+    def test_raises_the_pull_request_of_an_issue_agent(self, gh: FakeGH) -> None:
+        gh.author, gh.labels, gh.ref = "Bot", [BOT], "agent/issue-1630-7-1"
         classify.main()
         assert ("api", "-X", "POST", LABELS, "-f", f"labels[]={HUMAN}") in [
             args for args, _ in gh.writes
         ]
-
-    @pytest.mark.parametrize(
-        ("author", "body"),
-        [
-            ("User", "Fixes #1630"),
-            ("Bot", "Fixes #1631"),
-            ("Bot", "Fixes a crash, see <a>#1630</a> and other/repo/issues/1630"),
-        ],
-    )
-    def test_keeps_the_tier_of_any_other_pull_request(
-        self, gh: FakeGH, author: str, body: str
-    ) -> None:
-        gh.author, gh.labels, gh.body = author, [BOT], body
-        gh.issue_labels = {1630: ["agent/start"], 1631: ["flake"]}
-        classify.main()
-        assert not any(LABELS in args for args, _ in gh.writes)
 
     def test_keeps_the_tier_of_a_branch_older_than_a_report(
         self, gh: FakeGH, tmp_path: Path
@@ -445,98 +409,23 @@ class TestMain:
             ("api", "-X", "DELETE", f"{LABELS}/review%2Fbot"),
         ]
 
-    def test_requests_the_reviewer_when_it_raises_a_bot_pull_request(
+    def test_requests_no_reviewer_when_it_raises_a_bot_pull_request(
         self, gh: FakeGH, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """Should leave the request to Check - Review, which waits until the pull
+        request is ready."""
         gh.author = "Bot"
         monkeypatch.setenv("REVIEWER", "someone")
         (tmp_path / "surface-core" / "status").unlink()
         classify.main()
-        reviewers = f"repos/{REPO}/pulls/5/requested_reviewers"
-        assert [args for args, _ in gh.writes if reviewers in args] == [
-            ("api", "-X", "POST", reviewers, "-f", "reviewers[]=someone")
-        ]
-
-    def test_requests_the_reviewer_for_a_bot_pull_request_already_human(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should ask for a review of a Dependabot pull request, which arrives
-        labeled review/human."""
-        gh.author = "Bot"
-        gh.labels = [HUMAN]
-        monkeypatch.setenv("REVIEWER", "someone")
-        classify.main()
-        reviewers = f"repos/{REPO}/pulls/5/requested_reviewers"
-        assert [args for args, _ in gh.writes if reviewers in args] == [
-            ("api", "-X", "POST", reviewers, "-f", "reviewers[]=someone")
-        ]
-
-    @pytest.mark.parametrize(
-        "event",
-        [
-            {"event": "review_requested", "actor": {"type": "Bot"}},
-            {"event": "reviewed", "user": {"type": "User"}},
-        ],
-    )
-    def test_asks_no_reviewer_once_anyone_was_asked_or_reviewed(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch, event: dict[str, Any]
-    ) -> None:
-        """Should leave a pull request alone after a request, even one a person
-        removed or handed to someone else."""
-        gh.author = "Bot"
-        gh.labels = [HUMAN]
-        gh.timeline = [event]
-        monkeypatch.setenv("REVIEWER", "someone")
-        classify.main()
+        assert any(LABELS in args for args, _ in gh.writes)
         assert not any("requested_reviewers" in str(args) for args, _ in gh.writes)
-
-    def test_requests_the_reviewer_after_a_bot_review(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should not count a review that Sedosaur posted."""
-        gh.author = "Bot"
-        gh.labels = [HUMAN]
-        gh.timeline = [
-            {"event": "commented"},
-            {"event": "reviewed", "user": {"type": "Bot"}},
-        ]
-        monkeypatch.setenv("REVIEWER", "someone")
-        classify.main()
-        assert any("requested_reviewers" in str(args) for args, _ in gh.writes)
-
-    def test_reads_the_timeline_once_when_it_asks_for_a_reviewer(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        gh.author = "Bot"
-        gh.labels = [HUMAN]
-        gh.timeline = [HUMAN_ADDED]
-        monkeypatch.setenv("REVIEWER", "someone")
-        classify.main()
-        assert gh.reads.count(f"{TIMELINE}?per_page=100") == 1
-        assert any("requested_reviewers" in str(args) for args, _ in gh.writes)
 
     def test_reads_each_list_in_pages_of_100(self, gh: FakeGH) -> None:
         classify.main()
         assert sorted(gh.reads) == sorted(
             f"{path}?per_page=100" for path in (FILES, COMMENTS, TIMELINE)
         )
-
-    def test_requests_no_reviewer_for_a_bot_tier(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        gh.author = "Bot"
-        gh.labels = [BOT]
-        monkeypatch.setenv("REVIEWER", "someone")
-        classify.main()
-        assert not any("requested_reviewers" in str(args) for args, _ in gh.writes)
-
-    def test_requests_no_reviewer_when_it_raises_a_person_pull_request(
-        self, gh: FakeGH, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("REVIEWER", "someone")
-        (tmp_path / "surface-core" / "status").unlink()
-        classify.main()
-        assert not any("requested_reviewers" in str(args) for args, _ in gh.writes)
 
     def test_adds_no_label_when_only_the_ui_changed(self, gh: FakeGH) -> None:
         gh.files = ["console/a.tsx"]

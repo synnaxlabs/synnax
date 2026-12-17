@@ -118,6 +118,17 @@ describe("calculation", () => {
       expect(output.path).toEqual(`${folder.name}.${name}`);
     });
 
+    it("should give the output it makes a description", async () => {
+      const c = await client.calculations.create({
+        name: id.create(),
+        description: "Twice one",
+        expression: "return 2",
+      });
+      expect((await client.channels.retrieve(c.output)).description).toEqual(
+        "Twice one",
+      );
+    });
+
     it("should create several calculations in one request", async () => {
       const names = [id.create(), id.create()];
       const created = await client.calculations.create(
@@ -277,6 +288,39 @@ describe("calculation", () => {
       await expect.poll(() => live.getCached()).toEqual(stored);
     });
 
+    it.each([undefined, null])(
+      "should show the primary that the Core picks in both sessions after a set to %s",
+      async (value) => {
+        const first = await newVirtualChannel(client);
+        const second = await newVirtualChannel(client);
+        const c = await client.calculations.create({
+          name: id.create(),
+          expression: `return ${first.name} + ${second.name}`,
+        });
+        const watcher = createTestClient();
+        await watcher.connect();
+        await waitForStreamLive(watcher.connection);
+        await watcher.calculations.retrieve({ key: c.key });
+        const local = client.calculations.watch({ key: c.key });
+        const remote = watcher.calculations.watch({ key: c.key });
+        const setPrimary = async (
+          primary: channel.Key | null | undefined,
+          expected: channel.Key,
+        ): Promise<void> => {
+          await client.calculations.dispatch(
+            c.key,
+            calculation.set({ path: ["primary"], value: primary }),
+          );
+          expect(expectLive(local.getCached()).primary).toBe(expected);
+          await expect
+            .poll(() => expectLive(remote.getCached()).primary)
+            .toBe(expected);
+        };
+        await setPrimary(second.key, second.key);
+        await setPrimary(value, first.key);
+      },
+    );
+
     it("should apply the reads that the Core sets on the stream after an expression edit", async () => {
       const { calc, source } = await createReading();
       const next = await newVirtualChannel(client);
@@ -310,7 +354,7 @@ describe("calculation", () => {
   });
 
   describe("cached output", () => {
-    it("should cache the new expression and data type of the output before the echo", async () => {
+    it("should cache the new data type of the output before the echo", async () => {
       const streamed = createTestClient();
       const changes = holdChanges(streamed);
       await streamed.connect();
@@ -320,7 +364,6 @@ describe("calculation", () => {
       changes.engage();
       await streamed.calculations.setExpression(c.key, "return 1.5");
       const cached = await streamed.channels.retrieve(c.output);
-      expect(cached.expression).toEqual("return 1.5");
       expect(cached.dataType).toEqual(DataType.FLOAT64);
     });
 

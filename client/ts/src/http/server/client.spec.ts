@@ -16,9 +16,11 @@ import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
+  CERTIFICATE,
   createTestClient,
   describeNameOrder,
   expectLive,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -167,6 +169,78 @@ describe("HTTP server", async () => {
   });
 
   describe("dispatch", () => {
+    it("should set and clear the port of the address in both sessions", async () => {
+      const s = await create();
+      await other.http.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const local = client.http.servers.watch(s.key);
+      const remote = other.http.servers.watch(s.key);
+      const setPort = async (port: number | null | undefined): Promise<void> => {
+        await client.http.servers.dispatch(
+          s.key,
+          http.server.set({ path: ["address", "port"], value: port }),
+        );
+        const expected = { host: s.address.host, port: port ?? undefined };
+        expect(expectLive(local.getCached()).address).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).address)
+          .toEqual(expected);
+      };
+      await setPort(8443);
+      await setPort(undefined);
+      await setPort(9443);
+      await setPort(null);
+    });
+
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const s = await create();
+        const live = client.http.servers.watch(s.key);
+        const sent = client.http.servers.dispatch(
+          s.key,
+          http.server.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+      },
+    );
+
+    it("should set and clear the client certificate in both sessions", async () => {
+      const s = await create();
+      const certificate = await client.certificates.create({
+        name: "Client",
+        source: "stored",
+        ...CERTIFICATE,
+      });
+      await other.http.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const local = client.http.servers.watch(s.key);
+      const remote = other.http.servers.watch(s.key);
+      const setCertificate = async (
+        value: string | null | undefined,
+      ): Promise<void> => {
+        await client.http.servers.dispatch(
+          s.key,
+          http.server.set({ path: ["transport", "client_certificate"], value }),
+        );
+        const expected = {
+          type: "tls",
+          serverTrust: { type: "system_roots" },
+          clientCertificate: value ?? undefined,
+        };
+        expect(expectLive(local.getCached()).transport).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).transport)
+          .toEqual(expected);
+      };
+      await setCertificate(certificate.key);
+      await setCertificate(undefined);
+      await setCertificate(certificate.key);
+      await setCertificate(null);
+    });
+
     it("should keep edits to different fields from separate dispatches", async () => {
       const s = await create();
       await client.http.servers.dispatch(
@@ -207,6 +281,42 @@ describe("HTTP server", async () => {
       expect((await client.http.servers.retrieve({ key: s.key })).writes).toEqual([
         write,
       ]);
+    });
+
+    it("should keep the case of request paths and pointers", async () => {
+      const s = await create();
+      const index = await client.channels.create({
+        name: `http_time_${id.create()}`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const createRead = async (path: string, pointer: string) => ({
+        key: id.create(),
+        request: { method: "GET", path, query: [] },
+        pointer,
+        index: index.key,
+        channel: (
+          await client.channels.create({
+            name: `http_sensor_${id.create()}`,
+            dataType: DataType.FLOAT64,
+            index: index.key,
+          })
+        ).key,
+      });
+      const reads = [
+        await createRead("/api/sensorData", "/sensorData/maxTemp"),
+        await createRead("/api/sensor_data", "/sensor_data/max_temp"),
+      ];
+      await waitForStreamLive(other.connection);
+      await client.http.servers.dispatch(
+        s.key,
+        http.server.set({ path: ["reads"], value: reads }),
+      );
+      const cached = expectLive(client.http.servers.watch(s.key).getCached());
+      expect(cached.reads).toEqual(reads);
+      await expect
+        .poll(async () => (await other.http.servers.retrieve({ key: s.key })).reads)
+        .toEqual(reads);
     });
 
     it("should cache the request path that the Core normalizes", async () => {
@@ -316,9 +426,7 @@ describe("HTTP server", async () => {
       const name = token();
       const s = await create(name);
       const types: resource.Type[] = ["http_server"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       await client.http.servers.dispatch(
         s.key,
         http.server.set({ path: ["name"], value: `${name} renamed` }),

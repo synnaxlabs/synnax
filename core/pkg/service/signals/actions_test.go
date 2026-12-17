@@ -273,7 +273,7 @@ var _ = Describe("Actions", func() {
 					return nil
 				})).To(Succeed())
 				Expect(uuidTable.NewDelete().
-					Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
+					Where(gorp.MatchKeys[uuid.UUID, *testUUIDEntry](e.Key)).
 					Exec(ctx, db)).To(Succeed())
 				Expect(logs.All()).To(BeEmpty())
 			},
@@ -334,7 +334,7 @@ var _ = Describe("PublishEntries", func() {
 			HaveField("Actions", []action{{Type: "create"}}),
 		)))
 		Expect(uuidTable.NewDelete().
-			Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
+			Where(gorp.MatchKeys[uuid.UUID, *testUUIDEntry](e.Key)).
 			Exec(ctx, db)).To(Succeed())
 		Expect(receiveSamples(deletes)).To(Equal([][]byte{e.Key[:]}))
 	})
@@ -351,7 +351,7 @@ var _ = Describe("PublishEntries", func() {
 		Expect(sigs.PublishEntries(
 			ctx,
 			name,
-			(func(gorp.Commit) gorp.TxReader[uuid.UUID, testUUIDEntry])(nil),
+			(func(gorp.Commit) gorp.TxReader[uuid.UUID, *testUUIDEntry])(nil),
 			actions.NewState[uuid.UUID, action](db),
 			testResource[uuid.UUID],
 		)).To(MatchError(ContainSubstring("changes")))

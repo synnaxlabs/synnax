@@ -35,10 +35,11 @@ type Server struct {
 	router *http.Router
 }
 
-// Stop ends the open streams and waits for their handlers to return.
-func (s *Server) Stop() { s.router.Stop() }
+// Run runs the streams of the Server until ctx ends, and then ends them and waits for
+// their handlers to return.
+func (s *Server) Run(ctx context.Context) error { return s.router.Run(ctx) }
 
-// New returns a Server for the integration endpoints. Streams end when life ends.
+// New returns a Server for the integration endpoints. Run runs its streams.
 func New(life context.Context) (*Server, error) {
 	router, err := http.NewRouter(life, http.RouterConfig{
 		Instrumentation: testutil.Instrumentation("freighter-integration"),

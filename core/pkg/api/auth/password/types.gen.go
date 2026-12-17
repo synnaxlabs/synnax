@@ -31,7 +31,7 @@ type Password struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Password) Validate() error {
-	v := validate.New("Password")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(p.Subject.Validate(), "subject") })
 	return v.Error()
 }

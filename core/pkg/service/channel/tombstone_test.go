@@ -42,7 +42,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 		db       *gorp.DB
 		svc      *channel.Service
 		groupSvc *group.Service
-		holders  *gorp.Table[string, displayHolder]
+		holders  *gorp.Table[string, *displayHolder]
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -52,12 +52,12 @@ var _ = Describe("Tombstone", Ordered, func() {
 		var cfg channel.ServiceConfig
 		cfg, groupSvc = serviceConfig(ctx, testutil.NewNode(ctx), db)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
-		holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, displayHolder]{
+		holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *displayHolder]{
 			DB:   db,
 			Name: "display_holder",
-			References: []gorp.Reference[string, displayHolder]{
+			References: []gorp.Reference[string, *displayHolder]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, displayHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *displayHolder, channel.Key]{
 						Name:     "channel",
 						Table:    "channel",
 						OnDelete: gorp.Weak,
@@ -105,9 +105,10 @@ var _ = Describe("Tombstone", Ordered, func() {
 	tombstoneOf := func(ctx SpecContext, k channel.Key) (channel.Tombstone, bool) {
 		GinkgoHelper()
 		var tombstones []channel.Tombstone
-		Expect(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Entries(&tombstones).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Tombstone](), &tombstones).
+				Exec(ctx, db),
+		).To(Succeed())
 		for _, t := range tombstones {
 			if t.Key == k {
 				return t, true

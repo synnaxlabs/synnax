@@ -82,7 +82,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		db := openDBOnFS(ctx, fs)
 		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 		writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		backUpMeta(fs, backup)
 		convert := func(u undo) {
 			GinkgoHelper()
@@ -118,9 +118,9 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 		for _, u := range earlier {
 			convert(u)
@@ -167,7 +167,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		db := openDBOnFS(ctx, fs)
 		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 		Expect(frame.Len()).To(BeEquivalentTo(3))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		return s
 	}
 	// crashAt returns the rename that a crash cuts short: the first, the second, the

@@ -57,7 +57,7 @@ var (
 	db         *gorp.DB
 	statusSvc  *status.Service
 	channelSvc *channel.Service
-	tasks      *gorp.Table[task.Key, task.Task]
+	tasks      *gorp.Table[task.Key, *task.Task]
 	secretSvc  *secret.Service
 	alertSvc   *pd.Service
 )
@@ -75,12 +75,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	groupSvc := channeltestutil.OpenGroups(ctx, node.DB)
 	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	// Task statuses and configs reference their task, so the task table must be open.
-	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, task.Task]{
+	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, *task.Task]{
 		DB:   db,
 		Name: string(resource.TypeTask),
 	}))
 	// File secrets reference their rack, so the rack table must be open.
-	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 		DB:   db,
 		Name: "rack",
 	}))

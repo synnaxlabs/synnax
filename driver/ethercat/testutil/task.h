@@ -19,6 +19,8 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -49,6 +51,15 @@ protected:
 
     /// @param props the properties of the slave at position 1.
     explicit TaskFixture(slave::Properties props): props(std::move(props)) {}
+
+    /// @returns the errors of a Config that fails to parse cfg with a validation error.
+    template<typename Config>
+    x::json::json config_errors(const x::json::json &cfg) {
+        auto parser = x::json::Parser(cfg);
+        Config task_cfg(this->client, parser);
+        EXPECT_TRUE(parser.error().matches(x::errors::VALIDATION)) << parser.error();
+        return parser.error_json()["errors"];
+    }
 
     void SetUp() override {
         this->cancel.start();

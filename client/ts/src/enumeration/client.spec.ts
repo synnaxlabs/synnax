@@ -342,6 +342,7 @@ describe("enumeration.Client", () => {
         "Pump",
         "Switch",
         "Light",
+        "Line contents",
       ]);
       expect(builtins[0].entries.map((e) => [e.value, e.name])).toEqual([
         [0, "Closed"],
@@ -405,6 +406,7 @@ describe("enumeration.Client", () => {
       const off = list.onChange(() => {});
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         const key = uuid.create();
         await client.enumerations.create(
           { key, name: id.create(), entries: [] },
@@ -474,6 +476,7 @@ describe("enumeration.Client", () => {
 
     it("should hold the corpse of a remote delete", async () => {
       const created = await createEnumeration();
+      await waitForStreamLive(client.connection);
       await remote.enumerations.delete(created.key);
       await expect
         .poll(() =>
@@ -488,6 +491,7 @@ describe("enumeration.Client", () => {
       const created = await createEnumeration();
       await client.enumerations.retrieve(created.key);
       await remote.enumerations.retrieve(created.key);
+      await waitForStreamLive(client.connection);
       await remote.enumerations.dispatch(
         created.key,
         enumeration.set({ path: ["entries", "open", "name"], value: "Opened" }),
@@ -511,6 +515,7 @@ describe("enumeration.Client", () => {
           { key: "on", value: 1, name: "On", color: { type: "named", key: named.key } },
         ],
       });
+      await waitForStreamLive(client.connection);
       await remote.colors.delete(named.key);
       await expect
         .poll(() => {

@@ -12,13 +12,11 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = Sketch.Point;
 
-/** WALL is the width of a pipe's wall, and of the walls of a casing. */
-const WALL = 1.5;
-/** PIPE is the outer width of the pipe an agitator draws for when none holds it. */
-const PIPE = 10;
+const { WALL } = Tube;
 /** FACE is the thickness of one ring of a flange pair, a third of the pair. */
 const FACE = Part.FLANGE / 3;
 /**
@@ -64,14 +62,9 @@ const CASING = "pluto-agitator__casing";
 /** ROTOR marks a mixer's rotor, lit while it runs. */
 const ROTOR = "pluto-agitator__rotor";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
+const { round: n, polyline, part } = Sketch;
 const rad = (d: number): number => (d * Math.PI) / 180;
 const TAU = 2 * Math.PI;
-
-/** polyline is a path through pts. */
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
 
 const union = (a: Sketch.Box, b: Sketch.Box): Sketch.Box => ({
   x0: Math.min(a.x0, b.x0),
@@ -86,8 +79,6 @@ const boxOf = (pts: Point[], pad: number): Sketch.Box => ({
   y0: Math.min(...pts.map(([, y]) => y)) - pad,
   y1: Math.max(...pts.map(([, y]) => y)) + pad,
 });
-
-// ---- Vessels
 
 /**
  * Vessel is the vessel that an agitator is drawn for: a tank that stands on dished
@@ -129,8 +120,6 @@ const wallAt = (v: Vessel, y: number): Wall => {
   const dome = v.w / 4;
   return { a: inside(v), dome, knee: v.h - dome - y };
 };
-
-// ---- Impellers
 
 /**
  * Drawn is an impeller drawn around its hub at y: what lies behind the shaft, what
@@ -282,6 +271,7 @@ const profile = ({ a, dome, knee }: Wall, gap: number) => ({
 
 /** GAP is how far an anchor or a gate sweeps in from the wall. */
 const GAP = 5;
+const RIBBON_GAP = 7;
 
 /**
  * frame draws an anchor or a gate as two arms in the plane of the shaft, from a hub at
@@ -335,7 +325,7 @@ const gate = (w: Wall, y: number): Drawn => {
  * over an edge in the ground. A spoke at each end joins the ribbons to the shaft.
  */
 const ribbon = (w: Wall, y: number): Drawn => {
-  const [R, bottom, turns] = [w.a - 7, w.knee - 4, 1.25];
+  const [R, bottom, turns] = [w.a - RIBBON_GAP, w.knee - 4, 1.25];
   const end = TAU * turns;
   const count = Math.ceil(turns * 48);
   const runs: Record<"front" | "back", Point[][]> = { front: [], back: [] };
@@ -389,66 +379,91 @@ const propeller = (R: number): Blades => ({
   leaf: true,
 });
 
-/**
- * Kind is a kind of impeller: where its hub sits, as a share of the liquid's depth
- * above the bottom, and what draws it around a hub at y, down a mount sized to vessel
- * v. A wall the impeller sweeps sits at depth below the top of the head.
- */
+/** An impeller keeps the depth of its hub and the original profile of the vessel
+ * bottom when its diameter changes. */
 interface Kind {
   at: number;
-  draw: (v: Vessel, y: number, depth: number) => Drawn;
+  radius: (v: Vessel) => number;
+  height?: (v: Vessel, depth: number) => number;
+  draw: (v: Vessel, y: number, depth: number, radius: number, height?: number) => Drawn;
 }
 
-/** bladed returns a kind of blades whose outer radius is share D of the inside radius
- * of its vessel. */
-const bladed =
-  (D: number, s: (R: number) => Blades, hub?: (R: number) => Hub) =>
-  (v: Vessel, y: number): Drawn => {
-    const R = D * inside(v);
-    return blades(s(R), y, hub?.(R));
-  };
+const bladed = (
+  at: number,
+  share: number,
+  shape: (radius: number) => Blades,
+  hub?: (radius: number) => Hub,
+): Kind => ({
+  at,
+  radius: (v) => share * inside(v),
+  height: (v) => shape(share * inside(v)).chord,
+  draw: (v, y, _, radius, height) => {
+    const blade = shape(radius);
+    // Widen blades along the radius, keeping the hub and blade height unchanged.
+    blade.chord = height ?? shape(share * inside(v)).chord;
+    return blades(blade, y, hub?.(radius));
+  },
+});
+
+const swept = (
+  at: number,
+  gap: number,
+  draw: (wall: Wall, y: number) => Drawn,
+): Kind => ({
+  at,
+  radius: (v) => inside(v) - gap,
+  height: (v, depth) => {
+    const { knee, dome } = wallAt(v, depth);
+    return gap === RIBBON_GAP ? knee - 4 : knee + dome - gap;
+  },
+  draw: (v, y, depth, radius, height) => {
+    const wall = { ...wallAt(v, depth), a: radius + gap };
+    if (height == null) return draw(wall, y);
+    if (gap === RIBBON_GAP) wall.knee = height + 4;
+    else {
+      // Keep the bend until the blade is too short for the straight sides.
+      wall.dome = Math.min(wall.dome, gap + height / 2);
+      wall.knee = height - (wall.dome - gap);
+    }
+    return draw(wall, y);
+  },
+});
 
 const KINDS = {
-  pitched: {
-    at: 0.32,
-    draw: bladed(0.4, (R) => ({ n: 4, r0: 3, r1: R, chord: 0.4 * R, pitch: [45, 45] })),
-  },
-  propeller: { at: 0.3, draw: bladed(0.33, propeller) },
-  flat: {
-    at: 0.3,
-    draw: bladed(
-      0.36,
-      (R) => ({ n: 6, r0: 0.5 * R, r1: R, chord: 0.4 * R, pitch: [90, 90] }),
-      (R) => ({ disc: 0.75 * R }),
-    ),
-  },
-  paddle: {
-    at: 0.3,
-    draw: bladed(0.6, (R) => ({
-      n: 2,
-      r0: 3,
-      r1: R,
-      chord: 0.24 * R,
-      pitch: [90, 90],
-    })),
-  },
-  sawtooth: {
-    at: 0.28,
-    draw: bladed(
-      0.36,
-      (R) => ({ n: 10, r0: 0.84 * R, r1: R, chord: 3, pitch: [90, 90], stagger: 2.4 }),
-      (R) => ({ disc: R, hub: [5, 6], halo: false }),
-    ),
-  },
-  anchor: { at: 0.7, draw: (v, y, at) => anchor(wallAt(v, at), y) },
-  gate: { at: 0.72, draw: (v, y, at) => gate(wallAt(v, at), y) },
-  ribbon: { at: 0.88, draw: (v, y, at) => ribbon(wallAt(v, at), y) },
-} as const satisfies Record<string, Kind>;
+  pitched: bladed(0.32, 0.4, (R) => ({
+    n: 4,
+    r0: 3,
+    r1: R,
+    chord: 0.4 * R,
+    pitch: [45, 45],
+  })),
+  propeller: bladed(0.3, 0.33, propeller),
+  flat: bladed(
+    0.3,
+    0.36,
+    (R) => ({ n: 6, r0: 0.5 * R, r1: R, chord: 0.4 * R, pitch: [90, 90] }),
+    (R) => ({ disc: 0.75 * R }),
+  ),
+  paddle: bladed(0.3, 0.6, (R) => ({
+    n: 2,
+    r0: 3,
+    r1: R,
+    chord: 0.24 * R,
+    pitch: [90, 90],
+  })),
+  sawtooth: bladed(
+    0.28,
+    0.36,
+    (R) => ({ n: 10, r0: 0.84 * R, r1: R, chord: 3, pitch: [90, 90], stagger: 2.4 }),
+    (R) => ({ disc: R, hub: [5, 6], halo: false }),
+  ),
+  anchor: swept(0.7, GAP, anchor),
+  gate: swept(0.72, GAP, gate),
+  ribbon: swept(0.88, RIBBON_GAP, ribbon),
+} as const;
 
 /** ImpellerName names a kind of impeller. */
 type ImpellerName = keyof typeof KINDS;
-
-// ---- Mounts
 
 /**
  * flange draws the flange pair of a mount on a pipe of half width half, from the face
@@ -521,12 +536,37 @@ interface Room {
   depth: number;
 }
 
-/** impellersIn draws impellers down the shaft of a mount on vessel v. */
-const impellersIn = (impellers: Impeller[], v: Vessel): Drawn[] =>
+interface HubPosition {
+  y: number;
+  radius: number;
+  height?: number;
+  centered?: boolean;
+  draw: (y: number, radius: number, height?: number) => Drawn;
+}
+
+const centeredBlade = (kind: ImpellerName): boolean =>
+  kind === "paddle" || kind === "flat";
+
+const adjustable = (kind: ImpellerName): boolean =>
+  centeredBlade(kind) || kind === "anchor" || kind === "gate" || kind === "ribbon";
+
+export const hasBladeHeight = (kind: KindName): boolean => {
+  if (kind === "rotorStator") return false;
+  const { impellers } = MOUNTS[kind];
+  return impellers.length === 1 && adjustable(impellers[0].kind);
+};
+
+const hubsOf = (impellers: Impeller[], v: Vessel): HubPosition[] =>
   impellers.map(({ kind, at }) => {
-    const k: Kind = KINDS[kind];
-    const y = depth(v, at ?? k.at);
-    return k.draw(v, NECK + y, y);
+    const k = KINDS[kind];
+    const d = depth(v, at ?? k.at);
+    return {
+      y: NECK + d,
+      radius: k.radius(v),
+      height: impellers.length === 1 && adjustable(kind) ? k.height?.(v, d) : undefined,
+      centered: centeredBlade(kind),
+      draw: (y, r, h) => k.draw(v, y, d, r, h),
+    };
   });
 
 /**
@@ -543,7 +583,9 @@ const vesselFor = (impellers: Impeller[], tall: number, room: Room): Vessel => {
   });
   const bottom = (room.depth - MARGIN) / SCALE;
   const miss = (h: number): number =>
-    Math.max(...impellersIn(impellers, vessel(h)).map((d) => d.box.y1)) - bottom;
+    Math.max(
+      ...hubsOf(impellers, vessel(h)).map((hub) => hub.draw(hub.y, hub.radius).box.y1),
+    ) - bottom;
   let [h0, h1] = [100, 200];
   let [m0, m1] = [miss(h0), miss(h1)];
   for (let i = 0; i < 8 && Math.abs(m1) > 0.01; i++) {
@@ -553,23 +595,149 @@ const vesselFor = (impellers: Impeller[], tall: number, room: Room): Vessel => {
   return vessel(h1);
 };
 
-/**
- * mount draws an agitator that stands on the flange of a vessel's top nozzle, with the
- * handle where its pipe meets the flange at the origin: the drive above, and the shaft
- * with each impeller below, sized to fill room. The flange fits a pipe of half width
- * half on the page, and the rest draws the board's agitator at SCALE.
- */
-const mount = (
+const positions = (
   { impellers, tall = STIRRED, side }: Mount,
-  half: number,
   room: Room,
+): HubPosition[] => {
+  if (side == null) return hubsOf(impellers, vesselFor(impellers, tall, room));
+  return [
+    {
+      y: NECK + side.reach,
+      radius: side.R,
+      draw: (y, radius) => blades({ ...propeller(side.R), r1: radius }, y),
+    },
+  ];
+};
+
+const HUB_CLEARANCE = 10;
+const MIN_DIAMETER = 8;
+const MAX_LENGTH = 10000;
+
+interface Lengths {
+  shaft: number;
+  diameter: number;
+  blade?: { height: number; centered: boolean; min: number; max: number };
+  spacing: number;
+}
+
+const lengthsOf = (
+  hubs: HubPosition[],
+  config?: schematic.SymbolNodeConfig,
+): Lengths => {
+  const bottom = hubs[hubs.length - 1];
+  const spacing =
+    hubs.length === 1
+      ? 0
+      : Math.min(
+          MAX_LENGTH - HUB_CLEARANCE,
+          Math.max(
+            HUB_CLEARANCE,
+            config?.impellerSpacing ?? (bottom.y - hubs[0].y) * SCALE,
+          ),
+        );
+  const shaft = Math.max(
+    spacing + HUB_CLEARANCE,
+    config?.shaftLength ?? bottom.y * SCALE,
+  );
+  const centered = bottom.centered === true;
+  const min = centered ? 1 : 8;
+  const max = centered ? Math.min(MAX_LENGTH, 2 * (shaft - 4)) : MAX_LENGTH;
+  return {
+    shaft,
+    blade:
+      bottom.height == null
+        ? undefined
+        : {
+            centered,
+            min,
+            max,
+            height: Math.max(
+              min,
+              Math.min(max, config?.impellerHeight ?? bottom.height * SCALE),
+            ),
+          },
+    diameter: Math.max(
+      MIN_DIAMETER,
+      config?.impellerDiameter ?? 2 * bottom.radius * SCALE,
+    ),
+    spacing,
+  };
+};
+
+/** The shaft runs from the flange to the last hub. Spacing moves the upper hub. */
+const grips = (
+  box: Box,
+  side: boolean,
+  { shaft, diameter, spacing, blade }: Lengths,
+): Custom.Dimension[] => {
+  const x = box.dimensions.width * box.at.x;
+  const y = box.dimensions.height * box.at.y;
+  const at = (along: number, across = 0) =>
+    side ? { x: x + along, y: y + across } : { x: x + across, y: y + along };
+  const descriptors: Custom.Dimension[] = [
+    {
+      key: "shaftLength",
+      label: "Shaft length",
+      value: shaft,
+      min: spacing + HUB_CLEARANCE,
+      max: MAX_LENGTH,
+      at: at(shaft),
+      axis: side ? "x" : "y",
+      multiplier: 1,
+    },
+    {
+      key: "impellerDiameter",
+      label: "Impeller diameter",
+      value: diameter,
+      min: MIN_DIAMETER,
+      max: MAX_LENGTH,
+      at: at(shaft, diameter / 2),
+      axis: side ? "y" : "x",
+      multiplier: 2,
+    },
+  ];
+  if (blade != null) {
+    const multiplier = blade.centered ? 2 : 1;
+    descriptors.push({
+      key: "impellerHeight",
+      label: "Blade height",
+      value: blade.height,
+      min: blade.min,
+      max: blade.max,
+      at: at(shaft + blade.height / multiplier, blade.centered ? -diameter * 0.35 : 0),
+      axis: "y",
+      multiplier,
+    });
+  }
+  if (spacing > 0)
+    descriptors.push({
+      key: "impellerSpacing",
+      label: "Impeller spacing",
+      value: spacing,
+      min: HUB_CLEARANCE,
+      max: shaft - HUB_CLEARANCE,
+      at: at(shaft - spacing),
+      axis: "y",
+      multiplier: -1,
+    });
+  return descriptors;
+};
+
+const mount = (
+  hubs: HubPosition[],
+  half: number,
+  { shaft, diameter, spacing, blade }: Lengths,
 ): Sketch.Sketch => {
-  const drawn: Drawn[] =
-    side == null
-      ? impellersIn(impellers, vesselFor(impellers, tall, room))
-      : [blades(propeller(side.R), NECK + side.reach)];
+  const last = hubs.length - 1;
+  const drawn = hubs.map((hub, i) =>
+    hub.draw(
+      (shaft - (i === last ? 0 : spacing)) / SCALE,
+      hub.radius * (diameter / (2 * hubs[last].radius * SCALE)),
+      blade == null ? undefined : blade.height / SCALE,
+    ),
+  );
   const deepest = Math.max(...drawn.map((d) => d.stem));
-  const shaft = `M0 ${n(BASE + WINDOW[0])}V${n(BASE + WINDOW[1])}M0 0V${n(deepest)}`;
+  const stem = `M0 ${n(BASE + WINDOW[0])}V${n(BASE + WINDOW[1])}M0 0V${n(deepest)}`;
   const ring = half + Part.OUT;
   const box = drawn
     .map((d) => d.box)
@@ -577,7 +745,7 @@ const mount = (
   const drawing =
     drawn.map((d) => d.back).join("") +
     drive(BASE) +
-    Sketch.stroke(shaft, Sketch.REST, SHAFT, {
+    Sketch.stroke(stem, Sketch.REST, SHAFT, {
       cap: "butt",
       extra: ` stroke-opacity="${STEM}"`,
     }) +
@@ -628,14 +796,10 @@ const MOUNTS = {
 /** MountName names a kind of agitator that stands on a vessel's nozzle. */
 type MountName = keyof typeof MOUNTS;
 
-// ---- Inline mixers
-
 /** SIZE is how much larger than its lines a mixer draws, as a pump does. */
 const SIZE = 1.1;
 /** CASE is the radius of a mixer's round casing. */
 const CASE = 17 * SIZE;
-/** ROOM is the widest pipe that a casing holds, as a share of its diameter. */
-const ROOM = 0.6;
 /** CASING_FILL is how strong a running mixer fills its casing, as a pump does. */
 const CASING_FILL = 0.4;
 
@@ -652,19 +816,18 @@ const circle = (r: number): string =>
   `M${n(-r)} 0A${n(r)} ${n(r)} 0 1 0 ${n(r)} 0A${n(r)} ${n(r)} 0 1 0 ${n(-r)} 0Z`;
 
 /**
- * rotorStator draws an inline rotor and stator on a pipe of half width half: a round
+ * rotorStator draws an inline rotor and stator with its two ports: a round
  * casing that the pipe swells into, a ring of fixed teeth inside it, and a toothed
  * rotor on a hub. The casing fills and the rotor is lit while it runs, as a pump's are.
  */
-const rotorStator = (half: number): Sketch.Sketch => {
-  const size = Math.min(2 * half, ROOM * 2 * CASE);
+const rotorStator = (width: Sketch.Width): Sketch.Sketch => {
   const casing = Sketch.open(Sketch.capsulePoints(0, 0, 2 * CASE, 2 * CASE), [
-    { side: "left", at: 0, size },
-    { side: "right", at: 0, size },
+    { side: "left", at: 0, ...Sketch.fit(width("1"), Tube.DEFAULT_WIDTH) },
+    { side: "right", at: 0, ...Sketch.fit(width("2"), Tube.DEFAULT_WIDTH) },
   ]);
   // The state's color strokes the casing and the teeth, so their strokes name no color.
-  const plain = (d: string, w: number): string =>
-    `<path d="${d}" fill="none" stroke-width="${n(w)}" stroke-linecap="round" ` +
+  const plain = (d: string, w: number, cap = "round"): string =>
+    `<path d="${d}" fill="none" stroke-width="${n(w)}" stroke-linecap="${cap}" ` +
     `stroke-linejoin="round" />`;
   const tint =
     `<path class="${CASING}" d="${casing.outline}" fill-opacity="${CASING_FILL}" ` +
@@ -675,7 +838,7 @@ const rotorStator = (half: number): Sketch.Sketch => {
     shapes:
       Sketch.fill(casing.outline, Sketch.GROUND) +
       tint +
-      plain(casing.walls, WALL) +
+      plain(casing.walls, WALL, "butt") +
       plain(circle(r(12.6)) + teeth(16, r(9.6), r(12.6)), r(1.4)) +
       Sketch.group(
         ` class="${ROTOR}"`,
@@ -694,20 +857,12 @@ const rotorStator = (half: number): Sketch.Sketch => {
   };
 };
 
-// ---- Specs
-
 const ACTIVE = "active";
 const RUNNING: schematic.symbol.Condition = {
   type: "equals",
   state: ACTIVE,
   values: [1],
 };
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
-});
 
 /**
  * looksOf returns the parts and looks of an agitator whose drawing is shapes. Its
@@ -755,21 +910,6 @@ const round = (s: Sketch.Sketch): Sketch.Layout =>
     handles: (s.handles ?? []).map(([key, side, p]) => [key, side, [n(p[0]), n(p[1])]]),
   });
 
-/** sketchOf draws kind on a pipe of half width half, with its impellers in room. */
-const sketchOf = (kind: KindName, half: number, room: Room): Sketch.Sketch => {
-  if (kind === "rotorStator") return rotorStator(half);
-  const s = mount(MOUNTS[kind], half, room);
-  return kind === "side" ? sideways(s) : s;
-};
-
-/** specOf returns the spec of kind drawn on a pipe of half width half. Each reads the
- * pump enumeration and starts and stops with a click. */
-const specOf = (kind: KindName, half: number, room: Room): schematic.symbol.Spec => {
-  const s = sketchOf(kind, half, room);
-  const looks = kind === "rotorStator" ? MIXER : looksOf(s.shapes);
-  return Sketch.createBuiltin(round(s), { family: "pump", ...looks });
-};
-
 /** KEPT is how many drawings each agitator keeps. */
 const KEPT = 32;
 
@@ -780,61 +920,51 @@ export interface Box {
   at: { x: number; y: number };
 }
 
-/**
- * frameOf returns the frame that keeps the drawing of s, laid out as layout, in box,
- * with the drawing's handle at box.at. A mixer centers its drawing on its box.
- */
-const frameOf = (
-  kind: KindName,
-  s: Sketch.Sketch,
-  layout: Sketch.Layout,
-  box: Box,
-): Custom.Frame => {
-  if (kind === "rotorStator") return { dimensions: box.dimensions };
-  const [w, h] = [layout.width, n(n(s.y1) - n(s.y0))];
-  const share = layout.handles[0].position;
-  const { dimensions, at } = box;
-  // The anchor is the point of the drawing that sits at the same share of the box, so
-  // it puts the handle, at share of the drawing, at `at` of the box.
-  const anchor = (sh: number, a: number, d: number, b: number): number =>
-    Math.abs(d - b) < 1e-6 ? a : (sh * d - a * b) / (d - b);
-  return {
-    dimensions,
-    anchor: {
-      x: anchor(share.x, at.x, w, dimensions.width),
-      y: anchor(share.y, at.y, h, dimensions.height),
-    },
-  };
-};
-
-/**
- * sized returns an agitator or a mixer of kind that draws for the width of its pipe,
- * inside box: its flange, or its casing's pipe walls, meet the walls of the pipe at
- * any width and scale, while its handle stays at one point of the box. An agitator's
- * impellers fill the box below its handle, and its drive stands above the box.
- */
+/** A drawing keeps the saved frame. Its flange stays on the nozzle as the drawing
+ * grows or shrinks around it. */
 export const sized = (kind: KindName, box: Box): Custom.Sized => {
+  if (kind === "rotorStator")
+    return Sketch.sized(
+      rotorStator,
+      (layout) => Sketch.createBuiltin(layout, { family: "pump", ...MIXER }),
+      { dimensions: box.dimensions },
+    );
   const { width, height } = box.dimensions;
-  const room: Room = { width, depth: height * (1 - box.at.y) };
-  const base = sketchOf(kind, PIPE / 2, room);
-  const frame = frameOf(kind, base, round(base), box);
-  const drawn = new Map<number, schematic.symbol.Spec>();
-  return {
-    frame,
-    draw: (tubes, scale = 1) => {
-      const tube = Custom.widest(tubes) ?? PIPE;
-      const half = n(tube / (2 * scale));
-      let spec = drawn.get(half);
-      if (spec == null) {
-        spec = specOf(kind, half, room);
-        // A resize draws at each scale it passes, so the oldest drawings give way.
-        for (const old of drawn.keys()) {
-          if (drawn.size < KEPT) break;
-          drawn.delete(old);
-        }
-        drawn.set(half, spec);
+  const room = { width, depth: height * (1 - box.at.y) };
+  const hubs = positions(MOUNTS[kind], room);
+  const drawn = new Map<string, schematic.symbol.Spec>();
+  const draw: Custom.Sized["draw"] = (tubes, scale = 1, config) => {
+    const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
+    const half = n(tube / (2 * scale));
+    const lengths = lengthsOf(hubs, config);
+    const key = [
+      half,
+      lengths.shaft,
+      lengths.diameter,
+      lengths.spacing,
+      lengths.blade?.height,
+    ].join("/");
+    let spec = drawn.get(key);
+    if (spec == null) {
+      const sketch = mount(hubs, half, lengths);
+      const s = kind === "side" ? sideways(sketch) : sketch;
+      const looks = looksOf(s.shapes);
+      spec = Sketch.createBuiltin(round(s), { family: "pump", ...looks });
+      for (const old of drawn.keys()) {
+        if (drawn.size < KEPT) break;
+        drawn.delete(old);
       }
-      return spec;
+      drawn.set(key, spec);
+    }
+    return spec;
+  };
+  return {
+    frame: {
+      dimensions: box.dimensions,
+      anchor: box.at,
+      mount: "4",
     },
+    draw,
+    dimensions: (config) => grips(box, kind === "side", lengthsOf(hubs, config)),
   };
 };

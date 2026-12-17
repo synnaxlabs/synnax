@@ -9,13 +9,9 @@
 
 import {
   FreighterError,
-  KeyExchangeRefused,
+  HTTPStatusError,
   type Middleware,
-  NoTLS,
-  RequiresTLS,
-  Timeout,
-  Unreachable,
-  UntrustedCertificate,
+  RequestTooLarge,
 } from "@synnaxlabs/freighter";
 import { errors, id, runtime, TimeSpan, url, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
@@ -34,6 +30,7 @@ import {
   InvalidLicenseError,
   InvalidTokenError,
   isConnectionError,
+  KeyExchangeRefused,
   LicenseError,
   LicenseFingerprintError,
   LicenseLimitError,
@@ -41,13 +38,20 @@ import {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  NoTLS,
+  PasswordExistsError,
   PathError,
   ProviderLinkedError,
   QueryError,
+  RepeatedUsernameError,
+  RequiresTLS,
   RouteError,
+  Timeout,
   UnauthorizedError,
   UnexpectedError,
+  Unreachable,
   UnsupportedRuntimeError,
+  UntrustedCertificate,
   ValidationError,
 } from "@/index";
 import { status } from "@/status";
@@ -65,6 +69,8 @@ const NOT_SENT = new Set([
   ContiguityError.TYPE,
   DisconnectedError.TYPE,
   FreighterError.TYPE,
+  HTTPStatusError.TYPE,
+  RequestTooLarge.TYPE,
   UnsupportedRuntimeError.TYPE,
 ]);
 
@@ -212,6 +218,18 @@ describe("error", () => {
       expect(decoded?.message).toEqual("gone");
     });
 
+    test("round trips a repeated username as an auth error", () => {
+      const decoded = errors.decode(errors.encode(new RepeatedUsernameError("taken")));
+      expect(RepeatedUsernameError.matches(decoded)).toBe(true);
+      expect(AuthError.matches(decoded)).toBe(true);
+    });
+
+    test("round trips an existing password as an auth error", () => {
+      const decoded = errors.decode(errors.encode(new PasswordExistsError("set")));
+      expect(PasswordExistsError.matches(decoded)).toBe(true);
+      expect(AuthError.matches(decoded)).toBe(true);
+    });
+
     test.each([
       ["provider linked", ProviderLinkedError],
       ["account linked", AccountLinkedError],
@@ -262,6 +280,13 @@ describe("unreachable Core", () => {
   test("should name the Core in an Unreachable error", async () => {
     const err = await failWith(new Unreachable({ url: endpoint }));
     expect(err).toHaveProperty("message", "Cannot reach Core at core.example.com:9090");
+  });
+
+  test("should put an IPv6 host in brackets", async () => {
+    const err = await failWith(
+      new Unreachable({ url: endpoint.replace({ host: "::1" }) }),
+    );
+    expect(err).toHaveProperty("message", "Cannot reach Core at [::1]:9090");
   });
 
   test("should keep the hint of an Unreachable error", async () => {
@@ -354,6 +379,34 @@ describe("TLS mismatch", () => {
       ),
     );
   });
+
+  test.each([
+    ["expired", /^The certificate of the Core at .+ has expired\. Renew it/],
+    ["not_yet_valid", /^The certificate of the Core at .+ is not valid yet\. Correct/],
+    ["hostname", /^The certificate of the Core at .+ is not valid for .+\. Connect to/],
+  ] as const)("should name a certificate problem: %s", async (problem, message) => {
+    const cause = new UntrustedCertificate("bad certificate", { problem });
+    const err = await failWith(cause);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty("message", expect.stringMatching(message));
+    expect(err).toHaveProperty("message", expect.not.stringContaining("caCert"));
+    expect(err).toMatchObject({ problem, cause });
+  });
+
+  test.runIf(node)(
+    "should name an expired certificate of a Core with TLS for a client without it",
+    async () => {
+      const cause = new UntrustedCertificate("expired", { problem: "expired" });
+      const err = await failWith(new RequiresTLS("uses TLS", { cause }));
+      expect(RequiresTLS.matches(err)).toBe(true);
+      expect(err).toHaveProperty(
+        "message",
+        expect.stringMatching(
+          /SYNNAX_CLIENT_INSECURE=false\. Its certificate has expired\. Renew it/,
+        ),
+      );
+    },
+  );
 
   test("should name a Core without TLS", async () => {
     const err = await failWith(new NoTLS("no TLS"));

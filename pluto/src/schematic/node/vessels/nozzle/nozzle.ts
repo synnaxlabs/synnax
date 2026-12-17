@@ -9,11 +9,12 @@
 
 import { type location, xy } from "@synnaxlabs/x";
 
-import type { Handle } from "@/schematic/node/common/handle";
 import { Part } from "@/schematic/node/common/part";
+import { Tube } from "@/schematic/tube";
 
 /** FILLET is the radius of the curve that joins each pipe wall to a vessel wall. */
 const FILLET = 5;
+const { WALL } = Tube;
 
 /** SAMPLES is how many points a cover takes along a curved vessel wall. */
 const SAMPLES = 13;
@@ -72,7 +73,7 @@ const STUB = 12;
 
 /** BLIND is the tube of a blind nozzle that no pipe holds, as a part draws for when no
  * pipe holds it. */
-export const BLIND: Handle.Tube = { width: 10, wall: 1.5 };
+export const BLIND: Tube.Tube = { width: Tube.DEFAULT_WIDTH };
 
 /** Flange is the flange of a nozzle, in the units of the vessel's drawing. */
 export interface Flange {
@@ -123,7 +124,17 @@ const round = (v: number): number => Math.round(v * 100) / 100;
 
 const pt = (p: xy.XY): string => `${round(p.x)},${round(p.y)}`;
 
-const poly = (points: xy.XY[]): string => `M${points.map(pt).join("L")}Z`;
+// The tank and all of its covers must wind clockwise to form a single clip.
+const poly = (points: xy.XY[]): string => {
+  let area = 0;
+  let prev = points[points.length - 1];
+  for (const p of points) {
+    area += prev.x * p.y - p.x * prev.y;
+    prev = p;
+  }
+  if (area < 0) points.reverse();
+  return `M${points.map(pt).join("L")}Z`;
+};
 
 const range = (a: number, b: number, n: number): number[] =>
   Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
@@ -167,7 +178,7 @@ const extent = (
  */
 export const opening = (
   { at, out, across, wall, reach }: Frame,
-  tube: Handle.Tube,
+  tube: Tube.Tube,
   strokeWidth: number,
   scale: number = 1,
   nozzle?: Neck,
@@ -175,7 +186,7 @@ export const opening = (
   const P = (s: number, v: number): xy.XY =>
     xy.translate(at, xy.scale(across, s), xy.scale(out, v));
   const half = tube.width / 2 / scale;
-  const pipeWall = tube.wall / scale;
+  const pipeWall = WALL / scale;
   const fillet = FILLET / scale;
   // The middle and the inner edge of each pipe wall.
   const [sp, s0] = [half - pipeWall / 2, half - pipeWall];

@@ -98,7 +98,7 @@ func migrate(
 ) *enumeration.Service {
 	GinkgoHelper()
 	enums := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
-	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.ICD]{
 		DB: db,
 		Migrations: []gorp.Migration{v1.NewMigration(v1.MigrationConfig{
 			Intern: func(tx gorp.Tx) v1.Intern {
@@ -114,20 +114,20 @@ var _ = Describe("NewMigration", func() {
 	It("Should lift each stored ICD", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 		field := v0Binary(payload.KindUnsigned)
 		old := v0.ICD{
 			Key:      uuid.New(),
 			Name:     "engine",
 			Messages: []v0.Message{binaryMessage(field)},
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		migrate(ctx, db, alamos.Instrumentation{})
 		var got v1.ICD
-		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v1.ICD{
 			Key:  old.Key,
 			Name: "engine",
@@ -147,7 +147,7 @@ var _ = Describe("NewMigration", func() {
 	It("Should lift the value of a stored field identifier", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 		field := v0Binary(payload.KindInteger)
 		m := binaryMessage(field)
 		m.Payload.Variant = v0.BinaryPayload{
@@ -159,13 +159,13 @@ var _ = Describe("NewMigration", func() {
 			Fields: []v0.BinaryField{field},
 		}
 		old := v0.ICD{Key: uuid.New(), Name: "engine", Messages: []v0.Message{m}}
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		migrate(ctx, db, alamos.Instrumentation{})
 		var got v1.ICD
-		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Messages[0].Payload).To(Equal(v1.Payload{
 			Variant: v1.BinaryPayload{
 				Length: new(uint16(4)),
@@ -185,7 +185,7 @@ var _ = Describe("NewMigration", func() {
 		func(ctx SpecContext, kind payload.Kind, bitLength uint8) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 			field := v0Binary(kind)
 			field.BitLength = bitLength
 			old := v0.ICD{
@@ -193,7 +193,7 @@ var _ = Describe("NewMigration", func() {
 				Name:     "engine",
 				Messages: []v0.Message{binaryMessage(field)},
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 				To(Succeed())
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -201,9 +201,9 @@ var _ = Describe("NewMigration", func() {
 			}))
 			migrate(ctx, db, alamos.New("test", alamos.WithLogger(logger)))
 			var got v1.ICD
-			Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-				Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+				Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Messages[0].Payload).To(Equal(v1.Payload{
 				Variant: v1.BinaryPayload{
 					Length: new(uint16(4)),

@@ -26,7 +26,9 @@ var _ = Describe(
 		create := func(ctx SpecContext, opts ...cesium.Option) {
 			GinkgoHelper()
 			opened := openDBOnFS(ctx, xfs.NewMem(), opts...)
-			DeferCleanup(func() { Expect(opened.Close()).To(Succeed()) })
+			DeferCleanup(
+				func(ctx SpecContext) { Expect(opened.Close(ctx)).To(Succeed()) },
+			)
 			db = opened
 			createWithIndex(ctx, db, index, data, telem.Int64T)
 		}
@@ -42,7 +44,7 @@ var _ = Describe(
 				Clock:    index,
 				Start:    start,
 			}))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+			DeferCleanup(func() { Expect(w.Close(ctx)).To(Succeed()) })
 			return w
 		}
 		write := func(

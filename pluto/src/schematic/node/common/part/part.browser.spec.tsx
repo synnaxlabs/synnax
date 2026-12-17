@@ -26,6 +26,8 @@ import { describe, expect, it, vi } from "vitest";
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
+import { resolveBuiltin } from "@/schematic/node/symbol/resolve";
+import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -46,7 +48,7 @@ const viewBox = (markup: string): number[] =>
 const renderPart = async (
   name: string,
   tube?: number,
-  input: Pick<Node.Input<"symbol">, "orientation" | "mirrored"> = {},
+  input: Pick<Node.Input<"symbol">, "orientation" | "mirrored" | "scale"> = {},
 ): Promise<SVGSVGElement> => {
   const Symbol = Node.REGISTRY.symbol.Node;
   const config = Node.createConfig({
@@ -70,7 +72,7 @@ const renderPart = async (
             key: "pipe",
             source: { node: "p", param: "1" },
             target: { node: "x", param: "1" },
-            tube: { width: tube, wall: 1.5 },
+            tube: { width: tube },
           },
         ],
   );
@@ -137,6 +139,85 @@ const HANDLES: Record<string, string[]> = {
 const PART_NAMES = Object.keys(HANDLES);
 
 describe("Line parts", () => {
+  it("should resize the arrestor housing without adding mesh at tiny scales", () => {
+    const tubes = new Map([["1", 10]]);
+    const markup = (scale: number): string =>
+      resolveBuiltin("flame_arrestor", tubes, scale).spec!.drawing.markup;
+    const width = viewBox(markup(1))[2];
+    expect(viewBox(markup(0.5))[2]).toEqual(width);
+    const bars = (scale: number) => markup(scale).match(/M/g)?.length;
+    expect(bars(1e-9)).toEqual(bars(1));
+  });
+
+  it.each(["quick_disconnect", "axial_fan", "flame_arrestor"])(
+    "should fit each end of %s to its own pipe",
+    (name) => {
+      const draw = (a: number, b: number) =>
+        resolveBuiltin(
+          name,
+          new Map([
+            ["1", a],
+            ["2", b],
+          ]),
+          2,
+        ).spec!.drawing.markup;
+      expect(draw(6, 20)).not.toEqual(draw(20, 6));
+      expect(draw(6, 20)).not.toEqual(draw(20, 20));
+      expect(draw(20, 6)).not.toEqual(draw(20, 20));
+    },
+  );
+
+  it("should keep the heater clearance on a scaled pipe", async () => {
+    for (const scale of [0.5, 1, 2]) {
+      const heights = [];
+      for (const width of [6, 20]) {
+        const svg = await renderPart("bake_out_heater", width, { scale });
+        heights.push(svg.getBoundingClientRect().height);
+      }
+      expect(heights[1] - heights[0]).toBeCloseTo(14, 1);
+    }
+  });
+
+  it.each([0.05, 0.5, 1, 2, 4, 10])(
+    "should keep the vent and cap flush with both pipe walls at scale %d",
+    async (scale) => {
+      for (const width of Tube.WIDTHS)
+        for (const name of ["vent", "cap"]) {
+          const svg = await renderPart(name, width, { scale });
+          const bounds = svg.getBoundingClientRect();
+          const axis = bounds.top + bounds.height / 2;
+          const [outside, inside] = svg.querySelectorAll("path");
+          const wall = axis - width / 2;
+          expect(outside.getBoundingClientRect().top).toBeCloseTo(wall, 1);
+          expect(inside.getBoundingClientRect().top).toBeCloseTo(wall + Tube.WALL, 1);
+          if (name === "vent")
+            expect(outside.getBoundingClientRect().bottom).toBeCloseTo(
+              axis + 1.5 * width + 7 * scale,
+              1,
+            );
+        }
+    },
+  );
+
+  it.each([0.5, 1, 2])(
+    "should keep the tap and thermowell against the pipe at scale %d",
+    async (scale) => {
+      for (const width of [6, 20])
+        for (const name of ["instrument_tap", "thermowell"]) {
+          const svg = await renderPart(name, width, { scale });
+          const bounds = svg.getBoundingClientRect();
+          const axis = bounds.top + bounds.height / 2;
+          const fitting = svg.querySelector("path")!.getBoundingClientRect();
+          const wall = axis - width / 2;
+          if (name === "instrument_tap") {
+            const bore = svg.querySelector("path + path")!.getBoundingClientRect();
+            expect(fitting.bottom).toBeCloseTo(wall + Tube.WALL, 1);
+            expect(bore.bottom).toBeGreaterThan(wall + Tube.WALL);
+          } else expect(fitting.bottom).toBeCloseTo(wall - 5 * scale, 0);
+        }
+    },
+  );
+
   it.each(PART_NAMES)("should keep the handle keys of the %s", (name) => {
     const spec = Node.BUILTINS.get(name);
     expect(spec?.handles.map(({ key }) => key)).toEqual(HANDLES[name]);
@@ -230,6 +311,28 @@ describe("Line parts", () => {
   };
 
   it.each(["top", "bottom"] as const)(
+    "should keep a mirrored vent centered on the pipe when turned to the %s",
+    async (orientation) => {
+      for (const scale of [0.5, 2]) {
+        const svg = await renderPart("vent", 14, {
+          orientation,
+          scale,
+          mirrored: true,
+        });
+        const { left, width } = svg.getBoundingClientRect();
+        const axis = left + width / 2;
+        const [wall, bore] = [...svg.querySelectorAll("path")].map((path) =>
+          path.getBoundingClientRect(),
+        );
+        const distance = (box: DOMRect): number =>
+          Math.min(axis - box.left, box.right - axis);
+        expect(distance(wall)).toBeCloseTo(7, 1);
+        expect(distance(bore)).toBeCloseTo(7 - Tube.WALL, 1);
+      }
+    },
+  );
+
+  it.each(["top", "bottom"] as const)(
     "should turn a flange for a wide pipe to the %s at its full size",
     async (orientation) => {
       const svg = await renderPart("flange", 20, { orientation });
@@ -295,7 +398,7 @@ describe("Line parts", () => {
           key: "pipe",
           source: { node: "p", param: "1" },
           target: { node: "x", param: "1" },
-          tube: { width: tube, wall: 1.5 },
+          tube: { width: tube },
         },
       ]);
       return (
@@ -342,7 +445,8 @@ describe("Line parts", () => {
             .get()
             .get("p")!
             .some(
-              (b) =>
+              ({ box: b, drawing }) =>
+                drawing &&
                 Math.abs(box.width(b) - drawn.width) < 0.5 &&
                 Math.abs(box.height(b) - drawn.height) < 0.5,
             ),

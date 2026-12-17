@@ -12,6 +12,8 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Cryogenics } from "@/schematic/node/cryogenics";
+import { expectHandlesInBox, specOf } from "@/schematic/testutil";
+import { Tube } from "@/schematic/tube";
 
 const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
 const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
@@ -138,12 +140,6 @@ const VACUUM = [
   "leak_detector",
 ];
 
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
 const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
   const look = spec.looks.find((l) => l.key === key);
   if (look == null) throw new Error(`expected the look ${key}`);
@@ -191,6 +187,19 @@ const LIT = {
 };
 
 describe("Vacuum and cryogenics", () => {
+  it.each([
+    ["dilution_unit", "M30 -24"],
+    ["radiation_shield", "M-78.7 -74"],
+  ])("should use size 1 for the exposed tube of %s", (name, start) => {
+    const spec = specOf(name);
+    const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+    const tube = svg.querySelector(`.pluto-cryogenic__wall[d^="${start}"]`)!;
+    expect(Number(tube.getAttribute("stroke-width"))).toBe(Tube.SMALL);
+    expect(Number(tube.nextElementSibling?.getAttribute("stroke-width"))).toBe(
+      Tube.SMALL - 2 * Tube.WALL,
+    );
+  });
+
   it("should list each part in its group of the symbols toolbar", () => {
     expect([...Cryogenics.GROUP.symbols].sort()).toEqual(
       HANDLES.map(([n]) => n).sort(),
@@ -234,12 +243,7 @@ describe("Vacuum and cryogenics", () => {
     });
 
     it("should keep each handle on the edge of its box or inside it", () => {
-      for (const { position } of specOf(name).handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(specOf(name));
     });
 
     it("should draw in pixels, with strokes that keep their width", () => {

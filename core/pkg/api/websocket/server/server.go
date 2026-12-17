@@ -187,9 +187,7 @@ func withoutStatus(sv server.Server) server.Server {
 	return sv
 }
 
-// DispatchRequest carries an action sequence to apply to one server. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one server.
 type DispatchRequest = actions.DispatchRequest[server.Key, server.Action]
 
 // Dispatch applies the action sequence to the server atomically. Subscribers to the

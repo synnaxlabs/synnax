@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of certificates.
-func (s *Service) Resources() *resource.TableProvider[Key, Certificate] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Certificate]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Certificate] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Certificate]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

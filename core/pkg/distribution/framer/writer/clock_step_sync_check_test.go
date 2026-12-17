@@ -90,7 +90,7 @@ var _ = Describe("Clock step sync", func() {
 				cesium.ChannelKey(data),
 			))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			return []int64{
 				fr.Get(cesium.ChannelKey(idx)).Len(),
 				fr.Get(cesium.ChannelKey(data)).Len(),

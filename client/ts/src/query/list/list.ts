@@ -18,7 +18,9 @@ import {
 } from "@synnaxlabs/x";
 
 import { InternalError, ValidationError } from "@/errors";
+import { isOffline } from "@/query/offline";
 import { hash, type Trigger } from "@/query/query";
+import { Retries } from "@/query/retry";
 import { space } from "@/query/space";
 import {
   type Answer,
@@ -185,6 +187,10 @@ interface Entry<Q, K extends record.Key, D extends Data, V, C> {
   /** The table versions and epoch when the window stopped seeing changes. */
   seen?: Seen;
   refetchTimer?: ReturnType<typeof setTimeout>;
+  /** Set while the refetch timer runs a retry, not a change. */
+  retrying?: boolean;
+  /** Counts the background refetches that failed since a fetch last succeeded. */
+  retries: Retries;
   composed?: {
     records: V[];
     keys: K[];
@@ -287,6 +293,7 @@ export class Lists<
     this.entries.forEach((entry) => {
       this.clearRefetch(entry);
       entry.generation++;
+      entry.retries.reset();
       entry.keys = [];
       entry.end = null;
       entry.fetched = false;
@@ -374,6 +381,7 @@ export class Lists<
         generation: 0,
         ingesting: false,
         stale: false,
+        retries: new Retries(),
       };
     });
   }
@@ -468,6 +476,7 @@ export class Lists<
     }
     // A reset discarded the window, so the read goes to the new cluster.
     if (page == null) return await this.replace(entry, options);
+    entry.retries.reset();
     entry.fetched = true;
     entry.end = this.endOf(entry, page.records, size);
     entry.covered = page.records.length;
@@ -788,31 +797,67 @@ export class Lists<
   }
 
   /** Refetches a maintained window after a debounce. An idle window refetches on its
-   *  next read instead. */
-  private scheduleRefetch(entry: Entry<Q, K, D, V, C>): void {
+   *  next read instead. A failed refetch is retried with growing delay. */
+  private scheduleRefetch(entry: Entry<Q, K, D, V, C>, retryWait?: TimeSpan): void {
     entry.stale = true;
-    if (entry.handlers.size === 0 || entry.refetchTimer != null) return;
-    entry.refetchTimer = setTimeout(() => {
-      entry.refetchTimer = undefined;
-      // A failed refetch leaves the window in place, and the next read fetches it.
-      this.enqueue(entry, async () => await this.replace(entry)).catch(
-        (exc: unknown) => {
-          if (
-            space.reportsFailedRefetch(this.hooks, {
-              subscribed: entry.handlers.size > 0,
-              covered: this.triggersCover(entry),
-            })
-          )
-            this.report(exc);
-        },
-      );
-    }, space.DEFAULT_DEBOUNCE.milliseconds);
+    if (entry.handlers.size === 0) return;
+    if (entry.refetchTimer != null) {
+      // A change refetches after the debounce, not after the wait of a retry.
+      if (retryWait != null || entry.retrying !== true) return;
+      this.clearRefetch(entry);
+    }
+    entry.retrying = retryWait != null;
+    entry.refetchTimer = setTimeout(
+      () => {
+        entry.refetchTimer = undefined;
+        entry.retrying = false;
+        this.refetchNow(entry);
+      },
+      (retryWait ?? space.DEFAULT_DEBOUNCE).milliseconds,
+    );
+  }
+
+  private refetchNow(entry: Entry<Q, K, D, V, C>): void {
+    const { generation } = entry;
+    // A failed refetch leaves the window in place, and the next read fetches it.
+    this.enqueue(entry, async () => await this.replace(entry)).catch((exc: unknown) => {
+      const wait = this.retryWait(entry, exc, generation);
+      if (wait != null) return this.scheduleRefetch(entry, wait);
+      if (
+        space.reportsFailedRefetch(this.hooks, {
+          subscribed: entry.handlers.size > 0,
+          covered: this.triggersCover(entry),
+        })
+      )
+        this.report(exc);
+    });
+  }
+
+  /**
+   * Counts a failed background refetch and returns the wait before its retry, or
+   * undefined when it is not retried. A change during the retries keeps the count, so
+   * a failure that lasts is reported.
+   */
+  private retryWait(
+    entry: Entry<Q, K, D, V, C>,
+    exc: unknown,
+    generation: number,
+  ): TimeSpan | undefined {
+    if (
+      this.closed ||
+      entry.teardown == null ||
+      entry.generation !== generation ||
+      isOffline(exc)
+    )
+      return undefined;
+    return entry.retries.fail();
   }
 
   private clearRefetch(entry: Entry<Q, K, D, V, C>): void {
     if (entry.refetchTimer == null) return;
     clearTimeout(entry.refetchTimer);
     entry.refetchTimer = undefined;
+    entry.retrying = false;
   }
 
   private cachedOf(entry: Entry<Q, K, D, V, C>): Window<D, C> | undefined {

@@ -103,7 +103,7 @@ var _ = Describe("Check: a writer of a clock whose commits leave a gap that anot
 			db := gapDB(ctx, sizeCap)
 			other := MustSucceed(gapWriter(ctx, db, 692, false))
 			Expect(gapCommit(ctx, other, 692, 3)).To(Succeed())
-			Expect(other.Close()).To(Succeed())
+			Expect(other.Close(ctx)).To(Succeed())
 			kept := gapSeconds(692, 695)
 			if deleted {
 				Expect(db.DeleteTimeRange(
@@ -121,10 +121,10 @@ var _ = Describe("Check: a writer of a clock whose commits leave a gap that anot
 			// A writer that fails a commit gives the same error at its close.
 			if err := gapCommit(ctx, w, 699, 2); err == nil {
 				want = append(want, 699, 700)
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			} else {
 				Expect(err).To(MatchError(conflict))
-				Expect(w.Close()).To(MatchError(conflict))
+				Expect(w.Close(ctx)).To(MatchError(conflict))
 			}
 			Expect(gapRead(ctx, db)).To(Equal(want))
 		},
@@ -146,14 +146,14 @@ var _ = Describe("Check: a writer of a clock whose commits leave a gap that anot
 			w := MustSucceed(gapWriter(ctx, db, 367, bounded))
 			Expect(gapCommit(ctx, w, 367, 10)).To(Succeed())
 			Expect(gapCommit(ctx, w, 465, 5)).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			if other, err := gapWriter(ctx, db, 403, false); err != nil {
 				Expect(err).To(MatchError(conflict))
 			} else if err = gapCommit(ctx, other, 403, 4); err != nil {
 				Expect(err).To(MatchError(conflict))
-				Expect(other.Close()).To(MatchError(conflict))
+				Expect(other.Close(ctx)).To(MatchError(conflict))
 			} else {
-				Expect(other.Close()).To(Succeed())
+				Expect(other.Close(ctx)).To(Succeed())
 			}
 			Expect(db.DeleteTimeRange(
 				ctx,

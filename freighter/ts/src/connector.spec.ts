@@ -562,19 +562,54 @@ describe("trustCA", () => {
     });
   });
 
-  describe("in runtimes without a CA option for WebSockets", () => {
+  it("should throw in a browser", () => {
+    vi.stubGlobal("process", undefined);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    expect(() => trustCA(ca)).toThrow("browser");
+  });
+
+  // The smoke test of the client covers the TLS of a real Deno.
+  describe("in Deno", () => {
     afterEach(() => {
       vi.unstubAllGlobals();
     });
 
-    it("should tell a Deno user to run Deno with --cert", async () => {
-      vi.stubGlobal("Deno", { createHttpClient: () => ({}) });
-      await expect(trustCA(ca).dial("wss://127.0.0.1", {})).rejects.toThrow("--cert");
+    it("should give one HTTP client with the CA to fetch and WebSocket", async () => {
+      const client = {};
+      const createHttpClient = vi.fn(() => client);
+      vi.stubGlobal("Deno", { createHttpClient });
+      const fetch = vi.fn(async () => new Response("ok"));
+      vi.stubGlobal("fetch", fetch);
+      const opened = vi.fn();
+      class FakeWebSocket {
+        constructor(url: string, { headers, client }: Record<string, unknown>) {
+          opened(url, { headers, client });
+        }
+      }
+      vi.stubGlobal("WebSocket", FakeWebSocket);
+      const connector = trustCA(ca);
+      const init = { method: "POST", body: new Uint8Array(), headers: {} };
+      await connector.fetch("https://127.0.0.1", init);
+      const headers = { Authorization: "Bearer token" };
+      await connector.dial("wss://127.0.0.1", headers);
+      expect(createHttpClient).toHaveBeenCalledExactlyOnceWith({ caCerts: [ca] });
+      expect(fetch).toHaveBeenCalledWith("https://127.0.0.1", { ...init, client });
+      expect(opened).toHaveBeenCalledWith("wss://127.0.0.1", { headers, client });
     });
 
-    it("should throw in a browser", () => {
-      vi.stubGlobal("process", undefined);
-      expect(() => trustCA(ca)).toThrow("browser");
+    it("should name the minimum version when the WebSocket ignores the CA", async () => {
+      vi.stubGlobal("Deno", { createHttpClient: () => ({}) });
+      const close = vi.fn();
+      class OldWebSocket {
+        close = close;
+      }
+      vi.stubGlobal("WebSocket", OldWebSocket);
+      await expect(trustCA(ca).dial("wss://127.0.0.1", {})).rejects.toThrow(
+        "A stream with a CA certificate needs Deno 2.5.1 or later",
+      );
+      expect(close).toHaveBeenCalledOnce();
     });
   });
 

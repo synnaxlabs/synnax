@@ -60,12 +60,12 @@ var _ = Describe("Check: a data writer that leads its index at each commit", fun
 					)
 					index, data := GenerateChannelKey(), GenerateChannelKey()
 					createWithIndex(ctx, db, index, data, telem.Int64T)
-					iw := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+					iw := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{index},
 						Clock:    index,
 						Start:    10 * telem.SecondTS,
 					}))
-					dw := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+					dw := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{data},
 						Clock:    index,
 						Start:    10 * telem.SecondTS,

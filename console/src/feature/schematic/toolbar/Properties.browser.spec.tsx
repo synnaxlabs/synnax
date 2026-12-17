@@ -145,6 +145,12 @@ const createTankConfig = (): Record<string, unknown> => ({
   strokeColor: fixed(RED),
 });
 
+const createCoilConfig = (): schematic.SymbolNodeConfig =>
+  schematic.symbolNodeConfigZ.parse({
+    variant: "symbol",
+    spec: { type: "builtin", name: "immersion_coil" },
+  });
+
 const retrieveConfig = async (
   key: string,
   nodeKey: string,
@@ -814,6 +820,319 @@ describe("Schematic toolbar Properties", () => {
       expect(screen.getByText("1 of 2")).toBeTruthy();
     });
 
+    it("shows one coverage control and no accessory menu for a single jacket", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["jacket"],
+        createConfig: () => ({ ...createTankConfig(), jacketCoverage: 70 }),
+      });
+      await openTab("Style");
+      expect(await screen.findAllByText("Coverage")).toHaveLength(1);
+      expect(screen.queryByText("Accessories")).toBeNull();
+      const input = getInputByItemLabel(result.container, "Coverage");
+      fireEvent.change(input, { target: { value: "90" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "jacket")).jacketCoverage)
+        .toBe(90);
+    });
+
+    it("adds a jacket through the tank properties and exposes separate coverage", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["tank"],
+        createConfig: createTankConfig,
+      });
+      await openTab("Style");
+      fireEvent.click(await screen.findByRole("button", { name: "Jacket" }));
+      await expect
+        .poll(async () => {
+          const { nodes } = await client.schematics.retrieve(key);
+          return nodes.filter(
+            (n) => n.config.variant === "tank" && n.config.jacketCoverage != null,
+          ).length;
+        })
+        .toBe(1);
+      expect((await retrieveConfig(key, "tank")).jacketCoverage).toBeUndefined();
+    });
+
+    it("keeps tank fields editable with a coil, including the smallest usable size", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["tank"],
+        createConfig: createTankConfig,
+      });
+      await openTab("Style");
+      const coil = await screen.findByRole("button", { name: "Coil" });
+      fireEvent.click(coil);
+      await waitFor(() => expect(coil.hasAttribute("aria-disabled")).toBe(true));
+      for (const [label, value] of [
+        ["Width", "10"],
+        ["Height", "80"],
+      ]) {
+        const input = getInputByItemLabel(result.container, label);
+        fireEvent.change(input, { target: { value } });
+        fireEvent.blur(input);
+      }
+      await expect
+        .poll(async () => await retrieveConfig(key, "tank"))
+        .toMatchObject({ dimensions: { width: 35, height: 80 } });
+      fireEvent.click(await screen.findByRole("button", { name: "Jacket" }));
+      await expect
+        .poll(async () => {
+          const { nodes } = await client.schematics.retrieve(key);
+          return nodes.map((n) => n.config);
+        })
+        .toContainEqual(
+          expect.objectContaining({
+            variant: "tank",
+            jacketCoverage: 75,
+            dimensions: { width: 67, height: 76 },
+          }),
+        );
+    });
+
+    it("disables a coil on a small tank without changing the tank", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["tank"],
+        createConfig: () => ({
+          ...createTankConfig(),
+          dimensions: { width: 30, height: 40 },
+        }),
+      });
+      await openTab("Style");
+      expect(
+        (await screen.findByRole("button", { name: "Coil" })).hasAttribute(
+          "aria-disabled",
+        ),
+      ).toBe(true);
+      expect(await retrieveConfig(key, "tank")).toMatchObject({
+        dimensions: { width: 30, height: 40 },
+      });
+    });
+
+    it("changes only the jackets and coils in a selection with a tank", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["tank", "jacket", "coil"],
+        createConfig: (k) =>
+          k === "tank"
+            ? createTankConfig()
+            : k === "jacket"
+              ? { ...createTankConfig(), jacketCoverage: 60 }
+              : createCoilConfig(),
+      });
+      await openTab("Style");
+      await screen.findByText("Coil");
+      for (const [label, value] of [
+        ["Coverage", "80"],
+        ["Turns", "3"],
+        ["Tube size", "2"],
+      ]) {
+        const input = getInputByItemLabel(result.container, label);
+        fireEvent.change(input, { target: { value } });
+        fireEvent.blur(input);
+      }
+      await expect
+        .poll(async () => await retrieveConfig(key, "jacket"))
+        .toMatchObject({ jacketCoverage: 80 });
+      await expect
+        .poll(async () => await retrieveConfig(key, "coil"))
+        .toMatchObject({ turns: 3, tubeSize: 2 });
+      expect((await retrieveConfig(key, "tank")).jacketCoverage).toBeUndefined();
+    });
+
+    it("limits the probe depth of a scaled transmitter to the width of its pipe", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["a", "b"],
+        sessionState: { selected: ["a"] },
+        edges: [
+          {
+            key: "e",
+            source: { node: "a", param: "1" },
+            target: { node: "b", param: "2" },
+            config: { variant: "pipe", strokeWidth: 1 },
+          },
+        ],
+        createConfig: (k) =>
+          k === "b"
+            ? createValveConfig()
+            : schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                spec: { type: "builtin", name: "temperature_transmitter" },
+                scale: 2,
+              }),
+      });
+      await openTab("Style");
+      await screen.findByText("Probe depth");
+      const input = getInputByItemLabel(result.container, "Probe depth");
+      fireEvent.change(input, { target: { value: "90" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "a")).probeDepth)
+        .toBe(3);
+      expect(input.value).toBe("6");
+    });
+
+    it.each([["coil"], ["coil", "other"], ["coil", "tank"]].map((keys) => [keys]))(
+      "leaves room for one turn in the scale of %j",
+      async (nodeKeys) => {
+        const { key, result } = await renderProperties({
+          nodeKeys,
+          createConfig: (k) => (k === "tank" ? createTankConfig() : createCoilConfig()),
+        });
+        await openTab("Style");
+        await screen.findByText("Scale");
+        const input = getInputByItemLabel(result.container, "Scale");
+        fireEvent.change(input, { target: { value: "5" } });
+        fireEvent.blur(input);
+        await expect
+          .poll(async () => (await retrieveConfig(key, "coil")).scale)
+          .toBe(0.28);
+        await waitFor(() => expect(input.value).toBe("28"));
+      },
+    );
+
+    it("lets a fitted coil change its winding while the tank sets its scale", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["assembly", "tank", "coil"],
+        parents: { tank: "assembly", coil: "assembly" },
+        sessionState: { selected: ["coil"] },
+        createConfig: (key) => {
+          if (key === "assembly") return { variant: "group_box", assembly: true };
+          if (key === "tank")
+            return { ...createTankConfig(), dimensions: { width: 125, height: 160 } };
+          return createCoilConfig();
+        },
+      });
+      await openTab("Style");
+      await screen.findByText("Coil depth");
+      expect(screen.queryByText("Scale")).toBeNull();
+      expect(screen.getByText(/enlarge the tank/)).toBeDefined();
+      const input = getInputByItemLabel(result.container, "Coil depth");
+      fireEvent.change(input, { target: { value: "75" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => await retrieveConfig(key, "coil"))
+        .toMatchObject({
+          coilDepth: 75,
+          scale: 1,
+        });
+    });
+
+    it("scales the ordinary group's coil without rescaling a fitted coil", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["assembly", "tank", "fitted", "group", "loose"],
+        parents: { tank: "assembly", fitted: "assembly", loose: "group" },
+        sessionState: { selected: ["fitted", "loose"] },
+        createConfig: (key) => {
+          if (key === "assembly" || key === "group")
+            return { variant: "group_box", assembly: key === "assembly" };
+          if (key === "tank")
+            return { ...createTankConfig(), dimensions: { width: 125, height: 160 } };
+          return { ...createCoilConfig(), scale: key === "loose" ? 2 : 1 };
+        },
+      });
+      await openTab("Style");
+      await screen.findByText("Scale");
+      const input = getInputByItemLabel(result.container, "Scale");
+      expect(input.value).toBe("200");
+      fireEvent.change(input, { target: { value: "150" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "loose")).scale)
+        .toBe(1.5);
+      expect((await retrieveConfig(key, "fitted")).scale).toBe(1);
+    });
+
+    it("excludes pipe fittings from both scale limits and edits", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["coil", "vent"],
+        createConfig: (k) =>
+          k === "coil"
+            ? createCoilConfig()
+            : schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                spec: { type: "builtin", name: "vent" },
+                scale: 2,
+              }),
+      });
+      await openTab("Style");
+      await screen.findByText("Scale");
+      const input = getInputByItemLabel(result.container, "Scale");
+      expect(input.value).toBe("100");
+      fireEvent.change(input, { target: { value: "5" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "coil")).scale)
+        .toBe(0.28);
+      expect((await retrieveConfig(key, "vent")).scale).toBe(2);
+    });
+
+    it("limits only the coil when scaling a mixed selection in one edit", async () => {
+      const nodeKeys = ["coil", "valve", "tank"];
+      const { key, result } = await renderProperties({
+        nodeKeys,
+        createConfig: (k) =>
+          k === "tank"
+            ? createTankConfig()
+            : k === "valve"
+              ? createValveConfig()
+              : createCoilConfig(),
+      });
+      const scales = async () => {
+        const configs = client.schematics.configsOf(
+          await client.schematics.retrieve(key),
+        );
+        return nodeKeys.map((k) => {
+          const config = configs[k];
+          return "scale" in config ? config.scale : undefined;
+        });
+      };
+      await openTab("Style");
+      await screen.findByText("Scale");
+      const input = getInputByItemLabel(result.container, "Scale");
+      fireEvent.change(input, { target: { value: "10" } });
+      fireEvent.blur(input);
+      await expect.poll(scales).toEqual([0.28, 0.1, undefined]);
+      await waitFor(() =>
+        expect([input.value, input.placeholder]).toEqual(["", "Mixed"]),
+      );
+      await act(async () => {
+        await client.schematics.undo(key);
+      });
+      await expect.poll(scales).toEqual([1, 1, undefined]);
+    });
+
+    it("scrubs mixed shaft lengths by a shared distance and types an exact length", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["a", "b", "v"],
+        createConfig: (k) =>
+          k === "v"
+            ? createValveConfig()
+            : schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                spec: { type: "builtin", name: "agitator" },
+                shaftLength: 50,
+                scale: k === "a" ? 1 : 2,
+              }),
+      });
+      await openTab("Style");
+      const section = (await screen.findByText("Agitator")).closest(
+        ".lyra-form-section",
+      );
+      expect(section?.textContent).toContain("2 of 3");
+      const input = getInputByItemLabel(result.container, "Shaft length");
+      expect(input.placeholder).toBe("Mixed");
+      const shafts = async () =>
+        await Promise.all(
+          ["a", "b", "v"].map(async (k) => (await retrieveConfig(key, k)).shaftLength),
+        );
+      const { release } = dragHandle(input, 15 + 41);
+      release();
+      await expect.poll(shafts).toEqual([60, 55, undefined]);
+      fireEvent.change(input, { target: { value: "79.5" } });
+      fireEvent.blur(input);
+      await expect.poll(shafts).toEqual([80, 40, undefined]);
+      await waitFor(() => expect(input.value).toBe("80"));
+    });
+
     it("applies a symbol scale to every selected symbol", async () => {
       const { key, result } = await renderProperties({ nodeKeys: ["n1", "n2"] });
       await openTab("Style");
@@ -1400,6 +1719,127 @@ describe("Schematic toolbar Properties", () => {
       await screen.findByText("Line style");
       await openTab("Label");
       await screen.findByText("Line label");
+    });
+
+    it("starts local contents at liquid and restores a previous choice", async () => {
+      const { key } = await renderLines({ selected: ["e1"] });
+      await openTab("Style");
+      fireEvent.click(await screen.findByText("Pipe"));
+      fireEvent.click(await screen.findByText("Capillary"));
+      await expect
+        .poll(async () => (await retrieveConfig(key, "e1")).variant)
+        .toBe("capillary");
+      await openTab("Telemetry");
+      fireEvent.click(await screen.findByText("Local"));
+      fireEvent.click(await screen.findByText("Liquid"));
+      fireEvent.click(await screen.findByText("Gas"));
+      fireEvent.click(screen.getByText("Channel"));
+      fireEvent.click(screen.getByText("Local"));
+      await expect
+        .poll(async () => (await retrieveConfig(key, "e1")).states)
+        .toEqual([{ key: "contents", source: { type: "local", value: 1 } }]);
+    });
+
+    it("keeps a bound rate and removes only unsupported states when the type changes", async () => {
+      const rate = schematic.stateBindingZ.parse({
+        key: "rate",
+        source: { type: "local", value: -8 },
+      });
+      const { key } = await renderLines({
+        selected: ["e1"],
+        e1: {
+          states: [
+            rate,
+            schematic.stateBindingZ.parse({
+              key: "contents",
+              source: { type: "local", value: 2 },
+            }),
+          ],
+        },
+      });
+      await openTab("Style");
+      fireEvent.click(await screen.findByText("Pipe"));
+      fireEvent.click(await screen.findByText("Vacuum"));
+      await expect
+        .poll(async () => await retrieveConfig(key, "e1"))
+        .toMatchObject({
+          variant: "vacuum",
+          states: [rate],
+        });
+      expect(screen.queryByText("Color")).toBeNull();
+      await openTab("Telemetry");
+      await screen.findByText("Nominal");
+      expect(screen.queryByText("Contents")).toBeNull();
+    });
+
+    it("sets a mixed nominal rate without replacing either source", async () => {
+      const source = { type: "local" as const, value: -5 };
+      const { key, result } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: {
+          states: [
+            schematic.stateBindingZ.parse({
+              key: "rate",
+              source,
+              bounds: { lower: 0, upper: 10 },
+            }),
+          ],
+        },
+      });
+      await openTab("Telemetry");
+      await screen.findByText("Nominal");
+      const input = getInputByItemLabel(result.container, "Nominal");
+      expect(input.placeholder).toBe("Mixed");
+      fireEvent.change(input, { target: { value: "20" } });
+      fireEvent.blur(input);
+      const bounds = { lower: 0, upper: 20 };
+      await expect
+        .poll(async () => await linesOf(key, "states"))
+        .toEqual([[{ key: "rate", source, bounds }], [{ key: "rate", bounds }]]);
+    });
+
+    it("saves a zero nominal rate on a pump and pipe together", async () => {
+      const { key, result } = await renderLines({
+        selected: ["n1", "e1"],
+        createConfig: () =>
+          schematic.symbolNodeConfigZ.parse({
+            variant: "symbol",
+            spec: { type: "builtin", name: "pump" },
+          }),
+      });
+      await openTab("Telemetry");
+      await screen.findByText("Nominal");
+      const input = getInputByItemLabel(result.container, "Nominal");
+      fireEvent.change(input, { target: { value: "0" } });
+      fireEvent.blur(input);
+      const stopped = [{ key: "rate", bounds: { upper: 0 } }];
+      await expect
+        .poll(async () =>
+          client.schematics.configsOf(await client.schematics.retrieve(key)),
+        )
+        .toMatchObject({
+          n1: { states: stopped },
+          e1: { states: stopped },
+          e2: { states: [] },
+        });
+    });
+
+    it("sets the glow and staleness timeout of all selected lines", async () => {
+      const { key, result } = await renderLines({ selected: ["e1", "e2"] });
+      await openTab("Style");
+      fireEvent.click(await screen.findByText("While changing"));
+      fireEvent.click(await screen.findByText("While flowing"));
+      await expect
+        .poll(async () => await linesOf(key, "glow"))
+        .toEqual(["flowing", "flowing"]);
+      await openTab("Telemetry");
+      await screen.findByText("Timeout");
+      const input = getInputByItemLabel(result.container, "Timeout");
+      fireEvent.change(input, { target: { value: "7s" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => await linesOf(key, "stalenessTimeout"))
+        .toEqual([7e9, 7e9]);
     });
 
     it("sets the type of every selected line and keeps its other fields", async () => {

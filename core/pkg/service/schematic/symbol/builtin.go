@@ -65,15 +65,20 @@ func indicator(name string, enum enumeration.Key) Builtin {
 	return Builtin{Name: name, States: []State{active(enum)}, Commands: []Command{}}
 }
 
+// BuiltinNumber returns a number state with the default bounds for a symbol or line.
+func BuiltinNumber(key, name string) State {
+	return State{Variant: NumberState{
+		BaseState: BaseState{Key: key, Name: name},
+		Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+	}}
+}
+
 // reading returns a built-in whose number state holds the value that it measures, such
 // as a pressure transmitter.
 func reading(name string) Builtin {
 	return Builtin{
-		Name: name,
-		States: []State{{Variant: NumberState{
-			BaseState: BaseState{Key: valueState, Name: "Value"},
-			Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
-		}}},
+		Name:     name,
+		States:   []State{BuiltinNumber(valueState, "Value")},
 		Commands: []Command{},
 	}
 }
@@ -264,7 +269,7 @@ func Builtins() []Builtin {
 		"heat_exchanger_floating_head", "heat_exchanger_kettle", "heat_exchanger_plate",
 		"heat_exchanger_plate_fin", "heat_exchanger_spiral", "heat_exchanger_coil",
 		"heat_exchanger_jacketed", "heat_exchanger_pipe_in_pipe",
-		"heat_exchanger_ambient_vaporizer",
+		"heat_exchanger_ambient_vaporizer", "immersion_coil",
 		"static_mixer", "burst_disc", "flame_arrestor", "flame_arrestor_detonation",
 		"flame_arrestor_explosion", "flame_arrestor_fire_res",
 		"flame_arrestor_fire_res_detonation", "iso_burst_disc", "check_valve",
@@ -281,6 +286,16 @@ func Builtins() []Builtin {
 	for _, name := range slices.Concat(isoStatic, Outlines()) {
 		out = append(out, static(name))
 	}
+	for _, name := range []string{
+		"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
+		"screw_pump", "vacuum_pump", "compressor", "centrifugal_compressor",
+		"ejector_compressor", "liquid_ring_compressor", "roller_vane_compressor",
+		"turbo_compressor",
+	} {
+		b := toggle(name, pump)
+		b.States = append(b.States, BuiltinNumber("rate", "Rate"))
+		out = append(out, b)
+	}
 	for _, group := range []struct {
 		family
 		names []string
@@ -294,10 +309,7 @@ func Builtins() []Builtin {
 			"normally_open_solenoid_valve", "iso_normally_open_solenoid_valve",
 		}},
 		{pump, append([]string{
-			"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
-			"screw_pump", "vacuum_pump", "compressor", "centrifugal_compressor",
-			"ejector_compressor", "liquid_ring_compressor", "roller_vane_compressor",
-			"turbo_compressor", "agitator", "cross_beam_agitator",
+			"agitator", "cross_beam_agitator",
 			"flat_blade_agitator", "helical_agitator", "paddle_agitator",
 			"propeller_agitator", "rotary_mixer", "anchor_agitator",
 			"sawtooth_disperser", "two_impeller_agitator", "side_entry_agitator",

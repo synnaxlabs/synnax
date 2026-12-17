@@ -17,7 +17,10 @@ import { testCoreAddress } from "@/testutil/address";
 import { createSeverableProxy, type SeverableProxy } from "@/testutil/proxy";
 
 /** The root credentials of the test Core. */
-export const TEST_CREDENTIALS = { username: "synnax", password: "seldon" };
+export const TEST_CREDENTIALS = {
+  username: "synnax",
+  password: "synnax-test-password",
+};
 
 /**
  * @returns the params of a client that signs in to the test Core as root.
@@ -429,7 +432,7 @@ export const rejectRequests = (
 /**
  * Fails each request to target, or each request that target matches, with the error, so
  * the Core does not get it. Call it inside a test: the failures end when that test
- * finishes.
+ * finishes. failed returns the count of requests that failed.
  */
 export const failRequests = (
   client: Synnax,
@@ -440,11 +443,16 @@ export const failRequests = (
   const matches = typeof target === "string" ? (t: string) => t === target : target;
   const { unary } = client[field];
   const send = unary.send.bind(unary);
+  let failed = 0;
   const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
-    if (matches(args[0], args[1])) throw error;
+    if (matches(args[0], args[1])) {
+      failed++;
+      throw error;
+    }
     return await send(...args);
   });
   onTestFinished(() => spy.mockRestore());
+  return { failed: () => failed };
 };
 
 /**

@@ -97,7 +97,7 @@ type Channel struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
-	v := validate.New("Channel")
+	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	for i := range c.Operations {
@@ -117,7 +117,7 @@ type CommandStatePair struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CommandStatePair) Validate() error {
-	v := validate.New("CommandStatePair")
+	v := validate.New()
 	v.NonZero("command", c.Command)
 	return v.Error()
 }

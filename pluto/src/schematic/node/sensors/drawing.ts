@@ -12,17 +12,20 @@ import type { location } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
+import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
-type Point = [x: number, y: number];
+type Point = Sketch.Point;
 
 /** TAP is how far an instrument tap stands out of its pipe's wall. */
 const TAP = 9.5;
+const FLANGE = 3;
+export const MOUNT = { pressure: TAP, process: TAP, level: FLANGE };
 /** WELL is how far a thermowell stands out of its pipe's wall. */
 const WELL = 7.5;
-/** TUBE is the outer width of the pipe a sensor on a line draws for when none holds
- * it. */
-const TUBE = 10;
+export const PROBE_TIP = { temperature: Part.WELL_TIP, humidity: 1.7 };
+const MARGIN = 1;
 /** WIRE is the width of a line with no tube, which a current sensor's wire draws at. */
 const WIRE = 2;
 /** TRAVEL is how far a displacement sensor's core moves each way from its middle. */
@@ -57,12 +60,8 @@ const CLOSED = "pluto-sensor__closed";
  * made. */
 const LIGHT = "pluto-sensor__light";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n, part, front: F, dot: ring } = Sketch;
 const rad = (deg: number): number => (deg * Math.PI) / 180;
-
-const ring = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
 
 /** path draws d with attrs, each of which has a leading space. */
 const path = (d: string, attrs: string): string => `<path d="${d}"${attrs} />`;
@@ -73,9 +72,6 @@ const circle = (x: number, y: number, r: number, attrs: string): string =>
 /** solid is the fill and edge of a part painted in look. */
 const solid = (look: Sketch.Steel): string =>
   ` fill="${look.fill}" stroke="${look.edge}" stroke-width="1" stroke-linejoin="round"`;
-
-/** F paints shapes in the sensor's steel. */
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /**
  * stub is a short piece of the body a sensor sits on, from (x0, y0) to (x1, y1). cut
@@ -146,64 +142,28 @@ const square = (y: number): string => {
 
 /** LineKind draws a sensor that stands on a pipe of half width a, along x, with the
  * pipe meeting it at the origin. */
-type LineKind = (a: number) => Sketch.Sketch;
+type LineKind = (a: number, px: number, length?: number) => Sketch.Sketch;
 
-/** impulse draws two impulse tubes through legs, from the pipe's wall up to a
- * transmitter, in the color of the node. Each bore opens into the pipe's. */
-const impulse = (a: number, legs: Point[][]): string => {
-  const walls = legs.map((pts) => Sketch.curve(pts, 3)).join("");
-  const bores = legs
-    .map(([[x], ...rest]) => Sketch.curve([[x, -a + 1.3], ...rest], 3))
-    .join("");
-  return (
-    Sketch.stroke(walls, Sketch.COLOR, 3.4, { cap: "butt", className: TUBE_CLASS }) +
-    Sketch.stroke(bores, Sketch.GROUND, 1.2, { cap: "butt" })
-  );
-};
+const extension = (y: number, mount: number): string =>
+  y < mount ? F({ d: Sketch.plate(-1.6, y, 3.2, mount - y, 0.4).d }) : "";
 
 const LINE = {
   /** pressure draws a transmitter on an instrument tap. */
-  pressure: (a) => {
-    const tap = Part.shapesOf("tap", a);
-    const y = -a - TAP;
+  pressure: (a, px, height = TAP) => {
+    const tap = Part.shapesOf("tap", a, px);
+    const y = -a - height;
     return {
-      shapes: tap.shapes + Sketch.head(0, y, READING),
+      shapes: tap.shapes + extension(y, tap.y0) + Sketch.head(0, y, READING),
       x0: -8,
       x1: 8,
       y0: y - Sketch.HEAD - 0.5,
       y1: a,
     };
   },
-  /**
-   * differential draws a transmitter on two impulse tubes from taps 18 either side of
-   * its center, as the flowmeters' differential pressure kinds do.
-   */
-  differential: (a) => {
-    const [xs, xi] = [18, 6];
-    const y0 = -a - 7;
-    const y1 = y0 - (xs - xi);
-    const yb = y1 - 4;
-    const leg = (s: number): Point[] => [
-      [s * xs, -a + 0.6],
-      [s * xs, y0],
-      [s * xi, y1],
-      [s * xi, yb + 1],
-    ];
-    return {
-      shapes:
-        impulse(a, [leg(-1), leg(1)]) +
-        F(Sketch.plate(-xi - 3.5, yb - 5, 2 * xi + 7, 5, 1)) +
-        Sketch.head(0, yb - 5, READING),
-      x0: -xs - 1.7,
-      x1: xs + 1.7,
-      y0: yb - 5 - Sketch.HEAD - 0.5,
-      y1: a,
-    };
-  },
   /** temperature draws a transmitter on an extension neck and a union, on a
    * thermowell. */
-  temperature: (a) => {
-    const well = Part.shapesOf("well", a);
+  temperature: (a, _, depth) => {
+    const well = Part.well(a, depth == null ? undefined : depth - a);
     const y0 = -a - WELL;
     const top = y0 - 10;
     return {
@@ -215,16 +175,16 @@ const LINE = {
       x0: -8,
       x1: 8,
       y0: top - Sketch.HEAD - 0.5,
-      y1: a,
+      y1: depth == null ? a : Math.max(a, depth - a),
     };
   },
   /**
    * humidity draws a transmitter whose probe passes through a gland into the gas, with
    * a sintered filter at its tip.
    */
-  humidity: (a) => {
+  humidity: (a, _, depth) => {
     const top = -a - 9;
-    const tip = 1.5;
+    const tip = (depth == null ? PROBE_TIP.humidity : depth - a) - 0.2;
     const slots = [4.2, 2.6, 1].map((d) => `M-1.3 ${n(tip - d)}H1.3`).join("");
     return {
       shapes:
@@ -240,11 +200,11 @@ const LINE = {
     };
   },
   /** process draws a switch on an instrument tap. */
-  process: (a) => {
-    const tap = Part.shapesOf("tap", a);
-    const y = -a - TAP;
+  process: (a, px, height = TAP) => {
+    const tap = Part.shapesOf("tap", a, px);
+    const y = -a - height;
     return {
-      shapes: tap.shapes + square(y),
+      shapes: tap.shapes + extension(y, tap.y0) + square(y),
       x0: -8,
       x1: 8,
       y0: y - Sketch.HEAD - 0.5,
@@ -256,18 +216,22 @@ const LINE = {
    * top nozzle, with the pipe meeting it at the center of the flange's seam. Its horn
    * hangs in the pipe.
    */
-  level: (a) => {
+  level: (a, px, height = FLANGE) => {
     const flange = Part.shapesOf("flange", a);
     const mouth = 14;
-    const horn = `M-1.8 3L1.8 3L${n(a - 2.2)} ${mouth}H${n(-a + 2.2)}Z`;
+    const bore = a - Tube.WALL / px;
+    const neck = Math.min(1.8, bore);
+    const lip = bore - 0.7 / px;
+    const horn = `M${n(-neck)} 3L${n(neck)} 3L${n(lip)} ${mouth}H${n(-lip)}Z`;
     return {
       shapes:
         Sketch.group(' transform="rotate(90)"', flange.shapes) +
         F({ d: horn }) +
-        Sketch.head(0, -3, READING),
+        extension(-height, -FLANGE) +
+        Sketch.head(0, -height, READING),
       x0: -Math.max(8, flange.y1),
       x1: Math.max(8, flange.y1),
-      y0: -3 - Sketch.HEAD - 0.5,
+      y0: -height - Sketch.HEAD - 0.5,
       y1: mouth + 0.5,
     };
   },
@@ -800,12 +764,6 @@ const when = (value: number): schematic.symbol.Condition => ({
   values: [value],
 });
 
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
-});
-
 /**
  * looksOf returns the parts and looks of a sensor whose drawing is shapes, width wide.
  * Each part takes the looks of its role: a display fills with the value, an impulse
@@ -885,6 +843,115 @@ const build = (
     ...looksOf(shapes, laid.width),
   });
 
+/** Each impulse tube ends at its own handle. A pipe meets the bend at full width,
+ * then narrows to the tube as the bend turns up. A connection meets the tube as is. */
+export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
+  const [half, xi, shoulder] = [20.7, 6, 3.5];
+  const frame = { dimensions: { width: 2 * half, height: 108 } };
+  // Keep the block and bends clear of the widest pipe at the shortest height.
+  const minHeight = 24;
+  const minSpacing = 34;
+  const size = (config?: schematic.SymbolNodeConfig) => ({
+    height: Math.max(minHeight, config?.mountingHeight ?? 28),
+    spacing: Math.max(minSpacing, config?.portSpacing ?? 2 * half),
+  });
+  const radius = (tube: number | undefined, px: number) =>
+    tube == null ? Tube.DEFAULT_WIDTH / 2 : tube / (2 * px);
+  const dimensions = (
+    config: schematic.SymbolNodeConfig,
+    tubes?: Custom.Tubes,
+  ): Custom.Dimension[] => {
+    const { height, spacing } = size(config);
+    const center = frame.dimensions.height / 2;
+    const a = radius(Custom.widest(tubes), Primitive.resolveScale(config.scale));
+    return [
+      {
+        key: "mountingHeight",
+        label: "Mounting height",
+        value: height,
+        min: minHeight,
+        max: 10000,
+        at: { x: half, y: center - a - height },
+        axis: "y",
+        multiplier: -1,
+      },
+      {
+        key: "portSpacing",
+        label: "Port spacing",
+        value: spacing,
+        min: minSpacing,
+        max: 10000,
+        at: { x: half + spacing / 2, y: center - a - 5 },
+        axis: "x",
+        multiplier: 2,
+      },
+    ];
+  };
+  const draw = (
+    tubes?: Custom.Tubes,
+    scale?: number,
+    config?: schematic.SymbolNodeConfig,
+  ): schematic.symbol.Spec => {
+    const tube = Custom.widest(tubes);
+    const px = Primitive.resolveScale(scale);
+    const a = radius(tube, px);
+    const { height, spacing } = size(config);
+    const edge = spacing / 2;
+    const y = -a - height + 9;
+    const base = y - 4;
+    const { outer, inner } = Tube.impulse(2 * shoulder * px);
+    let legs = "";
+    let walls = "";
+    let bores = "";
+    for (const side of [-1, 1]) {
+      const width = tubes?.get(side < 0 ? "1" : "2");
+      // Extend the straight section, keeping the taper and bends next to the head.
+      const bend = Math.min(half, edge);
+      const x = width == null ? bend - 5.7 : Math.max(11, Math.min(15, bend - 6 / px));
+      const start: Point[] = [];
+      if (width == null) start.push([side * edge, 0], [side * x, 0]);
+      else {
+        const top = -width / (2 * px) - 3;
+        const taper = (half: number, radius: number, overlap: number): string => {
+          const left = n(side * (x - radius / px));
+          const right = n(side * (x + radius / px));
+          const port = n(side * bend);
+          const lap = n(side * (edge + overlap / px));
+          const h = n(half / px);
+          return (
+            `M${lap} ${-h}H${port}Q${right} ${-h} ${right} ${n(top)}` +
+            `v-1H${left}v1Q${left} ${h} ${port} ${h}H${lap}Z`
+          );
+        };
+        // Carry the bore past the wall so antialiasing leaves no seam across the pipe.
+        walls += taper(width / 2, outer / 2, 0.5);
+        bores += taper(width / 2 - Tube.WALL, inner / 2, 1);
+        start.push([side * x, top]);
+      }
+      legs += Sketch.curve(
+        [...start, [side * x, y + x - xi], [side * xi, y], [side * xi, base - 1]],
+        3,
+      );
+    }
+    const shapes =
+      (walls && Sketch.fill(walls, Sketch.COLOR, Custom.SOLID)) +
+      Sketch.stroke(legs, Sketch.COLOR, outer, { cap: "butt", className: TUBE_CLASS }) +
+      (bores && Sketch.fill(bores, Sketch.GROUND)) +
+      Sketch.stroke(legs, Sketch.GROUND, inner, { cap: "butt" }) +
+      F(Sketch.plate(-xi - shoulder, base - 5, 2 * (xi + shoulder), 5, 1)) +
+      Sketch.head(0, base - 5, READING);
+    const sketch = {
+      shapes,
+      x0: MARGIN - edge,
+      x1: edge - MARGIN,
+      y0: base - 5 - Sketch.HEAD - 0.5,
+      y1: tube == null ? outer / (2 * px) : a,
+    };
+    return build(Sketch.layoutOnLine(sketch, ports, MARGIN), shapes, "reading");
+  };
+  return { frame, draw, dimensions };
+};
+
 /**
  * drawOnLine returns a sensor of kind that stands on a pipe of outer width tube. Its
  * drawing centers on the point where the pipe meets it, so the pipe runs under the
@@ -894,10 +961,19 @@ export const drawOnLine = (
   kind: LineKindName,
   ports: readonly Sketch.Port[],
   behavior: Behavior,
-  tube: number = TUBE,
+  tube: number = Tube.DEFAULT_WIDTH,
+  scale?: number,
+  length?: number,
 ): schematic.symbol.Spec => {
-  const sketch = LINE[kind](tube / 2);
-  return build(Sketch.layoutOnLine(sketch, ports, 1), sketch.shapes, behavior);
+  const px = Primitive.resolveScale(scale);
+  const sketch = LINE[kind](tube / (2 * px), px, length);
+  const layout = Sketch.layoutOnLine(sketch, ports, MARGIN);
+  if (kind === "level" && length != null) {
+    // The bottom handle stays below the horn as the head rises above the flange.
+    const half = FLANGE + Sketch.HEAD + 0.5 + MARGIN;
+    layout.handles[0].position = { x: 0.5, y: 0.5 + half / (2 * (MARGIN - sketch.y0)) };
+  }
+  return build(layout, sketch.shapes, behavior);
 };
 
 /** drawFixed returns a sensor of kind, which keeps one size. */

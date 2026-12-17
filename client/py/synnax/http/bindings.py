@@ -114,8 +114,11 @@ def _bind(
     ]
     if any(_value(b) == _value(binding) for b in same):
         return [], list(stored)
+    # The key goes too, as a binding that another write stored after stored was read
+    # can hold it.
+    keys = dict.fromkeys([*(b.key for b in same), binding.key])
     actions: list[server.Action] = [
-        *(server.remove(server.RemovePayload(path=[path], key=b.key)) for b in same),
+        *(server.remove(server.RemovePayload(path=[path], key=k)) for k in keys),
         server.insert(
             server.InsertPayload(path=[path], value=binding.model_dump(mode="json"))
         ),

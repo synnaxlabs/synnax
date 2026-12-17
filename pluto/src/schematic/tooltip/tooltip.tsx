@@ -14,7 +14,7 @@ import { Description } from "@synnaxlabs/lyra/description";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
-import type { Text } from "@synnaxlabs/lyra/text";
+import { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
 import { type destructor, primitive, strings, TimeSpan } from "@synnaxlabs/x";
@@ -32,6 +32,12 @@ import { CSS } from "@/css";
 import type { Node } from "@/schematic/node";
 import { Synnax } from "@/synnax";
 import { LatestSample } from "@/vis/latestSample";
+
+export const ReadoutText = ({ label }: { label: string }): ReactElement => (
+  <Text.Text level="small" variant="numeric" color={11}>
+    {label}
+  </Text.Text>
+);
 
 /**
  * Hides the hover tooltip of a schematic. The schematic gives it, and it returns a

@@ -30,11 +30,8 @@
        symbol drawn smaller than the box it keeps fills its drawing. */
     .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered)) {
         :is(
-            .pluto-symbol-primitive:not(
-                .pluto-tank,
-                :has(> .pluto-custom-drawing__frame)
-            ),
-            .pluto-custom-drawing__frame > svg
+            .pluto-symbol-primitive:not(.pluto-tank, .pluto-grid__bounds ~ *),
+            .pluto-grid__bounds
         ) {
             /* make an inset box shadow to simulate a background */
             box-shadow: 0 0 0 1000px var(--pluto-primary-z-20) inset !important;
@@ -89,8 +86,7 @@
         border: var(--pluto-border-width) solid transparent !important;
     }
 
-    /* A junction is only its tee grip, over the lines. The lines around it stay
-       pressable, and its own handles take no press. */
+    /* A junction's grip leaves its lines pressable. Its own handles take no press. */
     .react-flow__node:has(.pluto-tee) {
         z-index: 7 !important;
         pointer-events: none !important;
@@ -181,6 +177,34 @@
             pointer-events: none;
         }
 
+        /* An unconnected tee has no lines to take the press. */
+        .pluto-junction.pluto-drag-handle {
+            pointer-events: all;
+            cursor: move;
+        }
+
+        /* A line instrument can reserve a second, empty half of its box to center a
+           pipe. Let the pipe and canvas take presses there. */
+        .react-flow__node:has(.pluto-grid__bounds--padded) {
+            pointer-events: none !important;
+
+            .pluto-grid__item:not(:empty),
+            .pluto-grid__item[data-droppable],
+            .pluto-grid__rotate {
+                pointer-events: auto;
+            }
+        }
+
+        .pluto-grid__bounds {
+            pointer-events: auto;
+
+            /* A nearby port has a wider hit area than its dot. Leave the corner
+               grip above it, and keep the port above the edge grips. */
+            .react-flow__resize-control.handle {
+                z-index: 2;
+            }
+        }
+
         & .react-flow__handle {
             display: block !important;
             z-index: 1;
@@ -228,7 +252,7 @@
                     > .pluto-schematic__node--covered,
                     > .pluto-schematic__node--highlighted
                 ),
-                :has(.pluto-custom-drawing__frame)
+                :has(.pluto-grid__bounds)
             ),
         .react-flow__node.selected:not(
                 :has(
@@ -236,8 +260,7 @@
                     > .pluto-schematic__node--highlighted
                 )
             )
-            .pluto-custom-drawing__frame
-            > svg {
+            .pluto-grid__bounds {
             border-radius: var(--pluto-border-radius);
             outline: 1px solid var(--pluto-primary-z-60);
             outline-offset: 2px;
@@ -255,11 +278,10 @@
         /* A symbol or group whose layer is under the pointer. The selection and focus
            rings leave the outline to it. */
         .react-flow__node:has(> .pluto-schematic__node--highlighted):not(
-                :has(.pluto-custom-drawing__frame)
+                :has(.pluto-grid__bounds)
             ),
         .react-flow__node:has(> .pluto-schematic__node--highlighted)
-            .pluto-custom-drawing__frame
-            > svg {
+            .pluto-grid__bounds {
             border-radius: var(--pluto-border-radius);
             outline: 1px solid var(--pluto-primary-z);
             outline-offset: 2px;

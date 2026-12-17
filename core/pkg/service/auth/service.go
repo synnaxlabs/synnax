@@ -10,7 +10,6 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"maps"
 	"runtime/pprof"
@@ -19,6 +18,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
@@ -103,7 +103,7 @@ func (c ServiceConfig) Validate() error {
 // Service logs subjects in and checks the session tokens their requests carry.
 type Service struct {
 	cfg        ServiceConfig
-	table      *gorp.Table[SessionKey, Session]
+	table      *gorp.Table[SessionKey, *Session]
 	indexes    indexes
 	disconnect observe.Disconnect
 	// guard orders Run against Close.
@@ -140,7 +140,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s := &Service{cfg: cfg, indexes: newIndexes()}
 	s.mu.holds = make(map[SessionKey]*hold)
 	s.mu.seen = make(map[SessionKey]telem.TimeStamp)
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[SessionKey, Session]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[SessionKey, *Session]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
@@ -324,8 +324,8 @@ func (s *Service) version(
 }
 
 // current returns true when the session holds the current version of its credential in
-// snap. A session's version never changes after login. A session whose method is off,
-// or whose credential no longer logs in, is never current.
+// snap. A session's version changes only through SetCredentialVersion. A session whose
+// method is off, or whose credential no longer logs in, is never current.
 func (s *Service) current(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -349,7 +349,7 @@ func (s *Service) endHold(key SessionKey) {
 
 func (s *Service) endDeletedHolds(
 	_ context.Context,
-	changes gorp.TxReader[SessionKey, Session],
+	changes gorp.TxReader[SessionKey, *Session],
 ) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -402,7 +402,9 @@ func (s *Service) Accepts(method Method) error {
 
 // LogIn checks the proof with the authenticator for its method and opens a session for
 // the identity it proves. It returns the session and its token, which is shown once. A
-// proof for a method with no authenticator is a validation error.
+// proof for a method with no authenticator is a validation error. It returns
+// [ErrInvalidCredentials] and opens nothing when the credential changes or stops
+// logging in after the check.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
@@ -423,6 +425,18 @@ func (s *Service) LogIn(
 		token   string
 	)
 	if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		// The proof check ran outside the write lock, since a check can be slow.
+		v, err := s.version(ctx, tx, identity.Credential)
+		if errors.Is(err, query.ErrNotFound) ||
+			(err == nil && v != identity.Version) {
+			return errors.Wrap(
+				ErrInvalidCredentials,
+				"the credential changed after its proof",
+			)
+		}
+		if err != nil {
+			return err
+		}
 		session, token, err = s.NewWriter(tx).open(ctx, identity)
 		return err
 	}); err != nil {
@@ -588,24 +602,19 @@ func (s *Service) Sweep(ctx context.Context) error {
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
 // rehash stores and returns the current hash of secret for the session. It leaves the
-// session alone when its hash changed after the check.
+// session alone when its hash changed after the check, and returns [ErrInvalidToken]
+// when the session ended after the check.
 func (s *Service) rehash(
 	ctx context.Context,
 	key SessionKey,
 	checked, secret []byte,
 ) ([]byte, error) {
 	hash := HashSecret(secret)
-	return hash, s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
-			Where(gorp.MatchKeys[SessionKey, Session](key)).
-			Change(func(_ gorp.Context, session Session) Session {
-				if bytes.Equal(session.Hash, checked) {
-					session.Hash = hash
-				}
-				return session
-			}).
-			Exec(ctx, tx)
-	})
+	return hash, Rehasher[SessionKey, *Session]{
+		Table: s.table,
+		Hash:  func(session *Session) *[]byte { return &session.Hash },
+		Gone:  ErrInvalidToken,
+	}.Rehash(ctx, s.cfg.DB, key, checked, hash)
 }
 
 func (s *Service) touch(
@@ -619,16 +628,15 @@ func (s *Service) touch(
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var sessions []Session
 		// a session that ended since the caller read it has no activity to mark
-		if err := s.table.NewRetrieve().
-			Where(gorp.MatchKeys[SessionKey, Session](keys...)).
-			Entries(&sessions).
+		if err := gorp.BindValues(s.table.NewRetrieve().
+			Where(gorp.MatchKeys[SessionKey, *Session](keys...)), &sessions).
 			Exec(ctx, tx); errors.Skip(err, query.ErrNotFound) != nil {
 			return err
 		}
 		for i := range sessions {
 			sessions[i].LastActive = marks[sessions[i].Key]
 		}
-		return s.table.NewCreate().Entries(&sessions).Exec(ctx, tx)
+		return s.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, tx)
 	})
 }
 
@@ -642,7 +650,7 @@ type Writer struct {
 // Delete ends the sessions with the given keys. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...SessionKey) error {
 	return w.svc.table.NewDelete().
-		Where(gorp.MatchKeys[SessionKey, Session](keys...)).
+		Where(gorp.MatchKeys[SessionKey, *Session](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -651,6 +659,26 @@ func (w Writer) RevokeCredential(ctx context.Context, credentials ...uuid.UUID) 
 	return w.svc.table.NewDelete().
 		Where(MatchCredentials(credentials...)(w.svc.NewRetrieve())).
 		Exec(ctx, w.tx)
+}
+
+// SetCredentialVersion keeps every session of the credential open across a change of
+// its secret to version.
+func (w Writer) SetCredentialVersion(
+	ctx context.Context,
+	credential uuid.UUID,
+	version telem.TimeStamp,
+) error {
+	var sessions []Session
+	if err := w.svc.NewRetrieve().
+		Where(MatchCredentials(credential)).
+		Entries(&sessions).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	for i := range sessions {
+		sessions[i].CredentialVersion = version
+	}
+	return w.svc.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, w.tx)
 }
 
 // Open opens a session for the subject on the credential at its version in tx, and

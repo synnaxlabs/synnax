@@ -11,73 +11,44 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
-import type { Custom } from "@/schematic/node/common/custom";
-import { Primitive } from "@/schematic/node/common/primitive";
-import {
-  type Behavior,
-  draw,
-  type KindName,
-} from "@/schematic/node/exchangers/drawing";
+import { Sketch } from "@/schematic/node/common/sketch";
+import { coil, sized } from "@/schematic/node/exchangers/drawing";
 
-/** Exchanger is the kind an exchanger draws and what it shows. */
-type Exchanger = readonly [kind: KindName, behavior: Behavior];
+const { px } = Sketch;
 
-/**
- * OLD maps the name of each exchanger that drew before this family to the kind it
- * draws, and the size of the box it had then, in the units of built-in drawings. Each
- * keeps its handles and that box, with its center where the middle of the box was.
- */
-const OLD = {
-  heat_exchanger_general: ["general", 66, 66],
-  heat_exchanger_m: ["uTube", 66, 66],
-  heat_exchanger_straight_tube: ["fixedTubeSheet", 199, 48],
-} as const satisfies Record<
-  string,
-  readonly [kind: KindName, width: number, height: number]
->;
+/** SIZED fits the pipes and keeps each exchanger in its original frame. */
+export const SIZED = {
+  heat_exchanger_m: sized("uTube", { width: px(66), height: px(66) }),
+  heat_exchanger_straight_tube: sized("fixedTubeSheet", {
+    width: px(199),
+    height: px(48),
+  }),
+  heat_exchanger_floating_head: sized("floatingHead"),
+  heat_exchanger_kettle: sized("kettle"),
+  heat_exchanger_plate: sized("plates"),
+  heat_exchanger_plate_fin: sized("plateFin"),
+  heat_exchanger_jacketed: sized("jacketed"),
+  heat_exchanger_pipe_in_pipe: sized("pipeInPipe"),
+  heat_exchanger_air_cooled: sized("airCooled"),
+  heat_exchanger_ambient_vaporizer: sized("vaporizer"),
+  heat_exchanger_general: sized("general", { width: px(66), height: px(66) }),
+  heat_exchanger_spiral: sized("spiral"),
+  heat_exchanger_coil: sized("bath"),
+};
 
-/** NEW maps the name of each exchanger that this family adds to the kind it draws and
- * what it shows. */
-const NEW = {
-  heat_exchanger_floating_head: ["floatingHead", "still"],
-  heat_exchanger_kettle: ["kettle", "still"],
-  heat_exchanger_plate: ["plates", "still"],
-  heat_exchanger_plate_fin: ["plateFin", "still"],
-  heat_exchanger_spiral: ["spiral", "still"],
-  heat_exchanger_coil: ["bath", "still"],
-  heat_exchanger_jacketed: ["jacketed", "still"],
-  heat_exchanger_pipe_in_pipe: ["pipeInPipe", "still"],
-  heat_exchanger_air_cooled: ["airCooled", "machine"],
-  heat_exchanger_ambient_vaporizer: ["vaporizer", "still"],
-} as const satisfies Record<string, Exchanger>;
-
-/** FIXED_ENDS holds the exchangers that flange their own ports, so the pipes on them
- * draw no ends look. */
-export const FIXED_ENDS: ReadonlySet<string> = new Set<keyof typeof NEW>([
+/** FIXED_ENDS holds exchangers that flange their own ports. */
+export const FIXED_ENDS: ReadonlySet<string> = new Set<keyof typeof SIZED>([
   "heat_exchanger_plate",
 ]);
 
-const px = (units: number): number =>
-  Math.round(units * Primitive.BASE_SCALE * 100) / 100;
-
 /** BUILTINS maps the name of each built-in heat exchanger to its spec. */
 export const BUILTINS: Record<
-  keyof typeof OLD | keyof typeof NEW,
+  keyof typeof SIZED | "immersion_coil",
   schematic.symbol.Spec
 > = {
-  ...record.map(OLD, ([kind]) => draw(kind, "still", true)),
-  ...record.map(NEW, ([kind, behavior]: Exchanger) => draw(kind, behavior)),
+  ...record.map(SIZED, (s) => s.draw()),
+  immersion_coil: coil(),
 };
-
-/** SIZED maps the name of each exchanger that drew before this family to how it draws
- * inside the box it had then. */
-export const SIZED: Record<keyof typeof OLD, Custom.Sized> = record.map(
-  OLD,
-  ([, width, height], name) => ({
-    frame: { dimensions: { width: px(width), height: px(height) } },
-    draw: () => BUILTINS[name],
-  }),
-);
 
 /** NAMES maps the name of each built-in heat exchanger to its names. */
 export const NAMES = {
@@ -96,6 +67,7 @@ export const NAMES = {
   heat_exchanger_plate_fin: { name: "Plate fin", label: "Plate fin heat exchanger" },
   heat_exchanger_spiral: { name: "Spiral", label: "Spiral heat exchanger" },
   heat_exchanger_coil: { name: "Coil in a bath", label: "Coil heat exchanger" },
+  immersion_coil: { name: "Immersion coil", label: "Immersion coil" },
   heat_exchanger_jacketed: { name: "Jacketed vessel", label: "Jacketed vessel" },
   heat_exchanger_pipe_in_pipe: {
     name: "Pipe in pipe",

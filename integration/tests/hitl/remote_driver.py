@@ -89,14 +89,21 @@ class RemoteDriver(ABC):
     def prepare_binary(self) -> None:
         """Prepares the copied Driver, at `$HOME/hitl/synnax-driver`, to start."""
 
+    def core_address(self) -> tuple[str, int]:
+        """Returns the host and port that the Driver dials to reach the Core."""
+        conn = self._case.synnax_connection
+        return conn.server_address, conn.port
+
     def start(self) -> None:
         """Starts the Driver in the background with the state from the last start."""
         conn = self._case.synnax_connection
+        host, port = self.core_address()
         self.started = True
         # Only the Driver runs in the background, so the session ends and $! is its PID.
         self.ssh(
             f"cd {_DIR} && {{ nohup ./synnax-driver start {self.start_args} "
-            f"--standalone --host {conn.server_address} --port {conn.port} "
+            f"--standalone --host {host} --port {port} "
+            f"--insecure {str(not conn.secure).lower()} "
             f"--username {conn.username} --password {conn.password} "
             f"--state-file {_DIR}/state.json --disable-stdin-stop "
             f">> driver.log 2>&1 < /dev/null & echo $! > driver.pid; }}"
@@ -146,7 +153,11 @@ class RemoteDriver(ABC):
         while log.exists():
             attempt += 1
             log = results_dir / f"{self.rack_name}-driver-{attempt}.log"
-        self._scp([f"{self.host}:hitl/driver.log", str(log)])
+        self.fetch("hitl/driver.log", log)
+
+    def fetch(self, source: str, dest: pathlib.Path) -> None:
+        """Copies source, a path from the home directory of the machine, to dest."""
+        self._scp([f"{self.host}:{source}", str(dest)])
 
     def ssh(self, command: str) -> str:
         """Runs a shell command on the machine and returns its output.

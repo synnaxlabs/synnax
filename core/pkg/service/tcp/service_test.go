@@ -24,7 +24,7 @@ var _ = bustestutil.DescribeService(
 	func(
 		ctx context.Context,
 		s bustestutil.Services,
-	) *bus.Service[tcp.ReadConfig, tcp.WriteConfig] {
+	) *bus.Service[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig] {
 		return MustOpen(tcp.OpenService(ctx, tcp.ServiceConfig{
 			DB:      s.DB,
 			Channel: s.Channel,

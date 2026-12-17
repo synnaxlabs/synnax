@@ -92,7 +92,7 @@ const setConfig = (
   config: CellConfig,
 ): CellConfig | undefined => {
   for (const row of state.rows) {
-    const i = row.cells.findIndex((c) => c.key === key);
+    const i = findIndex(row.cells, key);
     if (i === -1) continue;
     const prev = actions.snapshotDraft(row.cells[i].config);
     row.cells[i].config = config;
@@ -254,8 +254,7 @@ const handlers: Handlers = {
     }
     const fullRowIdx: number[] = [];
     for (const [rowIdx, tally] of rowTally)
-      if (tally > 0 && tally === state.rows[rowIdx].cells.length)
-        fullRowIdx.push(rowIdx);
+      if (tally === state.rows[rowIdx].cells.length) fullRowIdx.push(rowIdx);
     fullRowIdx.sort((a, b) => a - b);
     const fullColIdx: number[] = [];
     for (const [colIdx, tally] of colTally)

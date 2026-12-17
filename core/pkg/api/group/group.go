@@ -156,9 +156,7 @@ func (s *Service) Create(
 	return CreateResponse(req), nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single group. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single group.
 type DispatchRequest = actions.DispatchRequest[group.Key, group.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

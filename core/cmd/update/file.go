@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/version"
@@ -62,9 +63,9 @@ func fromFile(ctx context.Context, w io.Writer, file string, timeout time.Durati
 type current struct {
 	binary  string
 	version string
-	// backups holds the backups of the data of the Core service, or is nil when no
-	// service runs the Core.
-	backups *storage.Backups
+	// data is the data directory of the Core service, or is empty when no service runs
+	// the Core.
+	data string
 }
 
 // check returns the installed Core when it can update to Core to. It returns false,
@@ -98,17 +99,13 @@ func check(
 		}
 		return cur, true, nil
 	}
-	if cur.backups, err = storage.NewBackups(
-		storage.BackupsConfig{Dirname: inst.Data},
-	); err != nil {
-		return current{}, false, errors.Wrapf(
+	cur.data = inst.Data
+	state, err := updateState(cur.data, to)
+	if err != nil {
+		return current{}, false, errors.Wrap(
 			err,
 			"failed to open the data of the Core service",
 		)
-	}
-	state, err := cur.backups.UpdateState(to)
-	if err != nil {
-		return current{}, false, err
 	}
 	switch {
 	case state == storage.UpdateUndone:
@@ -148,7 +145,7 @@ func (c current) apply(
 		to,
 		c.binary,
 	)
-	if c.backups == nil {
+	if c.data == "" {
 		if err := replace(c.binary, staged); err != nil {
 			return err
 		}
@@ -162,9 +159,15 @@ func (c current) apply(
 	if err := c.replaceService(w, staged, to, replaced); err != nil {
 		return err
 	}
-	state, err := waitForUpdate(ctx, c.backups, to, timeout)
+	state, err := waitForUpdate(ctx, c.data, to, timeout)
 	if err != nil {
-		return err
+		return errors.Wrapf(
+			err,
+			"installed Core %s, but did not see the end of its update. If the Core "+
+				"undoes the update, run `synnax update undo` to put back Core %s",
+			to,
+			c.version,
+		)
 	}
 	switch state {
 	case storage.UpdateCommitted:
@@ -313,33 +316,57 @@ func replace(binary, staged string) error {
 	return nil
 }
 
+// updateState returns the state of the update of the data in dir to version.
+func updateState(dir, version string) (state storage.UpdateState, err error) {
+	err = withBackups(
+		alamos.Instrumentation{},
+		dir,
+		func(b *storage.Backups) (err error) {
+			state, err = b.UpdateState(version)
+			return err
+		},
+	)
+	if err != nil {
+		return 0, err
+	}
+	return state, nil
+}
+
 // waitForUpdate waits up to timeout for the Core to commit or undo the update of the
-// data to version. When the timeout passes first, it returns the last state.
+// data in dir to version. When the timeout passes first, it returns the last state.
 func waitForUpdate(
 	ctx context.Context,
-	backups *storage.Backups,
-	version string,
+	dir, version string,
 	timeout time.Duration,
-) (storage.UpdateState, error) {
-	deadline := time.After(timeout)
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
-	for {
-		state, err := backups.UpdateState(version)
-		if err != nil {
-			return 0, err
-		}
-		if state == storage.UpdateCommitted || state == storage.UpdateUndone {
-			return state, nil
-		}
-		select {
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		case <-deadline:
-			return state, nil
-		case <-ticker.C:
-		}
+) (state storage.UpdateState, err error) {
+	err = withBackups(
+		alamos.Instrumentation{},
+		dir,
+		func(b *storage.Backups) error {
+			deadline := time.After(timeout)
+			ticker := time.NewTicker(pollInterval)
+			defer ticker.Stop()
+			for {
+				if state, err = b.UpdateState(version); err != nil {
+					return err
+				}
+				if state == storage.UpdateCommitted || state == storage.UpdateUndone {
+					return nil
+				}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-deadline:
+					return nil
+				case <-ticker.C:
+				}
+			}
+		},
+	)
+	if err != nil {
+		return 0, err
 	}
+	return state, nil
 }
 
 // putBackOld swaps binary with the binary that an update replaced, when that binary is

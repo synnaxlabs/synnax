@@ -339,7 +339,7 @@ var _ = Describe("Variable-length channel", func() {
 							iw.WriteUnless(ctx, telem.NewSeriesV("sampleF"), nil),
 						)
 						MustSucceed(iw.Commit(ctx))
-						Expect(iw.Close()).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 
 						rec.Reset()
 						frame := MustSucceed(
@@ -399,7 +399,7 @@ var _ = Describe("Variable-length channel", func() {
 							iw.WriteUnless(ctx, telem.NewSeriesV("d", "e"), nil),
 						)
 						MustSucceed(iw.Commit(ctx))
-						Expect(iw.Close()).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 
 						rec.Reset()
 						frame := MustSucceed(
@@ -463,7 +463,7 @@ var _ = Describe("Variable-length channel", func() {
 							iw.WriteUnless(ctx, telem.NewSeriesV("d", "e"), nil),
 						)
 						MustSucceed(iw.Commit(ctx))
-						Expect(iw.Close()).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 
 						// Sub-range read of the first four samples. The iterator view
 						// ends inside the domain, so approximateEnd resolves endSample
@@ -504,7 +504,7 @@ var _ = Describe("Variable-length channel", func() {
 						)
 						Expect(a2.SampleIndex()).To(Equal(uint32(2)))
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					},
 				)
 				It("Should reject writes with wrong data type", func(ctx SpecContext) {
@@ -515,7 +515,7 @@ var _ = Describe("Variable-length channel", func() {
 						w.WriteUnless(ctx, telem.NewSeriesV[int64](1, 2, 3), nil),
 					).Error().
 						To(MatchError(validate.ErrValidation))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 			})
 
@@ -554,8 +554,8 @@ var _ = Describe("Variable-length channel", func() {
 						)
 						Expect(a2.SampleIndex()).To(Equal(uint32(3)))
 						MustSucceed(w2.Commit(ctx))
-						Expect(w2.Close()).To(Succeed())
-						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
 
 						rec.Reset()
 						frame := MustSucceed(
@@ -614,8 +614,8 @@ var _ = Describe("Variable-length channel", func() {
 						)
 						Expect(a.SampleIndex()).To(Equal(uint32(2)))
 						MustSucceed(w2.Commit(ctx))
-						Expect(w2.Close()).To(Succeed())
-						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
 
 						frame := MustSucceed(
 							ReadUnary(
@@ -659,7 +659,7 @@ var _ = Describe("Variable-length channel", func() {
 							w2.WriteUnless(ctx, telem.NewSeriesV("c", "d"), nil),
 						)
 						MustSucceed(w2.Commit(ctx))
-						Expect(w2.Close()).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
 
 						// w1 regains control. Its next write must continue from
 						// the post-handoff cumulative count, not reset back to its
@@ -669,7 +669,7 @@ var _ = Describe("Variable-length channel", func() {
 						)
 						Expect(a.SampleIndex()).To(Equal(uint32(4)))
 						MustSucceed(w1.Commit(ctx))
-						Expect(w1.Close()).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
 
 						frame := MustSucceed(
 							ReadUnary(

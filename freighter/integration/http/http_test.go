@@ -11,7 +11,6 @@ package http_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json/v2"
 	"io"
 	"net/http"
@@ -312,12 +311,10 @@ type wsMessage struct {
 
 var _ = Describe("Test error over a stream", func() {
 	It("Should decode the test error a client closes with", func(ctx SpecContext) {
-		life, endStreams := context.WithCancel(ctx)
-		srv := httptest.NewServer(MustSucceed(ihttp.New(life)))
-		DeferCleanup(func() {
-			endStreams()
-			srv.Close()
-		})
+		app := MustSucceed(ihttp.New(ctx))
+		StartRun(app.Run)
+		srv := httptest.NewServer(app)
+		DeferCleanup(srv.Close)
 		conn, res := MustSucceed2(websocket.DefaultDialer.DialContext(
 			ctx,
 			"ws://"+srv.Listener.Addr().String()+"/stream/echo",

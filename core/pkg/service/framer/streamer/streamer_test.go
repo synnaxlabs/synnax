@@ -132,6 +132,41 @@ var _ = Describe("Streamer", Ordered, func() {
 			),
 		)
 
+		DescribeTable("ThrottleRate",
+			func(ctx SpecContext, rate telem.Rate, msg string) {
+				cfg := streamer.Config{ThrottleRate: rate}
+				if msg == "" {
+					MustSucceed(streamerSvc.New(ctx, cfg))
+					return
+				}
+				Expect(streamerSvc.New(ctx, cfg)).Error().To(MatchError(msg))
+			},
+			Entry("zero disables throttling", telem.Rate(0), ""),
+			Entry(
+				"a negative rate is rejected",
+				telem.Rate(-1),
+				"throttle_rate: must be greater than or equal to 0",
+			),
+			Entry("a rate with a 1ns period is accepted", telem.Rate(1e9), ""),
+			Entry(
+				"a rate above 1 GHz is rejected",
+				telem.Rate(2e9),
+				"throttle_rate: must be less than or equal to 1e+09",
+			),
+			Entry(
+				"a rate with a zero period is rejected",
+				telem.Rate(1e10),
+				"throttle_rate: must be less than or equal to 1e+09",
+			),
+			Entry(
+				"a rate with a period above the largest time span is rejected",
+				telem.Rate(1e-11),
+				"throttle_rate: must have a period of at most "+
+					telem.TimeSpanMax.String(),
+			),
+			Entry("a rate with a long period is accepted", telem.Rate(1e-9), ""),
+		)
+
 		It("Should refuse an untimed key that the streamer does not request", func(
 			ctx SpecContext,
 		) {
@@ -139,6 +174,27 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:        channel.Keys{1},
 				UntimedKeys: channel.Keys{1, 2},
 			})).Error().To(MatchError("untimed_keys: channel 2 is not requested"))
+		})
+
+		DescribeTable("Should accept untimed keys that the streamer requests",
+			func(keys, untimed channel.Keys) {
+				Expect(streamer.Config{Keys: keys, UntimedKeys: untimed}.Validate()).
+					To(Succeed())
+			},
+			Entry("no untimed keys", channel.Keys{1, 2}, nil),
+			Entry("no keys and no untimed keys", nil, nil),
+			Entry("a requested key", channel.Keys{1, 2}, channel.Keys{2}),
+			Entry("a requested key twice", channel.Keys{1, 2}, channel.Keys{2, 2}),
+			Entry(
+				"every key of a request that repeats a key",
+				channel.Keys{1, 1, 2},
+				channel.Keys{1, 2},
+			),
+		)
+
+		It("Should refuse an untimed key of a streamer that requests no keys", func() {
+			Expect(streamer.Config{UntimedKeys: channel.Keys{1}}.Validate()).
+				To(MatchError("untimed_keys: channel 1 is not requested"))
 		})
 
 		It(
@@ -151,9 +207,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, ch)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, ch)
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:        channel.Keys{ch.Key()},
 					SendOpenAck: true,
@@ -182,9 +236,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -217,9 +269,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, ch)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, ch)
 				keys := []channel.Key{ch.Key()}
 				cfg.SendOpenAck = true
 				s := MustSucceed(streamerSvc.New(ctx, cfg))
@@ -274,9 +324,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
 				Keys:           []channel.Key{ch.Key()},
@@ -504,25 +552,19 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, indexCh)
 			dataCh1 = &channel.Channel{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh1)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, dataCh1)
 			dataCh2 = &channel.Channel{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh2)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, dataCh2)
 		})
 
 		It("Should receive calculated values", func(ctx SpecContext) {
@@ -627,33 +669,25 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, idxA)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, idxA)
 				idxB := &channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, idxB)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, idxB)
 				dataA := &channel.Channel{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					LocalIndex: idxA.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataA)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, dataA)
 				dataB := &channel.Channel{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					LocalIndex: idxB.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataB)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, dataB)
 
 				calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
@@ -672,6 +706,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Start:          telem.SecondTS,
 					Keys:           keysB,
 					ControlSubject: testSubject,
+					Sync:           new(true),
 				}))
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -684,21 +719,22 @@ var _ = Describe("Streamer", Ordered, func() {
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
 
-				// Writer A sends [idxA, dataA] — not enough inputs to compute
-				Expect(wA.Write(frame.NewMulti(
-					keysA,
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV[float32](10, 20, 30),
-					},
-				))).To(BeTrue())
-
-				// Writer B sends [idxB, dataB] — now both inputs available
+				// dataA is the primary input, and a live join drops a primary stamp
+				// with no dataB sample. wB waits for its write, so dataB is stored
+				// before the frame of dataA.
 				Expect(wB.Write(frame.NewMulti(
 					keysB,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2, 3),
 						telem.NewSeriesV[float32](1, 2, 3),
+					},
+				))).To(BeTrue())
+
+				Expect(wA.Write(frame.NewMulti(
+					keysA,
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 2, 3),
+						telem.NewSeriesV[float32](10, 20, 30),
 					},
 				))).To(BeTrue())
 
@@ -768,9 +804,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &base)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, &base)
 				return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
@@ -820,9 +854,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -860,9 +892,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, ch)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, ch)
 				keys := []channel.Key{ch.Key()}
 				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:          telem.Now(),
@@ -906,27 +936,21 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, indexCh)
 
 				dataCh1 := &channel.Channel{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh1)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, dataCh1)
 
 				dataCh2 := &channel.Channel{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh2)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, dataCh2)
 
 				calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:     UniqueChannelName(),
@@ -999,17 +1023,13 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, indexCh)
 			dataCh := &channel.Channel{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, dataCh)
 			total := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
@@ -1101,9 +1121,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -1174,9 +1192,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -1215,9 +1231,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:         []channel.Key{ch.Key()},
 				ThrottleRate: telem.Rate(5),
@@ -1242,9 +1256,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -1282,9 +1294,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
