@@ -368,8 +368,9 @@ func (s *Service) verifierFor(hash []byte) (verifier, bool) {
 }
 
 // rehash leaves the record alone when its stored ciphertext changed after the check.
-// Each seal uses a random nonce, so a new hash of the same password changes it too. The
-// caller holds a hash slot.
+// Each seal uses a random nonce, so a new hash of the same password changes it too.
+// It returns auth.ErrInvalidCredentials when the record was deleted after the check.
+// The caller holds a hash slot.
 func (s *Service) rehash(
 	ctx context.Context,
 	key Key,
@@ -382,7 +383,7 @@ func (s *Service) rehash(
 	}
 	sealed := s.seal(key, hash)
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
+		err := s.table.NewUpdate().
 			Where(gorp.MatchKeys[Key, *Password](key)).
 			Change(func(_ gorp.Context, p *Password) *Password {
 				if bytes.Equal(p.Hash, checked) {
@@ -391,5 +392,9 @@ func (s *Service) rehash(
 				return p
 			}).
 			Exec(ctx, tx)
+		if errors.Is(err, query.ErrNotFound) {
+			return auth.ErrInvalidCredentials
+		}
+		return err
 	})
 }

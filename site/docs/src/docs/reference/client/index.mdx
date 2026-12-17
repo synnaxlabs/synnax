@@ -170,12 +170,12 @@ in the fourth column. The last column shows where the tests connect to a Core:
 | Platform                 | System version      | Each pull request                  | Nightly                                   | With a Core |
 | ------------------------ | ------------------- | ---------------------------------- | ----------------------------------------- | ----------- |
 | Linux x86_64             | glibc 2.27 or later | Python 3.13, 3.14, 3.14t, and 3.15 | Python 3.15t                              | Yes         |
-| Linux aarch64            | glibc 2.27 or later | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | No          |
+| Linux aarch64            | glibc 2.27 or later | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
 | Linux x86_64 and aarch64 | musl 1.2 or later   | Python 3.13 and 3.15               | None                                      | No          |
 | macOS on Apple silicon   | 11 or later         | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
-| macOS on Intel           | 10.15 or later      | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | No          |
+| macOS on Intel           | 10.15 or later      | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
 | Windows x64              |                     | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
-| Windows ARM64            |                     | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | No          |
+| Windows ARM64            |                     | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
 
 The musl test is a short check on Alpine Linux that installs the client, and it does not
 run for a change to only the Core.
@@ -250,10 +250,10 @@ client on an Intel Mac.
 | Platform               | Each pull request                                                            | Nightly                                               | With a Core                   |
 | ---------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------- |
 | Linux x64              | Node.js 22, 24, and 26, Deno, Bun, Electron, three browsers, and web workers | The latest Deno, Bun, and Electron                    | All except Electron           |
-| Linux ARM64            | None                                                                         | Node.js 26 and three browsers                         | None                          |
+| Linux ARM64            | None                                                                         | Node.js 26 and three browsers                         | Node.js 26 and three browsers |
 | macOS on Apple silicon | None                                                                         | Node.js 22, 24, and 26, Deno, Bun, and three browsers | Node.js 26 and three browsers |
 | Windows x64            | None                                                                         | Node.js 22, 24, and 26, Deno, Bun, and three browsers | Node.js 26 and three browsers |
-| Windows ARM64          | None                                                                         | Node.js 26 and three browsers                         | None                          |
+| Windows ARM64          | None                                                                         | Node.js 26 and three browsers                         | Node.js 26 and three browsers |
 
 The Node.js tests include the oldest supported releases, 22.20 and 24.5. The Electron
 test on each pull request uses Electron 39. The browsers are Chromium, Firefox, and
