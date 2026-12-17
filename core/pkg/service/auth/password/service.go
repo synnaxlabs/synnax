@@ -137,12 +137,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		indexes: newIndexes(),
 		slots:   make(chan struct{}, cfg.MaxConcurrentHashes),
 	}
-	if s.current, s.accepted, s.pads, err = hashers(
-		*cfg.FIPS,
-		*cfg.WeakHashes,
-	); err != nil {
-		return nil, err
-	}
+	s.current, s.accepted, s.pads = hashers(*cfg.FIPS, *cfg.WeakHashes)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Password]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
@@ -289,17 +284,21 @@ func (s *Service) check(hash []byte, creds auth.PasswordProof) (verifier, error)
 // only when a check fails for a reason other than a wrong password.
 func (s *Service) checkPads(checked verifier, plaintext string) error {
 	_, checkedArgon2id := checked.(argon2idVerifier)
+	var errs error
 	for _, p := range s.pads {
 		_, padArgon2id := p.verifier.(argon2idVerifier)
 		if checked != nil && padArgon2id == checkedArgon2id {
 			continue
 		}
-		err := p.verify(p.dummy, plaintext)
-		if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
-			return err
+		// A dummy check returns nil when plaintext is the dummy's own plaintext.
+		if err := p.verify(p.dummy, plaintext); !errors.Is(
+			err,
+			auth.ErrInvalidCredentials,
+		) {
+			errs = errors.Combine(errs, err)
 		}
 	}
-	return nil
+	return errs
 }
 
 // seal encrypts hash for the password with key.
@@ -343,8 +342,7 @@ func (s *Service) Hash(plaintext string) (Hash, error) {
 	if plaintext == "" {
 		return Hash{}, errors.Wrap(validate.ErrValidation, "password: required")
 	}
-	value, err := s.current.hash(plaintext)
-	return Hash{value: value}, err
+	return Hash{value: s.current.hash(plaintext)}, nil
 }
 
 // HashProven checks proof against the stored passwords, then hashes plaintext. A write
@@ -408,11 +406,7 @@ func (s *Service) rehash(
 	checked []byte,
 	plaintext string,
 ) error {
-	hash, err := s.current.hash(plaintext)
-	if err != nil {
-		return err
-	}
-	sealed := s.seal(key, hash)
+	sealed := s.seal(key, s.current.hash(plaintext))
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		err := s.table.NewUpdate().
 			Where(gorp.MatchKeys[Key, *Password](key)).

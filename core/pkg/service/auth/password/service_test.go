@@ -281,6 +281,18 @@ var _ = Describe("Service", func() {
 			Entry("pbkdf2 with bad parameters", "$pbkdf2-sha256$i=x$AAAA$AAAA"),
 			Entry("bcrypt with a bad body", "$2a$garbage"),
 		)
+		It(
+			"Should reject the plaintext of the dummy hashes as a wrong password",
+			func(ctx SpecContext) {
+				bob := subject()
+				name := uuid.New().String()
+				createHash(ctx, db, bob, name, argon2idHash(8, 1))
+				for _, user := range []string{username, name, "nobody"} {
+					Expect(svc.Authenticate(ctx, proof(user, "dummy"))).Error().
+						To(MatchError(auth.ErrInvalidCredentials))
+				}
+			},
+		)
 		DescribeTable(
 			"Should reject a wrong password and keep the hash of each algorithm",
 			func(ctx SpecContext, stored func() []byte) {

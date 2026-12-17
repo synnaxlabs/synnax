@@ -39,7 +39,7 @@ type verifier interface {
 
 type hasher interface {
 	verifier
-	hash(plaintext string) ([]byte, error)
+	hash(plaintext string) []byte
 	// weaker returns true when hash, which the hasher made, has fewer iterations than
 	// the hashes the hasher makes now.
 	weaker(hash []byte) bool
@@ -47,10 +47,11 @@ type hasher interface {
 
 const saltLen = 16
 
-func salt() ([]byte, error) {
+// salt returns a random salt. crypto/rand.Read never returns an error.
+func salt() []byte {
 	s := make([]byte, saltLen)
-	_, err := rand.Read(s)
-	return s, err
+	_, _ = rand.Read(s)
+	return s
 }
 
 var b64 = base64.RawStdEncoding
@@ -88,11 +89,8 @@ type argon2idVerifier struct{}
 const argon2idTag = "$argon2id$"
 
 // argon2idHash hashes plaintext with Argon2id, one thread, and a 32-byte output.
-func argon2idHash(plaintext string, memory, time uint32) ([]byte, error) {
-	s, err := salt()
-	if err != nil {
-		return nil, err
-	}
+func argon2idHash(plaintext string, memory, time uint32) []byte {
+	s := salt()
 	key := argon2.IDKey([]byte(plaintext), s, time, memory, 1, 32)
 	return fmt.Appendf(nil,
 		"%sv=%d$m=%d,t=%d,p=1$%s$%s",
@@ -102,7 +100,7 @@ func argon2idHash(plaintext string, memory, time uint32) ([]byte, error) {
 		time,
 		b64.EncodeToString(s),
 		b64.EncodeToString(key),
-	), nil
+	)
 }
 
 // argon2idParams reads the memory, time, and threads of an Argon2id hash.
@@ -171,14 +169,13 @@ var owaspPBKDF2SHA256 = pbkdf2Hasher{
 	iterations: 600_000,
 }
 
-func (p pbkdf2Hasher) hash(plaintext string) ([]byte, error) {
-	s, err := salt()
-	if err != nil {
-		return nil, err
-	}
+// hash panics when PBKDF2 refuses the hasher's key length, salt length, or HMAC hash.
+// These are constants that PBKDF2 accepts in both modes, so a panic is a bug.
+func (p pbkdf2Hasher) hash(plaintext string) []byte {
+	s := salt()
 	key, err := pbkdf2.Key(p.hmac.New, plaintext, s, p.iterations, p.keyLen)
 	if err != nil {
-		return nil, err
+		panic(err)
 	}
 	return fmt.Appendf(nil,
 		"%si=%d$%s$%s",
@@ -186,7 +183,7 @@ func (p pbkdf2Hasher) hash(plaintext string) ([]byte, error) {
 		p.iterations,
 		b64.EncodeToString(s),
 		b64.EncodeToString(key),
-	), nil
+	)
 }
 
 // pbkdf2Iterations reads the iteration count of a PBKDF2 hash.
@@ -259,25 +256,21 @@ type pad struct {
 // bcrypt, so it runs one check of each pad's kind.
 func hashers(
 	fips, weak bool,
-) (current hasher, accepted []verifier, pads []pad, err error) {
+) (current hasher, accepted []verifier, pads []pad) {
 	p := owaspPBKDF2SHA512
 	memory, time := uint32(19*1024), uint32(2)
 	if weak {
 		p.iterations = 1
 		memory, time = 8, 1
 	}
-	dummy, err := p.hash("dummy")
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	pads = append(make([]pad, 0, 2), pad{verifier: p, dummy: dummy})
+	pads = append(make([]pad, 0, 2), pad{verifier: p, dummy: p.hash("dummy")})
 	if fips {
-		return p, []verifier{p, owaspPBKDF2SHA256}, pads, nil
+		return p, []verifier{p, owaspPBKDF2SHA256}, pads
 	}
-	if dummy, err = argon2idHash("dummy", memory, time); err != nil {
-		return nil, nil, nil, err
-	}
-	pads = append(pads, pad{verifier: argon2idVerifier{}, dummy: dummy})
+	pads = append(pads, pad{
+		verifier: argon2idVerifier{},
+		dummy:    argon2idHash("dummy", memory, time),
+	})
 	accepted = []verifier{p, owaspPBKDF2SHA256, argon2idVerifier{}, bcryptVerifier{}}
-	return p, accepted, pads, nil
+	return p, accepted, pads
 }
