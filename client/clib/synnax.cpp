@@ -160,7 +160,6 @@ int32_t synnax_client_open(
         return validation_err(err, "null options or out_client");
     try {
         synnax::Config c = options->config;
-        if (!c.insecure.has_value()) c.insecure = false;
         if (c.api_key.empty()) {
             if (options->username) c.username = *options->username;
             if (options->password) c.password = *options->password;

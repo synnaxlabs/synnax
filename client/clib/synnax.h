@@ -78,7 +78,9 @@ SYNNAX_EXPORT int32_t synnax_options_set_api_key(
 );
 
 /// @brief sets whether to connect without TLS, as to a Core that runs with --insecure:
-/// any value other than 0 connects in plaintext. By default the open uses TLS.
+/// any value other than 0 connects in plaintext. When neither this nor a CA certificate
+/// is set, the open reads SYNNAX_CLIENT_INSECURE and SYNNAX_CLIENT_CA_CERT, as the C++
+/// client does, and uses TLS when both are unset.
 SYNNAX_EXPORT int32_t
 synnax_options_set_insecure(SynnaxOptions *options, int32_t insecure, SynnaxError *err);
 

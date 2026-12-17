@@ -29,6 +29,8 @@
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/grpc/testutil/server.h"
+#include "x/cpp/defer/defer.h"
+#include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -271,6 +273,22 @@ TEST(ClibClient, OpenUsesTLSByDefault) {
     EXPECT_NE(synnax_client_open(options.get(), &client, &err), OK);
     EXPECT_EQ(client, nullptr);
     EXPECT_STREQ(err.type, "freighter.unreachable.no_tls");
+}
+
+/// @brief it should read SYNNAX_CLIENT_INSECURE when neither insecure nor a CA
+/// certificate is set, as the C++ client does.
+TEST(ClibClient, OpenReadsInsecureFromEnvironment) {
+    x::env::set("SYNNAX_CLIENT_INSECURE", "true");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_INSECURE"); });
+    const auto cfg = test_client_config();
+    const auto options = new_options();
+    ASSERT_EQ(synnax_options_set_host(options.get(), cfg.host.c_str(), nullptr), OK);
+    ASSERT_EQ(synnax_options_set_port(options.get(), cfg.port, nullptr), OK);
+    SynnaxError err;
+    SynnaxClient *client = nullptr;
+    ASSERT_EQ(synnax_client_open(options.get(), &client, &err), OK) << err.message;
+    ASSERT_NE(client, nullptr);
+    synnax_client_close(client);
 }
 
 /// @brief it should reject a CA certificate given with TLS off.
