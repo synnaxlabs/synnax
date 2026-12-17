@@ -12,16 +12,11 @@ import { Arc, Panel as PPanel } from "@synnaxlabs/pluto";
 import { Text } from "@/feature/arc/editor/toolbar/text";
 import type { Panel } from "@/platform/panel";
 
-const Internal = () => {
-  const mode = Arc.useMode();
-  return mode === "text" ? <Text.Toolbar /> : null;
-};
-
 export const Toolbar: Panel.Toolbar = () => {
   const { key } = PPanel.useTabResource();
   return (
     <Arc.Suspended arcKey={key}>
-      <Internal />
+      <Text.Toolbar />
     </Arc.Suspended>
   );
 };
