@@ -165,6 +165,30 @@ class TestLoad:
         assert e.value.errors[0].startswith(f"{notes / 'bad.md'}: ")
         assert message in e.value.errors[0]
 
+    @pytest.mark.parametrize("version", ["1.3.0", "1.3.0-rc.1"])
+    def test_should_accept_a_desktop_version_the_docs_schema_accepts(
+        self, tmp_path: Path, version: str
+    ) -> None:
+        notes = write(
+            tmp_path / "next",
+            {"_page.md": f"---\ndesktopVersion: {version}\n---\n", "a.md": FEATURE},
+        )
+        assert load(notes).desktop_version == version
+
+    @pytest.mark.parametrize("version", ["v1.3", "1.3", "v1.3.0", "1.3.0+build"])
+    def test_should_fail_on_a_desktop_version_the_docs_schema_rejects(
+        self, tmp_path: Path, version: str
+    ) -> None:
+        notes = write(
+            tmp_path / "next",
+            {"_page.md": f"---\ndesktopVersion: {version}\n---\n", "a.md": FEATURE},
+        )
+        with pytest.raises(InvalidNotes) as e:
+            load(notes)
+        assert e.value.errors == [
+            f"{notes / '_page.md'}: desktopVersion must be X.Y.Z, not {version!r}"
+        ]
+
     def test_should_fail_on_topics_that_differ_only_in_case(
         self, tmp_path: Path
     ) -> None:
