@@ -35,7 +35,7 @@ inline std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> last_stor
     auto [it, open_err] = client.open_iterator(
         {
             .channels = {index},
-            .bounds = {x::telem::TIMESTAMP_MIN, x::telem::TIMESTAMP_MAX},
+            .bounds = {x::telem::Timestamp(0), x::telem::TIMESTAMP_MAX},
             .chunk_size = 1,
         },
         canceler
