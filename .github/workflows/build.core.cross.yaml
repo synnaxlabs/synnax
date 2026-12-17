@@ -16,7 +16,8 @@ on:
   workflow_call:
     inputs:
       all_arches:
-        description: Whether to also build for Linux on ARM64 and macOS on Intel
+        description:
+          Whether to also build for Linux on ARM64, macOS on Intel, and Windows on ARM64
         required: false
         type: boolean
         default: false
@@ -60,8 +61,7 @@ jobs:
             goarch: arm64
           - goos: ${{ !inputs.all_arches && 'darwin' }}
             goarch: amd64
-          # Windows on ARM64 runs the x64 build.
-          - goos: windows
+          - goos: ${{ !inputs.all_arches && 'windows' }}
             goarch: arm64
     runs-on: ubuntu-latest
     timeout-minutes: 45
