@@ -732,7 +732,7 @@ struct StampNode final : public node::Node {
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
 
 private:
-    x::errors::Error write(const x::telem::Timestamp stamp) {
+    x::errors::Error write(const x::telem::Timestamp stamp) const {
         return this->state.write_series(
             1,
             x::mem::make_local_shared<x::telem::Series>(1.0),

@@ -100,8 +100,8 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 }
 
 // SetReserved sets the last timestamp that the clock of this cycle gave to a node, or
-// zero when it gave none. Flush does not count the timestamps from now through last as
-// supplied.
+// zero when it gave none. Call it after each scheduler cycle, before Flush. Flush does
+// not count the timestamps from now through last as supplied.
 func (ps *ProgramState) SetReserved(last telem.TimeStamp) { ps.reserved = last }
 
 // Flush extracts buffered channel writes into a frame and clears the write buffer. Only
@@ -109,11 +109,11 @@ func (ps *ProgramState) SetReserved(last telem.TimeStamp) { ps.reserved = last }
 // its samples in time order, and samples with equal timestamps keep the order the
 // program wrote them in. Its body writes take the later of now and 1ns after the last
 // timestamp of the index. Channels that share an index are stamped from that same time,
-// and only when none of them supplied timestamps. A timestamp that repeats, in this
-// cycle or a later one, moves 1ns after the one before it. One that falls below the
-// last one that the program supplied stays as it is. Flush returns the highest stamp it
-// synthesized, so the caller's clock can resume above it, and reports whether anything
-// was flushed. The highest stamp is zero when nothing was synthesized.
+// and only when none of them supplied timestamps. A timestamp that is not after the
+// last one, in this cycle or a later one, moves to 1ns after it, unless the program
+// supplied it and it is below the last one that the program supplied. Flush returns the
+// highest stamp it synthesized, so the caller's clock can resume above it, and reports
+// whether anything was flushed. The highest stamp is zero when nothing was synthesized.
 func (ps *ProgramState) Flush(
 	fr telem.Frame[uint32],
 	now telem.TimeStamp,
@@ -332,13 +332,12 @@ const noStamp = telem.TimeStamp(math.MinInt64)
 // until the index has one.
 type lastStamp struct{ supplied, next telem.TimeStamp }
 
-// breakTies moves each timestamp written to idx this cycle that repeats to 1ns after
-// the one before it. The first one follows the last timestamp of idx. A timestamp below
-// the last one that the program supplied stays as it is. A timestamp that the clock of
-// this cycle gave to a node, or equal to made, the one that the body writes to idx got,
-// does not count as supplied.
-// breakTies returns the last timestamp it moved that the program did not supply, or
-// zero when there is none.
+// breakTies moves each timestamp written to idx this cycle that is not after the last
+// one to 1ns after it, unless the program supplied it and it is below the last one that
+// the program supplied. The first one is checked against the last timestamp of idx. A
+// timestamp that the clock of this cycle gave to a node, or equal to made, the one that
+// the body writes to idx got, does not count as supplied. breakTies returns the last
+// timestamp it moved that the program did not supply, or zero when there is none.
 func (ps *ProgramState) breakTies(
 	idx uint32,
 	made, now telem.TimeStamp,
@@ -347,8 +346,8 @@ func (ps *ProgramState) breakTies(
 	last := ps.lastStamps[idx]
 	stamps := unsafe.CastSlice[byte, telem.TimeStamp](ps.writes[idx].Data)
 	for i, stamp := range stamps {
-		reserved := stamp >= now && stamp <= max(now, ps.reserved)
-		supplied := stamp != made && !reserved
+		own := stamp >= now && stamp <= max(now, ps.reserved)
+		supplied := stamp != made && !own
 		if stamp < last.next && (!supplied || stamp >= last.supplied) {
 			stamps[i] = last.next
 			if !supplied {

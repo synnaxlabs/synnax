@@ -168,9 +168,10 @@ class State {
     x::telem::Timestamp
     stamp_group(types::ChannelKey key, types::ChannelKey idx, x::telem::Timestamp now);
 
-    /// @brief moves each timestamp written to idx this cycle that repeats to 1ns after
-    /// the one before it. The first one follows the last timestamp of idx. A timestamp
-    /// below the last one that the program supplied stays as it is.
+    /// @brief moves each timestamp written to idx this cycle that is not after the last
+    /// one to 1ns after it, unless the program supplied it and it is below the last one
+    /// that the program supplied. The first one is checked against the last timestamp
+    /// of idx.
     /// @param made the timestamp that the body writes to idx got this cycle, or
     /// NO_STAMP when they got none.
     /// @param now the time of the cycle. A timestamp equal to made, or one that the
@@ -247,8 +248,8 @@ public:
     write_series(types::ChannelKey key, const Series &data, const Series &time);
 
     /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
-    /// zero when it gave none. flush_into does not count the timestamps from now
-    /// through last as supplied.
+    /// zero when it gave none. Call it after each scheduler cycle, before flush_into.
+    /// flush_into does not count the timestamps from now through last as supplied.
     void set_reserved(const x::telem::Timestamp last) { this->reserved = last; }
 
     /// @brief flushes read and write state directly into the provided frame, avoiding
@@ -256,9 +257,9 @@ public:
     /// order, and samples with equal timestamps keep the order the program wrote them
     /// in. Its body writes take the later of now and 1ns after the last timestamp of
     /// the index. Channels that share an index are stamped from that same time, and
-    /// only when none of them supplied timestamps. A timestamp that repeats, in this
-    /// cycle or a later one, moves 1ns after the one before it. One that falls below
-    /// the last one that the program supplied stays as it is.
+    /// only when none of them supplied timestamps. A timestamp that is not after the
+    /// last one, in this cycle or a later one, moves to 1ns after it, unless the
+    /// program supplied it and it is below the last one that the program supplied.
     /// @returns the highest timestamp it synthesized, so the caller's clock can resume
     /// above it. Zero when nothing was synthesized.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
