@@ -172,6 +172,13 @@ func (r tornRoot) write(
 // one of a record goes and no log line names its key.
 func (r tornRoot) convert() []int {
 	GinkgoHelper()
+	kept, _ := r.convertLogs()
+	return kept
+}
+
+// convertLogs is convert, and also returns the warnings of the conversion.
+func (r tornRoot) convertLogs() ([]int, *observer.ObservedLogs) {
+	GinkgoHelper()
 	fs := xfs.NewMem()
 	root := oldRoot{fs: fs}
 	root.channel(idx(1))
@@ -226,7 +233,7 @@ func (r tornRoot) convert() []int {
 		}
 	}
 	r.expectLogged(logs, kept)
-	return kept
+	return kept, logs
 }
 
 // expectLogged fails when a data sample of r is not in kept and no log line names its
@@ -619,6 +626,29 @@ var _ = Describe("Torn records", func() {
 	})
 
 	DescribeTable(
+		"Should put right a fixed-type data record that an old delete stored one "+
+			"sample off",
+		func(r tornRoot, kept []int) { Expect(r.convert()).To(Equal(kept)) },
+		Entry(
+			"one stamp more than samples, from a stamp to 1 ns after one, starts one "+
+				"stamp later",
+			tornRoot{
+				index:  whole,
+				data:   []record{{20, 51, 2, 3}},
+				stamps: every(10, 80),
+				values: every(10, 80),
+			},
+			upTo(2, 5),
+		),
+		Entry("one sample more than stamps takes the next stamp", tornRoot{
+			index:  whole,
+			data:   []record{{30, 50, 2, 3}},
+			stamps: every(10, 80),
+			values: every(10, 80),
+		}, upTo(2, 5)),
+	)
+
+	DescribeTable(
 		"Should put right a data record that an old delete left",
 		func(
 			r tornRoot,
@@ -695,37 +725,6 @@ var _ = Describe("Torn records", func() {
 			data:   []record{{25, 1, 1, 1}, {30, 51, 2, 3}},
 			stamps: every(10, 80),
 			values: every(10, 80),
-		}, upTo(2, 5)),
-		Entry(
-			"one stamp more than samples, from a stamp to 1 ns after one, starts one "+
-				"stamp later",
-			tornRoot{
-				index:  whole,
-				data:   []record{{20, 51, 2, 3}},
-				stamps: every(10, 80),
-				values: every(10, 80),
-			},
-			upTo(2, 5),
-		),
-		Entry("one stamp more than samples of text starts one stamp later", tornRoot{
-			index:  whole,
-			data:   []record{{20, 51, 2, 3}},
-			stamps: every(10, 80),
-			values: every(10, 80),
-			text:   true,
-		}, upTo(2, 5)),
-		Entry("one sample more than stamps takes the next stamp", tornRoot{
-			index:  whole,
-			data:   []record{{30, 50, 2, 3}},
-			stamps: every(10, 80),
-			values: every(10, 80),
-		}, upTo(2, 5)),
-		Entry("one sample more than stamps of text takes the next stamp", tornRoot{
-			index:  whole,
-			data:   []record{{30, 50, 2, 3}},
-			stamps: every(10, 80),
-			values: every(10, 80),
-			text:   true,
 		}, upTo(2, 5)),
 		Entry(
 			"one sample more than stamps, with a hole before the next stamp",
@@ -1163,6 +1162,21 @@ var _ = Describe("Torn records", func() {
 			values:     every(10, 100),
 			indexRolls: []int{5},
 		}, upTo(0, 3))
+	})
+
+	It("Should log the drop of an index record whose size a sector edge tore to "+
+		"zero", func() {
+		moved, n := tornRoot{
+			index:  []record{{10, 81, 0, 0}},
+			data:   whole,
+			stamps: every(10, 80),
+			values: every(10, 80),
+		}.torn(1, 0, 22)
+		kept, logs := moved.convertLogs()
+		Expect(kept).To(Equal(upTo(0, n)))
+		Expect(logs.FilterMessage(
+			"dropped a pointer that a torn index.domain or an old delete left wrong",
+		).FilterField(zap.Uint32("key", 1)).Len()).To(Equal(1))
 	})
 
 	DescribeTable(

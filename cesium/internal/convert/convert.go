@@ -569,7 +569,7 @@ func (r *reader) pointers(
 		p := decodePointer(b[i:])
 		p.tear, p.final = tearAt(i), i+2*pointerSize > len(b)
 		if p.size == 0 && (ch.IsIndex || !p.sizeTorn()) {
-			if p.file == 0 || p.start >= p.end {
+			if p.file == 0 || p.start >= p.end || p.sizeTorn() {
 				h.tornWarn(key, dropped, p)
 			}
 			continue
