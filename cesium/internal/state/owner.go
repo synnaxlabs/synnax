@@ -60,10 +60,9 @@ type Config struct {
 	OnDead func(dead []Dead)
 	// Preload returns the preload of each key of needs, in the order of its keys. It
 	// may reuse the slices of pre. The state calls it on the goroutine of a caller, so
-	// it may do I/O. The state keeps the preloads for later steps of the caller, and
-	// loads again when the parts or the kills of a key change. The caller gets an error
-	// of Preload, and its call changes nothing. With a nil Preload, the state refuses
-	// each step that needs a preload.
+	// it may do I/O, and calls it again when the parts or the kills of a key change
+	// during the load. The caller gets an error of Preload, and its call changes
+	// nothing. With a nil Preload, the state refuses each step that needs a preload.
 	//
 	// [OPTIONAL]
 	Preload func(pre []Preload, needs Needs) ([]Preload, error)
@@ -130,8 +129,9 @@ func (b Bounds) Reached(s Segment, at telem.TimeStamp) bool {
 		n > 0 && telem.TimeSpan(at-s.Pointers.At(0).First) >= b.Span
 }
 
-// orDefault returns b with each zero field set to its default.
-func (b Bounds) orDefault() Bounds {
+// OrDefault returns b with each zero field set to its default: the bounds that Open
+// uses for b.
+func (b Bounds) OrDefault() Bounds {
 	if b.Length == 0 {
 		b.Length = defaultBounds.Length
 	}
@@ -217,7 +217,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
-	cfg.Bounds = cfg.Bounds.orDefault()
+	cfg.Bounds = cfg.Bounds.OrDefault()
 	if cfg.OpenPointers == 0 {
 		cfg.OpenPointers = openPointers
 	}
@@ -692,16 +692,15 @@ func (r *partedRequest) run(s *State) {
 	}
 	// A key that a Drop took out after the snapshot of the head is a new key, which the
 	// records of the parts of the head do not belong to.
-	recreated := func(key uint32) bool {
-		return slices.ContainsFunc(c.dropKills, func(k Kill) bool {
-			return k.Key == key && !folded(k)
-		})
-	}
 	c.dropKills = slices.DeleteFunc(c.dropKills, folded)
+	recreated := set.New[uint32]()
+	for _, k := range c.dropKills {
+		recreated.Add(k.Key)
+	}
 	for key, ch := range c.channels {
 		var rg PartRange
 		if i, ok := slices.BinarySearchFunc(r.ranges, key, byKey); ok &&
-			!recreated(key) {
+			!recreated.Contains(key) {
 			rg = r.ranges[i]
 		}
 		// A range names the parts of the new head even when its bounds stay.
@@ -736,6 +735,9 @@ type Dead struct {
 	Segment uint64
 	// Key is the key whose samples the segment held.
 	Key uint32
+	// File is the old file number of a version 0 segment, and zero for every other
+	// version.
+	File uint16
 	// Sequence is the entry whose record took the segment out of the state, or 0 when
 	// no durable record named the segment.
 	Sequence uint64

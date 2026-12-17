@@ -66,7 +66,8 @@ type decodeBuffer struct {
 }
 
 // A layout entry holds all channels when they fit in one chunk and the budget.
-// Otherwise each key has a separate entry.
+// Otherwise each key has a separate entry. A window entry has part 0 and the stamps of
+// its range.
 type cacheKey struct {
 	part        uint64
 	key         uint32
@@ -82,10 +83,16 @@ type packedPart struct {
 func (p *packedPart) size() int {
 	size := 192 + 48*cap(p.channels)
 	for _, ch := range p.channels {
-		size += 112 * cap(ch.segs)
-		for _, seg := range ch.segs {
-			size += 48 * max(0, seg.Pointers.Len()-1)
-		}
+		size += recordsSize(ch.segs)
+	}
+	return size
+}
+
+// recordsSize estimates the bytes that segs hold in memory.
+func recordsSize(segs []state.Segment) int {
+	size := 112 * cap(segs)
+	for _, seg := range segs {
+		size += 48 * max(0, seg.Pointers.Len()-1)
 	}
 	return size
 }
@@ -160,25 +167,8 @@ func indexOf(records []state.Segment) []reachEntry {
 type stamps struct{ first, last telem.TimeStamp }
 
 // reach reports whether the stamps of p share one with s.
-func (s stamps) reach(
-	p *namedPart,
-) bool {
+func (s stamps) reach(p *namedPart) bool {
 	return s.first <= p.Last && p.First <= s.last
-}
-
-// search is a search for the records of a key whose pointers reach stamps.
-type search struct {
-	stamps
-	// next is the lowest stamp after stamps that a record which the search leaves out
-	// can reach.
-	next telem.TimeStamp
-}
-
-// pass lowers next to first when first lies after the stamps of s.
-func (s *search) pass(first telem.TimeStamp) {
-	if first > s.last {
-		s.next = min(s.next, first)
-	}
 }
 
 // partLayout is what a load of the records of a part needs: its header, its sections,
@@ -235,8 +225,8 @@ func (c *Cache) invalidate(id uint64) {
 }
 
 // A part identity never repeats. Dead marks differ between heads.
-func (c *Cache) name(parts []part, heads []state.Part) {
-	for _, p := range parts {
+func (c *Cache) name(refs []part, parts []state.Part) {
+	for _, p := range refs {
 		s := c.shardOf(p.ID)
 		s.mu.Lock()
 		if s.mu.parts[p.ID] == nil {
@@ -250,9 +240,9 @@ func (c *Cache) name(parts []part, heads []state.Part) {
 	s := c.shardOf(0)
 	var order *partOrder
 	budget := s.budget
-	if len(heads) > 0 {
-		o := newOrder(heads, parts)
-		size := o.size + 72*cap(parts) + 8*(cap(o.byFirst)+cap(o.byLast))
+	if len(parts) > 0 {
+		o := newOrder(parts, refs)
+		size := o.size + 72*cap(refs) + 8*(cap(o.byFirst)+cap(o.byLast))
 		if size <= budget {
 			order, budget = o, budget-size
 			o.available = budget
@@ -283,7 +273,7 @@ func (c *Cache) Forget(id uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if o := s.mu.order; o != nil {
-		if _, ok := slices.BinarySearchFunc(o.heads, id, byID); ok {
+		if _, ok := slices.BinarySearchFunc(o.parts, id, byID); ok {
 			s.mu.order = nil
 			s.mu.entries.SetBudget(s.budget, c.required)
 		}
@@ -316,6 +306,7 @@ func (c *Cache) Range(
 	if err != nil {
 		return nil, err
 	}
+	marked := latestKills(kills)
 	var out []state.Segment
 	for _, hp := range parts[lo:hi] {
 		e, _, err := c.records(hp.ID, key, false)
@@ -323,7 +314,7 @@ func (c *Cache) Range(
 			return nil, err
 		}
 		for i, seg := range e.segs {
-			if live(hp.Dead, e.first+i, e.generation, seg.ID, kills) {
+			if live(hp.Dead, e.first+i, e.generation, key, seg.ID, marked) {
 				out = append(out, seg)
 			}
 		}
@@ -331,83 +322,76 @@ func (c *Cache) Range(
 	return out, nil
 }
 
-// Reaching appends to the Segments of p the live records of ch, a Channel with a part
-// range, whose pointers reach the stamps from first to last, in rising order of
-// identity, and sets Next of p. It reads no records of a part whose stamps miss the
-// range. With cachedOnly, it reads no part, and returns false when the cache lacks a
-// part or records that it needs. It returns the errors of Range.
+// Reaching appends to out the live records of key that Range returns whose pointers
+// reach the stamps from first to last, in rising order of identity, and returns out. It
+// reads no records of a part whose stamps miss the range. With cachedOnly, it reads no
+// part, and returns out unchanged and false when the cache lacks a part or records that
+// it needs. It returns the errors of Range.
 func (c *Cache) Reaching(
-	p *state.Preload,
-	ch *state.Channel,
+	key uint32,
+	parts []state.Part,
+	oldest, newest uint64,
+	kills []state.Kill,
 	first, last telem.TimeStamp,
+	out []state.Segment,
 	cachedOnly bool,
-) (bool, error) {
-	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
+) ([]state.Segment, bool, error) {
+	lo, hi, err := rangeOf(key, parts, oldest, newest)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	var (
-		n    = len(p.Segments)
-		segs = p.Segments
-		s    = search{
-			stamps: stamps{first: first, last: last},
-			next:   telem.TimeStampMax,
-		}
-		ok bool
+		n      = len(out)
+		s      = stamps{first: first, last: last}
+		marked = latestKills(kills)
+		ok     bool
 	)
-	for _, hp := range ch.Parts[lo:hi] {
-		if segs, ok, err = c.reachingPart(
+	for _, hp := range parts[lo:hi] {
+		if out, ok, err = c.reachingPart(
 			hp,
-			ch.Key,
-			ch.Kills,
-			&s,
-			segs,
+			key,
+			marked,
+			s,
+			out,
 			cachedOnly,
-		); err != nil || !ok {
-			return false, err
+		); err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			return out[:n], false, nil
 		}
 	}
 	slices.SortFunc(
-		segs[n:],
+		out[n:],
 		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
 	)
-	p.Segments, p.Next = segs, s.next
-	return true, nil
+	return out, true, nil
 }
 
 // reachingPart appends to out the live records of key in hp whose pointers reach s, in
-// no order, and returns out and true. Each record names hp. It passes the stamps of the
-// other live records to s. With cachedOnly, it reads no part, and returns false when
-// the cache lacks the part or its records.
+// no order, and returns out and true. Each record names hp. With cachedOnly, it reads
+// no part, and returns false when the cache lacks the part or its records.
 func (c *Cache) reachingPart(
 	hp state.Part,
 	key uint32,
-	kills []state.Kill,
-	s *search,
+	kills map[killTarget]state.Kill,
+	s stamps,
 	out []state.Segment,
 	cachedOnly bool,
 ) ([]state.Segment, bool, error) {
 	if p, ok := c.named(hp.ID); ok && !s.reach(p) {
-		s.pass(p.First)
 		return out, true, nil
 	}
 	e, ok, err := c.records(hp.ID, key, cachedOnly)
 	if err != nil || !ok {
 		return out, false, err
 	}
-	for i := range e.candidates(s) {
+	for i := range e.reaching(s.first, s.last) {
 		seg := e.segs[i]
-		if !live(hp.Dead, e.first+i, e.generation, seg.ID, kills) {
-			continue
+		if live(hp.Dead, e.first+i, e.generation, key, seg.ID, kills) {
+			seg.Part = hp.ID
+			out = append(out, seg)
 		}
-		if _, ok := seg.Pointers.Reaching(s.first, s.last); !ok {
-			for _, ptr := range seg.Pointers.All() {
-				s.pass(ptr.First)
-			}
-			continue
-		}
-		seg.Part = hp.ID
-		out = append(out, seg)
 	}
 	return out, true, nil
 }
@@ -428,11 +412,11 @@ func (c *Cache) Users(
 ) ([]state.User, bool, error) {
 	var (
 		n    = len(out)
-		s    = search{stamps: stamps{first: first, last: last}}
+		s    = stamps{first: first, last: last}
 		segs []state.Segment
 	)
 	for _, hp := range parts {
-		keys, ok, err := c.usersOf(hp, clock, s.stamps, cachedOnly)
+		keys, ok, err := c.usersOf(hp, clock, s, cachedOnly)
 		if err != nil {
 			return nil, false, err
 		}
@@ -440,7 +424,7 @@ func (c *Cache) Users(
 			return out[:n], false, nil
 		}
 		for _, key := range keys {
-			segs, ok, err = c.reachingPart(hp, key, nil, &s, segs[:0], cachedOnly)
+			segs, ok, err = c.reachingPart(hp, key, nil, s, segs[:0], cachedOnly)
 			if err != nil {
 				return nil, false, err
 			}
@@ -481,9 +465,10 @@ func (c *Cache) Used(
 			if err != nil {
 				return false, err
 			}
+			marked := latestKills(of)
 			for i, seg := range e.segs {
 				if seg.Clock == clock &&
-					live(hp.Dead, e.first+i, e.generation, seg.ID, of) {
+					live(hp.Dead, e.first+i, e.generation, key, seg.ID, marked) {
 					return true, nil
 				}
 			}
@@ -558,9 +543,9 @@ func rangeOf(
 // byID orders p against the part id.
 func byID(p state.Part, id uint64) int { return cmp.Compare(p.ID, id) }
 
-// first is the position of segs[0] in the part, before dead marks and kills. index is
-// the time index of segs, or nil for a packed part, which holds too few records to need
-// one.
+// batch is the records of one key in one part. first is the position of segs[0] in the
+// part, before dead marks and kills. index is the time index of segs, or nil for a
+// packed part, which holds too few records to need one.
 type batch struct {
 	segs       []state.Segment
 	first      int
@@ -568,13 +553,17 @@ type batch struct {
 	index      []reachEntry
 }
 
-// candidates returns the positions in b of the records that can reach s, in no order.
-// It passes the stamps of the records that a time index leaves out to s.
-func (b batch) candidates(s *search) iter.Seq[int] {
+// reaching returns the positions in b of the records whose pointers reach the stamps
+// from first to last, in no order.
+func (b batch) reaching(first, last telem.TimeStamp) iter.Seq[int] {
 	return func(yield func(int) bool) {
+		reaches := func(i int) bool {
+			_, ok := b.segs[i].Pointers.Reaching(first, last)
+			return ok
+		}
 		if b.index == nil {
 			for i := range b.segs {
-				if !yield(i) {
+				if reaches(i) && !yield(i) {
 					return
 				}
 			}
@@ -582,13 +571,10 @@ func (b batch) candidates(s *search) iter.Seq[int] {
 		}
 		k := sort.Search(
 			len(b.index),
-			func(k int) bool { return b.index[k].low > s.last },
+			func(k int) bool { return b.index[k].low > last },
 		)
-		if k < len(b.index) {
-			s.pass(b.index[k].low)
-		}
-		for k--; k >= 0 && b.index[k].reach >= s.first; k-- {
-			if !yield(b.index[k].record) {
+		for k--; k >= 0 && b.index[k].reach >= first; k-- {
+			if i := b.index[k].record; reaches(i) && !yield(i) {
 				return
 			}
 		}
@@ -640,11 +626,7 @@ func (c *Cache) records(id uint64, key uint32, cachedOnly bool) (batch, bool, er
 		if e, err = c.loadKey(p, key); err != nil {
 			return batch{}, false, err
 		}
-		size := 64
-		for _, seg := range e.records {
-			size += 120 + 48*seg.Pointers.Len()
-		}
-		c.put(k, e, size)
+		c.put(k, e, 64+recordsSize(e.records)+24*cap(e.index))
 	}
 	return batch{e.records, e.first, p.Generation, e.index}, true, nil
 }
@@ -703,6 +685,8 @@ func (c *Cache) get(k cacheKey) (cacheEntry, bool) {
 	return s.mu.entries.Get(k)
 }
 
+// required reports whether a shard keeps e even when e alone exceeds the budget. A
+// single shard keeps its newest entry, but never a window.
 func (c *Cache) required(e cacheEntry) bool {
 	return len(c.shards) == 1 && e.window == nil
 }
@@ -720,7 +704,7 @@ func (c *Cache) put(k cacheKey, e cacheEntry, size int) {
 		return
 	}
 	if e.window != nil {
-		if o == nil || !sameParts(o.heads, e.window.parts) {
+		if o == nil || !sameParts(o.parts, e.window.parts) {
 			return
 		}
 		s.mu.entries.Delete(k)
@@ -779,15 +763,22 @@ func (c *Cache) header(f xfs.File, p *namedPart, sector []byte) (Header, error) 
 	}); err != nil {
 		return Header{}, err
 	}
-	return h, p.check(h, c.db)
+	if err = p.check(h, c.db); err != nil {
+		return Header{}, err
+	}
+	return h, nil
 }
 
-func (c *Cache) loadPacked(p *namedPart) (_ []channel, err error) {
+func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 	f, err := c.fs.Open(p.name, os.O_RDONLY)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
+	defer func() {
+		if err = errors.Join(err, f.Close()); err != nil {
+			channels = nil
+		}
+	}()
 	c.mu.Lock()
 	buf := c.mu.spare
 	c.mu.spare = decodeBuffer{}
@@ -836,7 +827,11 @@ func (c *Cache) loadLayout(p *namedPart) (l *partLayout, err error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
+	defer func() {
+		if err = errors.Join(err, f.Close()); err != nil {
+			l = nil
+		}
+	}()
 	sector := make([]byte, sectorSize)
 	l = &partLayout{}
 	if l.h, err = c.header(f, p, sector); err != nil {
@@ -944,7 +939,11 @@ func (c *Cache) loadRecords(
 	if err != nil {
 		return nil, 0, err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
+	defer func() {
+		if err = errors.Join(err, f.Close()); err != nil {
+			segs = nil
+		}
+	}()
 	// The record after the last one of key gives the end of its pointer records.
 	next := min(end+1, ss.count)
 	sb, err := c.read(f, l, ss.off+lo*segSize, ss.off+next*segSize)

@@ -135,6 +135,7 @@ func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 	return bd.channels, nil
 }
 
+// check returns a corrupt error when h is not the header of p in database db.
 func (p *part) check(h Header, db uint64) error {
 	if h.DB != db || h.Generation != p.ID || h.sequence != p.Generation ||
 		h.length != p.Length || h.crc != p.CRC {
@@ -207,7 +208,10 @@ func (f *format) checkFile(handle xfs.File, b []byte, file uint64) (Header, erro
 	if err != nil {
 		return Header{}, err
 	}
-	return h, f.checkChunks(b, h, readRange)
+	if err = f.checkChunks(b, h, readRange); err != nil {
+		return Header{}, err
+	}
+	return h, nil
 }
 
 // checkChunks checks the chunk table and each chunk of b, the file of h. It reads a

@@ -17,7 +17,6 @@ import (
 	"cmp"
 	"iter"
 	"slices"
-	"sort"
 
 	"github.com/synnaxlabs/x/telem"
 )
@@ -52,6 +51,9 @@ type Segment struct {
 	Clock uint32
 	// Version is the format version of the segment.
 	Version uint16
+	// File is the number N of the old data file <N>.domain that a version 0 segment
+	// reads, and zero for every other version.
+	File uint16
 	// DataType is the data type code of the samples.
 	DataType uint8
 	// Sealed is true when the segment never grows again.
@@ -327,13 +329,17 @@ func (c *Channel) segment(id uint64) *Segment {
 			return &c.open[i]
 		}
 	}
-	i := sort.Search(len(c.sealed), func(i int) bool { return c.sealed[i].ID >= id })
+	i, _ := slices.BinarySearchFunc(
+		c.sealed,
+		id,
+		func(s Segment, id uint64) int { return cmp.Compare(s.ID, id) },
+	)
 	return &c.sealed[i]
 }
 
 // Kill marks dead the record of a segment of Key, or of every segment of Key when All
 // is set, in each part that the switch of Generation or an older one wrote. The state
-// logs a kill when a cut or a Drop changes a sealed segment that a part may hold.
+// adds a kill when a cut or a Drop changes a sealed segment that a part may hold.
 type Kill struct {
 	Key     uint32
 	All     bool

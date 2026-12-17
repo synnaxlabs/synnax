@@ -97,7 +97,7 @@ func (o *Owner) plan(s *state.Snapshot) (plan, error) {
 		}
 	}
 	f := flatten(s)
-	stale := f.markParted(held, o.writtenRecords(), killsByKey(pl.carried))
+	stale := f.markParted(held, o.writtenRecords(), latestKills(pl.carried))
 	if stale != nil {
 		pl.faults = append(pl.faults, stale)
 	}
@@ -248,6 +248,39 @@ func (pl *plan) tags() []state.Tag {
 	return tags
 }
 
+// Oversized returns the size of the records of s of sealed segments that no part
+// of parts holds, and reports whether it passes partSize, so that a switch moves them.
+// A partSize of zero means 8 MiB, and a nil parts holds no part. It returns an error
+// when s lacks the segment of a live record of parts.
+func Oversized(s *state.Snapshot, parts *Index, partSize int) (int, bool, error) {
+	if partSize == 0 {
+		partSize = defaultPartSize
+	}
+	f := flatten(s)
+	if parts != nil {
+		at := make(map[uint64]int, len(f.parted))
+		for i, ch := range f.channels {
+			for k, seg := range ch.segs {
+				at[seg.ID] = f.first[i] + k
+			}
+		}
+		for _, t := range parts.tags {
+			j, ok := at[t.Segment.ID]
+			if !ok {
+				return 0, false, errors.Newf(
+					"part %d holds a live record of segment %d that the state does "+
+						"not hold",
+					t.Part,
+					t.Segment.ID,
+				)
+			}
+			f.parted[j] = true
+		}
+	}
+	size := f.sealedSize()
+	return size, size > partSize, nil
+}
+
 // flat numbers the segments of a state in record order, and marks the ones that a part
 // holds.
 type flat struct {
@@ -272,12 +305,12 @@ func flatten(s *state.Snapshot) *flat {
 // markParted marks the sealed segments of f that a part holds live: held holds the
 // parts of the plan after the fold, by identity, written where the parts that the
 // switches after the last Parted of the state wrote hold each segment, and carried the
-// kills that the head keeps, by key. It returns an error that names the first segment
+// kills that the head keeps. It returns an error that names the first segment
 // that the state tags with a part that held does not hold, which it leaves unmarked.
 func (f *flat) markParted(
 	held map[uint64]*indexed,
 	written map[uint64]record,
-	carried map[uint32][]state.Kill,
+	carried map[killTarget]state.Kill,
 ) error {
 	var stale error
 	for i, ch := range f.channels {
@@ -288,7 +321,7 @@ func (f *flat) markParted(
 			if r, ok := written[seg.ID]; ok {
 				p, kept := held[r.part]
 				if kept &&
-					live(p.Dead, r.index, p.Generation, seg.ID, carried[ch.key]) {
+					live(p.Dead, r.index, p.Generation, ch.key, seg.ID, carried) {
 					if invariants.Enabled && !sameSegment(seg, r.seg) {
 						panic(errors.Newf(
 							"checkpoint: part %d holds a live record of segment %d "+

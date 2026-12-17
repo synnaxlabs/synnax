@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
+	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -126,14 +127,13 @@ type engine struct {
 	appends *appendGate
 	// drained closes once appends drained in the stop of run. The state stops after it.
 	drained chan struct{}
-	// logged closes once the log stopped in the stop of run. The checkpointer stops
+	// logStopped closes once the log stops in the stop of run. The checkpointer stops
 	// after it.
-	logged chan struct{}
+	logStopped chan struct{}
 }
 
 // openEngine recovers the database of the root of o, or makes a new one in an empty
-// root, and returns the recovered state. It refuses a root that holds the old layout
-// with errors.ErrUnsupported.
+// root or from the old layout in the root, and returns the recovered state.
 func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	r := &recovery{fs: o.fs, logSize: o.logFileSize}
 	old, err := r.list()
@@ -165,21 +165,17 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		cover:        newCover(),
 		appends:      newAppendGate(),
 		drained:      make(chan struct{}),
-		logged:       make(chan struct{}),
+		logStopped:   make(chan struct{}),
 	}
 	if o.readsChecked {
 		e.blocks = segment.NewCache(blockCacheSize)
 	}
 	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
-	if snapshot == nil {
-		if old {
-			return nil, nil, errors.Wrap(
-				errors.ErrUnsupported,
-				"the pointer log cannot open a root of the old layout",
-			)
-		}
-		if snapshot, err = e.create(o, r); err != nil {
+	bounds := state.Bounds{Length: int64(o.fileSize)}.OrDefault()
+	created := snapshot == nil
+	if created {
+		if snapshot, err = e.create(o, r, old, bounds.Pointers); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -187,16 +183,27 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e.stored = set.New[ChannelKey]()
 	for _, ch := range snapshot.Channels {
 		e.stored.Add(ch.Key)
+		for seg := range ch.All() {
+			if seg.File != 0 {
+				e.cover.oldFiles[oldFile{key: ch.Key, n: seg.File}]++
+			}
+		}
+	}
+	// A head whose sealed segment records pass the part size, such as the head of a
+	// conversion, asks for a switch, which moves them to a part.
+	sealedSize, oversized, err := checkpoint.Oversized(snapshot, r.parts, e.partSize)
+	if err != nil {
+		return nil, nil, err
 	}
 	if e.state, err = state.Open(state.Config{
-		Versions:   set.New[uint16](segmentVersion),
+		Versions:   set.New[uint16](0, segmentVersion),
 		Version:    segmentVersion,
 		Append:     e.append,
 		Executor:   e.exec,
 		OnHead:     e.onHead,
 		OnDead:     e.pushDead,
 		Preload:    e.preload,
-		Bounds:     state.Bounds{Length: int64(o.fileSize)},
+		Bounds:     bounds,
 		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
 		After:      e.drained,
 		Generation: r.head.Generation,
@@ -205,6 +212,13 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	}, snapshot); err != nil {
 		return nil, nil, err
 	}
+	// A conversion whose state breaks a rule leaves the root to the old layout, so
+	// head 1 commits only once its state loads.
+	if created {
+		if err = r.commit(o, snapshot); err != nil {
+			return nil, nil, err
+		}
+	}
 	e.bounds = e.state.Bounds()
 	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
 		return nil, nil, err
@@ -212,15 +226,32 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	if err = e.recover(r); err != nil {
 		return nil, nil, err
 	}
+	// A pending repair has no log yet, so the next switch moves them.
+	if oversized && e.restartError() == nil {
+		restart := e.askSwitch()
+		o.L.Info(
+			"asked for a switch that moves the sealed segment records of the head to a "+
+				"part",
+			zap.Uint64("head", r.head.Generation),
+			zap.Int("sealed_size", sealedSize),
+			zap.Bool("restart", restart),
+		)
+	}
 	// Readers see the recovered state before Run.
 	e.orphanHead = e.state.EndReplay()
 	return e, e.orphanHead, nil
 }
 
 // create makes a new database in a root with no head that passes: it removes the head
-// and log files that a cut-short create left, draws the identity, and writes head 1
-// over the file of log 1, whose header the log writes at its start.
-func (e *engine) create(o *options, r *recovery) (*state.Snapshot, error) {
+// and log files that a cut-short create left, and draws the identity. In a root of the
+// old layout, it converts the old layout into segments of at most pointers pointers.
+// It returns the state of head 1, which commit writes.
+func (e *engine) create(
+	o *options,
+	r *recovery,
+	old bool,
+	pointers int,
+) (*state.Snapshot, error) {
 	for _, g := range r.heads {
 		if err := o.fs.Remove(checkpoint.Name(g)); err != nil {
 			return nil, err
@@ -238,17 +269,25 @@ func (e *engine) create(o *options, r *recovery) (*state.Snapshot, error) {
 	for db == 0 {
 		db = o.random.Uint64()
 	}
-	if err := log.Prepare(o.fs, 1, o.logFileSize); err != nil {
-		return nil, err
-	}
-	snapshot := &state.Snapshot{}
-	if err := checkpoint.Write(o.fs, db, 1, snapshot); err != nil {
-		return nil, err
-	}
 	r.db, r.head = db, checkpoint.Header{DB: db, Generation: 1}
-	r.heads, r.logs = []uint64{1}, []uint64{1}
 	r.parts = &checkpoint.Index{}
-	return snapshot, nil
+	if old {
+		return convertRoot(o, db, pointers)
+	}
+	return &state.Snapshot{}, nil
+}
+
+// commit writes snapshot, the state that create returned, as head 1 over the file of
+// log 1, whose header the log writes at its start.
+func (r *recovery) commit(o *options, snapshot *state.Snapshot) error {
+	if err := log.Prepare(o.fs, 1, o.logFileSize); err != nil {
+		return err
+	}
+	if err := checkpoint.Write(o.fs, r.db, 1, snapshot); err != nil {
+		return err
+	}
+	r.heads, r.logs = []uint64{1}, []uint64{1}
+	return nil
 }
 
 // recover replays the log, and makes a first frame durable before any segment can
@@ -273,7 +312,7 @@ func (e *engine) recover(r *recovery) (err error) {
 		Parts:          r.parts,
 		PartSize:       e.partSize,
 		Live:           r.head.Generation,
-		After:          e.logged,
+		After:          e.logStopped,
 		OnParted:       e.parted,
 	}); err != nil {
 		return err
@@ -340,6 +379,26 @@ func (e *engine) resume(r *recovery) (err error) {
 		e.log, err = log.Resume(cfg, r.pos)
 	}
 	return err
+}
+
+// askSwitch asks the log for a switch and returns at once, so that a switch that cannot
+// run does not keep the database from opening. The log switches only once it holds an
+// entry, so askSwitch first logs a Restart, and returns true, when no segment is open.
+// With an open segment, the first write starts the switch: a writer can take over an
+// open segment, and a Restart would seal it.
+func (e *engine) askSwitch() bool {
+	open := false
+	for range e.state.Unsealed() {
+		open = true
+		break
+	}
+	if !open {
+		var entry log.Entry
+		entry.Add(&log.Restart{})
+		e.log.Append(&entry)
+	}
+	e.log.Switch()
+	return !open
 }
 
 // checkpointFault hands err, the fault of the switch of a head, to the error handler,
@@ -535,11 +594,13 @@ func (e *engine) askDelete() {
 // segmentHandles holds the read handles of one segment file. A read takes one that no
 // other read holds, so parallel reads never share a file.
 type segmentHandles struct {
-	name                string
-	mu                  sync.Mutex
-	idle                []*segment.Handle
-	all                 []*segment.Handle
-	firstIdle, firstAll [1]*segment.Handle
+	name string
+	mu   sync.Mutex
+	idle []*segment.Handle
+	all  []*segment.Handle
+	// The arrays back idle and all for one handle, so a file with one reader at a time
+	// allocates no slice. A segmentHandles must not be copied.
+	idleArr, allArr [1]*segment.Handle
 }
 
 // take returns a handle of s that no read holds, and opens a new one through b when
@@ -577,8 +638,9 @@ func (s *segmentHandles) close() error {
 	return err
 }
 
-// readHandles returns the read handles of segment id of key.
-func (e *engine) readHandles(key ChannelKey, id uint64) *segmentHandles {
+// readHandles returns the read handles of segment id of key, whose old data file is
+// file for version 0 and zero otherwise.
+func (e *engine) readHandles(key ChannelKey, id uint64, file uint16) *segmentHandles {
 	e.handles.RLock()
 	hs := e.handles.m[key][id]
 	e.handles.RUnlock()
@@ -593,8 +655,8 @@ func (e *engine) readHandles(key ChannelKey, id uint64) *segmentHandles {
 		e.handles.m[key] = segs
 	}
 	if hs = segs[id]; hs == nil {
-		hs = &segmentHandles{name: segmentName(key, id)}
-		hs.idle, hs.all = hs.firstIdle[:0], hs.firstAll[:0]
+		hs = &segmentHandles{name: dataFileName(key, id, file)}
+		hs.idle, hs.all = hs.idleArr[:0], hs.allArr[:0]
 		segs[id] = hs
 	}
 	return hs
@@ -655,7 +717,7 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		return stateErr
 	})
 	g.Go(func() error {
-		defer close(e.logged)
+		defer close(e.logStopped)
 		logErr = e.log.Run(ctx)
 		return logErr
 	})
@@ -745,6 +807,16 @@ func (e *engine) closeAllHandles() error {
 // segmentName returns the file name of segment id of key.
 func segmentName(key ChannelKey, id uint64) string {
 	return fmt.Sprintf("%d/%016x.seg", key, id)
+}
+
+// dataFileName returns the name of the file that holds the samples of segment id of
+// key: old data file n for a version 0 segment, whose n is not zero, and the segment
+// file otherwise. Only a sealed segment has an old data file.
+func dataFileName(key ChannelKey, id uint64, n uint16) string {
+	if n != 0 {
+		return fmt.Sprintf("%d/%d.domain", key, n)
+	}
+	return segmentName(key, id)
 }
 
 // segmentFile reports whether name is the file of a segment or of its check.
@@ -854,6 +926,7 @@ func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed 
 		DataType: seg.DataType,
 		Clock:    seg.Clock,
 		Variable: telem.DataTypeCode(seg.DataType).DataType().IsVariable(),
+		Bare:     seg.Version == 0,
 		Key:      key,
 		Length:   int64(seg.Length),
 		TailCRC:  seg.TailCRC,

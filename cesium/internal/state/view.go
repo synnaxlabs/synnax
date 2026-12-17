@@ -433,8 +433,8 @@ func sameSegment(a, b Segment) bool {
 // each names.
 func sameRecord(a, b Segment) bool {
 	return a.ID == b.ID && a.Clock == b.Clock && a.Version == b.Version &&
-		a.DataType == b.DataType && a.Sealed == b.Sealed && a.Length == b.Length &&
-		a.TailCRC == b.TailCRC && a.Pointers.equal(b.Pointers)
+		a.File == b.File && a.DataType == b.DataType && a.Sealed == b.Sealed &&
+		a.Length == b.Length && a.TailCRC == b.TailCRC && a.Pointers.equal(b.Pointers)
 }
 
 // publish stores a new visible Channel of c for readers, which holds no segment when c
@@ -460,8 +460,12 @@ func (c *keyEntry) publish() {
 	c.pub.Store(ch)
 }
 
-// In the visible view, consecutive alignments also hold the gap between them.
-// Preloaded records replace the copies of those segments in memory.
+// overlaps returns the first pointer of c, in the durable view or the visible one, that
+// shares a stamp with [first, last], and false when there is none. In the visible view,
+// a pointer also holds the time after the pointer that it goes on with, as Channel.At
+// gives it, and overlaps then returns it with First at the start of that time. With
+// pre, the records of pre stand for the segments that a part holds, except for that
+// time after a pointer, which overlaps reads from the copies in memory.
 func (c *keyEntry) overlaps(
 	first, last telem.TimeStamp,
 	durableView bool,

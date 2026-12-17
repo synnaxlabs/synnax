@@ -55,7 +55,7 @@ type indexed struct {
 // or fails its checks.
 func LoadParts(fs xfs.FS, h Header, s *state.Snapshot) (*Index, error) {
 	x := &Index{limit: s.Limits.Parts}
-	kills := killsByKey(s.Kills)
+	kills := latestKills(s.Kills)
 	added := make(map[uint32][]state.Segment)
 	for _, c := range s.Channels {
 		if c.Oldest != 0 {
@@ -84,7 +84,7 @@ func LoadParts(fs xfs.FS, h Header, s *state.Snapshot) (*Index, error) {
 		i := 0
 		for _, c := range channels {
 			for _, seg := range c.segs {
-				if live(p.Dead, i, p.Generation, seg.ID, kills[c.key]) {
+				if live(p.Dead, i, p.Generation, c.key, seg.ID, kills) {
 					added[c.key] = append(added[c.key], seg)
 					x.tags = append(x.tags, state.Tag{Part: p.ID, Segment: seg})
 				}
@@ -242,19 +242,58 @@ func (x *Index) liveRanges() []state.PartRange {
 	return ranges
 }
 
-// marks reports whether k marks dead the record of segment in a part that the switch of
-// generation wrote.
-func marks(k state.Kill, generation, segment uint64) bool {
-	return k.Generation >= generation && (k.All || k.Segment == segment)
+type killTarget struct {
+	key     uint32
+	all     bool
+	segment uint64
+}
+
+// A newer kill covers every generation that an older kill of the same target covers.
+func latestKills(kills []state.Kill) map[killTarget]state.Kill {
+	if len(kills) == 0 {
+		return nil
+	}
+	latest := make(map[killTarget]state.Kill, len(kills))
+	for _, k := range kills {
+		t := killTarget{key: k.Key, all: k.All}
+		if !k.All {
+			t.segment = k.Segment
+		}
+		if prev, ok := latest[t]; !ok || prev.Generation < k.Generation {
+			latest[t] = k
+		}
+	}
+	return latest
+}
+
+// killed reports whether kills marks dead the record of segment of key in a part that
+// the switch of generation wrote.
+func killed(
+	kills map[killTarget]state.Kill,
+	generation uint64,
+	key uint32,
+	segment uint64,
+) bool {
+	all, dropped := kills[killTarget{key: key, all: true}]
+	if dropped && all.Generation >= generation {
+		return true
+	}
+	seg, cut := kills[killTarget{key: key, segment: segment}]
+	return cut && seg.Generation >= generation
 }
 
 // live reports whether record i of a part that the switch of generation wrote, the
-// record of segment, is live in a head whose dead marks of the part are dead: neither a
-// dead mark nor a kill of kills marks it.
-func live(dead []byte, i int, generation, segment uint64, kills []state.Kill) bool {
-	return !marked(dead, i) && !slices.ContainsFunc(kills, func(k state.Kill) bool {
-		return marks(k, generation, segment)
-	})
+// record of segment of key, is live in a head whose dead marks of the part are dead:
+// neither a dead mark nor a kill of kills marks it.
+func live(
+	dead []byte,
+	i int,
+	generation uint64,
+	key uint32,
+	segment uint64,
+	kills map[killTarget]state.Kill,
+) bool {
+	return !marked(dead, i) && !killed(kills, generation, key, segment)
 }
 
 // marked reports whether the bitmap dead marks record i.
@@ -291,7 +330,7 @@ func (x *Index) ids() set.Set[uint64] {
 }
 
 // dead reports whether the record at index i of p is dead.
-func (p part) dead(i int) bool { return marked(p.Dead, i) }
+func (p *part) dead(i int) bool { return marked(p.Dead, i) }
 
 func (p *indexed) kill(i int) {
 	if len(p.Dead) == 0 {
