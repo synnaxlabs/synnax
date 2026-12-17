@@ -388,11 +388,8 @@ export class Space<
       if (query.teardown != null) {
         if (query.readers != null)
           return this.readSelection(query, signal, state.promise);
-        return query.attempt?.signal.aborted === true
-          ? this.fetch(query, options)
-          : state.promise;
-      }
-      if (!this.selected(params)) return state.promise;
+        if (query.attempt?.signal.aborted !== true) return state.promise;
+      } else if (!this.selected(params)) return state.promise;
     } else if (
       query.teardown != null &&
       query.stale == null &&
@@ -409,13 +406,13 @@ export class Space<
       }
     if (state.variant !== "loading")
       void startStreaming(this.hooks, (exc) => this.report(exc));
-    if (query.teardown == null && this.config.single === true && this.selected(params))
+    if (this.config.single === true && this.selected(params))
       return this.readSelection(query, signal);
     return this.fetch(query, options);
   }
 
-  // An unmaintained reader needs a fresh answer. Earlier readers follow it until
-  // their own calls settle, even across a reset.
+  // Earlier readers can follow a replacement across a reset. Keep the fetch alive
+  // until the last caller leaves.
   private async readSelection(
     query: Query<P, K, D, V>,
     signal?: AbortSignal,

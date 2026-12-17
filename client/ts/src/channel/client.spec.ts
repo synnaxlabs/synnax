@@ -530,6 +530,39 @@ describe("channel.Client", () => {
       },
     );
 
+    it.each([false, true])(
+      "should isolate an abort after reset with a prior subscription %s",
+      async (maintained) => {
+        const { channels, reads, cache, reconnect } = await pendingReads();
+        const watch = channels.watch({ ...selected(), one: true });
+        if (maintained) onTestFinished(watch.onChange(() => {}));
+        const first = watch.retrieve().catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        await cache.reset();
+        reconnect();
+        await cache.ensureStreaming();
+        // The new epoch also refreshes an existing subscription.
+        expect(reads).toHaveLength(maintained ? 2 : 1);
+        const delivered: unknown[] = [];
+        onTestFinished(watch.onChange((ch) => delivered.push(ch)));
+        const controller = new AbortController();
+        const next = watch
+          .retrieve({ signal: controller.signal })
+          .catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        reads[0].resolve([]);
+        await vi.advanceTimersByTimeAsync(0);
+        controller.abort();
+        expect(await next).toBe(controller.signal.reason);
+        if (maintained) reads[1].resolve([]);
+        reads[maintained ? 2 : 1].resolve([{ ...RENAMED, uses: [reader(G1)] }]);
+        await vi.advanceTimersByTimeAsync(200);
+        expect(reads).toHaveLength(maintained ? 3 : 2);
+        expect(delivered).toEqual([watch.getCached()]);
+        expect(await first).toMatchObject({ key: RENAMED.key, uses: [reader(G1)] });
+      },
+    );
+
     it.each(["waiting", "aborted", "failed"])(
       "should respect a %s first reader when two later readers abort on reset",
       async (first) => {
