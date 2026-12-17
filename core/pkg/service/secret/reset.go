@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -24,11 +25,12 @@ const (
 )
 
 // ResetEncryptionKey starts a reset when k cannot decrypt a data key that db stores for
-// the secrets or at one of dataKeyKeys. In one transaction, it deletes each of these
-// data keys and marks the reset as pending. When k decrypts all of them, it changes
-// nothing. The caller then opens the services that make new data keys under k, clears
-// each value that an old data key encrypted, and calls FinishReset. A reset stays
-// pending until FinishReset runs, so a start that stops before then can finish it.
+// the secrets or at one of dataKeyKeys. In one transaction, it checks these data keys,
+// deletes each of them, and marks the reset as pending. When k decrypts all of them, it
+// changes nothing. The caller then opens the services that make new data keys under k,
+// clears each value that an old data key encrypted, and calls FinishReset. A reset
+// stays pending until FinishReset runs, so a start that stops before then can finish
+// it.
 func ResetEncryptionKey(
 	ctx context.Context,
 	db *gorp.DB,
@@ -40,18 +42,18 @@ func ResetEncryptionKey(
 		return err
 	}
 	keys := append([]string{dataKeyName}, dataKeyKeys...)
-	mismatch := false
-	for _, key := range keys {
-		ok, err := opens(db, outer, []byte(key))
-		if err != nil {
-			return err
-		}
-		mismatch = mismatch || !ok
-	}
-	if !mismatch {
-		return nil
-	}
 	return db.WithTx(ctx, func(tx gorp.Tx) error {
+		mismatch := false
+		for _, key := range keys {
+			ok, err := opens(tx, outer, []byte(key))
+			if err != nil {
+				return err
+			}
+			mismatch = mismatch || !ok
+		}
+		if !mismatch {
+			return nil
+		}
 		for _, key := range keys {
 			if err := tx.Delete(ctx, []byte(key)); err != nil {
 				return err
@@ -63,8 +65,8 @@ func ResetEncryptionKey(
 
 // opens returns false when outer cannot decrypt the data key at dataKeyKey. A missing
 // data key opens.
-func opens(db *gorp.DB, outer cipher.AEAD, dataKeyKey []byte) (bool, error) {
-	sealed, closer, err := db.Get(dataKeyKey)
+func opens(r kv.Reader, outer cipher.AEAD, dataKeyKey []byte) (bool, error) {
+	sealed, closer, err := r.Get(dataKeyKey)
 	if errors.Is(err, query.ErrNotFound) {
 		return true, nil
 	}
@@ -80,8 +82,8 @@ func opens(db *gorp.DB, outer cipher.AEAD, dataKeyKey []byte) (bool, error) {
 
 // ResetPending reports whether a reset that ResetEncryptionKey started has not
 // finished.
-func ResetPending(db *gorp.DB) (bool, error) {
-	_, closer, err := db.Get([]byte(resetPendingKey))
+func ResetPending(r kv.Reader) (bool, error) {
+	_, closer, err := r.Get([]byte(resetPendingKey))
 	if errors.Is(err, query.ErrNotFound) {
 		return false, nil
 	}

@@ -16,8 +16,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
+
+var errStore = errors.New("store failed")
 
 var _ = Describe("ResetEncryptionKey", func() {
 	const other = "sy_other_data_key"
@@ -82,6 +85,49 @@ var _ = Describe("ResetEncryptionKey", func() {
 			return secret.FinishReset(ctx, tx)
 		})).To(Succeed())
 		Expect(pending()).To(BeFalse())
+	})
+})
+
+var _ = Describe("Reset store errors", func() {
+	var (
+		store *hookkv.DB
+		db    *gorp.DB
+		k     secret.EncryptionKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		store = hookkv.New()
+		db = DeferClose(gorp.Wrap(store))
+		StartRun(db.Run)
+		k = secret.NewEncryptionKey()
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+	})
+	It("Should return the error of a data key read", func(ctx SpecContext) {
+		DeferCleanup(store.FailOp(hookkv.OpGet, []byte("sy_secret_data_key"), errStore))
+		Expect(secret.ResetEncryptionKey(ctx, db, secret.NewEncryptionKey())).
+			To(MatchError(errStore))
+		Expect(MustSucceed(secret.ResetPending(db))).To(BeFalse())
+	})
+	It("Should leave the data keys when a delete fails", func(ctx SpecContext) {
+		DeferCleanup(
+			store.FailOp(hookkv.OpDelete, []byte("sy_secret_data_key"), errStore),
+		)
+		Expect(secret.ResetEncryptionKey(ctx, db, secret.NewEncryptionKey())).
+			To(MatchError(errStore))
+		Expect(MustSucceed(secret.ResetPending(db))).To(BeFalse())
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+	})
+	It("Should return the error of a pending reset read", func(ctx SpecContext) {
+		DeferCleanup(
+			store.FailOp(
+				hookkv.OpGet,
+				[]byte("sy_secrets_key_reset_pending"),
+				errStore,
+			),
+		)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := secret.ResetPending(tx)
+			return err
+		})).To(MatchError(errStore))
 	})
 })
 
