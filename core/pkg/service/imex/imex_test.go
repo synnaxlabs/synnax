@@ -119,7 +119,7 @@ var _ = Describe("ImEx", func() {
 				"Should reject a version string with a non-numeric major component",
 				func() {
 					var env imex.Envelope
-					Expect(json.Unmarshal([]byte(`{"version":"sdfsd.0.0"}`), &env)).To(
+					Expect(json.Unmarshal([]byte(`{"version":"one.0.0"}`), &env)).To(
 						MatchError(ContainSubstring("invalid version major")),
 					)
 				},

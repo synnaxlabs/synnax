@@ -54,9 +54,11 @@ apitask
 apitestutil
 apiuser
 apiview
+appindicator
 aqid
 arcdirectory
 arclang
+arcparser
 arcstatus
 arctask
 arctext
@@ -66,7 +68,9 @@ argjson
 asname
 assetsv
 asyncua
+autoclean
 automations
+autosequence
 aveva
 azerty
 backticked
@@ -135,6 +139,7 @@ crdt
 crio
 cryopump
 cschkpt
+csingle
 csptrlog
 csvg
 curlu
@@ -160,6 +165,9 @@ decisecond
 deciseconds
 dedented
 defaultlib
+deinterleave
+deinterleaves
+deinterleaving
 deleters
 demated
 denvr
@@ -179,6 +187,7 @@ disttestutil
 dlistt
 docstrings
 dornik
+dorny
 downsampler
 dpanic
 drawout
@@ -242,6 +251,7 @@ goldens
 gomega
 gomod
 goprimitives
+goproxy
 goroutineleak
 gorptestutil
 gotmp
@@ -288,6 +298,7 @@ ingestionconfigsv
 ingestv
 interleavings
 interner
+issubdtype
 itemless
 jitless
 journalctl
@@ -317,7 +328,10 @@ lastexitcode
 legacydevice
 legacydevicev
 lerp
+libayatana
 libmodbus
+librsvg
+libwebkit
 lifecycles
 lineplot
 lineplots
@@ -328,8 +342,11 @@ ljdevice
 ljme
 localappdata
 lookback
+lvclass
 lvdt
 lvlib
+lvproj
+mapbox
 marshalers
 massflow
 mbar
@@ -369,6 +386,7 @@ neondatabase
 nethttp
 nichassis
 nico
+nidaqmx
 nidevice
 nilable
 nilinuxrt
@@ -387,6 +405,7 @@ npcap
 nport
 nprocessors
 nptdms
+nptype
 nrse
 nsis
 ntdll
@@ -395,15 +414,18 @@ oldlayout
 olet
 omittable
 omitzero
+omron
 onln
 onsi
 opcua
 opcuaserver
 opcuatls
 opfs
+oracleparser
 orientable
 owrite
 paho
+parsererror
 partitioner
 pathed
 pathops
@@ -453,6 +475,7 @@ reboiler
 recenters
 recompiles
 reconfig
+reconnectable
 redoable
 redpanda
 refdomain
@@ -524,6 +547,7 @@ statused
 statusversions
 stderrors
 steinhart
+stepless
 stlchannels
 stlerrors
 stljoin
@@ -563,6 +587,7 @@ syscfg
 sysfs
 tableversions
 tahu
+taiki
 tailnet
 tailscaled
 tareable
@@ -578,6 +603,7 @@ tedsai
 tedsairtd
 telempb
 ternaryf
+tescom
 testonly
 testpass
 testutil
@@ -597,6 +623,7 @@ trackpad
 trippable
 trustme
 truststore
+tsan
 tsfs
 tstypes
 turbopump
@@ -641,6 +668,7 @@ unmigrated
 unminimize
 unpadded
 unplottable
+unreassigned
 unrequested
 unretrievable
 unrouted
@@ -691,6 +719,7 @@ xpem
 xstg
 xstrconv
 xtce
+xtest
 xtestutil
 xtime
 xtls
