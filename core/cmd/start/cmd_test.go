@@ -36,6 +36,17 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var _ = Describe("NewCmd", func() {
+	It("Should name the flags that set the data folder and listen address", func() {
+		cmd := start.NewCmd(start.Options{})
+		Expect(cmd.Use).To(Equal("start"))
+		Expect(cmd.Short).To(Equal("Start the Core"))
+		Expect(cmd.Long).To(ContainSubstring("--data"))
+		Expect(cmd.Long).To(ContainSubstring("--listen"))
+		Expect(cmd.Flags().Lookup(start.FlagIdempotencyTTL)).ToNot(BeNil())
+	})
+})
+
 var _ = Describe("AddFlags", func() {
 	It("Should add the idempotency TTL flag with its default", func() {
 		cmd := &cobra.Command{}
