@@ -288,6 +288,18 @@ describe("range", () => {
       await client.ranges.setColor(r.key, null);
       expect((await createTestClient().ranges.retrieve(r.key)).color).toBeUndefined();
     });
+    it("should set a range to a named color", async () => {
+      const r = await createRange("set-color-named");
+      const named = await client.colors.create({
+        name: `range-color-${id.create()}`,
+        light: "#00ff00",
+      });
+      await client.ranges.setColor(r.key, { type: "named", key: named.key });
+      expect((await createTestClient().ranges.retrieve(r.key)).color).toEqual({
+        type: "named",
+        key: named.key,
+      });
+    });
     it("should nest a range in a parent, then make it top level", async () => {
       const parent = await createRange("set-parent-parent");
       const child = await createRange("set-parent-child");
@@ -302,7 +314,22 @@ describe("range", () => {
     });
     it("should reject a range as its own parent", async () => {
       const r = await createRange("set-parent-self");
-      await expect(client.ranges.setParent(r.key, r.key)).rejects.toThrow();
+      const err = await client.ranges.setParent(r.key, r.key).catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
+    });
+    it("should reject a parent that is nested in the range", async () => {
+      const parent = await createRange("set-parent-cycle-parent");
+      const child = await parent.createChildRange({
+        name: "set-parent-cycle-child",
+        timeRange: TimeStamp.seconds(1).spanRange(TimeSpan.milliseconds(500)),
+      });
+      const err = await client.ranges
+        .setParent(parent.key, child)
+        .catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
+      expect(
+        (await createTestClient().ranges.retrieve(parent.key)).parent,
+      ).toBeUndefined();
     });
     it("should create a child range", async () => {
       const parent = await createRange("child-parent");
@@ -341,6 +368,45 @@ describe("range", () => {
       });
       const series = await r.read(data.key);
       expect(Array.from(series)).toEqual([1, 2]);
+    });
+    it("should write one channel at the start of the range", async () => {
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "write-one",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      const stamps = [start, start.add(TimeSpan.seconds(1))];
+      await r.write(time.key, stamps);
+      const series = await r.read(time.key);
+      expect(Array.from(series)).toEqual(stamps.map((t) => t.valueOf()));
+    });
+    it("should write a list of channels at the start of the range", async () => {
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: id.create(),
+        dataType: "float32",
+        index: time.key,
+      });
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "write-list",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      await r.write(
+        [time.key, data.key],
+        [[start, start.add(TimeSpan.seconds(1))], new Float32Array([3, 4])],
+      );
+      const series = await r.read(data.key);
+      expect(Array.from(series)).toEqual([3, 4]);
     });
   });
 
