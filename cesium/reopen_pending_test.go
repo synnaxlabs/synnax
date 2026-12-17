@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -21,7 +22,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -283,6 +287,95 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Entry("with an incomplete next log", int64(log.FramesStart+log.BlockSize)),
 		Entry("with a whole next log", log.MinFileSizeAt(log.MinDeleteReserve)),
 		Entry("with a larger next log", 2*log.MinFileSizeAt(log.MinDeleteReserve)),
+	)
+
+	It(
+		"keeps an oversized restart pending without retry or log growth",
+		func(ctx SpecContext) {
+			var entry log.Entry
+			entry.Add(&log.Restart{})
+			base := log.FrameHeaderSize + len(entry.Bytes())
+			entry.Add(&log.Tombstone{})
+			step := log.FrameHeaderSize + len(entry.Bytes()) - base
+			n := (log.MaxFrame-base)/step + 1
+			size := base + n*step
+			// Leave room for the entire entry so only the frame limit can stop it.
+			const capacity = log.FramesStart + log.MaxFrame + log.BlockSize
+			Expect(size + log.FramesStart).To(BeNumerically("<", capacity))
+			id := MustBeOk(log.HeaderDB(MustSucceed(xfs.ReadFile(dir, log.Name(1)))))
+			Expect(log.Prepare(dir, 2, capacity)).To(Succeed())
+			file := MustSucceed(dir.Open(log.Name(2), os.O_RDWR))
+			Expect(log.WriteHeader(file, log.Header{
+				DB: id, Generation: 2, Sequence: clean.Sequence, Size: capacity,
+				PrevCRC: clean.CRC,
+			})).To(Succeed())
+			Expect(file.Sync()).To(Succeed())
+			Expect(file.Close()).To(Succeed())
+
+			data := MustSucceed(xfs.ReadFile(dir, "1/0000000000000001.seg"))
+			code := uint8(telem.CodeOf(telem.TimestampT))
+			kept := state.Segment{
+				ID: 1, Clock: 1, Version: 1, DataType: code, Length: 24, Sealed: true,
+				TailCRC: place.Segment(id, 1, 0, 1, code, 1).Sum(data),
+				Pointers: state.NewPointers(state.Pointer{
+					First: 10, Last: 30, Length: 24, Samples: 3,
+					Alignment: telem.NewAlignment(1, 0),
+				}),
+			}
+			ps := make([]state.Pointer, n)
+			for i := range ps {
+				stamp := telem.TimeStamp(100 + i)
+				ps[i] = state.Pointer{
+					First: stamp, Last: stamp, Samples: 1, Length: 8,
+					Offset: uint32(i * 8), Alignment: telem.NewAlignment(2, uint32(i)),
+				}
+			}
+			short := state.Segment{
+				ID: 2, Clock: 1, Version: 1, DataType: code, Length: uint32(n * 8),
+				Pointers: state.NewPointers(ps...),
+			}
+			empty := MustSucceed(
+				dir.Open("1/0000000000000002.seg", os.O_CREATE|os.O_RDWR),
+			)
+			Expect(empty.Close()).To(Succeed())
+			Expect(checkpoint.Write(dir, id, 2, &state.Snapshot{
+				Sequence: clean.Sequence - 1,
+				Limits:   state.Limits{Segments: 3, Alignments: 3},
+				Channels: []*state.Channel{state.NewChannel(1, kept, short)},
+			})).To(Succeed())
+
+			fault.next, fault.offset, fault.refusals = true, log.FramesStart, 0
+			opts = append(opts, cesium.WithLogFileSize(capacity))
+			db := MustSucceed(cesium.Open(ctx, "db", opts...))
+			work, stop := context.WithCancel(ctx)
+			defer stop()
+			done := run(work, db)
+			want := fmt.Sprintf("Restart needs %d bytes, limit %d", size, log.MaxFrame)
+			Eventually(
+				notices,
+			).Should(Receive(MatchError(ContainSubstring("short segment 2"))))
+			var pending error
+			Eventually(notices).Should(Receive(&pending))
+			Expect(pending).To(MatchError(ContainSubstring(want)))
+			Expect(pending.Error()).NotTo(ContainSubstring("dropped"))
+			read(ctx, db)
+			Expect(
+				db.OpenWriter(ctx, cfg),
+			).Error().
+				To(MatchError(ContainSubstring(want)))
+			Expect(db.Delete(keys)).To(MatchError(ContainSubstring(want)))
+			Consistently(timers, 25*time.Millisecond).ShouldNot(Receive())
+			stop()
+			Eventually(done).Should(Receive(BeNil()))
+			Expect(db.Close(ctx)).To(Succeed())
+			Expect(timers).To(BeEmpty())
+			Expect(notices).To(BeEmpty())
+			Expect(fault.writes.Load()).To(BeZero())
+			b := MustSucceed(xfs.ReadFile(dir, log.Name(2)))
+			Expect(b).To(HaveLen(capacity))
+			Expect(log.NextMagic(b, 0, log.FramesStart)).To(Equal(int64(-1)))
+			Expect(MustSucceed(dir.Exists(log.Name(3)))).To(BeFalse())
+		},
 	)
 
 	It("stops after a failed switch header sync", func(ctx SpecContext) {
