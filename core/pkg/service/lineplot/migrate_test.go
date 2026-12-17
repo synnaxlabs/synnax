@@ -58,7 +58,7 @@ func openSynced(
 	db *gorp.DB,
 	chs *channel.Service,
 	changed ...channel.Key,
-) {
+) *lineplot.Service {
 	GinkgoHelper()
 	svc := MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
@@ -70,6 +70,7 @@ func openSynced(
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.NewWriter(tx).SyncAllKinds(ctx, changed...)
 	})).To(Succeed())
+	return svc
 }
 
 var _ = Describe("Stored v7 line plots", func() {
@@ -291,5 +292,36 @@ var _ = Describe("Stored v7 line plots", func() {
 		got = get(keptPlot.Key)
 		Expect(got.Axes.X1.Kind).To(Equal(value))
 		Expect(got.Axes.X1.Bounds).To(Equal(&spatial.ClosedBounds{Lower: 1, Upper: 2}))
+	})
+
+	It("Should drop an x1 channel that does not exist", func(ctx SpecContext) {
+		db, keys, chs := openChannels(ctx, 1)
+		y := keys[0]
+		svc := openSynced(ctx, db, chs)
+		stored := lineplot.LinePlot{
+			Key:  uuid.New(),
+			Name: "plot",
+			Channels: lineplot.Channels{
+				X1: new(channel.Key(1 << 20)),
+				Y1: []channel.Key{y},
+			},
+		}
+		stored.Axes.SetDefaults()
+		stored.Axes.X1.Kind = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
+		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).SyncAllKinds(ctx)
+		})).To(Succeed())
+		var got lineplot.LinePlot
+		Expect(gorp.BindValue(gorp.NewRetrieve[lineplot.Key, *lineplot.LinePlot]().
+			Where(gorp.MatchKeys[lineplot.Key, *lineplot.LinePlot](stored.Key)), &got).
+			Exec(ctx, db)).To(Succeed())
+		Expect(got.Channels.X1).To(BeNil())
+		Expect(got.Channels.Y1).To(Equal([]channel.Key{y}))
+		Expect(got.Axes.X1.Kind).To(Equal(lineplot.XAxisKind{
+			Variant: lineplot.TimeXAxisKind{Mode: lineplot.TimeModeAbsolute},
+		}))
 	})
 })
