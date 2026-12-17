@@ -17,6 +17,7 @@ from synnax.exceptions import TooLargeError, _too_large
 from synnax.group import member as group_member
 from synnax.schematic.symbol import actions_gen
 from synnax.schematic.symbol.types_gen import (
+    Builtin,
     Key,
     RetrieveRequest,
     RetrieveResponse,
@@ -49,6 +50,10 @@ class _ExportGroupRequest(BaseModel):
 
 class _ImportGroupResponse(BaseModel):
     group: group.Group
+
+
+class _RetrieveBuiltinsResponse(BaseModel):
+    builtins: list[Builtin] = []
 
 
 class Client:
@@ -273,3 +278,11 @@ class Client:
             ).group
         except RequestTooLarge as e:
             raise TooLargeError(_too_large("file", e)) from e
+
+    def retrieve_builtins(self) -> list[Builtin]:
+        """Retrieves the symbols that the Core ships, with their states and commands.
+        Pluto holds their drawings.
+        """
+        return self._client.send(
+            "/schematic/symbol/retrieve-builtins", Empty(), _RetrieveBuiltinsResponse
+        ).builtins

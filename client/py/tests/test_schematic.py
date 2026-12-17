@@ -798,3 +798,16 @@ class TestSymbolClient:
             archive.writestr("notes.txt", "not symbols")
         with pytest.raises(sy.ValidationError):
             client.schematics.symbols.import_group(bundle)
+
+    def test_retrieve_builtins(self, client: sy.Synnax) -> None:
+        """Should retrieve the symbols that the Core ships."""
+        builtins = {b.name: b for b in client.schematics.symbols.retrieve_builtins()}
+        assert len(builtins) == 370
+        valve = builtins["valve"]
+        assert [s.key for s in valve.states] == ["active"]
+        assert [(c.key, c.name) for c in valve.commands] == [
+            ("deactivate", "Close"),
+            ("activate", "Open"),
+        ]
+        assert len(builtins["light"].states) == 1
+        assert builtins["light"].commands == []
