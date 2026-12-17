@@ -139,17 +139,23 @@ def tier_problem(labels: list[str], *, files: list[str]) -> str | None:
 
 
 def performance_text(body: str) -> str:
-    """Returns the text of the ## Performance section without HTML comments."""
-    body = REVIEWS.sub("", body)
-    lines = body.splitlines()
-    headings = [line.rstrip() for line in lines]
-    if PERFORMANCE not in headings:
+    """Returns the text of the ## Performance section without HTML comments. A line in
+    a code block is never a heading."""
+    lines = REVIEWS.sub("", body).splitlines()
+    start = end = None
+    fenced = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif fenced:
+            continue
+        elif start is None and line.rstrip() == PERFORMANCE:
+            start = i
+        elif start is not None and HEADING.match(line):
+            end = i
+            break
+    if start is None:
         return ""
-    start = headings.index(PERFORMANCE)
-    end = next(
-        (i for i in range(start + 1, len(lines)) if HEADING.match(lines[i])),
-        len(lines),
-    )
     return COMMENT.sub("", "\n".join(lines[start + 1 : end])).strip()
 
 

@@ -92,7 +92,7 @@ var _ = Describe("Check: a read beside the commit of a clock and its data", func
 					)
 					open()
 					Eventually(done).Should(Receive(Succeed()))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					fr = MustSucceed(db.Read(ctx, telem.TimeRangeMax, index, data))
 					Expect(fr.Get(index).Len()).To(BeEquivalentTo(3))
 					Expect(fr.Get(data).Len()).To(BeEquivalentTo(3))

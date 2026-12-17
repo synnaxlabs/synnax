@@ -76,7 +76,7 @@ var _ = Describe("Check: the samples of a short disconnect", func() {
 		}))
 		write(ctx, w, o.missed...)
 		commit(ctx, w)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	expectStored := func(ctx SpecContext, want []telem.TimeStamp) {
 		GinkgoHelper()
@@ -111,19 +111,19 @@ var _ = Describe("Check: the samples of a short disconnect", func() {
 		live := openLive(ctx, o.before[0])
 		write(ctx, live, o.before...)
 		commit(ctx, live)
-		Expect(live.Close()).To(Succeed())
+		Expect(live.Close(ctx)).To(Succeed())
 
 		live = openLive(ctx, o.next)
 		body(live)
 		write(ctx, live, o.next+1)
 		commit(ctx, live)
-		Expect(live.Close()).To(Succeed())
+		Expect(live.Close(ctx)).To(Succeed())
 		want := slices.Concat(
 			o.before, o.missed, []telem.TimeStamp{o.next, o.next + 1},
 		)
 		expectStored(ctx, want)
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fs, opts...)
 		expectStored(ctx, want)
 	}

@@ -7,87 +7,96 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
-import subprocess
+import json
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "go_shard_suites.sh"
+import pytest
 
-MODULE = "example.com/m"
+import go_shard_suites
+from go_shard_suites import Time
 
-# Each test binary of the fake module, with the packages it imports.
-BINARIES = {
-    "": ["fmt"],
-    "a": ["example.com/m/b", "example.com/m/c"],
-    "a/x": ["example.com/m/a"],
-    "b": ["example.com/m/c"],
-    "c": [],
-    "d": ["example.com/m/a", "example.com/m/b", "example.com/m/c", "example.com/m/e"],
-    "e": ["fmt", "os"],
-}
-
-# Prints the module path for `go list -m` and the test binaries for `go list -test`,
-# with packages that are not test binaries between them.
-GO = """#!/usr/bin/env bash
-if [ "$2" = "-m" ]; then
-    echo "{module}"
-    exit 0
-fi
-cat <<'LIST'
-{listing}
-LIST
-"""
+SUITES = [".", "./a", "./a/x", "./b", "./c", "./d", "./e"]
 
 
-def listing() -> str:
-    lines = []
-    for path, deps in BINARIES.items():
-        pkg = MODULE + ("/" + path if path else "")
-        lines.append(pkg)
-        lines.append(" ".join([pkg + ".test", *deps]))
-    lines.append(MODULE + "/cmd")
-    return "\n".join(lines)
-
-
-def shard(tmp_path: Path, index: int, count: int) -> list[str]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    tool = bin_dir / "go"
-    tool.write_text(GO.format(module=MODULE, listing=listing()))
-    tool.chmod(0o755)
-    result = subprocess.run(
-        [str(SCRIPT), str(index), str(count)],
-        cwd=tmp_path,
-        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
-        capture_output=True,
-        text=True,
-        check=True,
+def shard(
+    tmp_path: Path,
+    times: dict[str, list[float]],
+    index: int,
+    count: int,
+    capsys: pytest.CaptureFixture[str],
+    suites: list[str] = SUITES,
+) -> list[str]:
+    path = tmp_path / "times.json"
+    path.write_text(json.dumps(times))
+    code = go_shard_suites.main(
+        ["--times", str(path), str(index), str(count)], lambda: list(suites)
     )
-    return result.stdout.split()
+    assert code == 0
+    return capsys.readouterr().out.split()
 
 
-class TestGoShardSuites:
-    """Tests for splitting the suites of a Go module into shards."""
-
-    def test_should_give_every_suite_to_one_shard(self, tmp_path: Path) -> None:
+class TestSplit:
+    def test_should_give_every_suite_to_one_shard_in_order(self) -> None:
+        times = [Time(float(i + 1), 1.0) for i in range(7)]
         for count in (1, 2, 3, 4):
-            shards = [shard(tmp_path, i, count) for i in range(1, count + 1)]
-            suites = [s for part in shards for s in part]
-            assert sorted(suites) == sorted("./" + p if p else "." for p in BINARIES)
+            runs = go_shard_suites.split(times, count, 2)
+            assert len(runs) == count
+            assert [i for r in runs for i in r] == list(range(7))
 
-    def test_should_keep_path_order(self, tmp_path: Path) -> None:
-        suites = [s for i in (1, 2, 3) for s in shard(tmp_path, i, 3)]
-        assert suites == [".", "./a", "./a/x", "./b", "./c", "./d", "./e"]
+    def test_should_minimize_the_slowest_shard(self) -> None:
+        times = [Time(0.0, s) for s in (5.0, 1.0, 1.0, 1.0, 1.0, 1.0)]
+        assert go_shard_suites.split(times, 2, 2) == [range(1), range(1, 6)]
 
-    def test_should_map_the_module_root_to_a_dot(self, tmp_path: Path) -> None:
-        assert shard(tmp_path, 1, 1)[0] == "."
+    def test_should_count_the_first_build_alone(self) -> None:
+        times = [Time(0.0, 3.0), Time(8.0, 0.0), Time(0.0, 3.0)]
+        # A run that starts with the heavy build takes 8 + 3, and one that ends with
+        # it takes 3 + 8 / 2.
+        assert go_shard_suites.split(times, 2, 2) == [range(2), range(2, 3)]
 
-    def test_should_split_by_module_imports(self, tmp_path: Path) -> None:
-        assert shard(tmp_path, 1, 2) == [".", "./a", "./a/x", "./b"]
-        assert shard(tmp_path, 2, 2) == ["./c", "./d", "./e"]
+    def test_should_build_the_other_suites_jobs_at_a_time(self) -> None:
+        times = [Time(4.0, 0.0)] * 4
+        assert go_shard_suites.split(times, 1, 4) == [range(4)]
+        # With one job, a run of three takes 12 and a run of two takes 8.
+        assert go_shard_suites.split(times, 2, 1) == [range(2), range(2, 4)]
 
-    def test_should_fail_without_two_arguments(self, tmp_path: Path) -> None:
-        result = subprocess.run(
-            [str(SCRIPT), "1"], cwd=tmp_path, capture_output=True, text=True
-        )
-        assert result.returncode == 2
+    def test_should_leave_shards_empty_when_suites_run_out(self) -> None:
+        runs = go_shard_suites.split([Time(1.0, 1.0)], 3, 2)
+        assert [len(r) for r in runs] == [1, 0, 0]
+
+
+class TestFill:
+    def test_should_give_an_unrecorded_suite_the_median_times(self) -> None:
+        times = {"./a": Time(1.0, 10.0), "./b": Time(3.0, 20.0), "./c": Time(9.0, 0.0)}
+        assert go_shard_suites.fill(["./a", "./new"], times) == [
+            Time(1.0, 10.0),
+            Time(3.0, 10.0),
+        ]
+
+
+class TestMain:
+    def test_should_print_the_suites_of_one_shard(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        times = {s: [0.0, 1.0] for s in SUITES}
+        times["./d"] = [0.0, 5.0]
+        assert shard(tmp_path, times, 1, 2, capsys) == SUITES[:5]
+        assert shard(tmp_path, times, 2, 2, capsys) == ["./d", "./e"]
+
+    def test_should_split_a_module_without_recorded_times_by_count(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        shards = [shard(tmp_path, {}, i, 3, capsys) for i in (1, 2, 3)]
+        assert max(len(s) for s in shards) == 3
+        assert [s for part in shards for s in part] == SUITES
+
+    def test_should_reject_a_shard_out_of_range(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit) as raised:
+            shard(tmp_path, {}, 5, 4, capsys)
+        assert raised.value.code == 2
+
+    def test_should_require_the_times_file(self) -> None:
+        with pytest.raises(SystemExit) as raised:
+            go_shard_suites.main(["1", "2"], lambda: list(SUITES))
+        assert raised.value.code == 2

@@ -48,7 +48,7 @@ var _ = Describe("LabJack cut", func() {
 		Expect(d.Name).To(Equal("T7"))
 		Expect(d.Serial).To(Equal(uint32(470010001)))
 		Expect(layer.Device.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device]("470010001")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("470010001")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 

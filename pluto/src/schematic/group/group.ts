@@ -500,8 +500,9 @@ export interface RetargetParams {
  * retargetMoves moves what a dragged member belongs to in place of the member: the
  * outermost selected group around it, or else its outermost group below the focus. A
  * symbol moves alone only when the focus holds it directly, and a selected junction
- * always moves alone. A selected group counts as a group around itself. The change of a
- * group that moves by itself wins over the changes of its members.
+ * always moves alone. Only a mounted agitator can move alone in a focused assembly.
+ * A selected group counts as a group around itself. The change of a group that moves
+ * by itself wins over the changes of its members.
  */
 export const retargetMoves = ({
   changes,
@@ -512,12 +513,9 @@ export const retargetMoves = ({
 }: RetargetParams): Diagram.NodeChange[] => {
   if (parentOf.size === 0) return changes;
   const groups = new Set(parentOf.values());
-  const junctions = new Set(
-    nodes
-      .filter((n) => Node.isConfig(n.config) && Node.isJunction(n.config))
-      .map((n) => n.key),
-  );
-  const at = new Map(nodes.map((n) => [n.key, n.position]));
+  const byKey = new Map(nodes.map((n) => [n.key, n]));
+  const focused = focus == null ? undefined : byKey.get(focus)?.config;
+  const assembly = isConfig(focused) && focused.assembly ? focus : null;
   const direct = new Set(
     changes.flatMap((c) => (c.type === "position" ? [c.key] : [])),
   );
@@ -531,14 +529,27 @@ export const retargetMoves = ({
       p = parentOf.get(p)
     )
       chain.push(p);
+    const member = byKey.get(change.key);
+    if (
+      assembly != null &&
+      parentOf.get(change.key) === assembly &&
+      !(
+        member?.config.variant === "symbol" &&
+        member.config.spec.type === "builtin" &&
+        Node.mounted(member.config.spec.name)
+      )
+    )
+      chain.push(assembly);
+    const junction =
+      member != null && Node.isConfig(member.config) && Node.isJunction(member.config);
     const picked = chain.filter(
-      (k, i) => selected.has(k) && (i > 0 || groups.has(k) || junctions.has(k)),
+      (k, i) => selected.has(k) && (i > 0 || groups.has(k) || junction),
     );
     const target = picked.at(-1) ?? chain[chain.length - 1];
     if (target === change.key) return [change];
     if (direct.has(target) || retargeted.has(target)) return [];
-    const from = at.get(change.key);
-    const base = at.get(target);
+    const from = member?.position;
+    const base = byKey.get(target)?.position;
     if (from == null || base == null) return [];
     retargeted.add(target);
     const position = xy.translate(base, xy.sub(change.position, from));
@@ -601,8 +612,28 @@ export const refitBoxes = (
     if (a.type === "set_node_position")
       moved.set(a.setNodePosition.key, a.setNodePosition.position);
     else if (a.type === "remove_node") removed.add(a.removeNode.key);
+    else if (a.type === "set_node") {
+      const { key, parent, position } = a.setNode.node;
+      if (parent != null) {
+        moved.set(key, position);
+        reparented.set(key, parent);
+      }
+    }
     const key = reparentedOf(a);
     if (key != null) reparented.set(key, a.type === "set" ? String(a.set.value) : null);
+  }
+  if (removed.size > 0) {
+    const assemblies = new Map(
+      current.nodes
+        .filter((n) => n.config.variant === "group_box" && n.config.assembly)
+        .map((n) => [n.key, n.parent]),
+    );
+    for (const { key, parent } of current.nodes) {
+      if (parent == null || !assemblies.has(parent)) continue;
+      if (removed.has(key)) reparented.set(key, null);
+      else if (removed.has(parent) && !reparented.has(key))
+        reparented.set(key, assemblies.get(parent) ?? null);
+    }
   }
   if (moved.size === 0 && reparented.size === 0) return actions;
   const containers = containersAfter(current, actions);
@@ -779,7 +810,7 @@ export const convertActions = ({
   };
   let converted: schematic.Action;
   if (isConfig(config)) {
-    if (config.wall != null) return null;
+    if (config.wall != null || config.assembly) return null;
     converted = schematic.set({ path: ["nodes", key, "config", "wall"], value: wall });
   } else if (config.variant === "box") {
     const name = config.label.label;

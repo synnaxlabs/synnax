@@ -68,7 +68,7 @@ var _ = Describe("Cluster scan", func() {
 			Type:   kafka.ScanTaskType,
 			Config: toJSON(map[string]any{"rate": 20}),
 		}
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
 	})
 	// start configures and starts the scan task, and stops it when the spec ends.
@@ -320,7 +320,7 @@ var _ = Describe("Cluster scan", func() {
 
 	It("Should check a cluster again when it changes", func(ctx SpecContext) {
 		scanTask.Config = toJSON(map[string]any{"rate": 0.001})
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
 		host, port := MustSucceed2(net.SplitHostPort(closedAddress()))
 		p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))

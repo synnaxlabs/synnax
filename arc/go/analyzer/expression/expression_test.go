@@ -943,6 +943,15 @@ var _ = Describe("Expressions", func() {
 					result := double(double())
 				}
 			`, "missing required argument"),
+			Entry("named arguments in an expression", `
+				func add(x i32, y i32) i32 {
+					return x + y
+				}
+
+				func testFunc() {
+					result := add(x=1, y=2)
+				}
+			`, "function 'add' cannot take named arguments in an expression"),
 			Entry("calling a variable as a function", `
 				func testFunc() {
 					x i32 := 42
@@ -1052,7 +1061,7 @@ var _ = Describe("Expressions", func() {
 				func helper() {
 					ch = 1.0
 				}
-				sequence main {
+				sequence main() {
 					stage start {
 						tick(duration=1s) => next
 					}

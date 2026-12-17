@@ -289,8 +289,10 @@ type (
 	UpdateTaskRequest struct {
 		// Key is the key of the arc.
 		Key arc.Key `json:"key"`
-		// Rack binds the arc to the rack. A zero rack unbinds it.
+		// Rack binds the arc to the rack.
 		Rack *rack.Key `json:"rack,omitempty"`
+		// Unbind removes the arc from its rack, deleting its task.
+		Unbind bool `json:"unbind,omitempty"`
 		// Performance sets how closely the task's runtime holds timer deadlines.
 		Performance *arctask.Performance `json:"performance,omitempty"`
 		// AutoStart sets whether the task starts when its Driver starts.
@@ -303,14 +305,25 @@ type (
 )
 
 // PrepareUpdateTask compiles the arc of req before UpdateTask opens its transaction, as
-// resolver.RetryChanged does. An unbind compiles nothing. It returns query.ErrNotFound
-// when the arc to compile does not exist.
+// resolver.RetryChanged does. An unbind compiles nothing. It returns the error of
+// arc.TaskUpdate.Validate, and compiles nothing, when req is malformed. It returns
+// access.ErrDenied, and compiles nothing, when the subject cannot retrieve the arc. It
+// returns query.ErrNotFound when the arc to compile does not exist.
 func (s *Service) PrepareUpdateTask(
 	ctx context.Context,
 	req UpdateTaskRequest,
 ) (arc.Build, error) {
-	if req.Rack != nil && *req.Rack == 0 {
-		return arc.Build{}, nil
+	if err := req.update(arc.Build{}).Validate(); err != nil || req.Unbind {
+		return arc.Build{}, err
+	}
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.rbac.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{arc.ResourceID(req.Key)},
+		})
+	}); err != nil {
+		return arc.Build{}, err
 	}
 	return resolver.RetryChanged(ctx, func() (arc.Build, error) {
 		return s.internal.Build(ctx, req.Key)
@@ -318,24 +331,29 @@ func (s *Service) PrepareUpdateTask(
 }
 
 // UpdateTask creates, moves, or changes the arc's task with the compile from
-// PrepareUpdateTask. A zero rack unbinds the arc, deleting its task; unbinding a
-// running arc is rejected.
+// PrepareUpdateTask. Unbind deletes the arc's task; unbinding a running arc is
+// rejected.
 func (s *Service) UpdateTask(
 	ctx context.Context,
 	tx gorp.Tx,
 	req UpdateTaskRequest,
 	b arc.Build,
 ) (UpdateTaskResponse, error) {
-	tsk, err := s.internal.NewWriter(tx).UpdateTask(ctx, req.Key, arc.TaskUpdate{
-		Rack:        req.Rack,
-		Performance: req.Performance,
-		AutoStart:   req.AutoStart,
-		Build:       b,
-	})
+	tsk, err := s.internal.NewWriter(tx).UpdateTask(ctx, req.Key, req.update(b))
 	if err != nil {
 		return UpdateTaskResponse{}, err
 	}
 	return UpdateTaskResponse{Task: tsk}, nil
+}
+
+func (r UpdateTaskRequest) update(b arc.Build) arc.TaskUpdate {
+	return arc.TaskUpdate{
+		Rack:        r.Rack,
+		Unbind:      r.Unbind,
+		Performance: r.Performance,
+		AutoStart:   r.AutoStart,
+		Build:       b,
+	}
 }
 
 var _ bind.Named = RetrieveRequest{}

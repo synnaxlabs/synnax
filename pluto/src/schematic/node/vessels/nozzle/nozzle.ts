@@ -124,7 +124,17 @@ const round = (v: number): number => Math.round(v * 100) / 100;
 
 const pt = (p: xy.XY): string => `${round(p.x)},${round(p.y)}`;
 
-const poly = (points: xy.XY[]): string => `M${points.map(pt).join("L")}Z`;
+// The tank and all of its covers must wind clockwise to form a single clip.
+const poly = (points: xy.XY[]): string => {
+  let area = 0;
+  let prev = points[points.length - 1];
+  for (const p of points) {
+    area += prev.x * p.y - p.x * prev.y;
+    prev = p;
+  }
+  if (area < 0) points.reverse();
+  return `M${points.map(pt).join("L")}Z`;
+};
 
 const range = (a: number, b: number, n: number): number[] =>
   Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));

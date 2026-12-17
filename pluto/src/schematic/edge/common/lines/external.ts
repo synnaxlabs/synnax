@@ -24,6 +24,7 @@ export {
   type DrawingProps,
   Layer,
   type LayerProps,
+  Paths,
 } from "@/schematic/edge/common/lines/Layer";
 export {
   type Body,

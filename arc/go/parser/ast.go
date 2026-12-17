@@ -236,6 +236,20 @@ func ExpressionName(expr IExpressionContext) Name {
 	return PrimaryName(postfix.PrimaryExpression())
 }
 
+// ExpressionCall returns the name and the call of an expr that is one call of a name.
+func ExpressionCall(expr IExpressionContext) (Name, IFunctionCallSuffixContext) {
+	postfix := getPostfixExpression(expr)
+	if postfix == nil || len(postfix.AllFunctionCallSuffix()) != 1 ||
+		len(postfix.AllIndexOrSlice()) > 0 || postfix.PrimaryExpression() == nil {
+		return Name{}, nil
+	}
+	name := PrimaryName(postfix.PrimaryExpression())
+	if name.Head == "" {
+		return Name{}, nil
+	}
+	return name, postfix.FunctionCallSuffix(0)
+}
+
 // CollectNamedPrimaries returns the primary expressions in expr that read a name,
 // bare or qualified, one per name, in source order. A format string in fmtStrings
 // gives the names that its placeholders read.
@@ -373,6 +387,31 @@ type Declaration interface {
 	Body() IBodyContext
 }
 
+// BodyVariable returns the variable that declares the stage or sequence decl, or nil.
+func BodyVariable(decl antlr.ParserRuleContext) ILocalVariableContext {
+	if decl == nil {
+		return nil
+	}
+	value, ok := decl.GetParent().(IVariableBodyContext)
+	if !ok {
+		return nil
+	}
+	local, _ := value.GetParent().(ILocalVariableContext)
+	return local
+}
+
+// VariableBody returns the stage or sequence that the variable declaration v declares.
+func VariableBody(v IVariableDeclarationContext) Declaration {
+	if v == nil || v.LocalVariable() == nil || v.LocalVariable().VariableBody() == nil {
+		return nil
+	}
+	body := v.LocalVariable().VariableBody()
+	if stage := body.StageDeclaration(); stage != nil {
+		return stage
+	}
+	return body.SequenceDeclaration()
+}
+
 // DeclarationOf returns the stage or sequence that node declares, bare or after inline,
 // or nil. inline reports whether inline is in front of it.
 func DeclarationOf(node interface {
@@ -453,6 +492,19 @@ func FunctionNameParts(fn IFunctionContext) (head, tail string) {
 		return QualifiedNameParts(qid)
 	}
 	return fn.IDENTIFIER().GetText(), ""
+}
+
+// MemberPathName returns the dotted path that follows a call, or "" for no path.
+func MemberPathName(path IMemberPathContext) string {
+	if path == nil {
+		return ""
+	}
+	ids := path.AllIDENTIFIER()
+	segments := make([]string, len(ids))
+	for i, id := range ids {
+		segments[i] = id.GetText()
+	}
+	return strings.Join(segments, ".")
 }
 
 // FunctionName extracts the joined name from a function context. For

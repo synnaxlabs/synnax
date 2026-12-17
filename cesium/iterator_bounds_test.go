@@ -10,6 +10,8 @@
 package cesium_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -22,27 +24,27 @@ import (
 
 var _ = Describe("Empty iterator bounds", func() {
 	const s = telem.SecondTS
-	empty := func(i *cesium.Iterator, span telem.TimeSpan) {
+	empty := func(ctx context.Context, i *cesium.Iterator, span telem.TimeSpan) {
 		GinkgoHelper()
-		Expect(i.Prev(span)).To(BeFalse())
-		Expect(i.Next(span)).To(BeFalse())
+		Expect(i.Prev(ctx, span)).To(BeFalse())
+		Expect(i.Next(ctx, span)).To(BeFalse())
 		Expect(i.Valid()).To(BeFalse())
 		Expect(i.Value().Empty()).To(BeTrue())
 		Expect(i.Error()).To(Succeed())
 	}
-	check := func(i *cesium.Iterator, span telem.TimeSpan) {
+	check := func(ctx context.Context, i *cesium.Iterator, span telem.TimeSpan) {
 		GinkgoHelper()
 		Expect(i.Valid()).To(BeFalse())
 		Expect(i.Value().Empty()).To(BeTrue())
-		empty(i, span)
-		Expect(i.SeekLast()).To(BeFalse())
-		empty(i, span)
-		Expect(i.SeekFirst()).To(BeFalse())
-		empty(i, span)
-		Expect(i.SeekLE(6 * s)).To(BeFalse())
-		empty(i, span)
-		Expect(i.SeekGE(s)).To(BeFalse())
-		empty(i, span)
+		empty(ctx, i, span)
+		Expect(i.SeekLast(ctx)).To(BeFalse())
+		empty(ctx, i, span)
+		Expect(i.SeekFirst(ctx)).To(BeFalse())
+		empty(ctx, i, span)
+		Expect(i.SeekLE(ctx, 6*s)).To(BeFalse())
+		empty(ctx, i, span)
+		Expect(i.SeekGE(ctx, s)).To(BeFalse())
+		empty(ctx, i, span)
 	}
 	for _, layout := range []struct {
 		name string
@@ -57,7 +59,7 @@ var _ = Describe("Empty iterator bounds", func() {
 				func(
 					ctx SpecContext,
 					start telem.TimeStamp,
-					seek func(*cesium.Iterator) bool,
+					seek func(*cesium.Iterator, context.Context) bool,
 				) {
 					db := mustOpenDBOnFS(ctx, fs.NewMem(), layout.opts...)
 					createTimed(ctx, db, 12, 10)
@@ -70,11 +72,11 @@ var _ = Describe("Empty iterator bounds", func() {
 					fresh := MustOpen(db.OpenIterator(cfg))
 					i := MustOpen(db.OpenIterator(cfg))
 					i.SetBounds(start.Range(12 * s))
-					Expect(seek(i)).To(BeFalse())
+					Expect(seek(i, ctx)).To(BeFalse())
 					Expect(i.Error()).To(Succeed())
 					i.SetBounds(cfg.Bounds)
-					Expect(i.Prev(10 * telem.Second)).To(BeTrue())
-					Expect(fresh.Prev(10 * telem.Second)).To(BeTrue())
+					Expect(i.Prev(ctx, 10*telem.Second)).To(BeTrue())
+					Expect(fresh.Prev(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(i.Value().Get(timedData).Series).To(Equal(
 						fresh.Value().Get(timedData).Series,
 					))
@@ -87,14 +89,14 @@ var _ = Describe("Empty iterator bounds", func() {
 						))
 					}
 					stamps(11 * s)
-					Expect(i.SeekFirst()).To(BeTrue())
-					Expect(i.Next(wholeSpan)).To(BeTrue())
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.Next(ctx, wholeSpan)).To(BeTrue())
 					stamps(11 * s)
-					Expect(i.SeekGE(12 * s)).To(BeTrue())
-					Expect(i.Next(wholeSpan)).To(BeTrue())
+					Expect(i.SeekGE(ctx, 12*s)).To(BeTrue())
+					Expect(i.Next(ctx, wholeSpan)).To(BeTrue())
 					stamps(12 * s)
 					i.SetBounds(cfg.Bounds)
-					Expect(i.Prev(10 * telem.Second)).To(BeTrue())
+					Expect(i.Prev(ctx, 10*telem.Second)).To(BeTrue())
 					stamps(11 * s)
 				},
 				Entry("SeekFirst on equal bounds", 12*s, (*cesium.Iterator).SeekFirst),
@@ -156,23 +158,23 @@ var _ = Describe("Empty iterator bounds", func() {
 					}), nil))
 					MustSucceed2(w.Commit(ctx, nil))
 				}
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				cfg := cesium.IteratorConfig{Channels: keys, Bounds: bounds}
 				if limited {
 					cfg.Reduction = limitTo(4, telem.AggregationAverage)
 				}
 				i := MustOpen(db.OpenIterator(cfg))
-				check(i, span)
+				check(ctx, i, span)
 				i.SetBounds(s.Range(2 * s))
-				Expect(i.SeekFirst()).To(BeTrue())
-				Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+				Expect(i.SeekFirst(ctx)).To(BeTrue())
+				Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 				Expect(i.Value().Get(data).Series).To(ConsistOf(
 					MatchSeriesDataV[float64](1),
 				))
 				i.SetBounds(bounds)
-				check(i, span)
+				check(ctx, i, span)
 				i.SetBounds((5 * s).Range(6 * s))
-				Expect(i.Prev(cesium.AutoSpan)).To(BeTrue())
+				Expect(i.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 				Expect(i.Value().Get(data).Series).To(ConsistOf(
 					MatchSeriesDataV[float64](5),
 				))

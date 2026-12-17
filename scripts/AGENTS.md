@@ -79,6 +79,10 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   environment per Python. In each, it imports every module, checks that `Synnax()` with
   no Core raises `Unreachable`, runs `sy --help`, and runs strict mypy on a script that
   uses the installed `synnax`. It runs on Linux, macOS, and Windows.
+- `check_frozen_py.sh <dir> <python>` — run after `check_wheels_py.sh` with the same
+  `<dir>`. It builds a PyInstaller app that uses the wheels, with no flags. The app
+  checks the client version, the keyring backends, and that `Synnax()` with no Core
+  raises `Unreachable`. It runs on Linux, macOS, and Windows.
 
 ## Copyright headers
 
@@ -180,7 +184,10 @@ and stops. The scaler deletes a runner's registration, then drains it with
 runner is offline, the scaler deletes the registration again, then stops its instance;
 the GitHub App needs administration write for the delete. Its own uv project and CI job.
 A pool in `pools.py` must use the label the workflows request (`windows-test-bot`, not
-`windows-latest`), or its jobs never start an instance.
+`windows-latest`), or its jobs never start an instance. A queued job starts or borrows
+an instance only after it waited 15 s (`START_GRACE` in `scaler.py`), because a runner
+that ends its job usually takes the next one in that time. A younger job still keeps
+idle runners up.
 
 The agent deploy also installs `start-runner.sh` and `start-runner.ps1`. On each start
 they set the labels of a runner GitHub lists, and register a runner it does not list.
@@ -208,11 +215,12 @@ sample, timestamped by `runner_scaler_history_time`. Each line names its pool or
 `<Pool>: N jobs queued, ...` logs each change in a pool's queue. It ends with
 `starting <runners>` when the scaler starts instances, `borrowing <runners>` when it
 starts the instances of another pool whose runners carry the label, `none needed` when
-runners cover the queue, `none ready to start` when a stopped instance waits out its
-last command, and `none to start` when no stopped instance is left.
-`<Pool>: 0 jobs queued` ends the queue. A closed gate hides the queue, so it logs no
-end. `<runner> online <span> after its start` is when a runner in a `starting` or
-`borrowing` line connects. Read it next to `runner_<pool>_queue_wait`.
+runners cover the queue, `waiting out the 15s start grace` when runners cover the jobs
+past the grace, `none ready to start` when a stopped instance waits out its last
+command, and `none to start` when no stopped instance is left. `<Pool>: 0 jobs queued`
+ends the queue. A closed gate hides the queue, so it logs no end.
+`<runner> online <span> after its start` is when a runner in a `starting` or `borrowing`
+line connects. Read it next to `runner_<pool>_queue_wait`.
 
 Deploy with the `Deploy - Runners` workflow. Its checkboxes select the controller, a
 Core release or dev build, a backup of the Core, and the runner agents, and the steps
@@ -224,9 +232,9 @@ the box.
 runner and installs `agent_boot.py` on all of them. The scaler stops the idle runners
 again. `agent_boot.py` downloads the agent at the deployed commit on each start.
 
-The agent deploy skips a stopped spot runner that AWS has no capacity to start, and puts
-a warning on the run. That runner updates its agent when it starts, but it keeps its old
-start scripts and services until a later agent deploy reaches it.
+The agent deploy skips a stopped runner that AWS has no capacity to start, spot or
+on-demand, and puts a warning on the run. That runner updates its agent when it starts,
+but it keeps its old start scripts and services until a later agent deploy reaches it.
 
 A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
 instance the `RunnerAgent` tag, with the name its agent reports under as the value. It

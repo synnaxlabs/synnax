@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { binary, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { framer } from "@/framer";
@@ -37,7 +37,8 @@ describe("history changes", () => {
       while (change == null) {
         const lists = (await streamer.read())
           .get("sy_history_change")
-          .parseJSON(framer.historyChangeZ.array());
+          .toStrings()
+          .map((s) => binary.JSON_CODEC.decodeString(s, framer.historyChangeZ.array()));
         change = lists.flat().find((c) => c.key === index.key);
       }
       expect(change.timeRange).toEqual(

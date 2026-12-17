@@ -14,6 +14,8 @@ from console.task.channels.analog_input.bridge_sensor import (
     ForceBridgeTwoPointLinear,
     PressureBridgeTable,
     PressureBridgeTwoPointLinear,
+    TorqueBridgeTable,
+    TorqueBridgeTwoPointLinear,
 )
 from console.task.channels.analog_input.current import Current
 from console.task.channels.analog_input.force_iepe import ForceIEPE
@@ -25,10 +27,6 @@ from console.task.channels.analog_input.temperature_builtin_sensor import (
     TemperatureBuiltinSensor,
 )
 from console.task.channels.analog_input.thermocouple import Thermocouple
-from console.task.channels.analog_input.torque_bridge_table import TorqueBridgeTable
-from console.task.channels.analog_input.torque_bridge_two_point_linear import (
-    TorqueBridgeTwoPointLinear,
-)
 from console.task.channels.analog_input.velocity_iepe import VelocityIEPE
 from console.task.channels.analog_input.voltage import Voltage
 

@@ -180,6 +180,54 @@ var _ = Describe("Validation Rules", func() {
 	)
 
 	It(
+		"Should prefault an array default that holds struct literals",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Tab struct {
+				name string
+				size int64 = 5
+			}
+
+			Panel struct {
+				tabs  Tab[]    = [{ name = "a" }]
+				names string[] = ["a"]
+			}
+		`, "panel", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(
+					`tabs: tabZ.array().prefault([{ name: "a" }]),`,
+					`names: z.string().array().default(["a"]),`,
+				)
+		},
+	)
+
+	It(
+		"Should type a fixed-size array default that holds struct literals as a prefault",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Panel struct<K = string> {
+				key  K
+				pair Tab[2] = [{ name = "a" }, { name = "b" }]
+			}
+
+			Tab struct {
+				name  string
+				size  int64 = 5
+				panel Panel?
+			}
+		`, "panel", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"get pair(): z.ZodPrefault<z.ZodTuple<[typeof tabZ, typeof tabZ]>> {",
+				`return z.tuple([tabZ, tabZ]).prefault([{ name: "a" }, { name: "b" }]);`,
+			)
+		},
+	)
+
+	It(
 		"Should write number literals for an int64 type with a ts type override",
 		func() {
 			resp := MustGenerate(`
@@ -271,6 +319,52 @@ var _ = Describe("Validation Rules", func() {
 		content := MustContentOf(resp, "types.gen.ts")
 		Expect(content).To(ContainSubstring(".min(0)"))
 		Expect(content).To(ContainSubstring(".max(100)"))
+	})
+
+	It("Should check a lower bound on a type that parses a string", func() {
+		source := `
+			@ts output "out"
+
+			Key uint32 {
+				@ts to_number
+			}
+
+			Plot struct {
+				x Key? @validate { min 1 }
+			}
+		`
+		resp := MustGenerate(source, "plot", loader, p)
+		content := MustContentOf(resp, "types.gen.ts")
+		Expect(content).To(ContainSubstring("x: keyZ.check(z.gte(1)).optional()"))
+		Expect(content).ToNot(ContainSubstring("keyZ.min("))
+	})
+
+	It("Should check every bound on a type that parses a string", func() {
+		source := `
+			@ts output "out"
+
+			Key uint32 {
+				@ts to_number
+			}
+
+			Plot struct {
+				x Key @validate {
+					min 1
+					max 100
+					multiple_of 2
+				}
+				y Key? @validate { gt 0 }
+			}
+		`
+		resp := MustGenerate(source, "plot", loader, p)
+		content := MustContentOf(resp, "types.gen.ts")
+		Expect(content).To(ContainSubstring(
+			"x: keyZ.check(z.gte(1), z.lte(100), z.multipleOf(2))",
+		))
+		Expect(content).To(ContainSubstring("y: keyZ.check(z.gt(0)).optional()"))
+		for _, method := range []string{".min(", ".gt(", ".max(", ".multipleOf("} {
+			Expect(content).ToNot(ContainSubstring("keyZ" + method))
+		}
 	})
 
 	It("Should emit float min/max for float fields", func() {
@@ -699,11 +793,25 @@ var _ = Describe("Validation Rules", func() {
 
 			Item struct {
 				key uuid @key @validate { required }
-				parent uuid? @validate { required }
+				parent uuid?
 			}
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToNotContain("00000000-0000")
+	})
+
+	It("Should refuse the nil UUID for a present optional UUID with non_nil", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				parent uuid? @validate { non_nil }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`parent: z.uuid().refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Parent must not be the nil UUID").optional()`,
+		)
 	})
 
 	It("Should bound a string by its UTF-8 byte count", func() {
