@@ -139,9 +139,8 @@ export const Numeric = ({
       onChange?.(emptyValue);
       return;
     }
-    if (raw === "" && valueRef.current == null) return;
-    if (raw === "" && onClear != null) {
-      onClear();
+    if (raw === "") {
+      if (valueRef.current != null) onClear?.();
       return;
     }
     const commit = (v: number | null): void => {
