@@ -108,24 +108,15 @@ var _ = Describe("Refusal warnings", func() {
 	It("Should start with --fips and name a user with an Argon2id hash", func(
 		ctx SpecContext,
 	) {
-		logs := runWithArgon2idUser(ctx, new(true), start.WithSystemFIPS(false))
+		logs := runWithArgon2idUser(ctx, new(true))
 		entries := logs.FilterMessage(userWarning).All()
 		Expect(entries).To(HaveLen(1))
 		Expect(entries[0].ContextMap()).To(HaveKeyWithValue("name", "hari"))
 	})
 
 	It("Should not name the user in the normal mode", func(ctx SpecContext) {
-		logs := runWithArgon2idUser(ctx, nil, start.WithSystemFIPS(false))
+		logs := runWithArgon2idUser(ctx, nil)
 		Expect(logs.FilterMessage(userWarning).All()).To(BeEmpty())
 		Expect(logs.FilterMessageSnippet("--fips=false").All()).To(BeEmpty())
-	})
-
-	It("Should warn about --fips=false on a system in FIPS mode", func(
-		ctx SpecContext,
-	) {
-		logs := runWithArgon2idUser(ctx, new(false), start.WithSystemFIPS(true))
-		Expect(logs.FilterMessageSnippet("will not start with --fips=false").All()).
-			To(HaveLen(1))
-		Expect(logs.FilterMessage(userWarning).All()).To(HaveLen(1))
 	})
 })

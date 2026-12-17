@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package security
+package os
 
 import (
 	"bytes"
@@ -17,9 +17,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// readFIPSFile reads a Linux fips_enabled file at path. A missing file means the
-// system is not in FIPS mode.
-func readFIPSFile(path string) (bool, error) {
+// ReadBoolFile reports whether the file at path holds 1, such as a Linux kernel switch
+// under /proc. A missing file reads as false.
+func ReadBoolFile(path string) (bool, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil

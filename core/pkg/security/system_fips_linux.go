@@ -9,5 +9,9 @@
 
 package security
 
+import xos "github.com/synnaxlabs/x/os"
+
 // SystemFIPS reports whether the operating system runs in FIPS mode.
-func SystemFIPS() (bool, error) { return readFIPSFile("/proc/sys/crypto/fips_enabled") }
+func SystemFIPS() (bool, error) {
+	return xos.ReadBoolFile("/proc/sys/crypto/fips_enabled")
+}

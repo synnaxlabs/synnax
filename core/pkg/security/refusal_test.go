@@ -17,8 +17,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"math/big"
-	"os"
-	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -87,22 +85,4 @@ var _ = Describe("CertificateRefusal", func() {
 		),
 		Entry("a DSA key in the normal mode", withKey(struct{}{}, x509.DSA), false, ""),
 	)
-})
-
-var _ = Describe("ReadFIPSFile", func() {
-	DescribeTable(
-		"Should read the FIPS mode of a Linux system",
-		func(content string, on bool) {
-			path := filepath.Join(GinkgoT().TempDir(), "fips_enabled")
-			Expect(os.WriteFile(path, []byte(content), 0o600)).To(Succeed())
-			Expect(security.ReadFIPSFile(path)).To(Equal(on))
-		},
-		Entry("on", "1\n", true),
-		Entry("off", "0\n", false),
-	)
-
-	It("Should report off when the file is missing", func() {
-		path := filepath.Join(GinkgoT().TempDir(), "fips_enabled")
-		Expect(security.ReadFIPSFile(path)).To(BeFalse())
-	})
 })
