@@ -2669,10 +2669,11 @@ class Forwarder {
             this->opening = nullptr;
         });
         auto [writer, err] = this->server->open_writer(config, canceler);
-        if (err) return err;
-        err = writer->write(fr);
-        if (!err) err = writer->commit();
-        if (const auto c_err = writer->close(); !err) err = c_err;
+        if (!err) {
+            err = writer->write(fr);
+            if (!err) err = writer->commit();
+            if (const auto c_err = writer->close(); !err) err = c_err;
+        }
         if (err.matches(x::errors::UNAUTHORIZED)) {
             count(1);
             return x::errors::NIL;
