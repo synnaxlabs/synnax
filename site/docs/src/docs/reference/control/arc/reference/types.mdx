@@ -261,13 +261,13 @@ import time
 
 hold := 5s
 
-sequence vent {
+sequence vent() {
     1 -> vent_vlv_cmd
     time.wait(duration=hold)
     0 -> vent_vlv_cmd
 }
 
-start_cmd == 1 => vent
+start_cmd == 1 => vent()
 ```
 
 A value converts when it meets another unit of the same dimension. A calculation uses

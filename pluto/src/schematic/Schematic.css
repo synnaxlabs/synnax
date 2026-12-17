@@ -86,8 +86,7 @@
         border: var(--pluto-border-width) solid transparent !important;
     }
 
-    /* A junction is only its tee grip, over the lines. The lines around it stay
-       pressable, and its own handles take no press. */
+    /* A junction's grip leaves its lines pressable. Its own handles take no press. */
     .react-flow__node:has(.pluto-tee) {
         z-index: 7 !important;
         pointer-events: none !important;
@@ -176,6 +175,12 @@
         & .pluto-custom-drawing__frame > svg,
         .pluto-control-chip {
             pointer-events: none;
+        }
+
+        /* An unconnected tee has no lines to take the press. */
+        .pluto-junction.pluto-drag-handle {
+            pointer-events: all;
+            cursor: move;
         }
 
         /* A line instrument can reserve a second, empty half of its box to center a

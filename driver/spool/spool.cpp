@@ -1147,7 +1147,8 @@ x::errors::Error Spool::remove_files(const std::uint64_t key) {
 
 x::errors::Error Spool::set_aside_files(
     const std::filesystem::path &segment,
-    const x::errors::Error &cause
+    const x::errors::Error &cause,
+    const std::optional<std::uint64_t> key
 ) {
     auto [bad_path, err] = rename_aside(segment);
     if (err) return err;
@@ -1160,7 +1161,9 @@ x::errors::Error Spool::set_aside_files(
     else if (found)
         err = rename_aside(offset).second;
     if (!err) err = this->cfg.disk.sync_dir(this->cfg.dir);
+    if (key) this->segment_order.remove_segment(*key);
     std::lock_guard lock(this->mu);
+    if (key) this->forget_locked(*key);
     this->bad.push_back({.path = std::move(bad_path), .cause = cause});
     return err;
 }
@@ -1354,6 +1357,10 @@ bool Spool::has_file(const std::uint64_t key) const {
 void Spool::forget(const std::uint64_t key) {
     this->segment_order.remove_segment(key);
     std::lock_guard lock(this->mu);
+    this->forget_locked(key);
+}
+
+void Spool::forget_locked(const std::uint64_t key) {
     const auto it = this->closed.find(key);
     if (it == this->closed.end()) return;
     this->used -= it->second;
@@ -1372,7 +1379,7 @@ Spool::set_aside(const std::uint64_t key, const x::errors::Error &cause) {
             "segment " + std::to_string(key) + " is not closed"
         );
     this->offsets.erase(key);
-    const auto err = this->set_aside_files(this->segment_path(key), cause);
+    const auto err = this->set_aside_files(this->segment_path(key), cause, key);
     if (err && this->has_file(key)) return err;
     this->forget(key);
     return err;

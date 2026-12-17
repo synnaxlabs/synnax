@@ -223,8 +223,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 			`func count(target chan f64) {
 	target = 1.0
 }
-ck_other => main
-sequence main {
+ck_other => main()
+sequence main() {
 	stage first {
 		ck_in > 25.0 => count(target=ck_out)
 	}
@@ -249,8 +249,8 @@ ck_other -> positional_read(ck_in) -> ck_out`,
 			`func count(target chan f64) {
 	target = 1.0
 }
-ck_other => main
-sequence main {
+ck_other => main()
+sequence main() {
 	v f64 := 0.0
 	ck_in -> v
 }`,

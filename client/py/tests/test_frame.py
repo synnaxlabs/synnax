@@ -1823,7 +1823,7 @@ _CALC = ChannelPayload(
     name="calc",
     data_type=sy.DataType.FLOAT64,
     virtual=True,
-    expression="return d * 2",
+    calculated=True,
 )
 
 

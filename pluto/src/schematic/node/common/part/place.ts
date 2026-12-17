@@ -9,6 +9,7 @@
 
 import { box, type xy } from "@synnaxlabs/x";
 
+import { geometry } from "@/schematic/geometry";
 import { diagram } from "@/vis/diagram/aether";
 
 /**
@@ -208,12 +209,6 @@ export interface Joined<P> {
   d: string;
 }
 
-const touches = (a: box.Box, b: box.Box): boolean =>
-  box.left(a) <= box.right(b) &&
-  box.left(b) <= box.right(a) &&
-  box.top(a) <= box.bottom(b) &&
-  box.top(b) <= box.bottom(a);
-
 /**
  * join joins pieces, given in paint order, into as few paths as paint the same as the
  * pieces one by one. A piece joins the last path of its paint only when it touches
@@ -228,7 +223,7 @@ export const join = <P>(pieces: Array<Piece<P>>): Array<Joined<P>> => {
     let into: (typeof paths)[number] | null = null;
     for (let i = paths.length - 1; i >= 0; i--) {
       const path = paths[i];
-      if (path.boxes.some((other) => touches(other, b))) break;
+      if (path.boxes.some((other) => geometry.touches(other, b))) break;
       if (path.paint === paint) {
         into = path;
         break;

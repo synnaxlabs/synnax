@@ -12,6 +12,7 @@ import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/test
 import type { Middleware } from "@synnaxlabs/freighter";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { height } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   box,
@@ -50,6 +51,7 @@ import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
 import { value } from "@/vis/value/aether";
@@ -117,12 +119,12 @@ const agitator = (key: string, mount: xy.XY, name: string = "agitator"): NewNode
 };
 
 /** junction is a tee's junction, centered on at. */
-const junction = (key: string, at: xy.XY): NewNode => ({
+const junction = (key: string, at: xy.XY, name = "cross_junction"): NewNode => ({
   key,
   position: xy.translate(at, { x: -16, y: -16 }),
   config: {
     variant: "symbol",
-    spec: { type: "builtin", name: "cross_junction" },
+    spec: { type: "builtin", name },
     orientation: "left",
   },
 });
@@ -287,6 +289,20 @@ const press = async (key: string, keys: Keys = {}): Promise<void> =>
     await frame();
   });
 
+/** resizeTo checks the live measurement and returns its height on screen. */
+const resizeTo = async (from: xy.XY, to: xy.XY, label: string): Promise<number> => {
+  await step("pointerdown", from, 1);
+  await glide(from, to, 1);
+  const tip = screen.getByRole("tooltip");
+  expect(tip.textContent).toBe(label);
+  expect(getComputedStyle(tip).pointerEvents).toBe("none");
+  const h = height(tip);
+  expect(h).toBeGreaterThan(0);
+  await step("pointerup", to, 0);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  return h;
+};
+
 const center = (el: Element): xy.XY => {
   const r = el.getBoundingClientRect();
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -358,7 +374,7 @@ const viewOf = (): string => getComputedStyle(query(".react-flow__viewport")).tr
  * a fit after it moves the view.
  * @returns the transform of the view after the zoom.
  */
-const zoomOut = async (at: xy.XY): Promise<string> => {
+const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
   const before = viewOf();
   await act(async () => {
     (document.elementFromPoint(at.x, at.y) ?? document.body).dispatchEvent(
@@ -367,7 +383,7 @@ const zoomOut = async (at: xy.XY): Promise<string> => {
         cancelable: true,
         clientX: at.x,
         clientY: at.y,
-        deltaY: 100,
+        deltaY,
         ctrlKey: true,
       }),
     );
@@ -486,6 +502,7 @@ const renderSchematic = async (
       ...symbolNode.REGISTRY,
       ...value.REGISTRY,
       ...stringValue.REGISTRY,
+      ...setpoint.REGISTRY,
       ...controlTest.createRegistry(),
     },
     renderContext: canvasTest.record(),
@@ -660,7 +677,7 @@ const renderSchematic = async (
       // agitator draws only its mount.
       const nozzles = variant === "tank" ? Object.keys(n.config.nozzles ?? {}) : [];
       const { spec } = n.config as { spec?: schematic.symbol.Ref };
-      const mounted = spec?.type === "builtin" && Object.hasOwn(BOXES, spec.name);
+      const mounted = spec?.type === "builtin" && Schematic.Node.mounted(spec.name);
       if (variant === Schematic.Node.GroupBox.VARIANT || variant === "line")
         query(`.react-flow__node[data-id="${n.key}"]`);
       else
@@ -1979,6 +1996,100 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("fits a replacement coil immediately and restores the old mount on undo", async () => {
+      const s = await renderSchematic(
+        [
+          {
+            key: "t",
+            position: { x: 300, y: 100 },
+            config: { variant: "tank", dimensions: { width: 250, height: 320 } },
+          },
+        ],
+        [],
+        [],
+        { accessory: "agitator" },
+      );
+      await s.add();
+      const nodes = await nodesOf(s, 3);
+      const part = nodes.find((n) => n.config.variant === "symbol")!;
+      fireEvent.dblClick(query(`.react-flow__node[data-id="${part.key}"]`));
+      await waitFor(() => expect(selectedKeys()).toEqual([part.key]));
+      const stored = async () =>
+        (await s.stored()).nodes.find((n) => n.key === part.key);
+      await s.change("immersion_coil");
+      await waitFor(async () =>
+        expect(await stored()).toMatchObject({
+          position: { x: 300, y: 132 },
+          config: { spec: { name: "immersion_coil" }, scale: 2 },
+        }),
+      );
+      s.undo();
+      await waitFor(async () => expect(await stored()).toEqual(part));
+    });
+
+    it("edits a fitted coil inside its tank without moving its ports", async () => {
+      const s = await renderSchematic([tank("t", { x: 300, y: 100 })], [], [], {
+        accessory: "coil",
+      });
+      await s.add();
+      const nodes = await nodesOf(s, 3);
+      const coil = nodes.find((n) => n.config.variant === "symbol")!;
+      const el = query(`.react-flow__node[data-id="${coil.key}"]`);
+      fireEvent.dblClick(el);
+      await waitFor(() => expect(selectedKeys()).toEqual([coil.key]));
+      await step("pointermove", body(coil.key), 0);
+      const from = await waitFor(() =>
+        center(query(`[data-dimension-node="${coil.key}"][data-dimension="coilSpan"]`)),
+      );
+      const ports = () => [port(coil.key, "1"), port(coil.key, "2")];
+      const before = ports();
+      await glide(body(coil.key), from, 0);
+      await drag(from, { x: from.x - 10, y: from.y });
+      const stored = async () =>
+        (await s.stored()).nodes.find((n) => n.key === coil.key)!;
+      await waitFor(async () =>
+        expect((await stored()).config).toMatchObject({
+          ...coil.config,
+          coilSpan: expect.any(Number),
+        }),
+      );
+      expect(ports()).toEqual(before);
+      expect(el.querySelector(".react-flow__resize-control.handle")).toBeNull();
+      s.undo();
+      await waitFor(async () => expect((await stored()).config).toEqual(coil.config));
+      expect(ports()).toEqual(before);
+    });
+
+    it("should move a focused agitator alone and keep its mount through undo", async () => {
+      const s = await renderSchematic([tank("t", { x: 300, y: 200 })], [], [], {
+        accessory: "agitator",
+      });
+      await s.add();
+      const nodes = await nodesOf(s, 3);
+      const host = nodes.find((n) => n.key === "t")!;
+      const drive = nodes.find((n) => n.config.variant === "symbol")!;
+      const { edges } = await s.stored();
+      expect(edges).toHaveLength(1);
+      fireEvent.dblClick(query(`.react-flow__node[data-id="${drive.key}"]`));
+      await waitFor(() => expect(selectedKeys()).toEqual([drive.key]));
+      const from = body(drive.key);
+      await drag(from, xy.translate(from, { x: 0, y: -40 }));
+      await waitFor(async () => {
+        const next = await s.stored();
+        const moved = next.nodes.find((n) => n.key === drive.key)!;
+        expect(moved.position.y).toBeLessThan(drive.position.y);
+        expect(moved.parent).toBe(drive.parent);
+        expect(next.nodes.find((n) => n.key === "t")?.position).toEqual(host.position);
+        expect(next.edges).toEqual(edges);
+      });
+      s.undo();
+      await waitFor(async () => {
+        const next = await s.stored();
+        expect(next.nodes.find((n) => n.key === drive.key)).toEqual(drive);
+        expect(next.edges).toEqual(edges);
+      });
+    });
+
     it("should select the assembly then the exposed jacket on a later click", async () => {
       const s = await renderSchematic([tank("t", { x: 300, y: 100 })], [], [], {
         accessory: "jacket",
@@ -3019,6 +3130,51 @@ describe("Schematic editing", () => {
       await waitFor(async () => expect((await positionOf(s, "b")).y).not.toBe(300));
     });
 
+    it("should snap through three tees to the far port and keep each pipe straight", async () => {
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 250, y: 40 }, "bottom"),
+          junction("first", { x: 223, y: 160 }),
+          junction("middle", { x: 223, y: 240 }),
+          junction("last", { x: 219, y: 320 }),
+          valve("b", { x: 200, y: 400 }, "bottom"),
+          valve("side", { x: 50, y: 220 }),
+        ],
+        [
+          pipe("in", ["a", "2"], ["first", "4"]),
+          pipe("one", ["first", "3"], ["middle", "4"]),
+          pipe("two", ["last", "4"], ["middle", "3"]),
+          pipe("out", ["last", "3"], ["b", "1"]),
+          pipe("branch", ["middle", "1"], ["side", "2"]),
+        ],
+        [],
+        { snap: PARTNER },
+      );
+      const target = toFlow(port("b", "1")).x;
+      const from = body("a");
+      const lead = { x: -6, y: 0 };
+      const to = xy.translate(from, {
+        x: port("first", "4").x - port("a", "2").x + lead.x,
+        y: 0,
+      });
+      await step("pointerdown", from, 1);
+      await step("pointermove", xy.translate(from, lead), 1);
+      await glide(xy.translate(from, lead), to, 1);
+      const guide = query(".pluto-diagram__snap-guide--y").getBoundingClientRect();
+      expect(Math.abs(guide.left - port("b", "1").x)).toBeLessThan(1);
+      expect(Math.abs(guide.bottom - port("b", "1").y)).toBeLessThan(4);
+      await step("pointerup", to, 0);
+      await waitFor(async () => expect((await positionOf(s, "a")).x).not.toBe(250));
+      expect(toFlow(port("a", "2")).x).toBeCloseTo(target, 1);
+      expect(await positionOf(s, "b")).toEqual({ x: 200, y: 400 });
+      expect(await positionOf(s, "middle")).toEqual({ x: 207, y: 224 });
+      for (const key of ["in", "one", "two", "out"]) {
+        const points = pointsOf(key);
+        expect(points, key).toHaveLength(2);
+        for (const p of points) expect(toFlow(p).x, key).toBeCloseTo(target, 1);
+      }
+    });
+
     it("should leave a box resized from the top left where the pointer puts it", async () => {
       const s = await renderSchematic(
         [{ key: "b", position: { x: 100, y: 100 }, config: { variant: "box" } }],
@@ -3054,7 +3210,7 @@ describe("Schematic editing", () => {
       );
       // The moved start is the new top left of the line, so the node moves with it.
       const from = { x: Math.round(start.x), y: Math.round(start.y) };
-      await drag(from, xy.translate(from, { x: -13, y: -7 }));
+      await resizeTo(from, xy.translate(from, { x: -13, y: -7 }), "Length · 113 px");
       await waitFor(async () =>
         expect(await positionOf(s, "l")).toEqual({ x: 87, y: 93 }),
       );
@@ -3490,6 +3646,43 @@ describe("Schematic editing", () => {
     const grip = (field: string): Element =>
       query(`[data-dimension-node="a"][data-dimension="${field}"]`);
 
+    it("keeps both pipes on the pressure ports through a spacing change and undo", async () => {
+      const sensor: NewNode = {
+        key: "a",
+        position: { x: 300, y: 180 },
+        config: {
+          variant: "symbol",
+          spec: { type: "builtin", name: "differential_pressure_transmitter" },
+          orientation: "left",
+          portSpacing: 72,
+        },
+      };
+      const s = await renderSchematic(
+        [sensor, valve("b", { x: 90, y: 220 }), valve("c", { x: 530, y: 220 })],
+        [pipe("l", ["b", "2"], ["a", "1"]), pipe("r", ["a", "2"], ["c", "1"])],
+        ["a"],
+      );
+      const connected = (spacing: number) => {
+        const left = port("a", "1");
+        const right = port("a", "2");
+        expect(right.x - left.x).toBeCloseTo(spacing, 0);
+        expect(near(pointsOf("l").at(-1)!, left)).toBe(true);
+        expect(near(pointsOf("r")[0], right)).toBe(true);
+      };
+      await waitFor(() => connected(72));
+      await step("pointermove", body("a"), 0);
+      const from = center(grip("portSpacing"));
+      await glide(body("a"), from, 0);
+      const to = { x: from.x + 10, y: from.y };
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      connected(92);
+      await step("pointerup", to, 0);
+      await waitFor(() => connected(92));
+      s.undo();
+      await waitFor(() => connected(72));
+    });
+
     it("changes only compatible unlocked impellers by the same distance and undoes a paused drag once", async () => {
       const s = await renderSchematic(
         [
@@ -3525,6 +3718,43 @@ describe("Schematic editing", () => {
       );
     });
 
+    it.each([
+      ["paddle_agitator", "impellerHeight", 26, 0, 10, 46],
+      ["differential_pressure_transmitter", "portSpacing", 72, 10, 0, 92],
+      ["pressure_transmitter", "mountingHeight", 40, 0, -12, 52],
+      ["vent_stack", "stackHeight", 160, 0, -20, 180],
+      ["immersion_coil", "coilDepth", 90, 0, -6, 78],
+      ["immersion_coil", "coilSpan", 70, 9, 0, 88],
+    ] as const)(
+      "drags the %s %s grip and restores its value with undo",
+      async (name, field, value, x, y, expected) => {
+        const a: NewNode = {
+          key: "a",
+          position: { x: 300, y: 180 },
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name },
+            orientation: "left",
+            [field]: value,
+          },
+        };
+        const s = await renderSchematic([a], [], ["a"]);
+        await step("pointermove", body("a"), 0);
+        const from = center(grip(field));
+        await glide(body("a"), from, 0);
+        expect(document.elementFromPoint(from.x, from.y)).toBe(grip(field));
+        await drag(from, xy.translate(from, { x, y }));
+        const stored = async () => (await s.stored()).nodes[0].config;
+        await waitFor(async () =>
+          expect(await stored()).toMatchObject({ [field]: expected }),
+        );
+        s.undo();
+        await waitFor(async () =>
+          expect(await stored()).toEqual(expect.objectContaining({ [field]: value })),
+        );
+      },
+    );
+
     it("keeps the grip reachable when the shaft extends outside the saved frame", async () => {
       const a = mixer("a", 100, 1);
       if (a.config.variant === "symbol") a.config.shaftLength = 180;
@@ -3556,20 +3786,53 @@ describe("Schematic editing", () => {
         ["coil"],
       );
       const from = grab("coil", "handle.bottom.right");
-      await drag(from, xy.translate(from, { x: -112, y: -112 }));
+      await resizeTo(from, xy.translate(from, { x: -112, y: -112 }), "Scale · 28%");
       await waitFor(async () =>
         expect((await s.stored()).nodes[0].config).toMatchObject({ scale: 0.28 }),
       );
     });
 
-    it("restores the shaft on a canceled gesture", async () => {
+    it("snaps a scaled shaft to the pixel shown on the grip and undoes exactly", async () => {
+      const s = await renderSchematic([mixer("a", 100, 1.25)], [], ["a"]);
+      const zoom = new DOMMatrix(await zoomOut(body("a"), 20)).a;
+      await step("pointermove", body("a"), 0);
+      const from = center(grip("shaftLength"));
+      const handle = grip("shaftLength");
+      expect(handle.getAttribute("title")).toBeNull();
+      fireEvent.pointerOver(handle, { pointerType: "mouse" });
+      await waitFor(() =>
+        expect(screen.getByRole("tooltip").textContent).toBe("Shaft length · 63 px"),
+      );
+      await step("pointerdown", from, 1);
+      const to = { x: from.x + 10.2 * zoom, y: from.y };
+      await glide(from, to, 1);
+      expect(grip("shaftLength")).toBe(handle);
+      expect(screen.getByRole("tooltip").textContent).toBe("Shaft length · 73 px");
+      await step("pointerup", to, 0);
+      const shaft = async () => (await s.stored()).nodes[0].config;
+      await waitFor(async () =>
+        expect(await shaft()).toMatchObject({ shaftLength: 73 / 1.25 }),
+      );
+      s.undo();
+      await waitFor(async () =>
+        expect(await shaft()).toMatchObject({ shaftLength: 50 }),
+      );
+    });
+
+    it.each(["Escape", "pointercancel"])("restores the shaft on %s", async (cancel) => {
       const s = await renderSchematic([mixer("a", 100, 1)], [], ["a"]);
       await step("pointermove", body("a"), 0);
       const from = center(grip("shaftLength"));
+      fireEvent.pointerOver(grip("shaftLength"), { pointerType: "mouse" });
       await step("pointerdown", from, 1);
       await glide(from, { x: from.x + 20, y: from.y }, 1);
       expect(center(grip("shaftLength")).x).toBeCloseTo(from.x + 20);
-      fireEvent.pointerCancel(window, { pointerId: 1 });
+      expect(screen.getByRole("tooltip").textContent).toBe("Shaft length · 70 px");
+      if (cancel === "Escape") {
+        await press("Escape");
+        await step("pointerup", { x: from.x + 20, y: from.y }, 0);
+      } else fireEvent.pointerCancel(window, { pointerId: 1 });
+      await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
       await waitFor(() => expect(center(grip("shaftLength")).x).toBeCloseTo(from.x));
       expect((await s.stored()).nodes[0].config).toMatchObject({ shaftLength: 50 });
     });
@@ -3594,6 +3857,37 @@ describe("Schematic editing", () => {
           ["b", { x: 300, y: 100 }],
         ]);
       });
+    });
+
+    it("reports the clamped field width without the Set button at either zoom", async () => {
+      const s = await renderSchematic(
+        [
+          {
+            key: "a",
+            position: { x: 250, y: 200 },
+            config: { variant: "setpoint", inlineSize: 100 },
+          },
+        ],
+        [],
+        ["a"],
+      );
+      const from = grab("a", "line.right");
+      const large = await resizeTo(
+        from,
+        xy.translate(from, { x: 20, y: 0 }),
+        "Width · 120 px",
+      );
+      await zoomOut(body("a"), 20);
+      const zoomed = grab("a", "line.right");
+      const small = await resizeTo(
+        zoomed,
+        xy.translate(zoomed, { x: -130, y: 0 }),
+        "Width · 40 px",
+      );
+      expect(small).toBeCloseTo(large);
+      await waitFor(async () =>
+        expect((await s.stored()).nodes[0].config).toMatchObject({ inlineSize: 40 }),
+      );
     });
 
     it("should keep a sphere tank square when an edge is dragged", async () => {
@@ -3639,7 +3933,7 @@ describe("Schematic editing", () => {
       );
       // Each top edge passes the tank's least height.
       const from = grab("t", "line.top");
-      await drag(from, xy.translate(from, { x: 0, y: 400 }));
+      await resizeTo(from, xy.translate(from, { x: 0, y: 400 }), "125 × 10 px");
       await tap(body("u"));
       await waitFor(() => grab("u", "line.top"));
       const bare = grab("u", "line.top");
@@ -4870,6 +5164,109 @@ describe("Schematic editing", () => {
       pipe("cd", ["c", "2"], ["d", "1"]),
     ];
 
+    const bores = () =>
+      document.querySelectorAll(
+        `.${CSS.B("lines")} .${CSS.BE("lines", "core")}[stroke-width]`,
+      );
+
+    it.each([
+      ["t_junction", 3],
+      ["cross_junction", 4],
+      ["block_tee", 4],
+      ["olet_tee", 3],
+    ] as const)(
+      "should draw a loose %s with open pipe arms after a drop",
+      async (listed, arms) => {
+        const s = await renderSchematic([], [], [], {
+          listed,
+          theme: Theming.SYNNAX_DARK,
+        });
+        await s.haul(
+          [
+            Schematic.createHaulItem({
+              key: "tee",
+              config: { variant: "symbol", spec: { type: "builtin", name: listed } },
+            }),
+          ],
+          center(query(".react-flow")),
+        );
+        const [tee] = await nodesOf(s, 1);
+        await waitFor(() => expect(bores()).toHaveLength(arms));
+        expect(port(tee.key, "1").y).toBeCloseTo(body(tee.key).y);
+        expect(port(tee.key, "3").x).toBeCloseTo(body(tee.key).x);
+        for (const path of bores())
+          expect(Number(path.getAttribute("stroke-width"))).toBe(
+            Tube.DEFAULT_WIDTH - 2 * Tube.WALL,
+          );
+        const from = xy.translate(body(tee.key), { x: -12, y: 0 });
+        await drag(from, xy.translate(from, { x: 40, y: 0 }));
+        await waitFor(async () =>
+          expect((await s.stored()).nodes[0].position.x).toBeGreaterThan(
+            tee.position.x,
+          ),
+        );
+      },
+    );
+
+    it.each([
+      ["t_junction", 3, 3],
+      ["cross_junction", 4, 1],
+      ["block_tee", 4, 4],
+      ["olet_tee", 3, 3],
+    ] as const)(
+      "should update the arms of a placed %s on joining a pipe and undoing it",
+      async (listed, loose, joined) => {
+        const s = await renderSchematic([], [], [], {
+          listed,
+          theme: Theming.SYNNAX_LIGHT,
+        });
+        await s.add();
+        const [tee] = await nodesOf(s, 1);
+        await waitFor(() => expect(bores()).toHaveLength(loose));
+        await s.haul(
+          [
+            Schematic.createHaulItem({
+              key: "a",
+              config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+            }),
+          ],
+          xy.translate(body(tee.key), { x: 180, y: 50 }),
+        );
+        await nodesOf(s, 2);
+        await drag(port("a", "1"), port(tee.key, "2"));
+        await waitFor(async () => {
+          const { edges } = await s.stored();
+          expect(edges).toHaveLength(1);
+          expect(edges[0].target.node).toBe(tee.key);
+          expect(bores()).toHaveLength(joined);
+        });
+        s.undo();
+        await waitFor(async () => {
+          expect((await s.stored()).edges).toHaveLength(0);
+          expect(bores()).toHaveLength(loose);
+        });
+      },
+    );
+
+    it.each([1, 2])(
+      "should leave a cross with %i lines to its pipes",
+      async (count) => {
+        await renderSchematic(NODES, EDGES.slice(0, count));
+        expect(bores()).toHaveLength(count);
+      },
+    );
+
+    it.each([
+      [2, 4],
+      [3, 3],
+    ])("should draw a block tee with %i pipes as %i arms", async (count, arms) => {
+      await renderSchematic(
+        [...NODES.slice(0, 3), junction("j", { x: 300, y: 118 }, "block_tee")],
+        [...EDGES.slice(0, 2), pipe("jc", ["j", "3"], ["c", "2"])].slice(0, count),
+      );
+      expect(bores()).toHaveLength(arms);
+    });
+
     it("should size a junction's box to the junction, so its lines meet at its center", async () => {
       await renderSchematic(NODES, EDGES);
       const { width, height } = query(
@@ -5243,25 +5640,34 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(flanges()).toHaveLength(1));
     });
 
-    it("should draw no pipe look at the ports a plate exchanger flanges", async () => {
-      const plate = (key: string, position: xy.XY): NewNode => ({
-        key,
-        position,
-        config: {
-          variant: "symbol",
-          spec: { type: "builtin", name: "heat_exchanger_plate" },
-        },
-      });
-      const s = await renderSchematic(
-        [valve("a", { x: 100, y: 100 }), plate("b", { x: 400, y: 40 })],
-        [pipe("ab", ["a", "2"], ["b", "1"])],
-      );
-      await setEnds(s.key, "flanged");
-      // The valve shows that the look has drawn: it mates its own ring. flanges() adds
-      // and removes nodes, so a waitFor that fails on it calls it again on each change.
-      await waitFor(() => expect(flanges().length).toBeGreaterThan(0));
-      expect(flanges()).toHaveLength(1);
-    });
+    it.each([
+      ["heat_exchanger_plate", "1", 1],
+      ["cryopump", "1", 1],
+      ["cryopump", "2", 2],
+      ["cold_trap", "2", 1],
+      ["cold_trap", "3", 2],
+    ] as const)(
+      "should respect built-in flanges at %s port %s",
+      async (name, handle, count) => {
+        const symbol = (key: string, position: xy.XY): NewNode => ({
+          key,
+          position,
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name },
+          },
+        });
+        const s = await renderSchematic(
+          [valve("a", { x: 100, y: 100 }), symbol("b", { x: 400, y: 140 })],
+          [pipe("ab", ["a", "2"], ["b", handle])],
+        );
+        await setEnds(s.key, "flanged");
+        // Wait for the valve's ring before counting. Measuring flanges changes the
+        // DOM and would trigger a retry on every failed count.
+        await waitFor(() => expect(flanges().length).toBeGreaterThan(0));
+        expect(flanges()).toHaveLength(count);
+      },
+    );
 
     /** flangeAt returns the count of rings and the width of the seam of the flange
      * that a pipe draws at a port, and where its seam and its first ring start on the

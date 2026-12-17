@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_
+from synnax.group import member as group_member
 from synnax.lineplot import actions_gen
 from synnax.lineplot.types_gen import (
     Key,
@@ -36,7 +37,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, renaming, and deleting line plots on a Synnax
+    """Client for creating, retrieving, editing, and deleting line plots on a Synnax
     Core. A line plot belongs to a project.
     """
 
@@ -172,8 +173,23 @@ class Client:
         :param key: The key of the line plot to rename.
         :param name: The new name for the line plot.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a line plot, in order, in one transaction.
+
+        :param key: The key of the line plot.
+        :param actions: The actions to apply, such as ``lineplot.add_channel`` and
+            ``lineplot.set_axis_bounds``.
+        :raises NotFoundError: If no line plot has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/lineplot/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -184,3 +200,12 @@ class Client:
         self._client.send(
             "/lineplot/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves line plots into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the line plots into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/lineplot/dispatch", keys, group)
