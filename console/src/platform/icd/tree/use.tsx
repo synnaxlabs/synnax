@@ -289,6 +289,8 @@ interface BaseArgs<S extends Source> {
   onExpand: Dispatch<SetStateAction<string[]>>;
   /** The tree, which takes focus after an add selects a new message or field. */
   treeRef: RefObject<HTMLDivElement | null>;
+  /** @returns the copy items of the menu of one source. */
+  copyMenuItems?: (source: string) => ReactNode;
 }
 
 export type UseArgs<
@@ -356,6 +358,7 @@ export const use = <
   expanded,
   onExpand,
   treeRef,
+  copyMenuItems,
   ...layout
 }: UseArgs<S, G>): UseReturn => {
   const ctx = PForm.useContext();
@@ -745,6 +748,11 @@ export const use = <
         onAddField={bindDisabled ? undefined : onAddField}
         onDuplicate={bindDisabled ? undefined : onDuplicate}
         tareChannels={tareable ? tareChannels : undefined}
+        copyMenuItems={
+          chosen.length === 1 && only.kind === "source"
+            ? copyMenuItems?.(only.source)
+            : undefined
+        }
         extraMenuItems={
           source != null && (
             <Menu.Item itemKey="addMessage" onClick={() => addMessage(source)}>

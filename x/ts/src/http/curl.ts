@@ -1,0 +1,410 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type Header, METHODS, type Method } from "@/http/types.gen";
+
+/** A request that a curl command sends. */
+export interface CurlRequest {
+  method: Method;
+  /** url always has a scheme. curl takes http when the command gives none. */
+  url: string;
+  headers: Header[];
+  /** body is empty when the command sends none. */
+  body: string;
+  /** user holds the credentials of -u, as user:password. */
+  user?: string;
+}
+
+/** A request to format as a curl command. */
+export interface CrudeCurlRequest {
+  method?: Method;
+  url: string;
+  headers?: Header[];
+  body?: string;
+  user?: string;
+}
+
+const ANSI_ESCAPES: Record<string, string> = {
+  a: "\x07",
+  b: "\b",
+  e: "\x1b",
+  E: "\x1b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+  "\\": "\\",
+  "'": "'",
+  '"': '"',
+  "?": "?",
+};
+
+const HEX_ESCAPES: Record<string, number> = { x: 2, u: 4, U: 8 };
+
+/** @returns the end of the $'...' string that starts at i, and its text. */
+const readANSI = (command: string, start: number): [number, string] => {
+  let text = "";
+  let i = start;
+  while (i < command.length) {
+    const c = command[i];
+    if (c === "'") return [i + 1, text];
+    if (c !== "\\" || i + 1 >= command.length) {
+      text += c;
+      i++;
+      continue;
+    }
+    const e = command[i + 1];
+    const digits = HEX_ESCAPES[e];
+    if (digits != null) {
+      const hex = /^[0-9a-fA-F]+/.exec(command.slice(i + 2, i + 2 + digits))?.[0];
+      if (hex != null) {
+        text += String.fromCodePoint(parseInt(hex, 16));
+        i += 2 + hex.length;
+        continue;
+      }
+    }
+    text += ANSI_ESCAPES[e] ?? `\\${e}`;
+    i += 2;
+  }
+  throw new Error("The command has a quote that does not close");
+};
+
+/** @returns the end of the "..." string that starts at i, and its text. */
+const readDouble = (command: string, start: number): [number, string] => {
+  let text = "";
+  let i = start;
+  while (i < command.length) {
+    const c = command[i];
+    if (c === '"') return [i + 1, text];
+    const e = command[i + 1];
+    if (c === "\\" && e === "\n") i += 2;
+    else if (c === "\\" && e != null && '"\\$`'.includes(e)) {
+      text += e;
+      i += 2;
+    } else {
+      text += c;
+      i++;
+    }
+  }
+  throw new Error("The command has a quote that does not close");
+};
+
+/** Splits a command into words as a POSIX shell does, with no expansion. */
+const tokenize = (command: string): string[] => {
+  const words: string[] = [];
+  let word: string | null = null;
+  let i = 0;
+  while (i < command.length) {
+    const c = command[i];
+    const next = command[i + 1];
+    if (c === "\\") {
+      if (next === "\n") i += 2;
+      else if (next === "\r" && command[i + 2] === "\n") i += 3;
+      else {
+        word = (word ?? "") + (next ?? "");
+        i += 2;
+      }
+    } else if (c === "'") {
+      const end = command.indexOf("'", i + 1);
+      if (end < 0) throw new Error("The command has a quote that does not close");
+      word = (word ?? "") + command.slice(i + 1, end);
+      i = end + 1;
+    } else if (c === "$" && next === "'") {
+      const [end, text] = readANSI(command, i + 2);
+      word = (word ?? "") + text;
+      i = end;
+    } else if (c === '"') {
+      const [end, text] = readDouble(command, i + 1);
+      word = (word ?? "") + text;
+      i = end;
+    } else if (/\s/.test(c)) {
+      if (word != null) words.push(word);
+      word = null;
+      i++;
+    } else {
+      word = (word ?? "") + c;
+      i++;
+    }
+  }
+  if (word != null) words.push(word);
+  return words;
+};
+
+type ValueOption =
+  | "request"
+  | "header"
+  | "data"
+  | "data-raw"
+  | "data-urlencode"
+  | "json"
+  | "user"
+  | "url"
+  | "user-agent"
+  | "referer"
+  | "cookie"
+  | "ignored";
+
+type FlagOption = "get" | "head" | "ignored";
+
+const SHORT_VALUES: Record<string, ValueOption> = {
+  X: "request",
+  H: "header",
+  d: "data",
+  u: "user",
+  A: "user-agent",
+  e: "referer",
+  b: "cookie",
+  o: "ignored",
+  m: "ignored",
+  w: "ignored",
+  E: "ignored",
+};
+
+const LONG_VALUES: Record<string, ValueOption> = {
+  request: "request",
+  header: "header",
+  data: "data",
+  "data-ascii": "data",
+  "data-binary": "data",
+  "data-raw": "data-raw",
+  "data-urlencode": "data-urlencode",
+  json: "json",
+  user: "user",
+  url: "url",
+  "user-agent": "user-agent",
+  referer: "referer",
+  cookie: "cookie",
+  output: "ignored",
+  "max-time": "ignored",
+  "connect-timeout": "ignored",
+  "write-out": "ignored",
+  retry: "ignored",
+  cacert: "ignored",
+  cert: "ignored",
+  key: "ignored",
+};
+
+const SHORT_FLAGS: Record<string, FlagOption> = {
+  G: "get",
+  I: "head",
+  s: "ignored",
+  S: "ignored",
+  k: "ignored",
+  L: "ignored",
+  v: "ignored",
+  i: "ignored",
+  f: "ignored",
+  g: "ignored",
+  N: "ignored",
+};
+
+const LONG_FLAGS: Record<string, FlagOption> = {
+  get: "get",
+  head: "head",
+  silent: "ignored",
+  "show-error": "ignored",
+  insecure: "ignored",
+  location: "ignored",
+  verbose: "ignored",
+  include: "ignored",
+  fail: "ignored",
+  compressed: "ignored",
+  globoff: "ignored",
+  "no-buffer": "ignored",
+  "http1.1": "ignored",
+  http2: "ignored",
+};
+
+const fromFile = (value: string): string => {
+  if (value.startsWith("@"))
+    throw new Error(`The command reads the body from the file ${value.slice(1)}`);
+  return value;
+};
+
+// The forms are content, =content, name=content, @file, and name@file.
+const urlEncoded = (value: string): string => {
+  const eq = value.indexOf("=");
+  const at = value.indexOf("@");
+  if (at >= 0 && (eq < 0 || at < eq))
+    throw new Error("The command reads the body from a file");
+  if (eq < 0) return encodeURIComponent(value);
+  const name = value.slice(0, eq);
+  const content = encodeURIComponent(value.slice(eq + 1));
+  return name === "" ? content : `${name}=${content}`;
+};
+
+const isMethod = (value: string): value is Method =>
+  (METHODS as readonly string[]).includes(value);
+
+const hasHeader = (headers: Header[], name: string): boolean =>
+  headers.some((h) => h.name.toLowerCase() === name.toLowerCase());
+
+/**
+ * Parses a curl command, as device docs give it, into the request that it sends. The
+ * command can span lines joined by a backslash, and can quote words as a POSIX shell
+ * does.
+ * @throws {Error} if the command is not a curl command, has an option that it cannot
+ * read, reads a file, or has no URL or more than one.
+ */
+export const parseCurl = (command: string): CurlRequest => {
+  const words = tokenize(command.trim());
+  if (words[0] === "$") words.shift();
+  const program = words.shift();
+  if (program == null || !/(^|\/)curl(\.exe)?$/.test(program))
+    throw new Error("The command does not start with curl");
+  let method: string | undefined;
+  let head = false;
+  let get = false;
+  const urls: string[] = [];
+  const headers: Header[] = [];
+  const data: string[] = [];
+  let user: string | undefined;
+  const apply = (option: ValueOption, value: string) => {
+    switch (option) {
+      case "request":
+        method = value.toUpperCase();
+        break;
+      case "header": {
+        const colon = value.indexOf(":");
+        if (colon < 0) {
+          if (value.endsWith(";"))
+            headers.push({ name: value.slice(0, -1).trim(), value: "" });
+          break;
+        }
+        const header = value.slice(colon + 1).trim();
+        // curl removes a header that the command gives with no value.
+        if (header !== "")
+          headers.push({ name: value.slice(0, colon).trim(), value: header });
+        break;
+      }
+      case "data":
+        data.push(fromFile(value));
+        break;
+      case "data-raw":
+        data.push(value);
+        break;
+      case "data-urlencode":
+        data.push(urlEncoded(value));
+        break;
+      case "json":
+        data.push(fromFile(value));
+        if (!hasHeader(headers, "Content-Type"))
+          headers.push({ name: "Content-Type", value: "application/json" });
+        if (!hasHeader(headers, "Accept"))
+          headers.push({ name: "Accept", value: "application/json" });
+        break;
+      case "user":
+        user = value;
+        break;
+      case "url":
+        urls.push(value);
+        break;
+      case "user-agent":
+        headers.push({ name: "User-Agent", value });
+        break;
+      case "referer":
+        headers.push({ name: "Referer", value });
+        break;
+      case "cookie":
+        if (!value.includes("="))
+          throw new Error(`The command reads cookies from the file ${value}`);
+        headers.push({ name: "Cookie", value });
+        break;
+      case "ignored":
+        break;
+    }
+  };
+  const flag = (option: FlagOption) => {
+    if (option === "get") get = true;
+    if (option === "head") head = true;
+  };
+  const valueAfter = (i: number, name: string): string => {
+    const value = words[i + 1];
+    if (value == null) throw new Error(`The option ${name} has no value`);
+    return value;
+  };
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (word.startsWith("--") && word.length > 2) {
+      const name = word.slice(2);
+      const valueOption = LONG_VALUES[name];
+      if (valueOption != null) {
+        apply(valueOption, valueAfter(i, word));
+        i++;
+      } else if (LONG_FLAGS[name] != null) flag(LONG_FLAGS[name]);
+      else
+        throw new Error(`The command has the option ${word}, which is not supported`);
+      continue;
+    }
+    if (word.startsWith("-") && word.length > 1) {
+      for (let j = 1; j < word.length; j++) {
+        const c = word[j];
+        const valueOption = SHORT_VALUES[c];
+        if (valueOption != null) {
+          const rest = word.slice(j + 1);
+          if (rest !== "") apply(valueOption, rest);
+          else {
+            apply(valueOption, valueAfter(i, `-${c}`));
+            i++;
+          }
+          break;
+        }
+        if (SHORT_FLAGS[c] == null)
+          throw new Error(`The command has the option -${c}, which is not supported`);
+        flag(SHORT_FLAGS[c]);
+      }
+      continue;
+    }
+    urls.push(word);
+  }
+  if (urls.length === 0) throw new Error("The command has no URL");
+  if (urls.length > 1) throw new Error("The command has more than one URL");
+  let url = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(urls[0])
+    ? urls[0]
+    : `http://${urls[0]}`;
+  let body = data.join("&");
+  if (get && body !== "") {
+    url += `${url.includes("?") ? "&" : "?"}${body}`;
+    body = "";
+  }
+  if (method == null) {
+    if (head) method = "HEAD";
+    else method = body === "" ? "GET" : "POST";
+  }
+  if (!isMethod(method))
+    throw new Error(`The command sends the method ${method}, which is not supported`);
+  return { method, url, headers, body, ...(user == null ? {} : { user }) };
+};
+
+const quote = (word: string): string =>
+  /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * @returns a curl command that sends the request, one option to a line. A POSIX shell
+ * runs it.
+ */
+export const formatCurl = ({
+  method = "GET",
+  url,
+  headers = [],
+  body = "",
+  user,
+}: CrudeCurlRequest): string => {
+  const first = ["curl"];
+  if (method === "HEAD") first.push("--head");
+  else if (method !== "GET" || body !== "") first.push("-X", method);
+  first.push(quote(url));
+  const lines = [first.join(" ")];
+  for (const { name, value } of headers)
+    lines.push(`-H ${quote(value === "" ? `${name};` : `${name}: ${value}`)}`);
+  if (user != null) lines.push(`-u ${quote(user)}`);
+  if (body !== "") lines.push(`--data-raw ${quote(body)}`);
+  return lines.join(" \\\n  ");
+};
