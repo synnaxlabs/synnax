@@ -104,6 +104,25 @@ jobs:
             "$(grep '^crypto/tls ' <<< "$overlay")" ]
           echo "The overlay keeps $(module "$plain" | wc -l) packages of the module."
 
+      # An older Go makes GOTOOLCHAIN download the toolchain of go.mod into GOMODCACHE,
+      # as on a machine whose Go is not that exact version.
+      - name: Set up an older Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache: false
+
+      - name: Test the overlay with a downloaded toolchain
+        working-directory: core
+        env:
+          GOTOOLCHAIN: auto
+        run: |
+          case $(go env GOROOT) in
+            "$(go env GOMODCACHE)"*) ;;
+            *) echo "Go did not download the toolchain of go.mod." >&2; exit 1 ;;
+          esac
+          ./go.sh test -count=1 ./pkg/security
+
   test:
     name: Test (${{ matrix.os }})
     strategy:

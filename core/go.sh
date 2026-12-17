@@ -44,7 +44,23 @@ sha256() {
     fi
 }
 
-GOROOT_SRC=$(native "$(go env GOROOT)")/src/crypto/tls/$NAME
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+# Go refuses to overlay a file beneath GOMODCACHE, where GOTOOLCHAIN puts the toolchains
+# it downloads. A link to such a toolchain gives it a path outside GOMODCACHE.
+GO=go
+ROOT=$(native "$(go env GOROOT)")
+case $ROOT in
+    "$(native "$(go env GOMODCACHE)")"/*)
+        ln -s "$(posix "$ROOT")" "$WORK/go"
+        ROOT=$(native "$WORK/go")
+        GO=$WORK/go/bin/go
+        export GOROOT=$ROOT GOTOOLCHAIN=local
+        ;;
+esac
+
+GOROOT_SRC=$ROOT/src/crypto/tls/$NAME
 ORIGINAL=$(posix "$GOROOT_SRC")
 WANT=$(cut -d ' ' -f 1 "$OVERLAY/$NAME.sha256")
 GOT=$(sha256 "$ORIGINAL")
@@ -55,8 +71,6 @@ if [ "$GOT" != "$WANT" ]; then
     exit 1
 fi
 
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
 cat "$ORIGINAL" "$OVERLAY/$NAME.in" > "$WORK/$NAME"
 printf '{"Replace":{"%s":"%s"}}\n' "$GOROOT_SRC" "$(native "$WORK/$NAME")" \
     > "$WORK/overlay.json"
@@ -88,5 +102,5 @@ if [ "$TAGGED" = false ]; then
     ARGS=(-tags "$TAG" ${ARGS[@]+"${ARGS[@]}"})
 fi
 
-GOFIPS140=$(cat "$DIR/fips140.version") go "$CMD" \
+GOFIPS140=$(cat "$DIR/fips140.version") "$GO" "$CMD" \
     -overlay "$(native "$WORK/overlay.json")" "${ARGS[@]}"
