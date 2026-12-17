@@ -37,12 +37,11 @@ import {
 } from "@/query/query";
 import { Retries } from "@/query/retry";
 import {
-  type Attempt,
+  type Members,
   membership,
-  type Predicate,
   project,
-  type Projected,
   Selection,
+  type Source,
 } from "@/query/selection";
 import { isChange, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
@@ -199,17 +198,17 @@ interface Basis {
   mark: number;
 }
 
-type QueryState<K extends record.Key, D extends Data> =
+type QueryState<K extends record.Key, D extends Data, V> =
   | { variant: "unfetched" }
   | { variant: "loading"; promise: Promise<D>; basis: Basis }
-  | { variant: "ready"; keys: K[] }
+  | { variant: "ready"; keys: Members<K, V> }
   | { variant: "error"; error: Error }
   | { variant: "deleted"; key: K };
 
-const membersOf = <K extends record.Key>({
+const membersOf = <K extends record.Key, V>({
   state,
 }: {
-  state: QueryState<K, Data>;
+  state: QueryState<K, Data, V>;
 }): readonly K[] => (state.variant === "ready" ? state.keys : []);
 
 interface Query<
@@ -219,7 +218,7 @@ interface Query<
   V extends state.State,
 > {
   params: P;
-  state: QueryState<K, D>;
+  state: QueryState<K, D, V>;
   handlers: Set<ChangeHandler<D>>;
   /** Rule teardown; present exactly while the query is maintained. */
   teardown?: destructor.Destructor[];
@@ -227,7 +226,8 @@ interface Query<
   pendingRechecks?: Set<K>;
   /** Counts fetches and resets. A refetch applies only while it is the newest. */
   generation: number;
-  attempt?: Attempt;
+  attempt?: Selection;
+  readers?: { count: number; stop: AbortController };
   /** Keys rechecked while a refetch is in flight, replayed over its answer. Set only
    *  while the refetch of the current generation is in flight. */
   refetchRechecks?: Set<K>;
@@ -285,9 +285,7 @@ export class Space<
     object,
     Map<string, { versions: number[]; value: D }>
   >();
-  private readonly config: Config<P, D, K, V> & {
-    fetch: (params: P, options?: FetchOptions, attempt?: Attempt) => Promise<K[]>;
-  };
+  private readonly config: Config<P, D, K, V>;
   private readonly hooks: Hooks & {
     onError: NonNullable<Hooks["onError"]>;
   };
@@ -386,12 +384,16 @@ export class Space<
     }
     const query = this.ensure(params);
     const { state } = query;
-    // An explicit read of a selection can follow a link change its first read missed.
-    if (state.variant === "loading")
-      return query.teardown == null && this.selected(params)
-        ? this.fetch(query, options)
-        : state.promise;
-    if (
+    if (state.variant === "loading") {
+      if (query.teardown != null) {
+        if (query.readers != null)
+          return this.readSelection(query, signal, state.promise);
+        return query.attempt?.signal.aborted === true
+          ? this.fetch(query, options)
+          : state.promise;
+      }
+      if (!this.selected(params)) return state.promise;
+    } else if (
       query.teardown != null &&
       query.stale == null &&
       this.hooks.maintained?.() !== false
@@ -405,8 +407,37 @@ export class Space<
         case "unfetched":
           break;
       }
-    void startStreaming(this.hooks, (exc) => this.report(exc));
+    if (state.variant !== "loading")
+      void startStreaming(this.hooks, (exc) => this.report(exc));
+    if (query.teardown == null && this.config.single === true && this.selected(params))
+      return this.readSelection(query, signal);
     return this.fetch(query, options);
+  }
+
+  // An unmaintained reader needs a fresh answer. Earlier readers follow it until
+  // their own calls settle, even across a reset.
+  private async readSelection(
+    query: Query<P, K, D, V>,
+    signal?: AbortSignal,
+    join?: Promise<D>,
+  ): Promise<D> {
+    const readers = (query.readers ??= { count: 0, stop: new AbortController() });
+    readers.count++;
+    const leave = () => {
+      if (--readers.count > 0) return;
+      query.readers = undefined;
+      readers.stop.abort(signal?.reason);
+    };
+    signal?.addEventListener("abort", leave, { once: true });
+    try {
+      const result = join ?? this.fetch(query, { signal: readers.stop.signal });
+      return await (signal == null ? result : Selection.wait(result, signal));
+    } finally {
+      if (signal?.aborted !== true) {
+        signal?.removeEventListener("abort", leave);
+        leave();
+      }
+    }
   }
 
   /**
@@ -649,7 +680,7 @@ export class Space<
    * built from. A kept answer gets no trigger events, so only the versions tell it that
    * a trigger table changed.
    */
-  private composedOf(query: Query<P, K, D, V>, keys: Projected<K[], V>): D {
+  private composedOf(query: Query<P, K, D, V>, keys: Members<K, V>): D {
     const records = this.config.table.get(keys);
     const versions = (this.config.triggers ?? []).map((t) => t.version());
     const { composed } = query;
@@ -732,8 +763,17 @@ export class Space<
   private touchMembers(query: Query<P, K, D, V>, keys: K[]): void {
     query.composed = undefined;
     if (query.state.variant !== "ready") return;
-    const members = new Set(query.state.keys);
-    if (keys.some((key) => members.has(key))) this.touch(query);
+    const { keys: members } = query.state;
+    if (this.config.single === true && this.selected(query.params)) {
+      if (!keys.includes(members[0])) return;
+      if (this.deletedWhileFetched(members))
+        query.state = { variant: "deleted", key: members[0] };
+      else if (this.missedWhileFetched(members)) query.state = { variant: "unfetched" };
+    } else {
+      const current = new Set(members);
+      if (!keys.some((key) => current.has(key))) return;
+    }
+    this.touch(query);
   }
 
   /** Notifies every subscriber with the query's current answer. */
@@ -756,8 +796,8 @@ export class Space<
 
   private settle(
     query: Query<P, K, D, V>,
-    expected: QueryState<K, D>,
-    next: QueryState<K, D>,
+    expected: QueryState<K, D, V>,
+    next: QueryState<K, D, V>,
     basis: Basis,
   ): void {
     // A late promise resolution must not clobber a maintenance update.
@@ -781,7 +821,7 @@ export class Space<
   /** Publishes a fetch's answer, which covers every change before the fetch started. */
   private confirm(
     query: Query<P, K, D, V>,
-    next: QueryState<K, D>,
+    next: QueryState<K, D, V>,
     basis: Basis,
   ): void {
     query.state = next;
@@ -822,13 +862,14 @@ export class Space<
 
   private selected(params: P): boolean {
     return (
-      this.config.triggers?.some((t: Trigger<P, K> & Predicate<P>) =>
-        t[membership]?.(params),
-      ) === true
+      this.config.triggers?.some((t: Source<P, K>) => t[membership]?.(params)) === true
     );
   }
 
-  private begin(query: Query<P, K, D, V>, options?: FetchOptions): Attempt | undefined {
+  private begin(
+    query: Query<P, K, D, V>,
+    options?: FetchOptions,
+  ): Selection | undefined {
     if (this.config.single !== true || !this.selected(query.params)) return;
     if (query.attempt != null) query.attempt.invalid = true;
     // A reset can detach a read that still has a caller waiting for its replacement.
@@ -879,10 +920,7 @@ export class Space<
     const read =
       attempt == null
         ? this.config.fetch(query.params, options)
-        : Selection.wait(
-            this.config.fetch(query.params, options, attempt),
-            attempt.signal,
-          );
+        : Selection.wait(this.config.fetch(query.params, attempt), attempt.signal);
     const promise = read.then((keys) => {
       if (query.state !== loading && this.selected(query.params)) {
         if (attempt != null) return current();
@@ -916,7 +954,7 @@ export class Space<
       if (state.variant === "unfetched") return this.fetch(query, options);
       return this.composedOf(query, state.variant === "ready" ? state.keys : keys);
     }, fail);
-    const loading: QueryState<K, D> = { variant: "loading", promise, basis };
+    const loading: QueryState<K, D, V> = { variant: "loading", promise, basis };
     query.state = loading;
     return promise;
   }
@@ -962,12 +1000,12 @@ export class Space<
     const rechecks = new Set<K>();
     query.refetchRechecks = rechecks;
     const attempt = this.begin(query);
-    let keys: K[];
+    let keys: Members<K, V>;
     try {
       keys =
         attempt == null
           ? await this.config.fetch(query.params)
-          : await this.config.fetch(query.params, undefined, attempt);
+          : await this.config.fetch(query.params, attempt);
       if (attempt != null) {
         if (query.attempt !== attempt || this.closed) return;
         query.attempt = undefined;
@@ -1219,7 +1257,7 @@ export class Space<
           );
         }),
       );
-      triggers?.forEach((t: Trigger<P, K> & Predicate<P>) =>
+      triggers?.forEach((t: Source<P, K>) =>
         teardown.push(
           t.attach(
             params,

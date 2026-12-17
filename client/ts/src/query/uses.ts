@@ -14,7 +14,13 @@ import { InternalError, NotFoundError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import { isOffline } from "@/query/offline";
 import { type Retrieves, type Trigger, trigger } from "@/query/query";
-import { membership, type Predicate, project, type Projected } from "@/query/selection";
+import {
+  membership,
+  type Predicate,
+  project,
+  type Reply,
+  type Source,
+} from "@/query/selection";
 import {
   type Answer,
   answerOf,
@@ -135,10 +141,10 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   private readonly creating = new Set<K>();
   private readonly refetch: () => void;
 
-  constructor(cfg: UsesConfig<K, R, Q>) {
+  constructor(cfg: UsesConfig<K, R, Q>);
+  constructor(cfg: UsesConfig<K, R, Q> & Predicate<Q | Single<K>>) {
     const { name, cache, table, key } = cfg;
-    const options: typeof cfg & Predicate<Q | Single<K>> = cfg;
-    const selects = options[membership];
+    const selects = cfg[membership];
     const selections =
       selects == null ? undefined : new Set<(keys: Set<string>) => void>();
     this.cfg = cfg;
@@ -202,7 +208,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       (event, q: Q | Single<K>) => (q.includeUses === true ? [event.key] : null),
       { contentOnly: true },
     );
-    const changes: Trigger<Q | Single<K>, K> & Predicate<Q | Single<K>> = {
+    const changes: Source<Q | Single<K>, K> = {
       ...base,
       [membership]: selects,
       attach: (params, onEvent, members) => {
@@ -298,10 +304,16 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   async fetch(request: Q): Promise<Answer<R>> {
     if (request.includeUses !== true) return answerOf(await this.cfg.retrieve(request));
     const changes = this.changes.count;
-    const answer: Projected<Answer<R>, R> = await this.retrieve(request);
+    const answer = await this.retrieve(request);
     const { records, seq } = answer;
-    if (answer[project] != null)
-      return { ...answer, records: records.map(this.cfg.strip ?? stripCopy) };
+    if (answer[project] != null) {
+      const reply: Reply<R> = {
+        records: records.map(this.cfg.strip ?? stripCopy),
+        seq,
+        [project]: answer[project],
+      };
+      return reply;
+    }
     this.store.relay(
       records.map(({ key, uses }) => ({ key, uses })),
       "fetch",
@@ -363,11 +375,11 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
 
   // A delete of a record that a retrieve returns makes its uses stale, so the retrieve
   // runs again.
-  private async retrieve(request: Q): Promise<Answer<R>> {
+  private async retrieve(request: Q): Promise<Reply<R>> {
     const { deletes } = this;
     const since = deletes.seq;
     deletes.inFlight++;
-    let answer: Answer<R>;
+    let answer: Reply<R>;
     try {
       answer = answerOf(await this.cfg.retrieve(request));
     } finally {

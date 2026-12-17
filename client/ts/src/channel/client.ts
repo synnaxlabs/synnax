@@ -411,7 +411,7 @@ export class Client extends query.Retriever<
       cache,
       table: store,
       key: z.uint32(),
-      retrieve: async (req) => {
+      retrieve: async (req): Promise<selection.Reply<Channel>> => {
         const { records: payloads, seq } = await this.execRetrieve(req);
         if (req.includePath === true) await this.paths.fill(payloads);
         const records = payloads.map(sugar);
@@ -860,7 +860,7 @@ export class Client extends query.Retriever<
     return ch;
   }
 
-  private async fetchRequest(req: RetrieveRequest): Promise<query.Answer<Channel>> {
+  private async fetchRequest(req: RetrieveRequest): Promise<selection.Reply<Channel>> {
     if (req.includeUses === true) return await this.uses.fetch(req);
     const { records: payloads, seq } = await this.execRetrieve(req);
     if (req.includePath === true) await this.paths.fill(payloads);

@@ -14,15 +14,22 @@ import { NotFoundError, ValidationError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import type { list } from "@/query/list";
 import type { Live, Retrieves, Trigger } from "@/query/query";
-import { type Attempt, project, type Projected } from "@/query/selection";
+import {
+  type Members,
+  membership,
+  project,
+  type Reply,
+  Selection,
+  type Source,
+} from "@/query/selection";
 import { type Answer, answerOf, type Keyed, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 import { util } from "@/util";
 
 const memberKeys = <K extends record.Key, V extends Keyed<K>>(
-  answer: Projected<Answer<V>, V>,
-): K[] => {
-  const keys: Projected<K[], V> = answer.records.map((r) => r.key);
+  answer: Reply<V>,
+): Members<K, V> => {
+  const keys: Members<K, V> = answer.records.map((r) => r.key);
   if (answer[project] != null) keys[project] = answer[project];
   return keys;
 };
@@ -412,8 +419,14 @@ export abstract class Retriever<
                 : (query) => serverComputed(query as z.output<Z>),
             cursor: list.cursor,
             triggers: triggers?.map(
-              ({ attach, version, contentOnly, covers, ...trigger }) => ({
-                ...trigger,
+              ({
+                attach,
+                version,
+                contentOnly,
+                covers,
+                [membership]: selects,
+              }: Source<z.output<Z>, K>) => ({
+                [membership]: selects,
                 version,
                 contentOnly,
                 attach: (query, onEvent, members) =>
@@ -429,9 +442,12 @@ export abstract class Retriever<
     const oneSpace: Retrieves<z.output<Z>, D> = cache.queries<z.output<Z>, D, K, V>({
       name,
       table,
-      fetch: async (query, options, attempt?: Attempt) => {
+      fetch: async (query, options) => {
+        const attempt = options instanceof Selection ? options : undefined;
         const answer = await table.track(async (since) => {
-          const result = answerOf(await fetch(query, options));
+          const result = answerOf(
+            await fetch(query, attempt == null ? options : { signal: attempt.signal }),
+          );
           if (!attempt?.invalid && !attempt?.signal.aborted)
             table.ingest(result.records, { since, seq: result.seq });
           return result;

@@ -23,10 +23,11 @@ import { hash, type Trigger } from "@/query/query";
 import { Retries } from "@/query/retry";
 import {
   membership,
-  type Predicate,
   project,
   type Projected,
+  type Reply,
   Selection,
+  type Source,
 } from "@/query/selection";
 import { space } from "@/query/space";
 import {
@@ -468,9 +469,8 @@ export class Lists<
   private selected(entry: Entry<Q, K, D, V, C>): boolean {
     return (
       entry.ranked &&
-      this.config.triggers?.some((t: Trigger<Q, K> & Predicate<Q>) =>
-        t[membership]?.(entry.query),
-      ) === true
+      this.config.triggers?.some((t: Source<Q, K>) => t[membership]?.(entry.query)) ===
+        true
     );
   }
 
@@ -614,7 +614,7 @@ export class Lists<
     const before = this.seen();
     const maintenance = entry.teardown;
     return await table.track(async (since) => {
-      let answer: Projected<Answer<V>, V>;
+      let answer: Reply<V>;
       try {
         const result = fetch(query, options);
         answer = answerOf(
@@ -811,7 +811,7 @@ export class Lists<
    */
   private onTrigger(
     entry: Entry<Q, K, D, V, C>,
-    trigger: Trigger<Q, K> & Predicate<Q>,
+    trigger: Source<Q, K>,
     result: K[] | "refetch",
   ): void {
     if (

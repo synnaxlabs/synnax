@@ -7,20 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { timer, type TimeSpan } from "@synnaxlabs/x";
+import { type record, timer, type TimeSpan } from "@synnaxlabs/x";
 
+import type { Trigger } from "@/query/query";
+import type { Answer } from "@/query/table";
+import type { FetchOptions, Params } from "@/query/types";
+
+// These symbols connect the channel client to query adapters inside the package.
 export const membership = Symbol("membership");
 export type Predicate<P> = {
   [membership]?: (q: P, changed?: ReadonlySet<string>) => boolean;
 };
+
+export type Source<P extends Params, K extends record.Key> = Trigger<P, K> &
+  Predicate<P>;
 
 // A projection adds fields from one reply to its members, outside the shared table.
 // The accepted keys own it, so a superseded fetch cannot change a later answer.
 export const project = Symbol("project");
 export type Projected<T, V> = T & { [project]?: (record: V) => V };
 
+export type Reply<V> = Projected<Answer<V>, V>;
+export type Members<K, V> = Projected<K[], V>;
+
 // The Core can answer before a link changes and deliver the reply after the change.
-export class Selection {
+export class Selection implements FetchOptions {
+  check?: () => void;
   invalid = false;
   readonly signal: AbortSignal;
 
@@ -55,5 +67,3 @@ export class Selection {
     }
   }
 }
-
-export type Attempt = Selection & { check?: () => void };

@@ -103,7 +103,11 @@ const createStreamedClient = async ({
       if (target === "/channel/retrieve") {
         const q = channel.retrieveRequestZ.parse(req);
         const { includeUses, where } = q;
-        if (retrieve != null && where?.builtin == null && where?.key?.in == null)
+        if (
+          retrieve != null &&
+          where?.builtin == null &&
+          (where?.key?.in == null || where.used != null)
+        )
           return resSchema.parse({ channels: await retrieve(q) });
         const keys = where?.key?.in;
         if (includeUses === true && keys != null) {
@@ -500,6 +504,162 @@ describe("channel.Client", () => {
       },
     );
 
+    it.each(["before", "after"])(
+      "should isolate a later abort %s the first selected read joins",
+      async (when) => {
+        const { channels, reads } = await pendingReads();
+        const watch = channels.watch({ ...selected(), one: true });
+        const controller = new AbortController();
+        const first = watch.retrieve().catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        const next = watch.retrieve({ signal: controller.signal });
+        const reason = new Error("stop the second read");
+        const aborted = expect(next).rejects.toBe(reason);
+        await vi.advanceTimersByTimeAsync(0);
+        if (when === "after") {
+          reads[0].resolve([]);
+          await vi.advanceTimersByTimeAsync(0);
+        }
+        controller.abort(reason);
+        await aborted;
+        if (when === "before") reads[0].resolve([]);
+        reads[1].resolve([{ ...RENAMED, uses: [reader(G2)] }]);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(await first).toMatchObject({ key: RENAMED.key, uses: [reader(G2)] });
+        expect(reads).toHaveLength(2);
+      },
+    );
+
+    it.each(["waiting", "aborted", "failed"])(
+      "should respect a %s first reader when two later readers abort on reset",
+      async (first) => {
+        const { channels, reads, cache } = await pendingReads();
+        const watch = channels.watch({ ...selected(), one: true });
+        const controller = new AbortController();
+        const oldest = watch
+          .retrieve(first === "aborted" ? { signal: controller.signal } : undefined)
+          .catch((error: unknown) => error);
+        const later = [new AbortController(), new AbortController()];
+        const results = later.map(({ signal }) =>
+          watch.retrieve({ signal }).catch((error: unknown) => error),
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        expect(reads).toHaveLength(3);
+        await cache.reset();
+        later.forEach((c) => c.abort());
+        expect(await Promise.all(results)).toEqual(later.map((c) => c.signal.reason));
+        if (first === "failed") {
+          const error = new Error("first read failed");
+          reads[0].reject(error);
+          expect(await oldest).toBe(error);
+        } else if (first === "aborted") {
+          controller.abort();
+          expect(await oldest).toBe(controller.signal.reason);
+        }
+        reads.forEach((read) => read.resolve([]));
+        await vi.advanceTimersByTimeAsync(200);
+        if (first === "waiting") {
+          expect(reads).toHaveLength(4);
+          reads[3].resolve([{ ...RENAMED, uses: [reader(G1)] }]);
+          expect(await oldest).toMatchObject({ key: RENAMED.key, uses: [reader(G1)] });
+        } else expect(reads).toHaveLength(3);
+      },
+    );
+
+    it.each(["before", "after"])(
+      "should preserve a subscriber that joins %s the last reader aborts",
+      async (when) => {
+        const { channels, reads } = await pendingReads();
+        const watch = channels.watch({ ...selected(), one: true });
+        const controller = new AbortController();
+        const first = watch
+          .retrieve({ signal: controller.signal })
+          .catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        const delivered: unknown[] = [];
+        if (when === "after") controller.abort();
+        onTestFinished(watch.onChange((ch) => delivered.push(ch)));
+        const joined = watch.retrieve();
+        if (when === "before") controller.abort();
+        expect(await first).toBe(controller.signal.reason);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(reads).toHaveLength(when === "after" ? 2 : 1);
+        reads[0].resolve([]);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(delivered).toEqual([]);
+        expect(reads).toHaveLength(2);
+        reads[1].resolve([{ ...RENAMED, uses: [reader(G2)] }]);
+        expect(await joined).toMatchObject({ key: RENAMED.key, uses: [reader(G2)] });
+        expect(delivered).toEqual([watch.getCached()]);
+      },
+    );
+
+    const remove = (stream: PushStreamer, key: channel.Key) =>
+      stream.push(
+        new framer.Frame({
+          [channel.DELETE_CHANNEL_NAME]: new Series({
+            data: new Uint32Array([key]),
+          }),
+        }),
+      );
+
+    it.each([false, true])(
+      "should report a deleted selected single before refetch with includePath %s",
+      async (includePath) => {
+        const { channels, reads, stream } = await pendingReads();
+        const watch = channels.watch({
+          one: true,
+          where: { key: { eq: RENAMED.key }, used: { eq: false } },
+          includeUses: true,
+          includePath,
+        });
+        const delivered: unknown[] = [];
+        onTestFinished(watch.onChange((ch) => delivered.push(ch)));
+        const result = watch.retrieve();
+        await vi.advanceTimersByTimeAsync(0);
+        reads[0].resolve([{ ...RENAMED, uses: [] }]);
+        await result;
+        remove(stream, RENAMED.key);
+        await vi.advanceTimersByTimeAsync(50);
+        expect(query.Deleted.matches(watch.getCached())).toBe(true);
+        expect(delivered.at(-1)).toBe(watch.getCached());
+        await expect(watch.retrieve()).rejects.toBeInstanceOf(NotFoundError);
+        expect(reads).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(50);
+        reads[1].resolve([]);
+        await vi.advanceTimersByTimeAsync(0);
+      },
+    );
+
+    it.each([false, true])(
+      "should keep the surviving projection on deletion for used %s",
+      async (used) => {
+        const { channels, reads, stream } = await pendingReads();
+        const watch = channels.watch({
+          where: { key: { in: [RENAMED.key, OTHER.key] }, used: { eq: used } },
+          includeUses: true,
+        });
+        const uses = used ? [reader(G2)] : [];
+        const survivor = { ...OTHER, uses };
+        const delivered: unknown[] = [];
+        onTestFinished(watch.onChange((page) => delivered.push(page)));
+        const result = watch.retrieve();
+        await vi.advanceTimersByTimeAsync(0);
+        reads[0].resolve([{ ...RENAMED, uses: used ? [reader(G1)] : [] }, survivor]);
+        await result;
+        remove(stream, RENAMED.key);
+        await vi.advanceTimersByTimeAsync(50);
+        const expected = { records: [{ key: OTHER.key, uses }] };
+        expect(delivered.at(-1)).toMatchObject(expected);
+        expect(watch.getCached()).toMatchObject(expected);
+        expect(reads).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(50);
+        reads[1].resolve([survivor]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(watch.getCached()).toMatchObject(expected);
+      },
+    );
+
     it("should stop a superseded unmaintained single read on close", async () => {
       const { channels, reads, cache } = await pendingReads();
       const watch = channels.watch({ key: RENAMED.key, used: true });
@@ -526,13 +686,7 @@ describe("channel.Client", () => {
       await vi.advanceTimersByTimeAsync(0);
       const next = watch.retrieve();
       await vi.advanceTimersByTimeAsync(0);
-      stream.push(
-        new framer.Frame({
-          [channel.DELETE_CHANNEL_NAME]: new Series({
-            data: new Uint32Array([RENAMED.key]),
-          }),
-        }),
-      );
+      remove(stream, RENAMED.key);
       await vi.advanceTimersByTimeAsync(0);
       reads[1].resolve([RENAMED]);
       await expect(next).rejects.toBeInstanceOf(NotFoundError);
