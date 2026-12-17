@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -88,7 +89,8 @@ type requestKey struct {
 }
 
 // prepare validates s, then normalizes it. It refuses a read of the same request,
-// pointer, and index as another read, and a write of the same request as another write.
+// pointer, and index as another read, and a write of the same request and field as
+// another write.
 func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -99,7 +101,7 @@ func prepare(s *Server) error {
 		pointer string
 		index   channel.Key
 	}
-	v := validate.New("Server")
+	v := validate.New()
 	reads := make(set.Set[readKey], len(s.Reads))
 	for i, r := range s.Reads {
 		query := make(url.Values, len(r.Request.Query))
@@ -125,16 +127,23 @@ func prepare(s *Server) error {
 		)
 		reads.Add(k)
 	}
-	writes := make(set.Set[requestKey], len(s.Writes))
+	type writeKey struct {
+		request requestKey
+		field   icd.FieldKey
+	}
+	writes := make(set.Set[writeKey], len(s.Writes))
 	for i, w := range s.Writes {
 		query := make(url.Values, len(w.Request.Query))
 		for _, q := range w.Request.Query {
 			query.Add(q.Parameter, q.Value)
 		}
-		k := requestKey{
+		k := writeKey{request: requestKey{
 			method: string(w.Request.Method),
 			path:   w.Request.Path,
 			query:  query.Encode(),
+		}}
+		if w.Field != nil {
+			k.field = *w.Field
 		}
 		v.Ternaryf(
 			fmt.Sprintf("writes.%d", i),

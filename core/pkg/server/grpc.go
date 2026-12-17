@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"time"
 
-	"github.com/cockroachdb/cmux"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc"
@@ -23,8 +22,11 @@ import (
 
 const (
 	defaultMaxConcurrentStreams = 1000
-	defaultKeepaliveTime        = time.Minute
-	defaultKeepaliveTimeout     = 20 * time.Second
+	// A silent connection closes 35 s after its last frame. Until then, the Core holds
+	// the control subjects of its writers, so a Driver that lost its network waits that
+	// long to write again.
+	defaultKeepaliveTime    = 15 * time.Second
+	defaultKeepaliveTimeout = 20 * time.Second
 	// keepaliveMinTime is the shortest ping interval a client may use. A Driver pings
 	// every 10 s to find a silent network loss in seconds, not minutes.
 	keepaliveMinTime = 5 * time.Second
@@ -43,7 +45,7 @@ type GRPCBranch struct {
 	// KeepaliveTime is how long a connection can stay idle before the Core pings the
 	// client.
 	//
-	// [OPTIONAL] - Defaults to 1 minute.
+	// [OPTIONAL] - Defaults to 15 seconds.
 	KeepaliveTime time.Duration
 	// KeepaliveTimeout is how long the Core waits for a ping answer before it closes
 	// the connection.
@@ -57,8 +59,15 @@ var _ Branch = (*GRPCBranch)(nil)
 // Routing implements Branch.
 func (g *GRPCBranch) Routing() BranchRouting {
 	return BranchRouting{
-		Policy:   RoutingPolicyServeAlwaysPreferSecure,
-		Matchers: []cmux.Matcher{cmux.Any()},
+		Policy: RoutingPolicyServeAlwaysPreferSecure,
+		// A TLS client on an insecure Core reaches gRPC, which sends its SETTINGS at
+		// once. The client reads them as a TLS record of the wrong version and reports
+		// a Core without TLS. With the answer of net/http, some OpenSSL builds report a
+		// record layer failure instead.
+		SettingsMatchers: []SettingsMatcher{
+			matchHTTP2ContentType("application/grpc"),
+			matchTLSHandshake,
+		},
 	}
 }
 
@@ -80,10 +89,10 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 			MinTime: keepaliveMinTime,
 		}),
 		grpc.ChainUnaryInterceptor(
-			fgrpc.RecoveryUnaryServerInterceptor(ctx.Instrumentation),
+			fgrpc.RecoveryUnaryServerInterceptor(ctx.Instrumentation, ctx.FaultGuard),
 		),
 		grpc.ChainStreamInterceptor(
-			fgrpc.RecoveryStreamServerInterceptor(ctx.Instrumentation),
+			fgrpc.RecoveryStreamServerInterceptor(ctx.Instrumentation, ctx.FaultGuard),
 		),
 	)
 	for _, t := range g.Transports {
@@ -93,9 +102,14 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 
 // Serve implements Branch.
 func (g *GRPCBranch) Serve(ctx BranchContext) error {
+	lis := ctx.Lis
+	if *ctx.Security.Insecure {
+		// The secure credentials need the connection of the multiplexer itself.
+		lis = handshakeDrainListener{Listener: lis}
+	}
 	// Stop can land before this routine reaches Serve. gRPC then refuses to start and
 	// closes the listener itself, which is a clean stop rather than a failure.
-	return errors.Skip(g.server.Serve(ctx.Lis), grpc.ErrServerStopped)
+	return errors.Skip(g.server.Serve(lis), grpc.ErrServerStopped)
 }
 
 // Stop implements Branch.

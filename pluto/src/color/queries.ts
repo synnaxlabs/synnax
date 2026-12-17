@@ -9,7 +9,7 @@
 
 import { color, type group } from "@synnaxlabs/client";
 import { array, color as xcolor, deep, fractional, verbs } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import { color as aetherColor } from "@/color/aether";
 import { Flux } from "@/flux";

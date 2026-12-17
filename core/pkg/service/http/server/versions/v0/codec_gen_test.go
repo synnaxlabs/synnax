@@ -18,7 +18,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	auth "github.com/synnaxlabs/synnax/pkg/service/http/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
+	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -26,6 +29,7 @@ import (
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -33,33 +37,6 @@ var (
 )
 
 var _ = Describe("Codec", func() {
-	Describe("Auth", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Auth) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Auth
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("none variant", v0.Auth{Variant: v0.NoneAuth{}}),
-			Entry("bearer variant", v0.Auth{Variant: v0.BearerAuth{Token: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801")}}),
-			Entry("basic variant", v0.Auth{Variant: v0.BasicAuth{
-				Username: "test_1",
-				Password: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-			}}),
-			Entry("api_key_header variant", v0.Auth{Variant: v0.APIKeyHeaderAuth{
-				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Header: "test_2",
-			}}),
-			Entry("api_key_query_param variant", v0.Auth{Variant: v0.APIKeyQueryParamAuth{
-				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Parameter: "test_2",
-			}}),
-		)
-	})
 	Describe("BaseResponse", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.BaseResponse) {
@@ -252,7 +229,7 @@ var _ = Describe("Codec", func() {
 				BasePath:              "test_8",
 				Timeout:               telem.TimeSpan(10),
 				MaxConcurrentRequests: 11,
-				Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
+				Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 				HealthCheck: v0.HealthCheck{
 					Method:      http.Method("GET"),
 					Path:        "test_14",
@@ -286,8 +263,10 @@ var _ = Describe("Codec", func() {
 							Query:  []http.QueryParam{{Parameter: "test_41", Value: "test_42"}},
 						},
 						Channel: channel.Key(44),
+						Field:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782c"))),
 					},
 				},
+				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782d"))),
 			}),
 			Entry("zero values", v0.Server{
 				Key:                   uuid.Nil(),
@@ -298,7 +277,7 @@ var _ = Describe("Codec", func() {
 				BasePath:              "",
 				Timeout:               telem.TimeSpan(0),
 				MaxConcurrentRequests: 0,
-				Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
+				Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 				HealthCheck: v0.HealthCheck{
 					Method:      http.Method(""),
 					Path:        "",
@@ -309,6 +288,7 @@ var _ = Describe("Codec", func() {
 				},
 				Reads:  []v0.Read{},
 				Writes: []v0.Write{},
+				Group:  nil,
 			}),
 			Entry("empty collections", v0.Server{
 				Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -319,7 +299,7 @@ var _ = Describe("Codec", func() {
 				BasePath:              "test_8",
 				Timeout:               telem.TimeSpan(10),
 				MaxConcurrentRequests: 11,
-				Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
+				Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 				HealthCheck: v0.HealthCheck{
 					Method:      http.Method("GET"),
 					Path:        "test_14",
@@ -333,8 +313,13 @@ var _ = Describe("Codec", func() {
 				},
 				Reads:  []v0.Read{},
 				Writes: []v0.Write{},
+				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Server]()).To(Equal("http_server"))
+			Expect(types.Name[*v0.Server]()).To(Equal("http_server"))
+		})
 	})
 	Describe("Write", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -355,6 +340,7 @@ var _ = Describe("Codec", func() {
 					Query:  []http.QueryParam{{Parameter: "test_6", Value: "test_7"}},
 				},
 				Channel: channel.Key(9),
+				Field:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			}),
 			Entry("zero values", v0.Write{
 				Key: "",
@@ -364,27 +350,11 @@ var _ = Describe("Codec", func() {
 					Query:  []http.QueryParam{},
 				},
 				Channel: channel.Key(0),
+				Field:   nil,
 			}),
 		)
 	})
 })
-
-func BenchmarkEncodeDecodeAuth(b *testing.B) {
-	seed := v0.Auth{Variant: v0.NoneAuth{}}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Auth
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
 
 func BenchmarkEncodeDecodeBaseResponse(b *testing.B) {
 	seed := fullyPopulatedBaseResponse
@@ -529,7 +499,7 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 		BasePath:              "test_8",
 		Timeout:               telem.TimeSpan(10),
 		MaxConcurrentRequests: 11,
-		Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
+		Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 		HealthCheck: v0.HealthCheck{
 			Method:      http.Method("GET"),
 			Path:        "test_14",
@@ -563,8 +533,10 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 					Query:  []http.QueryParam{{Parameter: "test_41", Value: "test_42"}},
 				},
 				Channel: channel.Key(44),
+				Field:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782c"))),
 			},
 		},
+		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782d"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -590,6 +562,7 @@ func BenchmarkEncodeDecodeWrite(b *testing.B) {
 			Query:  []http.QueryParam{{Parameter: "test_6", Value: "test_7"}},
 		},
 		Channel: channel.Key(9),
+		Field:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -604,78 +577,6 @@ func BenchmarkEncodeDecodeWrite(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-}
-
-func FuzzDecodeAuth(f *testing.F) {
-	{
-		seed := v0.Auth{Variant: v0.NoneAuth{}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Auth{Variant: v0.BearerAuth{Token: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801")}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Auth{Variant: v0.BasicAuth{
-			Username: "test_1",
-			Password: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Auth{Variant: v0.APIKeyHeaderAuth{
-			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Header: "test_2",
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Auth{Variant: v0.APIKeyQueryParamAuth{
-			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Parameter: "test_2",
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Auth
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Auth
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
 }
 
 func FuzzDecodeBaseResponse(f *testing.F) {
@@ -1040,7 +941,7 @@ func FuzzDecodeServer(f *testing.F) {
 			BasePath:              "test_8",
 			Timeout:               telem.TimeSpan(10),
 			MaxConcurrentRequests: 11,
-			Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
+			Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 			HealthCheck: v0.HealthCheck{
 				Method:      http.Method("GET"),
 				Path:        "test_14",
@@ -1074,8 +975,10 @@ func FuzzDecodeServer(f *testing.F) {
 						Query:  []http.QueryParam{{Parameter: "test_41", Value: "test_42"}},
 					},
 					Channel: channel.Key(44),
+					Field:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782c"))),
 				},
 			},
+			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782d"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1093,7 +996,7 @@ func FuzzDecodeServer(f *testing.F) {
 			BasePath:              "",
 			Timeout:               telem.TimeSpan(0),
 			MaxConcurrentRequests: 0,
-			Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
+			Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 			HealthCheck: v0.HealthCheck{
 				Method:      http.Method(""),
 				Path:        "",
@@ -1104,6 +1007,7 @@ func FuzzDecodeServer(f *testing.F) {
 			},
 			Reads:  []v0.Read{},
 			Writes: []v0.Write{},
+			Group:  nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1121,7 +1025,7 @@ func FuzzDecodeServer(f *testing.F) {
 			BasePath:              "test_8",
 			Timeout:               telem.TimeSpan(10),
 			MaxConcurrentRequests: 11,
-			Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
+			Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 			HealthCheck: v0.HealthCheck{
 				Method:      http.Method("GET"),
 				Path:        "test_14",
@@ -1135,6 +1039,7 @@ func FuzzDecodeServer(f *testing.F) {
 			},
 			Reads:  []v0.Read{},
 			Writes: []v0.Write{},
+			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1174,6 +1079,7 @@ func FuzzDecodeWrite(f *testing.F) {
 				Query:  []http.QueryParam{{Parameter: "test_6", Value: "test_7"}},
 			},
 			Channel: channel.Key(9),
+			Field:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1190,6 +1096,7 @@ func FuzzDecodeWrite(f *testing.F) {
 				Query:  []http.QueryParam{},
 			},
 			Channel: channel.Key(0),
+			Field:   nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

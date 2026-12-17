@@ -19,6 +19,25 @@ import (
 	"golang.org/x/tools/go/analysis/analysistest"
 )
 
+// fixTexts runs the analyzer on the testdata package pkg and returns the new text of
+// each edit that its suggested fixes make.
+func fixTexts(pkg string) []string {
+	GinkgoHelper()
+	results := analysistest.Run(GinkgoT(), analysistest.TestData(), must.Analyzer, pkg)
+	Expect(results).ToNot(BeEmpty())
+	var texts []string
+	for _, r := range results {
+		for _, d := range r.Diagnostics {
+			for _, fix := range d.SuggestedFixes {
+				for _, edit := range fix.TextEdits {
+					texts = append(texts, string(edit.NewText))
+				}
+			}
+		}
+	}
+	return texts
+}
+
 var _ = Describe("Analyzer", func() {
 	It("Should keep a nil-accepting matcher's meaning through Error()", func() {
 		succeed := func() (int, error) { return 1, nil }
@@ -34,22 +53,8 @@ var _ = Describe("Analyzer", func() {
 	})
 
 	It("Should not duplicate the testutil import when it already exists", func() {
-		testdata := analysistest.TestData()
-		results := analysistest.Run(
-			GinkgoT(), testdata, must.Analyzer, "hasimport",
-		)
-		Expect(results).ToNot(BeEmpty())
-		for _, r := range results {
-			for _, d := range r.Diagnostics {
-				for _, fix := range d.SuggestedFixes {
-					for _, edit := range fix.TextEdits {
-						Expect(string(edit.NewText)).ToNot(
-							ContainSubstring("testutil"),
-						)
-					}
-				}
-			}
-		}
+		Expect(fixTexts("hasimport")).
+			ToNot(ContainElement(ContainSubstring("testutil")))
 	})
 
 	It("Should qualify MustSucceed with a testutil import that has no dot", func() {
@@ -65,19 +70,7 @@ var _ = Describe("Analyzer", func() {
 	})
 
 	It("Should add a dot import when testutil is only a blank import", func() {
-		results := analysistest.Run(
-			GinkgoT(), analysistest.TestData(), must.Analyzer, "blankimport",
-		)
-		var texts []string
-		for _, r := range results {
-			for _, d := range r.Diagnostics {
-				for _, fix := range d.SuggestedFixes {
-					for _, edit := range fix.TextEdits {
-						texts = append(texts, string(edit.NewText))
-					}
-				}
-			}
-		}
+		texts := fixTexts("blankimport")
 		Expect(texts).To(ContainElements(
 			"result := MustSucceed(returnsValErr())",
 			"\t. \"github.com/synnaxlabs/x/testutil\"\n",
@@ -193,20 +186,7 @@ var _ = Describe("Analyzer", func() {
 	)
 
 	It("Should assert a captured error inline", func() {
-		testdata := analysistest.TestData()
-		results := analysistest.Run(
-			GinkgoT(), testdata, must.Analyzer, "example",
-		)
-		var texts []string
-		for _, r := range results {
-			for _, d := range r.Diagnostics {
-				for _, fix := range d.SuggestedFixes {
-					for _, edit := range fix.TextEdits {
-						texts = append(texts, string(edit.NewText))
-					}
-				}
-			}
-		}
+		texts := fixTexts("example")
 		Expect(texts).To(ContainElements(
 			"Expect(returnsValErr()).Error().To(MatchError(errSentinel))",
 			"Expect(returnsErr()).Should(Equal(errSentinel))",
@@ -219,42 +199,14 @@ var _ = Describe("Analyzer", func() {
 	})
 
 	It("Should remove LHS and assignment when all LHS vars are blank", func() {
-		testdata := analysistest.TestData()
-		results := analysistest.Run(
-			GinkgoT(), testdata, must.Analyzer, "example",
-		)
-		Expect(results).ToNot(BeEmpty())
-		foundBlankFix := false
-		for _, r := range results {
-			for _, d := range r.Diagnostics {
-				for _, fix := range d.SuggestedFixes {
-					for _, edit := range fix.TextEdits {
-						text := string(edit.NewText)
-						if text == "MustSucceed(returnsValErr())" ||
-							text == "MustSucceed2(returnsTwoValErr())" {
-							foundBlankFix = true
-						}
-					}
-				}
-			}
-		}
-		Expect(foundBlankFix).To(BeTrue())
+		Expect(fixTexts("example")).To(ContainElement(BeElementOf(
+			"MustSucceed(returnsValErr())",
+			"MustSucceed2(returnsTwoValErr())",
+		)))
 	})
 
 	It("Should assign a result that is already declared with =", func() {
-		results := analysistest.Run(
-			GinkgoT(), analysistest.TestData(), must.Analyzer, "example",
-		)
-		var texts []string
-		for _, r := range results {
-			for _, d := range r.Diagnostics {
-				for _, fix := range d.SuggestedFixes {
-					for _, edit := range fix.TextEdits {
-						texts = append(texts, string(edit.NewText))
-					}
-				}
-			}
-		}
+		texts := fixTexts("example")
 		Expect(texts).To(ContainElement("r = MustSucceed(returnsValErr())"))
 	})
 

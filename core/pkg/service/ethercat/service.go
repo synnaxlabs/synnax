@@ -14,8 +14,8 @@ package ethercat
 
 import (
 	"context"
-	"encoding/json/v2"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
@@ -30,10 +30,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -51,10 +51,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
-	// Device reads the slave devices whose discovered PDO entries address channels.
-	//
-	// [REQUIRED]
-	Device *device.Service
 	// Legacy holds the slaves that open moves into the master and slave tables, before
 	// the config stores open. Nil leaves the legacy slaves in place.
 	//
@@ -68,7 +64,6 @@ var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
 // Override implements xconfig.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Device = override.Nil(c.Device, other.Device)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
@@ -78,9 +73,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("ethercat.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
-	v.NotNil("device", c.Device)
 	v.NotNil("status", c.Status)
 	return v.Error()
 }
@@ -93,23 +87,26 @@ type Service struct {
 	// Slaves stores EtherCAT slaves.
 	Slaves *slave.Service
 	// Read stores ethercat_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[ReadConfig, *ReadConfig]
 	// Write stores ethercat_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores ethercat_scan task configuration records.
-	Scan   *config.Service[ScanConfig]
+	Scan   *config.Service[ScanConfig, *ScanConfig]
 	closer xio.MultiCloser
 }
 
-// OpenService opens the EtherCAT service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// danglingSlaves clears each config reference to a slave that did not move into the
+// typed slave table, such as a dropped device.
+const danglingSlaves = "v63_ethercat_config_dangling_slaves"
+
+// OpenService opens the EtherCAT service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	slaves := slavesOf(cfg.Device)
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -129,6 +126,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Slaves) {
 		return nil, err
 	}
+	slaves := slavesOf(s.Slaves)
 	if cfg.Legacy != nil {
 		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 			Instrumentation: cfg.Instrumentation,
@@ -140,18 +138,20 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig]{
+		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:              cfg.DB,
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_read",
+			Rates:           readRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ReadConfigLadder,
 			Legacy:          &legacy.Read,
 			Migrations: []gorp.Migration{
-				v2.NewReadMigration(slaves),
+				v2.NewReadMigration(legacySlavesOf(slaves)),
 				v3.ReadMigration,
 				v4.ReadMigration,
+				gorp.DanglingMigration(danglingSlaves),
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
 			PatchEntry:  (*ReadConfig).Patch,
@@ -160,14 +160,23 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				ctx context.Context,
 				snap gorp.Snapshot,
 				_ string,
-				c *ReadConfig,
+				_, c *ReadConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
 				return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
 			},
 			ValidateEntry: func(c *ReadConfig) error {
-				v := validate.New("ethercat.ReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+				config.ValidateReadSize(
+					v,
+					c.SampleRate,
+					c.StreamRate,
+					lo.CountBy(
+						c.Channels,
+						func(ch ReadChannel) bool { return !ch.Base().Disabled },
+					),
+				)
 				return v.Error()
 			},
 		},
@@ -175,18 +184,20 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig]{
+		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			References:      writeConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_write",
+			Rates:           writeRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.WriteConfigLadder,
 			Legacy:          &legacy.Write,
 			Migrations: []gorp.Migration{
-				v2.NewWriteMigration(slaves),
+				v2.NewWriteMigration(legacySlavesOf(slaves)),
 				v3.WriteMigration,
 				v4.WriteMigration,
+				gorp.DanglingMigration(danglingSlaves),
 			},
 			SetEntryKey: (*WriteConfig).SetKey,
 			PatchEntry:  (*WriteConfig).Patch,
@@ -195,7 +206,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				ctx context.Context,
 				snap gorp.Snapshot,
 				_ string,
-				c *WriteConfig,
+				_, c *WriteConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
 				return nil, v4.ResolveWriteConfig(ctx, snap, slaves, c)
 			},
@@ -205,10 +216,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_scan",
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,
@@ -232,35 +244,78 @@ func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
 }
 
-// slavesOf reads the PDO entries that the scan of each EtherCAT slave stored in its
-// device properties.
-func slavesOf(svc *device.Service) v2.Slaves {
+// slavesOf reads the PDO entries that the scan of each slave found.
+func slavesOf(svc *slave.Service) v2.Slaves[slave.Key] {
+	return func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		keys []slave.Key,
+	) (map[slave.Key]v2.Slave, error) {
+		var found []slave.Slave
+		if err := svc.NewRetrieve().
+			Where(slave.MatchKeys(keys...)).
+			SkipMissingKeys().
+			Entries(&found).
+			Exec(ctx, snap); err != nil {
+			return nil, err
+		}
+		slaves := make(map[slave.Key]v2.Slave, len(found))
+		for _, s := range found {
+			slaves[s.Key] = v2.Slave{
+				Inputs: lo.Map(s.PDOs.Inputs, func(e slave.InputEntry, _ int) v2.Entry {
+					return entry(e.PDOEntry)
+				}),
+				Outputs: lo.Map(
+					s.PDOs.Outputs,
+					func(e slave.OutputEntry, _ int) v2.Entry { return entry(e.PDOEntry) },
+				),
+			}
+		}
+		return slaves, nil
+	}
+}
+
+func entry(e slave.PDOEntry) v2.Entry {
+	return v2.Entry{
+		Name:     e.Name,
+		Index:    e.Index,
+		SubIndex: e.SubIndex,
+		DataType: e.DataType,
+	}
+}
+
+// legacySlavesOf reads the slaves of slaves by legacy device key, through the key that
+// the device cutover gives each slave.
+func legacySlavesOf(slaves v2.Slaves[slave.Key]) v2.Slaves[string] {
 	return func(
 		ctx context.Context,
 		snap gorp.Snapshot,
 		keys []string,
 	) (map[string]v2.Slave, error) {
-		var devices []device.Device
-		if err := svc.NewRetrieve().
-			Where(device.And(device.MatchKeys(keys...), device.MatchMakes("ethercat"))).
-			Entries(&devices).
-			Exec(ctx, snap); err != nil {
+		found, err := slaves(ctx, snap, lo.Map(keys, func(k string, _ int) slave.Key {
+			return device.TypedKey(k)
+		}))
+		if err != nil {
 			return nil, err
 		}
-		slaves := make(map[string]v2.Slave, len(devices))
-		for _, d := range devices {
-			var props struct {
-				PDOs v2.Slave `json:"pdos"`
+		byLegacy := make(map[string]v2.Slave, len(found))
+		for _, k := range keys {
+			if s, ok := found[device.TypedKey(k)]; ok {
+				byLegacy[k] = s
 			}
-			b, err := json.Marshal(d.Properties)
-			if err != nil {
-				return nil, errors.Wrapf(err, "device %s properties", d.Key)
-			}
-			if err = json.Unmarshal(b, &props); err != nil {
-				return nil, errors.Wrapf(err, "device %s properties", d.Key)
-			}
-			slaves[d.Key] = props.PDOs
 		}
-		return slaves, nil
+		return byLegacy, nil
 	}
+}
+
+func readRates(c *ReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func writeRates(c *WriteConfig) []*telem.Rate {
+	return []*telem.Rate{&c.StateRate, &c.ExecutionRate}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

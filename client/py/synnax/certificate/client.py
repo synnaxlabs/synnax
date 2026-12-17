@@ -24,7 +24,7 @@ from synnax.certificate.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -35,16 +35,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     certificates: list[Certificate]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -83,7 +73,7 @@ class Client:
             of its private key.
         """
         self._client.send(
-            "/certificate/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/certificate/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     def rename(self, key: Key, name: str) -> None:
@@ -97,7 +87,7 @@ class Client:
             secret of its private key, which takes the new name.
         """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
         self._client.send("/certificate/dispatch", req, Empty)
 
     def replace_pem(self, key: Key, pem: str) -> None:
@@ -111,7 +101,7 @@ class Client:
         :raises AccessDenied: If the caller cannot update the certificate.
         """
         action = actions_gen.replace_pem(actions_gen.ReplacePemPayload(pem=pem))
-        req = _DispatchRequest(key=key, actions=[action])
+        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
         self._client.send("/certificate/dispatch", req, Empty)
 
     @overload
@@ -212,7 +202,7 @@ class Client:
         :param search_term: Keeps the certificates whose names match, closest match
             first.
         :param limit: The most certificates to return.
-        :param order: The order of the certificates. Defaults to key order.
+        :param order: The order of the certificates. Defaults to no set order.
         :param after: Retrieves the certificates past this position in the order: the
             key of the last certificate of the page before, and its value of the order
             field.

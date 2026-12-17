@@ -218,8 +218,6 @@ class StatusLifecycle(ConsoleCase):
             [self.status_a_name, self.status_b_name]
         )
 
-    # ── Toolbar ────────────────────────────────────────────────────────────
-
     def test_rename_from_toolbar(self) -> None:
         """Test renaming a status from the toolbar and verifying sync in explorer."""
         self.log("Testing: Rename status from toolbar")

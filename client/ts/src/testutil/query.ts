@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { type destructor, id, type record, sleep, TimeSpan } from "@synnaxlabs/x";
+import { expect, onTestFinished } from "vitest";
+
+import type Synnax from "@/client";
 import { query } from "@/query";
+import type { resource } from "@/resource";
+import { countRequests, createTestClient } from "@/testutil/client";
+import { waitForStreamLive } from "@/testutil/connection";
 
 /** Asserts the cached answer is live (present and not deleted) and returns it. */
 export const expectLive = <D extends query.Data>(
@@ -26,4 +33,123 @@ export const expectDeleted = <D extends query.Data>(
 ): query.Deleted<D> => {
   if (!query.Deleted.matches<D>(value)) throw new Error("expected a deleted answer");
   return value;
+};
+
+/**
+ * Watches the resource search and keeps the list subscribed until the test finishes.
+ * Resolves once the list holds its first fetch and the client's change stream is live,
+ * so the stream delivers each later change to the list.
+ */
+export const subscribeSearch = async (
+  client: Synnax,
+  params: resource.SearchParams,
+): Promise<query.list.List<resource.Resource, string>> => {
+  const list = client.resources.watch(params);
+  onTestFinished(list.onChange(() => {}));
+  await list.retrieve();
+  await waitForStreamLive(client.connection);
+  return list;
+};
+
+interface NameOrder {
+  field: "name";
+  descending: boolean;
+}
+
+/** The part of a resource client that {@link namesInOrder} uses. */
+interface NameWatcher {
+  watch: (params: { where: { name: { in: string[] } }; order?: NameOrder }) => {
+    onChange: (handler: () => void) => destructor.Destructor;
+    retrieve: () => Promise<unknown>;
+    getCached: () => { records: Array<{ name: string }> } | undefined;
+  };
+}
+
+/**
+ * Watches a live list of the records with the names, creates them, and returns their
+ * names in the order that the list holds them. Each name gets a unique prefix, so the
+ * list holds no records of other specs. The result leaves the prefix out.
+ * @param client - The client that watches and creates the records.
+ * @param resource - Returns the resource client to watch.
+ * @param create - Creates the records with the prefixed names.
+ */
+export const namesInOrder = async (
+  client: Synnax,
+  resource: (client: Synnax) => NameWatcher,
+  create: (client: Synnax, names: string[]) => Promise<unknown>,
+  names: string[],
+  order?: NameOrder,
+): Promise<string[]> => {
+  await client.connect();
+  await waitForStreamLive(client.connection);
+  const prefix = id.create();
+  const prefixed = names.map((name) => `${prefix}${name}`);
+  const list = resource(client).watch({ where: { name: { in: prefixed } }, order });
+  const close = list.onChange(() => {});
+  try {
+    await list.retrieve();
+    await create(client, prefixed);
+    const held = () =>
+      list.getCached()?.records.map(({ name }) => name.slice(prefix.length)) ?? [];
+    await expect.poll(() => held().length).toBe(names.length);
+    return held();
+  } finally {
+    close();
+  }
+};
+
+/** A record that a list can read with its uses. */
+interface UsesRecord {
+  key: record.Key;
+  uses?: unknown[];
+}
+
+export interface UsesFetchSpec<D extends UsesRecord> {
+  /** The retrieve route of the records, such as "/secret/retrieve". */
+  route: string;
+  /** Watches the records that the list with uses matches, with their uses. */
+  watchMatched: (client: Synnax) => query.list.List<D, unknown>;
+  /** Watches the foreign record, which the list with uses does not match. */
+  watchForeign: (client: Synnax) => query.list.List<D, unknown>;
+  /** Creates a record that the list with uses matches, and returns its key. */
+  createMatched: () => Promise<record.Key>;
+  /** Creates the foreign record, and returns its key. */
+  createForeign: () => Promise<record.Key>;
+}
+
+/**
+ * Checks that a list that reads uses fetches again only for a record it matches: a
+ * foreign record that another list holds starts no fetch of uses, and a matched record
+ * lands in the list with its uses. Each create runs from a client other than the one
+ * that watches. Run the spec with `RECONCILE_RETRY`.
+ */
+export const expectUsesFetchOnlyOnMatch = async <D extends UsesRecord>({
+  route,
+  watchMatched,
+  watchForeign,
+  createMatched,
+  createForeign,
+}: UsesFetchSpec<D>): Promise<void> => {
+  const client = createTestClient();
+  await waitForStreamLive(client.connection);
+  const list = watchMatched(client);
+  const foreign = watchForeign(client);
+  [list, foreign].forEach((l) => onTestFinished(l.onChange(() => {})));
+  await list.retrieve();
+  await foreign.retrieve();
+  const count = await countRequests(client);
+  const foreignKey = await createForeign();
+  await expect
+    .poll(() => foreign.getCached()?.records.map(({ key }) => key))
+    .toEqual([foreignKey]);
+  // Past the debounce of a refetch that the foreign record could start.
+  await sleep.sleep(TimeSpan.milliseconds(250));
+  const listFetches = count
+    .to(route)
+    .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+  expect(listFetches).toHaveLength(0);
+  const key = await createMatched();
+  await expect
+    .poll(() => list.getCached()?.records.map(({ key, uses }) => ({ key, uses })))
+    .toEqual([{ key, uses: [] }]);
 };

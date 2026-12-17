@@ -35,8 +35,8 @@ type Change struct {
 	Record Target
 	// Kind is what the transaction did to the record.
 	Kind ChangeKind
-	// Derived is true when Gorp made every write to the record by a cascade, a detach,
-	// or a Retarget.
+	// Derived is true when every write to the record was a cascade, a detach, or a
+	// Retarget that Gorp made, or a write inside Derive.
 	Derived bool
 	// Value is a copy of the encoded record at the last set. It is nil for a delete.
 	Value []byte
@@ -64,6 +64,32 @@ func ChangesOf(tx Tx) Changes {
 	return state.changes.list()
 }
 
+// Derive runs f and records each typed write through tx while f runs as derived, as
+// Gorp records a cascade, a detach, or a Retarget: a write that a change of another
+// record causes, such as an edit of text that names a renamed record. A record that tx
+// also writes outside f is not derived. Derive returns the error of f. Call it on the
+// goroutine that writes through tx. It panics when tx is a DB.
+func Derive(tx Tx, f func() error) error {
+	state := tx.txIdentity()
+	if state == nil {
+		panic("[gorp] - Derive needs a transaction, not a DB")
+	}
+	state.deriving++
+	defer func() { state.deriving-- }()
+	return f()
+}
+
+// ChangesIn returns what the typed writes of the transaction that snap reads through
+// have changed so far, as ChangesOf does. It returns nothing when snap is a DB or a
+// snapshot, which hold no writes of their own.
+func ChangesIn(snap Snapshot) Changes {
+	state := snap.txIdentity()
+	if state == nil {
+		return nil
+	}
+	return state.changes.list()
+}
+
 // changeList merges the writes of one transaction into one entry per record.
 type changeList struct {
 	// seq is the number of writes the transaction made.
@@ -79,8 +105,8 @@ type changeEntry struct {
 	existed bool
 	// present is true when the last write to the record was a set.
 	present bool
-	// derived is true when every write to the record was a cascade, a detach, or a
-	// retarget.
+	// derived is true when every write to the record was a cascade, a detach, a
+	// retarget, or a write inside Derive.
 	derived bool
 	value   []byte
 	// before holds the links of the record at the first write to it.
@@ -133,6 +159,24 @@ func (l *changeList) find(
 	return s, nil
 }
 
+// findExisting returns the slot of a write to record, which exists in the transaction.
+// On the first write to record, held returns the links of record and whether the index
+// of every reference gave them. Unlike find, it reads nothing.
+func (l *changeList) findExisting(
+	record Target,
+	held func() ([]Link, bool, error),
+) (slot, error) {
+	if at, ok := l.at[record]; ok {
+		return slot{at: at}, nil
+	}
+	s := slot{at: -1, record: record, existed: true}
+	var err error
+	if s.before, s.indexed, err = held(); err != nil {
+		return slot{}, err
+	}
+	return s, nil
+}
+
 // indexedBefore returns the links of the record of s before the transaction, when s is
 // the first write to the record and the indexes gave them. A write that the indexes
 // report current holds the same links.
@@ -149,7 +193,7 @@ func (l *changeList) present(s slot) bool {
 }
 
 // set merges a set of the record of s to value, which holds links. derived is true when
-// the set is a detach or a retarget.
+// the set is a detach, a retarget, or a write inside Derive.
 func (l *changeList) set(s slot, value []byte, links []Link, derived bool) {
 	e := l.entry(s, derived)
 	e.present = true
@@ -158,7 +202,7 @@ func (l *changeList) set(s slot, value []byte, links []Link, derived bool) {
 }
 
 // delete merges a delete of the record of s. derived is true when the delete is a
-// cascade.
+// cascade or a write inside Derive.
 func (l *changeList) delete(s slot, derived bool) {
 	e := l.entry(s, derived)
 	e.present = false

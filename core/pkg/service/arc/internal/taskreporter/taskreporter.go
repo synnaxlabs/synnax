@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package taskreporter exports the Reporter callback used by Arc stdlib modules to
-// write task-level status updates. Currently only used by the status module.
+// write task-level status updates. The status and ranges modules use it.
 //
 // Lives under internal/ because only the Arc runtime constructs Reporters today; if
 // non-Arc packages ever need this shape, move the file to

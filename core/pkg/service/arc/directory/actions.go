@@ -22,22 +22,22 @@ func (CreatePayload) Handle(Directory) (Directory, error) {
 
 // Handle applies the set to the directory's name or parent.
 func (p SetPayload) Handle(d Directory) (Directory, error) {
-	return edit(d, patch.Set(p).Apply)
+	return edit(d, patch.Set(p))
 }
 
 // Handle applies the remove to the directory's name or parent.
 func (p RemovePayload) Handle(d Directory) (Directory, error) {
-	return edit(d, patch.Remove(p).Apply)
+	return edit(d, patch.Remove(p))
 }
 
 // Handle applies the insert to the directory's name or parent.
 func (p InsertPayload) Handle(d Directory) (Directory, error) {
-	return edit(d, patch.Insert(p).Apply)
+	return edit(d, patch.Insert(p))
 }
 
 // Handle applies the move to the directory's name or parent.
 func (p MovePayload) Handle(d Directory) (Directory, error) {
-	return edit(d, patch.Move(p).Apply)
+	return edit(d, patch.Move(p))
 }
 
 // document is the part of a directory that path actions edit.
@@ -46,11 +46,10 @@ type document struct {
 	Parent *Key   `json:"parent,omitzero"`
 }
 
-// edit applies a path action to a copy of the directory's document. A document that
-// gains a member it does not declare, such as a path to the directory's key, is
-// rejected.
-func edit(d Directory, apply func(map[string]any) error) (Directory, error) {
-	doc, err := patch.Edit(document{Name: d.Name, Parent: d.Parent}, apply)
+// edit applies a path action to a copy of the directory's document. An action outside
+// the document, such as a path to the directory's key, is rejected.
+func edit(d Directory, a patch.Action) (Directory, error) {
+	doc, err := patch.Edit(document{Name: d.Name, Parent: d.Parent}, a)
 	if err != nil {
 		return Directory{}, err
 	}

@@ -13,14 +13,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("DB Metadata Operations", func() {
@@ -40,8 +42,7 @@ var _ = Describe("DB Metadata Operations", func() {
 				indexDBKey = GenerateChannelKey()
 				indexDBfs = MustSucceed(fs.Sub("index"))
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        indexDBfs,
-					MetaCodec: json.Codec,
+					FS: indexDBfs,
 					Channel: channel.Channel{
 						Key:      indexDBKey,
 						DataType: telem.TimestampT,
@@ -51,8 +52,7 @@ var _ = Describe("DB Metadata Operations", func() {
 				dataDBKey = GenerateChannelKey()
 				dataDBfs = MustSucceed(fs.Sub("data"))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        dataDBfs,
-					MetaCodec: json.Codec,
+					FS: dataDBfs,
 					Channel: channel.Channel{
 						Key:      dataDBKey,
 						DataType: telem.Int64T,
@@ -76,12 +76,13 @@ var _ = Describe("DB Metadata Operations", func() {
 						}))
 						MustSucceed2(
 							w.WriteUnless(
+								ctx,
 								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
 								nil,
 							),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						expectedSize := telem.Size(5 * telem.TimestampT.Density())
 						Expect(indexDB.Size()).To(Equal(expectedSize))
@@ -95,14 +96,18 @@ var _ = Describe("DB Metadata Operations", func() {
 							Start: 10 * telem.SecondTS,
 						}))
 						MustSucceed2(
-							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11, 12), nil),
+							w.WriteUnless(
+								ctx,
+								telem.NewSeriesSecondsTSV(10, 11, 12),
+								nil,
+							),
 						)
 						MustSucceed(w.Commit(ctx))
 						MustSucceed2(
-							w.WriteUnless(telem.NewSeriesSecondsTSV(13, 14), nil),
+							w.WriteUnless(ctx, telem.NewSeriesSecondsTSV(13, 14), nil),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						expectedSize := telem.Size(5 * telem.TimestampT.Density())
 						Expect(indexDB.Size()).To(Equal(expectedSize))
@@ -112,18 +117,84 @@ var _ = Describe("DB Metadata Operations", func() {
 		})
 	}
 
+	Describe("Open", func() {
+		It("Should refuse to open a virtual channel", func(ctx SpecContext) {
+			key := GenerateChannelKey()
+			Expect(unary.Open(ctx, unary.Config{
+				FS: xfs.NewMem(),
+				Channel: channel.Channel{
+					Key:      key,
+					DataType: telem.Int64T,
+					Virtual:  true,
+				},
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("channel: must not be virtual")),
+			))
+		})
+		It("Should report a data file that does not exist once, and write", func(
+			ctx SpecContext,
+		) {
+			fs := xfs.NewMem()
+			ch := channel.Channel{
+				Key:      GenerateChannelKey(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			var errs []error
+			// Each write fills a data file of its own.
+			open := func() *unary.DB {
+				GinkgoHelper()
+				return MustSucceed(unary.Open(ctx, unary.Config{
+					FS:           fs,
+					Channel:      ch,
+					FileSize:     telem.Byte,
+					ErrorHandler: func(err error) { errs = append(errs, err) },
+				}))
+			}
+			write := func(db *unary.DB, s telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(unary.Write(
+					ctx,
+					db,
+					s*telem.SecondTS,
+					telem.NewSeriesSecondsTSV(s),
+				)).To(Succeed())
+			}
+			db := open()
+			for _, s := range []telem.TimeStamp{10, 20, 30} {
+				write(db, s)
+			}
+			Expect(db.Close()).To(Succeed())
+			Expect(fs.Remove("2.domain")).To(Succeed())
+
+			db = DeferClose(open())
+			write(db, 15)
+			write(db, 25)
+			Expect(errs).To(ConsistOf(SatisfyAll(
+				Satisfy(func(err error) bool {
+					return errors.Is(err, domain.ErrFileMissing)
+				}),
+				MatchError(ContainSubstring("data file 2.domain does not exist")),
+			)))
+		})
+	})
+
 	Describe("Close", func() {
-		var db *unary.DB
+		var (
+			cfg unary.Config
+			db  *unary.DB
+		)
 		BeforeEach(func(ctx SpecContext) {
-			db = MustSucceed(unary.Open(ctx, unary.Config{
-				FS:        xfs.NewMem(),
-				MetaCodec: json.Codec,
+			cfg = unary.Config{
+				FS: MustSucceed(xfs.NewMem().Sub("db")),
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				},
-			}))
+			}
+			db = MustSucceed(unary.Open(ctx, cfg))
 		})
 
 		It(
@@ -151,85 +222,29 @@ var _ = Describe("DB Metadata Operations", func() {
 		)
 
 		It(
-			"Should return an error when a DB is closed while writers are still accessing it",
+			"Should return an error and stay open when a writer is open",
 			func(ctx SpecContext) {
-				db := MustSucceed(unary.Open(ctx, unary.Config{
-					FS:        xfs.NewMem(),
-					MetaCodec: json.Codec,
-					Channel: channel.Channel{
-						Key:      GenerateChannelKey(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					},
-				}))
-				writer := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{}))
+				w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{}))
 				Expect(db.Close()).To(MatchError(resource.ErrOpen))
-				Expect(writer.Close()).To(Succeed())
+				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
+				Expect(i.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				Expect(db.Close()).To(Succeed())
 			},
 		)
-	})
 
-	Describe("MarkClosed", func() {
-		var (
-			cfg unary.Config
-			db  *unary.DB
-		)
-		BeforeEach(func(ctx SpecContext) {
-			cfg = unary.Config{
-				FS:        MustSucceed(xfs.NewMem().Sub("db")),
-				MetaCodec: json.Codec,
-				Channel: channel.Channel{
-					Key:      GenerateChannelKey(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				},
-			}
-			db = MustOpen(unary.Open(ctx, cfg))
+		It("Should return nil when the DB is already closed", func() {
+			Expect(db.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
 		})
 
-		It(
-			"Should refuse new writers and iterators until UnmarkClosed",
-			func(ctx SpecContext) {
-				Expect(db.MarkClosed()).To(Succeed())
-				Expect(
-					db.OpenWriter(ctx, unary.WriterConfig{}),
-				).Error().To(MatchError(unary.ErrDBClosed))
-				Expect(
-					db.OpenIterator(unary.IteratorConfig{}),
-				).Error().To(MatchError(unary.ErrDBClosed))
-				db.UnmarkClosed()
-				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
-				Expect(i.Close()).To(Succeed())
-			},
-		)
-
-		It(
-			"Should leave the DB open if a writer is open",
-			func(ctx SpecContext) {
-				w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{}))
-				Expect(db.MarkClosed()).To(MatchError(resource.ErrOpen))
-				Expect(w.Close()).To(Succeed())
-				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
-				Expect(i.Close()).To(Succeed())
-			},
-		)
-
-		It("Should return ErrDBClosed if the DB is closed", func() {
-			Expect(db.MarkClosed()).To(Succeed())
-			Expect(db.MarkClosed()).To(MatchError(unary.ErrDBClosed))
-			db.UnmarkClosed()
-		})
-
-		It("Should persist the data of a marked DB on Release", func(ctx SpecContext) {
+		It("Should persist the data of the DB", func(ctx SpecContext) {
 			Expect(
 				unary.Write(ctx, db, 10*telem.SecondTS, telem.NewSeriesSecondsTSV(10)),
 			).To(Succeed())
-			Expect(db.MarkClosed()).To(Succeed())
-			Expect(db.Release()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
 			db = MustOpen(unary.Open(ctx, cfg))
-			Expect(hasDataFor(ctx,
-				db, telem.TimeRangeMax)).To(BeTrue())
+			Expect(hasDataFor(ctx, db, telem.TimeRangeMax)).To(BeTrue())
 		})
 	})
 
@@ -237,8 +252,7 @@ var _ = Describe("DB Metadata Operations", func() {
 		var db *unary.DB
 		BeforeEach(func(ctx SpecContext) {
 			db = MustSucceed(unary.Open(ctx, unary.Config{
-				FS:        xfs.NewMem(),
-				MetaCodec: json.Codec,
+				FS: xfs.NewMem(),
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
 					DataType: telem.TimestampT,
@@ -258,5 +272,49 @@ var _ = Describe("DB Metadata Operations", func() {
 			Expect(db.Close()).To(Succeed())
 			Expect(db.Retain()).Error().To(MatchError(unary.ErrDBClosed))
 		})
+	})
+
+	Describe("Holds and Drop", func() {
+		var db *unary.DB
+		BeforeEach(func(ctx SpecContext) {
+			db = MustSucceed(unary.Open(ctx, unary.Config{
+				FS: xfs.NewMem(),
+				Channel: channel.Channel{
+					Key:      GenerateChannelKey(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				},
+			}))
+		})
+
+		It("Should count writers and iterators, not retains", func(ctx SpecContext) {
+			release := MustSucceed(db.Retain())
+			Expect(db.Holds()).To(BeZero())
+			w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{}))
+			i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
+			Expect(db.Holds()).To(BeEquivalentTo(2))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(i.Close()).To(Succeed())
+			release()
+			Expect(db.Holds()).To(BeZero())
+			Expect(db.Close()).To(Succeed())
+		})
+
+		It(
+			"Should refuse new writers and iterators after Drop, and free at the last "+
+				"close",
+			func(ctx SpecContext) {
+				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
+				freed := false
+				db.Drop(func() { freed = true })
+				Expect(db.OpenWriter(ctx, unary.WriterConfig{})).Error().
+					To(MatchError(unary.ErrDBClosed))
+				Expect(db.OpenIterator(unary.IteratorConfig{})).Error().
+					To(MatchError(unary.ErrDBClosed))
+				Expect(freed).To(BeFalse())
+				Expect(i.Close()).To(Succeed())
+				Expect(freed).To(BeTrue())
+			},
+		)
 	})
 })

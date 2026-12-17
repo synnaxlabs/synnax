@@ -3,8 +3,9 @@
 The Console and Synnax Desktop updaters trust one public key, `pubkey` in
 `console/src-tauri/tauri.conf.json`. The Core updater trusts each key in
 `release.DefaultConfig.PublicKeys` (`core/pkg/release/release.go`). The secrets
-`TAURI_PRIVATE_KEY` and `TAURI_KEY_PASSWORD` sign every Console, Desktop, Core, and
-Driver release.
+`TAURI_PRIVATE_KEY` and `TAURI_KEY_PASSWORD` of the `release-signing` environment sign
+every Console, Desktop, Core, and Driver release. Only the signing jobs read them: the
+builds never do.
 
 An installed app rejects an update that its own key cannot verify. So a new key must
 first ship in a release that the old key signs. That release is the bridge.
@@ -24,7 +25,7 @@ is done.
    Desktop minor, cherry-pick the change onto the newest `release/desktop-X.Y` branch,
    and release a stable Desktop patch from it with `prerelease` off.
 4. After the releases of steps 2 and 3 publish, set `TAURI_PRIVATE_KEY` and
-   `TAURI_KEY_PASSWORD` to the new key.
+   `TAURI_KEY_PASSWORD` of the `release-signing` environment to the new key.
 5. In a later release, remove the old key from the Core's `PublicKeys`.
 
 ## What breaks

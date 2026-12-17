@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	rangerv2 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v2"
 	statusv1 "github.com/synnaxlabs/synnax/pkg/service/status/versions/v1"
@@ -30,8 +31,11 @@ var _ = Describe("Migration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.View]{DB: db}))
-		Expect(gorp.NewCreate[v1.Key, v1.View]().Entries(&views).Exec(ctx, db)).
+		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.View]{DB: db}))
+		Expect(
+			gorp.NewCreate[v1.Key, *v1.View]().Entries(new(lo.ToSlicePtr(views))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -41,9 +45,9 @@ var _ = Describe("Migration", func() {
 		out := make(map[v2.Key]v2.View, len(views))
 		for _, old := range views {
 			var v v2.View
-			Expect(gorp.NewRetrieve[v2.Key, v2.View]().
-				Where(gorp.MatchKeys[v2.Key, v2.View](old.GorpKey())).
-				Entry(&v).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.View]().
+				Where(gorp.MatchKeys[v2.Key, *v2.View](old.GorpKey())),
+				&v).Exec(ctx, db)).To(Succeed())
 			out[old.GorpKey()] = v
 		}
 		return out

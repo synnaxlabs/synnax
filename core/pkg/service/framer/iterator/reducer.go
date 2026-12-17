@@ -102,7 +102,7 @@ func (g *groupSizer) decimate(
 // reduces the same as one read. The reducer sends the waiting series before any
 // response that is not data.
 type reducer struct {
-	confluence.UnarySink[Response]
+	confluence.AbstractUnarySink[Response]
 	confluence.AbstractUnarySource[Response]
 	aggregation telem.Aggregation
 	// groupSizes maps each output channel to its group size. The request path replaces
@@ -247,18 +247,22 @@ func (p *requestPlanner) transform(
 		if req.Span == AutoSpan {
 			req.Span = telem.TimeSpanMax
 		}
+		return req, true, nil
 	case CommandSetBounds:
 		sizes, err := p.sizer.resolve(ctx, req.Bounds)
 		if err != nil {
 			return Request{}, false, err
 		}
 		p.reducer.groupSizes.Store(&sizes)
+		return req, true, nil
 	case CommandSeekFirst,
 		CommandSeekLast,
 		CommandSeekLE,
 		CommandSeekGE,
 		CommandValid,
 		CommandError:
+		fallthrough
+	default:
+		return req, true, nil
 	}
-	return req, true, nil
 }

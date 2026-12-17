@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -36,7 +36,7 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+		first := MustSucceed(layer.Open(ctx, n))
 		firstOpen := true
 		DeferCleanup(func(ctx SpecContext) {
 			if firstOpen {
@@ -86,7 +86,9 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 			},
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[schematic.Key, schematic.Schematic](tx).Set(ctx, sch)
+			return gorp.WrapWriter[schematic.Key, *schematic.Schematic](
+				tx,
+			).Set(ctx, &sch)
 		})).To(Succeed())
 		firstOpen = false
 		Expect(first.Close(ctx)).To(Succeed())
@@ -102,7 +104,7 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 		b = MustSucceed(json.Marshal(applied))
 		Expect(n.Storage.KV.Set(ctx, record, b)).To(Succeed())
 
-		second := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		second := MustOpenContext(layer.Open(ctx, n))
 		var taker channel.Channel
 		Expect(second.Channel.NewRetrieve().
 			Where(channel.MatchKeys(never)).

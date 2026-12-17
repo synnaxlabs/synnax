@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { useResize, useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { useResize } from "@synnaxlabs/lyra/hooks";
 import { box } from "@synnaxlabs/x";
-import type { PropsWithChildren, ReactElement } from "react";
+import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
@@ -31,10 +31,8 @@ export const use = ({ aetherKey, enabled = true }: UseProps): UseReturn => {
     schema: eraser.eraserStateZ,
     initialState: { region: box.ZERO, enabled },
   });
-  const enabledRef = useSyncedRef(enabled);
-  const erase = (b: box.Box) => {
-    setState({ enabled: enabledRef.current, region: b });
-  };
+  useEffect(() => setState((p) => ({ ...p, enabled })), [enabled]);
+  const erase = (region: box.Box) => setState((p) => ({ ...p, region }));
   return { erase };
 };
 

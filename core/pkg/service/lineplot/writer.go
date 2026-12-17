@@ -28,7 +28,7 @@ import (
 
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, LinePlot]
+	table      *gorp.Table[Key, *LinePlot]
 	dispatcher actions.Dispatcher[Key, Action]
 	color      *color.Service
 	ranger     *ranger.Service
@@ -91,12 +91,12 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 	var moved []Key
 	if err := w.table.NewUpdate().
 		Where(gorp.And(
-			gorp.MatchKeys[Key, LinePlot](keys...),
+			gorp.MatchKeys[Key, *LinePlot](keys...),
 			gorp.Match(func(_ gorp.Context, e *LinePlot) (bool, error) {
 				return e.Project == nil || *e.Project != p, nil
 			}),
 		)).
-		Change(func(_ gorp.Context, e LinePlot) LinePlot {
+		Change(func(_ gorp.Context, e *LinePlot) *LinePlot {
 			moved = append(moved, e.Key)
 			e.Project = &p
 			return e
@@ -126,7 +126,7 @@ func (w Writer) CreateMany(ctx context.Context, plots *[]LinePlot) error {
 }
 
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	return w.table.NewDelete().Where(gorp.MatchKeys[Key, LinePlot](keys...)).
+	return w.table.NewDelete().Where(gorp.MatchKeys[Key, *LinePlot](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -139,18 +139,18 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 // if the actions leave the line plot invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, LinePlot](key)).
-		ChangeErr(func(_ gorp.Context, prev LinePlot) (LinePlot, error) {
-			next, err := Reduce(prev, acts...)
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *LinePlot](key)).
+		ChangeErr(func(_ gorp.Context, prev *LinePlot) (*LinePlot, error) {
+			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return LinePlot{}, err
+				return nil, err
 			}
 			colored, err := w.fillColors(ctx, next)
 			if err != nil {
-				return LinePlot{}, err
+				return nil, err
 			}
 			if next, err = Reduce(next, colored...); err != nil {
-				return LinePlot{}, err
+				return nil, err
 			}
 			added = colored
 			var placed project.Placement
@@ -164,14 +164,14 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return LinePlot{}, err
+				return nil, err
 			}
 			added = append(added, moved...)
 			next.Group, next.Project = placed.Group, placed.Project
 			if err := next.Validate(); err != nil {
-				return LinePlot{}, err
+				return nil, err
 			}
-			return next, project.CheckMember(next.Project)
+			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}

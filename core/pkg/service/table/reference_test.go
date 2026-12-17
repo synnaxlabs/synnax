@@ -15,8 +15,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	colortestutil "github.com/synnaxlabs/synnax/pkg/service/color/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
-	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -25,30 +25,14 @@ var _ = Describe("Color references", func() {
 	It(
 		"Should inline a deleted named color into the cells that use it",
 		func(ctx SpecContext) {
-			gone := color.Named{
-				Name:  "Fault",
-				Light: MustSucceed(xcolor.Parse("#ff0000")),
-			}
-			kept := color.Named{
-				Name:  "Nominal",
-				Light: MustSucceed(xcolor.Parse("#00ff00")),
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := colorSvc.NewWriter(tx)
-				if err := w.Create(ctx, &gone); err != nil {
-					return err
-				}
-				return w.Create(ctx, &kept)
-			})).To(Succeed())
-			named := func(n color.Named) *color.Ref {
-				return &color.Ref{Variant: color.NamedRef{Key: n.Key}}
-			}
+			gone := colortestutil.CreateNamed(ctx, db, colorSvc, "Fault", "#ff0000")
+			kept := colortestutil.CreateNamed(ctx, db, colorSvc, "Nominal", "#00ff00")
 			text := defaults.Fill(table.CellConfig{Variant: table.TextCellConfig{
-				FillColor: named(gone),
-				TextColor: named(kept),
+				FillColor: colortestutil.Ref(gone),
+				TextColor: colortestutil.Ref(kept),
 			}})
 			value := defaults.Fill(table.CellConfig{Variant: table.ValueCellConfig{
-				StalenessColor: named(gone),
+				StalenessColor: colortestutil.Ref(gone),
 			}})
 			t := table.Table{
 				Project: &proj.Key,
@@ -83,7 +67,9 @@ var _ = Describe("Color references", func() {
 				Exec(ctx, db)).To(Succeed())
 			fixed := &color.Ref{Variant: color.FixedRef{Value: gone.Light}}
 			Expect(asText(configOf(res, "a")).FillColor).To(Equal(fixed))
-			Expect(asText(configOf(res, "a")).TextColor).To(Equal(named(kept)))
+			Expect(
+				asText(configOf(res, "a")).TextColor,
+			).To(Equal(colortestutil.Ref(kept)))
 			v, ok := configOf(res, "b").Variant.(table.ValueCellConfig)
 			Expect(MustBeOk(v, ok).StalenessColor).To(Equal(fixed))
 			seen := rec.Snapshot()

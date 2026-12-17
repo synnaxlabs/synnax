@@ -40,6 +40,7 @@ import { Project } from "@/session/project";
 import { Range } from "@/session/range";
 import { Runtime } from "@/session/runtime";
 import { Schematic } from "@/session/schematic";
+import { Shortcut } from "@/session/shortcut";
 import { Status } from "@/session/status";
 import { Table } from "@/session/table";
 import { Theme } from "@/session/theme";
@@ -67,6 +68,7 @@ export const PERSIST_SCOPES: Persist.Scopes<State> = {
     [Core.SLICE_NAME]: Core.sliceStateZ,
     [Color.SLICE_NAME]: Color.sliceStateZ,
     [Theme.SLICE_NAME]: Theme.sliceStateZ,
+    [Shortcut.SLICE_NAME]: Shortcut.sliceStateZ,
   },
   // Statuses, ranges, and the folders of racks belong to the cluster, not to a project
   // under it.
@@ -135,6 +137,7 @@ export const ZERO_STATE: State = {
   [Status.SLICE_NAME]: Status.ZERO_SLICE_STATE,
   [Table.SLICE_NAME]: Table.ZERO_SLICE_STATE,
   [Theme.SLICE_NAME]: Theme.ZERO_SLICE_STATE,
+  [Shortcut.SLICE_NAME]: Shortcut.ZERO_SLICE_STATE,
 };
 
 const combinedReducer = combineReducers({
@@ -159,6 +162,7 @@ const combinedReducer = combineReducers({
   [Status.SLICE_NAME]: Status.reducer,
   [Table.SLICE_NAME]: Table.reducer,
   [Theme.SLICE_NAME]: Theme.reducer,
+  [Shortcut.SLICE_NAME]: Shortcut.reducer,
 }) as unknown as Reducer<State, Action>;
 
 // hydrate replaces the swapped slices wholesale on a session context switch. Drift
@@ -196,6 +200,7 @@ export interface State {
   [Status.SLICE_NAME]: Status.SliceState;
   [Table.SLICE_NAME]: Table.SliceState;
   [Theme.SLICE_NAME]: Theme.SliceState;
+  [Shortcut.SLICE_NAME]: Shortcut.SliceState;
 }
 
 export type Action =
@@ -219,6 +224,7 @@ export type Action =
   | Status.Action
   | Table.Action
   | Theme.Action
+  | Shortcut.Action
   | Persist.Action;
 
 export type Store = BaseStore<State, Action>;
@@ -255,6 +261,8 @@ export interface CreateStoreOptions extends Partial<
    * Receives each storage failure persistence recovers from. Defaults to console.error.
    */
   onPersistError?: (error: Error) => void;
+  /** An invite code the page's address brought, which the login surface fills in. */
+  invite?: Link.Invite | null;
 }
 
 export const createStore = async (opts: CreateStoreOptions = {}): Promise<Store> => {
@@ -265,6 +273,7 @@ export const createStore = async (opts: CreateStoreOptions = {}): Promise<Store>
     enablePersistence = true,
     openKV,
     onPersistError,
+    invite,
   } = opts;
   let { preloadedState } = opts;
   const middleware: Middleware[] = [...BASE_MIDDLEWARE];
@@ -283,7 +292,7 @@ export const createStore = async (opts: CreateStoreOptions = {}): Promise<Store>
     preloadedState ??= persist.initialState;
     middleware.push(persist.middleware);
   }
-  return await Drift.configureStore<State, Action>({
+  const store = await Drift.configureStore<State, Action>({
     runtime,
     preloadedState,
     // The checks run only in dev, where their timing warnings only track machine load.
@@ -300,6 +309,8 @@ export const createStore = async (opts: CreateStoreOptions = {}): Promise<Store>
     debug,
     defaultWindowProps: DEFAULT_WINDOW_PROPS,
   });
+  if (invite != null) store.dispatch(Link.receiveInvite(invite));
+  return store;
 };
 
 export const useStore = useReduxStore.withTypes<Store>();

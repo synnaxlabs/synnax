@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -45,7 +46,11 @@ var _ = Describe("NameRuleMigration", func() {
 	// by local key.
 	migrate := func(ctx context.Context, channels ...v1.Channel) map[v1.LocalKey]string {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, channels...)).
+		Expect(
+			gorp.WrapWriter[v1.Key, *v1.Channel](
+				db,
+			).Set(ctx, lo.ToSlicePtr(channels)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -53,8 +58,7 @@ var _ = Describe("NameRuleMigration", func() {
 			Migrations: []gorp.Migration{v1.NameRuleMigration},
 		})).To(Succeed())
 		var stored []v1.Channel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-			Entries(&stored).
+		Expect(gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Channel](), &stored).
 			Exec(ctx, db)).To(Succeed())
 		names := make(map[v1.LocalKey]string, len(stored))
 		for _, c := range stored {
@@ -111,14 +115,14 @@ var _ = Describe("NameRuleMigration", func() {
 	It("Should keep each legal name, built-ins and repeats in other groups included",
 		func(ctx SpecContext) {
 			a, b := uuid.New(), uuid.New()
-			builtIn := channel(3, "sy_node_1_metrics", nil)
-			builtIn.Internal = true
+			builtin := channel(3, "sy_node_1_metrics", nil)
+			builtin.Internal = true
 			names := migrate(
 				ctx,
 				channel(1, "Stand A-01", nil),
 				channel(2, "pressure", &a),
 				channel(4, "pressure", &b),
-				builtIn,
+				builtin,
 			)
 			Expect(names).To(Equal(map[v1.LocalKey]string{
 				1: "Stand A-01",
@@ -160,18 +164,18 @@ var _ = Describe("NameRuleMigration", func() {
 
 	It("Should move a channel that holds the name of a built-in in its group, even "+
 		"with a lower key", func(ctx SpecContext) {
-		builtIn := channel(9, "sy_node_1_metrics", nil)
-		builtIn.Internal = true
-		names := migrate(ctx, channel(1, "sy_node_1_metrics", nil), builtIn)
+		builtin := channel(9, "sy_node_1_metrics", nil)
+		builtin.Internal = true
+		names := migrate(ctx, channel(1, "sy_node_1_metrics", nil), builtin)
 		Expect(names[9]).To(Equal("sy_node_1_metrics"))
 		Expect(names[1]).To(Equal("sy_node_1_metrics_2"))
 	})
 
 	It("Should keep the name of a built-in, even one that breaks the rule",
 		func(ctx SpecContext) {
-			builtIn := channel(9, "sy.metrics", nil)
-			builtIn.Internal = true
-			names := migrate(ctx, channel(1, "sy.metrics", nil), builtIn)
+			builtin := channel(9, "sy.metrics", nil)
+			builtin.Internal = true
+			names := migrate(ctx, channel(1, "sy.metrics", nil), builtin)
 			Expect(names[9]).To(Equal("sy.metrics"))
 			Expect(names[1]).To(Equal("sy_metrics"))
 		})
@@ -233,8 +237,7 @@ var _ = Describe("NameRuleMigration", func() {
 				Migrations: []gorp.Migration{v1.NameRuleMigration},
 			})).To(Succeed())
 			var stored []v1.Channel
-			Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-				Entries(&stored).
+			Expect(gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Channel](), &stored).
 				Exec(ctx, db)).To(Succeed())
 			Expect(stored).To(HaveLen(len(names)))
 			for _, c := range stored {

@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 
 import { line } from "@/vis/line/aether";
 import { reduce } from "@/vis/line/aether/reduce";
+import { render } from "@/vis/render";
 
 const alignment = (domain: number, sample: number): bigint =>
   (BigInt(domain) << 32n) | BigInt(sample);
@@ -43,6 +44,7 @@ const op = (x: Series, y: Series): line.DrawOperation => {
     yOffset,
     count: Math.min(x.length - xOffset, y.length - yOffset),
     span: x.timeRange,
+    clock: y.clock,
   };
 };
 
@@ -57,7 +59,7 @@ const spanned = (
 
 // Returns the ops one op reduces to: its complete groups, then its partial group.
 const reduceOne = (o: line.DrawOperation, aggregation: Aggregation, size: number) =>
-  new reduce.Reducer().reduce([o], aggregation, size);
+  new reduce.Reducer(new render.GLData()).reduce([o], aggregation, size);
 
 // Returns the x or y points of ops in order, once each. A tail repeats the last point
 // of the op before it.
@@ -105,6 +107,16 @@ describe("groupSize", () => {
       op(later, ramp(N / 2, BigInt(N / 2))),
     ];
     expect(size(halves)).toBe(16);
+  });
+
+  it("should measure no density from an op of one sample far from the others", () => {
+    const lone = (x: number, a: bigint): line.DrawOperation =>
+      op(
+        new Series({ data: new Float32Array([x]), alignment: a }),
+        new Series({ data: new Float32Array([0]), alignment: a }),
+      );
+    const near = [lone(-10 * N, BigInt(2 * N)), dense, lone(11 * N, BigInt(3 * N))];
+    expect(size(near)).toBe(16);
   });
 
   describe("with ops of reduced series", () => {
@@ -327,7 +339,7 @@ describe("reduce.Reducer", () => {
       });
       const y = new Series(new Int16Array([0, 1, 0, 1]));
       const r = reduceOne(op(x, y), "average", 4);
-      expect(Array.from(r[0].x.glData)).toEqual([1]);
+      expect(Array.from(new render.GLData().of(r[0].x))).toEqual([1]);
       expect(values(r, "y")).toEqual([0]);
     });
 
@@ -464,13 +476,28 @@ describe("reduce.Reducer", () => {
     expect([complete.span, tail.span]).toEqual([o.span, o.span]);
   });
 
+  it("should mark only the op of a partial group as a tail", () => {
+    const [complete, tail] = reduceOne(op(ramp(6), ramp(6)), "min_max", 4);
+    expect([complete.tail, tail.tail]).toEqual([false, true]);
+    const [whole] = reduceOne(op(ramp(8), ramp(8)), "min_max", 4);
+    expect(whole.tail).toBe(false);
+  });
+
   it("should bridge from the tail of an op to the op after it", () => {
     const o = spanned(op(ramp(6), ramp(6)), 0, 6);
     const next = spanned(op(ramp(2, alignment(1, 0)), ramp(2, alignment(1, 0))), 6, 8);
-    const ops = new reduce.Reducer().reduce([o, next], "min_max", 4);
+    const ops = new reduce.Reducer(new render.GLData()).reduce([o, next], "min_max", 4);
+    // The segments of the tails of o and of next follow the bridge.
     expect(Array.from(line.bridgeVertices(ops, scale.XY.IDENTITY))).toEqual([
-      5, 5, 0, 0,
+      5, 5, 0, 0, 3, 3, 4, 4, 4, 4, 5, 5, 0, 0, 1, 1,
     ]);
+  });
+
+  it("should keep the clock and stretch of each op it reduces", () => {
+    const o = { ...spanned(op(ramp(6), ramp(6)), 0, 6), clock: 3, stretch: 5n };
+    const reduced = new reduce.Reducer(new render.GLData()).reduce([o], "min_max", 4);
+    expect(reduced.length).toBeGreaterThan(0);
+    reduced.forEach((r) => expect([r.clock, r.stretch]).toEqual([3, 5n]));
   });
 
   describe("contiguous ops", () => {
@@ -502,7 +529,11 @@ describe("reduce.Reducer", () => {
     it.each<Aggregation>(["min_max", "average", "decimate"])(
       "should reduce %s groups across ops as one run of samples",
       (aggregation) => {
-        const parts = new reduce.Reducer().reduce(cut([10]), aggregation, 8);
+        const parts = new reduce.Reducer(new render.GLData()).reduce(
+          cut([10]),
+          aggregation,
+          8,
+        );
         const w = whole(aggregation);
         expect(values(parts, "y")).toEqual(values(w, "y"));
         expect(values(parts, "x")).toEqual(values(w, "x"));
@@ -522,10 +553,14 @@ describe("reduce.Reducer", () => {
             alignment: 0n,
           }),
         );
-        const parts = new reduce.Reducer().reduce([u8, b], aggregation, 8);
+        const parts = new reduce.Reducer(new render.GLData()).reduce(
+          [u8, b],
+          aggregation,
+          8,
+        );
         const runs = [
-          ...new reduce.Reducer().reduce([u8], aggregation, 8),
-          ...new reduce.Reducer().reduce([b], aggregation, 8),
+          ...new reduce.Reducer(new render.GLData()).reduce([u8], aggregation, 8),
+          ...new reduce.Reducer(new render.GLData()).reduce([b], aggregation, 8),
         ];
         expect(values(parts, "y")).toEqual(values(runs, "y"));
         expect(values(parts, "x")).toEqual(values(runs, "x"));
@@ -551,10 +586,14 @@ describe("reduce.Reducer", () => {
         }),
         b.y,
       );
-      const parts = new reduce.Reducer().reduce([i32, half], "average", 8);
+      const parts = new reduce.Reducer(new render.GLData()).reduce(
+        [i32, half],
+        "average",
+        8,
+      );
       const runs = [
-        ...new reduce.Reducer().reduce([i32], "average", 8),
-        ...new reduce.Reducer().reduce([half], "average", 8),
+        ...new reduce.Reducer(new render.GLData()).reduce([i32], "average", 8),
+        ...new reduce.Reducer(new render.GLData()).reduce([half], "average", 8),
       ];
       // Either the x type change splits the run, as a y type change does, or the
       // group across it averages 8, 9, 10.5, ..., 15.5 to 11.875.
@@ -562,7 +601,7 @@ describe("reduce.Reducer", () => {
     });
 
     it("should reduce a group that spans three or more ops", () => {
-      const parts = new reduce.Reducer().reduce(
+      const parts = new reduce.Reducer(new render.GLData()).reduce(
         cut([3, 6, 9, 12, 15, 18]),
         "min_max",
         8,
@@ -574,7 +613,11 @@ describe("reduce.Reducer", () => {
     it.each<Aggregation>(["min_max", "average"])(
       "should move %s values onto the sample offsets of the op a group starts in",
       (aggregation) => {
-        const parts = new reduce.Reducer().reduce(cut([6], 100, 50), aggregation, 8);
+        const parts = new reduce.Reducer(new render.GLData()).reduce(
+          cut([6], 100, 50),
+          aggregation,
+          8,
+        );
         expect(values(parts, "y")).toEqual(values(whole(aggregation), "y"));
         expect(values(parts, "x")).toEqual(values(whole(aggregation), "x"));
       },
@@ -582,7 +625,7 @@ describe("reduce.Reducer", () => {
 
     it("should draw the group an op starts inside once the op before it leaves", () => {
       const [a, b] = cut([10]);
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       reducer.reduce([a, b], "min_max", 8);
       const r = reducer.reduce([b], "min_max", 8);
       const alone = reduceOne(b, "min_max", 8);
@@ -592,20 +635,24 @@ describe("reduce.Reducer", () => {
 
     it("should reduce a group again when the op that continues it leaves", () => {
       const [a, b] = cut([10]);
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       reducer.reduce([a, b], "min_max", 8);
       const r = reducer.reduce([a], "min_max", 8);
       expect(values(r, "y")).toEqual(values(reduceOne(a, "min_max", 8), "y"));
     });
 
     it("should leave out an op that draws no group", () => {
-      const ops = new reduce.Reducer().reduce(cut([3, 6]).slice(0, 2), "min_max", 8);
+      const ops = new reduce.Reducer(new render.GLData()).reduce(
+        cut([3, 6]).slice(0, 2),
+        "min_max",
+        8,
+      );
       expect(ops).toHaveLength(1);
     });
 
     it("should give the span of an op that draws no group to the op before it", () => {
       const [a, b, c] = cut([3, 6]);
-      const [first, last] = new reduce.Reducer().reduce(
+      const [first, last] = new reduce.Reducer(new render.GLData()).reduce(
         [spanned(a, 0, 3), spanned(b, 3, 6), spanned(c, 6, 20)],
         "min_max",
         8,
@@ -621,7 +668,7 @@ describe("reduce.Reducer", () => {
         alignmentMultiple: 8n,
       });
       const passed = spanned(op(reduced, reduced), 0, 3);
-      new reduce.Reducer().reduce(
+      new reduce.Reducer(new render.GLData()).reduce(
         [spanned(a, 0, 3), passed, spanned(b, 3, 6), spanned(c, 6, 20)],
         "min_max",
         8,
@@ -635,7 +682,11 @@ describe("reduce.Reducer", () => {
         const [a, b] = cut([10]);
         const before = spanned(a, 0, 10);
         const after = spanned(b, 20, 30);
-        const parts = new reduce.Reducer().reduce([before, after], aggregation, 8);
+        const parts = new reduce.Reducer(new render.GLData()).reduce(
+          [before, after],
+          aggregation,
+          8,
+        );
         const alone = [before, after].flatMap((o) =>
           values(reduceOne(o, aggregation, 8), "y"),
         );
@@ -653,7 +704,7 @@ describe("reduce.Reducer", () => {
         x.write(new Series(new Float32Array(indices.map((i) => XS[i]))));
         y.write(new Series(new Float32Array(indices.map((i) => YS[i]))));
       };
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       write(6);
       const partial = reducer.reduce([a, op(x, y)], "min_max", 8)[0];
       write(7, 8);
@@ -663,6 +714,171 @@ describe("reduce.Reducer", () => {
       write(9);
       expect(reducer.reduce([a, op(x, y)], "min_max", 8)[0].y).toBe(complete.y);
     });
+  });
+
+  describe("replaced ops", () => {
+    it("should reduce a group again when the op it reads into is replaced", () => {
+      const XS = Array.from({ length: 20 }, (_, i) => i);
+      const YS = XS.map((i) => (i * 7) % 11);
+      const series = (values: number[], start: number): Series =>
+        new Series({ data: new Float32Array(values), alignment: BigInt(start) });
+      const a = op(series(XS.slice(0, 6), 0), series(YS.slice(0, 6), 0));
+      const b = op(series(XS.slice(6), 6), series(YS.slice(6), 6));
+      const changed = YS.slice(6).map((v, i) => (i < 2 ? v + 100 : v));
+      const replaced = op(series(XS.slice(6), 6), series(changed, 6));
+      const reducer = new reduce.Reducer(new render.GLData());
+      reducer.reduce([a, b], "min_max", 8);
+      const r = reducer.reduce([a, replaced], "min_max", 8);
+      const fresh = new reduce.Reducer(new render.GLData()).reduce(
+        [a, replaced],
+        "min_max",
+        8,
+      );
+      expect(values(r, "y")).toEqual(values(fresh, "y"));
+      expect(values(r, "y")[1]).toEqual(109);
+    });
+
+    it.each(["x", "y"] as const)(
+      "should reduce a group again when only the %s of the op it reads into is replaced",
+      (axis) => {
+        const XS = Array.from({ length: 20 }, (_, i) => i);
+        const YS = XS.map((i) => (i * 7) % 11);
+        const series = (values: number[], start: number): Series =>
+          new Series({ data: new Float32Array(values), alignment: BigInt(start) });
+        const changed = (values: number[]): Series =>
+          series(
+            values.slice(6).map((v, i) => (i < 2 ? v + 100 : v)),
+            6,
+          );
+        const a = op(series(XS.slice(0, 6), 0), series(YS.slice(0, 6), 0));
+        const b = op(series(XS.slice(6), 6), series(YS.slice(6), 6));
+        const replaced = axis === "x" ? op(changed(XS), b.y) : op(b.x, changed(YS));
+        const reducer = new reduce.Reducer(new render.GLData());
+        const first = values(reducer.reduce([a, b], "average", 8), axis);
+        const r = values(reducer.reduce([a, replaced], "average", 8), axis);
+        const fresh = new reduce.Reducer(new render.GLData()).reduce(
+          [a, replaced],
+          "average",
+          8,
+        );
+        expect(r).toEqual(values(fresh, axis));
+        expect(r).not.toEqual(first);
+      },
+    );
+
+    it("should keep its groups when the op it reads into is replaced with equal samples", () => {
+      const XS = Array.from({ length: 20 }, (_, i) => i);
+      const YS = XS.map((i) => (i * 7) % 11);
+      const series = (values: number[], start: number): Series =>
+        new Series({ data: new Float32Array(values), alignment: BigInt(start) });
+      const a = op(series(XS.slice(0, 6), 0), series(YS.slice(0, 6), 0));
+      const b = op(series(XS.slice(6), 6), series(YS.slice(6), 6));
+      const compacted = op(series(XS.slice(6), 6), series(YS.slice(6), 6));
+      const reducer = new reduce.Reducer(new render.GLData());
+      const first = reducer.reduce([a, b], "min_max", 8);
+      const second = reducer.reduce([a, compacted], "min_max", 8);
+      expect(second[0].y).toBe(first[0].y);
+      expect(second).toHaveLength(first.length);
+    });
+
+    it("should keep its groups once an op past it changed the samples a group read", () => {
+      const XS = Array.from({ length: 20 }, (_, i) => i);
+      const YS = XS.map((i) => (i * 7) % 11);
+      const series = (values: number[], start: number): Series =>
+        new Series({ data: new Float32Array(values), alignment: BigInt(start) });
+      const a = op(series(XS.slice(0, 14), 0), series(YS.slice(0, 14), 0));
+      const past = (shift: number): line.DrawOperation =>
+        op(
+          series(XS.slice(14), 14),
+          series(
+            YS.slice(14).map((v) => v + shift),
+            14,
+          ),
+        );
+      const reducer = new reduce.Reducer(new render.GLData());
+      reducer.reduce([a, past(0)], "min_max", 8);
+      const second = reducer.reduce([a, past(100)], "min_max", 8);
+      const third = reducer.reduce([a, past(200)], "min_max", 8);
+      expect(third[0].y).toBe(second[0].y);
+      const fresh = new reduce.Reducer(new render.GLData()).reduce(
+        [a, past(200)],
+        "min_max",
+        8,
+      );
+      expect(values(third, "y")).toEqual(values(fresh, "y"));
+    });
+
+    // A seeded mulberry32 generator, so each random case reproduces from its seed.
+    const random = (seed: number) => (): number => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const AGGREGATIONS: Aggregation[] = ["min_max", "average", "decimate"];
+
+    it.each(Array.from({ length: 150 }, (_, i) => i + 1))(
+      "should match a new reducer as the op past an op grows and is replaced, seed %i",
+      (seed) => {
+        const rand = random(seed);
+        const aggregation = AGGREGATIONS[seed % AGGREGATIONS.length];
+        const groupSize = 2 ** (1 + Math.floor(rand() * 3));
+        const alloc = (alignment: number): Series =>
+          Series.alloc({
+            capacity: 512,
+            dataType: DataType.FLOAT32,
+            alignment: BigInt(alignment),
+          });
+        const point = (): number => Math.round(rand() * 100);
+        // The op that only grows, and the op past it whose samples may change, as a
+        // final and a pending held series are.
+        const a = { x: alloc(0), y: alloc(0) };
+        let b = { x: alloc(0), y: alloc(0), xs: [] as number[], ys: [] as number[] };
+        const write = (s: Series, v: number[]): void => {
+          s.write(new Series(new Float32Array(v)));
+        };
+        const replace = (xs: number[], ys: number[]): void => {
+          const at = a.x.length;
+          b = { x: alloc(at), y: alloc(at), xs, ys };
+          write(b.x, xs);
+          write(b.y, ys);
+        };
+        const reducer = new reduce.Reducer(new render.GLData());
+        for (let step = 0; step < 30; step++) {
+          const roll = rand();
+          const n = 1 + Math.floor(rand() * 5);
+          const xs = Array.from({ length: n }, point);
+          const ys = Array.from({ length: n }, point);
+          if (roll < 0.4) {
+            write(b.x, xs);
+            write(b.y, ys);
+            b.xs.push(...xs);
+            b.ys.push(...ys);
+          } else {
+            // Moves some pending samples to the final op with new values, and builds
+            // the rest again with new values.
+            const moved = Math.min(b.xs.length, Math.floor(rand() * (b.xs.length + 1)));
+            write(a.x, [...xs, ...b.xs.slice(0, moved).map((v) => v + 1)]);
+            write(a.y, [...ys, ...b.ys.slice(0, moved).map((v) => v + 1)]);
+            replace(
+              b.xs.slice(moved).map((v) => v + 2),
+              b.ys.slice(moved).map((v) => v + 2),
+            );
+          }
+          // A draw op always holds a sample.
+          const ops = [a, b].filter((o) => o.x.length > 0).map((o) => op(o.x, o.y));
+          const kept = reducer.reduce(ops, aggregation, groupSize);
+          const fresh = new reduce.Reducer(new render.GLData()).reduce(
+            ops,
+            aggregation,
+            groupSize,
+          );
+          expect(values(kept, "x")).toEqual(values(fresh, "x"));
+          expect(values(kept, "y")).toEqual(values(fresh, "y"));
+        }
+      },
+    );
   });
 
   describe("growth", () => {
@@ -677,7 +893,7 @@ describe("reduce.Reducer", () => {
       const y = createGrowing();
       write(x, 0, 1, 2, 3, 4, 5);
       write(y, 3, 1, 4, 1, 5, 9);
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       const first = reducer.reduce([op(x, y)], "min_max", 4);
       expect(values(first, "y")).toEqual([1, 4, 5, 9]);
       // A complete group reduced again would pick up the change.
@@ -695,7 +911,7 @@ describe("reduce.Reducer", () => {
     it("should move its complete groups to a series with more room when full", () => {
       const source = op(ramp(256), ramp(256));
       const counted = (count: number): line.DrawOperation => ({ ...source, count });
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       const first = reducer.reduce([counted(128)], "average", 2);
       const second = reducer.reduce([counted(130)], "average", 2);
       expect(values(second, "y")).toEqual(
@@ -710,7 +926,7 @@ describe("reduce.Reducer", () => {
       const y = createGrowing();
       write(x, 0, 1, 2);
       write(y, 0, 1, 2);
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       const first = reducer.reduce([op(x, y)], "min_max", 4)[0];
       expect(reducer.reduce([op(x, y)], "min_max", 4)[0].y).toBe(first.y);
     });
@@ -736,15 +952,31 @@ describe("reduce.Reducer", () => {
 
     it("should keep its groups while a cut op keeps its start", () => {
       const o = op(ramp(64), ramp(64));
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       const first = reducer.reduce([cutAt(o, 32, 8)], "min_max", 4)[0];
       const second = reducer.reduce([cutAt(o, 32, 8)], "min_max", 4)[0];
       expect(second.y).toBe(first.y);
     });
 
+    it("should draw as a new reducer once a pan cuts off the op it reads into", () => {
+      const a = op(ramp(11), ramp(11));
+      const b = op(ramp(4, 11n), ramp(4, 11n));
+      const reducer = new reduce.Reducer(new render.GLData());
+      reducer.reduce([a, b], "min_max", 2);
+      reducer.reduce([cutAt(a, 0, 6)], "min_max", 2);
+      const home = reducer.reduce([a, b], "min_max", 2);
+      const fresh = new reduce.Reducer(new render.GLData()).reduce(
+        [a, b],
+        "min_max",
+        2,
+      );
+      expect(home.map((o) => o.count)).toEqual(fresh.map((o) => o.count));
+      expect(values(home, "y")).toEqual(values(fresh, "y"));
+    });
+
     it("should reduce from the new start of a cut op that moves", () => {
       const o = op(ramp(64), ramp(64));
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       const first = reducer.reduce([cutAt(o, 32, 8)], "min_max", 4)[0];
       const moved = reducer.reduce([cutAt(o, 40, 8)], "min_max", 4)[0];
       expect(Array.from(moved.y)).toEqual([40, 43, 44, 47]);
@@ -758,7 +990,7 @@ describe("reduce.Reducer", () => {
     it("should release the pairs of ops that leave the list", () => {
       const a = op(ramp(8), ramp(8));
       const b = op(ramp(8, 8n), ramp(8, 8n));
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       const [ra, rb] = reducer.reduce([a, b], "min_max", 4);
       expect(reducer.reduce([b], "min_max", 4)[0].y).toBe(rb.y);
       expect(refCounts(ra)).toEqual([0, 0]);
@@ -767,7 +999,7 @@ describe("reduce.Reducer", () => {
 
     it("should release every pair when the group size changes", () => {
       const o = op(ramp(16), ramp(16));
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       const four = reducer.reduce([o], "min_max", 4)[0];
       const eight = reducer.reduce([o], "min_max", 8)[0];
       expect(refCounts(four)).toEqual([0, 0]);
@@ -778,14 +1010,14 @@ describe("reduce.Reducer", () => {
 
     it("should release every pair when the aggregation changes", () => {
       const o = op(ramp(16), ramp(16));
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       const minMax = reducer.reduce([o], "min_max", 4)[0];
       reducer.reduce([o], "decimate", 4);
       expect(refCounts(minMax)).toEqual([0, 0]);
     });
 
     it("should release every pair on release", () => {
-      const reducer = new reduce.Reducer();
+      const reducer = new reduce.Reducer(new render.GLData());
       const r = reducer.reduce([op(ramp(8), ramp(8))], "min_max", 4)[0];
       reducer.release();
       expect(refCounts(r)).toEqual([0, 0]);

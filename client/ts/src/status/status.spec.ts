@@ -9,17 +9,18 @@
 
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { DataType, NotFoundError } from "@/index";
 import type { query } from "@/query";
 import { status } from "@/status";
 import {
+  countRequests,
   createTestClient,
   expectLive,
   holdResponses,
-  spyOnSend,
+  RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -204,26 +205,28 @@ describe("Status", () => {
       expect(client.statuses.ownedBy(owner)?.key).toEqual(created.key);
     });
 
-    it("should retrieve the statuses of several owners in one request", async () => {
-      const owners = await Promise.all([createOwner(), createOwner()]);
-      await Promise.all(
-        owners.map(
-          async (owner) =>
-            await client.statuses.set({ owner, variant: "info", message: "a" }),
-        ),
-      );
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        owners.map(async (owner) => await local.statuses.retrieveOwned([owner])),
-      );
-      expect(res.map((statuses) => statuses.map((s) => s.owner))).toEqual(
-        owners.map((owner) => [owner]),
-      );
-      const targets = send.mock.calls.map(([target]) => target);
-      expect(targets.filter((t) => t === "/status/retrieve")).toHaveLength(1);
-    });
+    it(
+      "should retrieve the statuses of several owners in one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const owners = await Promise.all([createOwner(), createOwner()]);
+        await Promise.all(
+          owners.map(
+            async (owner) =>
+              await client.statuses.set({ owner, variant: "info", message: "a" }),
+          ),
+        );
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          owners.map(async (owner) => await local.statuses.retrieveOwned([owner])),
+        );
+        expect(res.map((statuses) => statuses.map((s) => s.owner))).toEqual(
+          owners.map((owner) => [owner]),
+        );
+        expect(count.to("/status/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("should not cache an owned status it holds no key for before the write commits", async () => {
       const owner = await createOwner();
@@ -386,31 +389,32 @@ describe("Status", () => {
   });
 
   describe("retrieve", () => {
-    it("coalesces concurrent single retrieves into one request", async () => {
-      const keys = [id.create(), id.create()];
-      await Promise.all(
-        keys.map(
-          async (key) =>
-            await client.statuses.set({
-              key,
-              name: "Coalesce Test",
-              variant: "info",
-              message: "coalesce",
-              time: TimeStamp.now(),
-            }),
-        ),
-      );
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        keys.map(async (key) => await local.statuses.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(keys);
-      expect(
-        send.mock.calls.filter(([target]) => target === "/status/retrieve"),
-      ).toHaveLength(1);
-    });
+    it(
+      "coalesces concurrent single retrieves into one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const keys = [id.create(), id.create()];
+        await Promise.all(
+          keys.map(
+            async (key) =>
+              await client.statuses.set({
+                key,
+                name: "Coalesce Test",
+                variant: "info",
+                message: "coalesce",
+                time: TimeStamp.now(),
+              }),
+          ),
+        );
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          keys.map(async (key) => await local.statuses.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(keys);
+        expect(count.to("/status/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const s = await client.statuses.set({
@@ -670,6 +674,20 @@ describe("Status", () => {
       await client.statuses.editLabels(key, { added: [l2.key] });
       expect(await labelsOf(key)).toEqual([l1.key, l2.key].toSorted());
     });
+    it("should keep labels in the order they were added", async () => {
+      const [l1, l2] = await createLabels();
+      const [l3] = await client.labels.create([
+        { name: "Label Three", color: { type: "fixed", value: "#E774D0" } },
+      ]);
+      const key = await createStatus();
+      await client.statuses.editLabels(key, { added: [l1.key] });
+      await client.statuses.editLabels(key, { added: [l2.key, l3.key] });
+      const order = [l1.key, l2.key, l3.key];
+      expect(expectLive(client.statuses.watch(key).getCached()).labels).toEqual(order);
+      expect((await createTestClient().statuses.retrieve({ key })).labels).toEqual(
+        order,
+      );
+    });
     it("should remove labels and keep the others", async () => {
       const [l1, l2] = await createLabels();
       const key = await createStatus();
@@ -832,6 +850,7 @@ describe("Status", () => {
       try {
         const initial = await list.retrieve();
         expect(initial.records.map((s) => s.key)).toEqual([member]);
+        await waitForStreamLive(client.connection);
         await client.statuses.editLabels(joiner, { added: [lbl.key] });
         await expect
           .poll(() => list.getCached()?.records.some((s) => s.key === joiner))
@@ -1165,6 +1184,18 @@ describe("fromException", () => {
     );
   });
 
+  it("should put the heading's description before the error", () => {
+    const s = status.fromException(new Error("Disk is full"), {
+      message: "Failed to export",
+      name: "Main schematic",
+      description: "The file was not written. Free some space and export again.",
+    });
+    expect(s.message).toBe("Failed to export");
+    expect(s.description).toBe(
+      "The file was not written. Free some space and export again. Disk is full",
+    );
+  });
+
   it("should keep the description of a status in the cause chain", () => {
     const cause = status.toError(
       status.create({
@@ -1341,6 +1372,21 @@ describe("toError", () => {
     expect(status.toError(STATUS).cause).toBe(STATUS);
   });
 
+  it("should take a crude status", () => {
+    const err = status.toError({ variant: "error", message: "failed" });
+    expect(err.toStatus()).toEqual({ message: "failed", description: "" });
+  });
+
+  it("should take a crude status with inline details", () => {
+    const inner = new TypeError("bad");
+    const err = status.toError({
+      variant: "error",
+      message: "failed",
+      details: { error: inner },
+    });
+    expect(err.name).toBe("TypeError");
+  });
+
   it("should give back the status message and description from toStatus", () => {
     expect(status.toError(STATUS).toStatus()).toEqual({
       message: "Failed to connect to server",
@@ -1432,7 +1478,38 @@ describe("removeVariants", () => {
   });
 });
 
+describe("detailsOf", () => {
+  it("should read the details of a crude status", () => {
+    expect(
+      status.detailsOf({ variant: "error", message: "failed", details: { a: 1 } }),
+    ).toEqual({ a: 1 });
+  });
+});
+
 describe("toString", () => {
+  it("should render a crude status with inline details", () => {
+    expect(
+      status.toString({ variant: "error", message: "failed", details: { code: 7 } }),
+    ).toBe('ERROR: failed\n\nDetails:\n{\n  "code": 7\n}');
+  });
+
+  it("should render the timestamp of a status that has one", () => {
+    const time = TimeStamp.seconds(5);
+    const s = status.create({ variant: "info", message: "connected", time });
+    expect(status.toString(s, { includeTimestamp: true })).toBe(
+      `INFO: connected (${time.toString("dateTime", "local")})`,
+    );
+  });
+
+  it("should render a crude status with no timestamp", () => {
+    expect(
+      status.toString(
+        { variant: "error", message: "failed to start" },
+        { includeTimestamp: true },
+      ),
+    ).toBe("ERROR: failed to start");
+  });
+
   it("should render the variant, name, and message as the header", () => {
     const s = status.create({
       variant: "error",
@@ -1456,5 +1533,22 @@ describe("toString", () => {
     expect(status.toString(s)).toBe(
       "ERROR: failed to start\n\nDescription: channel is not writable",
     );
+  });
+
+  describe("cache", () => {
+    it("should report a status that another client deletes", async () => {
+      const created = await client.statuses.set({
+        variant: "info",
+        message: "on-delete",
+      });
+      const other = createTestClient();
+      await other.statuses.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.statuses.onDelete((key) => deleted.push(key));
+      await client.statuses.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

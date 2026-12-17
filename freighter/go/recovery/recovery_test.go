@@ -18,12 +18,13 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func newCollector() freighter.MiddlewareCollector {
 	var mc freighter.MiddlewareCollector
-	mc.Use(recovery.Middleware(alamos.Instrumentation{}))
+	mc.Use(recovery.Middleware(alamos.Instrumentation{}, fault.Guard{}))
 	return mc
 }
 

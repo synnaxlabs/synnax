@@ -34,7 +34,7 @@ const SETPOINT_LOSS = "Pressure loses its Setpoint settings.";
 const VALVE_LOSS = "Valve loses its Valve settings.";
 const VALVE_TO_VALUE_LOSS = "Valve loses the State binding and its Valve settings.";
 
-preloadTab();
+await preloadTab();
 
 describe("Toolbar symbol change", () => {
   it("should ask before it removes the bindings the new symbol lacks", async () => {
@@ -181,6 +181,46 @@ describe("Toolbar symbol change", () => {
       variant: "value",
       channel,
     });
+  });
+
+  it("should keep the channel of a value that changes to a valve", async () => {
+    const channel = await createChannel();
+    const { key } = await renderSelected({
+      n1: Schematic.Node.createConfig({
+        variant: "value",
+        label: { label: "Pressure" },
+        channel,
+      }),
+    });
+    await pickSymbol("Ball");
+    await screen.findByText(VALUE_LOSS);
+    fireEvent.click(findLastButton("Change"));
+    await waitFor(async () =>
+      expect((await retrieveConfigs(key)).n1).toMatchObject({
+        variant: "symbol",
+        spec: { type: "builtin", name: "ball_valve" },
+        states: [{ key: "active", source: { type: "channel", key: channel } }],
+      }),
+    );
+  });
+
+  it("should not count a binding as lost when the new item keeps its channel", async () => {
+    const channel = await createChannel();
+    const { key } = await renderSelected({
+      n1: createValveNode({
+        states: [{ key: "active", source: { type: "channel", key: channel } }],
+      }),
+    });
+    await pickSymbol("Value");
+    await screen.findByText(VALVE_LOSS);
+    expect(screen.queryByText(VALVE_TO_VALUE_LOSS)).toBeNull();
+    fireEvent.click(findLastButton("Change"));
+    await waitFor(async () =>
+      expect((await retrieveConfigs(key)).n1).toMatchObject({
+        variant: "value",
+        channel,
+      }),
+    );
   });
 
   it("should show the form of the new item after the change", async () => {

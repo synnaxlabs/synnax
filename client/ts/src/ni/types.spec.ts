@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { z } from "zod";
 
 import { ni } from "@/ni";
 
@@ -35,7 +36,6 @@ describe("minMaxValZ", () => {
   it.each(["minVal", "maxVal"])("should reject the replaced %s key", (key) => {
     const result = ni.aiVoltageChannelZ.safeParse({
       type: "ai_voltage",
-      device: "dev",
       port: 0,
       [key]: 5,
     });
@@ -55,13 +55,58 @@ describe("minMaxValZ", () => {
     ).toBe(false);
   });
 
-  it("should accept a range", () => {
+  it("should accept a range on a channel with no device", () => {
     const ch = ni.aiVoltageChannelZ.parse({
       type: "ai_voltage",
-      device: "dev",
       port: 0,
       range: { lower: -10, upper: 10 },
     });
     expect(ch.range).toEqual({ lower: -10, upper: 10 });
+    expect(ch.device).toBeUndefined();
+  });
+});
+
+describe("schema types", () => {
+  it("should infer the record type from a schema", () => {
+    expectTypeOf<
+      z.infer<typeof ni.aiVoltageChannelZ>
+    >().toEqualTypeOf<ni.AIVoltageChannel>();
+    expectTypeOf<z.infer<typeof ni.unitsZ>>().toEqualTypeOf<ni.Units>();
+  });
+
+  it("should keep the types of derived schemas", () => {
+    const picked = ni.aiVoltageChannelZ.pick({ key: true, port: true });
+    expect(Object.keys(picked.shape)).toEqual(["key", "port"]);
+    expectTypeOf<z.infer<typeof picked>>().toEqualTypeOf<
+      Pick<ni.AIVoltageChannel, "key" | "port">
+    >();
+    const partial = ni.aiVoltageChannelZ.partial();
+    expect(partial.safeParse({}).success).toBe(true);
+    expectTypeOf<z.infer<typeof partial>>().toEqualTypeOf<
+      Partial<ni.AIVoltageChannel>
+    >();
+    const extended = ni.aiVoltageChannelZ.extend({ units: ni.unitsZ });
+    type Extended = ni.AIVoltageChannel & { units: ni.Units };
+    expect(extended.shape.units).toBe(ni.unitsZ);
+    expectTypeOf<z.infer<typeof extended>>().toExtend<Extended>();
+    expectTypeOf<Extended>().toExtend<z.infer<typeof extended>>();
+    expectTypeOf<z.input<typeof ni.aiVoltageChannelZ>["port"]>().toEqualTypeOf<
+      number | undefined
+    >();
+  });
+
+  it("should type the data of a safe parse as the record", () => {
+    const result = ni.aiVoltageChannelZ.safeParse({});
+    if (result.success)
+      expectTypeOf(result.data).toEqualTypeOf<z.infer<typeof ni.aiVoltageChannelZ>>();
+    expectTypeOf(ni.aiVoltageChannelZ.shape.type.value).toEqualTypeOf<"ai_voltage">();
+  });
+
+  it("should keep the variants of a union schema", () => {
+    expectTypeOf<z.infer<typeof ni.scaleZ>>().toEqualTypeOf<ni.Scale>();
+    expectTypeOf<z.infer<typeof ni.aiChannelZ>>().toEqualTypeOf<ni.AIChannel>();
+    expectTypeOf<
+      z.infer<(typeof ni.scaleZ.options)[number]>["type"]
+    >().toEqualTypeOf<ni.ScaleType>();
   });
 });

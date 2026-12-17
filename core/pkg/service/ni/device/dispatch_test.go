@@ -16,12 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/query"
@@ -31,15 +26,15 @@ import (
 
 var _ = Describe("Dispatch", func() {
 	var (
-		stat *status.Service
-		svc  *device.Service
-		dev  device.Device
+		env *racktestutil.Services
+		svc *device.Service
+		dev device.Device
 	)
 	set := func(path []string, value any) device.Action {
 		return device.NewSetAction(device.SetPayload{Path: path, Value: value})
 	}
 	dispatch := func(ctx context.Context, key device.Key, acts ...device.Action) error {
-		return db.WithTx(ctx, func(tx gorp.Tx) error {
+		return env.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, key, acts...)
 		})
 	}
@@ -49,41 +44,29 @@ var _ = Describe("Dispatch", func() {
 		Expect(svc.NewRetrieve().
 			Where(device.MatchKeys(dev.Key)).
 			Entry(&d).
-			Exec(ctx, db)).To(Succeed())
+			Exec(ctx, env.DB)).To(Succeed())
 		return d
 	}
 	// Dispatch commits on its own, so the device commits too and is deleted after each
 	// spec.
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env = racktestutil.OpenServices(ctx)
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
-			DB:     db,
-			Status: stat,
+			DB:     env.DB,
+			Status: env.Status,
 		}))
 		dev = device.Device{
-			Rack:         rackSvc.EmbeddedKey,
+			Rack:         env.Rack.EmbeddedKey,
 			Name:         "PXI-6255",
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Delete(ctx, dev.Key)
 			})).To(Succeed())
 		})
@@ -96,10 +79,10 @@ var _ = Describe("Dispatch", func() {
 			dispatch(ctx, dev.Key, set([]string{"name"}, "Thermocouples")),
 		).To(Succeed())
 		var s device.Status
-		Expect(stat.NewRetrieve[device.StatusDetails]().
+		Expect(env.Status.NewRetrieve[device.StatusDetails]().
 			Where(status.MatchOwners[device.StatusDetails](dev.ResourceID())).
 			Entry(&s).
-			Exec(ctx, db)).To(Succeed())
+			Exec(ctx, env.DB)).To(Succeed())
 		Expect(s.Name).To(Equal("Thermocouples"))
 	})
 

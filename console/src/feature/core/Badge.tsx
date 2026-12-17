@@ -15,10 +15,11 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Synnax, User as PUser } from "@synnaxlabs/pluto";
-import { location, primitive, TimeSpan } from "@synnaxlabs/x";
+import { location, primitive, TimeSpan, url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Clipboard } from "@/platform/clipboard";
@@ -27,6 +28,7 @@ import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
 import { User } from "@/platform/user";
+import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
 interface SummaryProps {
@@ -44,9 +46,9 @@ const Summary = ({ status }: SummaryProps): ReactElement => {
         {name}
       </Text.Text>
       {primitive.isNonZero(description) && (
-        <Text.Text level="small" color={9}>
+        <Status.Description level="small" color={9}>
           {description}
-        </Text.Text>
+        </Status.Description>
       )}
     </Flex.Box>
   );
@@ -59,7 +61,7 @@ const Content = (): ReactElement => {
   const core = Session.Core.useSelectSelected();
   const copy = Clipboard.useCopy();
   const openConnect = Core.useConnectModal();
-  const handleLogout = Core.useLogout();
+  const handleLogout = Core.useLogOut();
   const { close } = Dialog.useContext();
   const degraded =
     variant === "loading" || variant === "warning" || variant === "error";
@@ -67,7 +69,8 @@ const Content = (): ReactElement => {
     ? "ahead of"
     : "behind";
   const copyAddress = (): void => {
-    if (core != null) copy(`${core.host}:${core.port}`, "Core address", core.name);
+    if (core != null)
+      copy(url.formatAddress(core.host, core.port), "Core address", core.name);
   };
   // a pinned dev Console logs in to its pinned Core, which would undo an edit
   const editable =
@@ -132,7 +135,7 @@ const Content = (): ReactElement => {
         {degraded && <Connection.RetrySchedule details={details} />}
         {details.nodeVersion != null && (
           <Text.Text level="small" color={9}>
-            {`Core v${details.nodeVersion}`}
+            {`Core ${Version.format(details.nodeVersion)}`}
           </Text.Text>
         )}
         {details.nodeVersion != null && <License.Summary />}
@@ -172,6 +175,16 @@ const Content = (): ReactElement => {
   );
 };
 
+/**
+ * The Core menu: the connected Core, the logged-in user, and Log out. Render it inside
+ * a Dialog.Frame, whose trigger opens it.
+ */
+export const Menu = (): ReactElement => (
+  <Dialog.Dialog bordered borderColor={7} className={CSS.BE("core-badge", "dialog")}>
+    <Content />
+  </Dialog.Dialog>
+);
+
 export const Badge = (): ReactElement => {
   const status = Synnax.useConnectionStatus();
   const { variant } = status;
@@ -200,13 +213,7 @@ export const Badge = (): ReactElement => {
           <Connection.Indicator />
         </Dialog.Trigger>
       </Tooltip.Dialog>
-      <Dialog.Dialog
-        bordered
-        borderColor={7}
-        className={CSS.BE("core-badge", "dialog")}
-      >
-        <Content />
-      </Dialog.Dialog>
+      <Menu />
     </Dialog.Frame>
   );
 };

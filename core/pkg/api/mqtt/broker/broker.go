@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.mqtt.broker")
+	v := validate.New()
 	v.NotNil("broker", c.Broker)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -84,6 +84,45 @@ type (
 		Brokers []broker.Broker `json:"brokers" msgpack:"brokers"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Brokers, func(e broker.Broker, _ int) resource.ID {
+		return broker.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the MQTT brokers of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, broker.Key] {
+	return bind.Replay[CreateResponse, broker.Key]{
+		Index: s.cfg.Broker.Idempotency(),
+		Keys: func(res CreateResponse) []broker.Key {
+			return lo.Map(
+				res.Brokers,
+				func(e broker.Broker, _ int) broker.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[broker.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Broker.NewRetrieve().
+				Where(broker.MatchKeys(rec.Keys...)).
+				Entries(&res.Brokers).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Brokers {
+				res.Brokers[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create stores the given brokers.
 func (s *Service) Create(
@@ -150,7 +189,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.cfg.Broker.NewRetrieve().Entries(&res.Brokers))
 	if err != nil {
 		return RetrieveResponse{}, err

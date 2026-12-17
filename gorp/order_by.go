@@ -38,27 +38,26 @@ type OrderQuery[K Key, E Entry[K]] interface {
 	// an entry read at the key still holds the value the walk found it at. It takes
 	// batch keys from the index at a time, or every key at once when batch is 0. When
 	// keys is bounded, the walk yields only its keys.
-	walk(keys keyset.Set[K], batch int) iter.Seq2[K, func(e *E) bool]
+	walk(keys keyset.Set[K], batch int) iter.Seq2[K, func(e E) bool]
 	// sort orders entries by the values they hold now, in the walk direction, and drops
 	// each entry that is not strictly past the walk's cursor.
 	sort(entries []E) []E
 }
 
 // SortedQuery is the handle returned by SortedIndex.Ordered. Pass it to
-// Retrieve.OrderBy to drive an ordered walk; chain After to set a
-// resume cursor for pagination.
+// Retrieve.OrderBy to drive an ordered walk; chain After to set a resume cursor for
+// pagination.
 type SortedQuery[K Key, E Entry[K], V cmp.Ordered] struct {
 	// sorted is the index being walked.
 	sorted *SortedIndex[K, E, V]
-	// dir is the walk direction.
-	dir Direction
+	dir    Direction
 	// after is the resume cursor for paginated walks. Nil starts the walk at the first
 	// entry.
 	after *index.Entry[K, V]
 }
 
-// Ordered constructs a SortedQuery for an ordered walk of the index in the
-// given direction. The returned handle is passed to Retrieve.OrderBy.
+// Ordered constructs a SortedQuery for an ordered walk of the index in the given
+// direction. The returned handle is passed to Retrieve.OrderBy.
 func (s *SortedIndex[K, E, V]) Ordered(dir Direction) SortedQuery[K, E, V] {
 	return SortedQuery[K, E, V]{sorted: s, dir: dir}
 }
@@ -79,12 +78,12 @@ func (q SortedQuery[K, E, V]) After(value V, key K) SortedQuery[K, E, V] {
 func (q SortedQuery[K, E, V]) walk(
 	keys keyset.Set[K],
 	batch int,
-) iter.Seq2[K, func(e *E) bool] {
+) iter.Seq2[K, func(e E) bool] {
 	desc := q.dir == DirectionDesc
-	return func(yield func(K, func(e *E) bool) bool) {
+	return func(yield func(K, func(e E) bool) bool) {
 		emit := func(entries []index.Entry[K, V]) bool {
 			for _, entry := range entries {
-				holds := func(e *E) bool {
+				holds := func(e E) bool {
 					return cmp.Compare(q.sorted.extract(e), entry.Value) == 0
 				}
 				if !yield(entry.Key, holds) {
@@ -124,16 +123,16 @@ func (q SortedQuery[K, E, V]) sort(entries []E) []E {
 		}
 		return c
 	}
-	at := func(e *E) index.Entry[K, V] {
-		return index.Entry[K, V]{Key: (*e).GorpKey(), Value: q.sorted.extract(e)}
+	at := func(e E) index.Entry[K, V] {
+		return index.Entry[K, V]{Key: e.GorpKey(), Value: q.sorted.extract(e)}
 	}
-	slices.SortFunc(entries, func(a, b E) int { return compare(at(&a), at(&b)) })
+	slices.SortFunc(entries, func(a, b E) int { return compare(at(a), at(b)) })
 	if q.after == nil {
 		return entries
 	}
 	past := slices.IndexFunc(
 		entries,
-		func(e E) bool { return compare(at(&e), *q.after) > 0 },
+		func(e E) bool { return compare(at(e), *q.after) > 0 },
 	)
 	if past == -1 {
 		return entries[:0]

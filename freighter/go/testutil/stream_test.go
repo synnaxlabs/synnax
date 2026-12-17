@@ -129,26 +129,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			srv, dialer := testutil.NewStreamPair[testutil.Request, testutil.Response]()
 			errEnded := errors.New("session ended")
 			endSession := make(chan struct{})
-			srv.Use(freighter.MiddlewareFunc(func(
-				ctx freighter.Context,
-				next freighter.Next,
-			) (freighter.Context, error) {
-				dCtx, cancel := context.WithCancelCause(ctx.Context)
-				defer cancel(nil)
-				go func() {
-					select {
-					case <-endSession:
-						cancel(errEnded)
-					case <-dCtx.Done():
-					}
-				}()
-				ctx.Context = dCtx
-				oCtx, err := next(ctx)
-				if cause := context.Cause(dCtx); errors.Is(cause, errEnded) {
-					return oCtx, cause
-				}
-				return oCtx, err
-			}))
+			srv.Use(testutil.CancelOnClose(endSession, errEnded))
 			handlerEntered := make(chan error, 1)
 			received := make(chan error, 1)
 			srv.BindHandler(func(

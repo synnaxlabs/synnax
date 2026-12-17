@@ -34,7 +34,7 @@ func (s Secret) EncodeOrc(w *orc.Writer) error {
 		if err := v.Base.EncodeOrc(w); err != nil {
 			return err
 		}
-		w.String(v.FileName)
+		w.String(v.Filename)
 		w.Uint32(uint32(v.Rack))
 	default:
 		return errors.Newf("Secret: nil or unknown variant %T", s.Variant)
@@ -72,7 +72,7 @@ func (s *Secret) DecodeOrc(r *orc.Reader) error {
 		if err := v.Base.DecodeOrc(r); err != nil {
 			return err
 		}
-		if v.FileName, err = r.String(); err != nil {
+		if v.Filename, err = r.String(); err != nil {
 			return err
 		}
 		{

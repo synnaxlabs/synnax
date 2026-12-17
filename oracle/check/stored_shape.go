@@ -91,6 +91,9 @@ func (s shapes) ref(at string, old, next resolution.TypeRef) string {
 		(old.ArraySize != nil && *old.ArraySize != *next.ArraySize) {
 		return at + ": changes its array size"
 	}
+	if sameStringBytes(oldType, newType) {
+		return ""
+	}
 	if oldKind, newKind := kind(oldType), kind(newType); oldKind != newKind {
 		return fmt.Sprintf("%s: changes from %s to %s", at, oldKind, newKind)
 	}
@@ -109,7 +112,7 @@ func (s shapes) ref(at string, old, next resolution.TypeRef) string {
 			instanceFields(newType, next, s.next),
 		)
 	case resolution.EnumForm:
-		return enumMembers(at, o, resolution.MustForm[resolution.EnumForm](newType))
+		return enumMembers(at, o, newType)
 	case resolution.UnionForm:
 		return s.union(at, oldType, newType)
 	case resolution.BuiltinGenericForm:
@@ -257,6 +260,16 @@ func (s shapes) union(at string, oldType, newType resolution.Type) string {
 	return ""
 }
 
+// sameStringBytes reports whether a string field becomes an enum with @unknown drop.
+// Both store a string, and the enum's reader drops a stored value that no member has.
+func sameStringBytes(old, next resolution.Type) bool {
+	if prim, ok := old.Form.(resolution.PrimitiveForm); !ok || prim.Name != "string" {
+		return false
+	}
+	form, ok := next.Form.(resolution.EnumForm)
+	return ok && !form.IsIntEnum && resolution.DropsUnknown(next)
+}
+
 // kind names the form of t, or the type itself for a primitive or a built-in generic.
 func kind(t resolution.Type) string {
 	switch t.Form.(type) {
@@ -304,17 +317,23 @@ func refKey(ref resolution.TypeRef) string {
 	return b.String()
 }
 
-// enumMembers requires every old member in next with the same value. Stored data holds
-// member values, so a new member leaves old data readable.
-func enumMembers(at string, old, next resolution.EnumForm) string {
+// enumMembers requires every old member in next with the same value, unless next marks
+// the member @removed. Stored data holds member values, so a new member leaves old data
+// readable.
+func enumMembers(at string, old resolution.EnumForm, nextType resolution.Type) string {
+	next := resolution.MustForm[resolution.EnumForm](nextType)
 	if old.IsIntEnum != next.IsIntEnum {
 		return at + ": changes between int and string members"
 	}
+	removed := resolution.RemovedMembers(nextType)
 	for _, ov := range old.Values {
 		i := slices.IndexFunc(next.Values, func(v resolution.EnumValue) bool {
 			return v.Name == ov.Name
 		})
 		if i < 0 {
+			if _, ok := removed[ov.Name]; ok {
+				continue
+			}
 			return fmt.Sprintf("%s: member %s removed", at, ov.Name)
 		}
 		if next.Values[i].Value != ov.Value {

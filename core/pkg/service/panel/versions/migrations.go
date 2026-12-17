@@ -45,11 +45,12 @@ var Migrations = []gorp.Migration{
 	v5.Migration,
 	v5.NameMigration,
 	v6.Migration,
+	v6.RangeAliasTabsMigration,
 }
 
 // CompositionMigrations returns the migrations the service layer runs after every
 // service table is open. They write each panel they create to table.
-func CompositionMigrations(table *gorp.Table[Key, Panel]) []gorp.Migration {
+func CompositionMigrations(table *gorp.Table[Key, *Panel]) []gorp.Migration {
 	return v0.CompositionMigrations(
 		func(ctx context.Context, tx gorp.Tx, project resource.ID, old v0.Panel) error {
 			p, err := migratePanel(ctx, old)
@@ -61,7 +62,7 @@ func CompositionMigrations(table *gorp.Table[Key, Panel]) []gorp.Migration {
 				return err
 			}
 			p.Project = &owner
-			return table.NewUncheckedWriter(tx).Set(ctx, p)
+			return table.NewUncheckedWriter(tx).Set(ctx, &p)
 		},
 	)
 }

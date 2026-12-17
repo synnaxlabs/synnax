@@ -81,24 +81,19 @@ describe("border", () => {
 
   describe("crudeZ", () => {
     it("should accept every supported input form", () => {
-      expect(() => border.crudeRadiusZ.parse(5)).not.toThrow();
-      expect(() => border.crudeRadiusZ.parse({ x: 1, y: 2 })).not.toThrow();
-      expect(() =>
-        border.crudeRadiusZ.parse({
-          topLeft: 1,
-          topRight: 2,
-          bottomLeft: 3,
-          bottomRight: 4,
-        }),
-      ).not.toThrow();
-      expect(() =>
-        border.crudeRadiusZ.parse({
+      const inputs = [
+        5,
+        { x: 1, y: 2 },
+        { topLeft: 1, topRight: 2, bottomLeft: 3, bottomRight: 4 },
+        {
           topLeft: { x: 1, y: 1 },
           topRight: { x: 2, y: 2 },
           bottomLeft: { x: 3, y: 3 },
           bottomRight: { x: 4, y: 4 },
-        }),
-      ).not.toThrow();
+        },
+      ];
+      for (const input of inputs)
+        expect(border.crudeRadiusZ.parse(input)).toEqual(input);
     });
 
     it("should reject inputs missing required corners", () => {

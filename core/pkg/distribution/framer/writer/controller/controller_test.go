@@ -66,7 +66,7 @@ var _ = Describe("Control", func() {
 					g, t := MustSucceed2(c.OpenGate(cfg))
 					Expect(t.Occurred()).To(BeTrue())
 					Expect(t.IsAcquire()).To(BeTrue())
-					Expect(g).ToNot(BeNil())
+					Expect(g.Authorized()).To(BeTrue())
 					Expect(t.To.Authority).To(Equal(control.AuthorityAbsolute))
 					Expect(t.To.Subject.Key).To(Equal("test"))
 					Expect(t.To.Subject.Name).To(Equal("test"))
@@ -80,7 +80,7 @@ var _ = Describe("Control", func() {
 					cfg1.TimeRange = telem.NewRangeSeconds(1, 5)
 					cfg1.Subject.Key = "test1"
 					g1, t1 := MustSucceed2(c.OpenGate(cfg1))
-					Expect(g1).ToNot(BeNil())
+					Expect(g1.Authorized()).To(BeTrue())
 					Expect(t1.IsAcquire()).To(BeTrue())
 
 					By("Not creating a new region when the time range is identical")
@@ -88,7 +88,7 @@ var _ = Describe("Control", func() {
 					cfg2.TimeRange = telem.NewRangeSeconds(1, 5)
 					cfg2.Subject.Key = "test2"
 					g2, t2 := MustSucceed2(c.OpenGate(cfg2))
-					Expect(g2).ToNot(BeNil())
+					Expect(g2.Authorized()).To(BeFalse())
 					Expect(t2.Occurred()).To(BeFalse())
 
 					By("Not creating a new region when the time ranges overlap")
@@ -96,7 +96,7 @@ var _ = Describe("Control", func() {
 					cfg3.TimeRange = telem.NewRangeSeconds(1, 10)
 					cfg3.Subject.Key = "test3"
 					g3, t3 := MustSucceed2(c.OpenGate(cfg3))
-					Expect(g3).ToNot(BeNil())
+					Expect(g3.Authorized()).To(BeFalse())
 					Expect(t3.Occurred()).To(BeFalse())
 				},
 			)
@@ -108,14 +108,14 @@ var _ = Describe("Control", func() {
 					cfg1.TimeRange = telem.NewRangeSeconds(1, 5)
 					cfg1.Subject.Key = "test1"
 					g1, t1 := MustSucceed2(c.OpenGate(cfg1))
-					Expect(g1).ToNot(BeNil())
+					Expect(g1.Authorized()).To(BeTrue())
 					Expect(t1.IsAcquire()).To(BeTrue())
 
 					cfg2 := baseConfig()
 					cfg2.TimeRange = telem.NewRangeSeconds(5, 10)
 					cfg2.Subject.Key = "test2"
 					g2, t2 := MustSucceed2(c.OpenGate(cfg2))
-					Expect(g2).ToNot(BeNil())
+					Expect(g2.Authorized()).To(BeTrue())
 					Expect(t2.IsAcquire()).To(BeTrue())
 
 					cfg3 := baseConfig()
@@ -136,9 +136,9 @@ var _ = Describe("Control", func() {
 					cfg := baseConfig()
 					g, t := MustSucceed2(c.OpenGate(cfg))
 					Expect(t.Occurred()).To(BeTrue())
-					Expect(g).ToNot(BeNil())
+					Expect(g.Authorized()).To(BeTrue())
 					g, t, err := c.OpenGate(cfg)
-					Expect(err).To(MatchError(validate.ErrValidation))
+					Expect(err).To(MatchError(control.ErrSubjectTaken))
 					Expect(
 						err,
 					).To(MatchError(ContainSubstring("control subject [test]<test> is already registered in the region")))
@@ -250,7 +250,7 @@ var _ = Describe("Control", func() {
 					g, t := MustSucceed2(c.OpenGate(cfg))
 					Expect(t.Occurred()).To(BeTrue())
 					Expect(t.IsAcquire()).To(BeTrue())
-					Expect(g).ToNot(BeNil())
+					Expect(g.Authorized()).To(BeTrue())
 				})
 
 				It(
@@ -261,7 +261,7 @@ var _ = Describe("Control", func() {
 						cfg1.Authority = control.AuthorityAbsolute
 						g1, t := MustSucceed2(c.OpenGate(cfg1))
 						Expect(t.Occurred()).To(BeTrue())
-						Expect(g1).ToNot(BeNil())
+						Expect(g1.Authorized()).To(BeTrue())
 
 						cfg2 := baseConfig()
 						cfg2.Subject.Key = "g2"
@@ -383,7 +383,6 @@ var _ = Describe("Control", func() {
 							cfg2.Subject.Key = "g2"
 							cfg2.Authority = control.AuthorityAbsolute
 							g2, t := MustSucceed2(c.OpenGate(cfg2))
-							Expect(t.Occurred()).To(BeFalse())
 							Expect(t.Occurred()).To(BeFalse())
 
 							Expect(g1.Authorized()).To(BeTrue())
@@ -1000,7 +999,7 @@ var _ = Describe("Control", func() {
 				g, t := MustSucceed2(c.OpenGate(cfg1))
 				Expect(t.Occurred()).To(BeTrue())
 				Expect(t.IsAcquire()).To(BeTrue())
-				Expect(g).ToNot(BeNil())
+				Expect(g.Authorized()).To(BeTrue())
 				lead := c.LeadingState()
 				Expect(lead).ToNot(BeNil())
 				Expect(

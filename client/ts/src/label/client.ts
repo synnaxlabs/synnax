@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, zod } from "@synnaxlabs/x";
-import z from "zod";
+import { array, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { createOf, encode, reduceAll } from "@/label/actions";
@@ -18,6 +18,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/label/actions.gen";
 import {
   type Key,
@@ -39,6 +40,7 @@ import {
   shortcutZ,
 } from "@/label/where.gen";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_label_action_set";
 export const DELETE_CHANNEL_NAME = "sy_label_delete";
@@ -48,10 +50,7 @@ const createResZ = z.object({ labels: labelZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 /** Names one label. */
 export type RetrieveSingleParams = { key: Key };
@@ -85,9 +84,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     const dispatcher = new actions.Controller<Key, Label, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/label/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
@@ -140,6 +137,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     return isMany ? res.labels : res.labels[0];
   }
 
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
+  }
+
   /**
    * Applies actions to the cached label and sends them to the Core.
    * @throws {NotCachedError} if the label is not cached, before any change.
@@ -159,29 +160,22 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/label/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/label/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Label[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Label>> {
     const res = await this.cfg.unary.send(
       "/label/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.labels;
+    return { records: res.labels, seq: res.seq };
   }
 }

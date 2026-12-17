@@ -80,6 +80,10 @@ func (r refInfo) Detaches() bool {
 	return r.OnDelete == "Detach" || (r.OnDelete == "Weak" && r.HoldsNone())
 }
 
+// Drops reports whether the reference gets a Drop where an array or a map holds its
+// field: a Restrict reference, whose holder a delete can drop in place of failing.
+func (r refInfo) Drops() bool { return r.OnDelete == "Restrict" }
+
 // ZeroOperand returns Zero in a form that can follow == in Go.
 func (r refInfo) ZeroOperand() string {
 	if strings.HasSuffix(r.Zero, "{}") {
@@ -219,7 +223,8 @@ var singleRefExpressions = set.New("on_delete", "kind", "direction")
 var flagRefExpressions = set.New("unique", "acyclic")
 
 // extractRef returns the reference that field of typ holds. inElem is true when a
-// detach can drop the array element or map entry that holds field.
+// detach can drop the array element or map entry that holds field, or reset the union
+// that holds it to its default.
 func extractRef(
 	typ resolution.Type,
 	field resolution.Field,

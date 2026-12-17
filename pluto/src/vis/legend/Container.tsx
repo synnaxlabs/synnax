@@ -49,6 +49,7 @@ export const Container = ({
     initialValue: initial,
   });
   const positionRef = useRef<sticky.XY>(position);
+  const latestRef = useSyncedRef(position);
   const disabledRef = useSyncedRef(draggable === false);
   const ref = useRef<HTMLDivElement | null>(null);
 
@@ -85,9 +86,9 @@ export const Container = ({
 
   const handleCursorDragStart = Cursor.useDrag({
     onStart: () => {
-      // When we start dragging, we need to re-calculate the sticky position of the
-      // element based on the new dimensions of the parent. This removes strange
-      // 'jumping' behavior when starting to drag.
+      positionRef.current = latestRef.current;
+      // Recompute the sticky position from the new size of the parent, or the element
+      // jumps when the drag starts.
       if (ref.current == null || ref.current.parentElement == null) return;
       positionRef.current = {
         ...sticky.toDecimal({
@@ -103,11 +104,6 @@ export const Container = ({
       if (disabledRef.current) return;
       const pos = calculatePosition(box);
       if (pos !== null) setPosition(pos);
-    },
-    onEnd: (box: box.Box) => {
-      if (disabledRef.current) return;
-      const pos = calculatePosition(box);
-      if (pos !== null) positionRef.current = pos;
     },
   });
 

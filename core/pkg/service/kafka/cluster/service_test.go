@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -91,7 +92,7 @@ var _ = Describe("Service", func() {
 		)).To(Succeed())
 	})
 
-	createRack := func(ctx context.Context, integrations ...string) rack.Key {
+	createRack := func(ctx context.Context, integrations ...rack.Integration) rack.Key {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Other", Integrations: integrations}
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
@@ -127,7 +128,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Cluster password file"},
-			FileName: "password.txt",
+			Filename: "password.txt",
 			Rack:     r,
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, nil)).To(Succeed())
@@ -145,9 +146,9 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name:            "Cluster CA",
-			CertificatePath: "/certs/ca.pem",
-			Rack:            r,
+			Name: "Cluster CA",
+			Path: "/certs/ca.pem",
+			Rack: r,
 		}
 		if privateKey {
 			f.PrivateKeyFile = new("client.pem")
@@ -255,6 +256,17 @@ var _ = Describe("Service", func() {
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Rack).To(BeIdenticalTo(rackSvc))
 			Expect(cfg.Validate()).To(Succeed())
+		})
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[cluster.Key]{
+				Keys: []cluster.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 		})
 	})
 
@@ -628,10 +640,10 @@ var _ = Describe("Service", func() {
 			changed := make(chan cluster.Cluster, 1)
 			DeferCleanup(svc.Observe().OnChange(func(
 				_ context.Context,
-				r gorp.TxReader[cluster.Key, cluster.Cluster],
+				r gorp.TxReader[cluster.Key, *cluster.Cluster],
 			) {
 				for ch := range r {
-					changed <- ch.Value
+					changed <- *ch.Value
 				}
 			}))
 			c := create(ctx)
@@ -799,31 +811,13 @@ var _ = Describe("Service", func() {
 			})
 		}
 
-		DescribeTable(
-			"Should walk the clusters by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, cluster.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"clusters",
+			cluster.OrderByName,
+			func(dir gorp.Direction) cluster.Order {
+				return cluster.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := cluster.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 
 		DescribeTable(
@@ -900,4 +894,35 @@ var _ = Describe("Service", func() {
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"cluster",
+		func() racktestutil.Groups[cluster.Key, cluster.Action] {
+			return racktestutil.Groups[cluster.Key, cluster.Action]{
+				Tx:           tx,
+				Racks:        rackSvc,
+				Integrations: []rack.Integration{cluster.Integration},
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (cluster.Key, rack.Key, error) {
+					e := newCluster()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) cluster.Action {
+					return cluster.NewSetAction(
+						cluster.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key cluster.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

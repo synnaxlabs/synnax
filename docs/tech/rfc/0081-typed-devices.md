@@ -156,6 +156,8 @@ one shared behavior, and it stays in the status service (§4.2).
 | Serial      | `serial.Port`      | `serial_port`      | connected  |
 | TCP         | `tcp.Server`       | `tcp_server`       | connected  |
 | UDP         | `udp.Socket`       | `udp_socket`       | connected  |
+| CAN         | `can.Bus`          | `can_bus`          | connected  |
+| WebSocket   | `websocket.Server` | `websocket_server` | connected  |
 
 An `ni.Device` is a module in a chassis or a standalone USB or PCIe device; the two
 differ only in whether `chassis` is set. A chassis carries identity only: no task
@@ -171,6 +173,9 @@ struct carries `@create`, `@retrieve`, `@go marshal`, `@go migrate`, and
 `@ref kind place` and `@ref on_delete restrict`, `name string` with `@filter` and
 `@search`, and a `status` of its own `Status` type with `@go marshal omit`. A base
 struct would carry nothing else, so the three fields repeat.
+
+_(Amended by [RFC 0120](0120-channel-storage-and-time.md) §4.9: a device name follows
+the channel name rule of RFC 0119 and is unique across device types.)_
 
 Gorp names a table by its Go type, so each resource sets `CustomTypeName`. Otherwise
 `ni.Device` shares a table with the legacy `Device`.
@@ -222,18 +227,21 @@ because a binding does work that a delete would break. A loose reference is
 `@ref on_delete detach`, as for groups, labels, log channels (`log.oracle:44`), and the
 PagerDuty alert status (`pagerduty.oracle:26`).
 
+_(Amended by [RFC 0120](0120-channel-storage-and-time.md) §4.9: no typed device stores
+an index key, and a channel appears once across the port maps of a device.)_
+
 Field groups per make:
 
 - **LabJack**: identity `rack`, `serial`, `model`, `connection` (USB, Ethernet, Wi-Fi);
   configuration `name`, `identifier`, `read_index`, `write_state_index`, `ports`.
   `ports` is a union on `model` with its port maps; the T7's `AIN48`-`AIN127` need its
   `mux80_attached`. `model` never changes.
-- **EtherCAT master**: identity `interface`, `network_name`, `slaves Slave.Key[]` in bus
-  order.
-- **EtherCAT slave**: identity `serial`, `vendor_id`, `product_code`, `revision`,
-  `master Master.Key`, `pdos`, `op_modes`, `switched_at`; configuration `identifier`,
-  `disabled`, `op_mode`, `startup_parameters`, `read_index`, `write_state_index`, input
-  and output channel maps.
+- **EtherCAT master**: identity `rack`, `interface`, `network_name`,
+  `slaves Slave.Key[]` in bus order.
+- **EtherCAT slave**: identity `rack`, `serial`, `vendor_id`, `product_code`,
+  `revision`, `master Master.Key`, `pdos`, `op_modes`, `switched_at`; configuration
+  `identifier`, `disabled`, `op_mode`, `startup_parameters`, `read_index`,
+  `write_state_index`, input and output channel maps.
 - **OPC UA server**: identity `rack`, `name`, and `connection` (`auth`, `security`, and
   nested `server_trust` unions); configuration `reads`, `writes`, and `unresolved`, the
   parked `ns=` bindings (§4.8). Each `unresolved` entry is a union: a `read` with its
@@ -262,11 +270,19 @@ Field groups per make:
 - **TCP server**: `address net.Endpoint`; TCP has no default port.
 - **UDP socket**: `local net.BindAddress`, `remote net.Endpoint?`. Absent replaces the
   `""` and `0` sentinels. The writer refuses an absent `local.port` with no `remote`.
-- **Serial port, TCP server, UDP socket**: also `reads map<string, bus.ReadChannels>`,
-  keyed `<entry>#<message>`. It holds the channels that a read task deploy made, which
-  the next deploy reuses. Each channel key in it is `@ref direction write`,
-  `@ref kind use`, and `@ref on_delete detach`: a delete drops its entry, and the next
-  deploy makes a new channel.
+- **CAN bus**: `interface`, the name of the network interface that the Driver opens,
+  such as SocketCAN's `can0`, and `backend`, `bitrate`, `fd?`, and `listen_only`:
+  today's `can.Properties` without `port`. `rack` names the Driver that opens it.
+- **WebSocket server**: `transport` (a shared `tls.Transport`: `wss://` over TLS,
+  `ws://` in plain text), `address` (a shared `net.Address`; an absent port takes 443
+  over TLS and 80 in plain text), `path`, `query`, and `headers` (the `x/http` types),
+  `auth` (the shared `http_auth.Auth`, as `http.Server` holds it), and
+  `max_message_size` (RFC 0131 §3.1).
+- **Serial port, TCP server, UDP socket, CAN bus, WebSocket server**: also
+  `reads map<string, bus.ReadChannels>`, keyed `<entry>#<message>`. It holds the
+  channels that a read task deploy made, which the next deploy reuses. Each channel key
+  in it is `@ref direction write`, `@ref kind use`, and `@ref on_delete detach`: a
+  delete drops its entry, and the next deploy makes a new channel.
 - **`net.Endpoint` and `net.BindAddress`**: new `x/net` types. `Endpoint` is a
   `net.Address` with a required `port`. `BindAddress` has an optional `host` that only
   takes an IP address, and an optional `port`; an absent `host` binds every interface.
@@ -342,11 +358,12 @@ connects. Each entry of `reads`, `writes`, and `unresolved` has a string `key`, 
 channel key, which `@validate unique channel` keeps unique. Validation refuses an entry
 whose `key` is not its `channel`, so a `patch.Set` on `channel` alone fails. For each
 resolved binding, the scan task sends one dispatch with a `resolve` action that holds
-`key`, `from`, and `node`. `Apply` moves the parked binding with `key` to `node`, into
-`reads` when the entry is a `read` and into `writes` when it is a `write`. It does
-nothing when no parked binding has `key`, or when the parked node is no longer `from`,
-so a user edit made after the scan read the binding survives. It refuses the action when
-the target list already has `key`. The binding then stays parked, the scan task sets a
+`key`, `from`, `node`, and the `endpoint` it connected to. `Apply` moves the parked
+binding with `key` to `node`, into `reads` when the entry is a `read` and into `writes`
+when it is a `write`. It does nothing when no parked binding has `key`, when the parked
+node is no longer `from`, or when the endpoint of the server is no longer `endpoint`, so
+a user edit made after the scan read the server survives. It refuses the action when the
+target list already has `key`. The binding then stays parked, the scan task sets a
 warning status, and the other bindings still resolve, since each has its own dispatch.
 These fields are in the configuration group, so the scan task and the user both write
 them. Clients write a keyed list one entry at a time, with `patch.Insert`,
@@ -414,9 +431,9 @@ Clients expose one namespace per resource: `client.ni.devices`, `client.ni.chass
 `client.mqtt.brokers`, `client.kafka.clusters`, `client.sift.environments`,
 `client.serial.ports`, `client.tcp.servers`, `client.udp.sockets`. Retrieve returns the
 typed struct, and `rename(key, name)` dispatches one `patch.Set` on `name`. The generic
-`client.devices`, Python `sy.Device`, and `synnax::device::Client` are deleted. The
-Python per-make classes keep their keyword constructors as thin wrappers over the
-generated types.
+`client.devices`, Python `sy.Device`, and `synnax::device::Client` are deleted, and so
+are the Python per-make `Device` classes that build legacy rows. The generated typed
+classes take keyword arguments, so no wrapper replaces them.
 
 The cache table is the TS client's, not Pluto's
 (`client/ts/src/device/client.ts:184-218`), and each resource client owns its own, as
@@ -470,16 +487,14 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    chassis or a device by `is_chassis`.
 2. Write each typed row under the UUIDv5 of its legacy key, in one fixed namespace, so
    later migrations compute the same key with no stored map. A row with an unknown make
-   or undecodable properties is quarantined under `sy_device_quarantine/<key>` with a
-   warning, never dropped and never fatal, as task v3 does
-   (`core/pkg/service/task/versions/v3/migrate.go:128-155`). The legacy table holds no
-   EtherCAT masters; each slave row carries the master key in `network` and its bus
-   order in `position` (`console/src/feature/ethercat/device/types.ts:155-156`). Slave
-   rows grouped by `rack` and `network` yield one `ethercat.Master` per group, `rack`
-   and `interface` from the group, `slaves` ordered by `position`, and each slave's
-   `master` set to the new key. A master has no legacy key, so its key is the UUIDv5 of
-   its `rack` and `network` in a second namespace. OPC UA and LabJack rows change as
-   follows:
+   or undecodable properties is dropped with a warning that names its key, name, and
+   make, never fatal. The legacy table holds no EtherCAT masters; each slave row carries
+   the master key in `network` and its bus order in `position`
+   (`console/src/feature/ethercat/device/types.ts:155-156`). Slave rows grouped by
+   `rack` and `network` yield one `ethercat.Master` per group, `rack` and `interface`
+   from the group, `slaves` ordered by `position`, and each slave's `master` set to the
+   new key. A master has no legacy key, so its key is the UUIDv5 of its `rack` and
+   `network` in a second namespace. OPC UA and LabJack rows change as follows:
    - Timeouts in ms become `TimeSpan`; 0 takes the default, a lower value the minimum.
    - A user name becomes `username` auth; a password alone becomes `anonymous`, warned.
    - Mode `None` plus a policy is `sign`; secured with no policy gets `Basic256Sha256`.
@@ -487,8 +502,9 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    - A read takes its channel's index; a binding to a missing channel drops, warned.
    - An `ns=` binding is parked in the server's `unresolved` list, warned.
    - `read_node_timeout` carries over; a missing or non-positive one stays absent.
-   - An endpoint without a scheme gains `opc.tcp://`; another bad one is quarantined.
-   - LabJack `model` `LJM_dtT4`-`T8` maps to `t4`-`t8`; a non-`uint32` key quarantines.
+   - An endpoint without a scheme gains `opc.tcp://`; another bad one is dropped.
+   - LabJack `model` `LJM_dtT4`-`T8` maps to `t4`-`t8`; a non-`uint32` key drops the
+     row.
    - LabJack `location` `WIFI` types map to `LJM_ctWIFI`; `TCP`, `ETHERNET`, `NETWORK`
      types to `LJM_ctETHERNET`; anything else to `LJM_ctUSB`.
    - LabJack T7s mapping `AIN48`-`AIN127` get `mux80_attached`; bad identifiers clear.
@@ -496,7 +512,7 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    Modbus rows change as follows:
    - No `transport` is TCP; `*_ms` become spans; `swap_*` become `*_swapped`.
    - TCP `host` and `port` become `address`; port 502 becomes absent. An empty host or
-     port 0 quarantines the row.
+     port 0 drops the row.
    - `requests` becomes `request_policy`. `max_registers` becomes `max_read_registers`
      and `write_codes` becomes `write_function`. A `max_gap` above 125 clamps to 125.
    - A channel key parses (type prefix, address, data type or bit) to a location; a read
@@ -517,7 +533,7 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
      or disables validation when `verify_ssl` is `false`. A missing `verify_ssl` is
      `true`.
    - `location` parses into `address` (`host`, `port`) and `base_path`, or the row is
-     quarantined.
+     dropped.
    - `timeout_ms` clamps to between 10 ms and 1 h; concurrency caps at 64.
    - `max_response_size` is dropped; the Driver default caps each response.
    - Task read fields and write endpoints become bindings; a read with index 0 takes its
@@ -541,8 +557,10 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    scan task resolves them when it connects to the server. For each one it sends a
    `patch.Set` on `config/channels/<key>/node_id` to `/task/dispatch`, outside task
    configure. An empty reference stays absent. A key with no typed row, because its
-   device was quarantined or deleted, is dropped as a missing reference, with a warning.
-5. Delete the legacy table.
+   device was dropped or deleted, is dropped as a missing reference, with a warning.
+5. Drop the legacy rows that no move took, such as one of a make a user made up, with a
+   warning that names its key, name, and make. The status it owns and each policy object
+   that names it go too. CAN rows stay in the legacy table until the CAN cut moves them.
 
 Steps 1 to 3 are one migration, step 4 is one per integration, and step 5 runs last.
 They are ordered by version, so a 0.59 Core runs all of them on its first start.
@@ -553,7 +571,7 @@ Step 2 moves every plaintext credential into a secret, and fixes MQTT, Kafka, an
   `server_trust` is `validation_disabled` when `verification_skipped` is true, and the
   `ca_file` is dropped; else a `certificate_authority` with `ca_file` as a `file`
   certificate; else `system_roots`. `cert_file` with `key_file` becomes a stored
-  certificate with a secret key. A row whose files are unreadable is quarantined.
+  certificate with a secret key. A row whose files are unreadable is dropped.
 - **MQTT fields**: an empty `client_id` stores the ID derived from the legacy key; a
   password with no user name gives `none` and a warning; `keep_alive` seconds become a
   span, absent 30 s; an empty `host_id` is `passive`; `groups` carry over.
@@ -570,9 +588,13 @@ Step 2 moves every plaintext credential into a secret, and fixes MQTT, Kafka, an
   if one ships them before Phase 21. Serial `port` is `path`, the rest `line`. TCP
   `host` and `port` are `address`. UDP `local_address` and `local_port` become `local`,
   a `""` address and `0` port become absent, and `remote` becomes a `net.Endpoint`. A
-  host that fails its `net` pattern is quarantined, and so is a UDP local host that is
-  not an IP address. Legacy `read` becomes `reads` as it is, and an entry whose channel
-  no longer exists drops with a warning.
+  host that fails its `net` pattern is dropped, and so is a UDP local host that is not
+  an IP address. Legacy `read` becomes `reads` as it is, and an entry whose channel no
+  longer exists drops with a warning.
+- **CAN**: no stable release up to 0.62 has it. The CAN cut still moves each legacy
+  `can` row: `port` is `interface`, `read` and `write` are `reads` and `writes`, and the
+  rest carry over. CAN task configs take the bus key.
+- **WebSocket**: no legacy device holds a WebSocket server, so nothing moves.
 
 Between the typed services landing and this migration landing, a development Core with
 0.59 rows shows them only through the legacy path. Writes through that path in the
@@ -580,19 +602,20 @@ candidate era are not carried forward; the migration reads the latest stable sha
 
 ### 4.9 Access control
 
-`ontology.ResourceType` gains the fourteen types. The builtin role lists that name
+`ontology.ResourceType` gains the sixteen types. The builtin role lists that name
 `resource.TypeDevice` (`core/pkg/service/access/rbac/builtin/builtin.go:33,97,148`) name
-all fourteen; provisioning rewrites them on the next boot. The migration expands a
-custom policy object `{type: "device"}` into the fourteen typed objects and maps a
-per-key `device:<key>` object to its typed successor.
+all sixteen; provisioning rewrites them on the next boot. The migration expands a custom
+policy object `{type: "device"}` into the fifteen typed objects that legacy devices move
+into, and maps a per-key `device:<key>` object to its typed successor. No legacy device
+holds a WebSocket server, so the expansion leaves out `websocket_server`.
 
 ### 4.10 Testing
 
 Each integration service gets specs for create, `dispatch`, a rack move, a slave that
 changes master, refused delete, and cascade. The migration suite seeds shipped rows for
-every make, including one that quarantines and a Kafka `""` record. Driver specs build
-devices from generated structs. Console specs for each make's forms and tree items run
-against the typed client.
+every make, including one that drops and a Kafka `""` record. Driver specs build devices
+from generated structs. Console specs for each make's forms and tree items run against
+the typed client.
 
 ## 5 Prior art
 
@@ -657,18 +680,28 @@ green at every step. The migration brings 0.59 data forward near the end.
 - **Phases 20d to 20f: Console.** Serial, TCP, and UDP connect forms and tree items. The
   20d form reads the serial ports from the scan task of Phase 14d. Each phase adds
   `reads` to its resource, and the read task deploy writes it.
+- **Phases 20g to 20m: CAN bus.** The schema and service, the TypeScript, Python, and
+  C++ clients, the Driver, the Console, and the cut. Phase 23 keeps the CAN rows, and
+  the cut moves them.
+- **Phase 20n: WebSocket server.** The schema and service, the TypeScript, Python, and
+  C++ clients, the Driver, and the Console (RFC 0131 Phase 2). It has no cut.
 - **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite.
 - **Phase 22: Task config references.** Typed device keys on every config, with the
-  config migrations of §4.8 step 4 computing the same keys.
+  config migrations of §4.8 step 4 computing the same keys. _(Amended by
+  [RFC 0120](0120-channel-storage-and-time.md) §4.9: a config holds the typed device
+  key, ports, hardware facts, and scales, and no clock: each task writer declares its
+  time groups at open. Until RFC 0120 Phase 54 the Console still makes data channels.)_
 - **Phase 23: Delete the legacy path.** §4.8 step 5, the legacy service and its property
   checks, `/device/*` routes, `client.devices`, `sy.Device`, `synnax::device::Client`,
   `pluto/src/device`, and the Console's generic device layer.
 - **Phase 24: Documentation.** Device pages per integration and the Python and
   TypeScript examples.
 
-Compatibility: a 0.59 Core upgrades through Phase 23 with every device, status,
-reference, and policy carried forward. A client older than Phase 23 gets a not-found on
-`/device/*` from a Core at Phase 23; clients and the Core ship in one train.
+Compatibility: a 0.59 Core upgrades through Phase 23 with each device that a cut moves,
+and its status, references, and policies, carried forward. A device that no cut can
+move, such as one of an unknown make or one with invalid properties, is dropped with a
+warning (§4.8 step 5). A client older than Phase 23 gets a not-found on `/device/*` from
+a Core at Phase 23; clients and the Core ship in one train.
 
 ## 7 What this RFC does not cover
 
@@ -679,11 +712,11 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
 
 1. **No generic device table**: Only `key`, `rack`, and `name` mean the same thing for
    every resource; the rest are placeholders for most makes, and every consumer
-   dispatches on `make` (§1.1). The trade is real: fourteen ontology types instead of
-   one, fourteen client namespaces, and a custom policy migration.
+   dispatches on `make` (§1.1). The trade is real: sixteen ontology types instead of
+   one, sixteen client namespaces, and a custom policy migration.
 2. **No `device.Base` struct**: `key`, `rack`, and `name` are cheap to repeat, and a
    base would force one `Status` shape on every type. The trade is real: three fields
-   are declared fourteen times.
+   are declared sixteen times.
 3. **UUID keys, serial as a field**: Natural keys made the scanner's upsert free but put
    hardware identity in the key, which the pre-0.54 key normalization migration shows is
    fragile. The trade is real: one indexed lookup per found device.
@@ -699,15 +732,16 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
    index. The trade is real: a slave's position needs its master row.
 8. **Delete refuses on task references and cascades to children**: The rack guard is the
    precedent, and the integration owns both tables.
-9. **Quarantine, not failure, on an undecodable row**: Task v3 is the precedent. A
-   blocked startup over one bad device is worse than one hidden device with a warning.
+9. **Drop, not failure, on a row with no typed home**: A blocked startup over one bad
+   device is worse than one lost device with a warning. A quarantine kept rows that no
+   code reads. The trade is real: the warning log is the only record of the row.
 10. **Per-resource namespaces, no EtherCAT union**: `masters` and `slaves` share almost
     no fields; a union would restore the generic-plus-discriminator shape one level
     down.
 11. **Naming by what the thing is**: `opcua.Server`, not `opcua.Device`. The `model`
     constants `HTTP server` and `OPC UA` existed only to fill a generic column.
 12. **No generic device store**: A `device.Service[D]` needed 8 hooks, did not fit
-    racks, and left the same code in every other resource. The trade is real: fourteen
+    racks, and left the same code in every other resource. The trade is real: sixteen
     hand-written writers until a project deduplicates all resources.
 13. **Patch dispatch, not a group `Update` union**: The other dispatch resources write
     through patch actions. A whole-group update loses one of two concurrent edits to
@@ -720,13 +754,19 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
     The read task config holds the binding, which restricts. With `restrict`, a user
     could not delete a channel that no task reads, and no form edits `reads`. The trade
     is real: a deploy after such a delete makes a new channel with a new key.
-
-## 9 Open questions
-
-- Tree layout: the `Devices` root group with racks under it, or typed children directly
-  under each rack.
-- Whether `rack` on an EtherCAT slave stays a filter column or is read through the
-  master.
-- The retention period for quarantined rows.
-- How the OPC UA connect form keeps a pin that the scanner wrote after the form loaded.
-- Binding ownership: whether the resource or the task holds each binding.
+16. **Racks at the top of the device tree**: The Console lists the device groups and the
+    racks in no group, with no `Devices` root group above them. A resource sits under
+    its group, else its chassis or master, else its rack.
+17. **A slave stores its rack**: `rack` on an EtherCAT slave is a stored reference and a
+    filter, so the Driver lists the slaves of its rack in one query. The trade is real:
+    a slave and its master both name the rack, and the scanner keeps them the same.
+18. **The connect form sends only what the user changed**: The OPC UA form dispatches
+    the fields that differ from the ones it loaded. While security stays on, it changes
+    the trust only through a trust action, so a pin that the scanner writes after the
+    form loads survives the save. Turning security on starts at `first_use`, and turning
+    it off removes the trust (§4.3). The trade is real: a save that changes the endpoint
+    keeps the pin of the old server until the user resets the trust.
+19. **The resource maps, the task selects**: The resource holds the channel of each
+    hardware value, and a deploy reuses that channel. The task config holds the channels
+    that the task reads or writes. The trade is real: a deploy writes two records. On a
+    bus resource the map is only a cache (decision 15).

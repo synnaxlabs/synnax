@@ -33,7 +33,12 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { CaptureStatuses, createTestClientWithGrants, pickOption } from "@/testutil";
+import {
+  CaptureStatuses,
+  createTestClientWithGrants,
+  pickOption,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -69,6 +74,12 @@ const openModal = async ({
 const setName = (name: string): void => {
   fireEvent.change(screen.getByPlaceholderText("Channel name"), {
     target: { value: name },
+  });
+};
+
+const setDescription = (description: string): void => {
+  fireEvent.change(screen.getByRole("textbox", { name: "Description" }), {
+    target: { value: description },
   });
 };
 
@@ -162,6 +173,30 @@ describe("useCreateModal", () => {
         expect(created.virtual).toBe(true);
         expect(created.index).toEqual(0);
       });
+    });
+
+    it("should store the description without its outer white space", async () => {
+      await openModal();
+      const name = uniqueName("virt");
+      setName(name);
+      selectKind("Virtual");
+      setDescription("  Pressure at the inlet\n");
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.description).toBe("Pressure at the inlet");
+      });
+    });
+
+    it("should wrap a long description and keep the width of the dialog", async () => {
+      await resizePage(1440, 900);
+      await openModal();
+      const input = screen.getByRole("textbox", { name: "Description" });
+      const width = input.getBoundingClientRect().width;
+      setDescription("a".repeat(1000));
+      await waitFor(() => expect(input).toHaveValue("a".repeat(1000)));
+      expect(input.getBoundingClientRect().width).toBe(width);
+      expect(input.scrollWidth).toBe(input.clientWidth);
     });
 
     it("should report the channel it created", async () => {
@@ -259,6 +294,12 @@ describe("useCreateModal", () => {
       selectKind("Virtual");
     };
 
+    /** @returns the folder of the channel of the name, wherever the channel is. */
+    const folderOf = async (name: string): Promise<group.Key | undefined> => {
+      const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+      return ch.group;
+    };
+
     it("should create the channel in the folder that opens the modal", async () => {
       const folder = await createFolder();
       await openModal({ params: { group: folder.key } });
@@ -266,9 +307,7 @@ describe("useCreateModal", () => {
       const name = uniqueName("virt");
       createVirtual(name);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(name)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(name)).toEqual(folder.key));
     });
 
     it("should create the channel in the folder picked in the modal", async () => {
@@ -279,9 +318,7 @@ describe("useCreateModal", () => {
       const name = uniqueName("virt");
       createVirtual(name);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(name)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(name)).toEqual(folder.key));
     });
 
     it("should create a channel at the top when no folder is picked", async () => {
@@ -301,9 +338,7 @@ describe("useCreateModal", () => {
       const first = uniqueName("virt");
       createVirtual(first);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(first)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(first)).toEqual(folder.key));
       await waitFor(() =>
         expect(
           screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
@@ -312,9 +347,7 @@ describe("useCreateModal", () => {
       const second = uniqueName("virt");
       createVirtual(second);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(second)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(second)).toEqual(folder.key));
     });
 
     it("should refuse a name that a channel in the folder holds and create nothing", async () => {
@@ -338,7 +371,7 @@ describe("useCreateModal", () => {
             variant: "error",
             name: taken.name,
             message: "Failed to create channel",
-            description: `0.name: channel with name '${taken.name}' already exists`,
+            description: `0.name: a channel named '${taken.name}' already exists in the same group`,
           }),
         ),
       );
@@ -373,9 +406,7 @@ describe("useCreateModal", () => {
       const ch = uniqueName("virt");
       createVirtual(ch);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(ch)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(ch)).toEqual(folder.key));
     });
 
     it("should open New folder and create the channel in the folder it names", async () => {
@@ -395,9 +426,7 @@ describe("useCreateModal", () => {
       const ch = uniqueName("virt");
       createVirtual(ch);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(ch)).group).toEqual(folder.key),
-      );
+      await waitFor(async () => expect(await folderOf(ch)).toEqual(folder.key));
     });
 
     it("should withhold New folder from a subject who cannot create folders", async () => {
@@ -507,6 +536,25 @@ describe("useCreateModal", () => {
         expect(screen.getByText("Data channel must have an index")).toBeTruthy(),
       );
       expect(screen.getByPlaceholderText("Channel name")).toBeTruthy();
+      const err = await client.channels.retrieve(name).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(NotFoundError.matches(err)).toBe(true);
+    });
+
+    it("should refuse a description past the cap at its field and create nothing", async () => {
+      await openModal();
+      const name = uniqueName("long");
+      setName(name);
+      selectKind("Virtual");
+      setDescription("a".repeat(1025));
+      await clickCreate();
+      await waitFor(() =>
+        expect(
+          screen.getByText("Description must be at most 1024 characters long"),
+        ).toBeTruthy(),
+      );
       const err = await client.channels.retrieve(name).then(
         () => null,
         (e: unknown) => e,

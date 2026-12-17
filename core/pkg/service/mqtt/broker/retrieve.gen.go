@@ -13,8 +13,12 @@ package broker
 
 import (
 	"context"
+	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -27,7 +31,7 @@ const tableName = "mqtt_broker"
 // Retrieve is used to retrieve Broker records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Broker]
+	gorp    gorp.Retrieve[Key, *Broker]
 	indexes indexes
 }
 
@@ -36,9 +40,14 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Broker, string]
-	rack   *gorp.KeyReference[Key, Broker, rack.Key]
-	search *gorp.SearchIndex[Key, Broker]
+	name                *gorp.SortedIndex[Key, *Broker, string]
+	rack                *gorp.KeyReference[Key, *Broker, rack.Key]
+	group               *gorp.KeyReference[Key, *Broker, group.Key]
+	readsIndex          *gorp.KeyReference[Key, *Broker, channel.Key]
+	readsChannel        *gorp.KeyReference[Key, *Broker, channel.Key]
+	writesChannel       *gorp.KeyReference[Key, *Broker, channel.Key]
+	edgeCommandsChannel *gorp.KeyReference[Key, *Broker, channel.Key]
+	search              *gorp.SearchIndex[Key, *Broker]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -46,11 +55,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Broker, string](
+		name: gorp.NewSortedIndex[Key, *Broker, string](
 			"name",
 			func(e *Broker) string { return compare.TextKey(string(e.Name)) },
 		),
-		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Broker, rack.Key]{
+		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Restrict,
@@ -70,7 +79,363 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Broker](
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Broker) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Broker, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Broker,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
+		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, channel.Key]{
+			Name:     "reads.index",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Broker) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Reads {
+					switch v2 := v1.Variant.(type) {
+					case PlainRead:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Reads))
+						}
+						targets = append(targets, v2.Index)
+					case SparkplugRead:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Reads))
+						}
+						targets = append(targets, v2.Index)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Broker, t channel.Key) []string {
+				for i7, v8 := range e.Reads {
+					switch v9 := v8.Variant.(type) {
+					case PlainRead:
+						if v9.Index == t {
+							return []string{"reads", strconv.Itoa(i7), "index"}
+						}
+					case SparkplugRead:
+						if v9.Index == t {
+							return []string{"reads", strconv.Itoa(i7), "index"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Broker, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v3 Read) bool {
+					switch v4 := v3.Variant.(type) {
+					case PlainRead:
+						if v4.Index == t {
+							return true
+						}
+					case SparkplugRead:
+						if v4.Index == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Broker, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v10 Read) bool {
+					switch v11 := v10.Variant.(type) {
+					case PlainRead:
+						if v11.Index == t {
+							return true
+						}
+					case SparkplugRead:
+						if v11.Index == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Broker,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Reads {
+					switch v6 := e.Reads[i5].Variant.(type) {
+					case PlainRead:
+						if t, ok := to[v6.Index]; ok {
+							v6.Index = t
+						}
+						e.Reads[i5].Variant = v6
+					case SparkplugRead:
+						if t, ok := to[v6.Index]; ok {
+							v6.Index = t
+						}
+						e.Reads[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, channel.Key]{
+			Name:     "reads.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Broker) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Reads {
+					switch v2 := v1.Variant.(type) {
+					case PlainRead:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Reads))
+						}
+						targets = append(targets, v2.Channel)
+					case SparkplugRead:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Reads))
+						}
+						targets = append(targets, v2.Channel)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Broker, t channel.Key) []string {
+				for i7, v8 := range e.Reads {
+					switch v9 := v8.Variant.(type) {
+					case PlainRead:
+						if v9.Channel == t {
+							return []string{"reads", strconv.Itoa(i7), "channel"}
+						}
+					case SparkplugRead:
+						if v9.Channel == t {
+							return []string{"reads", strconv.Itoa(i7), "channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Broker, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v3 Read) bool {
+					switch v4 := v3.Variant.(type) {
+					case PlainRead:
+						if v4.Channel == t {
+							return true
+						}
+					case SparkplugRead:
+						if v4.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Broker, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v10 Read) bool {
+					switch v11 := v10.Variant.(type) {
+					case PlainRead:
+						if v11.Channel == t {
+							return true
+						}
+					case SparkplugRead:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Broker,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Reads {
+					switch v6 := e.Reads[i5].Variant.(type) {
+					case PlainRead:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Reads[i5].Variant = v6
+					case SparkplugRead:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Reads[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, channel.Key]{
+			Name:     "writes.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Broker) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Writes {
+					switch v2 := v1.Variant.(type) {
+					case PlainWrite:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Writes))
+						}
+						targets = append(targets, v2.Channel)
+					case SparkplugWrite:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Writes))
+						}
+						targets = append(targets, v2.Channel)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Broker, t channel.Key) []string {
+				for i7, v8 := range e.Writes {
+					switch v9 := v8.Variant.(type) {
+					case PlainWrite:
+						if v9.Channel == t {
+							return []string{"writes", strconv.Itoa(i7), "channel"}
+						}
+					case SparkplugWrite:
+						if v9.Channel == t {
+							return []string{"writes", strconv.Itoa(i7), "channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Broker, t channel.Key) {
+				e.Writes = slices.DeleteFunc(e.Writes, func(v3 Write) bool {
+					switch v4 := v3.Variant.(type) {
+					case PlainWrite:
+						if v4.Channel == t {
+							return true
+						}
+					case SparkplugWrite:
+						if v4.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Broker, t channel.Key) {
+				e.Writes = slices.DeleteFunc(e.Writes, func(v10 Write) bool {
+					switch v11 := v10.Variant.(type) {
+					case PlainWrite:
+						if v11.Channel == t {
+							return true
+						}
+					case SparkplugWrite:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Broker,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Writes {
+					switch v6 := e.Writes[i5].Variant.(type) {
+					case PlainWrite:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Writes[i5].Variant = v6
+					case SparkplugWrite:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Writes[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		edgeCommandsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, channel.Key]{
+			Name:     "edge_commands.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Broker) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.EdgeCommands {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.EdgeCommands))
+					}
+					targets = append(targets, v1.Channel)
+				}
+				return targets
+			},
+			Locate: func(e *Broker, t channel.Key) []string {
+				for i4, v5 := range e.EdgeCommands {
+					if v5.Channel == t {
+						return []string{"edge_commands", strconv.Itoa(i4), "channel"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Broker, t channel.Key) {
+				e.EdgeCommands = slices.DeleteFunc(e.EdgeCommands, func(v2 EdgeCommand) bool {
+					if v2.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Drop: func(e *Broker, t channel.Key) {
+				e.EdgeCommands = slices.DeleteFunc(e.EdgeCommands, func(v6 EdgeCommand) bool {
+					if v6.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Broker,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i3 := range e.EdgeCommands {
+					if t, ok := to[e.EdgeCommands[i3].Channel]; ok {
+						e.EdgeCommands[i3].Channel = t
+					}
+				}
+				return nil
+			},
+		}),
+		search: gorp.NewSearchIndex[Key, *Broker](
 			"search",
 			func(e *Broker) []string {
 				return []string{e.Name}
@@ -81,8 +446,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Broker] {
-	return []gorp.Index[Key, Broker]{
+func (i indexes) all() []gorp.Index[Key, *Broker] {
+	return []gorp.Index[Key, *Broker]{
 		i.name,
 		i.search,
 	}
@@ -90,22 +455,27 @@ func (i indexes) all() []gorp.Index[Key, Broker] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Broker] {
-	return []gorp.Reference[Key, Broker]{
+func (i indexes) references() []gorp.Reference[Key, *Broker] {
+	return []gorp.Reference[Key, *Broker]{
 		i.rack,
+		i.group,
+		i.readsIndex,
+		i.readsChannel,
+		i.writesChannel,
+		i.edgeCommandsChannel,
 	}
 }
 
 // MatchSearch matches the brokers whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Broker] {
+	return func(r Retrieve) gorp.Filter[Key, *Broker] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Broker]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Broker]
 
 // OrderBy walks the brokers in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -113,9 +483,9 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Broker] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Broker] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -127,7 +497,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Broker] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Broker] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -144,27 +514,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Broker]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Broker]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Broker) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Broker](f)
+	return gorp.MatchBound[Retrieve, Key, *Broker](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Broker](fs...)
+	return gorp.AndBound[Retrieve, Key, *Broker](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Broker](fs...)
+	return gorp.OrBound[Retrieve, Key, *Broker](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Broker](f)
+	return gorp.NotBound[Retrieve, Key, *Broker](f)
 }
 
 // Search filters the brokers to those whose text matches
@@ -182,8 +552,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Broker] {
-		return gorp.MatchKeys[Key, Broker](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Broker] {
+		return gorp.MatchKeys[Key, *Broker](keys...)
 	}
 }
 
@@ -191,7 +561,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Rack matches any of the provided
 // values.
 func MatchRacks(vals ...rack.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Broker] {
+	return func(r Retrieve) gorp.Filter[Key, *Broker] {
 		return r.indexes.rack.Filter(vals...)
 	}
 }
@@ -200,7 +570,7 @@ func MatchRacks(vals ...rack.Key) Filter {
 // brokers whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Broker] {
+	return func(r Retrieve) gorp.Filter[Key, *Broker] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -213,6 +583,38 @@ func MatchNames(vals ...string) Filter {
 			}),
 		)
 	}
+}
+
+// MatchGroups returns a filter for brokers
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Broker] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for brokers whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Broker] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// brokers with keys to v.
+func setGroup(
+	table *gorp.Table[Key, *Broker],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, *Broker] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Broker](keys...)).
+		Change(func(_ gorp.Context, e *Broker) *Broker {
+			e.Group = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve
@@ -228,22 +630,22 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple brokers match, the first one is
 // used.
 func (r Retrieve) Entry(e *Broker) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of brokers as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Broker) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 
 // Limit sets the maximum number of brokers to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

@@ -120,6 +120,26 @@ counter lives in `kv/` (`core/pkg/distribution/channel/counter.go:22-38`), so it
 out those keys again, and Cesium refuses a duplicate key (`cesium/channel.go:157-164`).
 Telemetry written to known channels after the backup stays.
 
+_(Amended by RFC 0121 §9.0: after the update that converts Cesium to segments and a
+pointer log, an undo loses the telemetry written since that update. The undo restores
+the metadata store and each `meta.json`, and moves aside each channel directory that the
+backup does not hold. From 0.63, the undo first renames the files of the new layout to
+`.undone` names, so the old binary opens the root. The undo of `core/v0.62.0` leaves
+them. Either undo restores the old version, so the next start of the new binary is a
+converting update again: it runs `synnax repair --convert` itself where the undo left
+the new layout, raises a warning status, and converts. No step is manual. A person runs
+`--convert` or `--adopt` only when the database identity in the metadata store is lost
+or restored with no update in progress. The `.undone` files hold the telemetry that the
+undo lost, and nothing removes them: a person deletes them by hand. The undo of an
+update that has not committed lost no telemetry, so the new binary then removes the
+files of its own conversion in place of the rename, where it can prove that they are its
+own (RFC 0121 §9.0). Only the new binary's undo warns and asks first; the old binary's
+undo cannot, so the Core raises a warning status after the converting open, and the
+release notes say it too. A later update that keeps the Cesium formats backs up no
+Cesium file. From RFC 0121 Phase 8 a restore accepts such a backup and runs no
+`RestoreMeta` for it, so its undo restores only the metadata store, and the telemetry
+stays.)_
+
 ### 3.2 `synnax update`
 
 `synnax update <version>` downloads the signed Core for the host from `core/vX.Y.Z`.
@@ -337,7 +357,7 @@ manual update to a release with phase 10.
     kept. snapd also skips a revision that it reverted.
 14. **The Core and Driver reuse the Console's signing key**: A key per product was
     rejected. All the keys would live in the same CI secrets, so one leak would expose
-    all of them. The file name check in §3.5 stops one product's file from passing as
+    all of them. The filename check in §3.5 stops one product's file from passing as
     another's in the Core and Driver checks.
 15. **The Driver version is set at build time**: Reading it from the embedded binary was
     rejected; a Core built without the `driver` tag has no binary to read.

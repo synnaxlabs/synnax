@@ -16,13 +16,14 @@ import {
   TimeSpan,
   url,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type Connector, defaultConnector, type Socket } from "@/connector";
 import {
   asTLSFailure,
   EOF,
   ReceiveOverflow,
+  registerErrors,
   StreamClosed,
   Timeout,
   Unreachable,
@@ -302,6 +303,14 @@ class WebSocketStream<
     if (this.receiveQueueBytes > this.flowControl.receiveQueueLimit) this.overflow();
   }
 
+  // Nothing follows a close, so it answers every waiting receive.
+  private addClose(error: errors.Payload): void {
+    const msg: ControlMessage = { type: "close", error };
+    const waiting = this.receiveCallbacksQueue.splice(0);
+    if (waiting.length === 0) return this.addMessage(msg);
+    waiting.forEach(({ resolve }) => resolve(msg));
+  }
+
   private overflow(): void {
     const limit = this.flowControl.receiveQueueLimit;
     this.fail(
@@ -339,7 +348,7 @@ class WebSocketStream<
     this.parts = [];
     this.partBytes = 0;
     this.serverClosed = err;
-    this.addMessage({ type: "close", error: errors.encode(err) });
+    this.addClose(errors.encode(err));
   }
 
   private listenForMessages(): void {
@@ -392,12 +401,9 @@ class WebSocketStream<
 
   private onClose(ev: { code: number }): void {
     clearTimeout(this.stallTimer);
-    this.addMessage({
-      type: "close",
-      error: {
-        type: ev.code === CLOSE_NORMAL ? EOF.TYPE : StreamClosed.TYPE,
-        data: "",
-      },
+    this.addClose({
+      type: ev.code === CLOSE_NORMAL ? EOF.TYPE : StreamClosed.TYPE,
+      data: "",
     });
   }
 }
@@ -502,6 +508,7 @@ export class WebSocketClient extends MiddlewareCollector implements StreamClient
     keepAlive = {},
   }: WebSocketClientConfig) {
     super();
+    registerErrors();
     this.secure = secure;
     this.flowControl = { ...DEFAULT_FLOW_CONTROL, ...flowControl };
     this.keepAlive = resolveKeepAlive(keepAlive);
@@ -587,7 +594,11 @@ export class WebSocketClient extends MiddlewareCollector implements StreamClient
       ws.onclose = unreachable;
       ws.onerror = (ev: object) => {
         const cause = eventCause(ev);
-        if (isAnswered(cause)) reject(asTLSFailure(cause, endpoint) ?? eventError(ev));
+        if (isAnswered(cause))
+          reject(
+            asTLSFailure(cause, endpoint, false, this.connector.missingGroups) ??
+              eventError(ev),
+          );
         else unreachable(cause);
       };
       // Node fails a blocked port, such as 1, before the dial returns the socket.

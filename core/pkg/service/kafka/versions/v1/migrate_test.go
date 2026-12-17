@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -25,6 +26,7 @@ import (
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -421,7 +423,7 @@ var _ = Describe("MigrateReadConfig", func() {
 			}
 			cfg := MustSucceed(v1.MigrateReadConfig(ctx, old))
 			Expect(cfg.Key).To(Equal(old.Key))
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(Equal(new(device.TypedKey(old.Device))))
 			Expect(cfg.Group).To(Equal("group"))
 			Expect(cfg.StartOffset).To(Equal(v1.StartOffsetEarliest))
 			Expect(cfg.Topics).To(HaveLen(1))
@@ -487,7 +489,11 @@ var _ = Describe("ReadMigration", func() {
 
 	migrate := func(ctx SpecContext, olds ...v0.ReadConfig) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, v0.ReadConfig](db).Set(ctx, olds...)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *v0.ReadConfig](
+				db,
+			).Set(ctx, lo.ToSlicePtr(olds)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -498,9 +504,8 @@ var _ = Describe("ReadMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v1.ReadConfig {
 		GinkgoHelper()
 		var cfg v1.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v1.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v1.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v1.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v1.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -542,5 +547,17 @@ var _ = Describe("ReadMigration", func() {
 		Expect(topics[0].Name).To(Equal("plant"))
 		Expect(db.Get(v1.StagedRecordsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
+	})
+})
+
+var _ = Describe("Device keys", func() {
+	It("Should give a read config with no device no cluster", func(ctx SpecContext) {
+		cfg := MustSucceed(v1.MigrateReadConfig(ctx, v0.ReadConfig{Key: uuid.New()}))
+		Expect(cfg.Device).To(BeNil())
+	})
+
+	It("Should give a write config with no device no cluster", func(ctx SpecContext) {
+		cfg := MustSucceed(v1.MigrateWriteConfig(ctx, v0.WriteConfig{Key: uuid.New()}))
+		Expect(cfg.Device).To(BeNil())
 	})
 })

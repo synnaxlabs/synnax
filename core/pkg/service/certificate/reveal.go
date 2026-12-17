@@ -10,7 +10,6 @@
 package certificate
 
 import (
-	"bytes"
 	"context"
 	"encoding/pem"
 	"io"
@@ -86,7 +85,7 @@ func (s *Service) reveal(c Certificate, values map[secret.Key][]byte) (PEM, erro
 				v.Rack,
 			)
 		}
-		chain, err := readChainFile(v.CertificatePath)
+		chain, err := readChainFile(v.Path)
 		if err != nil {
 			return PEM{}, err
 		}
@@ -145,7 +144,7 @@ func readChainFile(path string) ([]byte, error) {
 	var (
 		chain []byte
 		block *pem.Block
-		rest  = bytes.TrimPrefix(data, []byte("\uFEFF"))
+		rest  = trimBOM(data)
 	)
 	for {
 		if block, rest = pem.Decode(rest); block == nil {

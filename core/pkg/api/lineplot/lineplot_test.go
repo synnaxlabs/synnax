@@ -10,13 +10,14 @@
 package lineplot_test
 
 import (
+	"context"
 	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apilineplot "github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -35,19 +36,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 // plotChannel creates a channel and a request that creates a line plot plotting it.
 func plotChannel(ctx SpecContext) (channel.Channel, apilineplot.CreateRequest) {
@@ -95,6 +83,50 @@ var _ = Describe("Retrieve", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = newCreator(ctx)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+				Type: resource.TypeLineplot,
+			})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apilineplot.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apilineplot.CreateRequest{
+				LinePlots: defaults.Fill(
+					[]lineplot.LinePlot{{Name: name, Project: &proj.Key}},
+				),
+			})
+		}
+
+		It("Should return the same line plot for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.LinePlots).To(HaveLen(1))
+			Expect(second.LinePlots[0].Key).To(Equal(first.LinePlots[0].Key))
+			Expect(second.LinePlots[0].Name).To(Equal(key))
+		})
+
+		It("Should return a not found error for a deleted line plot", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.LinePlot.NewWriter(tx).Delete(ctx, first.LinePlots[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It("Should stamp the dispatch key onto the create broadcast", func(
 		ctx SpecContext,
 	) {
@@ -124,7 +156,7 @@ var _ = Describe("Create", func() {
 		)
 		Expect(create(AuthedCtx(ctx, u), apilineplot.CreateRequest{
 			LinePlots: defaults.Fill([]lineplot.LinePlot{lp}),
-		})).Error().To(denied(u, access.ActionCreate, lp.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, lp.ResourceID()))
 		Expect(svc.LinePlot.NewRetrieve().
 			Where(lineplot.MatchKeys(lp.Key)).
 			Entry(&lineplot.LinePlot{}).
@@ -155,7 +187,7 @@ var _ = Describe("Create", func() {
 		)
 		ch, req := plotChannel(ctx)
 		Expect(create(AuthedCtx(ctx, u), req)).Error().
-			To(denied(u, access.ActionRetrieve, channel.ResourceID(ch.Key())))
+			To(Denied(u, access.ActionRetrieve, channel.ResourceID(ch.Key())))
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), channel.ResourceID(ch.Key()))
 		MustSucceed(create(AuthedCtx(ctx, u), req))
 	})
@@ -167,7 +199,7 @@ var _ = Describe("Create", func() {
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), channel.ResourceID(ch.Key()))
 		series := MustSucceed(svc.Color.Series(ctx, db))
 		Expect(create(AuthedCtx(ctx, u), req)).Error().
-			To(denied(u, access.ActionRetrieve, color.ResourceID(series[0])))
+			To(Denied(u, access.ActionRetrieve, color.ResourceID(series[0])))
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), color.ResourceID(series[0]))
 		MustSucceed(create(AuthedCtx(ctx, u), req))
 	})
@@ -199,7 +231,7 @@ var _ = Describe("Delete", func() {
 			refusedOn func() resource.ID,
 		) {
 			grant(ctx, granted, u.ResourceID(), grantedOn())
-			Expect(deleteAs(ctx)).Error().To(denied(u, refused, refusedOn()))
+			Expect(deleteAs(ctx)).Error().To(Denied(u, refused, refusedOn()))
 			Expect(retrieveLinePlot(ctx, lp.Key).Key).To(Equal(lp.Key))
 		},
 		Entry(
@@ -257,7 +289,7 @@ var _ = Describe("Dispatch", func() {
 		"Should refuse a dispatch without update on the line plot and write nothing",
 		func(ctx SpecContext) {
 			Expect(dispatchAs(ctx, rename)).Error().
-				To(denied(u, access.ActionUpdate, lp.ResourceID()))
+				To(Denied(u, access.ActionUpdate, lp.ResourceID()))
 			Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal("Dispatched"))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},
@@ -553,7 +585,7 @@ var _ = Describe("Dispatch of a move", func() {
 			before := retrieveLinePlot(ctx, target.Key)
 			acts, granted, refused := move()
 			Expect(moveAs(ctx, acts, granted...)).Error().
-				To(denied(u, access.ActionUpdate, refused))
+				To(Denied(u, access.ActionUpdate, refused))
 			Expect(retrieveLinePlot(ctx, target.Key)).To(Equal(before))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},

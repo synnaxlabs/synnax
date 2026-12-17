@@ -30,6 +30,20 @@ export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve
   getCached: ({ client, query }) => client.ethercat.masters.watch(query).getCached(),
 });
 
+/** The EtherCAT masters that the request selects. */
+export const { useResult: useRetrieveMultiple } = Flux.createRetrieve<
+  ethercat.master.RetrieveRequest,
+  ethercat.master.Master[]
+>({
+  name: "EtherCAT masters",
+  retrieve: async ({ client, query }) =>
+    (await client.ethercat.masters.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.ethercat.masters.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.ethercat.masters.watch(query).getCached()?.records,
+});
+
 export interface RenameParams extends Pick<ethercat.master.Master, "key" | "name"> {}
 
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({

@@ -37,7 +37,7 @@ var _ = Describe("Emitter", func() {
 			received = append(received, v)
 			runtime.Gosched()
 		}
-		Expect(received).ToNot(BeEmpty())
+		Expect(received).To(HaveEach(1))
 	})
 	It("Should exit if the emitter returns an error", func(specCtx SpecContext) {
 		exitedErr := errors.New("exited")
@@ -53,7 +53,6 @@ var _ = Describe("Emitter", func() {
 		e.OutTo(stream)
 		e.Flow(ctx, CloseOutputInletsOnExit())
 		Expect(ctx.Wait()).To(MatchError(exitedErr))
-		_, ok := <-stream.Outlet()
-		Expect(ok).To(BeFalse())
+		Expect(stream.Outlet()).To(BeClosed())
 	})
 })

@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
@@ -37,6 +39,20 @@ var (
 	db  *gorp.DB
 	svc *channel.Service
 )
+
+// errRollback is the error that rolls back the transactions of bodyFails and
+// laterHookFails.
+var errRollback = errors.New("rollback")
+
+// bodyFails rolls back a transaction from its body.
+func bodyFails(gorp.Tx) error { return errRollback }
+
+// laterHookFails fails the commit of tx in a hook that runs after the hooks that the
+// transaction registered before it.
+func laterHookFails(tx gorp.Tx) error {
+	gorp.BeforeCommit(tx, func(context.Context) error { return errRollback })
+	return nil
+}
 
 func TestChannel(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -70,9 +86,11 @@ func serviceConfig(
 	return channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}, groupSvc
 }
 
@@ -87,10 +105,12 @@ func openService(
 ) *channel.Service {
 	GinkgoHelper()
 	cfg, _ := serviceConfig(ctx, node, node.DB)
-	return MustOpen(channel.OpenService(
+	svc := MustOpen(channel.OpenService(
 		ctx,
 		append([]channel.ServiceConfig{cfg}, cfgs...)...,
 	))
+	StartRun(svc.Run)
+	return svc
 }
 
 // createStored writes channels in their current shape straight to the channel table of
@@ -102,7 +122,11 @@ func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel)
 		Namespace:  types.Name[channel.Channel](),
 		Migrations: versions.NewMigrations(1, parser.Config{}),
 	})).To(Succeed())
-	Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, channels...)).
+	Expect(
+		gorp.WrapWriter[channel.Key, *channel.Channel](
+			db,
+		).Set(ctx, lo.ToSlicePtr(channels)...),
+	).
 		To(Succeed())
 }
 
@@ -120,7 +144,9 @@ func createV062(ctx context.Context, db *gorp.DB, channels ...v1.Channel) {
 		Namespace:  types.Name[channel.Channel](),
 		Migrations: chain[:upgrade],
 	})).To(Succeed())
-	Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, channels...)).
+	Expect(
+		gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, lo.ToSlicePtr(channels)...),
+	).
 		To(Succeed())
 }
 

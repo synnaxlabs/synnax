@@ -30,12 +30,6 @@ var _ = Describe("Where", Ordered, func() {
 		svc *rack.Service
 	)
 	v = MustSucceed(vectors.Read[rack.Rack, rack.Where]("racks"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		r rack.Rack,
-	) (rack.Key, string) {
-		return r.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -60,15 +54,9 @@ var _ = Describe("Where", Ordered, func() {
 				Entries(&res).
 				Exec(ctx, db)).To(Succeed())
 			// The service creates its own embedded rack, which the table does not hold.
-			matched := lo.FilterMap(res, func(r rack.Rack, _ int) (string, bool) {
-				alias, ok := aliases[r.Key]
-				return alias, ok
-			})
-			Expect(matched).To(ConsistOf(c.Expected))
+			Expect(lo.Compact(vectors.Aliases(v, res))).To(ConsistOf(c.Expected))
 		},
-		lo.Map(v.Cases, func(c vectors.Case[rack.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+		v.Entries(),
 	)
 
 	It("Should return a path error for an invalid regex", func() {

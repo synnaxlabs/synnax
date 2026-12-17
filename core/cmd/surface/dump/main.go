@@ -18,11 +18,12 @@ import (
 	"os"
 
 	"github.com/synnaxlabs/synnax/cmd"
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/cmd/surface"
 )
 
 func main() {
-	if err := surface.Write(os.Stdout, cmd.NewCmd()); err != nil {
+	if err := surface.Write(os.Stdout, cmd.NewCmd(start.Options{})); err != nil {
 		if _, printErr := fmt.Fprintln(os.Stderr, err); printErr != nil {
 			os.Exit(2)
 		}

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"testing"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -43,7 +44,7 @@ var _ = Describe("Validate", func() {
 	var v *validate.Validator
 
 	BeforeEach(func() {
-		v = validate.New("test")
+		v = validate.New()
 	})
 
 	Describe("Exec", func() {
@@ -184,7 +185,7 @@ var _ = Describe("Validate", func() {
 			Expect(decoded.Error()).To(Equal(err.Error()))
 		},
 			Entry("a Ternary failure", func() error {
-				v := validate.New("test")
+				v := validate.New()
 				v.Ternary("field", true, "100% wrong")
 				return v.Error()
 			}()),
@@ -413,6 +414,12 @@ var _ = Describe("Validate", func() {
 					Entry("accented letters", "éééé"),
 					Entry("emoji", "😀😀😀😀"),
 				)
+
+				It("Should allocate nothing for a value within the cap", func() {
+					Expect(testing.AllocsPerRun(100, func() {
+						v.MaxLength("field", "abcd", 1024)
+					})).To(BeZero())
+				})
 
 				DescribeTable("Should catch long strings", func(value string) {
 					Expect(v.MaxLength("field", value, 4)).To(BeTrue())

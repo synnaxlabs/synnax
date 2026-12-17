@@ -16,6 +16,20 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// tableAdder returns a function that adds a type with name and form to table, in the
+// namespace t.
+func tableAdder(table *resolution.Table) func(name string, form resolution.TypeForm) {
+	return func(name string, form resolution.TypeForm) {
+		GinkgoHelper()
+		Expect(table.Add(resolution.Type{
+			Name:          name,
+			QualifiedName: "t." + name,
+			Namespace:     "t",
+			Form:          form,
+		})).To(Succeed())
+	}
+}
+
 var _ = Describe("MustForm", func() {
 	typ := resolution.Type{
 		QualifiedName: "rack.Rack",
@@ -63,6 +77,38 @@ var _ = Describe("RetrieveKey", func() {
 	It("Should keep a qualified name as written", func() {
 		Expect(MustBeOk(resolution.RetrieveKey(withKey("channel.Key")))).
 			To(Equal(resolution.TypeRef{Name: "channel.Key"}))
+	})
+})
+
+var _ = Describe("RemovedMembers", func() {
+	str := func(v string) resolution.ExpressionValue {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindString,
+			StringValue: v,
+		}
+	}
+	expr := func(name string, keys ...string) resolution.Expression {
+		values := make([]resolution.ExpressionValue, len(keys))
+		for i, k := range keys {
+			values[i] = str(k)
+		}
+		return resolution.Expression{Name: name, Values: values}
+	}
+
+	It("Should map each removed member to its migration keys", func() {
+		Expect(resolution.RemovedMembers(resolution.Type{
+			Domains: map[string]resolution.Domain{"removed": {
+				Name: "removed",
+				Expressions: resolution.Expressions{
+					expr("write", "a", "b"),
+					expr("exec", "c"),
+				},
+			}},
+		})).To(Equal(map[string][]string{"write": {"a", "b"}, "exec": {"c"}}))
+	})
+
+	It("Should return nil for a type that removes no member", func() {
+		Expect(resolution.RemovedMembers(resolution.Type{})).To(BeNil())
 	})
 })
 
@@ -170,15 +216,7 @@ var _ = Describe("CollectionKind", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("DistinctArray", resolution.DistinctForm{Base: ref("Array")})
 		add("AliasMap", resolution.AliasForm{Target: ref("Map")})
 		add("AliasArray", resolution.AliasForm{Target: ref("Array")})
@@ -297,6 +335,40 @@ var _ = Describe("CollectionKind", func() {
 	)
 })
 
+var _ = Describe("ArrayElement", func() {
+	var table *resolution.Table
+	ref := func(name string, args ...resolution.TypeRef) resolution.TypeRef {
+		return resolution.TypeRef{Name: name, TypeArgs: args}
+	}
+
+	BeforeEach(func() {
+		table = resolution.NewTable()
+		add := tableAdder(table)
+		add("Levels", resolution.AliasForm{Target: ref("Array", ref("t.Level"))})
+		add("Distinct", resolution.DistinctForm{Base: ref("Array", ref("int32"))})
+		add("Count", resolution.AliasForm{Target: ref("int32")})
+	})
+
+	DescribeTable("Should return the element type of an array",
+		func(in resolution.TypeRef, want string) {
+			Expect(MustBeOk(resolution.ArrayElement(in, table)).Name).To(Equal(want))
+		},
+		Entry("an array", ref("Array", ref("string")), "string"),
+		Entry("an alias of an array", ref("t.Levels"), "t.Level"),
+		Entry("a distinct array", ref("t.Distinct"), "int32"),
+	)
+
+	DescribeTable("Should return false when the type is not an array",
+		func(in resolution.TypeRef) {
+			_, ok := resolution.ArrayElement(in, table)
+			Expect(ok).To(BeFalse())
+		},
+		Entry("a primitive", ref("int32")),
+		Entry("an alias of a primitive", ref("t.Count")),
+		Entry("a map", ref("Map", ref("string"), ref("string"))),
+	)
+})
+
 var _ = Describe("ArraySize", func() {
 	var table *resolution.Table
 	sized := func(n int64) resolution.TypeRef {
@@ -309,15 +381,7 @@ var _ = Describe("ArraySize", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("Pair", resolution.AliasForm{Target: sized(2)})
 		add("Quad", resolution.DistinctForm{Base: sized(4)})
 		add("QuadAlias", resolution.AliasForm{Target: ref("t.Quad")})
@@ -437,15 +501,7 @@ var _ = Describe("Collection", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		params := []resolution.TypeParam{tp}
 		add("Pair", resolution.StructForm{})
 		add("Wrap", resolution.AliasForm{Target: tpRef, TypeParams: params})
@@ -498,15 +554,7 @@ var _ = Describe("Dealias", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("User", resolution.StructForm{})
 		add("Box", resolution.StructForm{TypeParams: []resolution.TypeParam{tp}})
 		add("AliasUser", resolution.AliasForm{Target: ref("t.User")})
@@ -597,15 +645,7 @@ var _ = Describe("Unified fields through aliases", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("Base", resolution.StructForm{
 			Fields: []resolution.Field{field("label"), field("hidden")},
 		})
@@ -692,15 +732,7 @@ var _ = Describe("InheritedFields", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("Root", resolution.StructForm{Fields: []resolution.Field{field("key")}})
 		add("Middle", resolution.StructForm{
 			Extends: []resolution.TypeRef{ref("t.Root")},
@@ -967,5 +999,73 @@ var _ = Describe("EnumForm", func() {
 		It("Should report false when the enum names no superset", func() {
 			Expect(intEnum(0, 1).Narrows()).To(BeFalse())
 		})
+	})
+})
+
+var _ = Describe("DropsUnknown", func() {
+	drop := resolution.Type{Domains: map[string]resolution.Domain{"unknown": {
+		Name:        "unknown",
+		Expressions: resolution.Expressions{{Name: "drop"}},
+	}}}
+
+	It("Should report an enum with @unknown drop", func() {
+		Expect(resolution.DropsUnknown(drop)).To(BeTrue())
+	})
+
+	It("Should not report a type with no @unknown domain", func() {
+		Expect(resolution.DropsUnknown(resolution.Type{})).To(BeFalse())
+	})
+})
+
+var _ = Describe("DropUnknownElem", func() {
+	var table *resolution.Table
+	BeforeEach(func() {
+		table = resolution.NewTable()
+		add := tableAdder(table)
+		add("Plain", resolution.EnumForm{})
+		Expect(table.Add(resolution.Type{
+			Name:          "Tag",
+			QualifiedName: "t.Tag",
+			Namespace:     "t",
+			Form:          resolution.EnumForm{},
+			Domains: map[string]resolution.Domain{"unknown": {
+				Name:        "unknown",
+				Expressions: resolution.Expressions{{Name: "drop"}},
+			}},
+		})).To(Succeed())
+		add("Alias", resolution.AliasForm{Target: resolution.TypeRef{Name: "t.Tag"}})
+	})
+	list := func(elem string) resolution.TypeRef {
+		return resolution.TypeRef{
+			Name:     "Array",
+			TypeArgs: []resolution.TypeRef{{Name: elem}},
+		}
+	}
+
+	It("Should return the enum of a list of it", func() {
+		Expect(MustBeOk(resolution.DropUnknownElem(list("t.Tag"), table)).Name).
+			To(Equal("Tag"))
+	})
+
+	It("Should return the enum through an alias of the element", func() {
+		Expect(MustBeOk(resolution.DropUnknownElem(list("t.Alias"), table)).Name).
+			To(Equal("Tag"))
+	})
+
+	It("Should not report a list of an enum that keeps unknown values", func() {
+		_, ok := resolution.DropUnknownElem(list("t.Plain"), table)
+		Expect(ok).To(BeFalse())
+	})
+
+	It("Should not report a fixed-size list", func() {
+		ref := list("t.Tag")
+		ref.ArraySize = new(int64(2))
+		_, ok := resolution.DropUnknownElem(ref, table)
+		Expect(ok).To(BeFalse())
+	})
+
+	It("Should not report a single value", func() {
+		_, ok := resolution.DropUnknownElem(resolution.TypeRef{Name: "t.Tag"}, table)
+		Expect(ok).To(BeFalse())
 	})
 })

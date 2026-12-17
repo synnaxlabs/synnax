@@ -20,6 +20,6 @@ var _ = Describe("ScanConfig", func() {
 	It("Should default the scan rate", func() {
 		cfg := v0.ScanConfig{}
 		cfg = defaults.Fill(cfg)
-		Expect(cfg.Rate).To(BeNumerically(">", 0))
+		Expect(cfg.Rate).To(BeNumerically("==", 0.2))
 	})
 })

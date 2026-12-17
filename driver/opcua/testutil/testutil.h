@@ -16,6 +16,7 @@
 
 #include "open62541/client.h"
 
+#include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/series.h"
@@ -56,5 +57,76 @@ inline x::json::json connection_json(const connection::Config &cfg) {
     if (!cfg.server_certificate_item.is_nil())
         j["server_certificate"] = cfg.server_certificate_item.to_string();
     return j;
+}
+
+/// @brief creates an OPC UA server on rack that connects with conn.
+/// @returns the server with the key that the Core assigned, or the create error.
+inline std::pair<synnax::opcua::server::Server, x::errors::Error> create_server(
+    synnax::Synnax &client,
+    const synnax::rack::Key rack,
+    synnax::opcua::server::Connection conn
+) {
+    synnax::opcua::server::Server server{
+        .rack = rack,
+        .name = "OPC UA Server " + x::uuid::create().to_string(),
+        .connection = std::move(conn),
+    };
+    auto err = client.opcua.servers.create(server);
+    return {std::move(server), err};
+}
+
+/// @brief replaces the connection of the server with the given key.
+inline x::errors::Error set_connection(
+    synnax::Synnax &client,
+    const std::string &key,
+    const synnax::opcua::server::Connection &conn
+) {
+    return client.opcua.servers
+        .dispatch(
+            x::uuid::UUID::parse(key).first,
+            {synnax::opcua::server::set(
+                {.path = {"connection"}, .value = conn.to_json()}
+            )}
+        )
+        .second;
+}
+
+/// @brief pins the certificate with key cert on the server with the given key, as the
+/// health check does. The server must trust the first certificate.
+inline x::errors::Error
+pin(synnax::Synnax &client,
+    const synnax::opcua::server::Key &key,
+    const std::string &endpoint,
+    const synnax::certificate::Key &cert) {
+    return client.opcua.servers
+        .dispatch(
+            key,
+            {synnax::opcua::server::pin({
+                .endpoint = endpoint,
+                .policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256,
+                .certificate = cert,
+            })}
+        )
+        .second;
+}
+
+/// @returns the connection to endpoint, secured with Basic256Sha256, that trusts the
+/// server certificates that trust allows.
+inline synnax::opcua::server::Connection
+secured_connection(const std::string &endpoint, synnax::opcua::server::Trust trust) {
+    synnax::opcua::server::SignAndEncryptSecurity security;
+    security.policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256;
+    security.server_trust = std::move(trust);
+    return {.endpoint = endpoint, .security = security};
+}
+
+/// @returns the connection to endpoint, secured with Basic256Sha256 and pinned to the
+/// certificate with key cert.
+inline synnax::opcua::server::Connection
+secured_connection(const std::string &endpoint, const synnax::certificate::Key &cert) {
+    return secured_connection(
+        endpoint,
+        synnax::opcua::server::PinnedTrust{.certificate = cert}
+    );
 }
 }

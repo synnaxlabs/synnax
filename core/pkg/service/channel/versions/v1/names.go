@@ -14,6 +14,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -24,12 +25,13 @@ import (
 // NameRuleMigration renames each stored channel whose name a path cannot hold, or whose
 // name in NFC an earlier channel in the same group holds, and stages each rename
 // (StageRename). Built-ins come first and keep their names, then names in NFC, then the
-// rest, each from the highest key down, because a v0.62 Core bound a repeated name to
-// its last channel in key order. A new name is the old one with each '.' as '_' and
-// each invalid byte as U+FFFD, in NFC, or "channel_<key>" when that is empty, with the
-// first suffix (_2, _3) that no other channel holds. It writes each name of a user
-// channel that it keeps in NFC, with no staged rename. It runs after the step that
-// names each unnamed channel.
+// rest, each from the highest key down, so the channel with the highest key keeps a
+// repeated name: a v0.62 Core read any one of them, in no fixed order, and the text
+// passes read that one. A new name is the old one with each '.' as '_' and each invalid
+// byte as U+FFFD, in NFC, or "channel_<key>" when that is empty, with the first suffix
+// (_2, _3) that no other channel holds. It writes each name of a user channel that it
+// keeps in NFC, with no staged rename. It runs after the step that names each unnamed
+// channel.
 var NameRuleMigration = migrate.New("v63_channel_name_rule", migrateNameRule)
 
 // sibling is a name in a group, or in no group when group is zero.
@@ -40,8 +42,7 @@ type sibling struct {
 
 func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 	var channels []Channel
-	if err := gorp.NewRetrieve[Key, Channel]().
-		Entries(&channels).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -60,7 +61,7 @@ func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) 
 		if base == "" {
 			base = "channel_" + c.Key().String()
 		}
-		name := freeName(base, taken.Contains)
+		name := FreeName(base, taken.Contains)
 		taken.Add(name)
 		if err := StageRename(
 			ctx,
@@ -74,7 +75,7 @@ func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) 
 		c.Name = name
 		changed = append(changed, c)
 	}
-	return gorp.WrapWriter[Key, Channel](tx).Set(ctx, changed...)
+	return gorp.WrapWriter[Key, *Channel](tx).Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
 // claimOrder puts internal channels first, then names in NFC, then the highest key, so

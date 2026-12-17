@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export { Provider } from "@/app/analytics/Provider";
+export { useStatusReporter } from "@/app/analytics/status";
 export { Watch } from "@/app/analytics/watch";

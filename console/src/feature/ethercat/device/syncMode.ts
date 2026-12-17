@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { ethercat } from "@synnaxlabs/client";
 import { TimeSpan } from "@synnaxlabs/x";
 
-import type { OpMode, OpModeChoice } from "@/feature/ethercat/device/types";
+type OpMode = ethercat.slave.OpMode;
+type OpModeChoice = ethercat.slave.OpModeChoice;
 
 /** The AssignActivate bit that gives the sync unit to the PDI. */
 const PDI_SYNC_UNIT = 0x0001;
@@ -38,7 +40,7 @@ const hasSync1 = (mode: OpMode): boolean => (mode.assignActivate & SYNC1_ACTIVE)
 
 /** The name of the mode, or "Mode N" when the device gives none. */
 export const modeName = (mode: OpMode, index: number): string =>
-  mode.name === "" ? `Mode ${index + 1}` : mode.name;
+  mode.name == null || mode.name === "" ? `Mode ${index + 1}` : mode.name;
 
 /** Whether the device no longer lists the mode of the choice. */
 export const isStale = (modes: OpMode[], choice: OpModeChoice): boolean =>
@@ -63,8 +65,6 @@ export const autoIndex = (
 export const choose = (modes: OpMode[], index: number): OpModeChoice => ({
   index,
   assignActivate: modes[index].assignActivate,
-  sync0Cycle: 0,
-  sync1Cycle: 0,
 });
 
 const span = (ns: number): string => new TimeSpan(ns).toString("full") || "0s";
@@ -77,7 +77,7 @@ const busCycles = (factor: number): string =>
 
 /** What the mode gives for SYNC0, such as "each bus cycle", or null for nothing. */
 const sync0Text = (mode: OpMode): string | null => {
-  if (mode.sync0Cycle !== 0) return `every ${span(mode.sync0Cycle)}`;
+  if (mode.sync0Cycle != null) return `every ${span(mode.sync0Cycle)}`;
   if (mode.sync0Factor > 0) return busCycles(mode.sync0Factor);
   if (mode.sync0Factor < 0) return `${-mode.sync0Factor} times each bus cycle`;
   return null;
@@ -98,11 +98,11 @@ const sync1Text = (mode: OpMode): string | null => {
  * mode's own cycles.
  */
 export const describeTicks = (mode: OpMode, choice: OpModeChoice | null): string => {
-  const sync0Cycle = choice == null ? 0 : choice.sync0Cycle;
-  const sync1Cycle = choice == null ? 0 : choice.sync1Cycle;
-  const sync0 = sync0Cycle !== 0 ? `every ${span(sync0Cycle)}` : sync0Text(mode);
+  const sync0Cycle = choice?.sync0Cycle;
+  const sync1Cycle = choice?.sync1Cycle;
+  const sync0 = sync0Cycle != null ? `every ${span(sync0Cycle)}` : sync0Text(mode);
   if (sync0 == null) return NO_SYNC0;
-  const sync1 = sync1Cycle !== 0 ? `every ${span(sync1Cycle)}` : sync1Text(mode);
+  const sync1 = sync1Cycle != null ? `every ${span(sync1Cycle)}` : sync1Text(mode);
   if (sync1 == null) return `SYNC0 ticks ${sync0}. SYNC1 is off.`;
   const on = hasSync1(mode)
     ? ""
@@ -125,7 +125,7 @@ export const describeMode = (mode: OpMode): string => {
 
 /** The SYNC0 cycle the Driver runs, or 0 when it comes from the bus period. */
 const sync0Cycle = (mode: OpMode, choice: OpModeChoice | null): number =>
-  choice != null && choice.sync0Cycle !== 0 ? choice.sync0Cycle : mode.sync0Cycle;
+  choice?.sync0Cycle ?? mode.sync0Cycle ?? 0;
 
 /**
  * Why the Driver fails to start with the SYNC0 cycle, or null: the mode gives no cycle,
@@ -135,8 +135,7 @@ export const sync0Error = (
   mode: OpMode,
   choice: OpModeChoice | null,
 ): string | null => {
-  if ((choice == null || choice.sync0Cycle === 0) && sync0Text(mode) == null)
-    return NO_SYNC0;
+  if (choice?.sync0Cycle == null && sync0Text(mode) == null) return NO_SYNC0;
   const sync0 = sync0Cycle(mode, choice);
   if (sync0 <= REGISTER_LIMIT) return null;
   return `SYNC0 cycle of ${span(sync0)} is over the limit of ${span(REGISTER_LIMIT)}`;
@@ -151,7 +150,7 @@ export const sync1Error = (
   mode: OpMode,
   choice: OpModeChoice | null,
 ): string | null => {
-  const chosen = choice == null ? 0 : choice.sync1Cycle;
+  const chosen = choice?.sync1Cycle ?? 0;
   const sync0 = sync0Cycle(mode, choice);
   if ((chosen === 0 && !hasSync1(mode)) || sync0 === 0) return null;
   if (chosen === 0 && mode.sync1Factor < 0) return null;

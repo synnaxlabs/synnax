@@ -23,12 +23,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/driver/internal/log"
@@ -44,27 +46,50 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
-// trustAnchorFileName is the file in the Driver's working directory that holds the
+// trustAnchorFilename is the file in the Driver's working directory that holds the
 // certificates it verifies the Core against.
-const trustAnchorFileName = "trust-anchors.pem"
+const trustAnchorFilename = "trust-anchors.pem"
 
 // grpcRootsEnv is the gRPC environment variable that replaces the system trust store
 // with a PEM file.
 const grpcRootsEnv = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"
 
-// stateFileName is the file in the Driver's working directory that holds its persisted
-// state. Without it, the Driver uses a machine-wide directory that the Core's user may
-// not be able to write and that other Drivers on the host share.
-const stateFileName = "state.json"
+// connectionEnv lists the Driver environment variables for settings that the Core gives
+// the embedded Driver. The Driver reads its environment after its config file, so a
+// variable meant for a standalone Driver would replace the Core's value.
+var connectionEnv = []string{
+	"SYNNAX_DRIVER_HOST",
+	"SYNNAX_DRIVER_PORT",
+	"SYNNAX_DRIVER_USERNAME",
+	"SYNNAX_DRIVER_PASSWORD",
+	"SYNNAX_DRIVER_API_KEY",
+	"SYNNAX_DRIVER_SECURE",
+	"SYNNAX_DRIVER_CA_CERT",
+}
 
-const configFileName = "config.json"
+// stateFilename is the file in the kept state directory that holds the Driver's
+// persisted state. Without it, the Driver uses a machine-wide directory that the Core's
+// user may not be able to write and that other Drivers on the host share.
+const stateFilename = "state.json"
 
-const keyFileName = "embedded-driver-key"
+const configFilename = "config.json"
+
+// keptStateDirname is the directory in KeyDirname that holds the Driver's persisted
+// state, and the files of its integrations, between starts. The Driver saves each API
+// key that it rotates in its state file there.
+const keptStateDirname = "embedded-driver"
+
+// legacyKeyFilename is the file in KeyDirname that held the API key before the Driver
+// kept it in its persisted state.
+const legacyKeyFilename = "embedded-driver-key"
+
+// connParamsEntry is the entry of the persisted state that holds the Driver's
+// connection and API key, as a JSON string.
+const connParamsEntry = "conn_params"
 
 const apiKeyName = "Embedded Driver"
 
@@ -108,8 +133,12 @@ type Config struct {
 	BinaryDirname string `json:"-"`
 	// BinaryFS is the file system that holds BinaryDirname.
 	BinaryFS xfs.FS `json:"-"`
-	// Integrations define which device integrations are enabled.
-	Integrations []string `json:"integrations"`
+	// EnabledIntegrations are the only integrations that the Driver runs, when it holds
+	// any. Open leaves out, with a warning, one that the Driver does not run on this
+	// platform.
+	EnabledIntegrations []string `json:"enabled_integrations"`
+	// DisabledIntegrations are integrations that the Driver does not run.
+	DisabledIntegrations []string `json:"disabled_integrations"`
 	// StartTimeout sets the maximum acceptable time to wait for the Driver to bootup
 	// successfully before timing out and returning a failed startup error.
 	StartTimeout time.Duration `json:"start_timeout"`
@@ -136,9 +165,9 @@ type Config struct {
 	TaskPollInterval time.Duration `json:"task_poll_interval"`
 	// TaskShutdownTimeout sets the max time to wait for task workers during shutdown.
 	TaskShutdownTimeout time.Duration `json:"task_shutdown_timeout"`
-	// KeyDirname is the owner-only directory that keeps the Driver's API key between
-	// starts. It must outlive the process and belong to this node. When empty, each
-	// start creates a new key.
+	// KeyDirname is the owner-only directory that keeps the Driver's persisted state,
+	// API key included, between starts. It must outlive the process and belong to this
+	// node. When empty, each start creates a new key.
 	KeyDirname string `json:"-"`
 	// RackKey is the key of the rack that the Driver logs in as.
 	RackKey rack.Key `json:"rack_key"`
@@ -149,13 +178,12 @@ type Config struct {
 	TaskWorkerCount uint8 `json:"task_worker_count"`
 }
 
-func (c Config) format(apiKey string) map[string]any {
+func (c Config) format(integrations []string) map[string]any {
 	formatted := map[string]any{
 		"connection": map[string]any{
-			"host":    c.Address.Host(),
-			"port":    c.Address.Port(),
-			"api_key": apiKey,
-			"secure":  !*c.Insecure,
+			"host":     c.Address.Host(),
+			"port":     c.Address.Port(),
+			"insecure": *c.Insecure,
 		},
 		"retry": map[string]any{
 			"base_interval": 1,
@@ -168,7 +196,7 @@ func (c Config) format(apiKey string) map[string]any {
 			"shutdown_timeout": c.TaskShutdownTimeout.Seconds(),
 			"worker_count":     c.TaskWorkerCount,
 		},
-		"integrations": c.Integrations,
+		"integrations": integrations,
 		"debug":        *c.Debug,
 	}
 	if c.SecretsDir != "" {
@@ -182,24 +210,67 @@ func (c Config) format(apiKey string) map[string]any {
 // restart cannot fix it.
 var ErrNotLoaded = errors.New("embedded Driver did not load")
 
-var (
-	_ config.Config[Config] = Config{}
-	// AllIntegrations are the integrations that the embedded Driver runs by default.
-	AllIntegrations = []string{
-		"arc",
-		"ethercat",
-		"file",
-		"http",
-		"labjack",
-		"modbus",
-		"ni",
-		"opc",
+var _ config.Config[Config] = Config{}
+
+// integrations returns the integrations that the embedded Driver runs on the platform
+// goos, which takes the values of runtime.GOOS.
+func integrations(goos string) []string {
+	runs := []rack.Integration{
+		rack.IntegrationArc,
+		rack.IntegrationEtherCAT,
+		rack.IntegrationFile,
+		rack.IntegrationHTTP,
+		rack.IntegrationLabjack,
+		rack.IntegrationModbus,
+		rack.IntegrationOpc,
+		rack.IntegrationSerial,
+		rack.IntegrationTCP,
+		rack.IntegrationUDP,
+		rack.IntegrationWebsocket,
 	}
-)
+	switch goos {
+	case "linux":
+		runs = append(runs, rack.IntegrationCAN, rack.IntegrationNI)
+	case "windows":
+		runs = append(runs, rack.IntegrationNI)
+	}
+	names := lo.Map(runs, func(i rack.Integration, _ int) string { return string(i) })
+	slices.Sort(names)
+	return names
+}
+
+// Integrations returns each integration that the embedded Driver runs on some
+// platform.
+func Integrations() []string {
+	all := lo.Uniq(append(integrations("linux"), integrations("windows")...))
+	slices.Sort(all)
+	return all
+}
+
+// resolveIntegrations returns the integrations that the embedded Driver runs on goos:
+// each one that enabled holds when it holds any, and otherwise each one that disabled
+// does not hold. It also returns the names in enabled or disabled that the Driver does
+// not run on goos, which it ignores.
+func resolveIntegrations(
+	goos string,
+	enabled, disabled []string,
+) (runs, ignored []string) {
+	available := integrations(goos)
+	ignored = lo.Uniq(lo.Reject(append(slices.Clone(enabled), disabled...),
+		func(i string, _ int) bool { return lo.Contains(available, i) },
+	))
+	if len(enabled) > 0 {
+		return lo.Filter(lo.Uniq(enabled), func(i string, _ int) bool {
+			return lo.Contains(available, i)
+		}), ignored
+	}
+	return lo.Filter(available, func(i string, _ int) bool {
+		return !lo.Contains(disabled, i)
+	}), ignored
+}
 
 func defaultConfig() Config {
 	return Config{
-		Integrations:         []string{},
 		BinaryFS:             xfs.Default,
 		Enabled:              new(true),
 		Debug:                new(false),
@@ -227,7 +298,14 @@ func (c Config) Override(other Config) Config {
 	c.License = override.Nil(c.License, other.License)
 	c.KeyDirname = override.String(c.KeyDirname, other.KeyDirname)
 	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
-	c.Integrations = override.Slice(c.Integrations, other.Integrations)
+	c.EnabledIntegrations = override.Slice(
+		c.EnabledIntegrations,
+		other.EnabledIntegrations,
+	)
+	c.DisabledIntegrations = override.Slice(
+		c.DisabledIntegrations,
+		other.DisabledIntegrations,
+	)
 	c.Insecure = override.Nil(c.Insecure, other.Insecure)
 	c.TrustAnchorsPEM = override.Slice(c.TrustAnchorsPEM, other.TrustAnchorsPEM)
 	c.Debug = override.Nil(c.Debug, other.Debug)
@@ -258,7 +336,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements [config.Config.Validate].
 func (c Config) Validate() error {
-	v := validate.New("driver.embedded")
+	v := validate.New()
 	v.NotNil("enabled", c.Enabled)
 	v.NotNil("insecure", c.Insecure)
 	if v.Error() != nil {
@@ -313,8 +391,8 @@ const restartScale = 1.1
 // methods are no-ops.
 type Driver struct {
 	cfg Config
-	// apiKey is the key the Driver logs in with. It is set once Open starts the Driver.
-	apiKey string
+	// integrations are the integrations that the Driver runs.
+	integrations []string
 	// started is closed once the subprocess prints "started successfully". Open blocks
 	// on this channel to know when startup is complete.
 	started chan struct{}
@@ -371,6 +449,19 @@ func Open(ctx context.Context, cfgs ...Config) (*Driver, error) {
 		}
 		return d, nil
 	}
+	var ignored []string
+	d.integrations, ignored = resolveIntegrations(
+		runtime.GOOS,
+		cfg.EnabledIntegrations,
+		cfg.DisabledIntegrations,
+	)
+	for _, i := range ignored {
+		cfg.L.Warn(
+			"integration is not available on this platform, ignoring",
+			zap.String("integration", i),
+			zap.String("platform", runtime.GOOS),
+		)
+	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.StartTimeout)
 	defer cancel()
 	if err := d.start(ctx); err != nil {
@@ -390,10 +481,6 @@ func Bundled() bool { return defaultFS != nil }
 
 func (d *Driver) start(ctx context.Context) error {
 	d.cfg.L.Info("starting embedded Driver")
-	var err error
-	if d.apiKey, err = d.resolveKey(ctx); err != nil {
-		return err
-	}
 	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(d.cfg.Instrumentation))
 	// HardShutdown cancels the context before waiting. Cancellation both stops the
 	// running subprocess (exec.CommandContext) and wakes the restart backoff
@@ -533,6 +620,11 @@ func (d *Driver) runOnce(
 	case <-d.restart:
 	default:
 	}
+	// Each launch checks the key, so a key that expired while the Driver could not
+	// rotate it is replaced before the Driver logs in with it.
+	if err := d.resolveKey(ctx); err != nil {
+		return restart.Stop, err
+	}
 	runCtx, stopRun := context.WithCancel(ctx)
 	defer stopRun()
 	cmd, tempFiles, err := d.setupCmd(runCtx)
@@ -540,11 +632,17 @@ func (d *Driver) runOnce(
 	if err != nil {
 		return restart.Stop, err
 	}
+	launchedAt := time.Now()
 	stdoutPipe, stderrPipe, err := startCmd(cmd)
 	if err != nil {
 		return restart.Stop, err
 	}
 	startedAt := time.Now()
+	d.cfg.L.Info(
+		"started Driver process",
+		zap.Int("pid", cmd.Process.Pid),
+		zap.Duration("duration", startedAt.Sub(launchedAt)),
+	)
 
 	internalSCtx, cancel := signal.Isolated(
 		signal.WithInstrumentation(d.cfg.Instrumentation),
@@ -554,7 +652,7 @@ func (d *Driver) runOnce(
 	// Wait closes the pipes, so it runs only after both readers reach EOF, or a
 	// loader error written just before the exit can be lost. Cancel and the kill
 	// after WaitDelay do not depend on Wait.
-	out := d.pipeOutput(internalSCtx, stdoutPipe, stderrPipe, startedOnce)
+	out := d.pipeOutput(internalSCtx, stdoutPipe, stderrPipe, startedOnce, startedAt)
 	exited := make(chan struct{})
 	restarted := d.watchRestart(internalSCtx, stopRun, exited)
 	internalSCtx.Go(func(context.Context) error {
@@ -580,7 +678,7 @@ func (d *Driver) removeFiles(files []string) {
 	for _, f := range slices.Backward(files) {
 		if err := os.Remove(f); err != nil {
 			d.cfg.L.Error(
-				"failed to remove driver file",
+				"failed to remove Driver file",
 				zap.String("path", f),
 				zap.Error(err),
 			)
@@ -618,8 +716,18 @@ func (d *Driver) pipeOutput(
 	sCtx signal.Context,
 	stdout, stderr io.ReadCloser,
 	startedOnce *sync.Once,
+	startedAt time.Time,
 ) *output {
 	out := &output{}
+	var firstOutput sync.Once
+	onRead := func() {
+		firstOutput.Do(func() {
+			d.cfg.L.Info(
+				"Driver wrote its first output",
+				zap.Duration("since_start", time.Since(startedAt)),
+			)
+		})
+	}
 	onLoaded := func(crash bool) {
 		if crash {
 			out.crashed.Store(true)
@@ -629,7 +737,13 @@ func (d *Driver) pipeOutput(
 	}
 	pipe := func(key string, r io.ReadCloser, lastErr *string) {
 		sCtx.Go(func(context.Context) error {
-			*lastErr = log.PipeToLogger(r, d.cfg.L, d.started, startedOnce, onLoaded)
+			*lastErr = log.PipeToLogger(
+				readNotifier{ReadCloser: r, onRead: onRead},
+				d.cfg.L,
+				d.started,
+				startedOnce,
+				onLoaded,
+			)
 			out.reads.Done()
 			return nil
 		},
@@ -643,6 +757,21 @@ func (d *Driver) pipeOutput(
 	pipe("stdout_pipe", stdout, &out.stdoutErr)
 	pipe("stderr_pipe", stderr, &out.stderrErr)
 	return out
+}
+
+// readNotifier calls onRead after each read that returns data. It sees output
+// that PipeToLogger does not count as loaded, such as a loader message on stderr.
+type readNotifier struct {
+	io.ReadCloser
+	onRead func()
+}
+
+func (r readNotifier) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if n > 0 {
+		r.onRead()
+	}
+	return n, err
 }
 
 // watchRestart calls stopRun in a goroutine of sCtx when a restart request arrives
@@ -708,68 +837,153 @@ func (d *Driver) exitAction(
 	return policy.Decide(ctx, expected, time.Since(e.startedAt)), err
 }
 
-// resolveKey returns the API key saved by an earlier start when the Core still accepts
-// it for the Driver's rack, and creates and saves a new key otherwise.
-func (d *Driver) resolveKey(ctx context.Context) (string, error) {
-	saved, err := d.savedKey()
-	if err != nil {
-		return "", err
+// resolveKey keeps the API key in the Driver's persisted state when the Core still
+// accepts it for the Driver's rack. The Driver rotates that key and saves each new key
+// there, so the state is the only copy. Otherwise, resolveKey creates a key with the
+// longest expiry that the maximum key lifetime allows, saves it in the state, and
+// deletes the other embedded Driver keys of the rack, which no Driver logs in with
+// again.
+func (d *Driver) resolveKey(ctx context.Context) error {
+	if err := d.secureState(); err != nil {
+		return err
 	}
-	if saved != "" {
+	state, conn, err := d.readState()
+	if err != nil {
+		return err
+	}
+	if saved, _ := conn["api_key"].(string); saved != "" {
 		id, err := d.cfg.Keys.Authenticate(ctx, auth.Proof{
 			Variant: auth.APIKeyProof{
 				APIKeyCredentials: auth.APIKeyCredentials{Key: saved},
 			},
 		})
 		if err == nil && id.Subject == d.cfg.RackKey.ResourceID() {
-			return saved, nil
+			return nil
 		}
 		if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
-			return "", err
+			return err
 		}
 	}
-	var (
-		created apikey.APIKey
-		token   string
-	)
-	if err := d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		created, token, err = d.cfg.Keys.NewWriter(tx).Create(
-			ctx,
-			d.cfg.RackKey.ResourceID(),
-			apiKeyName,
-			telem.TimeStampMax,
-		)
+	created, token, err := d.replaceKey(ctx)
+	if err != nil {
 		return err
-	}); err != nil {
-		return "", err
 	}
-	if d.cfg.KeyDirname == "" {
-		return token, nil
-	}
+	conn["api_key"] = token
 	// A key that was never saved cannot be used again, so it must not stay stored.
-	if err = writeFileAtomic(d.keyPath(), []byte(token)); err != nil {
-		return "", errors.Combine(
+	if err = d.writeState(state, conn); err != nil {
+		return errors.Combine(
 			err,
 			d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return d.cfg.Keys.NewWriter(tx).Delete(ctx, created.Key)
 			}),
 		)
 	}
-	return token, nil
+	if d.cfg.KeyDirname == "" {
+		return nil
+	}
+	err = os.Remove(filepath.Join(d.cfg.KeyDirname, legacyKeyFilename))
+	return errors.Skip(err, fs.ErrNotExist)
 }
 
-func (d *Driver) savedKey() (string, error) {
-	if d.cfg.KeyDirname == "" {
-		return "", nil
+// replaceKey creates an API key for the Driver's rack and deletes the rack's other
+// embedded Driver keys.
+func (d *Driver) replaceKey(ctx context.Context) (apikey.APIKey, string, error) {
+	var (
+		created apikey.APIKey
+		token   string
+	)
+	err := d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		expires, err := d.cfg.Keys.Expires(
+			apikey.Expiry{Variant: apikey.LongestExpiry{}},
+		)
+		if err != nil {
+			return err
+		}
+		w := d.cfg.Keys.NewWriter(tx)
+		created, token, err = w.Create(
+			ctx,
+			d.cfg.RackKey.ResourceID(),
+			apiKeyName,
+			expires,
+		)
+		if err != nil {
+			return err
+		}
+		var rackKeys []apikey.APIKey
+		if err = d.cfg.Keys.NewRetrieve().
+			Where(apikey.MatchSubjects(d.cfg.RackKey.ResourceID())).
+			Entries(&rackKeys).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		var stale []apikey.Key
+		for _, k := range rackKeys {
+			if k.Name == apiKeyName && k.Key != created.Key {
+				stale = append(stale, k.Key)
+			}
+		}
+		return w.Delete(ctx, stale...)
+	})
+	if err != nil {
+		return apikey.APIKey{}, "", err
 	}
-	b, err := os.ReadFile(d.keyPath())
+	return created, token, nil
+}
+
+// secureState makes the Driver's state readable by the Core's user alone, as the
+// Driver requires. A restored backup or a volume mount can loosen its modes.
+func (d *Driver) secureState() error {
+	path := d.statePath()
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, xfs.UserRWX); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, xfs.UserRWX); err != nil {
+		return err
+	}
+	return errors.Skip(os.Chmod(path, xfs.UserRW), fs.ErrNotExist)
+}
+
+// readState returns the Driver's persisted state and the connection parameters in it.
+// Both are empty when the state does not exist or is not valid JSON, as after a crash
+// while the Driver wrote it, since such a state holds no key.
+func (d *Driver) readState() (map[string]any, map[string]any, error) {
+	b, err := os.ReadFile(d.statePath())
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
+		return map[string]any{}, map[string]any{}, nil
 	}
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
-	return string(b), nil
+	state, conn := map[string]any{}, map[string]any{}
+	err = json.Unmarshal(b, &state)
+	if raw, ok := state[connParamsEntry].(string); ok && err == nil {
+		err = json.Unmarshal([]byte(raw), &conn)
+	}
+	if err != nil {
+		d.cfg.L.Warn(
+			"replacing the damaged state of the embedded Driver",
+			zap.String("path", d.statePath()),
+			zap.Error(err),
+		)
+		return map[string]any{}, map[string]any{}, nil
+	}
+	return state, conn, nil
+}
+
+// writeState replaces the connection parameters in the Driver's persisted state with
+// conn and keeps its other entries.
+func (d *Driver) writeState(state, conn map[string]any) error {
+	raw, err := json.Marshal(conn)
+	if err != nil {
+		return err
+	}
+	state[connParamsEntry] = string(raw)
+	b, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(d.statePath(), b)
 }
 
 // writeFileAtomic replaces the file at path with data, so an interrupted write leaves
@@ -784,7 +998,14 @@ func writeFileAtomic(path string, data []byte) error {
 
 func (d *Driver) workDir() string { return filepath.Join(d.cfg.ParentDirname, "driver") }
 
-func (d *Driver) keyPath() string { return filepath.Join(d.cfg.KeyDirname, keyFileName) }
+// statePath returns the Driver's persisted state file. Without KeyDirname, the state
+// lives only as long as the working directory.
+func (d *Driver) statePath() string {
+	if d.cfg.KeyDirname == "" {
+		return filepath.Join(d.workDir(), stateFilename)
+	}
+	return filepath.Join(d.cfg.KeyDirname, keptStateDirname, stateFilename)
+}
 
 // Close stops the Driver and waits for it to exit. It cancels the supervisor context,
 // which asks the subprocess to stop gracefully and escalates to a kill after
@@ -818,7 +1039,7 @@ func (d *Driver) setupCmd(
 	}
 	var trustAnchorFile string
 	if len(d.cfg.TrustAnchorsPEM) > 0 && !*d.cfg.Insecure {
-		trustAnchorFile = filepath.Join(workDir, trustAnchorFileName)
+		trustAnchorFile = filepath.Join(workDir, trustAnchorFilename)
 		if err := os.WriteFile(
 			trustAnchorFile,
 			d.cfg.TrustAnchorsPEM,
@@ -828,11 +1049,11 @@ func (d *Driver) setupCmd(
 		}
 		tempFiles = append(tempFiles, trustAnchorFile)
 	}
-	b, err := json.Marshal(d.cfg.format(d.apiKey))
+	b, err := json.Marshal(d.cfg.format(d.integrations))
 	if err != nil {
 		return nil, tempFiles, err
 	}
-	cfgFile := filepath.Join(workDir, configFileName)
+	cfgFile := filepath.Join(workDir, configFilename)
 	if err = os.WriteFile(cfgFile, b, xfs.UserRW); err != nil {
 		return nil, tempFiles, err
 	}
@@ -848,11 +1069,12 @@ func (d *Driver) setupCmd(
 	flags = append(
 		flags,
 		"--config", cfgFile,
-		"--state-file", filepath.Join(workDir, stateFileName),
+		"--state-file", d.statePath(),
 	)
 	cmd := exec.CommandContext(ctx, binary, flags...)
+	cmd.Env = withoutConnectionEnv(os.Environ())
 	if trustAnchorFile != "" {
-		cmd.Env = append(os.Environ(), grpcRootsEnv+"="+trustAnchorFile)
+		cmd.Env = append(cmd.Env, grpcRootsEnv+"="+trustAnchorFile)
 	}
 	configureSysProcAttr(cmd)
 	stdin, err := cmd.StdinPipe()
@@ -865,6 +1087,17 @@ func (d *Driver) setupCmd(
 	cmd.Cancel = func() error { _, err := io.WriteString(stdin, "STOP\n"); return err }
 	cmd.WaitDelay = d.cfg.StopTimeout
 	return cmd, tempFiles, nil
+}
+
+// withoutConnectionEnv returns the NAME=value entries of env whose name is not in
+// connectionEnv. It ignores case, as Windows does.
+func withoutConnectionEnv(env []string) []string {
+	return lo.Reject(env, func(entry string, _ int) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.ContainsFunc(connectionEnv, func(c string) bool {
+			return strings.EqualFold(c, name)
+		})
+	})
 }
 
 // binaryPrefix starts the name of every Driver binary in BinaryDirname. The rest of
@@ -887,17 +1120,28 @@ func (d *Driver) extractBinary() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	begin := time.Now()
 	sum := sha256.Sum256(data)
 	name := binaryPrefix + hex.EncodeToString(sum[:])[:binaryHashLen] +
 		filepath.Ext(driverName)
+	reused := true
 	if _, err = binFS.Stat(name); errors.Is(err, fs.ErrNotExist) {
+		reused = false
 		err = writeBinary(binFS, name, data)
 	}
 	if err != nil {
 		return "", err
 	}
+	path := filepath.Join(d.cfg.BinaryDirname, name)
+	d.cfg.L.Info(
+		"extracted Driver binary",
+		zap.String("path", path),
+		zap.Int("size", len(data)),
+		zap.Bool("reused", reused),
+		zap.Duration("duration", time.Since(begin)),
+	)
 	d.removeOldBinaries(binFS, name)
-	return filepath.Join(d.cfg.BinaryDirname, name), nil
+	return path, nil
 }
 
 // writeBinary writes data to name through a uniquely named temp file, so concurrent

@@ -78,6 +78,7 @@ interface Shape {
   multiple: bigint;
   // Moves the time range, so it can overlap its pair by less than the threshold.
   shift: bigint;
+  clock?: number;
 }
 
 const shape = (
@@ -94,7 +95,7 @@ const shape = (
 
 // Each alignment step is a millisecond, and each domain starts an hour after the last.
 const createSeries = (
-  { alignment, length, multiple, shift }: Shape,
+  { alignment, length, multiple, shift, clock = 0 }: Shape,
   dataType: DataType,
   rand: () => number = () => 0,
 ): Series => {
@@ -110,6 +111,7 @@ const createSeries = (
     timeRange: new TimeRange(start, start + BigInt(length) * step),
     alignment,
     alignmentMultiple: multiple,
+    clock,
   });
 };
 
@@ -183,6 +185,13 @@ const pairsOf = (xs: Series[], ys: Series[]): Pair[] => {
   return pairs;
 };
 
+// Returns the pairs of a single x and y, then of the two shapes swapped, as the time
+// rule holds either way.
+const pairsBothWays = (a: Shape, b: Shape): Pair[][] => [
+  pairsOf([xOf(a)], [yOf(b)]),
+  pairsOf([xOf(b)], [yOf(a)]),
+];
+
 const byIndex = (a: Pair, b: Pair): number => a.x - b.x || a.y - b.y;
 
 // The all-pairs rule that pair.forEach replaces.
@@ -192,7 +201,8 @@ const referencePairs = (xs: Series[], ys: Series[]): Pair[] => {
     ys.forEach((y, yi) => {
       if (x.alignmentMultiple !== y.alignmentMultiple) return;
       const timesOverlap =
-        x.timeRange.equals(y.timeRange) ||
+        y.timeRange.contains(x.timeRange) ||
+        x.timeRange.contains(y.timeRange) ||
         x.timeRange.overlapsWith(y.timeRange, THRESHOLD);
       if (!timesOverlap || !bounds.overlapsWith(x.alignmentBounds, y.alignmentBounds))
         return;
@@ -309,7 +319,7 @@ describe("pair.forEach", () => {
     expect(pairsOf(xs, ys)).toEqual([{ x: 0, y: 0, start: 4n, end: 10n }]);
   });
 
-  it("should not pair series that only touch", () => {
+  it("should not pair series whose alignments only touch", () => {
     expect(pairsOf([xOf(shape(0n, 10))], [yOf(shape(10n, 10))])).toEqual([]);
   });
 
@@ -324,6 +334,17 @@ describe("pair.forEach", () => {
     expect(pairsOf(xs, ys)).toEqual([]);
   });
 
+  it.each([
+    ["one clock", 1, 1, 1],
+    ["no clock on x", 0, 2, 1],
+    ["no clock on y", 1, 0, 1],
+    ["two clocks", 1, 2, 0],
+  ])("should pair by alignment on %s", (_, xClock, yClock, pairs) => {
+    const xs = [xOf(shape(0n, 10, { clock: xClock }))];
+    const ys = [yOf(shape(0n, 10, { clock: yClock }))];
+    expect(pairsOf(xs, ys)).toHaveLength(pairs);
+  });
+
   it("should not pair series of different domains", () => {
     expect(pairsOf([xOf(shape(0n, 10))], [yOf(shape(DOMAIN, 10))])).toEqual([]);
   });
@@ -334,10 +355,20 @@ describe("pair.forEach", () => {
     ]);
   });
 
+  it("should pair a time range inside the other however short it is", () => {
+    const pairs = [{ x: 0, y: 0, start: 9n, end: 10n }];
+    expect(pairsBothWays(shape(9n, 1), shape(0n, 10))).toEqual([pairs, pairs]);
+  });
+
+  it("should not pair a time range that starts at the end of the other", () => {
+    expect(pairsBothWays(shape(9n, 1, { shift: MS }), shape(0n, 10))).toEqual([[], []]);
+  });
+
   it("should not pair time ranges that overlap by less than the threshold", () => {
-    const xs = [xOf(shape(0n, 10))];
-    const ys = [yOf(shape(0n, 10, { shift: 9n * MS }))];
-    expect(pairsOf(xs, ys)).toEqual([]);
+    expect(pairsBothWays(shape(0n, 10), shape(0n, 10, { shift: 9n * MS }))).toEqual([
+      [],
+      [],
+    ]);
   });
 
   it("should compare each series with a bounded number of others", () => {
@@ -348,6 +379,52 @@ describe("pair.forEach", () => {
     onTestFinished(() => reads.mockRestore());
     expect(pairsOf(xs, ys)).toHaveLength(n);
     expect(reads.mock.calls.length).toBeLessThan(10 * n);
+  });
+});
+
+describe("pair.search", () => {
+  const search = (data: number[], value: number): number =>
+    pair.search(new Series({ data: new Float64Array(data) }), value);
+
+  it("should search a series of finite samples as a binary search does", () => {
+    expect(search([1, 3, 5], 3)).toBe(1);
+    expect(search([1, 3, 5], 4)).toBe(2);
+    expect(search([1, 3, 5], 6)).toBe(3);
+  });
+
+  it("should give the first finite sample at or above the value", () => {
+    expect(search([NaN, NaN, 10, 20], 5)).toBe(2);
+    expect(search([10, 20, NaN, NaN, 30], 25)).toBe(4);
+    expect(search([10, 20, NaN, NaN, 30], 20)).toBe(1);
+  });
+
+  it("should give the length when no finite sample reaches the value", () => {
+    expect(search([10, NaN, NaN], 15)).toBe(3);
+    expect(search([NaN, NaN], 0)).toBe(2);
+  });
+
+  it("should pass over infinite samples", () => {
+    expect(search([10, Infinity, -Infinity, 30], 15)).toBe(3);
+  });
+});
+
+describe("pair.finiteBefore", () => {
+  const before = (data: number[], i: number): number =>
+    pair.finiteBefore(new Series({ data: new Float64Array(data) }), i);
+
+  it("should give the sample before i when it is finite", () => {
+    expect(before([1, 2, 3], 2)).toBe(1);
+    expect(before([1, 2, 3], 3)).toBe(2);
+  });
+
+  it("should give the last finite sample before a run of non-finite samples", () => {
+    expect(before([1, 2, NaN, NaN, 5], 4)).toBe(1);
+    expect(before([1, 2, NaN, NaN], 4)).toBe(1);
+  });
+
+  it("should give -1 when no sample before i is finite", () => {
+    expect(before([NaN, NaN, 3], 2)).toBe(-1);
+    expect(before([1, 2], 0)).toBe(-1);
   });
 });
 

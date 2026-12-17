@@ -1,0 +1,56 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-keyboard__search {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 1rem;
+    border: var(--pluto-border-width) solid var(--pluto-gray-l5);
+    border-radius: var(--pluto-border-radius-medium);
+    background: var(--pluto-gray-l1);
+}
+
+.console-keyboard__list {
+    padding: 0.5rem;
+}
+
+.console-keyboard__row {
+    min-height: var(--pluto-height-medium);
+    padding: 0 0.5rem 0 2rem;
+    border-radius: var(--pluto-border-radius-small);
+
+    &:hover {
+        background: var(--pluto-gray-l2);
+    }
+}
+
+.console-keyboard__keys {
+    min-width: 8rem;
+    justify-content: flex-end;
+}
+
+.console-keyboard__keys--recording {
+    --pluto-bg: var(--pluto-primary-z-20);
+}
+
+.console-keyboard__key--off {
+    opacity: 0.45;
+    text-decoration: line-through;
+}
+
+.console-keyboard__note,
+.console-keyboard__conflict {
+    padding: 0.25rem 0.5rem 0.5rem 2rem;
+}
+
+.console-keyboard__empty {
+    padding: 2rem 0;
+}

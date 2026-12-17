@@ -28,6 +28,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
@@ -45,10 +46,7 @@ var _ = Describe("Service", func() {
 		tx         gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		groups := channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -65,9 +63,11 @@ var _ = Describe("Service", func() {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		tx = DeferClose(db.OpenTx())
 		ch = createChannels(ctx, channelSvc, tx, 6)
@@ -125,6 +125,17 @@ var _ = Describe("Service", func() {
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(stat))
 			Expect(cfg.Validate()).To(Succeed())
+		})
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[server.Key]{
+				Keys: []server.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 		})
 	})
 
@@ -240,6 +251,7 @@ var _ = Describe("Service", func() {
 
 		holdingRead := func(address uint16, value server.ValueVariant) server.Read {
 			return server.Read{
+				Key: ch[1].String(),
 				Location: server.Location{Variant: server.HoldingRegisterLocation{
 					Address: address,
 					Value:   server.Value{Variant: value},
@@ -370,6 +382,70 @@ var _ = Describe("Service", func() {
 			Expect(got.Connection).To(Equal(s.Connection))
 		})
 
+		insert := func(list string, binding any) server.Action {
+			return server.NewInsertAction(server.InsertPayload{
+				Path:  []string{list},
+				Value: binding,
+				After: new(""),
+			})
+		}
+
+		It("Should keep the bindings that separate dispatches insert", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			w := svc.NewWriter(tx)
+			firstRead, secondRead := read(1, ch[0], ch[1]), read(5, ch[0], ch[2])
+			firstWrite, secondWrite := write(1, ch[3]), write(2, ch[4])
+			Expect(w.Apply(
+				ctx,
+				s.Key,
+				insert("reads", firstRead),
+				insert("writes", firstWrite),
+			)).To(Succeed())
+			Expect(w.Apply(
+				ctx,
+				s.Key,
+				insert("reads", secondRead),
+				insert("writes", secondWrite),
+			)).To(Succeed())
+			got := retrieve(ctx, s.Key)
+			Expect(got.Reads).To(Equal([]server.Read{firstRead, secondRead}))
+			Expect(got.Writes).To(Equal([]server.Write{firstWrite, secondWrite}))
+		})
+
+		It("Should refuse an insert of a read that another channel holds", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			w := svc.NewWriter(tx)
+			first := read(1, ch[0], ch[1])
+			Expect(w.Apply(ctx, s.Key, insert("reads", first))).To(Succeed())
+			Expect(w.Apply(ctx, s.Key, insert("reads", read(1, ch[0], ch[2])))).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"repeats the location and index of another read",
+					)),
+				))
+			Expect(retrieve(ctx, s.Key).Reads).To(Equal([]server.Read{first}))
+		})
+
+		It("Should refuse an insert of a write that overlaps another", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			w := svc.NewWriter(tx)
+			first := holdingWrite(5, whole(telem.NumericDataTypeFloat32), ch[1])
+			second := holdingWrite(6, whole(telem.NumericDataTypeUint16), ch[2])
+			Expect(w.Apply(ctx, s.Key, insert("writes", first))).To(Succeed())
+			Expect(w.Apply(ctx, s.Key, insert("writes", second))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("sets an address that another write sets")),
+			))
+			Expect(retrieve(ctx, s.Key).Writes).To(Equal([]server.Write{first}))
+		})
+
 		It("Should do nothing for an empty action list", func(ctx SpecContext) {
 			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
 		})
@@ -486,7 +562,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			})
 		})
-		names := func(ctx context.Context, o server.Order) []string {
+		names := func(ctx SpecContext, o server.Order) []string {
 			GinkgoHelper()
 			var res []server.Server
 			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, db)).
@@ -495,30 +571,43 @@ var _ = Describe("Service", func() {
 				return strings.CutPrefix(s.Name, prefix)
 			})
 		}
-		DescribeTable(
-			"Should walk the servers by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, server.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"servers",
+			server.OrderByName,
+			func(dir gorp.Direction) server.Order {
+				return server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 	})
+
+	racktestutil.DescribeGroups(
+		"server",
+		func() racktestutil.Groups[server.Key, server.Action] {
+			return racktestutil.Groups[server.Key, server.Action]{
+				Tx:    tx,
+				Racks: rackSvc,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (server.Key, rack.Key, error) {
+					e := newServer()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) server.Action {
+					return server.NewSetAction(
+						server.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key server.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

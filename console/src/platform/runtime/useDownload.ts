@@ -63,8 +63,7 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         message: "Downloaded file",
         description: `Saved to ${location}.`,
       });
-    // Case 1: we can use the browser's file stream download, which is the most
-    // performant and preferred method.
+    // The browser's file stream download is the fastest.
     if (
       "showSaveFilePicker" in window &&
       typeof (window as WindowWithShowSaveFilePicker).showSaveFilePicker === "function"
@@ -74,21 +73,19 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
           window as WindowWithShowSaveFilePicker
         ).showSaveFilePicker({ suggestedName: nameWithExtension });
         const writable = await fileHandle.createWritable();
-        addStartStatus(fileHandle.name);
+        addStartStatus(Status.inlineCode(fileHandle.name));
         await stream.pipeTo(writable);
-        addFinishStatus(fileHandle.name);
+        addFinishStatus(Status.inlineCode(fileHandle.name));
         return;
       } catch (error) {
         // A rejection before pipeTo starts leaves the response stream open, so cancel
-        // unconditionally. After a pipeTo failure the stream is locked and this
-        // cancel rejects; ignoring it is correct because pipeTo has already cancelled
-        // the source.
+        // it. After a pipeTo failure, pipeTo has canceled the source and this cancel
+        // rejects.
         await stream.cancel().catch(console.error);
         if (error instanceof DOMException && error.name === "AbortError") return;
         throw errors.fromUnknown(error);
       }
-    // Case 2: we use Tauri's stream writer, where at least we don't have to load
-    // everything into memory.
+    // Tauri's stream writer does not load the file into memory.
     if (Session.Runtime.ENGINE === "tauri") {
       const savePath = await save({
         title: `Download ${name}`,
@@ -99,12 +96,12 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         await stream.cancel();
         return;
       }
-      addStartStatus(savePath);
+      addStartStatus(Status.inlineCode(savePath));
       await writeFile(savePath, stream);
-      addFinishStatus(savePath);
+      addFinishStatus(Status.inlineCode(savePath));
       return;
     }
-    // Case 3: we load everything into memory and download it
+    // The fallback loads the file into memory.
     addStartStatus("Downloads");
     const blob = await new Response(stream).blob();
     const link = document.createElement("a");

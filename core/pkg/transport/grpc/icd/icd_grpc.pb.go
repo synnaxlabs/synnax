@@ -227,3 +227,103 @@ var ICDRetrieveService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "core/pkg/transport/grpc/icd/icd.proto",
 }
+
+const (
+	ICDShapesService_Exec_FullMethodName = "/grpc.icd.ICDShapesService/Exec"
+)
+
+// ICDShapesServiceClient is the client API for ICDShapesService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type ICDShapesServiceClient interface {
+	Exec(ctx context.Context, in *pb.ShapesRequest, opts ...grpc.CallOption) (*pb.ShapesResponse, error)
+}
+
+type iCDShapesServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewICDShapesServiceClient(cc grpc.ClientConnInterface) ICDShapesServiceClient {
+	return &iCDShapesServiceClient{cc}
+}
+
+func (c *iCDShapesServiceClient) Exec(ctx context.Context, in *pb.ShapesRequest, opts ...grpc.CallOption) (*pb.ShapesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(pb.ShapesResponse)
+	err := c.cc.Invoke(ctx, ICDShapesService_Exec_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ICDShapesServiceServer is the server API for ICDShapesService service.
+// All implementations should embed UnimplementedICDShapesServiceServer
+// for forward compatibility.
+type ICDShapesServiceServer interface {
+	Exec(context.Context, *pb.ShapesRequest) (*pb.ShapesResponse, error)
+}
+
+// UnimplementedICDShapesServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedICDShapesServiceServer struct{}
+
+func (UnimplementedICDShapesServiceServer) Exec(context.Context, *pb.ShapesRequest) (*pb.ShapesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
+}
+func (UnimplementedICDShapesServiceServer) testEmbeddedByValue() {}
+
+// UnsafeICDShapesServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to ICDShapesServiceServer will
+// result in compilation errors.
+type UnsafeICDShapesServiceServer interface {
+	mustEmbedUnimplementedICDShapesServiceServer()
+}
+
+func RegisterICDShapesServiceServer(s grpc.ServiceRegistrar, srv ICDShapesServiceServer) {
+	// If the following call panics, it indicates UnimplementedICDShapesServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&ICDShapesService_ServiceDesc, srv)
+}
+
+func _ICDShapesService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(pb.ShapesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ICDShapesServiceServer).Exec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ICDShapesService_Exec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ICDShapesServiceServer).Exec(ctx, req.(*pb.ShapesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// ICDShapesService_ServiceDesc is the grpc.ServiceDesc for ICDShapesService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var ICDShapesService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.icd.ICDShapesService",
+	HandlerType: (*ICDShapesServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Exec",
+			Handler:    _ICDShapesService_Exec_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "core/pkg/transport/grpc/icd/icd.proto",
+}

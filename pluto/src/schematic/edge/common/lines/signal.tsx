@@ -17,6 +17,7 @@ import type { Line } from "@/schematic/edge/common/lines/layout";
 import { Strokes } from "@/schematic/edge/common/lines/strokes";
 import { Route } from "@/schematic/edge/common/route";
 import type { Glyph, Stroke } from "@/schematic/edge/spec";
+import { GroupBox } from "@/schematic/node/groupBox";
 
 /** BASE is the stroke width the sizes below are given at. */
 const BASE = 2;
@@ -84,6 +85,18 @@ const restsOf = (line: Line, part: Strokes.Part): Strokes.Span[] => {
   for (const g of line.gaps)
     near(g.at, 1, (g.over / 2 + joints.GAP) / sin(g.direction) + CLEAR);
   for (const b of line.bridges) near(b.at, 1, b.under / 2 / sin(b.direction) + CLEAR);
+  // A wall's mark covers the line from its inside end to its outside end.
+  for (const { at, out, mark, depth } of line.wallCrossings ?? []) {
+    const d = xy.sub(at, part.from);
+    if (Math.abs(-d.x * part.u.y + d.y * part.u.x) >= 1) continue;
+    const t = d.x * part.u.x + d.y * part.u.y;
+    const [lo, hi] = GroupBox.reachOf(mark, depth);
+    rests.push(
+      xy.dot(out, part.u) >= 0
+        ? [t + lo - CLEAR, t + hi + CLEAR]
+        : [t - hi - CLEAR, t - lo + CLEAR],
+    );
+  }
   // A label's baseline sits at most its size past the gap beside the line.
   for (const label of line.labels)
     if (parallel(label.angle, part.angle))
@@ -136,13 +149,13 @@ const shapeOf = (glyph: Glyph, scale: number, pen: number): Shape => {
     case "circle": {
       const r = (CIRCLE * scale) / 2;
       const c = CIRCLE_CLEAR * scale;
-      const hub = CSS.BE("lines", "hub");
+      const ground = CSS.BE("lines", "ground");
       return {
         extent: 2 * (r + c) + pen,
         body: (
           <>
-            <circle r={r + c} className={hub} stroke="none" />
-            <circle r={r} className={hub} />
+            <circle r={r + c} className={ground} stroke="none" />
+            <circle r={r} className={ground} />
           </>
         ),
       };
@@ -167,13 +180,13 @@ export interface SignalProps {
 export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElement => {
   const scale = Math.sqrt(line.strokeWidth / BASE);
   const pen = (PEN * line.strokeWidth) / BASE;
-  const ps = Strokes.parts(line.points, radius);
+  const ps = Strokes.parts(line.drawn ?? line.points, radius);
   let base: ReactElement;
   if (stroke.dashed !== true) base = <path d={d} />;
   else {
     const dash = DASH * scale;
     const gap = GAP * scale;
-    const arcs = Strokes.corners(line.points, radius);
+    const arcs = Strokes.corners(line.drawn ?? line.points, radius);
     base = (
       <>
         <path d={d} opacity={UNDERTONE} />

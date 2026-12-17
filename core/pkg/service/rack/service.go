@@ -78,8 +78,8 @@ type ServiceConfig struct {
 var (
 	_ config.Config[ServiceConfig] = ServiceConfig{}
 	// DefaultServiceConfig is the default configuration for opening a rack service.
-	// Note that this configuration is not valid. See the Config documentation for more
-	// details on which fields must be set.
+	// This configuration is not valid on its own. See ServiceConfig for the fields that
+	// must be set.
 	DefaultServiceConfig = ServiceConfig{
 		HealthCheckInterval: 5 * telem.Second,
 		Now:                 telem.Now,
@@ -108,7 +108,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("rack")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("status", c.Status)
@@ -121,7 +121,7 @@ type Service struct {
 	closer          xio.MultiCloser
 	localKeyCounter *kv.AtomicInt64Counter
 	monitor         *monitor
-	table           *gorp.Table[Key, Rack]
+	table           *gorp.Table[Key, *Rack]
 	state           *actions.State[Key, Action]
 	indexes         indexes
 	// guard orders Run against Close.
@@ -147,7 +147,7 @@ func OpenService(
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Rack]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Rack]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -188,8 +188,11 @@ func OpenService(
 	return s, nil
 }
 
+// Idempotency returns the idempotency index of racks.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // Changes returns the changes that c made to racks.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Rack] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Rack] {
 	return s.table.Changes(c)
 }
 
@@ -364,7 +367,7 @@ func newDriverRoleMigration(s *Service) gorp.Migration {
 				Where(gorp.Match(func(_ gorp.Context, r *Rack) (bool, error) {
 					return r.Role == uuid.Nil(), nil
 				})).
-				Change(func(_ gorp.Context, r Rack) Rack {
+				Change(func(_ gorp.Context, r *Rack) *Rack {
 					r.Role = s.DriverRole
 					return r
 				}).

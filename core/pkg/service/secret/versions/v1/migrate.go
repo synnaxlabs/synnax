@@ -30,9 +30,12 @@ func NewMigration(rk rack.Key) gorp.Migration {
 			if err != nil {
 				return Secret{}, err
 			}
-			if file, ok := s.Variant.(FileSecret); ok {
-				file.Rack = rk
-				s.Variant = file
+			if file, ok := old.Variant.(v0.FileSecret); ok {
+				s.Variant = FileSecret{
+					Base:     file.Base,
+					Filename: file.FileName,
+					Rack:     rk,
+				}
 			}
 			return s, nil
 		},

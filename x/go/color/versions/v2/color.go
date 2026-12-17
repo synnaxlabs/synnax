@@ -12,6 +12,7 @@
 package v2
 
 import (
+	"encoding"
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -24,7 +25,12 @@ import (
 
 // FromUint32 unpacks a color from its 0xRRGGBBAA form.
 func FromUint32(v uint32) Color {
-	return Color{R: uint8(v >> 24), G: uint8(v >> 16), B: uint8(v >> 8), A: uint8(v)}
+	return Color{
+		R: uint8(v >> 24 & 0xff),
+		G: uint8(v >> 16 & 0xff),
+		B: uint8(v >> 8 & 0xff),
+		A: uint8(v & 0xff),
+	}
 }
 
 // Uint32 packs the color into its 0xRRGGBBAA form.
@@ -95,6 +101,8 @@ func (c *Color) DecodeMsgpack(dec *msgpack.Decoder) error {
 	*c, err = Parse(s)
 	return err
 }
+
+var _ encoding.TextMarshaler = Color{}
 
 // MarshalText returns the color as its Hex string.
 func (c Color) MarshalText() ([]byte, error) { return []byte(c.Hex()), nil }

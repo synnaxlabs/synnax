@@ -229,4 +229,19 @@ var _ = Describe("Import Pass", func() {
 			Expect(ctx.Diagnostics.String()).ToNot(ContainSubstring("is unused"))
 		})
 	})
+
+	Describe("detectCallCycles", func() {
+		It(
+			"Should not report a cycle when a function calls a module member of the same name",
+			func(bCtx SpecContext) {
+				prog := MustSucceed(parser.Parse(`
+				import time
+				func now() { time.now() }
+			`))
+				ctx := context.NewRoot(bCtx, prog, root)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			},
+		)
+	})
 })

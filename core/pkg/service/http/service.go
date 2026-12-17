@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
@@ -32,6 +33,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -45,7 +47,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// ICD holds the ICDs whose messages read configs read.
+	// ICD holds the ICDs whose messages read and write configs use.
 	//
 	// [REQUIRED]
 	ICD *icd.Service
@@ -62,6 +64,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Secret *secret.Service
+	// Certificate holds the TLS certificates of each server.
+	//
+	// [REQUIRED]
+	Certificate *certificate.Service
 	// Signals publishes server changes.
 	//
 	// [OPTIONAL]
@@ -79,6 +85,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
+	c.Certificate = override.Nil(c.Certificate, other.Certificate)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
@@ -86,13 +93,14 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("http.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
 	v.NotNil("enumeration", c.Enumeration)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
+	v.NotNil("certificate", c.Certificate)
 	return v.Error()
 }
 
@@ -102,20 +110,20 @@ type Service struct {
 	// Servers stores HTTP servers.
 	Servers *server.Service
 	// Read stores http_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[ReadConfig, *ReadConfig]
 	// Write stores http_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores http_scan task configuration records.
-	Scan     *config.Service[ScanConfig]
+	Scan     *config.Service[ScanConfig, *ScanConfig]
 	resolver readResolver
 	writes   writeResolver
 	closer   xio.MultiCloser
 	cfg      ServiceConfig
 }
 
-// OpenService opens the HTTP service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the HTTP service with the provided configuration. If error is nil,
+// the service is ready for use and must be closed by calling Close to prevent resource
+// leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -141,13 +149,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Secret:          cfg.Secret,
+		Certificate:     cfg.Certificate,
 		Signals:         cfg.Signals,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.Servers) {
 		return nil, err
 	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig]{
+		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:               cfg.DB,
 			References:       readConfigReferences(),
 			Instrumentation:  cfg.Instrumentation,
@@ -171,7 +180,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig]{
+		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:               cfg.DB,
 			References:       writeConfigReferences(),
 			Instrumentation:  cfg.Instrumentation,
@@ -195,10 +204,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "http_scan",
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,
@@ -220,4 +230,8 @@ func (s *Service) Close() error { return s.closer.Close() }
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

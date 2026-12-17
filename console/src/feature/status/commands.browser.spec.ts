@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Status } from "@/feature/status";
-import { findCommand } from "@/platform/command/testutil";
+import { expectOffered, findCommand } from "@/platform/command/testutil";
 import { findModalButton } from "@/platform/tree/testutil";
 import { Session } from "@/session";
 import { renderHookWithConsole, resolveFocusedTab } from "@/testutil";
@@ -53,12 +53,7 @@ describe("Status Commands", () => {
 
 describe("Status Commands permissions", () => {
   it("should offer Create a status to an engineer", async () => {
-    const gate = findCommand(Status.COMMANDS, "Create status").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Engineer"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(Status.COMMANDS, "Create status", await roles.get("Engineer"));
   });
 
   it("should withhold Create a status from a viewer", async () => {
@@ -75,11 +70,10 @@ describe("Status Commands permissions", () => {
   });
 
   it("should still offer Open the Status Explorer to a viewer", async () => {
-    const gate = findCommand(Status.COMMANDS, "Open status explorer").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Viewer"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(
+      Status.COMMANDS,
+      "Open status explorer",
+      await roles.get("Viewer"),
+    );
   });
 });

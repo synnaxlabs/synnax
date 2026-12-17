@@ -11,30 +11,45 @@ package checkpoint_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-const logSize = 8 << 20
+const (
+	// reserve is the delete reserve of each log under test, smaller than the default
+	// so that a log fills in fewer and smaller entries.
+	reserve = 64 << 10
+	logSize = 8 * reserve
+)
 
 // fileTimeout bounds a wait for synced file work, which can pass 1 s on a busy box.
 const fileTimeout = 10 * time.Second
 
-// fillers is how many entries of 10,000 intents pass three quarters of a log.
-const fillers = 48
+const (
+	// intents is the count of intents in a filler entry, of 16 bytes each.
+	intents = 625
+	// fillers is how many filler entries pass three quarters of a log.
+	fillers = 48
+)
 
 func goExec(f func()) {
 	go func() {
@@ -63,23 +78,58 @@ func (c *calls) count() int {
 	return len(c.generations)
 }
 
+// beMarked matches an error that ref marks.
+func beMarked(ref error) types.GomegaMatcher {
+	return Satisfy(func(err error) bool { return errors.Is(err, ref) })
+}
+
 // noFailure fails the spec for a head that fails.
 func noFailure(generation uint64, err error) {
 	GinkgoHelper()
 	Expect(err).ToNot(HaveOccurred(), "head %d", generation)
 }
 
-// start runs c until the spec ends.
-func start(c *checkpoint.Owner) {
+// runGroup runs st, l, and cp until the spec ends. At the end, l stops first, then st
+// and cp, whose After is logDone, which closes once l stops.
+func runGroup(
+	st *state.State,
+	l *log.Log,
+	cp *checkpoint.Owner,
+	logDone chan struct{},
+) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer GinkgoRecover()
+		Expect(st.Run(ctx)).To(Succeed())
+	})
+	wg.Go(func() {
+		defer GinkgoRecover()
+		defer close(logDone)
+		Expect(l.Run(ctx)).To(Succeed())
+	})
+	wg.Go(func() { cp.Run(ctx) })
+	DeferCleanup(func() {
+		cancel()
+		wg.Wait()
+	})
+}
+
+// start runs c until the spec ends, and returns a function that stops it first.
+func start(c *checkpoint.Owner) (stop func()) {
 	GinkgoHelper()
 	ctx, cancel := context.WithCancel(context.Background())
-	ran := make(chan error, 1)
-	go func() { ran <- c.Run(ctx) }()
-	DeferCleanup(func() {
-		c.Close()
-		Eventually(ran).Should(Receive(BeNil()))
+	ran := make(chan struct{})
+	go func() {
+		c.Run(ctx)
+		close(ran)
+	}()
+	stop = sync.OnceFunc(func() {
 		cancel()
+		Eventually(ran).Should(BeClosed())
 	})
+	DeferCleanup(stop)
+	return stop
 }
 
 var _ = Describe("Owner", func() {
@@ -114,44 +164,56 @@ var _ = Describe("Owner", func() {
 		Entry("executor", func(c *checkpoint.Config) { c.Executor = nil }, "executor"),
 	)
 
-	It("Should return the error of ctx from Run when ctx is done", func() {
+	It("Should run the queued work when ctx ends before Run takes it", func() {
+		fs := xfs.NewMem()
+		prepared, failed := &calls{}, &calls{}
 		c := MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:         xfs.NewMem(),
+			FS:         fs,
 			LogSize:    logSize,
-			OnPrepared: func(uint64, error) {},
-			OnFailed:   noFailure,
+			OnPrepared: prepared.on,
+			OnFailed:   failed.on,
 			Executor:   goExec,
 		}))
+		c.Prepare(4)
+		c.Head(3, sample(2))
 		ctx, cancel := context.WithCancel(context.Background())
-		ran := make(chan error, 1)
-		go func() { ran <- c.Run(ctx) }()
 		cancel()
-		Eventually(ran).Should(Receive(MatchError(context.Canceled)))
+		c.Run(ctx)
+		Expect(prepared.generations).To(Equal([]uint64{4}))
+		Expect(prepared.errs).To(HaveExactElements(BeNil()))
+		Expect(failed.generations).To(BeEmpty())
+		Expect(readErr(fs, 3)).To(Succeed())
+		Expect(fs.Exists(log.Name(4))).To(BeTrue())
 	})
 
-	It("Should report the queued work to its hooks when ctx ends before Run takes it",
-		func() {
-			fs := xfs.NewMem()
-			prepared, failed := &calls{}, &calls{}
-			c := MustSucceed(checkpoint.New(checkpoint.Config{
-				FS:         fs,
-				LogSize:    logSize,
-				OnPrepared: prepared.on,
-				OnFailed:   failed.on,
-				Executor:   goExec,
-			}))
-			c.Prepare(4)
-			c.Head(3, sample(2))
-			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
-			Expect(c.Run(ctx)).To(MatchError(context.Canceled))
-			Expect(prepared.generations).To(Equal([]uint64{4}))
-			Expect(prepared.errs).To(HaveExactElements(MatchError(context.Canceled)))
-			Expect(failed.generations).To(Equal([]uint64{3}))
-			Expect(failed.errs).To(HaveExactElements(MatchError(context.Canceled)))
-			Expect(fs.Exists(checkpoint.Name(3))).To(BeFalse())
-			Expect(fs.Exists(log.Name(4))).To(BeFalse())
-		})
+	It("Should run the work that comes after ctx ends until After closes", func() {
+		fs := xfs.NewMem()
+		prepared := &calls{}
+		after := make(chan struct{})
+		c := MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			LogSize:    logSize,
+			OnPrepared: prepared.on,
+			OnFailed:   noFailure,
+			Executor:   goExec,
+			After:      after,
+		}))
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		ran := make(chan struct{})
+		go func() {
+			c.Run(ctx)
+			close(ran)
+		}()
+		c.Prepare(4)
+		Eventually(prepared.count).Should(Equal(1))
+		Consistently(ran).ShouldNot(BeClosed())
+		c.Prepare(5)
+		close(after)
+		Eventually(ran).Should(BeClosed())
+		Expect(prepared.generations).To(Equal([]uint64{4, 5}))
+		Expect(prepared.errs).To(HaveExactElements(BeNil(), BeNil()))
+	})
 
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
@@ -210,7 +272,7 @@ var _ = Describe("Owner", func() {
 					Expect(s.Sequence).To(Equal(sample(2).Sequence))
 					Expect(exists(checkpoint.Name(1))).To(BeTrue())
 					c.Head(3, sample(2))
-					// Clean removes the head before the log, so wait for both.
+					// The clean removes the head before the log, so wait for both.
 					Eventually(func() bool {
 						return exists(checkpoint.Name(1)) || exists(log.Name(1))
 					}).WithTimeout(fileTimeout).Should(BeFalse())
@@ -241,7 +303,10 @@ var _ = Describe("Owner", func() {
 				Expect(exists(checkpoint.Name(1))).To(BeTrue(), "the newest older head")
 				Expect(exists(log.Name(1))).To(BeTrue())
 				Expect(failed.generations).To(Equal([]uint64{2}))
-				Expect(failed.errs[0]).To(MatchError(ContainSubstring("exists")))
+				Expect(failed.errs[0]).To(SatisfyAll(
+					MatchError(ContainSubstring("failed to write the head of log 2")),
+					MatchError(ContainSubstring("exists")),
+				))
 			})
 
 			It("Should report a failed clean and keep the head that it wrote", func() {
@@ -266,7 +331,13 @@ var _ = Describe("Owner", func() {
 				fc.Head(2, sample(2))
 				Eventually(f.count).WithTimeout(fileTimeout).Should(Equal(1))
 				Expect(f.generations).To(Equal([]uint64{2}))
-				Expect(f.errs[0]).To(MatchError(errRead))
+				Expect(f.errs[0]).To(SatisfyAll(
+					beMarked(checkpoint.ErrCleanFailed),
+					MatchError(errRead),
+					MatchError(ContainSubstring(
+						"remove the heads, logs, and parts that log 2 no longer needs",
+					)),
+				))
 				_, s := MustSucceed2(checkpoint.Read(fs, 2))
 				Expect(s.Sequence).To(Equal(sample(2).Sequence))
 				Expect(exists(checkpoint.Name(1))).To(BeTrue())
@@ -334,9 +405,10 @@ var _ = Describe("Owner", func() {
 					Limits: state.Limits{Segments: 1, Alignments: 1},
 				})).To(Succeed())
 				var (
-					l     *log.Log
-					cp    *checkpoint.Owner
-					ready = make(chan uint64, 4)
+					l       *log.Log
+					cp      *checkpoint.Owner
+					ready   = make(chan uint64, 4)
+					logDone = make(chan struct{})
 				)
 				st := MustSucceed(state.Open(state.Config{
 					Versions: set.New[uint16](1),
@@ -344,6 +416,8 @@ var _ = Describe("Owner", func() {
 					Append:   func(e *log.Entry) { l.Append(e) },
 					Executor: goExec,
 					OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
+					Now:      func() telem.TimeStamp { return 0 },
+					After:    logDone,
 				}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
 				cp = MustSucceed(checkpoint.New(checkpoint.Config{
 					FS:      fs,
@@ -355,6 +429,7 @@ var _ = Describe("Owner", func() {
 					},
 					OnFailed: noFailure,
 					Executor: goExec,
+					After:    logDone,
 				}))
 				l = MustSucceed(log.Start(log.Config{
 					FS:       fs,
@@ -369,26 +444,12 @@ var _ = Describe("Owner", func() {
 					OnSwitched: func(g uint64) {
 						Expect(st.Switch(g)).To(Succeed())
 					},
-					DB:         db,
-					Generation: 1,
-					Sequence:   1,
+					DB:            db,
+					Generation:    1,
+					Sequence:      1,
+					DeleteReserve: reserve,
 				}))
-				ctx, cancel := context.WithCancel(context.Background())
-				DeferCleanup(cancel)
-				var wg sync.WaitGroup
-				runs := []func(context.Context) error{st.Run, l.Run, cp.Run}
-				for _, run := range runs {
-					wg.Go(func() {
-						defer GinkgoRecover()
-						Expect(run(ctx)).To(Succeed())
-					})
-				}
-				DeferCleanup(func() {
-					Expect(l.Close()).To(Succeed())
-					cp.Close()
-					Expect(st.Close()).To(Succeed())
-					wg.Wait()
-				})
+				runGroup(st, l, cp, logDone)
 
 				w := MustSucceed(st.OpenWriter(context.Background(), state.WriterConfig{
 					Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
@@ -401,7 +462,7 @@ var _ = Describe("Owner", func() {
 					Samples: 2, Alignment: uint64(n) << 32, First: 10, Last: 20,
 					Slots: []log.Slot{{Segment: id, Length: 16, TailCRC: 7}},
 				}
-				Expect(w.Commit(c)).To(Succeed())
+				Expect(w.Commit(nil, c)).Error().To(Succeed())
 				var e log.Entry
 				e.Add(
 					&log.Create{Segment: id, Key: 5, Clock: 5, Version: 1, DataType: 4},
@@ -414,8 +475,8 @@ var _ = Describe("Owner", func() {
 					Should(Receive(Equal(uint64(2))))
 				for i := range uint32(fillers) {
 					var filler log.Entry
-					for k := range uint32(10_000) {
-						filler.Add(&log.Intent{Key: 1_000_000 + i*10_000 + k})
+					for k := range uint32(intents) {
+						filler.Add(&log.Intent{Key: 1_000_000 + i*intents + k})
 					}
 					MustSucceed(l.Append(&filler).Wait())
 				}
@@ -430,15 +491,99 @@ var _ = Describe("Owner", func() {
 				Expect(head.Sequence).To(Equal(next.Sequence - 1))
 				Expect(slices.Collect(head.Channels[0].All())[0].Sealed).
 					To(BeFalse(), "sealed after the switch")
-				Expect(len(head.Intents) % 10_000).To(BeZero())
-				Expect(len(head.Intents)).To(BeNumerically("<", fillers*10_000))
-				Expect(MustSucceed(st.Snapshot()).Intents).To(HaveLen(fillers * 10_000))
-				Eventually(
-					func() bool { return slices.Collect(st.Channel(5).All())[0].Sealed },
-				).
-					WithTimeout(fileTimeout).
-					Should(BeTrue())
+				Expect(len(head.Intents) % intents).To(BeZero())
+				Expect(len(head.Intents)).To(BeNumerically("<", fillers*intents))
+				Expect(
+					MustSucceed(st.Snapshot()).Intents,
+				).To(HaveLen(fillers * intents))
+				Expect(slices.Collect(st.Channel(5).All())[0].Sealed).
+					To(BeFalse(), "a switch keeps an unheld segment below its bounds open")
 			},
 		)
 	}
+})
+
+var _ = Describe("Switch timer", func() {
+	timed := func(clock *timetestutil.Clock, asks *atomic.Int32) checkpoint.Config {
+		return checkpoint.Config{
+			FS:             xfs.NewMem(),
+			DB:             db,
+			LogSize:        logSize,
+			OnPrepared:     func(uint64, error) {},
+			OnFailed:       noFailure,
+			Executor:       goExec,
+			Clock:          clock,
+			SwitchInterval: 24 * time.Hour,
+			Switch:         func() { asks.Add(1) },
+		}
+	}
+
+	DescribeTable(
+		"Should refuse a switch interval with a field that it needs not set",
+		func(change func(*checkpoint.Config), field string) {
+			cfg := timed(timetestutil.NewClock(time.Unix(0, 0)), &atomic.Int32{})
+			change(&cfg)
+			Expect(checkpoint.New(cfg)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(field)),
+			))
+		},
+		Entry("clock", func(c *checkpoint.Config) { c.Clock = nil }, "clock"),
+		Entry("switch", func(c *checkpoint.Config) { c.Switch = nil }, "switch"),
+		Entry(
+			"a negative interval",
+			func(c *checkpoint.Config) { c.SwitchInterval = -time.Hour },
+			"switch_interval",
+		),
+	)
+
+	It("Should ask for a switch once the last head is the switch interval old", func() {
+		clock := timetestutil.NewClock(time.Unix(0, 0))
+		var asks atomic.Int32
+		c := MustSucceed(checkpoint.New(timed(clock, &asks)))
+		start(c)
+		Eventually(clock.Pending).Should(Equal(1))
+		clock.Advance(23 * time.Hour)
+		c.Head(2, sample(2))
+		clock.Advance(time.Hour)
+		Consistently(asks.Load).Should(BeZero())
+		clock.Advance(23 * time.Hour)
+		Eventually(asks.Load).Should(Equal(int32(1)))
+	})
+
+	It("Should stop the switch timer once Run returns", func() {
+		clock := timetestutil.NewClock(time.Unix(0, 0))
+		var asks atomic.Int32
+		c := MustSucceed(checkpoint.New(timed(clock, &asks)))
+		stop := start(c)
+		Eventually(clock.Pending).Should(Equal(1))
+		stop()
+		clock.Advance(24 * time.Hour)
+		Consistently(asks.Load).Should(BeZero())
+	})
+})
+
+var _ = Describe("Clean at open", func() {
+	It(
+		"Should remove a part that no head names once Run starts, with no switch",
+		func() {
+			fs := xfs.NewMem()
+			stray := fmt.Sprintf("%016x.part", 99)
+			f := MustSucceed(fs.Open(stray, os.O_CREATE|os.O_RDWR))
+			Expect(f.Close()).To(Succeed())
+			c := MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:         fs,
+				DB:         db,
+				LogSize:    logSize,
+				OnPrepared: func(uint64, error) {},
+				OnFailed:   noFailure,
+				Executor:   goExec,
+				Live:       1,
+			}))
+			start(c)
+			Eventually(
+				func() (bool, error) { return fs.Exists(stray) },
+			).Should(BeFalse())
+		},
+	)
 })

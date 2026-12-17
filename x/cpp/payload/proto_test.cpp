@@ -18,7 +18,7 @@ namespace x::payload {
 TEST(TimeFormat, RejectsOutOfRangeFromProto) {
     ASSERT_OCCURRED_AS_P(
         time_format_from_pb(static_cast<pb::TimeFormat>(99)),
-        x::errors::Error("unrecognized TimeFormat protobuf value")
+        x::errors::DECODE
     );
 }
 
@@ -26,7 +26,7 @@ TEST(TimeFormat, RejectsOutOfRangeFromProto) {
 TEST(TimeFormat, RejectsUnspecifiedFromProto) {
     ASSERT_OCCURRED_AS_P(
         time_format_from_pb(pb::TIME_FORMAT_UNSPECIFIED),
-        x::errors::Error("unrecognized TimeFormat protobuf value")
+        x::errors::DECODE
     );
 }
 

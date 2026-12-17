@@ -14,21 +14,23 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
@@ -64,6 +66,9 @@ type legacyEntry struct {
 	DataType  string `json:"data_type"`
 }
 
+// maxSerial is the largest serial number that the slave table holds.
+const maxSerial = 1<<53 - 1
+
 // legacySlave is a frozen copy of the properties of an EtherCAT slave in the legacy
 // device table, as a 0.59 to 0.62 Core stores it.
 type legacySlave struct {
@@ -84,6 +89,7 @@ type legacySlave struct {
 	OpModes           []legacyOpMode      `json:"op_modes"`
 	OpMode            *legacyOpModeChoice `json:"op_mode"`
 	StartupParameters []jsontext.Value    `json:"startup_parameters"`
+	Settings          jsontext.Value      `json:"settings"`
 	ReadIndex         channel.Key         `json:"read_index"`
 	WriteStateIndex   channel.Key         `json:"write_state_index"`
 	Read              legacyChannels      `json:"read"`
@@ -104,23 +110,23 @@ type network struct {
 // legacyMigration moves each EtherCAT slave of the legacy device table into the slave
 // table, under device.TypedKey of its key. The slaves of each rack and network go under
 // one new master, in bus order. Each moved slave keeps its status. A slave whose
-// properties do not decode or that is invalid is quarantined, and so is each slave of
+// properties do not decode or that is invalid is dropped, and so is each slave of
 // an invalid master. Every EtherCAT slave leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_ethercat_typed_slaves",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var devices []device.Device
-			if err := cfg.Legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, "ethercat"), nil
-				})).
-				Entries(&devices).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				cfg.Legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, "ethercat"), nil
+					})),
+				&devices,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			m := move{cfg: cfg, svc: s, tx: tx, ins: ins}
@@ -133,7 +139,7 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				}
 				if err != nil {
 					reason := errors.Wrap(err, "properties do not decode").Error()
-					if err := m.quarantine(ctx, d, reason); err != nil {
+					if err := m.drop(ctx, d, reason); err != nil {
 						return err
 					}
 					continue
@@ -159,12 +165,10 @@ type move struct {
 	ins alamos.Instrumentation
 }
 
-// quarantine quarantines d and deletes it from the legacy table.
-func (m move) quarantine(ctx context.Context, d device.Device, reason string) error {
-	if err := device.Quarantine(ctx, m.tx, m.ins, d, reason); err != nil {
-		return err
-	}
-	return m.cfg.Legacy.NewWriter(m.tx).Delete(ctx, d.Key)
+// drop drops d and deletes it from the legacy table.
+func (m move) drop(ctx context.Context, d device.Device, reason string) error {
+	device.Drop(m.ins, d, reason)
+	return m.cfg.Legacy.Delete(ctx, m.tx, d.Key)
 }
 
 // network moves the slaves of the rack and network n under one master.
@@ -190,13 +194,17 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			break
 		}
 	}
-	err := m.svc.Masters.NewWriter(m.tx).Create(ctx, &mst)
+	g, err := m.group(ctx, rows)
 	if err != nil {
+		return err
+	}
+	mst.Group = g
+	if err = m.svc.Masters.NewWriter(m.tx).Create(ctx, &mst); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
 		for _, r := range rows {
-			if err := m.quarantine(ctx, r.Device, err.Error()); err != nil {
+			if err := m.drop(ctx, r.Device, err.Error()); err != nil {
 				return err
 			}
 		}
@@ -222,8 +230,34 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 	)
 }
 
+// group returns the group of the master of rows: the group that every slave of rows
+// sits in, or nil when they sit in no group or in different ones. A slave sits on its
+// master, so it cannot keep a group of its own.
+func (m move) group(ctx context.Context, rows []legacyRow) (*group.Key, error) {
+	first := rows[0]
+	for _, r := range rows {
+		if lo.FromPtr(r.Group) != lo.FromPtr(first.Group) {
+			for _, r := range rows {
+				if r.Group != nil {
+					m.warn(r.Device, "an EtherCAT slave left its group because the "+
+						"slaves of its network sit in different groups")
+				}
+			}
+			return nil, nil
+		}
+	}
+	return device.KeepGroup(
+		ctx,
+		m.tx,
+		m.ins,
+		first.Device,
+		resource.TypeEtherCATMaster,
+		first.Rack.ResourceID(),
+	)
+}
+
 // slave moves r into the slave table under the master with key mst. It returns false
-// when it quarantines r.
+// when it drops r.
 func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, error) {
 	p := r.props
 	next := slave.Slave{
@@ -237,10 +271,10 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		Identifier:  p.Identifier,
 		Disabled:    p.Enabled != nil && !*p.Enabled,
 	}
-	if p.Serial >= 0 && p.Serial <= math.MaxUint32 {
-		next.Serial = uint32(p.Serial)
+	if p.Serial >= 0 && p.Serial <= maxSerial {
+		next.Serial = uint64(p.Serial)
 	} else {
-		m.warn(r.Device, "cleared a serial number that does not fit in 32 bits")
+		m.warn(r.Device, "cleared a serial number that the slave table cannot hold")
 	}
 	if p.SwitchedAt != 0 {
 		next.SwitchedAt = new(telem.TimeStamp(p.SwitchedAt))
@@ -250,16 +284,13 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		m.warn(r.Device, "cleared the identifier of an EtherCAT slave")
 	}
 	m.entries(r, &next)
+	m.settings(r, &next)
 	m.configure(r, &next)
 	if err := m.svc.Slaves.NewWriter(m.tx).Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err
 		}
-		return false, m.quarantine(ctx, r.Device, err.Error())
-	}
-	if r.Group != nil {
-		m.warn(r.Device, "an EtherCAT slave left its group because typed devices "+
-			"have no groups")
+		return false, m.drop(ctx, r.Device, err.Error())
 	}
 	if err := device.CarryStatus[slave.StatusDetails](
 		ctx, m.tx, m.cfg.Status, r.Key, slave.ResourceID(next.Key),
@@ -269,7 +300,7 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 	if err := m.bind(ctx, r, next.Key); err != nil {
 		return false, err
 	}
-	return true, m.cfg.Legacy.NewWriter(m.tx).Delete(ctx, r.Key)
+	return true, m.cfg.Legacy.Delete(ctx, m.tx, r.Key)
 }
 
 // entries sets the PDO entries of next from r. It drops, with a warning, an entry
@@ -296,6 +327,35 @@ func (m move) entries(r legacyRow, next *slave.Slave) {
 			PDOIndex: e.PDOIndex,
 		})
 	}
+}
+
+// settings sets the catalog settings of next from r. It drops, with a warning, settings
+// that do not decode or are invalid, as the next scan reads them again.
+func (m move) settings(r legacyRow, next *slave.Slave) {
+	raw := r.props.Settings
+	if len(raw) == 0 || raw.Kind() == 'n' {
+		return
+	}
+	var s slave.Settings
+	if err := json.Unmarshal(raw, &s); err != nil {
+		m.warn(r.Device, "dropped catalog settings that do not decode")
+		return
+	}
+	// The legacy scan wrote a zero cycle for a mode that sets none.
+	if s.Mode != nil && s.Mode.OpMode != nil {
+		op := s.Mode.OpMode
+		if op.Sync0Cycle != nil && *op.Sync0Cycle == 0 {
+			op.Sync0Cycle = nil
+		}
+		if op.Sync1Cycle != nil && *op.Sync1Cycle == 0 {
+			op.Sync1Cycle = nil
+		}
+	}
+	if err := s.Validate(); err != nil {
+		m.warn(r.Device, "dropped invalid catalog settings")
+		return
+	}
+	next.Settings = &s
 }
 
 func (e legacyEntry) entry() slave.PDOEntry {

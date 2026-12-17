@@ -8,9 +8,49 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Table } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
+import { ContextMenu as TableContextMenu } from "@/feature/table/ContextMenu";
 import { Search } from "@/platform/search";
 
-const SearchListItem = Search.createListItem({ icon: <Icon.Table /> });
+const ICON = <Icon.Table />;
 
-export const SEARCH_LIST_ITEMS: Search.ListItems = { table: SearchListItem };
+const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+  const { rows, columns, project } = Table.use({ key: resourceKey });
+  const channels = rows.flatMap(({ cells }) =>
+    cells.flatMap(({ config }) => (config.variant === "value" ? [config.channel] : [])),
+  );
+  return (
+    <Search.Fields
+      fields={[
+        {
+          value: (
+            <Search.Entry icon={<Icon.Table />}>
+              {`${strings.count(rows.length, "row")}, ${strings.count(columns.length, "column")}`}
+            </Search.Entry>
+          ),
+        },
+        {
+          value: channels.some((c) => c !== 0) ? (
+            <Search.ChannelList keys={channels} />
+          ) : null,
+        },
+        {
+          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
+        },
+      ]}
+    />
+  );
+};
+
+const ListItem = Search.createPanelListItem({
+  icon: ICON,
+  typeName: "Table",
+  useRename: Table.useRename,
+  Fields,
+  ContextMenu: TableContextMenu,
+});
+
+export const SEARCH_LIST_ITEMS: Search.ListItems = { table: ListItem };

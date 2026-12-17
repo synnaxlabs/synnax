@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -213,5 +214,38 @@ TEST(BreakerTest, testConcurrentRetryState) {
     }
     EXPECT_TRUE(b.stop());
     t.join();
+}
+
+/// @brief it should end wait_for() when stop() runs while wait_for() starts.
+TEST(BreakerTest, StopEndsAWaitForThatIsStarting) {
+    for (int i = 0; i < 2000; i++) {
+        auto b = Breaker(Config{"my-breaker"});
+        ASSERT_TRUE(b.start());
+        std::atomic stopped = false;
+        // Contends for the lock of the breaker, so that wait_for() often stops between
+        // its check of running() and its wait. The spin loops yield, so that on a busy
+        // machine they do not starve the threads that they wait for.
+        std::thread contender([&] {
+            while (!stopped) {
+                static_cast<void>(b.retry_count());
+                std::this_thread::yield();
+            }
+        });
+        auto elapsed = std::chrono::steady_clock::duration::zero();
+        std::atomic starting = false;
+        std::thread waiter([&] {
+            starting = true;
+            const auto start = std::chrono::steady_clock::now();
+            b.wait_for(telem::SECOND * 10);
+            elapsed = std::chrono::steady_clock::now() - start;
+        });
+        while (!starting)
+            std::this_thread::yield();
+        b.stop();
+        stopped = true;
+        waiter.join();
+        contender.join();
+        ASSERT_LT(elapsed, std::chrono::seconds(5)) << "iteration " << i;
+    }
 }
 }

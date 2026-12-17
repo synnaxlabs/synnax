@@ -239,7 +239,7 @@ describe("Secret.Secrets", () => {
     const s = await client.secrets.create({
       name: uniqueName("secret"),
       source: "file",
-      fileName: "token",
+      filename: "token",
       rack: r.key,
     });
     createdSecrets.push(s.key);

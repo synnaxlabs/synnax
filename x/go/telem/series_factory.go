@@ -75,15 +75,14 @@ func NewSeries[T Sample](data []T) Series {
 	case [][]byte:
 		return newVariableSeries(d)
 	}
-	// degenerate case, should never hit this path.
 	panic(fmt.Sprintf("unsupported sample type %T", data))
 }
 
 // NewSeriesV is a variadic version of NewSeries.
 func NewSeriesV[T Sample](data ...T) Series { return NewSeries(data) }
 
-// MakeSeries allocates a new Series with the specified DataType and length. Note that
-// this function allocates a length and not a capacity.
+// MakeSeries allocates a new Series with the specified DataType and length. It
+// allocates a length, not a capacity.
 func MakeSeries(dt DataType, length int) Series {
 	return Series{DataType: dt, Data: make([]byte, length*int(dt.Density()))}
 }
@@ -223,7 +222,6 @@ func (s Series) Unmarshal[T Sample]() []T {
 	case []byte:
 		return castSamples[T](unmarshalVariable[[]byte](s.Data))
 	}
-	// degenerate case, should never hit this path.
 	panic(fmt.Sprintf("unsupported sample type %T", t))
 }
 

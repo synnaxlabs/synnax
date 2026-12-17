@@ -8,17 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import type { Store } from "@reduxjs/toolkit";
-import {
-  DisconnectedError,
-  imex,
-  project,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { DisconnectedError, project, type Synnax as Client } from "@synnaxlabs/client";
 import type { UploadBody } from "@synnaxlabs/freighter";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Synnax } from "@synnaxlabs/pluto";
 
 import { useImportBatch } from "@/platform/import/useImportBatch";
+import { useImportFile } from "@/platform/import/useImportFile";
 import { Runtime } from "@/platform/runtime";
 import { Session } from "@/session";
 
@@ -40,6 +36,7 @@ export const use = (): ((projectKey?: string) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const importBatch = useImportBatch();
+  const importFile = useImportFile();
   return (projectKey?: string) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
@@ -49,7 +46,7 @@ export const use = (): ((projectKey?: string) => void) => {
         multiple: true,
       });
       if (files == null) return;
-      const activeProjectKey = Session.Project.selectSelected(store.getState());
+      const activeProjectKey = Session.Project.selectOptionalSelected(store.getState());
       if (projectKey != null && activeProjectKey !== projectKey) {
         const proj = await client.projects.retrieve(projectKey);
         store.dispatch(Session.Project.select(proj.key));
@@ -59,11 +56,12 @@ export const use = (): ((projectKey?: string) => void) => {
         // importBatch names failures after the item, so the path doubles as the name.
         items: files.map((file) => ({ name: file.path, read: file.read })),
         importItem: async (file) =>
-          await client.imex.import(await file.read(), {
-            ...imex.JSON_OPTIONS,
-            fileName: file.name,
+          await importFile({
+            data: await file.read(),
+            filename: file.name,
             parent: project.resourceID(activeProjectKeyAfter),
           }),
+        sequential: true,
       });
     }, "Failed to import files");
 };

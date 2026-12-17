@@ -19,12 +19,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -46,14 +46,7 @@ func createApplyHolders(
 		Virtual:  true,
 	}
 	proj := project.Project{Name: "bench"}
-	dev := device.Device{
-		Key:      channeltestutil.UniqueChannelName(),
-		Rack:     layer.Rack.EmbeddedKey,
-		Name:     "plc",
-		Make:     "modbus",
-		Model:    "modbus",
-		Location: "127.0.0.1:502",
-	}
+	dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 	var tsk task.Task
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 		if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
@@ -62,7 +55,7 @@ func createApplyHolders(
 		if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
 			return err
 		}
-		if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+		if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 			return err
 		}
 		tsk = task.Task{
@@ -93,7 +86,7 @@ func createApplyHolders(
 func openApplyBench(b *testing.B) (*service.Layer, *gorp.DB) {
 	b.Helper()
 	node := testutil.OpenNode(b.Context())
-	layer, err := svctestutil.OpenLayer(b.Context(), node)
+	layer, err := svclayer.Open(b.Context(), node)
 	if err != nil {
 		b.Fatalf("failed to open the layer: %v", err)
 	}
@@ -119,8 +112,7 @@ func runApply(b *testing.B, db *gorp.DB, op func(tx gorp.Tx) error) {
 
 // BenchmarkApply measures the delete of a channel that a task and a line plot use, with
 // a pick that deletes the task, against today's two steps: delete the task, then the
-// channel. Each run uses a transaction that it then discards. The pick target is at
-// most 1.10 x today.
+// channel. The pick target is at most 1.10 x today.
 func BenchmarkApply(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
@@ -147,14 +139,13 @@ func BenchmarkApply(b *testing.B) {
 			return err
 		})
 	})
-	visible := func(resource.ID) bool { return true }
 	b.Run("plan", func(b *testing.B) {
 		runApply(b, db, func(tx gorp.Tx) error {
 			_, err := layer.Impact.Plan(
 				ctx,
 				tx,
 				change,
-				impact.PlanOptions{Visible: visible},
+				impact.PlanOptions{},
 			)
 			return err
 		})
@@ -166,9 +157,8 @@ func BenchmarkApply(b *testing.B) {
 	b.Run("token", func(b *testing.B) {
 		runApply(b, db, func(tx gorp.Tx) error {
 			_, err := layer.Impact.Apply(ctx, tx, change, impact.ApplyOptions{
-				Token:   planned.Token,
-				Picks:   picks,
-				Visible: visible,
+				Token: planned.Token,
+				Picks: picks,
 			})
 			return err
 		})

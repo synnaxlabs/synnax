@@ -7,18 +7,26 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import http.client
+import io
+import json
 import sys
 import urllib.parse
+import urllib.request
+from collections.abc import Callable
 from email.message import Message
+from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
 import wait_for_turn
-from wait_for_turn import GATE, INTEGRATION, GitHub, Http, Transient
+from wait_for_turn import GitHub, Http, Transient
 
-CONSOLE = "integration / Test (ubuntu) / console"
+INTEGRATION = "Integration"
+GATE = "Integration / Wait for turn"
+CONSOLE = "Integration / Test (ubuntu) / console"
 
 
 def entry(position: int, *, sha: str, state: str = "AWAITING_CHECKS") -> dict[str, Any]:
@@ -33,6 +41,10 @@ class FakeAPI:
         self.job_table: dict[str, dict[str, dict[str, Any]]] = {}
         self.failures: list[Exception] = []
         self.queue_calls = 0
+        self.rest: list[str] = []
+
+    def report(self) -> None:
+        pass
 
     def __call__(self, url: str, body: dict[str, Any] | None) -> Any:
         if self.failures:
@@ -43,6 +55,12 @@ class FakeAPI:
             return {"data": {"repository": {"mergeQueue": {"entries": nodes}}}}
         parsed = urllib.parse.urlparse(url)
         params = urllib.parse.parse_qs(parsed.query)
+        self.rest.append(parsed.path.rsplit("/", 1)[-1])
+        if parsed.path.endswith("/check-runs"):
+            sha = parsed.path.split("/")[-2]
+            name = params["check_name"][0]
+            job = self.job_table.get(sha, {}).get(name)
+            return {"check_runs": [{"name": name, **job}] if job else []}
         if "head_sha" in params:
             sha = params["head_sha"][0]
             if sha not in self.job_table:
@@ -116,6 +134,28 @@ class TestReady:
         api.set_job("a", name=GATE, status="completed", conclusion="cancelled")
         assert wait_for_turn.ready(github(api), sha="b", slots=0)
 
+    def test_should_hold_a_group_behind_one_that_runs_the_old_job_names(
+        self,
+    ) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job(
+            "a",
+            name="integration / Wait for turn",
+            status="completed",
+            conclusion="success",
+        )
+        api.set_job("a", name="integration / Test (ubuntu) / console", status="pending")
+        assert not wait_for_turn.ready(github(api), sha="b", slots=0)
+        api.set_job("a", name="integration / Test (ubuntu) / console", status="queued")
+        assert wait_for_turn.ready(github(api), sha="b", slots=0)
+
+    def test_should_admit_a_group_behind_one_with_no_old_integration_job(
+        self,
+    ) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name="integration", status="completed", conclusion="skipped")
+        assert wait_for_turn.ready(github(api), sha="b", slots=0)
+
     def test_should_admit_a_group_behind_one_with_no_integration_suite(self) -> None:
         api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
         api.set_job("a", name=INTEGRATION, status="completed", conclusion="skipped")
@@ -161,6 +201,64 @@ class TestReady:
             GitHub(repository="synnaxlabs/synnax", request=request).queue()
 
 
+class TestRequests:
+    """Tests for the REST requests that each poll makes."""
+
+    def test_should_read_only_the_gate_once_the_jobs_showed_it(self) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name=GATE, status="in_progress")
+        gh = github(api)
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        assert api.rest == ["runs", "jobs"]
+        api.rest.clear()
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        assert api.rest == ["check-runs"]
+
+    def test_should_read_the_jobs_when_the_gate_passed(self) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name=GATE, status="in_progress")
+        gh = github(api)
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        api.set_job("a", name=GATE, status="completed", conclusion="success")
+        api.set_job("a", name=CONSOLE, status="pending")
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        api.set_job("a", name=CONSOLE, status="queued")
+        api.rest.clear()
+        assert wait_for_turn.ready(gh, sha="b", slots=0)
+        assert api.rest == ["check-runs", "jobs"]
+
+    @pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped"])
+    def test_should_admit_on_a_gate_that_did_not_pass_without_the_jobs(
+        self, conclusion: str
+    ) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name=GATE, status="in_progress")
+        gh = github(api)
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        api.set_job("a", name=GATE, status="completed", conclusion=conclusion)
+        api.rest.clear()
+        assert wait_for_turn.ready(gh, sha="b", slots=0)
+        assert api.rest == ["check-runs"]
+
+    def test_should_hold_when_the_gate_check_run_is_missing(self) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name=GATE, status="in_progress")
+        gh = github(api)
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        del api.job_table["a"][GATE]
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+
+    def test_should_read_a_group_that_skips_the_suite_once(self) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b"), entry(3, sha="c")])
+        api.set_job("a", name=GATE, status="in_progress")
+        api.set_job("b", name=INTEGRATION, status="completed", conclusion="skipped")
+        gh = github(api)
+        assert not wait_for_turn.ready(gh, sha="c", slots=1)
+        api.rest.clear()
+        assert not wait_for_turn.ready(gh, sha="c", slots=1)
+        assert api.rest == ["check-runs"]
+
+
 class TestWait:
     """Tests for the poll loop."""
 
@@ -177,11 +275,53 @@ class TestWait:
         assert sleeps == [wait_for_turn.POLL_SECONDS]
         assert api.queue_calls == 2
 
+    def test_should_go_on_after_the_longest_wait(self) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name=GATE, status="in_progress")
+        now = [0.0]
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+
+        wait_for_turn.wait(
+            github(api), sha="b", slots=1, sleep=sleep, clock=lambda: now[0]
+        )
+        assert now[0] == wait_for_turn.MAX_WAIT_SECONDS
+        assert api.queue_calls == wait_for_turn.MAX_WAIT_SECONDS // 30
+
     def test_should_back_off_on_a_rate_limit(self) -> None:
         api = FakeAPI([entry(1, sha="a")])
         api.failures = [Transient("x"), Transient("x")]
         sleeps: list[float] = []
         wait_for_turn.wait(github(api), sha="a", slots=1, sleep=sleeps.append)
+        assert sleeps == [60, 120]
+
+    def test_should_keep_waiting_after_a_server_error_and_a_broken_read(
+        self,
+    ) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.pass_gate("a")
+        failures: list[Exception] = [
+            HTTPError("url", 502, "Bad Gateway", Message(), None),
+            http.client.IncompleteRead(b"", 298067),
+        ]
+
+        class Response(io.BytesIO):
+            def read(self, *args: Any) -> bytes:
+                if failures:
+                    raise failures.pop(0)
+                return super().read(*args)
+
+        def urlopen(req: urllib.request.Request, **_: object) -> Response:
+            if failures and isinstance(failures[0], HTTPError):
+                raise failures.pop(0)
+            body: dict[str, Any] | None = {} if req.data is not None else None
+            return Response(json.dumps(api(req.full_url, body)).encode())
+
+        request = Http(token="token", urlopen=urlopen)
+        gh = GitHub(repository="synnaxlabs/synnax", request=request)
+        sleeps: list[float] = []
+        wait_for_turn.wait(gh, sha="b", slots=0, sleep=sleeps.append)
         assert sleeps == [60, 120]
 
     def test_should_raise_an_error_that_is_not_transient(self) -> None:
@@ -215,12 +355,115 @@ class TestHttp:
         with pytest.raises(Transient):
             Http(token="token", urlopen=urlopen)("https://api.github.com", None)
 
-    def test_should_raise_a_forbidden_error_that_is_not_a_rate_limit(self) -> None:
+    @pytest.mark.parametrize("code", [401, 403, 404, 422])
+    def test_should_raise_a_client_error_that_is_not_a_rate_limit(
+        self, code: int
+    ) -> None:
         def urlopen(*_: object, **__: object) -> None:
-            raise HTTPError("url", 403, "Forbidden", Message(), None)
+            raise HTTPError("url", code, "error", Message(), None)
 
         with pytest.raises(HTTPError):
             Http(token="token", urlopen=urlopen)("https://api.github.com", None)
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            URLError("Name or service not known"),
+            TimeoutError("timed out"),
+            ConnectionResetError("Connection reset by peer"),
+            http.client.RemoteDisconnected("Remote end closed connection"),
+        ],
+    )
+    def test_should_treat_a_failed_connection_as_transient(
+        self, error: Exception
+    ) -> None:
+        def urlopen(*_: object, **__: object) -> None:
+            raise error
+
+        with pytest.raises(Transient, match="network error"):
+            Http(token="token", urlopen=urlopen)("https://api.github.com", None)
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            http.client.IncompleteRead(b"", 298067),
+            ConnectionResetError("Connection reset by peer"),
+        ],
+    )
+    def test_should_treat_a_body_that_ends_early_as_transient(
+        self, error: Exception
+    ) -> None:
+        class Response(io.BytesIO):
+            def read(self, *_: object) -> bytes:
+                raise error
+
+        def urlopen(*_: object, **__: object) -> Response:
+            return Response()
+
+        with pytest.raises(Transient, match="network error"):
+            Http(token="token", urlopen=urlopen)("https://api.github.com", None)
+
+    def test_should_treat_a_truncated_body_as_transient(self) -> None:
+        def urlopen(*_: object, **__: object) -> io.BytesIO:
+            return io.BytesIO(b'{"jobs": [')
+
+        with pytest.raises(Transient, match="network error"):
+            Http(token="token", urlopen=urlopen)("https://api.github.com", None)
+
+    def test_should_decode_a_full_body(self) -> None:
+        def urlopen(*_: object, **__: object) -> io.BytesIO:
+            return io.BytesIO(b'{"jobs": []}')
+
+        resp = Http(token="token", urlopen=urlopen)("https://api.github.com", None)
+        assert resp == {"jobs": []}
+
+
+class TestHttpCount:
+    """Tests for the count of REST requests and its report."""
+
+    @staticmethod
+    def urlopen(left: str) -> Callable[..., io.BytesIO]:
+        class Response(io.BytesIO):
+            headers = Message()
+
+        Response.headers["X-RateLimit-Remaining"] = left
+        Response.headers["X-RateLimit-Used"] = str(15000 - int(left))
+
+        def urlopen(*_: object, **__: object) -> io.BytesIO:
+            return Response(b"{}")
+
+        return urlopen
+
+    def test_should_count_rest_requests_but_not_graphql(self) -> None:
+        http = Http(token="token", urlopen=self.urlopen("14000"))
+        http("https://api.github.com/repos/a/b/actions/runs", None)
+        http("https://api.github.com/graphql", {"query": ""})
+        http("https://api.github.com/repos/a/b/actions/runs", None)
+        assert http.rest_calls == 2
+        assert http.limits == "remaining=14000 used=1000"
+
+    def test_should_count_a_failed_request(self) -> None:
+        def urlopen(*_: object, **__: object) -> None:
+            raise HTTPError("url", 404, "error", Message(), None)
+
+        http = Http(token="token", urlopen=urlopen)
+        with pytest.raises(HTTPError):
+            http("https://api.github.com/repos/a/b", None)
+        assert http.rest_calls == 1
+
+    def test_should_add_the_count_to_the_job_total(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+        (tmp_path / "gh_rest_calls").write_text("3\n")
+        http = Http(token="token", urlopen=self.urlopen("900"))
+        http("https://api.github.com/repos/a/b", None)
+        http.report()
+        assert capsys.readouterr().err == "gh-rest: job=4 remaining=900 used=14100\n"
+        assert (tmp_path / "gh_rest_calls").read_text() == "3\n1\n"
 
 
 class TestMain:

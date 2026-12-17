@@ -25,12 +25,11 @@ import (
 	"github.com/synnaxlabs/x/types"
 )
 
-type Validator struct {
-	scope string
-	errs  []error
-}
+// Validator collects validation errors.
+type Validator struct{ errs []error }
 
-func New(scope string) *Validator { return &Validator{scope: scope} }
+// New returns a Validator with no errors.
+func New() *Validator { return &Validator{} }
 
 // Error returns the accumulated validation errors.
 func (v *Validator) Error() error { return errors.Join(v.errs...) }
@@ -223,12 +222,11 @@ func (v *Validator) MinLength[T ~string](field string, value T, minLen int) bool
 // MaxLength returns true and attaches an error to v if the string has more than maxLen
 // Unicode code points.
 func (v *Validator) MaxLength[T ~string](field string, value T, maxLen int) bool {
-	return v.Ternaryf(
-		field,
-		utf8.RuneCountInString(string(value)) > maxLen,
-		"must be at most %d characters long",
-		maxLen,
-	)
+	// A value within the cap formats no message, so a valid write allocates nothing.
+	if utf8.RuneCountInString(string(value)) <= maxLen {
+		return len(v.errs) > 0
+	}
+	return v.Ternaryf(field, true, "must be at most %d characters long", maxLen)
 }
 
 // MinBytes returns true and attaches an error to v if value holds fewer than minLen

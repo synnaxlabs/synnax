@@ -10,11 +10,13 @@
 package label_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apilabel "github.com/synnaxlabs/synnax/pkg/api/label"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -120,7 +122,7 @@ var _ = Describe("Dispatch", func() {
 		Value: "Anomaly",
 	})}
 	It("Should apply the actions when update is granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		l := createLabel(ctx)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), l.ResourceID())
 		MustSucceed(dispatch(
@@ -130,7 +132,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Anomaly"))
 	})
 	It("Should reject the request when update is not granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		l := createLabel(ctx)
 		Expect(dispatch(
 			AuthedCtx(ctx, u),
@@ -139,7 +141,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Nominal"))
 	})
 	It("Should return the dispatch error", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		key := uuid.New()
 		grant(ctx, access.ActionUpdate, u.ResourceID(), label.ResourceID(key))
 		Expect(dispatch(
@@ -150,10 +152,60 @@ var _ = Describe("Dispatch", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
+				Type: resource.TypeLabel,
+			})
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+				Type: resource.TypeLabel,
+			})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apilabel.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apilabel.CreateRequest{
+				Labels: []label.Label{{Name: name, Color: labelColor}},
+			})
+		}
+
+		It("Should return the same label for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Labels).To(Equal(first.Labels))
+			var labels []label.Label
+			Expect(svc.Label.NewRetrieve().
+				Where(label.MatchNames(key)).
+				Entries(&labels).
+				Exec(ctx, db)).To(Succeed())
+			Expect(labels).To(HaveLen(1))
+		})
+
+		It(
+			"Should return a not found error for a deleted label",
+			func(ctx SpecContext) {
+				first := MustSucceed(send(ctx, key))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Label.NewWriter(tx).Delete(ctx, first.Labels[0].Key)
+				})).To(Succeed())
+				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			},
+		)
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
 				Type: resource.TypeLabel,
 			})
@@ -173,16 +225,16 @@ var _ = Describe("Create", func() {
 	)
 
 	It("Should refuse a create without create on the label", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		l := label.Label{Key: uuid.New(), Name: "Denied", Color: labelColor}
 		Expect(create(AuthedCtx(ctx, u), apilabel.CreateRequest{
 			Labels: []label.Label{l},
-		})).Error().To(denied(u, access.ActionCreate, l.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, l.ResourceID()))
 		Expect(labelExists(ctx, l.Key)).To(BeFalse())
 	})
 
 	It("Should refuse a label whose key exists", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
 			Type: resource.TypeLabel,
 		})
@@ -207,7 +259,7 @@ var _ = Describe("Delete", func() {
 		s status.Status[any]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		l = createLabel(ctx)
 		r = createRange(ctx, l.Key)
 		s = createStatus(ctx, l.Key)
@@ -224,8 +276,9 @@ var _ = Describe("Delete", func() {
 		"Should refuse the delete and keep the label",
 		func(ctx SpecContext, granted, refused func() resource.ID) {
 			grant(ctx, access.ActionUpdate, u.ResourceID(), granted())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), refused())
 			Expect(deleteAs(ctx)).Error().
-				To(denied(u, access.ActionUpdate, refused()))
+				To(Denied(u, access.ActionUpdate, refused()))
 			Expect(labelExists(ctx, l.Key)).To(BeTrue())
 			Expect(rangeLabels(ctx, r.Key)).To(Equal([]label.Key{l.Key}))
 		},
@@ -233,11 +286,11 @@ var _ = Describe("Delete", func() {
 		Entry("without update on a status that holds it", rangeID, statusID),
 	)
 	It("Should refuse the delete without delete on the label", func(ctx SpecContext) {
-		v := createUser(ctx)
+		v := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionUpdate, v.ResourceID(), rangeID(), statusID())
 		Expect(del(AuthedCtx(ctx, v), apilabel.DeleteRequest{
 			Keys: []label.Key{l.Key},
-		})).Error().To(denied(v, access.ActionDelete, l.ResourceID()))
+		})).Error().To(Denied(v, access.ActionDelete, l.ResourceID()))
 		Expect(labelExists(ctx, l.Key)).To(BeTrue())
 	})
 	It(
@@ -256,7 +309,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the labels that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createLabel(ctx)
 		createLabel(ctx)
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), granted.ResourceID())
@@ -265,5 +318,4 @@ var _ = Describe("Retrieve", func() {
 	})
 })
 
-// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}

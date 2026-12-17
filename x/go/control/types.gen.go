@@ -16,6 +16,11 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// Authority is a numeric value (0-255) representing the level of control authority a
+// subject has over a resource. Higher values indicate greater authority. The maximum
+// value of 255 represents absolute authority.
+type Authority = versions.Authority
+
 // Concurrency defines whether a resource can have multiple subjects acting on it at
 // once.
 type Concurrency = versions.Concurrency
@@ -26,11 +31,6 @@ const (
 	// ConcurrencyShared allows many subjects to act on the resource at once.
 	ConcurrencyShared Concurrency = versions.ConcurrencyShared
 )
-
-// Authority is a numeric value (0-255) representing the level of control authority a
-// subject has over a resource. Higher values indicate greater authority. The maximum
-// value of 255 represents absolute authority.
-type Authority uint8
 
 // Subject is an entity that can hold control authority over a resource. Typically
 // represents a user, process, or service.
@@ -47,7 +47,7 @@ type Subject struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Subject) Validate() error {
-	v := validate.New("Subject")
+	v := validate.New()
 	v.NotEmptyString("key", s.Key)
 	v.NotEmptyString("name", s.Name)
 	return v.Error()

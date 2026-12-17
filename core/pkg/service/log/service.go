@@ -42,7 +42,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Signals is the optional cluster signals provider. When set, every successful
-	// Writer.Apply broadcasts a ScopedAction onto the sy_log_set channel, and
+	// Writer.Apply broadcasts an actions.Scoped onto the sy_log_set channel, and
 	// deletes flow through sy_log_delete.
 	//
 	// [OPTIONAL]
@@ -67,7 +67,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("log")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	return v.Error()
@@ -77,14 +77,14 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Log]
+	table   *gorp.Table[Key, *Log]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
 
 // OpenService instantiates a new log service using the provided configurations. Each
 // configuration will be used as an override for the previous configuration in the list.
-// See the Config struct for information on which fields should be set.
+// See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -97,7 +97,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Log]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Log]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -108,9 +108,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		),
 		// A channel or named color delete, or a retarget, rewrites the log outside any
 		// log write, so the service sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, l Log) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, l *Log) error {
 			s.state.Dispatcher().
-				Attach(tx, l.Key, NewCreateAction(CreatePayload{Log: l}))
+				Attach(tx, l.Key, NewCreateAction(CreatePayload{Log: *l}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,
@@ -129,7 +129,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}); !ok(err, nil) {
 			return nil, err
 		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Log]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Log]{
 			Changes:     s.table.Changes,
 			Resource:    ResourceID,
 			SetDisabled: new(true),
@@ -160,6 +160,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// Idempotency returns the idempotency index of logs.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new query build for retrieving logs from Synnax.
 func (s *Service) NewRetrieve() Retrieve {

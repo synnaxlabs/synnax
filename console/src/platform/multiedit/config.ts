@@ -9,7 +9,7 @@
 
 import { color } from "@synnaxlabs/client";
 import type { record } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Maps each variant to the top-level fields its schema declares, so an element "has" a

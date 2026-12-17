@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -40,7 +41,7 @@ var _ = Describe("Run", func() {
 		}))
 		state = actions.NewState[uuid.UUID, action](db)
 		setName, actName = nextName(), nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetName:    setName,
@@ -78,6 +79,21 @@ var _ = Describe("Run", func() {
 			To(ConsistOf(HaveField("Key", e.Key)))
 	})
 
+	It("Should be ready once Run opens its writer", func(ctx SpecContext) {
+		responses := openStreamer(ctx, retrieveChannel(ctx, setName).Key())
+		Expect(sigs.Ready()).ToNot(BeClosed())
+		StartRun(sigs.Run)
+		Eventually(sigs.Ready()).Should(BeClosed())
+		createWithAction(ctx, "ready")
+		Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
+	})
+
+	It("Should be ready once Run returns an error", func(ctx SpecContext) {
+		Expect(sigs.Close()).To(Succeed())
+		Expect(sigs.Run(ctx)).To(MatchError(ContainSubstring("after close")))
+		Expect(sigs.Ready()).To(BeClosed())
+	})
+
 	It("Should write nothing for a commit before Run", func(ctx SpecContext) {
 		set := retrieveChannel(ctx, setName)
 		responses := openStreamer(ctx, set.Key())
@@ -100,7 +116,7 @@ var _ = Describe("Run", func() {
 
 	It("Should fail to publish a channel after Run starts", func(ctx SpecContext) {
 		StartRun(sigs.Run)
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			DeleteName: nextName(),
@@ -133,7 +149,7 @@ var _ = Describe("Run", func() {
 			var res framer.StreamerResponse
 			g.Expect(responses.Outlet()).To(Receive(&res))
 			var samples []string
-			for s := range res.Frame.SeriesAt(0).Samples() {
+			for s := range SeriesAt(res.Frame, 0).Samples() {
 				samples = append(samples, string(s))
 			}
 			g.Expect(samples).To(ContainElement(ContainSubstring(`"name":"last"`)))
@@ -151,6 +167,7 @@ var _ = Describe("Run", func() {
 			return channelSvc.NewWriter(tx).Delete(ctx, key, true)
 		})).To(Succeed())
 		Expect(sigs.Run(ctx)).To(MatchError(query.ErrNotFound))
+		Expect(sigs.Ready()).To(BeClosed())
 	})
 
 	It("Should return nil without change channels", func(ctx SpecContext) {
@@ -162,5 +179,6 @@ var _ = Describe("Run", func() {
 		runCtx, cancel := context.WithCancelCause(ctx)
 		cancel(errors.New("stopped by spec"))
 		Expect(empty.Run(runCtx)).To(Succeed())
+		Expect(empty.Ready()).To(BeClosed())
 	})
 })

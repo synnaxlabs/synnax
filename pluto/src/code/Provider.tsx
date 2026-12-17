@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { IKeybindingService } from "@codingame/monaco-vscode-api/services";
 import type * as monacoT from "@codingame/monaco-vscode-editor-api";
 import type { status } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
+import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { errors, TimeSpan } from "@synnaxlabs/x";
 import {
@@ -23,6 +25,8 @@ import {
 
 import { type Language, registerLanguage } from "@/code/language";
 import { useLanguageServer } from "@/code/lsp";
+import { resolveKeybindings, usePageKeys } from "@/code/pageKeys";
+import { useTheme } from "@/code/theme";
 import { Synnax } from "@/synnax";
 
 export type * as Monaco from "@codingame/monaco-vscode-editor-api";
@@ -58,7 +62,8 @@ let initPromise: Promise<Monaco> | null = null;
 
 /** initializeMonaco performs the one-time, ordered bootstrap of the monaco-vscode-api
  * runtime and registers the given languages. It is memoized: monaco-vscode-api can only
- * be initialized once per page, so every caller shares a single promise. */
+ * be initialized once per page, so every caller shares a single promise. After a
+ * failure, the next call runs only the steps that did not finish. */
 const initializeMonaco = async (
   languages: Language[],
   openLink?: (url: string) => void,
@@ -72,10 +77,36 @@ const initializeMonaco = async (
   }
 };
 
-const doInitialize = async (
-  languages: Language[],
-  openLink?: (url: string) => void,
-): Promise<Monaco> => {
+// Each step is kept on its own, so a retry after a failure does not run initialize()
+// or register a language a second time.
+let startPromise: Promise<void> | null = null;
+const registered = new Map<string, Promise<void>>();
+
+const startRuntime = async (): Promise<void> => {
+  const start = (startPromise ??= doStartRuntime());
+  try {
+    await start;
+  } catch (e) {
+    if (startPromise === start) startPromise = null;
+    throw errors.fromUnknown(e);
+  }
+};
+
+const registerLanguageOnce = async (language: Language): Promise<void> => {
+  let register = registered.get(language.name);
+  if (register == null) {
+    register = registerLanguage(language);
+    registered.set(language.name, register);
+  }
+  try {
+    await register;
+  } catch (e) {
+    if (registered.get(language.name) === register) registered.delete(language.name);
+    throw errors.fromUnknown(e);
+  }
+};
+
+const doStartRuntime = async (): Promise<void> => {
   self.MonacoEnvironment = { getWorker };
   // Everything in this batch must load BEFORE initialize(). In particular importing
   // vscode/localExtensionHost registers the participant that publishes the default
@@ -109,8 +140,15 @@ const doInitialize = async (
       developmentOptions: { logLevel: LogLevel.Warning },
     },
   );
+};
+
+const doInitialize = async (
+  languages: Language[],
+  openLink?: (url: string) => void,
+): Promise<Monaco> => {
+  await startRuntime();
   const monaco = await import("@codingame/monaco-vscode-editor-api");
-  for (const language of languages) await registerLanguage(language);
+  for (const language of languages) await registerLanguageOnce(language);
   // Monaco asks a registered opener first for every link, so only web links stop here.
   if (openLink != null)
     monaco.editor.registerLinkOpener({
@@ -127,6 +165,7 @@ interface ContextValue {
   ensure: () => Promise<Monaco>;
   preload: () => Promise<Monaco>;
   getLanguage: (name: string) => Language | undefined;
+  retry: () => void;
 }
 
 // One rejected promise, not one per call: use() re-renders on an uncached promise, so a
@@ -142,6 +181,7 @@ const ZERO_CONTEXT_VALUE: ContextValue = {
   ensure: () => NOT_MOUNTED,
   preload: () => NOT_MOUNTED,
   getLanguage: () => undefined,
+  retry: () => {},
 };
 
 const [Context, useContext] = context.create<ContextValue>({
@@ -169,7 +209,9 @@ export const Provider = ({
   openLink,
 }: ProviderProps): ReactElement => {
   const [monaco, setMonaco] = useState<Monaco | null>(null);
+  const [keybindings, setKeybindings] = useState<IKeybindingService | null>(null);
   const initRef = useRef<Promise<Monaco> | null>(null);
+  const failedRef = useRef(false);
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
@@ -182,11 +224,27 @@ export const Provider = ({
   const ensure = (): Promise<Monaco> => {
     if (initRef.current == null)
       initRef.current = (async () => {
-        const m = await initializeMonaco(languages, handleLink);
-        setMonaco(m);
-        return m;
+        try {
+          const m = await initializeMonaco(languages, handleLink);
+          // Set before an editor can exist, so the page keys reach the page from its
+          // first key press.
+          setKeybindings(await resolveKeybindings());
+          setMonaco(m);
+          return m;
+        } catch (e) {
+          failedRef.current = true;
+          throw errors.fromUnknown(e);
+        }
       })();
     return initRef.current;
+  };
+
+  // use() needs the same rejected promise until a boundary catches it, so only a
+  // boundary reset drops a failed start.
+  const retry = (): void => {
+    if (!failedRef.current) return;
+    failedRef.current = false;
+    initRef.current = null;
   };
 
   // Leaves monaco unset, so the language servers wait for the first editor.
@@ -195,7 +253,9 @@ export const Provider = ({
   const languageMap = new Map(languages.map((l) => [l.name, l]));
   const getLanguage = (name: string) => languageMap.get(name);
 
-  const value: ContextValue = { ensure, preload, getLanguage };
+  const value: ContextValue = { ensure, preload, getLanguage, retry };
+
+  usePageKeys(monaco, keybindings);
 
   const handleStatus = (stat: status.Status) => {
     if (stat.variant === "error" || stat.variant === "warning") addStatus(stat);
@@ -245,6 +305,11 @@ const LanguageServerRunner = ({
  * boundary if initialization fails. */
 export const useMonaco = (): Monaco => use(useContext().ensure());
 
+/** useRetry returns a function that makes the next useMonaco call start Monaco again
+ * when its last start failed. Call it when the error boundary of a useMonaco caller
+ * resets. */
+export const useRetry = (): (() => void) => useContext().retry;
+
 // The longest usePreload waits for an idle moment. WebKit has no idle callbacks, so
 // there it always waits this long.
 const PRELOAD_DELAY = TimeSpan.seconds(2).milliseconds;
@@ -272,3 +337,26 @@ export const usePreload = (): void => {
  * undefined if none is registered. */
 export const useLanguage = (name: string): Language | undefined =>
   useContext().getLanguage(name);
+
+/**
+ * Colors code the way an editor of its language colors it. It loads Monaco when needed,
+ * but starts no language server.
+ * @returns the colored code as HTML, or undefined until Monaco colors it.
+ */
+export const useColorized = (code: string, language: string): string | undefined => {
+  const { preload } = useContext();
+  const languageDef = useLanguage(language);
+  const theme = useTheme(languageDef?.theme != null);
+  const [html, setHTML] = useState<string>();
+  useAsyncEffect(
+    async (signal) => {
+      const monaco = await preload();
+      // Monaco keeps one theme for every editor and colored block.
+      monaco.editor.setTheme(theme);
+      const colored = await monaco.editor.colorize(code, language, {});
+      if (!signal.aborted) setHTML(colored);
+    },
+    [preload, code, language, theme],
+  );
+  return html;
+};

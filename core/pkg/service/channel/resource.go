@@ -16,14 +16,14 @@ import (
 
 // Resources returns the resource.Provider of channels. Searches and lists leave out
 // built-in channels.
-func (s *Service) Resources() *resource.TableProvider[Key, Channel] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Channel]{
-		Table:  s.table,
-		Search: s.indexes.search,
-		ID:     ResourceID,
-		Key:    func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
-		Name:   func(c *Channel) string { return c.Name },
-		Hidden: func(c *Channel) bool { return s.IsBuiltIn(c.Key()) },
+func (s *Service) Resources() *resource.TableProvider[Key, *Channel] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Channel]{
+		Table:     s.table,
+		Search:    s.indexes.search,
+		ID:        ResourceID,
+		Key:       func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
+		Name:      func(c *Channel) string { return c.Name },
+		HiddenKey: s.IsBuiltin,
 	})
 }
 

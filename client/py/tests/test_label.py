@@ -22,7 +22,7 @@ from x.testutil import untyped
 def rng(client: sy.Synnax) -> sy.Range:
     return client.ranges.create(
         name=random_name(),
-        time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
+        time_range=sy.Timestamp.now().span_range(sy.TimeSpan.SECOND),
     )
 
 
@@ -189,6 +189,45 @@ class TestLabelClient:
         """Should reject a field that is not a label filter line."""
         with pytest.raises(pydantic.ValidationError, match="nme"):
             untyped(client.labels.retrieve)(nme="a")
+
+    def test_rename(self, client: sy.Synnax) -> None:
+        """Should rename a label and keep its color."""
+        lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
+        name = str(uuid4())
+        client.labels.rename(lbl.key, name)
+        assert client.labels.retrieve(key=lbl.key) == lbl.model_copy(
+            update={"name": name}
+        )
+
+    def test_rename_empty(self, client: sy.Synnax) -> None:
+        """Should refuse an empty name and keep the stored label."""
+        lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
+        with pytest.raises(sy.ValidationError, match="name"):
+            client.labels.rename(lbl.key, "")
+        assert client.labels.retrieve(key=lbl.key) == lbl
+
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply several actions to a label."""
+        lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
+        name = str(uuid4())
+        ref = color.FixedRef(value=sy.Color("#00FF00"))
+        client.labels.dispatch(
+            lbl.key,
+            [
+                label.set(label.SetPayload(path=["name"], value=name)),
+                label.set(
+                    label.SetPayload(path=["color"], value=ref.model_dump(mode="json"))
+                ),
+            ],
+        )
+        got = client.labels.retrieve(key=lbl.key)
+        assert got.name == name
+        assert got.color == ref
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError when no label has the key."""
+        with pytest.raises(sy.NotFoundError):
+            client.labels.rename(uuid4(), "Missing")
 
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a label."""

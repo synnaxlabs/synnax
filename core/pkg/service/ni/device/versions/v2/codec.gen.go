@@ -12,7 +12,8 @@
 package v2
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -380,62 +381,6 @@ func (aop *AnalogOutputPort) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (csp CommandStatePair) EncodeOrc(w *orc.Writer) error {
-	if csp.Command != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*csp.Command))
-	} else {
-		w.Bool(false)
-	}
-	if csp.State != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*csp.State))
-	} else {
-		w.Bool(false)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (csp *CommandStatePair) DecodeOrc(r *orc.Reader) error {
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			csp.Command = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			csp.State = &hv
-		}
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (cic CounterInputChannels) EncodeOrc(w *orc.Writer) error {
 	if cic.Index != nil {
 		w.Bool(true)
@@ -611,6 +556,12 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 				return err
 			}
 		}
+	}
+	if d.Group != nil {
+		w.Bool(true)
+		w.Write((*d.Group)[:])
+	} else {
+		w.Bool(false)
 	}
 	return nil
 }
@@ -791,6 +742,19 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			d.Group = &hv
+		}
+	}
 	return nil
 }
 
@@ -913,10 +877,10 @@ func (doc *DigitalOutputChannels) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			doc.Lines = make(map[uint8]CommandStatePair, n)
+			doc.Lines = make(map[uint8]channel.CommandStatePair, n)
 			for range n {
 				var key uint8
-				var val CommandStatePair
+				var val channel.CommandStatePair
 				if key, err = r.Uint8(); err != nil {
 					return err
 				}

@@ -1,0 +1,397 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <chrono>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "gtest/gtest.h"
+
+#include "client/cpp/can/bus/types.gen.h"
+#include "client/cpp/channel/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
+#include "client/cpp/task/types.gen.h"
+#include "x/cpp/breaker/breaker.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/frame.h"
+#include "x/cpp/telem/telem.h"
+#include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
+
+#include "driver/can/frame.h"
+#include "driver/can/link.h"
+#include "driver/can/session.h"
+#include "driver/can/tasks.h"
+#include "driver/can/testutil.h"
+#include "driver/common/read_task.h"
+#include "driver/icd/reader.h"
+#include "driver/pipeline/testutil/pipeline.h"
+#include "driver/task/task.h"
+#include "driver/transport/errors.h"
+#include "driver/transport/transport.h"
+
+namespace driver::can {
+namespace {
+const x::telem::Timestamp RECEIVED(5000);
+
+/// @returns a channel of dt with key that index 1 indexes.
+synnax::channel::Channel
+channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
+    synnax::channel::Channel ch;
+    ch.key = key;
+    ch.data_type = dt;
+    ch.index = 1;
+    ch.is_index = dt == x::telem::TIMESTAMP_T;
+    return ch;
+}
+
+/// @returns a classic CAN device on can0.
+synnax::can::bus::Bus props() {
+    synnax::can::bus::Bus p;
+    p.adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"};
+    return p;
+}
+
+/// @brief Fixture holds an ICD with a message of CAN identifier 0x123 whose first
+/// byte v writes to float64 channel 2, which channel 1 indexes.
+struct Fixture {
+    synnax::icd::ICD ic;
+    std::vector<synnax::icd::ReadMessage> reads;
+    std::map<synnax::channel::Key, synnax::channel::Channel> channels{
+        {1, channel(1, x::telem::TIMESTAMP_T)},
+        {2, channel(2, x::telem::FLOAT64_T)},
+    };
+
+    Fixture() {
+        synnax::icd::UnsignedBinaryField v;
+        v.key = x::uuid::create();
+        v.name = "v";
+        synnax::icd::Message m;
+        m.key = x::uuid::create();
+        m.name = "pressure";
+        m.payload = synnax::icd::BinaryPayload{
+            .identifier = synnax::icd::CANIdentifier{.id = 0x123},
+            .fields = {v},
+        };
+        this->ic.key = x::uuid::create();
+        this->ic.name = "pump";
+        this->ic.messages = {m};
+        this->reads = {
+            {.message = m.key, .bindings = {{.field = v.key, .channel = 2}}}
+        };
+    }
+
+    /// @returns a source that reads the message from the session of its bus in
+    /// sessions.
+    [[nodiscard]] std::unique_ptr<Source>
+    source(const std::shared_ptr<Sessions> &sessions) const {
+        auto reader = ASSERT_NIL_P(
+            icd::Reader::create(
+                {{.ic = this->ic, .reads = this->reads}},
+                this->channels,
+                {}
+            )
+        );
+        const auto f = ASSERT_NIL_P(filter(this->ic, this->ic.messages[0]));
+        return std::make_unique<Source>(
+            [sessions,
+             f]() -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
+                auto [session, err] = sessions->acquire(props());
+                if (err) return {nullptr, err};
+                return {session->subscribe({f}), x::errors::NIL};
+            },
+            std::move(reader),
+            std::vector{this->channels.at(2)},
+            false
+        );
+    }
+};
+
+/// @returns the sessions of backend, which never reopen a port that failed.
+std::shared_ptr<Sessions> sessions(const std::shared_ptr<testutil::Backend> &backend) {
+    return std::make_shared<Sessions>(Session::Config{
+        .backend = backend,
+        .now = [] { return std::chrono::steady_clock::time_point(); },
+    });
+}
+
+/// @brief SourceTest reads from a source on a fake bus.
+class SourceTest : public ::testing::Test {
+protected:
+    x::breaker::Breaker cancel;
+    std::shared_ptr<testutil::Backend> backend = std::make_shared<testutil::Backend>();
+    std::unique_ptr<Source> src = Fixture().source(sessions(this->backend));
+
+    void SetUp() override { ASSERT_NIL(this->src->start("", this->cancel)); }
+
+    /// @returns the first read into fr that gives samples, a warning, or an error,
+    /// within 5 s.
+    common::ReadResult read(x::telem::Frame &fr) {
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(5);
+        while (true) {
+            auto res = this->src->read(this->cancel, fr);
+            if (res.error || !res.warning.empty() || !fr.empty() ||
+                std::chrono::steady_clock::now() > deadline)
+                return res;
+        }
+    }
+};
+}
+
+/// @brief it should read a frame into the channels of its message, stamped with the
+/// time at which the host received it.
+TEST_F(SourceTest, StampsFrameWithHostTime) {
+    this->backend->push({testutil::data_frame(0x123, {7}, RECEIVED)});
+    x::telem::Frame fr(2);
+    const auto res = this->read(fr);
+    ASSERT_NIL(res.error);
+    ASSERT_TRUE(res.warning.empty());
+    ASSERT_EQ(fr.at<double>(2, 0), 7.0);
+    ASSERT_EQ(fr.at<std::int64_t>(1, 0), RECEIVED.nanoseconds());
+}
+
+/// @brief it should read each frame that the subscription holds in one read.
+TEST_F(SourceTest, ReadsEachFrameThatSubscriptionHolds) {
+    this->backend->push(
+        {testutil::data_frame(0x123, {7}, RECEIVED),
+         testutil::data_frame(0x123, {8}, RECEIVED + x::telem::MILLISECOND)}
+    );
+    x::telem::Frame fr(2);
+    ASSERT_NIL(this->read(fr).error);
+    ASSERT_EQ(fr.at<double>(2, 1), 8.0);
+    ASSERT_EQ(
+        fr.at<std::int64_t>(1, 1),
+        (RECEIVED + x::telem::MILLISECOND).nanoseconds()
+    );
+}
+
+/// @brief it should stamp a frame 1 ns after the last one when the host time goes
+/// back, so the index stays increasing.
+TEST_F(SourceTest, StampsFrameAfterLastWhenTimeGoesBack) {
+    this->backend->push(
+        {testutil::data_frame(0x123, {7}, RECEIVED),
+         testutil::data_frame(0x123, {8}, RECEIVED - x::telem::MILLISECOND)}
+    );
+    x::telem::Frame fr(2);
+    ASSERT_NIL(this->read(fr).error);
+    ASSERT_EQ(fr.at<std::int64_t>(1, 1), RECEIVED.nanoseconds() + 1);
+}
+
+/// @brief it should read only the frames of its message: no frame of another
+/// identifier, and no remote frame.
+TEST_F(SourceTest, ReadsOnlyFramesOfMessage) {
+    auto remote = testutil::data_frame(0x123, {}, RECEIVED);
+    remote.remote = true;
+    this->backend->push(
+        {testutil::data_frame(0x124, {6}, RECEIVED),
+         remote,
+         testutil::data_frame(0x123, {7}, RECEIVED)}
+    );
+    x::telem::Frame fr(2);
+    const auto res = this->read(fr);
+    ASSERT_NIL(res.error);
+    ASSERT_TRUE(res.warning.empty());
+    ASSERT_EQ(fr.length(), 1U);
+    ASSERT_EQ(fr.at<double>(2, 0), 7.0);
+}
+
+/// @brief it should warn that the host dropped frames.
+TEST_F(SourceTest, WarnsOfFramesThatHostDropped) {
+    this->backend->push(
+        {.frames = {testutil::data_frame(0x123, {7}, RECEIVED)}, .dropped = 3}
+    );
+    x::telem::Frame fr(2);
+    const auto res = this->read(fr);
+    ASSERT_EQ(res.warning.message, "Dropped frames");
+    ASSERT_EQ(
+        res.warning.description,
+        "The host dropped frames that arrived faster than the Driver read the bus."
+    );
+    ASSERT_EQ(fr.at<double>(2, 0), 7.0);
+}
+
+/// @brief it should warn that its full queue dropped frames.
+TEST_F(SourceTest, WarnsOfFramesThatFullQueueDropped) {
+    std::vector<Frame> frames(QUEUE_SIZE + 1, testutil::data_frame(0x123, {7}));
+    this->backend->push(frames);
+    x::telem::Frame fr(2);
+    const auto res = this->read(fr);
+    ASSERT_NIL(res.error);
+    ASSERT_EQ(res.warning.message, "Dropped frames");
+    ASSERT_EQ(
+        res.warning.description,
+        "The task dropped frames that arrived faster than it read them."
+    );
+}
+
+/// @brief it should return the error of the port, and return it again while the port
+/// waits to reopen.
+TEST_F(SourceTest, ReturnsErrorOfPort) {
+    this->backend->push({.err = bus_off(props())});
+    x::telem::Frame fr(2);
+    ASSERT_OCCURRED_AS(this->read(fr).error, transport::UNREACHABLE_ERROR);
+    const auto err = this->read(fr).error;
+    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    ASSERT_EQ(err.data(), bus_off(props()).data());
+}
+
+/// @brief it should keep the frames that arrive before the error of the port, and
+/// return the error on the next read.
+TEST_F(SourceTest, KeepsFramesBeforeErrorOfPort) {
+    this->backend->push(
+        {.frames = {testutil::data_frame(0x123, {7}, RECEIVED)},
+         .err = bus_off(props())}
+    );
+    x::telem::Frame fr(2);
+    ASSERT_NIL(this->read(fr).error);
+    ASSERT_EQ(fr.at<double>(2, 0), 7.0);
+    x::telem::Frame next(2);
+    ASSERT_OCCURRED_AS(this->read(next).error, transport::UNREACHABLE_ERROR);
+}
+
+/// @brief it should start while the interface is unreachable, and return its error on
+/// each read.
+TEST(Source, StartsWhileInterfaceIsUnreachable) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    backend->fail(check(std::nullopt, props()));
+    const auto src = Fixture().source(sessions(backend));
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    x::telem::Frame fr(2);
+    ASSERT_OCCURRED_AS(src->read(cancel, fr).error, transport::UNREACHABLE_ERROR);
+}
+
+/// @brief it should fail to start when the settings of the device do not match the
+/// interface.
+TEST(Source, FailsStartWithConfigError) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    backend->fail(
+        x::errors::Error(transport::CONFIG_ERROR, "can0 runs at 250000 bit/s")
+    );
+    const auto src = Fixture().source(sessions(backend));
+    x::breaker::Breaker cancel;
+    ASSERT_OCCURRED_AS(src->start("", cancel), transport::CONFIG_ERROR);
+}
+
+/// @brief it should write the bound channels and their indexes.
+TEST(Source, WritesBoundChannelsAndIndexes) {
+    const auto src = Fixture().source(sessions(std::make_shared<testutil::Backend>()));
+    ASSERT_EQ(src->writer_config().channels, (std::vector<synnax::channel::Key>{2, 1}));
+    ASSERT_EQ(src->channels().size(), 1U);
+    ASSERT_EQ(src->channels()[0].key, 2U);
+}
+
+/// @brief it should show an interface that is down as a task status that names the
+/// interface and the command that brings it up, and keep retrying.
+TEST(ReadTask, ShowsDownInterfaceInStatus) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    Link down{.index = 3, .can = true, .kind = "can", .mtu = 16, .bitrate = 500000};
+    backend->fail(check(down, props()));
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    t.name = "can read";
+    common::ReadTask tsk(
+        t,
+        ctx,
+        common::unlimited_retry_config(t.name),
+        Fixture().source(sessions(backend)),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_TRUE(tsk.start("start", cancel));
+    const auto down_status = [&] {
+        for (const auto &st: ctx->snapshot())
+            if (st.message == "Failed to read data") return st;
+        return synnax::task::Status{};
+    };
+    ASSERT_EVENTUALLY_EQ(down_status().message, "Failed to read data");
+    const auto st = down_status();
+    ASSERT_EQ(st.variant, synnax::status::VARIANT_WARNING);
+    ASSERT_TRUE(st.description.starts_with(
+        "can0 is down. Bring it up with: ip link set can0 up type can bitrate "
+        "500000 Next retry 1/∞ in"
+    ));
+    tsk.stop("stop", true);
+}
+
+/// @brief it should show an interface that goes bus-off as a task status that names
+/// the interface and the command that restarts it.
+TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    backend->push({.err = bus_off(props())});
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    t.name = "can read";
+    common::ReadTask tsk(
+        t,
+        ctx,
+        common::unlimited_retry_config(t.name),
+        Fixture().source(sessions(backend)),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_TRUE(tsk.start("start", cancel));
+    const auto description = [&] {
+        for (const auto &st: ctx->snapshot())
+            if (st.message == "Failed to read data") return st.description;
+        return std::string{};
+    };
+    ASSERT_EVENTUALLY_TRUE(
+        description().starts_with(
+            "can0 is bus-off after too many errors on the bus. Check the wiring, the "
+            "termination, and the bitrate, then restart it with: ip link set can0 type "
+            "can restart"
+        )
+    );
+    tsk.stop("stop", true);
+}
+
+/// @brief it should hold the session of a write task while its transport closes and
+/// opens again, so the port and the interface of the bus stay open.
+TEST(WriteOpener, HoldsSessionWhileTransportReopens) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto all = sessions(backend);
+    const auto open = write_opener(ASSERT_NIL_P(all->acquire(props())));
+    auto t = ASSERT_NIL_P(open());
+    t.reset();
+    ASSERT_EQ(backend->closes(), 0U);
+    auto other = props();
+    other.key = x::uuid::create();
+    other.name = "brakes";
+    ASSERT_OCCURRED_AS_P(all->acquire(other), transport::CONFIG_ERROR);
+    t = ASSERT_NIL_P(open());
+    ASSERT_NIL(t->write(
+        testutil::frame(0x123, {1}),
+        transport::FrameKind::BINARY,
+        x::telem::SECOND
+    ));
+    ASSERT_EQ(backend->opens(), 1U);
+    ASSERT_EQ(backend->sent(), std::vector{testutil::data_frame(0x123, {1})});
+}
+
+/// @brief it should refuse bytes that are not one frame, and send nothing.
+TEST(WriteOpener, RefusesBytesThatAreNotFrame) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto open = write_opener(ASSERT_NIL_P(sessions(backend)->acquire(props())));
+    const auto t = ASSERT_NIL_P(open());
+    const std::vector<std::uint8_t> bytes{1, 2, 3};
+    ASSERT_OCCURRED_AS(
+        t->write(bytes, transport::FrameKind::BINARY, x::telem::SECOND),
+        x::errors::VALIDATION
+    );
+    ASSERT_TRUE(backend->sent().empty());
+}
+}

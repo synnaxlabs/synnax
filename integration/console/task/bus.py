@@ -16,6 +16,7 @@ from playwright.sync_api import Locator, expect
 
 from console.page import PageType
 from console.task.panes import PanesTask
+from framework.utils import escape_role_name
 
 _FIELD_NAME_SELECTOR = ".console-field-pointer"
 _FRAMING_SELECTOR = ".console-icd-editor__framing"
@@ -35,7 +36,7 @@ class BusTask(PanesTask):
 
     def _input(self, label: str) -> Locator:
         """The details input labeled label, which a required field marks with "*"."""
-        name = re.compile(rf"^{re.escape(label)}( \*)?$")
+        name = re.compile(rf"^{escape_role_name(label)}( \*)?$")
         return self._details().get_by_role("textbox", name=name).first
 
     def _fill(self, label: str, value: str) -> None:
@@ -91,6 +92,15 @@ class BusTask(PanesTask):
         names = self._list().locator(_FIELD_NAME_SELECTOR).all_inner_texts()
         return [n.strip() for n in names]
 
+    def set_prefix(self, prefix: str) -> None:
+        """Give the text message of the first entry or target a prefix, in its Frame
+        section.
+
+        :param prefix: The text that starts each line of the message.
+        """
+        self._source().click()
+        self._fill("Prefix", prefix)
+
     def set_delimited_framing(self, icd_name: str) -> None:
         """Open the ICD of the first entry or target in the editor, give it delimited
         framing, and return to the task.
@@ -117,9 +127,36 @@ class BusRead(BusTask):
     add_label = "Add entry"
 
 
+class BusWrite(BusTask):
+    """Bus write task page. Each target is named after the message it sends, and each
+    of its fields takes a command channel, a fixed value, or its default."""
+
+    add_label = "Add target"
+
+    def bind_channel(self, field: str) -> None:
+        """Fill a listed field from a command channel, which deploying creates.
+
+        :param field: Name of the field.
+        """
+        self._field(field).click()
+        source = self._details().get_by_role("group", name="Source", exact=True)
+        channel = source.get_by_role("button", name="Channel", exact=True)
+        if channel.get_attribute("aria-pressed") != "true":
+            channel.click()
+        expect(channel).to_have_attribute("aria-pressed", "true", timeout=5000)
+
+
 class TCPRead(BusRead):
     """TCP read task page."""
 
     page_type: PageType = "tcp_read"
     pluto_label: str = ".console-task-configure--tcp_read"
+    device_label = "TCP device"
+
+
+class TCPWrite(BusWrite):
+    """TCP write task page."""
+
+    page_type: PageType = "tcp_write"
+    pluto_label: str = ".console-task-configure--tcp_write"
     device_label = "TCP device"

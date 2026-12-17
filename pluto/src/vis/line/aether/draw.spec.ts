@@ -377,6 +377,19 @@ describe("buildDrawOperations", () => {
       });
     });
   });
+
+  it("should give each op the clock and stretch of its y series", () => {
+    const series = (alignment: bigint, clock: number): Series =>
+      new Series({ data: new Float32Array([1, 2]), alignment, clock });
+    const x = new MultiSeries([series(0n, 4), series(10n, 4)]);
+    const y = new MultiSeries([series(0n, 4), series(10n, 4)]);
+    const ops = line.buildDrawOperations(x, y, TimeSpan.ZERO, [7n, 8n]);
+    expect(ops.map(({ clock, stretch }) => [clock, stretch])).toEqual([
+      [4, 7n],
+      [4, 8n],
+    ]);
+    expect(line.buildDrawOperations(x, y, TimeSpan.ZERO)[0].stretch).toBeUndefined();
+  });
 });
 
 describe("bridgeVertices", () => {
@@ -390,6 +403,7 @@ describe("bridgeVertices", () => {
       TimeStamp.max(x.timeRange.start, y.timeRange.start),
       TimeStamp.min(x.timeRange.end, y.timeRange.end),
     ),
+    clock: y.clock,
   });
   const f32 = (...data: number[]): Series => new Series(new Float32Array(data));
   const shifted = (sampleOffset: bigint, ...data: number[]): Series =>
@@ -480,6 +494,45 @@ describe("bridgeVertices", () => {
       expect(vertices([whole, copy])).toEqual([]);
     });
 
+    describe("stretches", () => {
+      const of = (
+        start: number,
+        end: number,
+        stretch: bigint,
+        clock = 1,
+      ): line.DrawOperation => ({
+        ...op(timed(start, end, start, end), timed(start, end, 1, 2), 2),
+        clock,
+        stretch,
+      });
+
+      it("should join ops of one clock and stretch with time between them", () => {
+        expect(vertices([of(0, 10, 1n), of(30, 40, 1n)])).toEqual([10, 2, 30, 1]);
+      });
+
+      it("should join ops of two stretches when they touch", () => {
+        expect(vertices([of(0, 10, 1n), of(10, 20, 2n)])).toEqual([10, 2, 10, 1]);
+      });
+
+      it("should not join ops of two stretches across a gap", () => {
+        expect(vertices([of(0, 10, 1n), of(30, 40, 2n)])).toEqual([]);
+      });
+
+      it("should not join ops of two clocks", () => {
+        expect(vertices([of(0, 10, 1n, 1), of(30, 40, 1n, 2)])).toEqual([]);
+      });
+
+      it("should not join ops of one stretch that overlap", () => {
+        expect(vertices([of(0, 20, 1n), of(10, 30, 1n)])).toEqual([]);
+      });
+
+      it("should join an op of an unknown stretch only where it touches", () => {
+        const unknown = op(timed(10, 20, 10, 20), timed(10, 20, 1, 2), 2);
+        expect(vertices([of(0, 10, 1n), unknown])).toEqual([10, 2, 10, 1]);
+        expect(vertices([of(0, 5, 1n), unknown])).toEqual([]);
+      });
+    });
+
     it("should join an x series split across two y series", () => {
       const x = timed(0, 20, 0, 1, 2, 3);
       const first = op(x, timed(0, 10, 4, 5), 2);
@@ -512,5 +565,55 @@ describe("bridgeVertices", () => {
     const s = new scale.XY(scale.Transform.scale<number>(lower, lower + view).scale(1));
     const [x] = line.bridgeVertices([a, b], s);
     expect(x).toBeCloseTo(0.5, 5);
+  });
+});
+
+describe("bridgeVertices of tails", () => {
+  const timed = (start: number, end: number, ...data: number[]): Series =>
+    new Series({
+      data: new Float32Array(data),
+      timeRange: new TimeRange(TimeStamp.seconds(start), TimeStamp.seconds(end)),
+    });
+  const op = (
+    start: number,
+    end: number,
+    x: number[],
+    y: number[],
+    tail = false,
+  ): line.DrawOperation => ({
+    x: timed(start, end, ...x),
+    y: timed(start, end, ...y),
+    xOffset: 0,
+    yOffset: 0,
+    count: x.length,
+    span: new TimeRange(TimeStamp.seconds(start), TimeStamp.seconds(end)),
+    clock: 0,
+    tail,
+  });
+  const vertices = (ops: line.DrawOperation[]): number[] =>
+    Array.from(line.bridgeVertices(ops, scale.XY.IDENTITY));
+
+  it("should place each segment of a tail", () => {
+    expect(vertices([op(0, 10, [0, 1, 2], [5, 6, 4], true)])).toEqual([
+      0, 5, 1, 6, 1, 6, 2, 4,
+    ]);
+  });
+
+  it("should place no segment of an op that is not a tail", () => {
+    expect(vertices([op(0, 10, [0, 1, 2], [5, 6, 4])])).toEqual([]);
+  });
+
+  it("should place the joining segments, then the segments of each tail", () => {
+    const complete = op(0, 10, [0, 1, 2, 3], [1, 2, 3, 4]);
+    const tail = op(0, 10, [3, 4], [4, 8], true);
+    const next = op(10, 20, [5, 6, 7, 8], [9, 9, 9, 9]);
+    expect(vertices([complete, tail, next])).toEqual([4, 8, 5, 9, 3, 4, 4, 8]);
+  });
+
+  it("should leave out a segment of a tail with a non-finite end", () => {
+    expect(vertices([op(0, 10, [0, 1, 2], [5, NaN, 4], true)])).toEqual([]);
+    expect(vertices([op(0, 10, [0, 1, 2], [5, 6, Infinity], true)])).toEqual([
+      0, 5, 1, 6,
+    ]);
   });
 });

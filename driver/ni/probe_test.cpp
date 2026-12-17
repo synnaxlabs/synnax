@@ -22,6 +22,7 @@
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/daqmx/sugared.h"
 #include "driver/ni/probe.h"
+#include "driver/ni/testutil/testutil.h"
 
 namespace driver::ni {
 namespace {
@@ -30,7 +31,7 @@ const std::string ERROR_MESSAGE = "Device not found.";
 
 /// @brief an in-memory DAQmx API that holds the attributes of one device and of its
 /// physical channels. It does not support an attribute that it does not hold.
-class FakeAPI final : public daqmx::MockAPI {
+class FakeAPI final : public testutil::ErrorTextAPI {
     template<typename T>
     static int32 get(const std::unordered_map<int32, T> &values, int32 attr, T *value) {
         const auto it = values.find(attr);
@@ -63,6 +64,8 @@ class FakeAPI final : public daqmx::MockAPI {
     }
 
 public:
+    FakeAPI(): ErrorTextAPI(ERROR_MESSAGE) {}
+
     std::unordered_map<int32, int32> ints;
     std::unordered_map<int32, std::string> strings;
     std::unordered_map<int32, float64> doubles;
@@ -201,12 +204,6 @@ public:
         int32 *value
     ) override {
         *value = this->default_terminal_config;
-        return 0;
-    }
-
-    int32 GetExtendedErrorInfo(char errorString[], const uInt32 bufferSize) override {
-        if (errorString == nullptr) return static_cast<int32>(ERROR_MESSAGE.size() + 1);
-        std::strncpy(errorString, ERROR_MESSAGE.c_str(), bufferSize);
         return 0;
     }
 

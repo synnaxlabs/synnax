@@ -28,6 +28,7 @@ from pymodbus.simulator.simcore import SimCore
 import synnax as sy
 from examples.simulators.device_sim import DeviceSim
 from synnax import modbus
+from x import net
 
 SLAVE_ID = 0x00
 SENSOR_COUNT = 5
@@ -116,17 +117,15 @@ class ModbusSim(DeviceSim):
                 )
             sy.sleep(0.1)
 
-    @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> modbus.Device:
-        return modbus.Device(
-            host=ModbusSim.host,
-            port=ModbusSim.port,
+    def create_server(client: sy.Synnax, rack_key: int) -> modbus.server.Server:
+        """Returns the server of the sim on a rack."""
+        return modbus.server.Server(
             name=ModbusSim.device_name,
-            location=f"{ModbusSim.host}:{ModbusSim.port}",
             rack=rack_key,
-            swap_bytes=False,
-            swap_words=False,
+            connection=modbus.server.TCPConnection(
+                address=net.Address(host=ModbusSim.host, port=ModbusSim.port)
+            ),
         )
 
 
@@ -175,18 +174,20 @@ class ModbusGatewaySim(DeviceSim):
     async def _run_server(self) -> None:
         await run_gateway(self.host, self.port)
 
-    @override
     @staticmethod
-    def create_device(
+    def create_server(
         client: sy.Synnax, rack_key: int, unit_id: int = 1
-    ) -> modbus.Device:
-        return modbus.Device(
-            host=ModbusGatewaySim.host,
-            port=ModbusGatewaySim.port,
-            unit_id=unit_id,
+    ) -> modbus.server.Server:
+        """Returns the server of a unit of the gateway on a rack."""
+        return modbus.server.Server(
             name=f"Modbus Gateway Unit {unit_id}",
-            location=f"{ModbusGatewaySim.host}:{ModbusGatewaySim.port}",
             rack=rack_key,
+            connection=modbus.server.TCPConnection(
+                address=net.Address(
+                    host=ModbusGatewaySim.host, port=ModbusGatewaySim.port
+                ),
+                unit_id=unit_id,
+            ),
         )
 
 
@@ -319,19 +320,19 @@ class ModbusSerialSim(DeviceSim):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.serial_port)
 
-    @override
     @staticmethod
-    def create_device(
+    def create_server(
         client: sy.Synnax, rack_key: int, unit_id: int = 1
-    ) -> modbus.Device:
-        return modbus.Device(
-            transport="rtu",
-            serial_port=ModbusSerialSim.serial_port,
-            parity="none",
-            unit_id=unit_id,
+    ) -> modbus.server.Server:
+        """Returns the server of a unit on the serial line on a rack."""
+        return modbus.server.Server(
             name=f"Modbus Serial Unit {unit_id}",
-            location=ModbusSerialSim.serial_port,
             rack=rack_key,
+            connection=modbus.server.RtuConnection(
+                serial_port=ModbusSerialSim.serial_port,
+                parity=modbus.server.PARITY_NONE,
+                unit_id=unit_id,
+            ),
         )
 
 

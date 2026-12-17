@@ -103,9 +103,8 @@ func (w Writer) retrieveEntries(
 		dirs []directory.Directory
 	)
 	if len(arcKeys) > 0 {
-		if err := w.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, Arc](arcKeys...)).
-			Entries(&arcs).
+		if err := gorp.BindValues(w.table.NewRetrieve().
+			Where(gorp.MatchKeys[Key, *Arc](arcKeys...)), &arcs).
 			Exec(ctx, w.tx); err != nil {
 			return nil, err
 		}
@@ -164,11 +163,10 @@ func (w Writer) validateEntry(
 		arcs []Arc
 		dirs []directory.Directory
 	)
-	if err := w.table.NewRetrieve().
+	if err := gorp.BindValues(w.table.NewRetrieve().
 		Where(gorp.Match(func(_ gorp.Context, a *Arc) (bool, error) {
 			return inDirectories(a, parent), nil
-		})).
-		Entries(&arcs).
+		})), &arcs).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}

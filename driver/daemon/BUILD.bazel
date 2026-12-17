@@ -24,6 +24,7 @@ cc_library(
             "common.cpp",
             "common.h",
             "daemon_nilinuxrt.cpp",
+            "init_script.h",
         ],
         "@platforms//os:linux": [
             "common.cpp",
@@ -90,4 +91,18 @@ cc_test(
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
+)
+
+cc_test(
+    name = "init_script_test",
+    size = "small",
+    srcs = [
+        "init_script.h",
+        "init_script_test.cpp",
+    ],
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["@googletest//:gtest_main"],
 )

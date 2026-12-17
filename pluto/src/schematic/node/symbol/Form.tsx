@@ -19,17 +19,27 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep, notation } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useState, useSyncExternalStore } from "react";
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
+import { useFittedCoils } from "@/schematic/assembly/coilHosts";
+import {
+  changeBuiltin,
+  fixedEnds,
+  labelInside,
+  scalable,
+} from "@/schematic/node/builtins";
+import { Custom } from "@/schematic/node/common/custom";
 import { Form as NodeForm } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
+import { bind } from "@/schematic/node/symbol/bind";
+import { DimensionFields } from "@/schematic/node/symbol/DimensionFields";
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
+import { Valves } from "@/schematic/node/valves";
 import { Synnax } from "@/synnax";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
@@ -180,7 +190,8 @@ const RangeField = ({ state, binding, onChange }: RangeFieldProps): ReactElement
 
 interface EntrySelectProps {
   enumeration: enumeration.Key;
-  value: number;
+  /** value is the value of the picked entry, or none. */
+  value?: number;
   onChange: (next: number) => void;
   "aria-label"?: string;
 }
@@ -222,7 +233,8 @@ const DefaultEntry = ({
   onChange,
 }: DefaultEntryProps): ReactElement => {
   const { data } = Enumeration.useResult({ key });
-  const unmatched = data != null && !data.entries.some((e) => e.value === value);
+  const unmatched =
+    value != null && data != null && !data.entries.some((e) => e.value === value);
   return (
     <Input.Item
       label="Default"
@@ -230,7 +242,12 @@ const DefaultEntry = ({
       status={unmatched ? "warning" : undefined}
       helpText={unmatched ? `No entry has the value ${value}.` : undefined}
     >
-      <EntrySelect enumeration={key} value={value} onChange={onChange} />
+      <EntrySelect
+        enumeration={key}
+        value={value}
+        onChange={onChange}
+        aria-label="Default"
+      />
     </Input.Item>
   );
 };
@@ -239,6 +256,8 @@ interface EnumerationFieldsProps extends BindingProps {
   state: schematic.symbol.EnumerationState;
   /** A command writes the state, so the state reads exact values. */
   commanded: boolean;
+  /** builtin marks a symbol that ships with Pluto. */
+  builtin: boolean;
 }
 
 const EnumerationFields = ({
@@ -246,9 +265,15 @@ const EnumerationFields = ({
   binding,
   onChange,
   commanded,
+  builtin,
 }: EnumerationFieldsProps): ReactElement => {
   const shown = binding.enumeration ?? state.enumeration;
   const value = binding.default ?? state.default;
+  // A valve that draws hollow shows no default, so a pick of any entry sets one.
+  const stateless = Custom.isStateless(
+    { ...state, enumeration: shown },
+    { builtin, sourced: bind.sourced(binding), defaulted: binding.default != null },
+  );
   const match = binding.match ?? state.match;
   const setDefault = (next: number): void => onChange({ default: next });
   const client = Synnax.use();
@@ -279,7 +304,11 @@ const EnumerationFields = ({
           <Input.Numeric value={value} onChange={setDefault} />
         </Input.Item>
       ) : (
-        <DefaultEntry enumeration={shown} value={value} onChange={setDefault} />
+        <DefaultEntry
+          enumeration={shown}
+          value={stateless ? undefined : value}
+          onChange={setDefault}
+        />
       )}
       {!commanded && match.type === "within" && (
         <Input.Item label="Threshold" padHelpText={false}>
@@ -307,6 +336,8 @@ const RESET: Partial<Binding> = {
 interface StateSectionsProps {
   state: schematic.symbol.State;
   commanded: boolean;
+  /** builtin marks a symbol that ships with Pluto. */
+  builtin: boolean;
   /** Whether the symbol has other states, so one section holds this whole state. */
   named: boolean;
 }
@@ -318,6 +349,7 @@ interface StateSectionsProps {
 const StateSections = ({
   state,
   commanded,
+  builtin,
   named,
 }: StateSectionsProps): ReactElement => {
   const [binding, handleChange] = useBinding(state.key);
@@ -371,6 +403,7 @@ const StateSections = ({
       binding={binding}
       onChange={handleChange}
       commanded={commanded}
+      builtin={builtin}
     />
   );
   if (named)
@@ -484,7 +517,7 @@ const WarningSection = ({
   );
 
 const TelemetryForm = (): ReactElement => {
-  const { spec, missing, failed } = useSymbol();
+  const { spec, builtin, missing, failed } = useSymbol();
   return (
     <Base.Sections x>
       <WarningSection missing={missing} failed={failed} />
@@ -493,6 +526,7 @@ const TelemetryForm = (): ReactElement => {
           key={state.key}
           state={state}
           commanded={writes(spec, state)}
+          builtin={builtin}
           named={spec.states.length > 1}
         />
       ))}
@@ -545,38 +579,75 @@ const ControlForm = (): ReactElement => {
   );
 };
 
-const StyleForm = (): ReactElement => (
-  <Base.Sections x>
-    <Base.Section title="Label">
-      <Label.Form path={path.label} />
-      <Orientation.Field path={path} hideInner label="Position" />
+interface ValveSectionProps {
+  pair: Valves.Pair;
+}
+
+// A pick writes the swap as one edit, so one undo takes it back.
+const ValveSection = ({ pair }: ValveSectionProps): ReactElement => {
+  const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
+  const handleChange = (change: Partial<Valves.Pair>): void => {
+    const config = ctx.value();
+    if (config.spec.type !== "builtin") return;
+    const next = changeBuiltin(config, Valves.pick(config.spec.name, change));
+    Base.setChanged(ctx, path, config, next);
+  };
+  return (
+    <Base.Section title="Valve">
+      <Valves.Fields pairs={[pair]} onChange={handleChange} />
     </Base.Section>
-    <Base.Section title="Appearance">
-      <NodeForm.ColorField path={path.color} label="Color" />
-      <NodeForm.ScaleField path={path.scale} />
-      <NodeForm.NegatedSwitchField
-        path={path.motionDisabled}
-        label="Motion"
-        padHelpText={false}
+  );
+};
+
+const StyleForm = ({ nodeKey = "" }: Pick<FormProps, "nodeKey">): ReactElement => {
+  const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
+  const config = useSyncExternalStore(ctx.bind, ctx.value, ctx.value);
+  const ref = config.spec;
+  const fitted = useFittedCoils().has(nodeKey);
+  const fixed = ref.type === "builtin" && fixedEnds(ref.name);
+  const pair = ref.type === "builtin" ? Valves.pairOf(ref.name) : undefined;
+  return (
+    <Base.Sections x>
+      {pair != null && <ValveSection pair={pair} />}
+      <DimensionFields
+        configs={new Map([[nodeKey, config]])}
+        onChange={([{ base, next }]) => {
+          if (base.variant === "symbol" && next.variant === "symbol")
+            Base.setChanged(ctx, path, base, next);
+        }}
       />
-      <Orientation.Field path={path} hideOuter label="Orientation" />
-    </Base.Section>
-  </Base.Sections>
-);
+      <Base.Section title="Appearance">
+        <NodeForm.ColorField path={path.color} label="Color" />
+        {scalable(config, fitted) && (
+          <NodeForm.ScaleField path={path.scale} config={config} />
+        )}
+        <NodeForm.NegatedSwitchField
+          path={path.motionDisabled}
+          label="Motion"
+          padHelpText={false}
+        />
+        <Orientation.Field path={path} hideOuter label="Orientation" />
+        {!fixed && <NodeForm.EndsField />}
+      </Base.Section>
+    </Base.Sections>
+  );
+};
 
 /**
  * Edits a symbol node: the source and the display of each state of its symbol, the
  * channel of each command, its clicks, and its style. The Telemetry tab shows only for
  * a symbol with a state, and the Control tab only for one with a click or a command.
  */
-export const Form = ({ tab, onTabChange }: FormProps): ReactElement => {
+export const Form = ({ tab, onTabChange, nodeKey }: FormProps): ReactElement => {
   const { spec } = useSymbol();
+  const ref = Base.useFieldValue(path.spec);
+  const inside = ref.type === "builtin" && labelInside(ref.name);
   const telemetry = hasStates(spec);
   const control = clickable(spec) || commanded(spec);
   const tabs: Properties.TabKey[] = [];
   if (telemetry) tabs.push("telemetry");
   if (control) tabs.push("control");
-  tabs.push("style");
+  tabs.push("style", "label");
   return (
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       {telemetry && (
@@ -590,7 +661,10 @@ export const Form = ({ tab, onTabChange }: FormProps): ReactElement => {
         </Tabs.Content>
       )}
       <Tabs.Content itemKey="style">
-        <StyleForm />
+        <StyleForm nodeKey={nodeKey} />
+      </Tabs.Content>
+      <Tabs.Content itemKey="label">
+        <NodeForm.LabelSections showOuterCenter={inside} />
       </Tabs.Content>
     </Properties.Tabs>
   );

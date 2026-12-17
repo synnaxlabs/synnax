@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { control, patch, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
-import { keyZ, localKeyZ, nameZ, operationZ } from "@/channel/types.gen";
+import { keyZ, localKeyZ, nameZ } from "@/channel/types.gen";
 import { group } from "@/group";
 import { node } from "@/node";
 
@@ -25,9 +25,8 @@ export const storedZ = z.object({
   localIndex: localKeyZ,
   virtual: z.boolean(),
   concurrency: control.concurrencyZ,
-  operations: zod.nullToUndefined(operationZ.array()),
-  expression: z.string(),
   group: zod.nullToUndefined(group.keyZ),
+  description: z.string().default(""),
 });
 
 export type Stored = z.infer<typeof storedZ>;
@@ -63,18 +62,14 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rename"), rename: renamePayloadZ }),
 ]);
 
-/** Set replaces the value at a path in the channel. */
-export const set = (payload: z.input<typeof patch.setZ>): Action => ({
-  type: "set",
-  set: zod.parse(patch.setZ, payload, { label: "channel set action payload" }),
-});
+const build = actions.createBuilder("channel", actionZ);
 
-export const rename = (payload: z.input<typeof renamePayloadZ>): Action => ({
-  type: "rename",
-  rename: zod.parse(renamePayloadZ, payload, {
-    label: "channel rename action payload",
-  }),
-});
+/** Set replaces the value at a path in the channel. */
+export const set: (payload: z.input<typeof patch.setZ>) => Action =
+  /* @__PURE__ */ build("set", "set");
+
+export const rename: (payload: z.input<typeof renamePayloadZ>) => Action =
+  /* @__PURE__ */ build("rename", "rename");
 
 export const scopedActionZ = actions.scopedZ(keyZ, actionZ);
 

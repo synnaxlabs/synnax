@@ -16,16 +16,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("Retrieve", func() {
@@ -35,26 +29,11 @@ var _ = Describe("Retrieve", func() {
 		breaker    device.Device
 	)
 	BeforeEach(func(ctx SpecContext) {
-		retrieveDB = DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(retrieveDB.Run)
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: retrieveDB, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: retrieveDB}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: retrieveDB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: retrieveDB}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      retrieveDB,
-			HostKey: 1,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, retrieveDB, roleSvc),
-			),
-		}))
+		env := racktestutil.OpenServices(ctx)
+		retrieveDB = env.DB
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     retrieveDB,
-			Status: stat,
+			Status: env.Status,
 		}))
 		var serial uint32
 		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
@@ -64,7 +43,7 @@ var _ = Describe("Retrieve", func() {
 			serial++
 			return device.Device{
 				Key:        uuid.New(),
-				Rack:       racks.EmbeddedKey,
+				Rack:       env.Rack.EmbeddedKey,
 				Name:       name,
 				Serial:     serial,
 				Connection: device.ConnectionUSB,
@@ -73,8 +52,8 @@ var _ = Describe("Retrieve", func() {
 			}
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[device.Key, device.Device]().
-				Entries(&created).
+			return gorp.NewCreate[device.Key, *device.Device]().
+				Entries(new(lo.ToSlicePtr(created))).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		breaker = created[2]
@@ -86,23 +65,14 @@ var _ = Describe("Retrieve", func() {
 		return lo.Map(res, func(d device.Device, _ int) string { return d.Name })
 	}
 
-	DescribeTable(
-		"Should walk the devices by name, ignoring case",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			q := svc.NewRetrieve().OrderBy(device.OrderByName(dir))
-			Expect(names(ctx, q)).To(Equal(expected))
+	svctestutil.DescribeNameOrder(
+		"devices",
+		device.OrderByName,
+		func(dir gorp.Direction) device.Order {
+			return device.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"amber", "Breaker", "Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"Valve", "Breaker", "amber"}),
-	)
-
-	DescribeTable(
-		"Should start strictly past the name and key",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			o := device.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-			Expect(names(ctx, svc.NewRetrieve().OrderBy(o))).To(Equal(expected))
+		func(ctx SpecContext, o device.Order) []string {
+			return names(ctx, svc.NewRetrieve().OrderBy(o))
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 	)
 })

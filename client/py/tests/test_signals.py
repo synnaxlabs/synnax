@@ -9,7 +9,7 @@
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable
 
 import pytest
 
@@ -23,17 +23,6 @@ from x.strings import random_name
 TIMEOUT = 5
 # Seconds between writes while the registry opens its streamer.
 POLL = 0.05
-
-
-@pytest.fixture
-def fresh_client(login_info: tuple[str, int, str, str]) -> Iterator[sy.Synnax]:
-    """A client with its own signals registry, so handlers stay in one test."""
-    host, port, username, password = login_info
-    c = sy.Synnax(
-        host=host, port=port, username=username, password=password, secure=False
-    )
-    yield c
-    c.close()
 
 
 @contextlib.asynccontextmanager
@@ -54,7 +43,7 @@ async def write_until(
     in the background, so a single write can arrive before the streamer listens."""
     async with asyncio.timeout(TIMEOUT):
         while not done():
-            with client.open_writer(sy.TimeStamp.now(), ch.key) as w:
+            with client.open_writer(sy.Timestamp.now(), ch.key) as w:
                 w.write({ch.key: [value]})
             await asyncio.sleep(POLL)
 
@@ -140,6 +129,74 @@ class TestRegistry:
                 fresh_client, virtual_channel, 10, lambda: every[-1] == 10
             )
         assert set(filtered) == {10}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("registered", "read"),
+        [("key", "name"), ("key", "key text"), ("name", "key text")],
+    )
+    async def test_process_read_by_other_reference(
+        self,
+        fresh_client: sy.Synnax,
+        virtual_channel: sy.Channel,
+        registered: str,
+        read: str,
+    ) -> None:
+        """Should read a registered channel by its name or by its key as text, however
+        the handler registered it."""
+        refs: dict[str, int | str] = {
+            "key": virtual_channel.key,
+            "name": virtual_channel.name,
+            "key text": str(virtual_channel.key),
+        }
+        values: list[SampleValue] = []
+
+        @fresh_client.signals.on(refs[registered], filter_f=lambda _: True)
+        def handler(state: Latest) -> None:
+            values.append(state[refs[read]])
+
+        async with processing(fresh_client):
+            await write_until(fresh_client, virtual_channel, 4, lambda: len(values) > 0)
+        assert values[-1] == 4
+
+    @pytest.mark.asyncio
+    async def test_look_up_a_missing_path_once(
+        self,
+        fresh_client: sy.Synnax,
+        virtual_channel: sy.Channel,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should ask the Core once for a path that no channel is at, across two
+        process calls that read it."""
+        missing = f"test_{random_name()}_missing"
+        retriever = fresh_client.signals._channel_retriever
+        look_up = retriever.look_up
+        asked: list[sy.channel.Params] = []
+
+        def counted(channels: sy.channel.Params) -> list[sy.channel.Payload]:
+            if channels == missing:
+                asked.append(channels)
+            return look_up(channels)
+
+        monkeypatch.setattr(retriever, "look_up", counted)
+        reads = 0
+
+        @fresh_client.signals.on(virtual_channel.key, filter_f=lambda _: True)
+        def handler(state: Latest) -> None:
+            nonlocal reads
+            reads += 1
+            with pytest.raises(KeyError):
+                state[missing]
+
+        async def process_until(want: int) -> None:
+            async with processing(fresh_client):
+                await write_until(
+                    fresh_client, virtual_channel, 1, lambda: reads >= want
+                )
+
+        await process_until(2)
+        await process_until(4)
+        assert asked == [missing]
 
 
 @pytest.mark.signals

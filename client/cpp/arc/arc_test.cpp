@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <functional>
 #include <random>
 #include <string>
@@ -68,6 +69,33 @@ TEST(TestArc, testCreateMany) {
     ASSERT_TRUE(base(arcs[0]).name.starts_with("arc1_"));
     ASSERT_TRUE(base(arcs[1]).name.starts_with("arc2_"));
     ASSERT_TRUE(base(arcs[2]).name.starts_with("arc3_"));
+}
+
+/// @brief it should create an Arc from a record that holds channel lists, as the Core
+/// sets them.
+TEST(TestArc, testCreateDropsChannelLists) {
+    const auto client = new_test_client();
+    const auto name = random_arc_name("listed_arc");
+    Arc arc = AutomationArc{{.name = name, .reads = {1}, .writes = {2}}};
+    ASSERT_NIL(client.arcs.create(arc));
+    ASSERT_EQ(base(arc).name, name);
+    ASSERT_TRUE(base(arc).reads.empty());
+    ASSERT_TRUE(base(arc).writes.empty());
+}
+
+/// @brief it should create many Arcs from records that hold channel lists, as the Core
+/// sets them.
+TEST(TestArc, testCreateManyDropsChannelLists) {
+    const auto client = new_test_client();
+    auto arcs = std::vector<Arc>{
+        AutomationArc{{.name = random_arc_name("listed_arc"), .reads = {1}}},
+        ModuleArc{{.name = random_arc_name("listed_module"), .writes = {2}}},
+    };
+    ASSERT_NIL(client.arcs.create(arcs));
+    for (const auto &arc: arcs) {
+        ASSERT_TRUE(base(arc).reads.empty());
+        ASSERT_TRUE(base(arc).writes.empty());
+    }
 }
 
 /// @brief it should create a module and retrieve it as a module.
@@ -308,13 +336,15 @@ TEST(TestArc, testIntervalNodeCompiles) {
 
     Arc arc = AutomationArc{{.name = random_arc_name("interval_test")}};
     std::get<AutomationArc>(arc).source = TextSource{.text = {.raw = R"(
-sequence main {
+sequence main() {
     stage initial {
         interval(period=5s) => next
     }
     stage end {
     }
 }
+
+true => main()
 )"}};
 
     ASSERT_NIL(client.arcs.create(arc));
@@ -341,16 +371,12 @@ sequence main {
     }
     ASSERT_TRUE(found_interval);
 
-    // The compiled scope tree should contain a sequential "main" scope
-    // with two member stages ("initial" and "end"). After the IR-refactor
-    // that replaced flat sequences/stages with the composable Scope tree,
-    // sequences and stages are no longer top-level struct fields; they
-    // live as nested Scopes under program->root.
+    // The copy of main is a sequential scope with two stages.
     const ::arc::ir::Scope *main_scope = nullptr;
     std::function<void(const ::arc::ir::Scope &)> find_main;
     find_main = [&](const ::arc::ir::Scope &scope) {
         if (main_scope != nullptr) return;
-        if (scope.key == "main" && scope.mode == ::arc::ir::ScopeMode::Sequential) {
+        if (scope.key == "$main_0" && scope.mode == ::arc::ir::ScopeMode::Sequential) {
             main_scope = &scope;
             return;
         }
@@ -365,43 +391,41 @@ sequence main {
     ASSERT_EQ(main_scope->steps.size(), 2);
 }
 
-/// @brief it should return the calculated channels that an Arc reads, nested ones
-/// included, with dependencies first.
-TEST(TestArc, testRetrieveWithCalculations) {
+/// @brief it should compile the calculated channels that a set of channels reads, and
+/// return every channel the Core read to compile them.
+TEST(TestArc, testCalculations) {
     const auto client = new_test_client();
-    const auto base_ch = ASSERT_NIL_P(
-        client.channels.create(make_unique_channel_name("calc_base"), x::telem::INT64_T)
+    const auto base_ch = ASSERT_NIL_P(client.channels.create(
+        make_unique_channel_name("calcs_base"),
+        x::telem::INT64_T
+    ));
+    const auto inner = ASSERT_NIL_P(create_calculated_channel(
+        client,
+        make_unique_channel_name("calcs_inner"),
+        "return " + base_ch.name + " + 1"
+    ));
+    const auto outer = ASSERT_NIL_P(create_calculated_channel(
+        client,
+        make_unique_channel_name("calcs_outer"),
+        "return " + inner.name + " * 2"
+    ));
+    const auto calcs = ASSERT_NIL_P(client.arcs.calculations({outer.key}));
+    ASSERT_EQ(calcs.calculations.size(), 2);
+    ASSERT_EQ(calcs.calculations[0].channel, inner.key);
+    ASSERT_EQ(calcs.calculations[1].channel, outer.key);
+    for (const auto key: {outer.key, inner.key, base_ch.key})
+        ASSERT_NE(std::ranges::find(calcs.channels, key), calcs.channels.end());
+    ASSERT_TRUE(calcs.omitted.empty());
+}
+
+/// @brief it should return CANCELLED from a retrieve whose canceler already cancelled.
+TEST(TestArc, testRetrieveCancelled) {
+    const auto client = new_test_client();
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(
+        client.arcs.retrieve(x::uuid::UUID{}, RetrieveOptions{}, canceler),
+        x::errors::CANCELLED
     );
-    const auto out = ASSERT_NIL_P(
-        client.channels.create(make_unique_channel_name("calc_out"), x::telem::INT64_T)
-    );
-    channel::Channel inner{
-        .name = make_unique_channel_name("calc_inner"),
-        .data_type = x::telem::INT64_T,
-        .is_virtual = true,
-        .expression = "return " + base_ch.name + " + 1",
-    };
-    ASSERT_NIL(client.channels.create(inner));
-    channel::Channel outer{
-        .name = make_unique_channel_name("calc_outer"),
-        .data_type = x::telem::INT64_T,
-        .is_virtual = true,
-        .expression = "return " + inner.name + " * 2",
-    };
-    ASSERT_NIL(client.channels.create(outer));
-    Arc arc = AutomationArc{{
-        .name = random_arc_name("calculations"),
-        .source = TextSource{.text = {.raw = outer.name + " -> " + out.name}},
-    }};
-    ASSERT_NIL(client.arcs.create(arc));
-    const auto retrieved = ASSERT_NIL_P(
-        client.arcs.retrieve(base(arc).key, RetrieveOptions{.include_program = true})
-    );
-    const auto &calculations = std::get<AutomationArc>(retrieved).calculations;
-    ASSERT_EQ(calculations.size(), 2);
-    ASSERT_EQ(calculations[0].channel, inner.key);
-    ASSERT_EQ(calculations[1].channel, outer.key);
-    for (const auto &c: calculations)
-        ASSERT_FALSE(c.program.wasm.empty());
 }
 }

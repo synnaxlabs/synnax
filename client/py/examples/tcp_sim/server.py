@@ -17,12 +17,12 @@ import tempfile
 import time
 from pathlib import Path
 from typing import override
-from uuid import uuid4
 
 import synnax as sy
 from examples.serial_sim import reading
 from examples.simulators.device_sim import DeviceSim
 from synnax import tcp
+from x import net
 
 
 async def run_server(host: str, port: int, rate: float, received: str) -> None:
@@ -84,18 +84,11 @@ class TCPSim(DeviceSim):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.received_path)
 
-    @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> sy.Device:
-        return sy.Device(
-            key=str(uuid4()),
-            rack=rack_key,
-            location=f"{TCPSim.host}:{TCPSim.port}",
-            make="tcp",
-            model="tcp",
+    def create_server(client: sy.Synnax, rack_key: int) -> tcp.server.Server:
+        """Returns the server of the sim on a rack."""
+        return tcp.server.Server(
             name=TCPSim.device_name,
-            configured=True,
-            properties=tcp.Properties(host=TCPSim.host, port=TCPSim.port).model_dump(
-                mode="json"
-            ),
+            rack=rack_key,
+            address=net.Endpoint(host=TCPSim.host, port=TCPSim.port),
         )

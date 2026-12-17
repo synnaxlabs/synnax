@@ -11,12 +11,10 @@
 station. The Driver reads the settings of a slave again when its bus stops, so each test
 checks the values that the card holds after its tasks stop."""
 
-from pydantic import BaseModel
-
 import synnax as sy
-from framework.test_case import TestCase
-from tests.driver.task import create_channel, create_index, delete_channels
-from tests.hitl.ethercat import START_TIMEOUT, STGS, prepare_bus
+from synnax.ethercat.slave import CatalogInput, Setting
+from tests.driver.task import create_channel, create_index
+from tests.hitl.ethercat import START_TIMEOUT, STGS, TasksCase, position, prepare_bus
 
 CHANGED = ("Range", "Low-pass filter")
 """The settings of an input that each test changes."""
@@ -25,53 +23,7 @@ _READ_BACK_TIMEOUT = 30 * sy.TimeSpan.SECOND
 _DATA_TIMEOUT = 10 * sy.TimeSpan.SECOND
 
 
-class _Option(BaseModel):
-    value: float
-
-
-class _Condition(BaseModel):
-    index: int
-    sub_index: int
-    values: list[float] | None = None
-    above: float | None = None
-
-
-class _Field(BaseModel):
-    index: int
-    sub_index: int
-    name: str
-    data_type: str
-    value: float | None = None
-    options: list[_Option] = []
-    visible_when: list[_Condition] = []
-
-
-class _Entry(BaseModel):
-    index: int
-    sub_index: int
-    only_read_by: str | None = None
-
-
-class _Input(BaseModel):
-    entries: list[_Entry]
-    settings: list[_Field]
-
-
-class _Mode(BaseModel):
-    shared: bool
-
-
-class _Settings(BaseModel):
-    channels: list[_Input]
-    mode: _Mode | None = None
-
-
-class _Properties(BaseModel):
-    pdos: dict[str, list[sy.ethercat.PDOEntry]] = {}
-    settings: _Settings | None = None
-
-
-def _held(fields: list[_Field], index: int, sub_index: int) -> float | None:
+def _held(fields: list[Setting], index: int, sub_index: int) -> float | None:
     """Returns the value that the card held at the address at the last scan."""
     return next(
         (f.value for f in fields if f.index == index and f.sub_index == sub_index),
@@ -79,7 +31,7 @@ def _held(fields: list[_Field], index: int, sub_index: int) -> float | None:
     )
 
 
-def _visible(field: _Field, fields: list[_Field]) -> bool:
+def _visible(field: Setting, fields: list[Setting]) -> bool:
     for c in field.visible_when:
         held = _held(fields, c.index, c.sub_index)
         if held is None:
@@ -91,7 +43,7 @@ def _visible(field: _Field, fields: list[_Field]) -> bool:
     return True
 
 
-def _parameter(field: _Field, value: float) -> sy.ethercat.StartupParameter:
+def _parameter(field: Setting, value: float) -> sy.ethercat.StartupParameter:
     return sy.ethercat.StartupParameter(
         index=field.index,
         sub_index=field.sub_index,
@@ -100,13 +52,15 @@ def _parameter(field: _Field, value: float) -> sy.ethercat.StartupParameter:
     )
 
 
-def _find_standalone(slaves: dict[int, sy.Device]) -> sy.Device:
+def _find_standalone(
+    slaves: dict[int, sy.ethercat.slave.Slave],
+) -> sy.ethercat.slave.Slave:
     """Returns the first 6xSTG that only Synnax sets up.
 
     :raises AssertionError: If each 6xSTG is set up for DewesoftX.
     """
     for pos in STGS:
-        settings = _Properties.model_validate(slaves[pos].properties).settings
+        settings = slaves[pos].settings
         if settings is not None and (settings.mode is None or not settings.mode.shared):
             return slaves[pos]
     raise AssertionError(
@@ -115,21 +69,20 @@ def _find_standalone(slaves: dict[int, sy.Device]) -> sy.Device:
     )
 
 
-class EtherCATSettings(TestCase):
+class EtherCATSettings(TasksCase):
     """Changes the range and the low-pass filter of input 1 of a 6xSTG from a task that
     starts the bus, and of input 2 from a task that joins the running bus. Then puts
     back the values that the card held."""
 
-    stg: sy.Device
+    stg: sy.ethercat.slave.Slave
     originals: dict[int, list[sy.ethercat.StartupParameter]]
     """The values that each changed input held before the tests, by input."""
-    tasks: list[sy.ethercat.ReadTask]
 
     def setup(self) -> None:
+        super().setup()
         self.originals = {}
-        self.tasks = []
         self.stg = _find_standalone(prepare_bus(self))
-        self.log(f"Using the 6xSTG at position {self.stg.properties['position']}")
+        self.log(f"Using the 6xSTG at position {position(self.client, self.stg)}")
 
     def run(self) -> None:
         self.test_settings_at_start()
@@ -138,14 +91,6 @@ class EtherCATSettings(TestCase):
     def teardown(self) -> None:
         with self._try_to("put back the settings of the 6xSTG"):
             self._restore()
-        for tsk in self.tasks:
-            with self._try_to(f"delete task {tsk.name}"):
-                self.client.tasks.delete(tsk.key)
-        with self._try_to("delete the task channels"):
-            delete_channels(
-                self.client,
-                [ch.channel for tsk in self.tasks for ch in tsk.config.channels],
-            )
         super().teardown()
 
     def test_settings_at_start(self) -> None:
@@ -170,12 +115,12 @@ class EtherCATSettings(TestCase):
                 self._await_data(second)
         self._await_values(1, parameters)
 
-    def _input(self, n: int) -> _Input:
+    def _input(self, n: int) -> CatalogInput:
         """Returns input n of the 6xSTG, from 0, with the values of the last scan."""
-        dev = self.client.devices.retrieve(key=self.stg.key)
-        settings = _Properties.model_validate(dev.properties).settings
+        stg = self.client.ethercat.slaves.retrieve(self.stg.key)
+        settings = stg.settings
         if settings is None:
-            raise AssertionError(f"Expected the settings of {dev.name}")
+            raise AssertionError(f"Expected the settings of {stg.name}")
         return settings.channels[n]
 
     def _change(self, n: int) -> list[sy.ethercat.StartupParameter]:
@@ -190,7 +135,8 @@ class EtherCATSettings(TestCase):
             if field is None or field.value is None:
                 raise AssertionError(f"Expected input {n + 1} to show {name}")
             other = next(
-                (o.value for o in field.options if o.value != field.value), None
+                (o.value for o in field.options or [] if o.value != field.value),
+                None,
             )
             if other is None:
                 raise AssertionError(
@@ -207,7 +153,7 @@ class EtherCATSettings(TestCase):
         entry = next(e for e in self._input(n).entries if e.only_read_by is None)
         pdo = next(
             p
-            for p in _Properties.model_validate(self.stg.properties).pdos["inputs"]
+            for p in self.stg.pdos.inputs
             if p.index == entry.index and p.sub_index == entry.sub_index
         )
         data_type = sy.DataType(pdo.data_type)

@@ -18,7 +18,7 @@ import {
   unique,
   uuid,
 } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import type { batch } from "@/batch";
 import type { label } from "@/label";
@@ -155,6 +155,7 @@ export class Client extends query.Retriever<
     this.owners = owners;
     cache.listen({
       channel: SET_CHANNEL_NAME,
+      records: store.name,
       schema: statusZ(),
       onChange: (written) =>
         written.forEach((status) =>
@@ -315,7 +316,8 @@ export class Client extends query.Retriever<
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.dispatch(key, [
-          ...added.map((value) => insert({ path: ["labels"], value })),
+          // An after key that no entry has puts the entry last, in the order of added.
+          ...added.map((value) => insert({ path: ["labels"], value, after: value })),
           ...removed.map((k) => remove({ path: ["labels"], key: k })),
         ]),
     });
@@ -348,27 +350,18 @@ export class Client extends query.Retriever<
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/status/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/status/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every status set delivered to the cache. */
   onSet(handler: (status: Status) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /**
@@ -395,9 +388,7 @@ export class Client extends query.Retriever<
 
   /** Subscribes to every status delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   /**
@@ -419,15 +410,19 @@ export class Client extends query.Retriever<
 
   /**
    * Keeps the status of each held record in the table from the cache's trim.
-   * @param owner - Returns the resource that a record key names.
+   * @param owner - Returns the resource that owns the status of a record, or undefined
+   * when the record has no known owner.
    */
   holdOwned<K extends record.Key>(
     table: { held: () => Iterable<K> },
-    owner: (key: K) => resource.ID,
+    owner: (key: K) => resource.ID | undefined,
   ): void {
     this.store.hold({
       held: () =>
-        [...table.held()].flatMap((key) => this.ownedBy(owner(key))?.key ?? []),
+        [...table.held()].flatMap((key) => {
+          const id = owner(key);
+          return id == null ? [] : (this.ownedBy(id)?.key ?? []);
+        }),
     });
   }
 

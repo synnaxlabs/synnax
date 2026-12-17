@@ -141,9 +141,12 @@ const SymbolSummary = ({
 );
 
 const nameOf = (config: Schematic.ElementConfig): string | null => {
-  if (Schematic.Edge.isConfig(config))
-    return config.label.text === "" ? null : config.label.text;
-  return "label" in config ? (config.label?.label ?? null) : null;
+  const name = Schematic.Edge.isConfig(config)
+    ? config.label.text
+    : "label" in config
+      ? config.label?.label
+      : undefined;
+  return name == null || name === "" ? null : name;
 };
 
 const Internal = (): ReactElement => {
@@ -167,9 +170,14 @@ const Internal = (): ReactElement => {
   const singleSelectedConfig = Schematic.useElementConfig({
     elKey: selected.length === 1 ? selected[0] : "",
   });
+  // An alias has no item of its own, so the item that it stands for shows as current.
+  const marked =
+    current.symbol == null
+      ? undefined
+      : (Schematic.Node.ALIASES.get(current.symbol) ?? current.symbol);
   const change: SymbolsChangeProps | undefined = changing
     ? {
-        value: current.symbol,
+        value: marked,
         onChange: (input, spec) => {
           handleError(async () => {
             if (!(await confirmChange(() => changeableRef.current, input, spec)))
@@ -274,7 +282,9 @@ export const Toolbar = (): ReactElement => {
   const { key } = PlutoPanel.useTabResource();
   return (
     <Schematic.Suspended schematicKey={key}>
-      <Internal />
+      <Schematic.DragScope>
+        <Internal />
+      </Schematic.DragScope>
     </Schematic.Suspended>
   );
 };

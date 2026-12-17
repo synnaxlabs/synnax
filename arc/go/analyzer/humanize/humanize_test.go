@@ -69,4 +69,10 @@ var _ = Describe("Type", func() {
 			Expect(humanize.Type(s)).To(Equal("series f64"))
 		})
 	})
+
+	It("Should panic for a kind outside the enum", func() {
+		Expect(func() { humanize.Type(types.Type{Kind: types.Kind(99)}) }).To(
+			PanicWith("unknown type kind Kind(99)"),
+		)
+	})
 })

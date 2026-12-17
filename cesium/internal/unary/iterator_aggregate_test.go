@@ -19,9 +19,9 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -37,8 +37,7 @@ var _ = Describe("Aggregated Iteration", func() {
 				fs := openFS()
 				indexKey := GenerateChannelKey()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      indexKey,
 						DataType: telem.TimestampT,
@@ -47,8 +46,7 @@ var _ = Describe("Aggregated Iteration", func() {
 					},
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.Int64T,
@@ -57,8 +55,7 @@ var _ = Describe("Aggregated Iteration", func() {
 				}))
 				dataDB.SetIndex(indexDB.Index())
 				stringDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("string")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("string")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.StringT,
@@ -339,14 +336,16 @@ var _ = Describe("Aggregated Iteration", func() {
 				iter := MustOpen(dataDB.OpenIterator(cfg))
 				Expect(iter.SeekFirst(ctx)).To(BeTrue())
 				Expect(iter.Next(ctx, cfg.Bounds.Span())).To(BeTrue())
-				Expect(iter.Value().SeriesAt(0).AlignmentMultiple).To(Equal(uint32(10)))
+				Expect(
+					SeriesAt(iter.Value(), 0).AlignmentMultiple,
+				).To(Equal(uint32(10)))
 				half := telem.SecondTS.Range(51 * telem.SecondTS)
 				iter.SetBounds(half)
 				Expect(iter.SeekFirst(ctx)).To(BeTrue())
 				Expect(iter.Next(ctx, half.Span())).To(BeTrue())
-				Expect(iter.Value().SeriesAt(0).Unmarshal[int64]()).
+				Expect(SeriesAt(iter.Value(), 0).Unmarshal[int64]()).
 					To(Equal([]int64{1, 10, 11, 20, 21, 30, 31, 40, 41, 50}))
-				Expect(iter.Value().SeriesAt(0).AlignmentMultiple).To(Equal(uint32(5)))
+				Expect(SeriesAt(iter.Value(), 0).AlignmentMultiple).To(Equal(uint32(5)))
 			})
 
 			It("Should leave a non-numeric channel raw", func(ctx SpecContext) {
@@ -471,10 +470,10 @@ var _ = Describe("Aggregated Iteration", func() {
 				iter := MustOpen(dataDB.OpenIterator(cfg))
 				Expect(iter.SeekLast(ctx)).To(BeTrue())
 				Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
-				Expect(iter.Value().SeriesAt(0).Unmarshal[int64]()).
+				Expect(SeriesAt(iter.Value(), 0).Unmarshal[int64]()).
 					To(Equal([]int64{61, 80, 81, 100}))
 				Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
-				Expect(iter.Value().SeriesAt(0).Unmarshal[int64]()).
+				Expect(SeriesAt(iter.Value(), 0).Unmarshal[int64]()).
 					To(Equal([]int64{21, 40, 41, 60}))
 			})
 
@@ -581,8 +580,7 @@ var _ = Describe("Aggregated Iteration", func() {
 					fs := openFS()
 					open := func(name string) *unary.DB {
 						db := MustOpen(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(fs.Sub(name)),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(fs.Sub(name)),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.Float64T,

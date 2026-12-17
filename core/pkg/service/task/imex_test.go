@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	pdversions "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -47,12 +47,14 @@ import (
 // stack is a task service over an in-memory database, holding the PagerDuty config
 // store and its own ImEx registry, plus a rack to create tasks on.
 type stack struct {
-	db     *gorp.DB
-	task   *task.Service
-	imex   *imex.Service
-	status *status.Service
-	secret *secret.Service
-	rack   *rack.Rack
+	db      *gorp.DB
+	configs config.Registry
+	task    *task.Service
+	imex    *imex.Service
+	status  *status.Service
+	secret  *secret.Service
+	rack    *rack.Rack
+	device  ljdevice.Key
 }
 
 // openStack opens a stack whose task service excludes excluded from import and export.
@@ -86,23 +88,20 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 		Rack:   secrettestutil.CoreRack,
 	}))
 	imexSvc := imex.NewService()
-	taskSvc := MustOpen(task.OpenService(ctx, task.ServiceConfig{
+	lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 		DB:     db,
-		Rack:   rackSvc,
 		Status: statusSvc,
-		ImEx:   imexSvc,
-		Configs: MustSucceed(config.NewRegistry(slices.Concat(
-			pd.Stores(),
-			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-				Device: MustOpen(device.OpenService(ctx, device.ServiceConfig{
-					DB:     db,
-					Status: statusSvc,
-					Rack:   rackSvc,
-				})),
-			})).Stores(),
-		)...)),
+	}))
+	configs := MustSucceed(config.NewRegistry(slices.Concat(
+		pd.Stores(),
+		lj.Stores(),
+	)...))
+	taskSvc := MustOpen(task.OpenService(ctx, task.ServiceConfig{
+		DB:           db,
+		Rack:         rackSvc,
+		Status:       statusSvc,
+		ImEx:         imexSvc,
+		Configs:      configs,
 		ImExExcluded: excluded,
 	}))
 	r := &rack.Rack{Name: rackName}
@@ -110,12 +109,14 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 		return rackSvc.NewWriter(tx).Create(ctx, r)
 	})).To(Succeed())
 	return stack{
-		db:     db,
-		task:   taskSvc,
-		imex:   imexSvc,
-		status: statusSvc,
-		secret: secretSvc,
-		rack:   r,
+		device:  createLabJackDevice(ctx, db, lj, r.Key, 470010001),
+		db:      db,
+		configs: configs,
+		task:    taskSvc,
+		imex:    imexSvc,
+		status:  statusSvc,
+		secret:  secretSvc,
+		rack:    r,
 	}
 }
 
@@ -125,8 +126,10 @@ const stampedRoutingKey = "5a3c0e7d-91b4-4f2e-8d6a-3b7f0c1e2d48"
 var _ = Describe("ImEx", Ordered, func() {
 	var (
 		db        *gorp.DB
+		configs   config.Registry
 		svc       *task.Service
 		testRack  *rack.Rack
+		ljDevice  ljdevice.Key
 		imexSvc   *imex.Service
 		statusSvc *status.Service
 		secretSvc *secret.Service
@@ -136,6 +139,8 @@ var _ = Describe("ImEx", Ordered, func() {
 		s := openStack(ctx, "Test Rack")
 		db, svc, imexSvc, statusSvc, secretSvc, testRack = s.db, s.task, s.imex,
 			s.status, s.secret, s.rack
+		configs = s.configs
+		ljDevice = s.device
 	})
 
 	Describe("Export", func() {
@@ -172,6 +177,39 @@ var _ = Describe("ImEx", Ordered, func() {
 				Expect(body["type"]).To(Equal(pagerduty.AlertTaskType))
 				Expect(body["name"]).To(Equal("Exported Task"))
 				Expect(body["version"]).To(BeEquivalentTo(2))
+			},
+		)
+
+		It(
+			"Should export only the version, type, and name of a task with no config",
+			func(ctx SpecContext) {
+				t := &task.Task{
+					Rack: testRack.Key,
+					Name: "Untyped Task",
+					Type: pagerduty.AlertTaskType,
+					Config: msgpack.EncodedJSON{
+						"routing_key": routingKey1,
+						"auto_start":  true,
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := svc.NewWriter(tx).Create(ctx, t); err != nil {
+						return err
+					}
+					return MustBeOk(configs.Store(t.Type)).Delete(ctx, tx, t.Key)
+				})).To(Succeed())
+
+				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				Expect(env.Version).To(Equal(pdversions.Latest))
+				var body map[string]any
+				Expect(
+					json.Unmarshal(MustSucceed(json.Marshal(env)), &body),
+				).To(Succeed())
+				Expect(body).To(Equal(map[string]any{
+					"version": float64(pdversions.Latest),
+					"type":    pagerduty.AlertTaskType,
+					"name":    "Untyped Task",
+				}))
 			},
 		)
 
@@ -367,10 +405,13 @@ var _ = Describe("ImEx", Ordered, func() {
 			"Should name each refused field by its path in the file",
 			func(ctx SpecContext) {
 				t := &task.Task{
-					Rack:   testRack.Key,
-					Name:   "Refused Rate",
-					Type:   "labjack_read",
-					Config: msgpack.EncodedJSON{"sample_rate": 50},
+					Rack: testRack.Key,
+					Name: "Refused Rate",
+					Type: "labjack_read",
+					Config: msgpack.EncodedJSON{
+						"device":      ljDevice.String(),
+						"sample_rate": 50,
+					},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, t)
@@ -391,6 +432,39 @@ var _ = Describe("ImEx", Ordered, func() {
 				})).To(WithTransform(errorPaths, ConsistOf(
 					[]string{"stream_rate"},
 					[]string{"device_scan_backlog_warn_on_count"},
+				)))
+			},
+		)
+
+		It(
+			"Should require its channel links, and keep a link to no channel as an "+
+				"empty slot",
+			func(ctx SpecContext) {
+				Expect(svc.RequiresLinks()).To(BeTrue())
+				t := &task.Task{
+					Rack: testRack.Key,
+					Name: "Empty Slot",
+					Type: "labjack_read",
+					Config: msgpack.EncodedJSON{
+						"device": ljDevice.String(),
+						"channels": []any{map[string]any{
+							"type":    "analog",
+							"key":     "ai_0",
+							"port":    "AIN0",
+							"channel": 0,
+						}},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, t)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				imported := reimport(ctx, MustSucceed(json.Marshal(env)))
+				Expect(imported.Config).To(HaveKeyWithValue("channels", ConsistOf(
+					SatisfyAll(
+						HaveKeyWithValue("port", "AIN0"),
+						HaveKeyWithValue("channel", BeEquivalentTo(0)),
+					),
 				)))
 			},
 		)

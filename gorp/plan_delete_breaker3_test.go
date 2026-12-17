@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -45,16 +44,52 @@ func (l b3Label) GorpKey() string { return l.Key }
 
 var errB3Rollback = errors.New("rolled back")
 
+// openB3Guards opens the guard table, which restricts the delete of its channel and
+// cascades from its status.
+func openB3Guards(ctx SpecContext, db *gorp.DB) *gorp.Table[string, *b3Guard] {
+	GinkgoHelper()
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *b3Guard]{
+		DB:   db,
+		Name: "guard",
+		References: []gorp.Reference[string, *b3Guard]{
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *b3Guard, uint32]{
+				Name:     "channel",
+				Table:    "channel",
+				OnDelete: gorp.Restrict,
+				Kind:     gorp.Use,
+				Targets: func(g *b3Guard) []uint32 {
+					if g.Channel == 0 {
+						return nil
+					}
+					return []uint32{g.Channel}
+				},
+			}),
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *b3Guard, string]{
+				Name:     "status",
+				Table:    "status",
+				OnDelete: gorp.Cascade,
+				Kind:     gorp.Place,
+				Targets: func(g *b3Guard) []string {
+					if g.Status == "" {
+						return nil
+					}
+					return []string{g.Status}
+				},
+			}),
+		},
+	}))
+}
+
 var _ = Describe("Planned delete breaker 3", func() {
 	var (
 		db          *gorp.DB
-		channels    *gorp.Table[uint32, b2Channel]
-		tasks       *gorp.Table[string, b2Task]
-		plots       *gorp.Table[string, b2Plot]
-		statuses    *gorp.Table[string, b2Status]
-		guards      *gorp.Table[string, b3Guard]
-		onDetach    func(ctx context.Context, tx gorp.Tx, t b2Task) error
-		onTargetSet func(ctx context.Context, tx gorp.Tx, t b2Task) error
+		channels    *gorp.Table[uint32, *b2Channel]
+		tasks       *gorp.Table[string, *b2Task]
+		plots       *gorp.Table[string, *b2Plot]
+		statuses    *gorp.Table[string, *b2Status]
+		guards      *gorp.Table[string, *b3Guard]
+		onDetach    func(ctx context.Context, tx gorp.Tx, t *b2Task) error
+		onTargetSet func(ctx context.Context, tx gorp.Tx, t *b2Task) error
 	)
 	BeforeEach(func(ctx SpecContext) {
 		onDetach, onTargetSet = nil, nil
@@ -64,41 +99,19 @@ var _ = Describe("Planned delete breaker 3", func() {
 			gorp.WithMaxDeleteSize(6),
 		))
 		StartRun(db.Run)
-		channels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, b2Channel]{
-			DB:     db,
-			Name:   "channel",
-			Issued: func(uint32) bool { return true },
-		}))
-		tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Task]{
-			DB:   db,
-			Name: "task",
-			References: []gorp.Reference[string, b2Task]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Task, uint32]{
-					Name:     "reads",
-					Table:    "channel",
-					OnDelete: gorp.Restrict,
-					Kind:     gorp.Use,
-					Targets:  func(t *b2Task) []uint32 { return slices.Clone(t.Reads) },
-				}),
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Task, uint32]{
-					Name:     "plotted",
-					Table:    "channel",
-					OnDelete: gorp.Detach,
-					Kind:     gorp.Use,
-					Targets:  func(t *b2Task) []uint32 { return slices.Clone(t.Plotted) },
-					Detach: func(t *b2Task, k uint32) {
-						t.Plotted = b2Without(t.Plotted, k)
-					},
-				}),
-			},
-			OnRewrite: func(ctx context.Context, tx gorp.Tx, t b2Task) error {
+		channels = openB2Channels(ctx, db)
+		tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *b2Task]{
+			DB:         db,
+			Name:       "task",
+			References: b2TaskReferences(),
+			OnRewrite: func(ctx context.Context, tx gorp.Tx, t *b2Task) error {
 				if onDetach == nil {
 					return nil
 				}
 				return onDetach(ctx, tx, t)
 			},
-			OnTargetSet: map[string]func(context.Context, gorp.Tx, b2Task) error{
-				"channel": func(ctx context.Context, tx gorp.Tx, t b2Task) error {
+			OnTargetSet: map[string]func(context.Context, gorp.Tx, *b2Task) error{
+				"channel": func(ctx context.Context, tx gorp.Tx, t *b2Task) error {
 					if onTargetSet == nil {
 						return nil
 					}
@@ -106,72 +119,9 @@ var _ = Describe("Planned delete breaker 3", func() {
 				},
 			},
 		}))
-		plots = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Plot]{
-			DB:   db,
-			Name: "plot",
-			References: []gorp.Reference[string, b2Plot]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Plot, string]{
-					Name:     "task",
-					Table:    "task",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets: func(p *b2Plot) []string {
-						if p.Task == "" {
-							return nil
-						}
-						return []string{p.Task}
-					},
-				}),
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Plot, uint32]{
-					Name:     "plotted",
-					Table:    "channel",
-					OnDelete: gorp.Detach,
-					Kind:     gorp.Use,
-					Targets:  func(p *b2Plot) []uint32 { return slices.Clone(p.Plotted) },
-					Detach: func(p *b2Plot, k uint32) {
-						p.Plotted = b2Without(p.Plotted, k)
-					},
-				}),
-			},
-		}))
-		statuses = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Status]{
-			DB:   db,
-			Name: "status",
-			References: []gorp.Reference[string, b2Status]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Status, uint32]{
-					Name:     "channel",
-					Table:    "channel",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets:  func(s *b2Status) []uint32 { return []uint32{s.Channel} },
-				}),
-			},
-		}))
-		guards = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b3Guard]{
-			DB:   db,
-			Name: "guard",
-			References: []gorp.Reference[string, b3Guard]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b3Guard, uint32]{
-					Name:     "channel",
-					Table:    "channel",
-					OnDelete: gorp.Restrict,
-					Kind:     gorp.Use,
-					Targets:  func(g *b3Guard) []uint32 { return []uint32{g.Channel} },
-				}),
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b3Guard, string]{
-					Name:     "status",
-					Table:    "status",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets: func(g *b3Guard) []string {
-						if g.Status == "" {
-							return nil
-						}
-						return []string{g.Status}
-					},
-				}),
-			},
-		}))
+		plots = openB2Plots(ctx, db)
+		statuses = openB2Statuses(ctx, db)
+		guards = openB3Guards(ctx, db)
 		for k := uint32(1); k <= 3; k++ {
 			Expect(channels.NewCreate().Entry(&b2Channel{Key: k}).Exec(ctx, db)).
 				To(Succeed())
@@ -195,7 +145,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 			}
 		}
 		return channels.NewDelete().
-			Where(gorp.MatchKeys[uint32, b2Channel](deleted...)).
+			Where(gorp.MatchKeys[uint32, *b2Channel](deleted...)).
 			Planned(effects).
 			Exec(ctx, tx)
 	}
@@ -226,7 +176,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 				return err
 			}
 			return channels.NewDelete().
-				Where(gorp.MatchKeys[uint32, b2Channel](1)).
+				Where(gorp.MatchKeys[uint32, *b2Channel](1)).
 				Exec(ctx, tx)
 		})
 	}
@@ -239,29 +189,29 @@ var _ = Describe("Planned delete breaker 3", func() {
 	channelExists := func(ctx SpecContext, k uint32) bool {
 		GinkgoHelper()
 		return MustSucceed(channels.NewRetrieve().
-			Where(gorp.MatchKeys[uint32, b2Channel](k)).
+			Where(gorp.MatchKeys[uint32, *b2Channel](k)).
 			Exists(ctx, db))
 	}
 	statusExists := func(ctx SpecContext, k string) bool {
 		GinkgoHelper()
 		return MustSucceed(statuses.NewRetrieve().
-			Where(gorp.MatchKeys[string, b2Status](k)).
+			Where(gorp.MatchKeys[string, *b2Status](k)).
 			Exists(ctx, db))
 	}
-	retrieveTask := func(ctx SpecContext, k string) b2Task {
+	retrieveTask := func(ctx SpecContext, k string) *b2Task {
 		GinkgoHelper()
-		var t b2Task
+		var t *b2Task
 		Expect(tasks.NewRetrieve().
-			Where(gorp.MatchKeys[string, b2Task](k)).
+			Where(gorp.MatchKeys[string, *b2Task](k)).
 			Entry(&t).
 			Exec(ctx, db)).To(Succeed())
 		return t
 	}
-	retrievePlot := func(ctx SpecContext, k string) b2Plot {
+	retrievePlot := func(ctx SpecContext, k string) *b2Plot {
 		GinkgoHelper()
-		var p b2Plot
+		var p *b2Plot
 		Expect(plots.NewRetrieve().
-			Where(gorp.MatchKeys[string, b2Plot](k)).
+			Where(gorp.MatchKeys[string, *b2Plot](k)).
 			Entry(&p).
 			Exec(ctx, db)).To(Succeed())
 		return p
@@ -273,9 +223,9 @@ var _ = Describe("Planned delete breaker 3", func() {
 			Reference: "reads",
 		}
 	}
-	createTask := func(ctx SpecContext, t b2Task) func(tx gorp.Tx) error {
+	createTask := func(ctx SpecContext, t *b2Task) func(tx gorp.Tx) error {
 		return func(tx gorp.Tx) error {
-			return tasks.NewCreate().Entry(&t).Exec(ctx, tx)
+			return tasks.NewCreate().Entry(t).Exec(ctx, tx)
 		}
 	}
 
@@ -316,8 +266,8 @@ var _ = Describe("Planned delete breaker 3", func() {
 				Entry(&b3Guard{Key: "g", Channel: 1, Status: "s"}).
 				Exec(ctx, db)).To(Succeed())
 			dropStatus := func(tx gorp.Tx) error {
-				return gorp.NewDelete[string, b2Status]().
-					Where(gorp.MatchKeys[string, b2Status]("s")).
+				return gorp.NewDelete[string, *b2Status]().
+					Where(gorp.MatchKeys[string, *b2Status]("s")).
 					Exec(ctx, tx)
 			}
 			restrict := gorp.RestrictError{
@@ -331,12 +281,12 @@ var _ = Describe("Planned delete breaker 3", func() {
 
 		It("Should fail like a fresh walk when the Inline of a planned holder finds "+
 			"nothing", func(ctx SpecContext) {
-			labels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b3Label]{
+			labels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *b3Label]{
 				DB:   db,
 				Name: "label",
-				References: []gorp.Reference[string, b3Label]{
+				References: []gorp.Reference[string, *b3Label]{
 					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[string, b3Label, uint32]{
+						gorp.KeyReferenceConfig[string, *b3Label, uint32]{
 							Name:     "channel",
 							Table:    "channel",
 							OnDelete: gorp.Inline,
@@ -370,7 +320,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 			Expect(tasks.NewCreate().
 				Entry(&b2Task{Key: "p", Plotted: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
-			onDetach = func(context.Context, gorp.Tx, b2Task) error {
+			onDetach = func(context.Context, gorp.Tx, *b2Task) error {
 				return query.ErrNotFound
 			}
 			none := func(gorp.Tx) error { return nil }
@@ -383,15 +333,15 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should refuse with a Restrict holder that WrapWriter writes after the plan",
 			func(ctx SpecContext) {
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
-					return gorp.WrapWriter[string, b2Task](tx).
-						Set(ctx, b2Task{Key: "late", Reads: []uint32{1}})
+					return gorp.WrapWriter[string, *b2Task](tx).
+						Set(ctx, &b2Task{Key: "late", Reads: []uint32{1}})
 				})).To(MatchError(readsRestrict("late")))
 			})
 
 		It("Should refuse with a Restrict holder that a create with no table writes "+
 			"after the plan", func(ctx SpecContext) {
 			Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[string, b2Task]().
+				return gorp.NewCreate[string, *b2Task]().
 					Entry(&b2Task{Key: "late", Reads: []uint32{1}}).
 					Exec(ctx, tx)
 			})).To(MatchError(readsRestrict("late")))
@@ -403,7 +353,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 			func(ctx SpecContext) {
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					return tasks.NewUncheckedWriter(tx).
-						Set(ctx, b2Task{Key: "late", Reads: []uint32{1}})
+						Set(ctx, &b2Task{Key: "late", Reads: []uint32{1}})
 				})).To(MatchError(readsRestrict("late")))
 			},
 		)
@@ -415,8 +365,8 @@ var _ = Describe("Planned delete breaker 3", func() {
 					Exec(ctx, db)).To(Succeed())
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					return tasks.NewUpdate().
-						Where(gorp.MatchKeys[string, b2Task]("free")).
-						Change(func(_ gorp.Context, t b2Task) b2Task {
+						Where(gorp.MatchKeys[string, *b2Task]("free")).
+						Change(func(_ gorp.Context, t *b2Task) *b2Task {
 							t.Reads = []uint32{1}
 							return t
 						}).
@@ -431,8 +381,8 @@ var _ = Describe("Planned delete breaker 3", func() {
 					Exec(ctx, db)).To(Succeed())
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					return statuses.NewUpdate().
-						Where(gorp.MatchKeys[string, b2Status]("s")).
-						ChangeErr(func(_ gorp.Context, s b2Status) (b2Status, error) {
+						Where(gorp.MatchKeys[string, *b2Status]("s")).
+						ChangeErr(func(_ gorp.Context, s *b2Status) (*b2Status, error) {
 							s.Channel = 2
 							return s, nil
 						}).
@@ -448,7 +398,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 					Exec(ctx, db)).To(Succeed())
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 					return channels.NewDelete().
-						Where(gorp.MatchKeys[uint32, b2Channel](2)).
+						Where(gorp.MatchKeys[uint32, *b2Channel](2)).
 						Exec(ctx, tx)
 				})).To(Succeed())
 				Expect(retrievePlot(ctx, "p").Plotted).To(BeEmpty())
@@ -459,14 +409,14 @@ var _ = Describe("Planned delete breaker 3", func() {
 			Expect(tasks.NewCreate().
 				Entry(&b2Task{Key: "p2", Plotted: []uint32{2}}).
 				Exec(ctx, db)).To(Succeed())
-			onDetach = func(ctx context.Context, tx gorp.Tx, _ b2Task) error {
+			onDetach = func(ctx context.Context, tx gorp.Tx, _ *b2Task) error {
 				return tasks.NewCreate().
 					Entry(&b2Task{Key: "late", Reads: []uint32{1}}).
 					Exec(ctx, tx)
 			}
 			Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 				return channels.NewDelete().
-					Where(gorp.MatchKeys[uint32, b2Channel](2)).
+					Where(gorp.MatchKeys[uint32, *b2Channel](2)).
 					Exec(ctx, tx)
 			})).To(MatchError(readsRestrict("late")))
 		})
@@ -476,7 +426,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 				Expect(tasks.NewCreate().
 					Entry(&b2Task{Key: "w", Plotted: []uint32{2}}).
 					Exec(ctx, db)).To(Succeed())
-				onTargetSet = func(ctx context.Context, tx gorp.Tx, _ b2Task) error {
+				onTargetSet = func(ctx context.Context, tx gorp.Tx, _ *b2Task) error {
 					return guards.NewCreate().
 						Entry(&b3Guard{Key: "late", Channel: 1}).
 						Exec(ctx, tx)
@@ -498,7 +448,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 					Entry(&b2Task{Key: "w", Plotted: []uint32{2}}).
 					Exec(ctx, db)).To(Succeed())
 				hookErr := errors.New("hook failed")
-				onTargetSet = func(ctx context.Context, tx gorp.Tx, _ b2Task) error {
+				onTargetSet = func(ctx context.Context, tx gorp.Tx, _ *b2Task) error {
 					if err := tasks.NewCreate().
 						Entry(&b2Task{Key: "late", Reads: []uint32{1}}).
 						Exec(ctx, tx); err != nil {
@@ -529,7 +479,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 			})).To(Succeed())
 			Expect(statusExists(ctx, "s")).To(BeFalse())
 			Expect(MustSucceed(tasks.NewRetrieve().
-				Where(gorp.MatchKeys[string, b2Task]("late")).
+				Where(gorp.MatchKeys[string, *b2Task]("late")).
 				Exists(ctx, db))).To(BeFalse())
 		})
 
@@ -551,12 +501,12 @@ var _ = Describe("Planned delete breaker 3", func() {
 			"second saw", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				first := MustSucceed(channels.PlanDelete(ctx, tx, []uint32{1}))
-				Expect(createTask(ctx, b2Task{Key: "late", Reads: []uint32{1}})(tx)).
+				Expect(createTask(ctx, &b2Task{Key: "late", Reads: []uint32{1}})(tx)).
 					To(Succeed())
 				second := MustSucceed(channels.PlanDelete(ctx, tx, []uint32{1}))
 				Expect(second.Restricts).To(HaveLen(1))
 				return channels.NewDelete().
-					Where(gorp.MatchKeys[uint32, b2Channel](1)).
+					Where(gorp.MatchKeys[uint32, *b2Channel](1)).
 					Planned(first).
 					Exec(ctx, tx)
 			})).To(MatchError(readsRestrict("late")))
@@ -567,13 +517,13 @@ var _ = Describe("Planned delete breaker 3", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				effects := MustSucceed(channels.PlanDelete(ctx, tx, []uint32{1}))
 				del := channels.NewDelete().
-					Where(gorp.MatchKeys[uint32, b2Channel](1)).
+					Where(gorp.MatchKeys[uint32, *b2Channel](1)).
 					Planned(effects)
 				Expect(del.Exec(ctx, tx)).To(Succeed())
 				Expect(channels.NewCreate().
 					Entry(&b2Channel{Key: 1}).
 					Exec(ctx, tx)).To(Succeed())
-				Expect(createTask(ctx, b2Task{Key: "late", Reads: []uint32{1}})(tx)).
+				Expect(createTask(ctx, &b2Task{Key: "late", Reads: []uint32{1}})(tx)).
 					To(Succeed())
 				return del.Exec(ctx, tx)
 			})).To(MatchError(readsRestrict("late")))
@@ -585,7 +535,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 					Entry(&b2Task{Key: "t", Reads: []uint32{1}}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
-					return gorp.WrapWriter[string, b2Task](tx).Delete(ctx, "t")
+					return gorp.WrapWriter[string, *b2Task](tx).Delete(ctx, "t")
 				})).To(Succeed())
 				Expect(channelExists(ctx, 1)).To(BeFalse())
 			})
@@ -597,11 +547,11 @@ var _ = Describe("Planned delete breaker 3", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 				if err := tasks.NewDelete().
-					Where(gorp.MatchKeys[string, b2Task]("t")).
+					Where(gorp.MatchKeys[string, *b2Task]("t")).
 					Exec(ctx, tx); err != nil {
 					return err
 				}
-				return createTask(ctx, b2Task{Key: "t", Reads: []uint32{1}})(tx)
+				return createTask(ctx, &b2Task{Key: "t", Reads: []uint32{1}})(tx)
 			})).To(MatchError(readsRestrict("t")))
 		})
 
@@ -646,8 +596,10 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should match a fresh delete for a Restrict holder that a raw set writes "+
 			"after the plan", func(ctx SpecContext) {
 			rawHolder := func(tx gorp.Tx) error {
-				codec := key.NewCodec[string](key.Prefix[b2Task]())
-				raw, err := msgpack.Codec.Encode(b2Task{Key: "raw", Reads: []uint32{1}})
+				codec := key.NewCodec[string](key.Prefix[*b2Task]())
+				raw, err := msgpack.Codec.Encode(
+					&b2Task{Key: "raw", Reads: []uint32{1}},
+				)
 				if err != nil {
 					return err
 				}
@@ -664,12 +616,12 @@ var _ = Describe("Planned delete breaker 3", func() {
 				Exec(ctx, db)).To(Succeed())
 			again := func(tx gorp.Tx) error {
 				if err := tasks.NewDelete().
-					Where(gorp.MatchKeys[string, b2Task]("t")).
+					Where(gorp.MatchKeys[string, *b2Task]("t")).
 					Exec(ctx, tx); err != nil {
 					return err
 				}
-				codec := key.NewCodec[string](key.Prefix[b2Task]())
-				raw, err := msgpack.Codec.Encode(b2Task{Key: "t", Reads: []uint32{1}})
+				codec := key.NewCodec[string](key.Prefix[*b2Task]())
+				raw, err := msgpack.Codec.Encode(&b2Task{Key: "t", Reads: []uint32{1}})
 				if err != nil {
 					return err
 				}
@@ -684,7 +636,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 			Expect(tasks.NewCreate().
 				Entry(&b2Task{Key: "p", Plotted: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
-			onDetach = func(ctx context.Context, tx gorp.Tx, _ b2Task) error {
+			onDetach = func(ctx context.Context, tx gorp.Tx, _ *b2Task) error {
 				return guards.NewCreate().
 					Entry(&b3Guard{Key: "late", Channel: 1}).
 					Exec(ctx, tx)

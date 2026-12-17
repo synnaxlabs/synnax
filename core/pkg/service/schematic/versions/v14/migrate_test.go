@@ -12,6 +12,7 @@ package v14_test
 import (
 	"embed"
 	"encoding/hex"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -59,7 +60,7 @@ func fixed(r uint8) *servicecolor.Ref {
 func migrate(ctx SpecContext, db *gorp.DB) *enumeration.Service {
 	GinkgoHelper()
 	enums := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
-	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v14.Key, v14.Schematic]{
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v14.Key, *v14.Schematic]{
 		DB: db,
 		Migrations: []gorp.Migration{v14.NewMigration(v14.MigrationConfig{
 			Intern: func(tx gorp.Tx) symbol.Intern {
@@ -74,7 +75,7 @@ var _ = Describe("Migration", func() {
 	It("Should lift a schematic that v0.62 stored to v14", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{DB: db}))
 		old := v13.Schematic{
 			Key:  uuid.New(),
 			Name: "Engine",
@@ -104,13 +105,13 @@ var _ = Describe("Migration", func() {
 				}},
 			}},
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		migrate(ctx, db)
 		var got v14.Schematic
-		Expect(gorp.NewRetrieve[v14.Key, v14.Schematic]().
-			Where(gorp.MatchKeys[v14.Key, v14.Schematic](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v14.Key, *v14.Schematic]().
+			Where(gorp.MatchKeys[v14.Key, *v14.Schematic](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Name).To(Equal("Engine"))
 		Expect(got.Nodes).To(HaveLen(2))
 		box, ok := got.Nodes[0].Config.Variant.(v14.BoxNodeConfig)
@@ -134,7 +135,7 @@ var _ = Describe("Migration", func() {
 	It("Should store a v0.62 secondary edge as a pipe", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{DB: db}))
 		old := v13.Schematic{
 			Key:  uuid.New(),
 			Name: "Vent",
@@ -149,13 +150,13 @@ var _ = Describe("Migration", func() {
 				}},
 			}},
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		migrate(ctx, db)
 		var got v14.Schematic
-		Expect(gorp.NewRetrieve[v14.Key, v14.Schematic]().
-			Where(gorp.MatchKeys[v14.Key, v14.Schematic](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v14.Key, *v14.Schematic]().
+			Where(gorp.MatchKeys[v14.Key, *v14.Schematic](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Edges).To(HaveLen(1))
 		pipe, ok := got.Edges[0].Config.Variant.(v14.PipeEdgeConfig)
 		Expect(ok).To(BeTrue())
@@ -415,7 +416,24 @@ var _ = Describe("MigrateNode", func() {
 			box, ok := out.Config.Variant.(v14.BoxNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(box.StrokeColor).To(Equal(fixed(1)))
+			Expect(out.Locked).To(BeFalse())
 		},
+	)
+	DescribeTable("Should move the lock of a group box onto its node",
+		func(ctx SpecContext, locked bool) {
+			out := MustSucceed(v14.MigrateNode(ctx, v13.Node{
+				Key:    "g",
+				ZIndex: -1,
+				Config: v13.NodeConfig{
+					Variant: v13.GroupBoxNodeConfig{Locked: locked},
+				},
+			}))
+			Expect(out.Locked).To(Equal(locked))
+			Expect(out.ZIndex).To(BeEquivalentTo(-1))
+			Expect(out.Config.Variant).To(Equal(v14.GroupBoxNodeConfig{}))
+		},
+		Entry("locked", true),
+		Entry("unlocked", false),
 	)
 })
 
@@ -514,6 +532,48 @@ var _ = Describe("MigrateSchematic", func() {
 				{end("right", "2"), end("valve", "1")},
 				{end("valve", "2"), end("bottom", "1")},
 				{end("left", "1"), end("bottom", "2")},
+			}))
+		},
+	)
+	It(
+		"Should give a repeated key a new key and keep each end on the first node "+
+			"with the key",
+		func(ctx SpecContext) {
+			valve := v13.NodeConfig{Variant: v13.ValveNodeConfig{}}
+			var turned v13.SwitchNodeConfig
+			turned.Orientation = spatial.OuterLocationRight
+			end := func(node, param string) v13.Handle {
+				return v13.Handle{Node: node, Param: param}
+			}
+			out := MustSucceed(v14.MigrateSchematic(ctx, v13.Schematic{
+				Nodes: []v13.Node{
+					{Key: "a", Config: valve},
+					{Key: "b", Config: valve},
+					{Key: "b", Config: v13.NodeConfig{Variant: turned}},
+				},
+				Edges: []v13.Edge{
+					{Key: "a", Source: end("a", "1"), Target: end("b", "1")},
+					{Key: "e", Source: end("b", "2"), Target: end("a", "2")},
+					{Key: "e", Source: end("a", "1"), Target: end("b", "2")},
+				},
+			}))
+			keys := slices.Concat(
+				lo.Map(out.Nodes, func(n v14.Node, _ int) string { return n.Key }),
+				lo.Map(out.Edges, func(e v14.Edge, _ int) string { return e.Key }),
+			)
+			Expect(lo.Uniq(keys)).To(Equal(keys))
+			Expect(keys[:2]).To(Equal([]string{"a", "b"}))
+			Expect(keys[4]).To(Equal("e"))
+			for _, k := range []string{keys[2], keys[3], keys[5]} {
+				Expect(MustSucceed(uuid.Parse(k)).String()).To(Equal(k))
+			}
+			ends := lo.Map(out.Edges, func(e v14.Edge, _ int) [2]v14.Handle {
+				return [2]v14.Handle{e.Source, e.Target}
+			})
+			Expect(ends).To(Equal([][2]v14.Handle{
+				{end("a", "1"), end("b", "1")},
+				{end("b", "2"), end("a", "2")},
+				{end("a", "1"), end("b", "2")},
 			}))
 		},
 	)

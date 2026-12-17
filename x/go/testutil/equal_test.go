@@ -82,17 +82,15 @@ var _ = Describe("DeepEqual", func() {
 	})
 
 	It("Should compare slices that share a backing array but differ in length", func() {
-		type pair struct{ head, all []int }
 		x := []int{1, 2, 3}
 		y := []int{1, 2, 4}
-		Expect(DeepEqual(pair{x[:1], x}, pair{y[:1], y})).To(BeFalse())
+		Expect(DeepEqual([2][]int{x[:1], x}, [2][]int{y[:1], y})).To(BeFalse())
 	})
 
 	It("Should compare slices whose second value differs in length", func() {
-		type pair struct{ first, second []int }
 		x := []int{1, 2, 3}
 		y := []int{1, 2, 3}
-		Expect(DeepEqual(pair{x, x}, pair{y, y[:2]})).To(BeFalse())
+		Expect(DeepEqual([2][]int{x, x}, [2][]int{y, y[:2]})).To(BeFalse())
 	})
 
 	It("Should compare a channel by identity", func() {

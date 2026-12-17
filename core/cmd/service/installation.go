@@ -8,8 +8,15 @@
 // included in the file licenses/APL.txt.
 
 // Package service provides the commands that run the Core as a Linux or Windows
-// service, and the controls that `synnax update` uses on it.
+// service, and the controls that `synnax update` and `synnax purge` use on it.
 package service
+
+import (
+	"path/filepath"
+
+	"github.com/spf13/viper"
+	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+)
 
 // Installation is the Core service on this host.
 type Installation struct {
@@ -17,4 +24,19 @@ type Installation struct {
 	Binary string
 	// Data is the data directory of the Core that the service runs.
 	Data string
+}
+
+// DataDir returns the absolute data directory that the data flag names, or the data
+// directory of the Core service when the flag is not set and the service is installed.
+func DataDir() (string, error) {
+	if !viper.IsSet(cmdstart.FlagData) {
+		inst, installed, err := Lookup()
+		if err != nil {
+			return "", err
+		}
+		if installed {
+			return filepath.Clean(inst.Data), nil
+		}
+	}
+	return filepath.Abs(viper.GetString(cmdstart.FlagData))
 }

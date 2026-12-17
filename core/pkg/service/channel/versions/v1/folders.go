@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -44,11 +45,10 @@ func migrateFolderNameRule(
 	_ alamos.Instrumentation,
 ) error {
 	var groups []groupv1.Group
-	if err := gorp.NewRetrieve[groupv1.Key, groupv1.Group]().
+	if err := gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group]().
 		Where(gorp.Match(func(_ gorp.Context, g *groupv1.Group) (bool, error) {
 			return g.Scope == resource.TypeChannel, nil
-		})).
-		Entries(&groups).
+		})), &groups).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func migrateFolderNameRule(
 		if base == "" {
 			base = "folder"
 		}
-		name := freeName(base, func(name string) bool {
+		name := FreeName(base, func(name string) bool {
 			return taken.Contains(folderSibling{parent: parent, name: name})
 		})
 		taken.Add(folderSibling{parent: parent, name: name})
@@ -84,7 +84,9 @@ func migrateFolderNameRule(
 		g.Name = name
 		changed = append(changed, g)
 	}
-	return gorp.WrapWriter[groupv1.Key, groupv1.Group](tx).Set(ctx, changed...)
+	return gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
 // claimFolderOrder puts names in NFC first, then each by key, so each folder claims its
