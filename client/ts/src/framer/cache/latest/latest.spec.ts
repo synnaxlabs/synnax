@@ -30,7 +30,7 @@ import { latest as cacheLatest } from "@/framer/cache/latest";
 import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
-import { UnsupportedError } from "@/index";
+import { AccessDeniedError, UnsupportedError } from "@/index";
 import { SyntheticCore } from "@/testutil";
 
 const START = TimeStamp.seconds(1_000_000);
@@ -391,6 +391,26 @@ describe("Latest", () => {
         variant: "error",
         message: "Failed to read channel data",
       });
+    } finally {
+      latest.close();
+      await close();
+    }
+  });
+
+  it("should read again on a miss once its read fails for good", async () => {
+    const core = createCore();
+    let [failing, tries] = [true, 0];
+    const { open, close, miss } = createLatest(core, () => {
+      tries++;
+      if (failing) throw new AccessDeniedError("no access");
+    });
+    const latest = open(1000, undefined, core.index.key);
+    try {
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("error");
+      expect(tries).toBe(1);
+      failing = false;
+      miss();
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
     } finally {
       latest.close();
       await close();
