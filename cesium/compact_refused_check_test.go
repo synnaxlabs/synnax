@@ -116,7 +116,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 					[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			values := make([]int64, n)
 			for i := range values {
@@ -125,19 +125,20 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			// The second write seals the segment of the first.
 			write(0, values)
 			write(1<<22, []int64{-1})
-			// The delete leaves the segment above the dead share, and its rewrite takes
-			// three jobs of 1 MiB, each of which waits a second of the clock.
+			// The switch timer is the one timer before the delete. The delete leaves
+			// the
+			// segment above the dead share, and its rewrite takes three jobs of 1 MiB,
+			// each of which waits a second of the clock.
+			Eventually(fake.Pending).Should(Equal(1))
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
 				stamp(0).Range(stamp(1<<17)),
 			)).To(Succeed())
-			Eventually(fake.Pending).Should(Equal(1))
+			Eventually(fake.Pending).Should(Equal(2))
 			fs.armed.Store(true)
 			Eventually(func() bool {
-				if fake.Pending() > 0 {
-					fake.Advance(time.Second)
-				}
+				fake.Advance(time.Second)
 				return fs.failed.Load()
 			}).Should(BeTrue())
 			// The log fails at the sync of the entry of the Replace, after the write of
@@ -149,7 +150,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 				ContainSubstring("disk failed"),
 			))
 			Expect(stop()).To(failure)
-			Expect(db.Close()).To(failure)
+			Expect(db.Close(ctx)).To(failure)
 			// A restart reads the log as the failed sync left it.
 			re := open(mem)
 			stop = GoRun(ctx, re.Run)
@@ -166,6 +167,6 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			}
 			Expect(read(ctx)).To(Equal(append(values[1<<17:], -1)))
 			Expect(stop()).To(Succeed())
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 })

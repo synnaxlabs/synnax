@@ -29,10 +29,10 @@ var _ = Describe("Check: an iterator partway through a segment that a rewrite re
 					Bounds:        telem.TimeRangeMax,
 					AutoChunkSize: 7000,
 				}))
-				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.SeekFirst(ctx)).To(BeTrue())
 				got := make([]float64, 0, 3*waitSamples)
 				step := func() bool {
-					if !iter.Next(cesium.AutoSpan) {
+					if !iter.Next(ctx, cesium.AutoSpan) {
 						return false
 					}
 					for _, s := range iter.Value().Get(waitData).Series {
@@ -70,7 +70,7 @@ var _ = Describe("Check: an iterator partway through a segment that a rewrite re
 				Expect(waitSegments(w.files())).To(Equal(3))
 				Expect(w.read(ctx)).To(Equal(stored))
 				Expect(w.errors()).To(BeEmpty())
-				w.close()
+				w.close(ctx)
 			},
 			Entry("in a view that follows the stored data", false),
 			Entry("in a view that a cut of the index froze", true),
