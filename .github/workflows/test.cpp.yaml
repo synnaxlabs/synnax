@@ -206,6 +206,8 @@ jobs:
         if: runner.os == 'Linux' && inputs.directories != ''
         run: python3 scripts/check_client_includes_cpp.py
 
+      # A test tagged requires-core also needs the external tag. The Core is not in the
+      # test's cache key, so without it Bazel serves a stale result after a Core change.
       - name: Choose the test tags
         id: tags
         shell: bash
