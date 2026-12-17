@@ -103,6 +103,38 @@ describe("TauriRuntime", () => {
     });
   });
 
+  describe("set size and position", () => {
+    let args: Record<string, unknown>;
+    beforeEach(() => {
+      args = {};
+      mockIPC(
+        (cmd, a) => {
+          args[cmd] = a;
+          return responses[cmd] ?? null;
+        },
+        { shouldMockEvents: true },
+      );
+    });
+
+    it("should take crude dimensions", async () => {
+      const runtime = new TauriRuntime();
+      await runtime.setSize([900, 700]);
+      expect(JSON.stringify(args["plugin:window|set_size"])).toContain('"width":900');
+      expect(JSON.stringify(args["plugin:window|set_size"])).toContain('"height":700');
+    });
+
+    it("should take a crude position", async () => {
+      const area = { position: { x: 0, y: 0 }, size: { width: 2000, height: 1000 } };
+      responses["plugin:window|available_monitors"] = [
+        { name: "main", scaleFactor: 1, ...area, workArea: area },
+      ];
+      const runtime = new TauriRuntime();
+      await runtime.setPosition([100, 200]);
+      expect(JSON.stringify(args["plugin:window|set_position"])).toContain('"x":100');
+      expect(JSON.stringify(args["plugin:window|set_position"])).toContain('"y":200');
+    });
+  });
+
   describe("close", () => {
     it("should destroy the window only after the hook before the close", async () => {
       const runtime = new TauriRuntime({
