@@ -1477,4 +1477,31 @@ var _ = Describe("Torn records", func() {
 		Entry("text, torn after 22 bytes", true, 22, 4),
 		Entry("text, torn after 24 bytes", true, 24, 4),
 	)
+	DescribeTable(
+		"Should keep the samples of a torn index record that holds stamps beside a "+
+			"torn one that holds none",
+		func(tear int) {
+			// The record with stamps ends past its last stamp, so they do not prove its
+			// range. The record with no stamps points past the end of its file. It lies
+			// 20 records after the other, so the next sector edge cuts it 8 bytes
+			// sooner.
+			index := []record{{10, 85, 0, 8}}
+			for i := range 19 {
+				t := telem.TimeStamp(90 + 10*i)
+				index = append(index, record{t - 9, t + 1, 8 + i, 1})
+			}
+			index = append(index, record{10, 81, 27, 2})
+			r, n := tornRoot{
+				index:  index,
+				data:   []record{{10, 81, 0, 8}, {81, 271, 8, 19}},
+				stamps: every(10, 270),
+				values: every(10, 270),
+			}.torn(1, 0, tear)
+			Expect(r.convert()).To(Equal(upTo(0, n+27)))
+		},
+		Entry("torn after 10 and 2 bytes", 10),
+		Entry("torn after 16 and 8 bytes", 16),
+		Entry("torn after 18 and 10 bytes", 18),
+		Entry("torn after 24 and 16 bytes", 24),
+	)
 })
