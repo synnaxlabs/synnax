@@ -854,6 +854,40 @@ TEST_F(DrainerTest, OpensOnTheKeptChannelsWhenTheDroppedChannelsChange) {
     );
 }
 
+/// @brief it should send the frames before a change of the dropped channels when the
+/// next frame waits for an earlier forwarder, and go on with the new channels after.
+TEST_F(DrainerTest, SendsTheFramesBeforeAChangeThatWaitsForAForwarder) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    this->write_spooled(
+        this->header(this->cluster),
+        {
+            {pair_at(this->index, this->data, at(0), 0), {}},
+            {pair_at(this->index, this->data, at(2), 2, {this->index.key}),
+             {this->data.key}},
+        }
+    );
+    auto &order = this->spool->order();
+    const auto forwarder = order.owner();
+    order.mark_segment(1000, forwarder, this->data.key, at(1));
+    order.set_waiting(forwarder, at(1));
+    const auto drainer = this->drainer();
+    const x::telem::TimeRange bounds{s, at(10)};
+    ASSERT_EVENTUALLY_EQ(this->stored(this->data, bounds).size(), 1);
+    ASSERT_EQ(this->spool->segments().size(), 1);
+    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
+        absolute_writer_config({this->index.key, this->data.key}, at(1))
+    ));
+    ASSERT_NIL(writer.write(pair_at(this->index, this->data, at(1), 1)));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    order.set_done(forwarder);
+    order.remove_segment(1000);
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost(), Losses{});
+    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 1}));
+}
+
 /// @brief it should drop and count the samples of a channel whose index the authority
 /// filter dropped, so it never writes a channel without its index.
 TEST_F(DrainerTest, DropsTheChannelsOfADroppedIndex) {

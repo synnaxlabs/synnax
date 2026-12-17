@@ -1125,9 +1125,10 @@ new fields and no break):
    and the rule holds only for a segment spooled with index keys, so such a segment
    still drains its good frames.
 3. **Phases**: RFC 0113 Phase 7 built #6165's index-keyed records in `driver/spool`, and
-   item 2 except its part from Phase 50, which Phase 50 builds. Item 1 waits for the
-   time groups of Phase 30 and the group positions of Phase 31. Phase 31 here follows
-   RFC 0113 Phase 7: it adds the fields of item 1 to #6165's records, fills them in the
+   item 2 except its part from Phase 50, which Phase 50 builds, and the spec that fills
+   the disk during a drain, which waits for RFC 0121 Phase 6. Item 1 waits for the time
+   groups of Phase 30 and the group positions of Phase 31. Phase 31 here follows RFC
+   0113 Phase 7: it adds the fields of item 1 to #6165's records, fills them in the
    forwarder, and drains them and an index-keyed segment, with a spec that spools a
    group with no index and drains it, and one that spools on one release and drains on
    the next with no loss.
