@@ -162,6 +162,11 @@ var _ = Describe("Owner", func() {
 			"on_failed",
 		),
 		Entry("executor", func(c *checkpoint.Config) { c.Executor = nil }, "executor"),
+		Entry(
+			"a negative cache size",
+			func(c *checkpoint.Config) { c.CacheSize = -1 },
+			"cache_size",
+		),
 	)
 
 	It("Should run the queued work when ctx ends before Run takes it", func() {

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -102,11 +103,21 @@ var _ = Describe("Cleanup after fallback", func() {
 		load(4)
 		load(5)
 		cfg.Live, cfg.Parts = 6, load(6)
+		var dropped []uint64
+		cfg.OnParted = func(_ []state.Tag, ids []uint64) {
+			dropped = append(dropped, ids...)
+		}
 		c = MustSucceed(checkpoint.New(cfg))
+		Expect(dropped).To(BeEmpty())
 		c.Head(7, withSealed(sealed(1, 10)))
 		start(c)()
 		Expect(failures.errs).To(BeEmpty())
 		Expect(fs.Exists(checkpoint.Name(5))).To(BeFalse())
+		Expect(dropped).To(Equal([]uint64{2}))
+		for _, id := range dropped {
+			Expect(fs.Remove(checkpoint.PartName(id))).To(Succeed())
+		}
+		Expect(fs.SyncDir("")).To(Succeed())
 		Expect(fs.Exists(second)).To(BeFalse())
 		load(6)
 		load(7)

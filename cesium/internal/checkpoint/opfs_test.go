@@ -24,6 +24,7 @@ type opFS struct {
 	ops []string
 	// failRead names a file whose every read fails with errRead.
 	failRead string
+	onRead   func(string, int64, int, error) error
 	// failSync fails the sync with this number, from 1, and no other.
 	failSync int
 	syncs    int
@@ -123,12 +124,15 @@ func (f *opFile) Sync() error {
 
 func (f *opFile) ReadAt(p []byte, off int64) (int, error) {
 	f.fs.mu.Lock()
-	fail := f.name == f.fs.failRead
+	fail, onRead := f.name == f.fs.failRead, f.fs.onRead
 	f.fs.mu.Unlock()
 	if fail {
 		return 0, errRead
 	}
 	n, err := f.File.ReadAt(p, off)
+	if onRead != nil {
+		err = onRead(f.name, off, n, err)
+	}
 	f.fs.mu.Lock()
 	defer f.fs.mu.Unlock()
 	for at, left := range f.fs.flips {
