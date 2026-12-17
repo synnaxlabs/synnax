@@ -241,7 +241,10 @@ func (r *Retrieve[K, E]) resolveFilter(ctx context.Context, snap Snapshot) error
 	if err := checkOpen(snap); err != nil {
 		return err
 	}
-	return r.filter.materialize(ctx, snap, nil)
+	if r.filter.resolve == nil {
+		return nil
+	}
+	return r.filter.bind(r.filter.resolve(ctx, snap, nil))
 }
 
 // Exists returns true if any record passes the filter. When every requested key must
