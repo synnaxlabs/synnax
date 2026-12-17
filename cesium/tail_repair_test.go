@@ -605,6 +605,23 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		},
 	)
 	It(
+		"Should cut every key over a replayed Commit at a takeover after a clean reopen",
+		func(ctx SpecContext) {
+			session(ctx, 0, 3, data)
+			session(ctx, 3, 2)
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			tear(fs, data, 24, true)
+			re := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			w := MustSucceed(re.OpenWriter(ctx, cesium.WriterConfig{
+				Clock: idx, Channels: []cesium.ChannelKey{idx, data}, Start: stamp(5),
+			}))
+			Expect(w.Close(ctx)).To(Succeed())
+			expectSamples(ctx, re, data, 0, 0)
+			expectSamples(ctx, re, idx, 3, 5)
+		},
+	)
+	It(
 		"Should keep data on its second clock when the first tears",
 		func(ctx SpecContext) {
 			session(ctx, 0, 3, data)

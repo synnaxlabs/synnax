@@ -228,11 +228,11 @@ func (e *engine) damagedRanges(
 	)
 	for _, ch := range keys {
 		for _, r := range mergeCuts(append(own[ch.Key], all...)) {
-			i, ok := at[[2]telem.Alignment{r.lo, r.hi}]
+			stretch := [2]telem.Alignment{r.lo, r.hi}
+			i, ok := at[stretch]
 			if !ok {
 				r.clock = idx
-				at[[2]telem.Alignment{r.lo, r.hi}], out = len(out), append(out, r)
-				i = len(out) - 1
+				i, at[stretch], out = len(out), len(out), append(out, r)
 			} else if out[i].inside && !r.inside {
 				out[i].start, out[i].inside = r.start, false
 			}
@@ -577,19 +577,17 @@ func (e *engine) repairHeld(t *tails) error {
 		if err != nil {
 			return errors.Join(err, d.Release())
 		}
-		clock, want := r.clock.Key, r.keys
+		clock := r.clock.Key
 		r.clock, r.keys = clockGroup(current, clock)
-		r.keys = slices.DeleteFunc(r.keys, func(ch *state.Channel) bool {
-			return !slices.ContainsFunc(want, func(w *state.Channel) bool {
-				return w.Key == ch.Key
-			})
-		})
 		if r.clock == nil {
 			return errors.Join(
 				errors.Newf("cannot repair missing clock %d", clock),
 				d.Release(),
 			)
 		}
+		r.keys = slices.DeleteFunc(r.keys, func(ch *state.Channel) bool {
+			return !slices.Contains(keys, ch.Key)
+		})
 		ts, err := e.repairRecords(r)
 		if err != nil {
 			t.fail(r.clock.Key, err)

@@ -931,12 +931,13 @@ to a writer, and the Core and its other writers go on.
    same alignments for every key that the clock times, the clock last. A cut of another
    key goes over that key alone, except over the alignments of replayed Commits that
    hold a slot of the clock and a slot past the cut: there every key is cut, so a commit
-   stays whole. A Commit that a head took in leaves no such proof, and a gap in one key
-   is the worst result. A takeover follows the same rule. A failed checksum in a file of
-   full length cuts nothing, since it does not prove which bytes are bad. A read error
-   cuts nothing on any segment of that clock. A lost trailer leaves its block readable
-   unchecked. The error handler (§7) gets an error that lists each cut, each failed
-   check, and each lost trailer.
+   stays whole. Only the Commits that the last open replayed count: a Commit that a head
+   took in, or that a writer made after the open, leaves no such proof, and a gap in one
+   key is the worst result. A takeover follows the same rule. A failed checksum in a
+   file of full length cuts nothing, since it does not prove which bytes are bad. A read
+   error cuts nothing on any segment of that clock. A lost trailer leaves its block
+   readable unchecked. The error handler (§7) gets an error that lists each cut, each
+   failed check, and each lost trailer.
 
    When the log is past three quarters and the file of the next log exists at its full
    size, open writes its header first and puts the entry there. When that file is
