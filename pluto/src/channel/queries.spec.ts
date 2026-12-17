@@ -821,6 +821,23 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).primary).toEqual(first.key);
     });
 
+    it("should refuse to create a calculation with a primary input it does not read", async () => {
+      const source = await createSource();
+      const other = await createSource();
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, `return ${source.name}`);
+        result.current.form.set(cpath.primary, other.key);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(result.current.variant).toEqual("error");
+      // The error names the path in the form, not in the request.
+      expect(result.current.status.description).toMatch(/^primary: /);
+    });
+
     it("should refuse a primary input that the expression does not read", async () => {
       const source = await createSource();
       const other = await createSource();
