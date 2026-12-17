@@ -505,21 +505,23 @@ var _ = Describe("Frame", func() {
 		})
 
 		It("Should exclude many keys from a frame of many keys", func() {
-			keys := make([]int32, 20)
-			series := make([]telem.Series, 20)
-			for i := range int32(20) {
-				keys[i] = i % 10
+			keys := make([]int32, 100)
+			series := make([]telem.Series, 100)
+			for i := range int32(100) {
+				keys[i] = i % 50
 				series[i] = telem.NewSeriesV(i)
 			}
-			filtered := telem.MultiFrame(keys, series).ExcludeKeys(
-				[]int32{0, 1, 2, 2, 3, 4, 5, 6, 7, 40, 50},
-			)
-			Expect(filtered.KeysSlice()).To(Equal([]int32{8, 9, 8, 9}))
+			excluded := []int32{2, 1000}
+			for i := range int32(48) {
+				excluded = append(excluded, i)
+			}
+			filtered := telem.MultiFrame(keys, series).ExcludeKeys(excluded)
+			Expect(filtered.KeysSlice()).To(Equal([]int32{48, 49, 48, 49}))
 			Expect(filtered.SeriesSlice()).To(Equal([]telem.Series{
-				telem.NewSeriesV[int32](8),
-				telem.NewSeriesV[int32](9),
-				telem.NewSeriesV[int32](18),
-				telem.NewSeriesV[int32](19),
+				telem.NewSeriesV[int32](48),
+				telem.NewSeriesV[int32](49),
+				telem.NewSeriesV[int32](98),
+				telem.NewSeriesV[int32](99),
 			}))
 		})
 
@@ -537,15 +539,15 @@ var _ = Describe("Frame", func() {
 		})
 
 		It("Should keep every key when no excluded key is in the frame", func() {
-			keys := make([]int32, 10)
-			series := make([]telem.Series, 10)
-			for i := range int32(10) {
+			keys := make([]int32, 100)
+			series := make([]telem.Series, 100)
+			excluded := make([]int32, 100)
+			for i := range int32(100) {
 				keys[i] = i
 				series[i] = telem.NewSeriesV(i)
+				excluded[i] = 100 + i
 			}
-			filtered := telem.MultiFrame(keys, series).ExcludeKeys(
-				[]int32{20, 21, 22, 23, 24, 25, 26, 27, 28},
-			)
+			filtered := telem.MultiFrame(keys, series).ExcludeKeys(excluded)
 			Expect(filtered.KeysSlice()).To(Equal(keys))
 		})
 

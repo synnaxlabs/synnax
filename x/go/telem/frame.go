@@ -407,7 +407,7 @@ func (f Frame[K]) KeepKeys(keys set.Set[K]) Frame[K] {
 // key of the kept series. It returns a shallow copy of the filtered frame.
 func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 	var (
-		buf    [setSize]uint32
+		buf    [clockSetSize]uint32
 		clocks = buf[:0]
 		many   set.Set[uint32]
 	)
@@ -416,15 +416,20 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 			continue
 		}
 		c := f.series[i].Clock
-		if c == 0 || hasClock(clocks, many, c) {
+		if c == 0 {
 			continue
 		}
-		clocks = append(clocks, c)
 		if many != nil {
 			many.Add(c)
-		} else if len(clocks) > setSize {
-			many = set.New(clocks...)
+		} else if !slices.Contains(clocks, c) {
+			clocks = append(clocks, c)
+			if len(clocks) > clockSetSize {
+				many = set.New(clocks...)
+			}
 		}
+	}
+	if many != nil {
+		return f.filter(timed[K]{keys: keys, clocks: many}, len(f.keys), timed[K].has)
 	}
 	if len(clocks) == 0 {
 		return f.KeepKeys(keys)
@@ -433,7 +438,7 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 	if len(f.keys) < f.mask.Cap() {
 		f.mask.enabled = true
 		for i, k := range f.keys {
-			if !keys.Contains(k) && !hasClock(clocks, many, uint32(k)) {
+			if !keys.Contains(k) && !slices.Contains(clocks, uint32(k)) {
 				f.mask.Mask128 = f.mask.Set(i, true)
 			}
 		}
@@ -444,7 +449,7 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 		fSeries = make([]Series, 0, len(f.keys))
 	)
 	for k, s := range f.Entries() {
-		if keys.Contains(k) || hasClock(clocks, many, uint32(k)) {
+		if keys.Contains(k) || slices.Contains(clocks, uint32(k)) {
 			fKeys = append(fKeys, k)
 			fSeries = append(fSeries, s)
 		}
@@ -452,12 +457,18 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 	return Frame[K]{keys: fKeys, series: fSeries}
 }
 
-// hasClock reports whether c is in clocks, using many when it is not nil.
-func hasClock(clocks []uint32, many set.Set[uint32], c uint32) bool {
-	if many != nil {
-		return many.Contains(c)
-	}
-	return slices.Contains(clocks, c)
+// clockSetSize is the count of clocks past which KeepTimed finds them in a set. A scan
+// of a few clocks costs less than a hash.
+const clockSetSize = 8
+
+// timed holds the keys that KeepTimed keeps and the clocks they name.
+type timed[K types.SizedNumeric] struct {
+	keys   set.Set[K]
+	clocks set.Set[uint32]
+}
+
+func (t timed[K]) has(k K) bool {
+	return t.keys.Contains(k) || t.clocks.Contains(uint32(k))
 }
 
 // notContains and notInSet are defined statically so that they don't accidentally
@@ -466,9 +477,9 @@ func notContains[T comparable](s []T, e T) bool { return !lo.Contains(s, e) }
 
 func notInSet[T comparable](s set.Set[T], e T) bool { return !s.Contains(e) }
 
-// setSize is the count of keys past which a filter finds keys in a set. A scan of a few
-// keys costs less than a hash.
-const setSize = 8
+// excludeScanSize is the most key pairs that ExcludeKeys compares before it finds keys
+// in a set instead. Building the set costs more than a scan of fewer pairs.
+const excludeScanSize = 4096
 
 // ExcludeKeys filters the frame to include any keys that are NOT in the given slice,
 // returning a shallow copy of the filtered frame.
@@ -476,7 +487,7 @@ func (f Frame[K]) ExcludeKeys(keys []K) Frame[K] {
 	if len(keys) == 0 {
 		return f
 	}
-	if len(keys) <= setSize || len(f.keys) <= setSize {
+	if len(keys)*len(f.keys) <= excludeScanSize {
 		return f.filter(keys, len(f.keys), notContains)
 	}
 	return f.filter(set.New(keys...), len(f.keys), notInSet)
