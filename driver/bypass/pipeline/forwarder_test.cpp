@@ -3528,10 +3528,12 @@ TEST_F(ForwarderSpoolTest, SendsWholeGroupsOfAnOutageThroughTheBacklogWriter) {
 /// whose index the authority filter dropped, and open no backlog writer for them.
 TEST_F(ForwarderSpoolTest, DropsAnOutageOfOnlyChannelsWithADroppedIndex) {
     const auto server = factory({freighter::UNREACHABLE});
+    const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
         server,
         {.channels = {2, 3}},
-        {.breaker = {.base_interval = x::telem::HOUR},
+        {.warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = fixed_header({
              .cluster = x::uuid::create(),
@@ -3555,6 +3557,59 @@ TEST_F(ForwarderSpoolTest, DropsAnOutageOfOnlyChannelsWithADroppedIndex) {
     ASSERT_TRUE(server->persist_only_configs.empty());
     ASSERT_TRUE(server->persisted->empty());
     ASSERT_TRUE(this->spool->segments().empty());
+    const auto shown = warnings->snapshot();
+    ASSERT_TRUE(std::ranges::any_of(shown, [](const auto &w) {
+        return w.first == "Dropped frames" &&
+               w.second == "Dropped 2 samples of channels whose index the task did "
+                           "not control during the outage.";
+    }));
+}
+
+/// @brief it should keep the channels of a new group of an outage when the backlog
+/// writer waits for the turn of another forwarder at the first frame of that group.
+TEST_F(ForwarderSpoolTest, KeepsANewGroupOfAnOutageThroughAWaitForAnotherForwarder) {
+    const auto server = factory({freighter::UNREACHABLE});
+    const auto dropping = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = trio_header(),
+         .filter = drop_second_while(dropping)}
+    );
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
+    ASSERT_NIL(forwarder.write(trio_frame(0)));
+    *dropping = true;
+    ASSERT_NIL(forwarder.write(trio_frame(2)));
+    ASSERT_NIL(forwarder.write(trio_frame(4)));
+    // Another forwarder has a frame between the first group and the second.
+    auto &order = this->spool->order();
+    const auto other = order.owner();
+    order.mark_segment(1000, other, 1, stamp(1));
+    order.set_waiting(other, stamp(1));
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->persisted->size(), 1);
+    const auto checks = order.checks();
+    ASSERT_EVENTUALLY_GE(order.checks(), checks + 3);
+    ASSERT_EQ(server->persisted->size(), 1);
+    order.set_done(other);
+    order.remove_segment(1000);
+    ASSERT_EVENTUALLY_EQ(server->persisted->size(), 3);
+    ASSERT_NIL(forwarder.close());
+    const auto &configs = server->persist_only_configs;
+    ASSERT_GE(configs.size(), 2);
+    ASSERT_EQ(configs.at(0).channels, (std::vector<synnax::channel::Key>{1, 2, 3}));
+    for (std::size_t i = 1; i < configs.size(); i++)
+        ASSERT_EQ(configs.at(i).channels, std::vector<synnax::channel::Key>{1});
+    ASSERT_EQ(server->persisted->at(0).size(), 3);
+    for (int i = 1; i < 3; i++)
+        ASSERT_EQ(
+            *server->persisted->at(i).channels,
+            std::vector<synnax::channel::Key>{1}
+        );
+    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, 2);
+    ASSERT_EQ(this->spooled(), std::vector<float>{});
 }
 
 /// @brief it should spool the frames queued before an authority change with the
