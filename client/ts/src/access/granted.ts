@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { map } from "@synnaxlabs/x";
+import { type destructor, map } from "@synnaxlabs/x";
 
 import type { access } from "@/access/action";
 import { allowRequest } from "@/access/enforce";
@@ -37,12 +37,7 @@ export interface GrantedConfig {
   caller: () => resource.ID | undefined;
 }
 
-// Whether the caller can see every policy of a role. A caller that cannot sees only
-// part of them, so a verdict from them is not a real answer.
-interface Visibility {
-  done: Promise<void>;
-  passed?: boolean;
-}
+type PolicyLive = ReturnType<policy.Client["watch"]>;
 
 /**
  * The cached read surface for permission checks, answering {@link GrantedQuery}
@@ -53,7 +48,7 @@ interface Visibility {
 export class Granted {
   private readonly policies: policy.Client;
   private readonly caller: () => resource.ID | undefined;
-  private readonly visibility = new Map<string, Visibility>();
+  private readonly ownQueries = new Map<string, policy.RetrieveMultipleParams>();
   private readonly queries = new Map<string, policy.RetrieveMultipleParams>();
   private readonly verdicts = new WeakMap<GrantedQuery, Verdict>();
 
@@ -62,44 +57,30 @@ export class Granted {
     this.caller = cfg.caller;
   }
 
-  // Returns null when the grantee is the caller, who can always see its own policies.
-  // Checks once per caller and role whether the caller can see every policy of the
-  // grantee's role.
-  private visibilityOf(grantee: Grantee): Visibility | null {
+  // Returns the caller's own policies, undefined before login, or null when the grantee
+  // is the caller, who can always see the policies of its role.
+  private ownPolicies(grantee: Grantee): PolicyLive | null | undefined {
     const caller = this.caller();
-    if (caller?.type === user.TYPE_RESOURCE_ID.type && caller.key === grantee.key)
+    if (caller == null) return undefined;
+    if (caller.type === user.TYPE_RESOURCE_ID.type && caller.key === grantee.key)
       return null;
-    const id = `${caller?.type}:${caller?.key}:${grantee.role}`;
-    return map.getOrInsert(this.visibility, id, () => {
-      const v: Visibility = { done: this.checkVisibility(caller, grantee.role) };
-      v.done.then(
-        () => (v.passed = true),
-        (e: unknown) => {
-          v.passed = false;
-          if (!AccessDeniedError.matches(e)) this.visibility.delete(id);
-        },
-      );
-      return v;
-    });
+    const q = map.getOrInsert(this.ownQueries, `${caller.type}:${caller.key}`, () => ({
+      subjects: [caller],
+    }));
+    return this.policies.watch(q);
   }
 
-  private async checkVisibility(
-    caller: resource.ID | undefined,
-    role: Grantee["role"],
-  ): Promise<void> {
-    if (caller != null) {
-      const own = await this.policies.retrieve({ subjects: [caller] });
-      if (
-        own.some((p) => p.role === role) ||
+  // A caller that can neither retrieve every policy nor holds the role sees only part
+  // of the role's policies, so a verdict from them is not a real answer.
+  private sees(role: Grantee["role"], own: policy.Policy[]): boolean {
+    const subject = this.caller();
+    return (
+      subject != null &&
+      (own.some((p) => p.role === role) ||
         allowRequest(
-          { subject: caller, objects: policy.TYPE_RESOURCE_ID, action: "retrieve" },
+          { subject, objects: policy.TYPE_RESOURCE_ID, action: "retrieve" },
           own,
-        )
-      )
-        return;
-    }
-    throw new AccessDeniedError(
-      "cannot answer for another user without permission to retrieve every policy",
+        ))
     );
   }
 
@@ -133,39 +114,61 @@ export class Granted {
    * churn that cannot change the answer never reaches them. Repeat cached reads with
    * the same query object skip the policy evaluation until the cached policies change.
    * For a grantee that is not the logged-in user, the cached verdict stays undefined
-   * until the check that the caller can see every policy of the grantee's role passes,
-   * and retrieve throws {@link AccessDeniedError} when it fails.
+   * while the caller cannot see every policy of the grantee's role, and retrieve throws
+   * {@link AccessDeniedError}.
    */
   watch(grantee: Grantee, q: GrantedQuery): query.Live<boolean> {
     const policies = this.policies.watch(this.queryFor(grantee));
     const verdictOf = (
       window: query.list.Window<policy.Policy, unknown> | undefined,
     ) => (window == null ? undefined : this.verdict(grantee, q, window.records));
+    // The caller's own policies stay live, so the check follows a change of its role
+    // or of its permission on policies.
     const hidden = (): boolean => {
-      const v = this.visibilityOf(grantee);
-      return v != null && v.passed !== true;
+      const own = this.ownPolicies(grantee);
+      if (own === null) return false;
+      const window = own?.getCached();
+      return window == null || !this.sees(grantee.role, window.records);
     };
     return {
       retrieve: async (options) => {
         const { records } = await policies.retrieve(options);
-        await this.visibilityOf(grantee)?.done;
+        const own = this.ownPolicies(grantee);
+        if (own !== null) {
+          const ownRecords = own == null ? [] : (await own.retrieve(options)).records;
+          if (!this.sees(grantee.role, ownRecords))
+            throw new AccessDeniedError(
+              "cannot answer for another user without permission to retrieve every " +
+                "policy",
+            );
+        }
         return this.verdict(grantee, q, records);
       },
       getCached: () => (hidden() ? undefined : verdictOf(policies.getCached())),
       onChange: (handler) => {
         let prev = hidden() ? undefined : verdictOf(policies.getCached());
+        const stops: destructor.Destructor[] = [];
+        let followed: PolicyLive | undefined;
+        // The caller is known only after login, so the watch of its policies starts
+        // on the first change after it.
+        const follow = () => {
+          if (followed != null) return;
+          const own = this.ownPolicies(grantee);
+          if (own == null) return;
+          followed = own;
+          stops.push(own.onChange(() => emit()));
+        };
         const emit = (window?: query.list.Window<policy.Policy, unknown>) => {
+          follow();
           if (hidden()) return;
           const next = verdictOf(window ?? policies.getCached());
           if (next == null || next === prev) return;
           prev = next;
           handler(next);
         };
-        this.visibilityOf(grantee)?.done.then(
-          () => emit(),
-          () => {},
-        );
-        return policies.onChange(emit);
+        follow();
+        stops.push(policies.onChange(emit));
+        return () => stops.forEach((stop) => stop());
       },
     };
   }
