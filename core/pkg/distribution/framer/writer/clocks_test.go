@@ -197,6 +197,9 @@ var _ = Describe("Relayed frames of several clocks", func() {
 				db     *testDB
 				clockA channel.Keys
 				clockB channel.Keys
+				// clockC has more channels than a masked frame holds, so a writer that
+				// leaves out its series returns a compacted frame.
+				clockC channel.Keys
 			)
 			BeforeEach(func(ctx SpecContext) {
 				db = openTestDB(ctx, fs.NewMem(), pointerLog, alamos.Instrumentation{})
@@ -212,7 +215,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 					}
 					return keys
 				}
-				clockA, clockB = newClock(2), newClock(2)
+				clockA, clockB, clockC = newClock(2), newClock(2), newClock(130)
 			})
 			open := func(
 				ctx SpecContext,
@@ -290,6 +293,69 @@ var _ = Describe("Relayed frames of several clocks", func() {
 				})
 				Expect(w.Write(fr)).To(BeTrue())
 				Expect(relayed(ctx).KeysSlice()).To(Equal([]channel.Key(clockB)))
+			})
+
+			// clocksFrame returns a frame at the stamp s of each clock in turn, with
+			// the
+			// value of each data channel set to its key.
+			clocksFrame := func(s telem.TimeStamp, clocks ...channel.Keys) frame.Frame {
+				var (
+					keys   channel.Keys
+					series []telem.Series
+				)
+				for _, c := range clocks {
+					keys = append(keys, c...)
+					series = append(series, telem.NewSeriesSecondsTSV(s))
+					for _, key := range c[1:] {
+						series = append(series, telem.NewSeriesV(int64(key)))
+					}
+				}
+				return frame.NewMulti(keys, series)
+			}
+			expectRelayed := func(out, fr frame.Frame, keys channel.Keys) {
+				GinkgoHelper()
+				Expect(out.KeysSlice()).To(Equal([]channel.Key(keys)))
+				for _, key := range keys {
+					Expect(out.Get(key).Series).To(HaveLen(1))
+					Expect(out.Get(key).Series[0].Data).
+						To(Equal(fr.Get(key).Series[0].Data))
+				}
+			}
+
+			It("Should relay a write of a large clock without the one channel that "+
+				"another session controls", func(ctx SpecContext) {
+				auths := make([]control.Authority, len(clockC))
+				for i := range auths {
+					auths[i] = 50
+				}
+				auths[len(auths)-1] = 200
+				holder := MustSucceed(db.svc.Open(
+					context.WithoutCancel(ctx),
+					writer.Config{
+						ControlSubject: control.Subject{Key: "holder", Name: "holder"},
+						Keys:           clockC,
+						Start:          10 * telem.SecondTS,
+						Authorities:    auths,
+					},
+				))
+				DeferCleanup(func() { Expect(holder.Close()).To(Succeed()) })
+				w := open(ctx, "w", append(clockB, clockC...), 100)
+				fr := clocksFrame(10, clockC, clockB)
+				Expect(w.Write(fr)).To(BeFalse())
+				expectRelayed(
+					relayed(ctx),
+					fr,
+					append(slices.Clone(clockC[:len(clockC)-1]), clockB...),
+				)
+			})
+
+			It("Should relay a write without a large clock that another session "+
+				"controls", func(ctx SpecContext) {
+				open(ctx, "holder", clockC, 200)
+				w := open(ctx, "w", append(clockB, clockC...), 100)
+				fr := clocksFrame(10, clockC, clockB)
+				Expect(w.Write(fr)).To(BeFalse())
+				expectRelayed(relayed(ctx), fr, clockB)
 			})
 		})
 	}
