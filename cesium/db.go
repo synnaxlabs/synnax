@@ -287,10 +287,10 @@ func (db *DB) Close(ctx context.Context) error {
 			return nil
 		}
 		if db.started.Load() {
-			return db.engine.close()
+			return db.engine.closeErr
 		}
-		// The owners close only while they run, so a DB that never ran runs them with a
-		// done context, which closes them in order.
+		// The owners stop only while they run, so a DB that never ran runs them with a
+		// done context, which stops them in order.
 		done, cancel := context.WithCancel(ctx)
 		cancel()
 		return db.engine.run(done, db.removeDeleted)
