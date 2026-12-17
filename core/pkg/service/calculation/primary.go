@@ -216,7 +216,7 @@ func (s *Service) Unclocked(
 	}
 	unclocked := set.New[channel.Key]()
 	for output := range calcs {
-		reads, err := s.walk(ctx, snap, channel.Keys{output}, nil, false)
+		reads, err := s.walk(ctx, snap, channel.Keys{output}, false)
 		if err != nil {
 			return nil, err
 		}

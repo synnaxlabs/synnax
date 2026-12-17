@@ -10,6 +10,7 @@
 import { schematic } from "@synnaxlabs/client";
 import { type dimensions, patch, unique, uuid, xy } from "@synnaxlabs/x";
 
+import { depthOf } from "@/schematic/group/depth";
 import { Node } from "@/schematic/node";
 import type { Diagram } from "@/vis/diagram";
 
@@ -660,16 +661,13 @@ export const refitBoxes = (
     climb(nextParentOf.get(key));
   }
   if (boxes.size === 0) return actions;
-  const depthOf = (key: string): number => {
-    let depth = 0;
-    for (let p = nextParentOf.get(key); p != null; p = nextParentOf.get(p)) depth++;
-    return depth;
-  };
   const children = childrenOf(nextParentOf);
   const at = new Map(current.nodes.map((n) => [n.key, n.position]));
   for (const [key, position] of moved) at.set(key, position);
   const out = [...actions];
-  for (const g of [...boxes].sort((a, b) => depthOf(b) - depthOf(a))) {
+  for (const g of [...boxes].sort(
+    (a, b) => depthOf(b, nextParentOf) - depthOf(a, nextParentOf),
+  )) {
     let minX = Infinity;
     let minY = Infinity;
     for (const m of children.get(g) ?? []) {
@@ -693,13 +691,6 @@ export interface SettleParams {
   /** centerOf returns the center of a node as drawn, or null before it has a size. */
   centerOf: (key: string) => xy.XY | null;
 }
-
-// depthOf returns how many groups hold the key.
-const depthOf = (key: string, parentOf: Map<string, string>): number => {
-  let depth = 0;
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p)) depth++;
-  return depth;
-};
 
 // holds returns whether the wall of a container whose top left is at position holds the
 // point.

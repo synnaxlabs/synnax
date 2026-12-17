@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { deep, xy } from "@synnaxlabs/x";
+import { deep, observe, xy } from "@synnaxlabs/x";
 
 import type { End, Line } from "@/schematic/edge/common/lines/layout";
 import type { Pen } from "@/schematic/edge/common/pen";
@@ -89,21 +89,16 @@ export const createStore = (): Store => {
   let draftSignature = "null";
   let guides: Pen.Guide[] = [];
   let guidesSignature = "[]";
-  const guideListeners = new Set<() => void>();
+  const guideListeners = new observe.Observer<void>();
   let hot: string | null = null;
-  const hotListeners = new Set<() => void>();
+  const hotListeners = new observe.Observer<void>();
   const dragged = new Map<string, xy.XY[]>();
   const slid = new Map<string, schematic.EdgeLabelPosition[]>();
-  const outputs = new Set<() => void>();
-  const commits = new Set<() => void>();
-  const inputs = new Set<() => void>();
-  const listen = (set: Set<() => void>, f: () => void): (() => void) => {
-    set.add(f);
-    return () => set.delete(f);
-  };
-  const notify = (set: Set<() => void>): void => set.forEach((f) => f());
+  const outputs = new observe.Observer<void>();
+  const commits = new observe.Observer<void>();
+  const inputs = new observe.Observer<void>();
   return {
-    subscribe: (f) => listen(outputs, f),
+    subscribe: (f) => outputs.onChange(f),
     get: () => lines,
     drawn: () => drawn,
     line: (key) => byKey.get(key),
@@ -136,50 +131,50 @@ export const createStore = (): Store => {
         lines = hasOpenArms ? drawn.filter((line) => !line.openArm) : drawn;
         byKey = nextByKey;
         meets = keptMeets;
-        notify(outputs);
+        outputs.notify();
       }
-      notify(commits);
+      commits.notify();
     },
-    subscribeCommit: (f) => listen(commits, f),
-    subscribeInput: (f) => listen(inputs, f),
+    subscribeCommit: (f) => commits.onChange(f),
+    subscribeInput: (f) => inputs.onChange(f),
     draft: () => draft,
     setDraft: (next) => {
       const signature = JSON.stringify(next);
       if (signature === draftSignature) return;
       draftSignature = signature;
       draft = next;
-      notify(inputs);
+      inputs.notify();
     },
-    subscribeGuides: (f) => listen(guideListeners, f),
+    subscribeGuides: (f) => guideListeners.onChange(f),
     guides: () => guides,
     setGuides: (next) => {
       const signature = JSON.stringify(next);
       if (signature === guidesSignature) return;
       guidesSignature = signature;
       guides = next;
-      notify(guideListeners);
+      guideListeners.notify();
     },
     dragged: (key) => dragged.get(key),
     drag: (key, bends) => {
       dragged.set(key, bends);
-      notify(inputs);
+      inputs.notify();
     },
     slid: (key) => slid.get(key),
     slide: (key, positions) => {
       slid.set(key, positions);
-      notify(inputs);
+      inputs.notify();
     },
     release: (key) => {
       const a = dragged.delete(key);
       const b = slid.delete(key);
-      if (a || b) notify(inputs);
+      if (a || b) inputs.notify();
     },
-    subscribeHot: (f) => listen(hotListeners, f),
+    subscribeHot: (f) => hotListeners.onChange(f),
     hot: () => hot,
     setHot: (next) => {
       if (next === hot) return;
       hot = next;
-      notify(hotListeners);
+      hotListeners.notify();
     },
   };
 };

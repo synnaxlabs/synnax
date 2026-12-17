@@ -151,6 +151,12 @@ export class ExpiredTokenError extends /* @__PURE__ */ AuthError.sub("expired_to
 /** SessionEndedError is raised when the session a stream or request used has ended. */
 export class SessionEndedError extends /* @__PURE__ */ AuthError.sub("session_ended") {}
 
+/**
+ * Raised when the Core runs too many password checks at once to check another. The
+ * credentials are not rejected, so the caller can try again later.
+ */
+export class BusyError extends /* @__PURE__ */ AuthError.sub("busy") {}
+
 /** Raised when the caller's policies do not permit the action. */
 export class AccessDeniedError extends /* @__PURE__ */ AuthError.sub("access_denied") {
   toStatus() {
@@ -201,10 +207,20 @@ export class UnauthorizedError
   extends /* @__PURE__ */ ControlError.sub("unauthorized") {}
 
 export class DisconnectedError extends /* @__PURE__ */ SynnaxError.sub("disconnected") {
-  constructor(message: string = "Operation failed because no Core is connected.") {
-    super(message);
+  constructor(
+    message: string = "Operation failed because no Core is connected.",
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
   }
 }
+
+/** Whether the error means the TLS setting or certificate of the Core does not fit. */
+export const isTLSError = (err: unknown): boolean =>
+  NoTLS.matches(err) ||
+  RequiresTLS.matches(err) ||
+  KeyExchangeRefused.matches(err) ||
+  UntrustedCertificate.matches(err);
 
 /**
  * Whether the error means the Core could not be reached: a request that failed on the
@@ -213,10 +229,7 @@ export class DisconnectedError extends /* @__PURE__ */ SynnaxError.sub("disconne
  */
 export const isConnectionError = (err: unknown): boolean =>
   Unreachable.matches(err) ||
-  NoTLS.matches(err) ||
-  RequiresTLS.matches(err) ||
-  KeyExchangeRefused.matches(err) ||
-  UntrustedCertificate.matches(err) ||
+  isTLSError(err) ||
   Timeout.matches(err) ||
   DisconnectedError.matches(err);
 
@@ -399,6 +412,7 @@ const decode = (payload: errors.Payload): Error | null => {
       return new SessionEndedError(payload.data);
     if (payload.type.startsWith(AccessDeniedError.TYPE))
       return new AccessDeniedError(payload.data);
+    if (payload.type.startsWith(BusyError.TYPE)) return new BusyError(payload.data);
     return new AuthError(payload.data);
   }
 
@@ -487,10 +501,9 @@ const certificateFix = (err: unknown, host: string): string | undefined =>
 /**
  * @returns a middleware that decodes the errors of a transport to the Core at address,
  * and says in each connection error what the user can do about it.
- * @param caCertUnsupported - True in Deno, where only --cert or DENO_CERT adds a CA.
  */
 export const createErrorsMiddleware =
-  (address: url.URL, caCertUnsupported: boolean): Middleware =>
+  (address: url.URL): Middleware =>
   async (ctx, next) => {
     try {
       return await next(ctx);
@@ -502,9 +515,7 @@ export const createErrorsMiddleware =
       const core = url.formatAddress(address.host, address.port);
       // A browser has no insecure or caCert setting to name.
       const browser = !runtime.usesNodeNetwork();
-      const trust = caCertUnsupported
-        ? "Start Deno with --cert, or set DENO_CERT,"
-        : "Set caCert or SYNNAX_CLIENT_CA_CERT";
+      const trust = "Set caCert or SYNNAX_CLIENT_CA_CERT";
       // A request can carry the error of a nested request, such as a login.
       if (err instanceof NoTLS && !(err.cause instanceof NoTLS)) {
         const fix = browser

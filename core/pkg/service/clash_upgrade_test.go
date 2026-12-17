@@ -78,7 +78,7 @@ var _ = Describe("Clash upgrade", func() {
 				Where(gorp.MatchKeys[channel.Key, *channel.Channel](stored[2].Key())),
 				&calc).
 				Exec(ctx, n.DB)).To(Succeed())
-			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{calc.Key()}, nil)).
+			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{calc.Key()})).
 				To(ConsistOf(bound))
 		},
 	)
@@ -115,7 +115,6 @@ var _ = Describe("Clash upgrade", func() {
 				ctx,
 				n.DB,
 				channel.Keys{byKey[stored[3].Key()].Key()},
-				nil,
 			)).To(ConsistOf(stored[2].Key()))
 			// A local in scope holds the new name, so the text keeps the old name and
 			// the report names the place.

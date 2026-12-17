@@ -546,11 +546,6 @@ AutomationArc::to_proto() const {
         if (err) return {{}, err};
         *pb.add_changes() = v;
     }
-    for (const auto &item: this->calculations) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_calculations() = v;
-    }
     return {pb, x::errors::NIL};
 }
 
@@ -563,11 +558,6 @@ AutomationArc::from_proto(const ::service::arc::pb::ArcAutomationPayload &pb) {
         cpp.program = v;
     }
     if (auto err = x::pb::from_proto_repeated<Change>(cpp.changes, pb.changes()))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<Calculation>(
-            cpp.calculations,
-            pb.calculations()
-        ))
         return {{}, err};
     return {cpp, x::errors::NIL};
 }
