@@ -305,17 +305,15 @@ var _ = Describe("Replace", func() {
 			"replace of segment 3, whose pointers differ from the copy"),
 		Entry("by pointers that overlap", []log.Record{createNine},
 			func(r *log.Replace) { r.Pointers[1].Offset = 2 },
-			"replace of segment 3 by 9, whose pointers overlap or fall out of "+
-				"stream order"),
+			"segment 9 has a pointer at 2, before the end 4 of the one before"),
 		Entry("by pointers out of stream order", []log.Record{createNine},
 			func(r *log.Replace) {
 				r.Pointers[0].Offset, r.Pointers[1].Offset = 4, 0
 			},
-			"replace of segment 3 by 9, whose pointers overlap or fall out of "+
-				"stream order"),
+			"segment 9 has a pointer at 0, before the end 8 of the one before"),
 		Entry("by pointers that end past its length", []log.Record{createNine},
 			func(r *log.Replace) { r.Length = 7 },
-			"replace of segment 3 by 9, whose pointers end past its length 7"),
+			"replace of segment 3: segment 9 has a pointer past its length 7"),
 	)
 
 	DescribeTable(
