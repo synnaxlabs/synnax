@@ -203,7 +203,9 @@ var _ = Describe("Replace", func() {
 	)
 	BeforeEach(func() {
 		a = &appended{}
-		s = MustSucceed(state.Open(rewriting(a), sample()))
+		cfg := rewriting(a)
+		cfg.Versions = set.New[uint16](1, 2)
+		s = MustSucceed(state.Open(cfg, sample()))
 		Expect(s.Replay(10, []log.Record{sealThree, cutThree})).To(Succeed())
 	})
 	// expectReplaced expects segment 9 in place of segment 3, in its time order too.
@@ -264,17 +266,26 @@ var _ = Describe("Replace", func() {
 			[]log.Record{
 				&log.Create{Segment: 9, Key: 5, Clock: 5, Version: 1, DataType: 4},
 			}, nil,
-			"replace of segment 3 by 9, which differs in key, clock, or type"),
+			"replace of segment 3 by 9, which differs in key, clock, type, or "+
+				"version"),
 		Entry("by a new segment of another clock",
 			[]log.Record{
 				&log.Create{Segment: 9, Key: 6, Clock: 8, Version: 1, DataType: 4},
 			}, nil,
-			"replace of segment 3 by 9, which differs in key, clock, or type"),
+			"replace of segment 3 by 9, which differs in key, clock, type, or "+
+				"version"),
 		Entry("by a new segment of another data type",
 			[]log.Record{
 				&log.Create{Segment: 9, Key: 6, Clock: 5, Version: 1, DataType: 7},
 			}, nil,
-			"replace of segment 3 by 9, which differs in key, clock, or type"),
+			"replace of segment 3 by 9, which differs in key, clock, type, or "+
+				"version"),
+		Entry("by a new segment of another version",
+			[]log.Record{
+				&log.Create{Segment: 9, Key: 6, Clock: 5, Version: 2, DataType: 4},
+			}, nil,
+			"replace of segment 3 by 9, which differs in key, clock, type, or "+
+				"version"),
 		Entry("by a segment that no Create made", nil, nil,
 			"replace of segment 3 by 9, which is not a new segment"),
 		Entry("by a new segment that holds bytes",
