@@ -95,7 +95,10 @@ export class LabelEdits {
       await onOptimistic?.();
       await this.enqueue(key, async () => await this.send(key, edit));
     } catch (e) {
-      if (h != null) h.edits.splice(h.edits.indexOf(edit), 1);
+      if (h != null) {
+        h.edits.splice(h.edits.indexOf(edit), 1);
+        if (this.held.get(key) === h) this.show(key, this.rebuild(h));
+      }
       throw errors.fromUnknown(e);
     } finally {
       if (h != null) this.settle(key, h);
