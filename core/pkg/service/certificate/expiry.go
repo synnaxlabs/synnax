@@ -270,7 +270,7 @@ func (s *Service) readOwn(now telem.TimeStamp) ownCheck {
 			c.unread.Add(key)
 			s.cfg.L.Error(
 				"failed to read the certificate of a listener",
-				zap.Stringer("address", l.Address),
+				zap.String("address", l.Address),
 				zap.Error(err),
 			)
 			continue
