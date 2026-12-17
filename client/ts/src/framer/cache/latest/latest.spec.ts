@@ -37,7 +37,8 @@ const START = TimeStamp.seconds(1_000_000);
 const POLL = { timeout: 5000, interval: 5 };
 
 // Wires a latest to the Core as a feed does, counting its reads. Each read waits for
-// onRead and each lookup for onRetrieve, and readOf replaces what a read returns.
+// onRead and each lookup for onRetrieve, and readOf replaces what a read returns. miss
+// reports frames the Core dropped from the open stream.
 const createLatest = (
   core: SyntheticCore,
   onRead: (key: channel.Key) => void | Promise<void> = () => {},
@@ -50,10 +51,14 @@ const createLatest = (
     store,
     joins: new join.Joins(store),
     onWait: () => {},
-    openStreamer: async (config) => core.openStreamer(config),
+    openStreamer: async (config, hooks) => {
+      onMissed = hooks.onMissed;
+      return core.openStreamer(config);
+    },
     removalDelay: TimeSpan.ZERO,
   });
   let reads = 0;
+  let onMissed: framer.MissedHandler | undefined;
   const props: cacheLatest.Props = {
     store,
     streamer,
@@ -94,6 +99,7 @@ const createLatest = (
     streamer,
     open,
     reads: () => reads,
+    miss: () => onMissed?.(),
     close: async () => await streamer.close(),
   };
 };
@@ -440,6 +446,53 @@ describe("Latest", () => {
     try {
       await expect.poll(() => latest.value().reading, POLL).toBe(false);
       expect(latest.value().status.variant).toBe("error");
+    } finally {
+      latest.close();
+      await close();
+    }
+  });
+
+  it("should read again on a miss once its read fails for good", async () => {
+    const core = createCore();
+    let [failing, tries] = [true, 0];
+    const { open, close, miss } = createLatest(core, () => {
+      tries++;
+      if (failing) throw new AccessDeniedError("no access");
+    });
+    const latest = open(1000, undefined, core.index.key);
+    try {
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("error");
+      expect(tries).toBe(1);
+      failing = false;
+      miss();
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+    } finally {
+      latest.close();
+      await close();
+    }
+  });
+
+  it("should read again on a miss once its read runs out of retries", async () => {
+    const core = createCore();
+    let [failing, tries] = [true, 0];
+    const { open, close, miss } = createLatest(
+      core,
+      () => {
+        tries++;
+        if (failing) throw new Error("stream closed unexpectedly");
+      },
+      undefined,
+      undefined,
+      2,
+    );
+    const latest = open(1000, undefined, core.index.key);
+    try {
+      await expect.poll(() => tries, POLL).toBe(3);
+      await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
+      expect(latest.value().status.variant).toBe("error");
+      failing = false;
+      miss();
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
     } finally {
       latest.close();
       await close();

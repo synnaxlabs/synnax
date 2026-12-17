@@ -20,15 +20,15 @@ import { Session } from "@/session";
 
 const stateZ = z.looseObject({});
 
-// The real worker needs a canvas. This one reports lines that streamed in.
-const createWorker = (newLines: number): aether.ComponentRegistry => {
+// The real worker needs a canvas. This one reports whether lines arrived unseen.
+const createWorker = (unseen: boolean): aether.ComponentRegistry => {
   class Worker extends aether.Leaf<typeof stateZ> {
     static readonly TYPE = "log";
     override schema = stateZ;
 
     override afterUpdate(): void {
-      if (this.state.newLines === newLines) return;
-      this.setState((s) => ({ ...s, empty: false, newLines }));
+      if (this.state.empty === false && this.state.unseen === unseen) return;
+      this.setState((s) => ({ ...s, empty: false, unseen }));
     }
   }
   return { [Worker.TYPE]: Worker };
@@ -38,46 +38,65 @@ const { Content } = Log.TABS[log.TYPE_RESOURCE_ID.type];
 
 await Content.preload();
 
-const renderControls = async (newLines: number) => {
+const renderControls = async (unseen: boolean) => {
   const ch = await client.channels.create({
     name: id.create(),
     dataType: DataType.STRING,
     virtual: true,
   });
   return await renderLog(Content, {
-    additionalRegistry: createWorker(newLines),
+    additionalRegistry: createWorker(unseen),
     log: {
       channels: [log.channelEntryZ.parse({ channel: ch.key })],
     },
   });
 };
 
+const DOT = "New lines";
+
 describe("log/Controls", () => {
-  it("should show the count of new lines while the log is paused", async () => {
-    const { key, store } = await renderControls(3);
+  it("should show a dot when lines arrive while the log is paused", async () => {
+    const { key, store } = await renderControls(true);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: true }));
     });
-    expect(await screen.findByText("3 new lines")).toBeDefined();
+    expect(await screen.findByLabelText(DOT)).toBeDefined();
   });
 
-  it("should name a single new line", async () => {
-    const { key, store } = await renderControls(1);
+  it("should show no dot when no lines arrived", async () => {
+    const { key, store } = await renderControls(false);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: true }));
     });
-    expect(await screen.findByText("1 new line")).toBeDefined();
+    await screen.findByLabelText("Pause scrolling");
+    await act(async () => {});
+    expect(screen.queryByLabelText(DOT)).toBeNull();
   });
 
-  it("should hide the count when the log resumes", async () => {
-    const { key, store } = await renderControls(3);
+  it("should clear the dot when the log resumes", async () => {
+    const { key, store } = await renderControls(true);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: true }));
     });
-    await screen.findByText("3 new lines");
+    await screen.findByLabelText(DOT);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: false }));
     });
-    expect(screen.queryByText("3 new lines")).toBeNull();
+    expect(screen.queryByLabelText(DOT)).toBeNull();
+  });
+
+  it("should keep the button the same width when paused with the dot", async () => {
+    const { key, store } = await renderControls(true);
+    const rect = (): DOMRect =>
+      screen.getByLabelText("Pause scrolling").getBoundingClientRect();
+    await screen.findByLabelText("Pause scrolling");
+    const playing = rect();
+    act(() => {
+      store.dispatch(Session.Log.setHold({ key, hold: true }));
+    });
+    await screen.findByLabelText(DOT);
+    const paused = rect();
+    expect(paused.width).toBe(playing.width);
+    expect(paused.height).toBe(playing.height);
   });
 });

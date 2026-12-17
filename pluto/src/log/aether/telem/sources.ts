@@ -110,7 +110,7 @@ interface Meta {
   // The snapshot and the count of appended samples that entries were last read up to.
   snapshot?: framer.Snapshot;
   appended: number;
-  // The appended count that streamedLines already holds the samples before.
+  // The appended count that streamedIn already took the samples before.
   counted: number;
   // Whether the channel's first read has ended, so later samples streamed in.
   read: boolean;
@@ -184,7 +184,7 @@ export class StreamMultiChannelLog
   private readonly startBreaker: breaker.Breaker;
   private pageFailure?: cstatus.Status;
   private _channels: channel.Key[] = [];
-  private _streamedLines = 0;
+  private streamedIn = false;
 
   constructor(
     client: telem.Client | null,
@@ -276,9 +276,12 @@ export class StreamMultiChannelLog
     );
   }
 
-  /** The count of lines streamed in after the first read of their channel. */
-  get streamedLines(): number {
-    return this._streamedLines;
+  /** Returns whether samples streamed in after the first read of their channel since
+   * the last call. */
+  arrived(): boolean {
+    const { streamedIn } = this;
+    this.streamedIn = false;
+    return streamedIn;
   }
 
   /** Whether the entries end at the newest samples, so that new samples join them. */
@@ -818,9 +821,8 @@ export class StreamMultiChannelLog
     meta.pending = meta.pending.filter((sample) => {
       const time = subscription.timeAt(key, sample.alignment);
       if (time != null) {
-        const group = toEntries(key, sample, time);
-        if (sample.streamed) this._streamedLines += group.length;
-        groups.push(group);
+        if (sample.streamed) this.streamedIn = true;
+        groups.push(toEntries(key, sample, time));
         if (meta.stored) meta.oldest = older(meta.oldest, sample, time);
         return false;
       }
