@@ -17,6 +17,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -102,6 +103,34 @@ var _ = Describe("Writer groups", func() {
 		))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
+		Expect(read(ctx, index).Data).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
+		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+	})
+
+	It("Should hand the keys of a group to a writer of the same group", func(
+		ctx SpecContext,
+	) {
+		write := func(w *cesium.Writer, second telem.TimeStamp, value int64) {
+			GinkgoHelper()
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(second),
+					telem.NewSeriesV(value),
+				},
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+		}
+		from := MustSucceed(db.OpenWriter(ctx, group(index, data)))
+		write(from, 10, 1)
+		cfg := group(index, data)
+		cfg.Start = 10*telem.SecondTS + 1
+		cfg.Inheriting = true
+		to := MustSucceed(db.OpenWriter(ctx, cfg))
+		Expect(db.Handoff(ctx, from, to)).To(Succeed())
+		Expect(from.Close(ctx)).To(Succeed())
+		write(to, 11, 2)
+		Expect(to.Close(ctx)).To(Succeed())
 		Expect(read(ctx, index).Data).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
 		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 	})
@@ -392,7 +421,56 @@ var _ = Describe("Writer groups", func() {
 			Expect(db.Handoff(ctx, from, to)).
 				To(beMarked(cesium.ErrHandoffRefused))
 			Expect(to.Close(ctx)).To(Succeed())
+			mustWrite(ctx, from, frame(10, 30, 1))
+			MustSucceed2(from.Commit(ctx, nil))
 			Expect(from.Close(ctx)).To(Succeed())
+			Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1).Data))
+			Expect(read(ctx, data2).Data).To(Equal(telem.NewSeriesV[int64](-1).Data))
+		})
+
+		It("Should keep the commit of a group before one whose commit fails", func(
+			ctx SpecContext,
+		) {
+			holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: both().Groups[1:],
+				Start:  20 * telem.SecondTS,
+			}))
+			cfg := both()
+			cfg.Bounded = true
+			w := MustSucceed(db.OpenWriter(ctx, cfg))
+			mustWrite(ctx, w, frame(10, 30, 1))
+			held := MatchError(func(err error) bool {
+				_, ok := errors.AsType[cesium.HeldError](err)
+				return ok
+			}, "a held refusal")
+			Expect(w.Commit(ctx, nil)).Error().To(held)
+			Expect(w.Close(ctx)).To(held)
+			Expect(read(ctx, index).Data).To(Equal(telem.NewSeriesSecondsTSV(10).Data))
+			Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1).Data))
+			empty(ctx, index2, data2)
+			Expect(holder.Close(ctx)).To(Succeed())
+		})
+
+		It("Should end the domain of each group whose index is not skipped", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, both()))
+			// domains writes a frame, and returns the alignment domain of each group.
+			domains := func(at telem.TimeStamp) (uint32, uint32) {
+				GinkgoHelper()
+				written := mustWrite(ctx, w, frame(at, at, 1))
+				return written.Get(index).Series[0].Alignment.DomainIndex(),
+					written.Get(index2).Series[0].Alignment.DomainIndex()
+			}
+			first, second := domains(10)
+			Expect(w.EndDomain(ctx, skipping(index))).To(BeTrue())
+			kept, ended := domains(11)
+			Expect(kept).To(Equal(first))
+			Expect(ended).ToNot(Equal(second))
+			Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+			last, _ := domains(12)
+			Expect(last).ToNot(Equal(first))
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 	})
 })

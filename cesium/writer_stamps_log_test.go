@@ -1405,11 +1405,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		stamp(10)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Groups: []cesium.Group{{
-				Index: idx,
-				Keys:  []cesium.ChannelKey{key},
-				SyncClock: func(ctx context.Context) error {
-					return clock.Sync(ctx)
-				},
+				Index:     idx,
+				Keys:      []cesium.ChannelKey{key},
+				SyncClock: clock.Sync,
 			}},
 			Start: 10 * telem.SecondTS,
 		}))
@@ -1844,6 +1842,20 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 					12*telem.SecondTS,
 				),
 			))
+		})
+
+		It("Should commit nothing and stay a writer of data at a write whose series "+
+			"of the clock is empty", func(ctx SpecContext) {
+			writeClock(ctx, 10, 11, 12)
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2), nil))
+			_, skipped := MustSucceed2(w.Write(ctx, stamped(nil), nil))
+			Expect(skipped).To(BeFalse())
+			Expect(read(ctx, data)).To(BeEmpty())
+			MustSucceed2(w.Write(ctx, values(3), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
 		})
 
 		It("Should take the free claim of the clock, which refuses a writer of the "+

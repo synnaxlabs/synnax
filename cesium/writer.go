@@ -89,9 +89,9 @@ func (w *Writer) fail(err error) error {
 // waits until the stamps of its commits against the stored stamps of its clock are
 // durable, and ends with an error that wraps ctx.Err() when ctx ends first: its commits
 // then stay visible, and a later call syncs them. When Run stops first, the wait ends
-// with an error that wraps ErrDBClosed, and the sync takes those commits back. On the
-// old layout, it persists the index of each channel that the writer stores, and syncs
-// no file.
+// with an error that wraps ErrDBClosed, and the sync takes those commits back. It syncs
+// every group, also after one that fails, and joins their errors. On the old layout, it
+// persists the index of each channel that the writer stores, and syncs no file.
 func (w *Writer) Sync(ctx context.Context) error {
 	w.guard.check()
 	if err := w.check(); err != nil {
@@ -100,7 +100,19 @@ func (w *Writer) Sync(ctx context.Context) error {
 	if len(w.groups) == 0 {
 		return w.fail(w.idx.persist())
 	}
-	return w.eachGroup(func(g *logWriter) error { return g.sync(ctx) })
+	// A group that fails does not keep the groups after it from turning durable.
+	var ended, failed error
+	for _, g := range w.groups {
+		if err := g.sync(ctx); waitEnded(err) {
+			ended = errors.Join(ended, err)
+		} else {
+			failed = errors.Join(failed, err)
+		}
+	}
+	if failed != nil {
+		return w.fail(errors.Join(failed, ended))
+	}
+	return ended
 }
 
 // eachGroup calls f for each group. A group whose wait for stamps ends at the end of
@@ -200,7 +212,8 @@ func (w *Writer) Close(ctx context.Context) error {
 // held that returns true skips at once. Otherwise, Write calls skip again under the
 // lock of the channel's claim. A nil skip skips nothing. An auto commit that syncs ends
 // as Sync does when ctx ends in the wait for stamps: Write returns the written frame
-// with the error, and its commit stays visible.
+// with the error, and its commit stays visible. A frame that one group refuses stores
+// no sample in any group.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -231,7 +244,7 @@ func (w *Writer) Write(
 }
 
 // writeGroups writes fr as Write does. Each step runs for every group before the next
-// one, so a frame that one group refuses changes no group.
+// one, so a frame that one group refuses stores no sample in any group.
 func (w *Writer) writeGroups(
 	ctx context.Context,
 	fr Frame,
@@ -295,20 +308,20 @@ func (w *Writer) commitGroups(
 // Commit makes the written samples of the writer available to reads, except the
 // channels for which skip returns true. It returns the end of the commit, or the latest
 // end of the groups of a writer of several groups, which commit one by one. With
-// nothing
-// to commit, it returns the end of the last commit, or the start of the writer before
-// its first commit. The returned bool is true when it skipped a channel of an index
-// with samples to commit. The end is then zero on the old layout. On the pointer log
-// layout, it is the end of the last commit, or the start of the writer before its first
-// commit. The samples of a skipped channel stay uncommitted, and a later commit that
-// does not skip the channel stores them. On the old layout, after a write that skips
-// the channel and lands in another, that commit ends the channel at the stamp of its
-// own last sample. On the old layout, Commit also leaves a channel whose samples a
+// nothing to commit, it returns the end of the last commit, or the start of the writer
+// before its first commit. The returned bool is true when it skipped a channel of an
+// index with samples to commit. The end is then zero on the old layout. On the pointer
+// log layout, it is the end of the last commit, or the start of the writer before its
+// first commit. The samples of a skipped channel stay uncommitted, and a later commit
+// that does not skip the channel stores them. On the old layout, after a write that
+// skips the channel and lands in another, that commit ends the channel at the stamp of
+// its own last sample. On the old layout, Commit also leaves a channel whose samples a
 // commit already stored, and does not call skip for it. A nil skip skips nothing. On
 // the old layout, after a write that skipped a channel and landed in no channel, the
 // next commit commits nothing, unless a later write landed in a channel. A Commit that
 // syncs ends as Sync does when ctx ends in the wait for stamps: its commit stays
-// visible.
+// visible, and the groups after it still commit. When the commit of a group fails, the
+// groups before it stay committed, and the groups after it do not commit.
 //
 // On the old layout, a writer of data channels without their clock commits nothing
 // while the clock stamps none of its samples yet. When the clock stamps only the first
