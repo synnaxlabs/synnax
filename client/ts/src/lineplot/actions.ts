@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, type patch } from "@synnaxlabs/x";
+import { deep, type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import type { channel } from "@/channel";
+import { group } from "@/group";
 import {
   type Action,
   addChannel,
@@ -51,11 +53,20 @@ import {
   setXChannel,
 } from "@/lineplot/actions.gen";
 import { reconcileLines } from "@/lineplot/line";
-import { type LinePlot, linePlotZ, type XAxisKind } from "@/lineplot/types.gen";
+import { type LinePlot, type XAxisKind } from "@/lineplot/types.gen";
+import { project } from "@/project";
 import type { ranger } from "@/ranger";
 
+// The fields that path actions edit, as the Core's document holds them. The Core
+// sends a cleared group or project as null.
+const documentZ = z.object({
+  name: z.string(),
+  group: zod.nullToUndefined(group.keyZ),
+  project: zod.nullToUndefined(project.keyZ),
+});
+
 const applyPath = (state: Draft<LinePlot>, action: patch.Action): HandlerResult =>
-  actions.applyPath(state, action, linePlotZ);
+  actions.applyField(state, action, documentZ);
 
 // Handlers report the narrowest resource each action touches as its target,
 // type-prefixed to keep the key spaces (numeric channels, "y1" axes, uuid lines/rules)

@@ -96,6 +96,24 @@ describe("table path actions", () => {
     expect(targets).toEqual(["a"]);
   });
 
+  it.each([null, undefined])(
+    "should clear the precision of a value cell with a set of %s",
+    (value) => {
+      const state = table.tableZ.parse({
+        name: "Readings",
+        rows: [{ key: "r0", cells: [{ key: "a", config: { variant: "value" } }] }],
+      });
+      const precise = table.reduceAll(state, [
+        set(configPath("a", "precision"), 2),
+      ]).next;
+      expect(precise.rows[0].cells[0].config).toMatchObject({ precision: 2 });
+      const { next } = table.reduceAll(precise, [
+        set(configPath("a", "precision"), value),
+      ]);
+      expect(next.rows[0].cells[0].config).toHaveProperty("precision", undefined);
+    },
+  );
+
   it("should return a wire-form inverse that restores the cell", () => {
     const state = create();
     const { next, inverse } = table.reduceAll(state, [

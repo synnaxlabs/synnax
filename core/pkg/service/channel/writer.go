@@ -697,27 +697,6 @@ func (s *Service) resetStored(
 	return reset, nil
 }
 
-// Existing returns, by position in channels, the stored channel in snap that a create
-// with RetrieveIfNameExists returns for each of channels that exists. A channel whose
-// key holds a stored channel of the same name finds that channel. Of the others at one
-// place, only the first finds the channel that holds its name in its folder.
-func (s *Service) Existing(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	channels []Channel,
-) (map[int]Channel, error) {
-	found := slices.Clone(channels)
-	reset, err := s.resetStored(ctx, snap, found, KeysFromChannels(channels))
-	if err != nil {
-		return nil, err
-	}
-	existing := make(map[int]Channel, len(reset))
-	for i := range reset {
-		existing[i] = found[i]
-	}
-	return existing, nil
-}
-
 // synthesizeIndexes returns a new index channel for each channel that needs a free
 // index and has none, the positions of those channels in channels, and the position of
 // the channel of each new index channel.
@@ -919,9 +898,7 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 		return err
 	}
 	for _, c := range stored {
-		w.dispatcher.Attach(w.tx, c.Key(), NewCreateAction(CreatePayload{
-			Channel: Created{Channel: c},
-		}))
+		w.dispatcher.Attach(w.tx, c.Key(), NewCreateAction(CreatePayload{Channel: c}))
 	}
 	return nil
 }

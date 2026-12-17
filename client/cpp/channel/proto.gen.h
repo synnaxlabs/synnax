@@ -17,8 +17,6 @@
 
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/status/json.gen.h"
-#include "client/cpp/status/proto.gen.h"
 #include "x/cpp/control/json.gen.h"
 #include "x/cpp/control/proto.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -30,47 +28,6 @@
 #include "core/pkg/service/channel/pb/channel.pb.h"
 
 namespace synnax::channel {
-
-inline std::pair<::service::channel::pb::OperationType, x::errors::Error>
-operation_type_to_pb(const std::string &cpp) {
-    static const std::unordered_map<std::string, ::service::channel::pb::OperationType>
-        kMap = {
-            {OPERATION_TYPE_MIN, ::service::channel::pb::OPERATION_TYPE_MIN},
-            {OPERATION_TYPE_MAX, ::service::channel::pb::OPERATION_TYPE_MAX},
-            {OPERATION_TYPE_AVG, ::service::channel::pb::OPERATION_TYPE_AVG},
-            {OPERATION_TYPE_NONE, ::service::channel::pb::OPERATION_TYPE_NONE},
-            {OPERATION_TYPE_DERIVATIVE,
-             ::service::channel::pb::OPERATION_TYPE_DERIVATIVE},
-    };
-    auto it = kMap.find(cpp);
-    if (it == kMap.end())
-        return {{}, x::errors::Error("unrecognized OperationType value: " + cpp)};
-    return {it->second, x::errors::NIL};
-}
-
-inline std::pair<std::string, x::errors::Error>
-operation_type_from_pb(::service::channel::pb::OperationType pb) {
-    switch (pb) {
-        case ::service::channel::pb::OPERATION_TYPE_MIN:
-            return {OPERATION_TYPE_MIN, x::errors::NIL};
-        case ::service::channel::pb::OPERATION_TYPE_MAX:
-            return {OPERATION_TYPE_MAX, x::errors::NIL};
-        case ::service::channel::pb::OPERATION_TYPE_AVG:
-            return {OPERATION_TYPE_AVG, x::errors::NIL};
-        case ::service::channel::pb::OPERATION_TYPE_NONE:
-            return {OPERATION_TYPE_NONE, x::errors::NIL};
-        case ::service::channel::pb::OPERATION_TYPE_DERIVATIVE:
-            return {OPERATION_TYPE_DERIVATIVE, x::errors::NIL};
-        default:
-            return {
-                {},
-                x::errors::Error(
-                    x::errors::DECODE,
-                    "unrecognized OperationType protobuf value"
-                )
-            };
-    }
-}
 
 inline std::pair<::api::channel::pb::OrderField, x::errors::Error>
 order_field_to_pb(const std::string &cpp) {
@@ -218,32 +175,6 @@ string_set_from_proto(const ::service::channel::pb::StringSet &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::channel::pb::Operation, x::errors::Error>
-Operation::to_proto() const {
-    ::service::channel::pb::Operation pb;
-    {
-        auto [v, err] = operation_type_to_pb(this->type);
-        if (err) return {{}, err};
-        pb.set_type(v);
-    }
-    pb.set_reset_channel(this->reset_channel);
-    pb.set_duration(this->duration.to_proto());
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Operation, x::errors::Error>
-Operation::from_proto(const ::service::channel::pb::Operation &pb) {
-    Operation cpp;
-    {
-        auto [v, err] = operation_type_from_pb(pb.type());
-        if (err) return {{}, err};
-        cpp.type = v;
-    }
-    cpp.reset_channel = pb.reset_channel();
-    cpp.duration = ::x::telem::TimeSpan::from_proto(pb.duration());
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
 CommandStatePair::to_proto() const {
     ::service::channel::pb::CommandStatePair pb;
@@ -271,21 +202,10 @@ Channel::to_proto() const {
     pb.set_index(this->index);
     pb.set_virtual_(this->is_virtual);
     pb.set_builtin(this->builtin);
-    pb.set_expression(this->expression);
-    for (const auto &item: this->operations) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_operations() = v;
-    }
     {
         auto [v, err] = ::x::control::concurrency_to_pb(this->concurrency);
         if (err) return {{}, err};
         pb.set_concurrency(v);
-    }
-    if (this->status.has_value()) {
-        auto [v, err] = this->status->to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_status() = v;
     }
     if (this->path.has_value()) pb.set_path(*this->path);
     pb.set_description(this->description);
@@ -303,21 +223,10 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     cpp.index = pb.index();
     cpp.is_virtual = pb.virtual_();
     cpp.builtin = pb.builtin();
-    cpp.expression = pb.expression();
-    if (auto err = x::pb::from_proto_repeated<Operation>(
-            cpp.operations,
-            pb.operations()
-        ))
-        return {{}, err};
     {
         auto [v, err] = ::x::control::concurrency_from_pb(pb.concurrency());
         if (err) return {{}, err};
         cpp.concurrency = v;
-    }
-    if (pb.has_status()) {
-        auto [v, err] = Status::from_proto(pb.status());
-        if (err) return {{}, err};
-        cpp.status = v;
     }
     if (pb.has_path()) cpp.path = pb.path();
     cpp.description = pb.description();
@@ -503,7 +412,6 @@ RetrieveRequest::to_proto() const {
         *pb.mutable_after() = v;
     }
     if (this->limit.has_value()) pb.set_limit(*this->limit);
-    pb.set_include_status(this->include_status);
     pb.set_include_path(this->include_path);
     pb.set_strict(this->strict);
     return {pb, x::errors::NIL};
@@ -529,7 +437,6 @@ RetrieveRequest::from_proto(const ::api::channel::pb::RetrieveRequest &pb) {
         cpp.after = v;
     }
     if (pb.has_limit()) cpp.limit = pb.limit();
-    cpp.include_status = pb.include_status();
     cpp.include_path = pb.include_path();
     cpp.strict = pb.strict();
     return {cpp, x::errors::NIL};

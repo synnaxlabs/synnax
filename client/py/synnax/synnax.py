@@ -415,7 +415,7 @@ class Synnax(framer.Client):
 
     @_Lazy
     def access(self) -> access_.Client:
-        return access_.Client(self._transport.unary)
+        return access_.Client(self._transport.unary, lambda: self.auth.subject)
 
     @_Lazy
     def users(self) -> user.Client:
@@ -619,7 +619,10 @@ class Synnax(framer.Client):
 
     @_Lazy
     def schematics(self) -> schematic.Client:
-        return schematic.Client(client=self._transport.unary)
+        return schematic.Client(
+            client=self._transport.unary,
+            file_transport=self._transport.file_transport,
+        )
 
     @override
     def __reduce__(self) -> tuple[Any, ...]:

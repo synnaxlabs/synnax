@@ -38,6 +38,10 @@ class _CreateRequest(BaseModel):
 _CreateResponse = _CreateRequest
 
 
+class _RetrieveBuiltinsResponse(BaseModel):
+    colors: list[Named] = []
+
+
 class Client:
     """Client for creating, retrieving, changing, and deleting named colors in a
     Core."""
@@ -250,6 +254,14 @@ class Client:
         self._client.send(
             "/color/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def retrieve_builtins(self) -> list[Named]:
+        """Retrieves the named colors that the Core ships, with their shipped values. A
+        stored built-in can differ from its shipped values, because users can edit it.
+        """
+        return self._client.send(
+            "/color/retrieve-builtins", Empty(), _RetrieveBuiltinsResponse
+        ).colors
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
         """Moves colors into a group, or out of their group when group is None.
