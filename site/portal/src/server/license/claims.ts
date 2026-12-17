@@ -23,7 +23,7 @@ export interface BuildArgs {
   license: schema.License;
   /** Machine fingerprints to bind the license key to. Empty for a floating key. */
   fingerprint: string[];
-  /** scheme is the key's fingerprint scheme. Defaults to the one the fingerprint asks. */
+  /** scheme is the key's fingerprint scheme. Defaults to what the fingerprint asks. */
   scheme?: number;
   now: Date;
 }

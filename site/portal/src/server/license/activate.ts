@@ -70,9 +70,10 @@ export type Result =
 
 /**
  * activate grants or refreshes a seat for a machine and signs its license key. A held
- * seat stores the request's hashes, as {@link refresh} returns them. The seat check and the ledger write run in one transaction under a row
- * lock on the license, so concurrent requests cannot oversubscribe it. A denial is
- * recorded as an event and returned, not thrown.
+ * seat stores the request's hashes, as {@link refresh} returns them. The seat check and
+ * the ledger write run in one transaction under a row lock on the license, so
+ * concurrent requests cannot oversubscribe it. A denial is recorded as an event and
+ * returned, not thrown.
  */
 export const activate = async (
   store: Store,
