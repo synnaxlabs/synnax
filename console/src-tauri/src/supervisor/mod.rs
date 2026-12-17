@@ -330,8 +330,8 @@ enum Outcome {
     /// The Core exited without a stop request.
     Exited {
         uptime: Duration,
-        /// Whether the Core passed the readiness probe.
-        ready: bool,
+        /// The time since the Core passed the readiness probe, zero when it never did.
+        healthy: Duration,
         reason: Reason,
         message: String,
         code: Option<i32>,
@@ -413,12 +413,11 @@ impl Task {
                     ..
                 } if FINAL_CODES.contains(&code) => self.give_up(reason, message),
                 Outcome::Exited {
-                    uptime,
-                    ready,
+                    healthy,
                     reason,
                     message,
                     ..
-                } => match policy.decide(if ready { uptime } else { Duration::ZERO }) {
+                } => match policy.decide(healthy) {
                     restart::Decision::Restart(backoff) => {
                         self.status.send_replace(Status::Restarting);
                         if self.backoff(backoff).await {
@@ -532,15 +531,18 @@ impl Task {
     }
 
     async fn supervise(&mut self, started: Instant) -> Outcome {
-        let exited =
-            |ready: bool, reason: Reason, message: String, code: Option<i32>| Outcome::Exited {
-                uptime: started.elapsed(),
-                ready,
-                reason,
-                message,
-                code,
-                frames: Vec::new(),
-            };
+        let healthy = |ready_at: Option<Instant>| ready_at.map_or(Duration::ZERO, |t| t.elapsed());
+        let exited = |ready_at: Option<Instant>,
+                      reason: Reason,
+                      message: String,
+                      code: Option<i32>| Outcome::Exited {
+            uptime: started.elapsed(),
+            healthy: healthy(ready_at),
+            reason,
+            message,
+            code,
+            frames: Vec::new(),
+        };
         let cfg = self.cfg.clone();
         let sweep = move || {
             // A directory that a reset retired holds no live data, so one that cannot be
@@ -551,7 +553,7 @@ impl Task {
         };
         if let Err(err) = tokio::task::spawn_blocking(sweep).await {
             return exited(
-                false,
+                None,
                 Reason::FailedToStart,
                 format!("failed to remove erased data: {err}"),
                 None,
@@ -561,7 +563,7 @@ impl Task {
             Ok(v) => v,
             Err(err) => {
                 return exited(
-                    false,
+                    None,
                     Reason::FailedToStart,
                     format!("failed to start: {err}"),
                     None,
@@ -579,7 +581,7 @@ impl Task {
         let deadline = tokio::time::sleep(self.cfg.start_timeout);
         tokio::pin!(deadline);
         let mut probes = Prober::start(self.cfg.probe.clone(), addr, self.cfg.probe_interval);
-        let mut ready = false;
+        let mut ready_at: Option<Instant> = None;
         let mut missed = 0;
         let mut slowest = Duration::ZERO;
         loop {
@@ -593,14 +595,14 @@ impl Task {
                             match status.code().and_then(|_| self.exit_cause()) {
                                 Some(cause) => Outcome::Exited {
                                     uptime: started.elapsed(),
-                                    ready,
+                                    healthy: healthy(ready_at),
                                     reason: Reason::Crashed,
                                     message: cause.message,
                                     code: status.code(),
                                     frames: cause.frames,
                                 },
                                 None => exited(
-                                    ready,
+                                    ready_at,
                                     Reason::Crashed,
                                     format!("exited with {status}"),
                                     status.code(),
@@ -608,7 +610,7 @@ impl Task {
                             }
                         }
                         Err(err) => exited(
-                            ready,
+                            ready_at,
                             Reason::Crashed,
                             format!("failed to wait for exit: {err}"),
                             None,
@@ -637,18 +639,18 @@ impl Task {
                         return Outcome::Stopped(None);
                     }
                 },
-                _ = &mut deadline, if !ready => {
+                _ = &mut deadline, if ready_at.is_none() => {
                     kill(&mut child).await;
                     return exited(
-                        false,
+                        None,
                         Reason::NotReady,
                         format!("not ready after {:?}", self.cfg.start_timeout),
                         None,
                     );
                 }
                 Some((ok, took)) = probes.results.recv() => {
-                    if ok && !ready {
-                        ready = true;
+                    if ok && ready_at.is_none() {
+                        ready_at = Some(Instant::now());
                         self.end_wait();
                         self.port = Some(port);
                         probes = Prober::start(
@@ -671,7 +673,7 @@ impl Task {
                             },
                         });
                     }
-                    if !ready {
+                    if ready_at.is_none() {
                         continue;
                     }
                     if ok {
@@ -685,7 +687,7 @@ impl Task {
                         // Built before the stop, or its wait would count as uptime
                         // and a Core that hangs after each start would look healthy.
                         let outcome = exited(
-                            true,
+                            ready_at,
                             Reason::Unresponsive,
                             format!(
                                 "stopped answering after {missed} probes, slowest {} ms",
@@ -1426,6 +1428,44 @@ while true; do sleep 1; done
             .unwrap()
             .clone();
         assert!(matches!(status, Status::Failed { .. }), "{status:?}");
+        assert_eq!(sup.history().starts, 3);
+    }
+
+    #[tokio::test]
+    async fn gives_up_on_a_core_that_hangs_soon_after_a_slow_start() {
+        let mut f = Fixture::new(OBEDIENT, always(false));
+        let runs = f.dir.path().join("runs");
+        let readies = Arc::new(AtomicUsize::new(0));
+        // Each start passes one slow probe and then fails the rest.
+        f.cfg.probe = Arc::new(move |_| {
+            let runs = runs.clone();
+            let readies = readies.clone();
+            let answer: Pin<Box<dyn Future<Output = bool> + Send>> = Box::pin(async move {
+                let started = std::fs::read_to_string(&runs)
+                    .map(|s| s.lines().count())
+                    .unwrap_or(0);
+                if started <= readies.load(Ordering::SeqCst) {
+                    return false;
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                readies.store(started, Ordering::SeqCst);
+                true
+            });
+            answer
+        });
+        f.cfg.restart.healthy_uptime = Duration::from_millis(200);
+        let sup = Supervisor::open(f.cfg.clone()).unwrap();
+        let status = wait_for(&sup, |s| matches!(s, Status::Failed { .. })).await;
+        assert!(
+            matches!(
+                status,
+                Status::Failed {
+                    reason: Reason::Unresponsive,
+                    ..
+                }
+            ),
+            "{status:?}"
+        );
         assert_eq!(sup.history().starts, 3);
     }
 
