@@ -45,10 +45,13 @@ func CertificateRefusal(c *x509.Certificate, fips bool) string {
 		}
 	case ed25519.PublicKey, *mldsa.PublicKey:
 	default:
-		if fips {
-			return "FIPS mode does not accept its " + c.PublicKeyAlgorithm.String() +
-				" key"
+		if !fips {
+			break
 		}
+		if c.PublicKeyAlgorithm == x509.UnknownPublicKeyAlgorithm {
+			return "FIPS mode does not accept its unknown key algorithm"
+		}
+		return "FIPS mode does not accept its " + c.PublicKeyAlgorithm.String() + " key"
 	}
 	return ""
 }

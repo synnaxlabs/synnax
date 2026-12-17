@@ -84,5 +84,11 @@ var _ = Describe("CertificateRefusal", func() {
 			"does not accept its DSA key",
 		),
 		Entry("a DSA key in the normal mode", withKey(struct{}{}, x509.DSA), false, ""),
+		Entry(
+			"an unknown key in FIPS mode",
+			withKey(struct{}{}, x509.UnknownPublicKeyAlgorithm),
+			true,
+			"does not accept its unknown key algorithm",
+		),
 	)
 })
