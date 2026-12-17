@@ -84,7 +84,7 @@ var _ = Describe("Check: a delete inside a segment of less than one block", func
 		}).WithTimeout(300 * time.Millisecond).Should(Succeed())
 		w.drain(ctx)
 		Expect(waitKept(w.files())).To(Equal(before))
-		w.close()
+		w.close(ctx)
 		w.open(ctx)
 		Expect(w.read(ctx)).To(Equal(cut))
 
@@ -115,11 +115,11 @@ var _ = Describe("Check: a delete inside a segment of less than one block", func
 			want = append(want, waitValue(3, j))
 		}
 		Expect(w.read(ctx)).To(Equal(want))
-		w.close()
+		w.close(ctx)
 		w.open(ctx)
 		Expect(w.read(ctx)).To(Equal(want))
 		Expect(w.errors()).To(BeEmpty())
-		w.close()
+		w.close(ctx)
 	})
 
 	It("Should never read a deleted sample after a crash at any disk call, and remove "+
@@ -142,7 +142,7 @@ var _ = Describe("Check: a delete inside a segment of less than one block", func
 		Expect(w.read(ctx)).To(Equal(gone))
 		Expect(waitSegments(w.files())).To(Equal(2))
 		Expect(w.errors()).To(BeEmpty())
-		w.close()
+		w.close(ctx)
 		im.check(ctx, func(values []float64) int {
 			if len(values) == len(gone) {
 				return 2

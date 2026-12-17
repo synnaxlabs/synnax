@@ -184,7 +184,7 @@ func (im *rewriteImages) check(
 			Expect(r.read(ctx)).To(Equal(got))
 			Expect(waitSegments(r.files())).To(Equal(segments(got)))
 			Expect(r.errors()).To(BeEmpty())
-			r.close()
+			r.close(ctx)
 		}
 		im.list[i] = rewriteImage{}
 	}
@@ -227,7 +227,7 @@ var _ = Describe("Check: a crash at each disk call of a rewrite", func() {
 		files := w.files()
 		Expect(waitSegments(files)).To(Equal(3))
 		Expect(files).ToNot(Equal(before), "the rewrite of the cut segment")
-		w.close()
+		w.close(ctx)
 		im.check(ctx, func([]float64) int { return 3 })
 	})
 })
