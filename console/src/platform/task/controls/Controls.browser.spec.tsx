@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { type rack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { treatment } from "@synnaxlabs/lyra/styletest";
@@ -115,9 +116,9 @@ describe("Controls disabled reason", () => {
   });
 
   it("should join the message and description of a block on every rack", async () => {
-    // No spec starts a rack with EtherCAT enabled.
+    // A fake integration, so that no rack on the shared Core can run it.
     const acme: Task.Integration = {
-      prefix: "ethercat",
+      prefix: "acme" as rack.Integration,
       name: "Acme",
       icon: <Icon.Task />,
       selectables: [],
@@ -126,7 +127,7 @@ describe("Controls disabled reason", () => {
       <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
       {
         client,
-        values: { key: "1", type: "ethercat_read" },
+        values: { key: "1", type: "acme_read" },
         registry: createRegistry({ integrations: [acme] }),
       },
     );
