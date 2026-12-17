@@ -260,7 +260,8 @@ const Internal = (): ReactElement => {
           emptyContent={emptyContent}
           highlight={root.searchTerm === "" ? undefined : root.searchTerm}
           footer={
-            layout === "timeline" ? (
+            // An empty list centers its message, so it holds no drop space.
+            layout === "timeline" || tree.nodes.length === 0 ? (
               footer
             ) : (
               <>

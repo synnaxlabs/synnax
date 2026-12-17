@@ -16,9 +16,3 @@
 .console-range-tree__list .console-range-item {
     padding-right: 1.5rem;
 }
-
-/* A full list still keeps room below its last range for a drop on the top level. */
-.console-range-tree__root-drop {
-    flex: 1 0 auto;
-    min-height: 6rem;
-}
