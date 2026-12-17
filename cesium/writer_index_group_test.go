@@ -1,0 +1,239 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+	"testing"
+
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+func withIndexGroupDB(
+	t *testing.T,
+	dir string,
+	opts []cesium.Option,
+	use func(*cesium.DB),
+) {
+	t.Helper()
+	ctx, g := t.Context(), NewWithT(t)
+	db, err := cesium.Open(ctx, dir, opts...)
+	g.Expect(err).NotTo(HaveOccurred())
+	run, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- db.Run(run) }()
+	defer func() {
+		stop()
+		g.Expect(<-done).To(Succeed())
+		g.Expect(db.Close(ctx)).To(Succeed())
+	}()
+	use(db)
+}
+
+func createIndexGroup(t *testing.T, db *cesium.DB) {
+	t.Helper()
+	NewWithT(t).Expect(db.CreateChannel(t.Context(),
+		cesium.Channel{Key: 10, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: 11, Index: 10, DataType: telem.Float32T},
+	)).To(Succeed())
+}
+
+func indexGroup(keys ...uint32) cesium.WriterConfig {
+	return cesium.WriterConfig{Groups: []cesium.Group{{Index: 10, Keys: keys}}}
+}
+
+func TestIndexGroupReopen(t *testing.T) {
+	for _, layout := range []string{"memory", "disk", "old"} {
+		t.Run(layout, func(t *testing.T) {
+			ctx, g := t.Context(), NewWithT(t)
+			dir := t.TempDir()
+			var opts []cesium.Option
+			if layout != "old" {
+				opts = append(opts, cesium.WithPointerLog())
+			}
+			if layout != "disk" {
+				opts = append(opts, cesium.WithFS(fs.NewMem()))
+			}
+			withIndexGroupDB(t, dir, opts, func(db *cesium.DB) {
+				createIndexGroup(t, db)
+				cfg := indexGroup(11, 10, 11)
+				base := cesium.WriterConfig{
+					Groups: []cesium.Group{{Index: 90, Keys: []uint32{90}}},
+				}
+				if layout == "old" {
+					_, err := db.OpenWriter(ctx, cfg)
+					g.Expect(err).
+						To(MatchError(ContainSubstring("groups require the pointer log")))
+					base = cesium.WriterConfig{}
+					cfg = cesium.WriterConfig{Channels: []uint32{11, 10, 11}, Clock: 10}
+				}
+				w, err := db.OpenWriter(ctx, base, cfg)
+				g.Expect(err).NotTo(HaveOccurred())
+				_, skip, err := w.Write(
+					ctx,
+					telem.MultiFrame([]uint32{11, 10}, []telem.Series{
+						telem.NewSeriesV[float32](
+							3,
+							5,
+						),
+						telem.NewSeriesV[telem.TimeStamp](100, 200),
+					}),
+					nil,
+				)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(skip).To(BeFalse())
+				end, skip, err := w.Commit(ctx, nil)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(skip).To(BeFalse())
+				g.Expect(end).To(Equal(telem.TimeStamp(201)))
+				g.Expect(w.Sync(ctx)).To(Succeed())
+				g.Expect(w.Close(ctx)).To(Succeed())
+				if layout != "old" {
+					g.Expect(cfg).To(Equal(indexGroup(11, 10, 11)))
+					g.Expect(base.Groups[0].Index).To(Equal(uint32(90)))
+				}
+			})
+			withIndexGroupDB(t, dir, opts, func(db *cesium.DB) {
+				got, err := db.Read(ctx, telem.TimeRange{Start: 1, End: 300}, 10, 11)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(got.Get(10).Data()).
+					To(Equal(telem.NewSeriesV[telem.TimeStamp](100, 200).Data))
+				g.Expect(got.Get(11).Data()).
+					To(Equal(telem.NewSeriesV[float32](3, 5).Data))
+			})
+		})
+	}
+}
+
+func TestIndexGroupValidation(t *testing.T) {
+	legacy := cesium.WriterConfig{Channels: []uint32{10}, Clock: 10}
+	noIndex := indexGroup(10)
+	noIndex.Groups[0].Index = 0
+	multiple := indexGroup(10)
+	multiple.Groups = append(
+		multiple.Groups,
+		cesium.Group{Index: 20, Keys: []uint32{20}},
+	)
+	for _, tc := range []struct {
+		name      string
+		base, cfg cesium.WriterConfig
+		path      string
+	}{
+		{"missing", cesium.WriterConfig{}, cesium.WriterConfig{}, "channels"},
+		{"mixed", legacy, indexGroup(10), "groups"},
+		{"clock", indexGroup(10), cesium.WriterConfig{Clock: 10}, "groups"},
+		{"channels", indexGroup(10), cesium.WriterConfig{Channels: []uint32{10}}, "groups"},
+		{"zero index", indexGroup(10), noIndex, "groups.index"},
+		{"multiple", indexGroup(10), multiple, "groups"},
+		{"empty keys", indexGroup(10), indexGroup(), "groups.keys"},
+		{"zero key", indexGroup(10), indexGroup(10, 0), "groups.keys"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, g := t.Context(), NewWithT(t)
+			opts := []cesium.Option{cesium.WithFS(fs.NewMem()), cesium.WithPointerLog()}
+			withIndexGroupDB(t, "index", opts, func(db *cesium.DB) {
+				createIndexGroup(t, db)
+				w, err := db.OpenWriter(ctx, tc.base, tc.cfg)
+				if w != nil {
+					g.Expect(w.Close(ctx)).To(Succeed())
+				}
+				g.Expect(errors.Is(err, validate.ErrValidation)).To(BeTrue())
+				g.Expect(err).To(MatchError(ContainSubstring(tc.path)))
+			})
+		})
+	}
+}
+
+func TestIndexGroupStoredStamps(t *testing.T) {
+	ctx, g := t.Context(), NewWithT(t)
+	opts := []cesium.Option{cesium.WithFS(fs.NewMem()), cesium.WithPointerLog()}
+	withIndexGroupDB(t, "index", opts, func(db *cesium.DB) {
+		createIndexGroup(t, db)
+		_, want := db.OpenWriter(
+			ctx,
+			cesium.WriterConfig{Channels: []uint32{11}, Clock: 10},
+		)
+		g.Expect(want).To(MatchError(ContainSubstring("index not written")))
+		_, err := db.OpenWriter(ctx, indexGroup(11))
+		g.Expect(err).To(MatchError(want.Error()))
+		auto := cesium.WriterConfig{EnableAutoCommit: new(true)}
+		idx, err := db.OpenWriter(ctx, indexGroup(10), auto)
+		g.Expect(err).NotTo(HaveOccurred())
+		_, _, err = idx.Write(
+			ctx,
+			telem.UnaryFrame(uint32(10), telem.NewSeriesV[telem.TimeStamp](100)),
+			nil,
+		)
+		g.Expect(err).NotTo(HaveOccurred())
+		calls := 0
+		cfg := indexGroup(11)
+		cfg.Start = 100
+		cfg.SyncClock = func(ctx context.Context) error {
+			calls++
+			return idx.Sync(ctx)
+		}
+		w, err := db.OpenWriter(ctx, cfg, auto)
+		g.Expect(err).NotTo(HaveOccurred())
+		_, _, err = w.Write(
+			ctx,
+			telem.UnaryFrame(uint32(11), telem.NewSeriesV[float32](21)),
+			nil,
+		)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(w.Sync(ctx)).To(Succeed())
+		g.Expect(calls).To(Equal(1))
+		g.Expect(idx.Close(ctx)).To(Succeed())
+		_, _, err = w.Write(ctx, telem.MultiFrame([]uint32{10, 11}, []telem.Series{
+			telem.NewSeriesV[telem.TimeStamp](101), telem.NewSeriesV[float32](34),
+		}), nil)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(w.Close(ctx)).To(Succeed())
+		got, err := db.Read(ctx, telem.TimeRange{Start: 99, End: 102}, 10, 11)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(got.Get(10).Data()).
+			To(Equal(telem.NewSeriesV[telem.TimeStamp](100, 101).Data))
+		g.Expect(got.Get(11).Data()).To(Equal(telem.NewSeriesV[float32](21, 34).Data))
+	})
+}
+
+func TestIndexGroupHandoff(t *testing.T) {
+	ctx, g := t.Context(), NewWithT(t)
+	opts := []cesium.Option{cesium.WithFS(fs.NewMem()), cesium.WithPointerLog()}
+	withIndexGroupDB(t, "index", opts, func(db *cesium.DB) {
+		createIndexGroup(t, db)
+		cfg := indexGroup(10, 11)
+		cfg.Start, cfg.Holder = 100, "first"
+		from, err := db.OpenWriter(ctx, cfg)
+		g.Expect(err).NotTo(HaveOccurred())
+		cfg.Start, cfg.Holder = 200, "second"
+		_, err = db.OpenWriter(ctx, cfg)
+		held, ok := errors.AsType[cesium.HeldError](err)
+		g.Expect(ok).To(BeTrue())
+		g.Expect(held.Holders).To(ConsistOf("first"))
+		cfg.Inheriting = true
+		to, err := db.OpenWriter(ctx, cfg)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(db.Handoff(ctx, from, to)).To(Succeed())
+		g.Expect(from.Close(ctx)).To(Succeed())
+		_, _, err = to.Write(ctx, telem.MultiFrame([]uint32{10, 11}, []telem.Series{
+			telem.NewSeriesV[telem.TimeStamp](200), telem.NewSeriesV[float32](8),
+		}), nil)
+		g.Expect(err).NotTo(HaveOccurred())
+		end, _, err := to.Commit(ctx, nil)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(end).To(Equal(telem.TimeStamp(201)))
+		g.Expect(to.Close(ctx)).To(Succeed())
+	})
+}
