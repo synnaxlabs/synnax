@@ -120,6 +120,36 @@ TEST(OrderTest, BlocksAForwarderBehindAnEarlierMarkOfTheDrainer) {
     ASSERT_FALSE(order.blocked(a, {7}, at(10)));
     ASSERT_FALSE(order.blocked(a, {8}, at(11)));
     ASSERT_EQ(order.first_forwarder({7}), at(20));
+    ASSERT_FALSE(order.blocked(a, {7}, at(11), false));
+}
+
+/// @brief it should let the drainer send before a forwarder that waits for it, also
+/// when a later segment of the forwarder has earlier frames, as after the clock of the
+/// host steps back, so the two never wait for each other.
+TEST(OrderTest, LetsTheDrainerGoBeforeAForwarderThatWaitsForIt) {
+    Order order;
+    const auto a = order.owner();
+    order.mark_segment(1, a, 7, at(30));
+    order.mark_segment(2, a, 7, at(10));
+    order.mark_segment(3, Order::DRAINER, 7, at(20));
+    order.set_waiting(a, at(30));
+    ASSERT_TRUE(order.blocked(a, {7}, at(30)));
+    const auto fwd = order.first_forwarder({7});
+    ASSERT_TRUE(fwd.has_value());
+    ASSERT_FALSE(*fwd < at(20));
+}
+
+/// @brief it should give the earliest mark of the drainer on the given channels.
+TEST(OrderTest, GivesTheFirstMarkOfTheDrainer) {
+    Order order;
+    const auto a = order.owner();
+    ASSERT_FALSE(order.first_drainer({7}).has_value());
+    order.mark_segment(1, Order::DRAINER, 7, at(20));
+    order.mark_segment(2, Order::DRAINER, 8, at(10));
+    order.mark_segment(3, a, 7, at(5));
+    ASSERT_EQ(order.first_drainer({7}), at(20));
+    ASSERT_EQ(order.first_drainer({7, 8}), at(10));
+    ASSERT_FALSE(order.first_drainer({9}).has_value());
 }
 
 }

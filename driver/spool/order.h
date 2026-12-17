@@ -191,10 +191,12 @@ public:
     /// When only marks of forwarders block owner, and each of those forwarders waits
     /// for its turn at an op later than time, owner is not blocked, so crossed marks
     /// on shared channels cannot stop all of them.
+    /// @param drainer counts the marks of the drainer too.
     [[nodiscard]] bool blocked(
         const Owner owner,
         const std::vector<std::uint32_t> &channels,
-        const x::telem::Timestamp time
+        const x::telem::Timestamp time,
+        const bool drainer = true
     ) const {
         this->asked.fetch_add(1, std::memory_order_relaxed);
         if (this->empty()) return false;
@@ -205,16 +207,36 @@ public:
             if (it == this->marks.end()) continue;
             for (const auto &m: it->second) {
                 if (m.owner == owner || !(m.time < time)) continue;
-                if (m.owner == DRAINER) return true;
-                blockers.insert(m.owner);
+                if (m.owner != DRAINER)
+                    blockers.insert(m.owner);
+                else if (drainer)
+                    return true;
             }
         }
         return !blockers.empty() && !this->stuck(owner, blockers, time);
     }
 
-    /// @returns the earliest mark, on any channel, of the forwarders that have a mark
-    /// on one of channels. The drainer waits for such a forwarder while its next frame
-    /// is later, since the forwarder sends nothing before its earliest mark.
+    /// @returns the earliest mark of the drainer on one of channels, or none.
+    [[nodiscard]] std::optional<x::telem::Timestamp>
+    first_drainer(const std::vector<std::uint32_t> &channels) const {
+        if (this->empty()) return std::nullopt;
+        std::lock_guard lock(this->mu);
+        std::optional<x::telem::Timestamp> first;
+        for (const auto ch: channels) {
+            const auto it = this->marks.find(ch);
+            if (it == this->marks.end()) continue;
+            for (const auto &m: it->second)
+                if (m.owner == DRAINER && (!first || m.time < *first)) first = m.time;
+        }
+        return first;
+    }
+
+    /// @returns the earliest time, over the forwarders that have a mark on one of
+    /// channels, of the frame each one waits at, or of its earliest mark on any channel
+    /// while it does not wait. The drainer waits for such a forwarder while its next
+    /// frame is later, since the forwarder sends nothing before that time. A waiting
+    /// forwarder counts at the frame it waits at, also when a later segment of it has
+    /// earlier frames, so a forwarder that waits for the drainer never blocks it.
     [[nodiscard]] std::optional<x::telem::Timestamp>
     first_forwarder(const std::vector<std::uint32_t> &channels) const {
         if (this->empty()) return std::nullopt;
@@ -228,10 +250,10 @@ public:
         }
         std::optional<x::telem::Timestamp> first;
         for (const auto owner: owners) {
-            auto at = this->position(owner, x::telem::Timestamp::max());
-            if (const auto it = this->waiting.find(owner);
-                it != this->waiting.end() && it->second < at)
-                at = it->second;
+            const auto it = this->waiting.find(owner);
+            const auto at = it != this->waiting.end()
+                              ? it->second
+                              : this->position(owner, x::telem::Timestamp::max());
             if (!first || at < *first) first = at;
         }
         return first;
