@@ -144,7 +144,7 @@ const MoreMenu = ({
         Copy TypeScript code
       </Menu.CopyItem>
       <Menu.Item itemKey="download">
-        <Icon.Download />
+        <Icon.DownloadData />
         Download data
       </Menu.Item>
       {!Session.Runtime.LINKS_DISABLED && (
@@ -281,7 +281,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
               textColor={9}
               onClick={handleDownload}
             >
-              <Icon.Download />
+              <Icon.DownloadData />
             </Button.Button>
             <Core.CopyLinkToolbarButton
               name={name}

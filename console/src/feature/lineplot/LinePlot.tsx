@@ -388,7 +388,7 @@ const ContextMenuContent = ({
           )}
           <Menu.Divider />
           <Menu.Item itemKey="download" onClick={handleDownload}>
-            <Icon.Download /> Download region
+            <Icon.DownloadData /> Download region
           </Menu.Item>
           <Sift.Range.UploadRegionMenuItem name={name} getTimeRange={getTimeRange} />
           <Menu.Divider />

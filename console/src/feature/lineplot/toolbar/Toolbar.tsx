@@ -68,7 +68,7 @@ const Internal = (): ReactElement => {
                   variant="text"
                   onClick={download}
                 >
-                  <Icon.Download />
+                  <Icon.DownloadData />
                 </Button.Button>
               )}
               <Export.ToolbarButton id={lineplot.resourceID(key)} />

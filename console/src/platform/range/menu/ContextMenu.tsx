@@ -201,7 +201,7 @@ export const ContextMenu = ({
       <Menu.Divider />
       <Copy ranges={ranges} />
       <Menu.Item itemKey="download" onClick={handleDownload}>
-        <Icon.Download />
+        <Icon.DownloadData />
         Download data
       </Menu.Item>
       {extraMenuItems}

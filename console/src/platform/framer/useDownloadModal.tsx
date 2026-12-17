@@ -264,7 +264,7 @@ const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
       command={Shortcut.SUBMIT_COMMAND}
       shortcut
     >
-      <Icon.Download />
+      <Icon.DownloadData />
       Download
     </Button.Button>
   );

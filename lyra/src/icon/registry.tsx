@@ -210,6 +210,7 @@ import {
   PiCaretRight,
   PiCaretUpBold,
   PiDownloadSimple,
+  PiFileArrowDown,
   PiFileCsv,
   PiMagnifyingGlassBold,
   PiSelectionPlusBold,
@@ -434,6 +435,7 @@ export const Bolt = wrapSVGIcon(HiLightningBolt, "bolt");
 export const Import = wrapSVGIcon(PiUploadSimple, "import");
 export const Export = wrapSVGIcon(PiDownloadSimple, "export");
 export const Download = wrapSVGIcon(PiDownloadSimple, "download");
+export const DownloadData = wrapSVGIcon(PiFileArrowDown, "download-data");
 export const Range = wrapSVGIcon(MdOutlineTimelapse, "range");
 export const Redline = wrapSVGIcon(TbBaselineDensitySmall, "redline");
 export const Node = wrapSVGIcon(MdOutlineDeviceHub, "node");
@@ -783,6 +785,7 @@ const icons = {
   Reference,
   Bolt,
   Download,
+  DownloadData,
   Import,
   Export,
   Range,

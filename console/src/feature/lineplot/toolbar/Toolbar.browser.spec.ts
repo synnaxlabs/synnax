@@ -92,17 +92,17 @@ describe("lineplot/toolbar/Toolbar", () => {
   it("opens the download modal for the plot", async () => {
     const { name, result } = await renderToolbar();
     await screen.findByText("Data");
-    fireEvent.click(getIconButton(result.container, "download"));
+    fireEvent.click(getIconButton(result.container, "download-data"));
     expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
   });
 
   it("hides the download in relative time", async () => {
     const { result } = await renderToolbar({ ranges: FIXED });
     await screen.findByText("Data");
-    expect(getIconButtons(result.container, "download")).toHaveLength(1);
+    expect(getIconButtons(result.container, "download-data")).toHaveLength(1);
     fireEvent.click(screen.getByText("Relative"));
     await waitFor(() =>
-      expect(getIconButtons(result.container, "download")).toEqual([]),
+      expect(getIconButtons(result.container, "download-data")).toEqual([]),
     );
   });
 
@@ -163,7 +163,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         preloadedState: (key) => createPreloadedState(key, plotState),
       });
       await screen.findByText("Data");
-      fireEvent.click(getIconButton(result.container, "download"));
+      fireEvent.click(getIconButton(result.container, "download-data"));
       return await waitFor(() => {
         const button = findButton("Download");
         expect(button.className).not.toContain("lyra--disabled");

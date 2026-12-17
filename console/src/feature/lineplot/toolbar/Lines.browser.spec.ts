@@ -91,7 +91,7 @@ describe("lineplot download with plotted lines", () => {
       preloadedState: (key) => createPreloadedState(key),
     });
     await screen.findByText("Data");
-    fireEvent.click(getIconButton(result.container, "download"));
+    fireEvent.click(getIconButton(result.container, "download-data"));
     expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
     await waitFor(() => expect(isPlutoDisabled(findButton("Download"))).toBe(false));
   });
