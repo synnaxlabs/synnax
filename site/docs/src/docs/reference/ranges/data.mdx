@@ -1,7 +1,6 @@
 ---
 title: "Read and write range data"
 description: "Read and write the data of a range without exact timestamps."
-clients: ["console", "python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -71,7 +70,7 @@ const frame = await myRange.read(["my_precise_tc", "my_precise_pt"]);
 Data lands at the timestamps of its index channel. Include the index channel in the
 write, with timestamps inside the range.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console cannot import samples." }}>
 
   <Fragment slot="python">
 

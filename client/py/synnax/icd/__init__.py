@@ -7,6 +7,19 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.icd.actions_gen import (
+    Action,
+    CreatePayload,
+    InsertPayload,
+    MovePayload,
+    RemovePayload,
+    SetPayload,
+    create,
+    insert,
+    move,
+    remove,
+    set,
+)
 from synnax.icd.client import Client
 from synnax.icd.types_gen import (
     ICD,
@@ -104,6 +117,7 @@ from synnax.icd.types_gen import (
 __all__ = [
     "ICD",
     "TYPE_RESOURCE_ID",
+    "Action",
     "BaseField",
     "BinaryBaseField",
     "BinaryField",
@@ -122,6 +136,7 @@ __all__ = [
     "CobsFraming",
     "ConstantTimestampDefault",
     "ConstantUUIDDefault",
+    "CreatePayload",
     "Cursor",
     "DelimitedFraming",
     "DelimitedTextField",
@@ -137,6 +152,7 @@ __all__ = [
     "Framing",
     "Identifier",
     "ImportFormat",
+    "InsertPayload",
     "IntegerBinaryField",
     "IntegerJSONField",
     "IntegerJSONMatch",
@@ -154,6 +170,7 @@ __all__ = [
     "LengthSize",
     "Message",
     "MessageKey",
+    "MovePayload",
     "NowTimestampDefault",
     "Order",
     "Payload",
@@ -162,6 +179,8 @@ __all__ = [
     "RawValue",
     "ReadBinding",
     "ReadMessage",
+    "RemovePayload",
+    "SetPayload",
     "SlipFraming",
     "States",
     "StringJSONField",
@@ -192,5 +211,10 @@ __all__ = [
     "WriteBinding",
     "WriteMessage",
     "WriteValue",
+    "create",
+    "insert",
+    "move",
+    "remove",
     "resource_id",
+    "set",
 ]

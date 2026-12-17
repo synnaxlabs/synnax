@@ -12,6 +12,7 @@ package sift
 import (
 	"context"
 	"net"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
@@ -28,7 +29,8 @@ import (
 const defaultPort = 443
 
 // environmentConnection returns the connection to the Sift API of e, with the API key
-// and certificates that the Core's rack reads in snap.
+// and certificates that the Core's rack reads in snap. It returns an error when e has
+// no API key.
 func environmentConnection(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -48,11 +50,18 @@ func environmentConnection(
 	default:
 		return connection{}, errors.Newf("unknown transport %T", t)
 	}
-	values, err := cfg.Secret.Reveal(ctx, snap, e.APIKey)
+	if e.APIKey == nil {
+		return connection{}, errors.Newf(
+			"Sift environment %s has no API key. Set an API key on the environment, "+
+				"then try again.",
+			e.Name,
+		)
+	}
+	values, err := cfg.Secret.Reveal(ctx, snap, *e.APIKey)
 	if err != nil {
 		return connection{}, err
 	}
-	c.apiKey = string(values[e.APIKey])
+	c.apiKey = string(values[*e.APIKey])
 	return c, nil
 }
 
@@ -65,15 +74,17 @@ func address(e environment.Environment) string {
 	return net.JoinHostPort(e.Address.Host, strconv.Itoa(int(port)))
 }
 
-// environmentResources returns the Sift environments on rackKey, for a scan task to
-// check.
+// environmentResources returns the Sift environments on rackKey that have an API key,
+// for a scan task to check. The environment writer sets the status of an environment
+// with no API key.
 func environmentResources(
 	environments *environment.Service,
 	rackKey rack.Key,
-) driver.Resources[environment.Key, environment.Environment, environment.StatusDetails] {
+) driver.Resources[environment.Key, environment.Environment, *environment.Environment, environment.StatusDetails] {
 	return driver.Resources[
 		environment.Key,
 		environment.Environment,
+		*environment.Environment,
 		environment.StatusDetails,
 	]{
 		Observe: environments.Observe(),
@@ -86,9 +97,13 @@ func environmentResources(
 				Where(environment.MatchRacks(rackKey)).
 				Entries(&found).
 				Exec(ctx, snap)
-			return found, err
+			return slices.DeleteFunc(found, func(e environment.Environment) bool {
+				return e.APIKey == nil
+			}), err
 		},
-		Owns: func(e environment.Environment) bool { return e.Rack == rackKey },
+		Owns: func(e environment.Environment) bool {
+			return e.Rack == rackKey && e.APIKey != nil
+		},
 		Name: func(e environment.Environment) string { return e.Name },
 		Details: func(
 			e environment.Environment,

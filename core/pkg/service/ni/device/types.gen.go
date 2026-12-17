@@ -167,6 +167,10 @@ type Where struct {
 	Model *filter.String `json:"model,omitzero" msgpack:"model,omitempty"`
 	// Rack selects by rack.
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Chassis selects by chassis.
+	Chassis *filter.Set[chassis.Key] `json:"chassis,omitzero" msgpack:"chassis,omitempty"`
+	// Nested matches the devices in a chassis, or standalone devices when false.
+	Nested *bool `json:"nested,omitzero" msgpack:"nested,omitempty"`
 	// Groups matches the devices in any of the given groups.
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the devices in a group, or in no group when false.
@@ -195,7 +199,7 @@ type Identity struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i Identity) Validate() error {
-	v := validate.New("Identity")
+	v := validate.New()
 	v.NonZero("rack", i.Rack)
 	if i.Serial != nil {
 		v.NotEmptyString("serial", *i.Serial)
@@ -230,7 +234,7 @@ type Configuration struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Configuration) Validate() error {
-	v := validate.New("Configuration")
+	v := validate.New()
 	v.NotEmptyString("name", c.Name)
 	if c.Identifier != nil {
 		v.Ternary("identifier", !validatePattern0.MatchString(string(*c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")

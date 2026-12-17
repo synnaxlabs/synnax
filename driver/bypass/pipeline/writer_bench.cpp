@@ -161,7 +161,8 @@ BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
         rig->bus,
         rig->states,
         cfg,
-        rig->states->writer_id()
+        rig->states->writer_id(),
+        nullptr
     );
     const auto channels = static_cast<uint32_t>(state.range(0));
     x::telem::Frame frame;

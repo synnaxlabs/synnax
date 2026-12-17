@@ -46,7 +46,7 @@ DEQUEUE='mutation($id: ID!) {
 }'
 
 # shellcheck disable=SC2016 # The jq program uses jq variables.
-read -r state stacked want approvable enabled ours held head base < <(
+read -r state want approvable enabled ours held head base < <(
     "$API" "repos/$REPO/pulls/$PR" --jq '[.labels[].name] as $l
         | (.draft == false
             and (.base.ref == "main" or (.base.ref | startswith("release/"))))
@@ -56,7 +56,7 @@ read -r state stacked want approvable enabled ours held head base < <(
         | ($eligible and any($l[]; . == "review/human")
             and .user.login == "'"$BOT"'") as $approvable
         | (.auto_merge.enabled_by.login == "'"$BOT"'") as $ours
-        | "\(.state) \(.stack != null) \($want) \($approvable) "
+        | "\(.state) \($want) \($approvable) "
             + "\(.auto_merge != null) \($ours) \(any($l[]; . == "hold")) "
             + "\(.head.sha) " + .base.ref'
 )
@@ -121,10 +121,29 @@ dequeue() {
     fi
 }
 
+# Turns auto-merge on. GitHub refuses it to an App without the workflows permission
+# when the pull request changes a workflow, and this App has none.
+enable() {
+    local out
+    out=$(gh pr merge "$PR" --repo "$REPO" --auto --squash 2>&1) && return 0
+    echo "$out" >&2
+    # shellcheck disable=SC2016 # The backticks are literal.
+    if grep -q 'without `workflows` permission' <<< "$out"; then
+        echo "::error::The ${BOT%\[bot\]} App has no workflows permission, so it" \
+            "cannot turn on auto-merge for a pull request that changes a workflow." \
+            "Turn auto-merge on by hand, or give the App the workflows permission" \
+            "and request it in the token step of merge.auto.yaml."
+    fi
+    exit 1
+}
+
 blocked=false
-if [ "$state" = open ] && [ "$held" = false ] && [ "$stacked" = false ] \
-    && [ "$approvable" = true ]; then
-    check_approval
+stacked=false
+if [ "$state" = open ] && [ "$held" = false ]; then
+    stacked=$("$(dirname "$0")/stacked.sh" "$PR")
+    if [ "$stacked" = false ] && [ "$approvable" = true ]; then
+        check_approval
+    fi
 fi
 if [ "$state" != open ]; then
     echo "unchanged: the pull request is $state"
@@ -137,7 +156,7 @@ elif [ "$held" = true ]; then
         echo held
     fi
 elif [ "$stacked" = true ]; then
-    echo "unchanged: the pull request is in a stack"
+    echo "::notice::unchanged: the pull request is in a stack"
 elif [ "$approvable" = true ] && [ "$want" = false ] \
     && { [ "$ours" = true ] || [ "$blocked" = true ]; }; then
     dequeue
@@ -150,7 +169,7 @@ elif [ "$approvable" = true ] && [ "$want" = false ] \
         echo unchanged
     fi
 elif [ "$want" = true ] && [ "$enabled" = false ]; then
-    gh pr merge "$PR" --repo "$REPO" --auto --squash
+    enable
     echo enabled
 elif [ "$want" = false ] && [ "$ours" = true ]; then
     gh pr merge "$PR" --repo "$REPO" --disable-auto

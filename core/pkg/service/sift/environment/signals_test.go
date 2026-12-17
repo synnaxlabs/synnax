@@ -67,16 +67,16 @@ var _ = Describe("Signals", Ordered, func() {
 			Name:      "Boiler Environment",
 			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
 			Address:   net.Address{Host: "boiler.example.com"},
-			APIKey:    apiKey.Base().Key,
+			APIKey:    new(apiKey.Base().Key),
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[environment.Key, environment.Environment]().Entry(&s).
+			return gorp.NewCreate[environment.Key, *environment.Environment]().Entry(&s).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(s.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[environment.Key, environment.Environment]().
-				Where(gorp.MatchKeys[environment.Key, environment.Environment](s.Key)).
+			return gorp.NewDelete[environment.Key, *environment.Environment]().
+				Where(gorp.MatchKeys[environment.Key, *environment.Environment](s.Key)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
@@ -97,7 +97,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Name:      "Pump Environment",
 			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
 			Address:   net.Address{Host: "pump.example.com"},
-			APIKey:    apiKey.Base().Key,
+			APIKey:    new(apiKey.Base().Key),
 		}
 		acts := env.OpenStreamer(ctx, "sy_sift_environment_action_set")
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {

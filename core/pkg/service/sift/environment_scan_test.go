@@ -46,9 +46,12 @@ var _ = Describe("Environment scan", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cfg := factoryConfig()
-		f = MustOpen(sift.OpenFactory(cfg))
+		f = openFactory(cfg)
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
-		r := rack.Rack{Name: "Sift", Integrations: []string{environment.Integration}}
+		r := rack.Rack{
+			Name:         "Sift",
+			Integrations: []rack.Integration{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -60,13 +63,13 @@ var _ = Describe("Environment scan", func() {
 			Type:   sift.ScanTaskType,
 			Config: toJSON(map[string]any{"rate": 20}),
 		}
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
 	})
 	start := func(ctx SpecContext) driver.Task {
 		GinkgoHelper()
 		dt := MustSucceed(f.ConfigureTask(ctx, scanTask, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
 		return dt
 	}
@@ -89,7 +92,7 @@ var _ = Describe("Environment scan", func() {
 		e.Name = "Production"
 		e.Address = addr
 		e.Transport = environment.Transport{Variant: environment.PlaintextTransport{}}
-		e.APIKey = createAPIKey(ctx, key)
+		e.APIKey = new(createAPIKey(ctx, key))
 		return e
 	}
 	store := func(ctx SpecContext, e environment.Environment) environment.Environment {
@@ -224,7 +227,10 @@ var _ = Describe("Environment scan", func() {
 	It("Should leave an environment of another rack unchecked", func(
 		ctx SpecContext,
 	) {
-		r := rack.Rack{Name: "Other", Integrations: []string{environment.Integration}}
+		r := rack.Rack{
+			Name:         "Other",
+			Integrations: []rack.Integration{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -244,7 +250,7 @@ var _ = Describe("Environment scan", func() {
 
 	It("Should check an environment again when it changes", func(ctx SpecContext) {
 		scanTask.Config = toJSON(map[string]any{"rate": 0.001})
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
 		e := create(ctx, closedAddress(), fakeKey)
 		start(ctx)

@@ -7,55 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type label,
-  panel,
-  type ranger,
-  type Synnax,
-  TimeRange,
-  TimeSpan,
-  TimeStamp,
-} from "@synnaxlabs/client";
+import { panel, type Synnax, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
 
 import { dropTemporal, pinClock, runAhead } from "./common/clock";
-import { fitOperator, openOperator, operationsLayout } from "./common/coldflow";
+import {
+  addLabels,
+  fitOperator,
+  labelTests,
+  openOperator,
+  operationsLayout,
+} from "./common/coldflow";
+import { styleStand } from "./common/panels";
 
 export const viewport = { width: 1280, height: 800 };
-
-// A range lists its labels in key order, so fixed keys hold the order on both themes.
-const LABELS = {
-  LOX: { key: "00000001-0000-4000-8000-000000000000", color: "#3B7DDB" },
-  Nominal: { key: "00000002-0000-4000-8000-000000000000", color: "#10B061" },
-  Anomaly: { key: "00000003-0000-4000-8000-000000000000", color: "#DC1360" },
-};
-
-type Label = keyof typeof LABELS;
 
 const CAMPAIGN = "LOX campaign";
 const TEST = "Coldflow 12";
 
-/** The stand's earlier tests, with their labels. */
-const TESTS: ReadonlyArray<readonly [name: string, labels: Label[]]> = [
-  ["Coldflow 9", ["LOX", "Nominal"]],
-  ["Coldflow 10", ["LOX", "Anomaly"]],
-  ["Coldflow 11", ["LOX", "Nominal"]],
-];
-
 /** Ranges starred before the test, so the toolbar lists them under Favorites. */
 const FAVORITES = ["Coldflow 10", "Coldflow 11"];
-
-/** Each TPC panel's icon, and its color when it does not use the theme's. */
-const ICONS: Record<string, { icon: string; color?: string }> = {
-  Automations: { icon: "arc", color: "#A855F7" },
-  Fuel: { icon: "flame", color: "#FF9B42" },
-  Hardware: { icon: "rack" },
-  Operations: { icon: "rocket", color: "#3774D0" },
-  Oxidizer: { icon: "snowflake", color: "#0FA3A3" },
-  Pressurant: { icon: "gas-cylinder", color: "#F4CA25" },
-  Review: { icon: "line-plot", color: "#50C878" },
-};
 
 /** Tabs taken out of the Operations panel, so the pressure plot spans its width. */
 const CLOSED = [
@@ -106,22 +78,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const client = fixtures.connect();
   try {
     const { page } = session;
-    await client.labels.create(
-      Object.entries(LABELS).map(([name, { key, color }]): label.New => ({
-        name,
-        key,
-        color: { type: "fixed", value: color },
-      })),
-    );
-    const label = async (range: ranger.Range, labels: Label[]): Promise<void> =>
-      await range.addLabel(...labels.map((l) => LABELS[l].key));
-    const tests = await Promise.all(
-      TESTS.map(async ([name, labels]) => {
-        const range = await client.ranges.retrieve(name);
-        await label(range, labels);
-        return range;
-      }),
-    );
+    const tests = await labelTests(client);
     const campaign = await client.ranges.create({
       name: CAMPAIGN,
       color: { type: "fixed", value: "#7C5CFF" },
@@ -130,17 +87,9 @@ export default async (session: capture.CaptureSession): Promise<void> => {
         TimeStamp.MAX,
       ),
     });
-    await label(campaign, ["LOX"]);
+    await addLabels(campaign, ["LOX"]);
 
-    for (const { key, name } of await client.panels.retrieve({})) {
-      const look = ICONS[name];
-      if (look == null) continue;
-      const actions = [panel.setIcon({ icon: look.icon })];
-      if (look.color != null)
-        actions.push(panel.setColor({ color: { type: "fixed", value: look.color } }));
-      if (!(await client.panels.dispatch(key, actions)))
-        throw new Error(`the ${name} panel is not cached`);
-    }
+    await styleStand(client);
     for (const [name, type] of CLOSED) await closeTab(client, name, type);
     const layout = await operationsLayout(client);
     for (const [name, beside, location] of MOVES)
@@ -177,7 +126,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       timeRange: new TimeRange(start, TimeStamp.MAX),
       parent: campaign.key,
     });
-    await label(test, ["LOX"]);
+    await addLabels(test, ["LOX"]);
     await session.click(
       diagram.getByRole("button", { name: "Start Sequence" }).first(),
     );

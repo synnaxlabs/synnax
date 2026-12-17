@@ -115,24 +115,22 @@ const renderEditor = async (
 
 /**
  * Renders the editor for a client whose reads of the tasks that use an ICD fail until
- * the test finishes. Returns once the editor logged the failed read.
+ * the test finishes. Returns once a read of the uses failed. The cache retries the read
+ * and reports it only after the retries, so the editor never learns the uses.
  */
 const renderWithoutUses = async (ic: icd.ICD): Promise<void> => {
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  const failed = new Error("uses lookup failed");
+  vi.spyOn(console, "error").mockImplementation(() => {});
   const c = createTestClient();
-  failRequests(
+  const { failed } = failRequests(
     c,
     (target, req) =>
       target === "/icd/retrieve" &&
       icd.retrieveRequestZ.parse(req).includeUses === true,
-    failed,
+    new Error("uses lookup failed"),
   );
   await renderEditor(ic, c, [], undefined, false, false);
   await screen.findByRole("button", { name: "Import" });
-  await waitFor(() =>
-    expect(error).toHaveBeenCalledWith(expect.objectContaining({ cause: failed })),
-  );
+  await waitFor(() => expect(failed()).toBeGreaterThan(0));
 };
 
 const cell = (column: string, row: number): HTMLInputElement =>

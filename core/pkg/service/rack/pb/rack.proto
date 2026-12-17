@@ -37,8 +37,8 @@ message Rack {
   bool embedded = 3;
   // status is the current operational status of the rack.
   optional .service.status.pb.Status status = 4;
-  // integrations is the list of hardware integrations this rack supports (e.g., "ni",
-  // "opc", "labjack"). An empty or nil list means the rack supports no integrations.
+  // integrations is the list of hardware integrations this rack supports. An empty list
+  // means the rack supports no integrations.
   repeated string integrations = 5;
   // version is the version of the Driver that runs the rack, written at each connect.
   // Absent until a Driver reports it.
@@ -61,14 +61,14 @@ message KeySet {
   // in matches a value equal to an element of in.
   KeyList in = 2;
 }
-message StringList {
+message IntegrationList {
   repeated string values = 1;
 }
 
-// StringContains selects arrays by the elements they hold.
-message StringContains {
+// IntegrationContains selects arrays by the elements they hold.
+message IntegrationContains {
   // any matches an array that holds an element of any.
-  StringList any = 1;
+  IntegrationList any = 1;
 }
 message GroupKeyList {
   repeated string values = 1;
@@ -89,7 +89,7 @@ message Where {
   // embedded selects by embedded.
   optional .x.filter.pb.Bool embedded = 6;
   // integrations selects by integrations.
-  optional StringContains integrations = 7;
+  optional IntegrationContains integrations = 7;
   // groups matches the racks in any of the given groups.
   GroupKeyList groups = 8;
   // grouped matches the racks in a group, or in no group when false.

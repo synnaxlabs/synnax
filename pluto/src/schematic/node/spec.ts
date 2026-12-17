@@ -10,12 +10,14 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { theme } from "@synnaxlabs/lyra/theme";
 import type { color, xy } from "@synnaxlabs/x";
-import type { FC } from "react";
+import type { FC, ReactElement } from "react";
 
 import type { Properties } from "@/vis/properties";
 
 export interface FormProps extends Properties.SelectionProps {
   schematicKey?: string;
+  nodeKey?: string;
+  accessories?: ReactElement;
 }
 
 export type NodeProps<Config extends object = object> = {
@@ -72,6 +74,9 @@ export interface Spec<
   colorFallbacks?: ColorFallbacks;
   /** routing is how lines treat the symbol. Defaults to "around". */
   routing?: Routing;
+  /** labelInside is true for a node that can hold its label inside its drawing, as a
+   * tank does. Defaults to false. */
+  labelInside?: boolean;
 }
 
 /**

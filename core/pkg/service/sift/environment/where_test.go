@@ -52,9 +52,9 @@ var _ = Describe("Where", Ordered, func() {
 		})
 		env.CreateRacks(ctx, racks...)
 		for _, d := range v.Records {
-			d.APIKey = apiKey.Base().Key
+			d.APIKey = new(apiKey.Base().Key)
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[environment.Key, environment.Environment]().
+				return gorp.NewCreate[environment.Key, *environment.Environment]().
 					Entry(&d).
 					Exec(ctx, tx)
 			})).To(Succeed())

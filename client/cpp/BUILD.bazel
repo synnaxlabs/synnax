@@ -25,6 +25,7 @@ cc_library(
         "//client/cpp/arc",
         "//client/cpp/auth",
         "//client/cpp/auth/apikey",
+        "//client/cpp/auth/session",
         "//client/cpp/can:client",
         "//client/cpp/can/bus",
         "//client/cpp/certificate",
@@ -101,6 +102,21 @@ cc_test(
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "canceler_test",
+    size = "small",
+    srcs = ["canceler_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":synnax",
+        "//client/cpp/testutil",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )

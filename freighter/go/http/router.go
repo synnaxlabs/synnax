@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	xhttp "github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -62,7 +62,7 @@ var _ config.Config[RouterConfig] = RouterConfig{}
 
 // Validate implements config.Config.
 func (r RouterConfig) Validate() error {
-	v := validate.New("http.router")
+	v := validate.New()
 	v.NotNil("errors", r.Errors)
 	v.Positive("stream_part_size", r.StreamPartSize)
 	v.Positive("request_size_limit", r.RequestSizeLimit)
@@ -84,9 +84,9 @@ func (r RouterConfig) Override(other RouterConfig) RouterConfig {
 	return r
 }
 
-// NewRouter constructs a Router from the given configs. Streams end when life ends or
-// Stop runs. Returns an error if the merged config fails to validate.
-func NewRouter(life context.Context, configs ...RouterConfig) (*Router, error) {
+// NewRouter constructs a Router from the given configs. Returns an error if the merged
+// config fails to validate.
+func NewRouter(configs ...RouterConfig) (*Router, error) {
 	cfg, err := config.New(
 		RouterConfig{
 			StreamWriteDeadline:    10 * time.Second,
@@ -99,26 +99,23 @@ func NewRouter(life context.Context, configs ...RouterConfig) (*Router, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithCancel(life)
 	return &Router{
-		cfg:           cfg,
-		streamCtx:     ctx,
-		cancelStreams: cancel,
-		streamWg:      &sync.WaitGroup{},
-		mux:           http.NewServeMux(),
+		cfg:     cfg,
+		streams: make(chan *stream),
+		ended:   make(chan struct{}),
+		mux:     http.NewServeMux(),
 	}, nil
 }
 
-// Router collects unary and stream servers and serves them as one http.Handler. It
-// also owns the lifecycle of WebSocket streams, which net/http does not track: Stop
-// cancels the streams in flight and waits for them to drain.
+// Router collects unary and stream servers and serves them as one http.Handler. Run
+// owns the WebSocket streams, which net/http does not track.
 type Router struct {
-	cfg RouterConfig
-	// The router cancels streamCtx when its lifetime ends or Stop runs, and waits for
-	// streams to close on streamWg.
-	streamCtx     context.Context
-	cancelStreams context.CancelFunc
-	streamWg      *sync.WaitGroup
+	cfg   RouterConfig
+	guard lifetime.Guard
+	// streams hands each stream that a stream server opens to Run.
+	streams chan *stream
+	// ended closes when Run returns, so that a stream that opens after it fails.
+	ended chan struct{}
 	// transports holds every server registered with the router, and patterns the
 	// method and path of each.
 	transports []freighter.Transport
@@ -131,23 +128,89 @@ var (
 	_ http.Handler        = (*Router)(nil)
 )
 
+// stream is a stream that a stream server hands to Run.
+type stream struct {
+	// run serves the stream until ctx ends or the peer closes it.
+	run func(ctx context.Context)
+	// started receives the func that ends the ctx of run.
+	started chan context.CancelFunc
+	// done closes when run returns.
+	done chan struct{}
+}
+
+var (
+	errRunEnded = errors.Wrap(
+		freighter.ErrStreamClosed,
+		"the router stopped running streams",
+	)
+	errRunNotStarted = errors.Wrap(
+		freighter.ErrStreamClosed,
+		"the request ended before the router ran its stream",
+	)
+)
+
 // ServeHTTP implements http.Handler. It answers a path that no route matches with a
 // 404, and a method that the route does not take with a 405.
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mux.ServeHTTP(w, req)
 }
 
-// Stop ends every open stream and waits for its handler to return. Call it after the
-// net/http server that serves the router stops taking requests, since that server does
-// not track the connections that streams take over.
-func (r *Router) Stop() {
-	r.cancelStreams()
-	r.streamWg.Wait()
+// Run runs each stream that the stream servers of the router open, in its own goroutine
+// on a child of ctx, until ctx ends. A stream that opens before Run starts waits for
+// it. When ctx ends, Run ends every stream, waits for its handler to return, and
+// returns nil. A stream that opens after that fails. Run returns an error when it runs
+// a second time.
+func (r *Router) Run(ctx context.Context) error {
+	if err := r.guard.Begin(); err != nil {
+		return err
+	}
+	defer r.guard.End()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer close(r.ended)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case s := <-r.streams:
+			sCtx, cancel := context.WithCancel(ctx)
+			s.started <- cancel
+			wg.Go(func() {
+				defer close(s.done)
+				defer cancel()
+				s.run(sCtx)
+			})
+		}
+	}
 }
 
-// Context returns a context that ends when the router's lifetime ends or Stop runs.
-// Work that outlives a request can run under it.
-func (r *Router) Context() context.Context { return r.streamCtx }
+// serveStream hands run to Run and returns after run returns. When requestEnded closes
+// first, it ends the ctx of run. It returns an error when Run does not take the stream.
+func (r *Router) serveStream(
+	requestEnded <-chan struct{},
+	run func(ctx context.Context),
+) error {
+	s := &stream{
+		run:     run,
+		started: make(chan context.CancelFunc, 1),
+		done:    make(chan struct{}),
+	}
+	select {
+	case r.streams <- s:
+	case <-r.ended:
+		return errRunEnded
+	case <-requestEnded:
+		return errRunNotStarted
+	}
+	cancel := <-s.started
+	select {
+	case <-s.done:
+	case <-requestEnded:
+		cancel()
+		<-s.done
+	}
+	return nil
+}
 
 // Report implements freighter.Transport. Its "routes" entry lists the method and path
 // of each route, in registration order.
@@ -193,11 +256,10 @@ func (r *Router) NewStreamServer[RQ, RS freighter.Payload](
 		path:                path,
 		errs:                r.cfg.Errors,
 		Instrumentation:     r.cfg.Instrumentation,
-		serverCtx:           r.streamCtx,
+		router:              r,
 		writeDeadline:       r.cfg.StreamWriteDeadline,
 		messageSizeLimit:    r.cfg.StreamMessageSizeLimit,
 		partSize:            r.cfg.StreamPartSize,
-		wg:                  r.streamWg,
 	}
 	r.register(http.MethodGet, path, s)
 	return s
@@ -219,11 +281,11 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 		bodyLimit:          r.cfg.RequestSizeLimit,
 		responseTypes: lo.Map(
 			options.responseEncoders,
-			func(e xhttp.Encoder, _ int) string { return e.ContentType() },
+			func(e Encoder, _ int) string { return e.ContentType() },
 		),
 		contentTypeHeaders: lo.Map(
 			options.responseEncoders,
-			func(e xhttp.Encoder, _ int) []string { return []string{e.ContentType()} },
+			func(e Encoder, _ int) []string { return []string{e.ContentType()} },
 		),
 	}
 	r.register(http.MethodPost, path, us)

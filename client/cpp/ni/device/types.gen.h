@@ -260,6 +260,8 @@ struct Where {
     ::x::filter::Field<::x::filter::String> model;
     /// @brief rack selects by rack.
     ::x::filter::Field<::x::filter::Set<::synnax::rack::Key>> rack;
+    /// @brief chassis selects by chassis.
+    ::x::filter::Field<::x::filter::Set<::synnax::ni::chassis::Key>> chassis;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {

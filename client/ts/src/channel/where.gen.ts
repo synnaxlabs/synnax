@@ -28,7 +28,14 @@ import { node } from "@/node";
 export type Lines = filter.Lines<
   Payload,
   Where,
-  "builtin" | "virtual" | "path" | "groups" | "within" | "grouped"
+  | "builtin"
+  | "virtual"
+  | "path"
+  | "groups"
+  | "within"
+  | "grouped"
+  | "calculated"
+  | "used"
 >;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
@@ -58,7 +65,7 @@ export const matches: (lines: Lines, record: Payload, where?: Where) => boolean 
 export const serverComputed: (lines: Lines, where?: Where) => boolean =
   matcher.serverComputed;
 
-const inputs = {
+const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
   /** name selects by name. */
@@ -71,10 +78,7 @@ const inputs = {
   isIndex: filter.boolInputZ.exactOptional(),
   /** builtin matches the built-in channels, or every other channel when false. */
   builtin: filter.boolInputZ.exactOptional(),
-  /**
-   * virtual matches virtual channels, or every other channel when false. The channel
-   * API counts the output of a calculation as not virtual.
-   */
+  /** virtual matches virtual channels, or every other channel when false. */
   virtual: z.boolean().exactOptional(),
   /**
    * path matches the channels at full paths: the names of the folders from the top,
@@ -89,7 +93,20 @@ const inputs = {
   within: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the channels in a group, or in no group when false. */
   grouped: z.boolean().exactOptional(),
+  /**
+   * calculated matches the channels that calculations write, or every other channel
+   * when false. It counts every calculation, also one that the subject cannot retrieve.
+   */
+  calculated: z.boolean().exactOptional(),
+  /**
+   * used matches channels that a record reads or writes through a stored link, or
+   * channels with no such link when false. Records the caller cannot retrieve count.
+   */
+  used: filter.boolInputZ.exactOptional(),
 };
+type InputsShape = typeof inputsShape;
+interface Inputs extends InputsShape {}
+const inputs: Inputs = inputsShape;
 
 /** WhereInput is a Where that takes a value or a list in place of an operator. */
 export type WhereInput = filter.Input<typeof inputs> & {
@@ -103,6 +120,8 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
   () => whereInputZ,
 );
 
+type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, WhereInput>>;
+
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
  * into a request whose where holds the fields. A field set to undefined throws, since
@@ -110,7 +129,11 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
  */
 export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
   z
-    .strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, ...options })
+    .strictObject<TreeInputShape & Inputs & O>({
+      ...filter.treeInputShape(whereInputZ),
+      ...inputs,
+      ...options,
+    })
     .transform((input) =>
       filter.split(input, [
         "and",
@@ -127,6 +150,8 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "groups",
         "within",
         "grouped",
+        "calculated",
+        "used",
       ]),
     );
 

@@ -18,11 +18,12 @@ import { resource } from "@/resource";
 import { status } from "@/status";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** Identity holds the chassis fields that the scanner owns. */
-export const identityZ = z.object({
+const identityZSchema = z.object({
   /** rack is the key of the rack the chassis is connected to. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** serial is the serial number of the chassis. Empty on simulated hardware. */
@@ -35,10 +36,16 @@ export const identityZ = z.object({
   /** model is the product name of the chassis. */
   model: z.string().min(1, "Model is required"),
 });
+type IdentityZSchema = typeof identityZSchema;
+export interface IdentityZ extends IdentityZSchema {}
+/** Identity holds the chassis fields that the scanner owns. */
+export const identityZ: IdentityZ = identityZSchema;
 export interface Identity extends z.infer<typeof identityZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of chassis. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -79,32 +86,34 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/** StatusDetails identifies the chassis and rack that a status pertains to. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the chassis belongs to. */
   rack: rack.keyZ,
   /** chassis is the key of the chassis. */
   chassis: keyZ,
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails identifies the chassis and rack that a status pertains to. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
-
-/**
- * Cursor is a position in an order of chassis: the sort value and the key of a chassis.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the chassis at the position. */
   key: keyZ,
   /** name is the name of the chassis at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of chassis: the sort value and the key of a chassis.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve chassis. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the chassis that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the chassis. An absent order returns them in no set order. */
@@ -114,10 +123,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve chassis. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** Chassis is an NI chassis that holds device modules. */
-export const chassisZ = z.object({
+const chassisZSchema = z.object({
   /** key uniquely identifies the chassis. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack the chassis is connected to. */
@@ -136,16 +147,22 @@ export const chassisZ = z.object({
   /** status is the current operational status of the chassis. */
   status: statusZ.optional(),
   /** group is the group the chassis sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
+type ChassisZSchema = typeof chassisZSchema;
+export interface ChassisZ extends ChassisZSchema {}
+/** Chassis is an NI chassis that holds device modules. */
+export const chassisZ: ChassisZ = chassisZSchema;
 export interface Chassis extends z.infer<typeof chassisZ> {}
 export interface New extends z.input<typeof chassisZ> {}
-
-/** RetrieveResponse holds the chassis a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** chassis are the chassis the request selects. */
   chassis: chassisZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the chassis a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("ni_chassis");

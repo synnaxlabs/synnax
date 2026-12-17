@@ -12,5 +12,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { Segmented } from "@/schematic/edge/common/segmented";
 import type { Spec } from "@/schematic/edge/spec";
 
-export const spec: Spec<"electric", schematic.ElectricEdgeConfig> =
-  Segmented.createSpec("electric", "Electric signal", { dashed: true });
+export const spec: Spec<"electric", schematic.ElectricEdgeConfig> = {
+  ...Segmented.createSpec("electric", "Electric signal", { dashed: true }),
+  wire: true,
+};

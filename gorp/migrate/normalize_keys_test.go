@@ -171,7 +171,7 @@ var _ = Describe("NormalizeKeys", func() {
 			func(ctx SpecContext) {
 				e := &entryV1{ID: 10, Data: "already new"}
 				Expect(
-					gorp.NewCreate[int32, *entryV1]().Entry(&e).Exec(ctx, db),
+					gorp.NewCreate[int32, *entryV1]().Entry(e).Exec(ctx, db),
 				).To(Succeed())
 
 				table := MustSucceed(
@@ -191,13 +191,43 @@ var _ = Describe("NormalizeKeys", func() {
 		)
 
 		It(
+			"Should not carry a key to a row without one",
+			func(ctx SpecContext) {
+				writeOldFormatEntry(ctx, &entryV1{ID: 5, Data: "keyed"})
+				SetPreV54Row(
+					ctx,
+					kvs,
+					"entryV1",
+					int32(6),
+					map[string]string{"data": "keyless"},
+				)
+
+				table := MustSucceed(
+					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
+						DB:         db,
+						Migrations: []gorp.Migration{normalizeEntryKeys()},
+					}),
+				)
+				Expect(table.Close()).To(Succeed())
+
+				var res []*entryV1
+				Expect(gorp.NewRetrieve[int32, *entryV1]().
+					Entries(&res).Exec(ctx, db)).To(Succeed())
+				Expect(res).To(ConsistOf(
+					&entryV1{ID: 0, Data: "keyless"},
+					&entryV1{ID: 5, Data: "keyed"},
+				))
+			},
+		)
+
+		It(
 			"Should migrate old-format entries while preserving new-format entries",
 			func(ctx SpecContext) {
 				writeOldFormatEntry(ctx, &entryV1{ID: 1, Data: "old"})
 
 				newEntry := &entryV1{ID: 2, Data: "new"}
 				Expect(gorp.NewCreate[int32, *entryV1]().
-					Entry(&newEntry).Exec(ctx, db)).To(Succeed())
+					Entry(newEntry).Exec(ctx, db)).To(Succeed())
 
 				table := MustSucceed(
 					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
@@ -262,7 +292,7 @@ var _ = Describe("NormalizeKeys", func() {
 					}
 					var lifted []*legacyReKeyedEntry
 					for iter.First(); iter.Valid(); iter.Next() {
-						lifted = append(lifted, *iter.Value())
+						lifted = append(lifted, iter.Value())
 					}
 					if err := iter.Close(); err != nil {
 						return err

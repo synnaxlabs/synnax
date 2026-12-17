@@ -169,7 +169,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			router := MustSucceed(http.NewRouter(ctx, http.RouterConfig{
+			router := MustSucceed(http.NewRouter(http.RouterConfig{
 				Errors:                 errors.NewCodec(),
 				StreamMessageSizeLimit: 1 << 10,
 			}))
@@ -190,7 +190,7 @@ var _ = Describe("FramerCodec", func() {
 					received <- nil
 				}
 			})
-			DeferCleanup(router.Stop)
+			StartRun(router.Run)
 			srv := httptest.NewServer(router)
 			DeferCleanup(srv.Close)
 			headers := nethttp.Header{}

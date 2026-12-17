@@ -42,6 +42,7 @@ vi.mock("@synnaxlabs/client", async (importOriginal) => {
         tauri.tokenless.push(params);
         return client.auth.createTokenlessClient(params);
       },
+      redeemInviteWithPassword: async () => ({ token: "sys_token" }),
       createSession: async (_: unknown, proof: unknown) => {
         tauri.proofs.push(proof);
         return { token: "sys_token", session: {} };
@@ -168,6 +169,26 @@ describe("oidc", () => {
     });
   });
 
+  describe("redeemInviteWithPassword", () => {
+    it("should redeem on a CNSA 2.0 Core through the TLS proxy", async () => {
+      runtime.tlsProxy = TLS_PROXY;
+      onTestFinished(() => {
+        runtime.tlsProxy = undefined;
+      });
+      const core = { key: "alpha", host: "localhost", port: 9090, insecure: false };
+      await Core.redeemInviteWithPassword({ ...core, cnsa2: true }, "invite", {
+        username: "ada",
+        password: "secret",
+      });
+      expect(tauri.tokenless[tauri.tokenless.length - 1]).toEqual({
+        host: "localhost",
+        port: 9090,
+        insecure: false,
+        tlsProxy: TLS_PROXY,
+      });
+    });
+  });
+
   describe("authorizeDesktop", () => {
     it("should return the proof without opening a session", async () => {
       const proofs = tauri.proofs.length;
@@ -199,6 +220,18 @@ describe("oidc", () => {
     });
   });
 
+  describe("beginBrowserInvite", () => {
+    it("should keep the invite code for the page the provider returns to", async () => {
+      await Core.beginBrowserInvite("alpha", LOGIN, "syi_code");
+      const pending = JSON.parse(sessionStorage.getItem("synnax-oidc-login") ?? "{}");
+      expect(pending).toMatchObject({
+        purpose: "invite",
+        invite: "syi_code",
+        core: "alpha",
+      });
+    });
+  });
+
   describe("pendingPurpose", () => {
     it("should report no purpose when no login is in progress", () => {
       expect(Core.pendingPurpose()).toBeUndefined();
@@ -209,6 +242,8 @@ describe("oidc", () => {
       expect(Core.pendingPurpose()).toBe("login");
       await Core.beginBrowserLogin("alpha", LOGIN, { subject: "user" });
       expect(Core.pendingPurpose()).toBe("link");
+      await Core.beginBrowserInvite("alpha", LOGIN, "syi_code");
+      expect(Core.pendingPurpose()).toBe("invite");
     });
 
     it("should give no purpose for a saved login that is not valid", () => {
@@ -279,6 +314,19 @@ describe("oidc", () => {
       pending("s", "link");
       window.history.replaceState(null, "", "/?code=abc&state=s");
       expect(Core.completeBrowserLogin()?.purpose).toBe("link");
+    });
+
+    it("should hand back the invite code of an invite", async () => {
+      await Core.beginBrowserInvite("alpha", LOGIN, "syi_code");
+      const { state } = JSON.parse(
+        sessionStorage.getItem("synnax-oidc-login") ?? "{}",
+      ) as { state: string };
+      window.history.replaceState(null, "", `/?code=abc&state=${state}`);
+      expect(Core.completeBrowserLogin()).toMatchObject({
+        purpose: "invite",
+        invite: "syi_code",
+      });
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
     });
 
     it("should reject a redirect for another login", () => {

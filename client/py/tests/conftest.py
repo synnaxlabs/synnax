@@ -23,7 +23,7 @@ from x.strings import random_name
 HOST = os.environ.get("SYNNAX_TEST_HOST", "localhost")
 PORT = int(os.environ.get("SYNNAX_TEST_PORT", "9090"))
 USERNAME = "synnax"
-PASSWORD = "seldon"
+PASSWORD = "synnax-test-password"
 
 # Fixtures that reach the Core. Every other Core fixture depends on one of these.
 CORE_FIXTURES = frozenset(
@@ -88,7 +88,7 @@ def counted_client() -> tuple[sy.Synnax, RetrieveCounter]:
 
 def _connect(proxy: Proxy, **kwargs: Any) -> sy.Synnax:
     return sy.Synnax(
-        host="localhost",
+        host=proxy.host,
         port=proxy.port,
         username=USERNAME,
         password=PASSWORD,

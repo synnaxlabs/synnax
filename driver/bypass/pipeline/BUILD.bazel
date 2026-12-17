@@ -26,6 +26,7 @@ cc_library(
         "//driver/bypass",
         "//driver/control",
         "//driver/pipeline",
+        "//driver/spool",
         "//driver/task",
         "//x/cpp/breaker",
         "//x/cpp/control",
@@ -70,6 +71,17 @@ cc_binary(
     ],
 )
 
+cc_binary(
+    name = "spill_bench",
+    srcs = ["spill_bench.cpp"],
+    deps = [
+        ":pipeline",
+        "//driver/spool",
+        "//x/cpp/uuid",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
 cc_test(
     name = "bypass_test",
     srcs = [
@@ -82,11 +94,14 @@ cc_test(
         "//driver/bypass/pipeline",
         "//driver/pipeline",
         "//driver/pipeline/testutil",
+        "//driver/spool",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
         "//x/cpp/defer",
+        "//x/cpp/fs:file",
         "//x/cpp/sync",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )
@@ -100,8 +115,13 @@ cc_test(
         "//driver/bypass",
         "//driver/bypass/pipeline",
         "//driver/control",
+        "//driver/pipeline",
+        "//driver/spool",
         "//driver/task",
+        "//freighter/cpp:freighter",
+        "//x/cpp/defer",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

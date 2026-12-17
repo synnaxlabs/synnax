@@ -96,15 +96,34 @@ const tuck = (end: diagram.EdgeEndpoint): xy.XY => {
   return { x: end.position.x - d.x * TUCK, y: end.position.y - d.y * TUCK };
 };
 
-/** stubEnd runs out of a handle until it clears the handle's own symbol. */
-const stubEnd = (end: diagram.EdgeEndpoint, own: rect.Rect, stub: number): xy.XY => {
+/** BACK_FACE is how near the face behind it a handle sits on that face, as a share of
+ * its symbol's depth along the way out of the handle. */
+const BACK_FACE = 0.1;
+
+/**
+ * stubEnd runs out of a handle until it clears the handle's own symbol, whose box is
+ * own grown by margin. A handle on the face behind it faces into its own symbol, so it
+ * runs out the stub alone: its line leaves through the symbol's drawing, as an
+ * agitator's neck leaves its mount down through the box that holds its shaft. A handle
+ * inside its symbol, as on an actuator, still runs clear of it.
+ */
+const stubEnd = (
+  end: diagram.EdgeEndpoint,
+  own: rect.Rect,
+  { margin, stub }: Options,
+): xy.XY => {
   const d = OUTWARD[end.orientation];
   const p = end.position;
-  let len = stub;
-  if (d.x > 0) len = Math.max(len, own.right - p.x + 1);
-  if (d.x < 0) len = Math.max(len, p.x - own.left + 1);
-  if (d.y > 0) len = Math.max(len, own.bottom - p.y + 1);
-  if (d.y < 0) len = Math.max(len, p.y - own.top + 1);
+  const [ahead, behind] =
+    d.x > 0
+      ? [own.right - p.x, p.x - own.left]
+      : d.x < 0
+        ? [p.x - own.left, own.right - p.x]
+        : d.y > 0
+          ? [own.bottom - p.y, p.y - own.top]
+          : [p.y - own.top, own.bottom - p.y];
+  const depth = ahead + behind - 2 * margin;
+  const len = behind - margin <= BACK_FACE * depth ? stub : Math.max(stub, ahead + 1);
   return { x: p.x + d.x * len, y: p.y + d.y * len };
 };
 
@@ -555,9 +574,13 @@ const begin = (search: Search, size: number): void => {
   search.heap.clear();
 };
 
+interface Clearance extends rect.Rect {
+  body: box.Box | null;
+}
+
 const routeOne = (
   req: Request,
-  all: rect.Rect[],
+  all: Clearance[],
   opts: Options,
   region: rect.Rect | null,
   placed: Placed[],
@@ -577,12 +600,57 @@ const routeOne = (
     ? s0
     : sCentered
       ? xy.translate(s0, xy.scale(sd, opts.stub))
-      : stubEnd(req.source, own, opts.stub);
+      : stubEnd(req.source, own, opts);
   const t1 = tFree
     ? t0
     : tCentered
       ? xy.translate(t0, xy.scale(td, opts.stub))
-      : stubEnd(req.target, other, opts.stub);
+      : stubEnd(req.target, other, opts);
+  // When the stubs pass each other, searching between them can send a short pipe
+  // backwards around its own valves. Join the ports within their shared clearance.
+  if (
+    !sFree &&
+    !tFree &&
+    !sCentered &&
+    !tCentered &&
+    sd.x === -td.x &&
+    sd.y === -td.y
+  ) {
+    const a = req.source.position;
+    const b = req.target.position;
+    const axis = sd.x !== 0 ? "x" : "y";
+    const across = axis === "x" ? "y" : "x";
+    if (
+      (b[axis] - a[axis]) * sd[axis] >= 0 &&
+      (t1[axis] - s1[axis]) * sd[axis] <= 0 &&
+      Math.abs(a[across] - b[across]) <= NEAR
+    ) {
+      const span = bounds([a, b], 0);
+      const blocks = (r: Clearance): boolean =>
+        overlaps(span, r) &&
+        (r.body == null ||
+          (!box.equals(r.body, req.sourceBox) && !box.equals(r.body, req.targetBox)));
+      if (!all.some(blocks)) return [s0, t0];
+      // A stub that crosses a name would start the search inside it or on the far
+      // side. Stop each stub at the near edge and trim only the margin past a port.
+      const [first, last] = sd[axis] > 0 ? [s1, t1] : [t1, s1];
+      const lo = lowOf(span, axis);
+      const hi = highOf(span, axis);
+      all = all.map((r) => {
+        if (!blocks(r)) return r;
+        const start = lowOf(r, axis);
+        const end = highOf(r, axis);
+        if (start + opts.margin < lo || end - opts.margin > hi) return r;
+        const from = Math.max(start, lo);
+        const to = Math.min(end, hi);
+        first[axis] = Math.min(first[axis], from);
+        last[axis] = Math.max(last[axis], to);
+        return axis === "x"
+          ? { ...r, left: from, right: to }
+          : { ...r, top: from, bottom: to };
+      });
+    }
+  }
   const rects = all.filter(
     (r) =>
       !strictlyInside(r, s1) &&
@@ -794,7 +862,9 @@ const routeOne = (
     path.push({ x: X[i], y: Y[j] });
   }
   path.reverse();
-  return center(simplify([s0, ...path, t0]), {
+  // Keep the grid's tolerance here. A merged lane can sit just off an end, leaving
+  // the path to double back over the stub when the exact end goes back on.
+  return center(simplify([s0, ...path, t0], NEAR), {
     rects,
     horizontal,
     vertical,
@@ -805,7 +875,7 @@ const routeOne = (
 };
 
 /** simplify drops repeated points and points in the middle of a straight run. */
-export const simplify = (points: xy.XY[]): xy.XY[] => {
+export const simplify = (points: xy.XY[], tolerance = EPS): xy.XY[] => {
   const dedup: xy.XY[] = [];
   for (const p of points) {
     const last = dedup[dedup.length - 1];
@@ -818,8 +888,8 @@ export const simplify = (points: xy.XY[]): xy.XY[] => {
       const a = out[out.length - 2];
       const b = out[out.length - 1];
       const collinear =
-        (Math.abs(a.x - b.x) < EPS && Math.abs(b.x - p.x) < EPS) ||
-        (Math.abs(a.y - b.y) < EPS && Math.abs(b.y - p.y) < EPS);
+        (Math.abs(a.x - b.x) <= tolerance && Math.abs(b.x - p.x) <= tolerance) ||
+        (Math.abs(a.y - b.y) <= tolerance && Math.abs(b.y - p.y) <= tolerance);
       if (!collinear) break;
       out.pop();
     }
@@ -832,6 +902,9 @@ export const simplify = (points: xy.XY[]): xy.XY[] => {
 export interface Obstacle {
   key: string;
   box: box.Box;
+  /** body is the frame a drawing belongs to. It defaults to the obstacle itself. A
+   * name or support has no frame and passes null so even an attached line avoids it. */
+  body?: box.Box | null;
 }
 
 /** Kept is a routed path that a later pass may reuse. */
@@ -847,7 +920,7 @@ interface Kept {
  * lines a change touches. */
 export interface Cache {
   paths: Map<string, Kept>;
-  rects: Map<string, rect.Rect>;
+  rects: Map<string, Clearance>;
   fixed: Map<string, Fixed>;
   /** owed holds kept lines that might get better: lines a budget kept, or kept lines
    * beside a line that moved off. */
@@ -870,7 +943,8 @@ export const owes = (cache: Cache): boolean => cache.owed.size > 0;
  * count as unmoved. */
 const DRIFT = 0.75;
 
-const sameRect = (a: rect.Rect, b: rect.Rect): boolean =>
+const sameRect = (a: Clearance, b: Clearance): boolean =>
+  (a.body == null) === (b.body == null) &&
   Math.abs(a.left - b.left) < DRIFT &&
   Math.abs(a.right - b.right) < DRIFT &&
   Math.abs(a.top - b.top) < DRIFT &&
@@ -970,8 +1044,9 @@ export const route = ({
   cache = createCache(),
   budget = Infinity,
 }: Params): Map<string, xy.XY[]> => {
-  const rects = new Map<string, rect.Rect>();
-  for (const o of obstacles) rects.set(o.key, rect.construct(o.box, opts.margin));
+  const rects = new Map<string, Clearance>();
+  for (const { key, box: b, body = b } of obstacles)
+    rects.set(key, { ...rect.construct(b, opts.margin), body });
   // A path must leave what arrives on it, and may get better where something leaves.
   const taken: rect.Rect[] = [];
   const freed: rect.Rect[] = [];
@@ -986,7 +1061,8 @@ export const route = ({
   const lines = new Map(fixed.map((f) => [f.key, f]));
   for (const [key, f] of lines) {
     const prev = cache.fixed.get(key);
-    if (prev != null && !changed(prev.points, f.points)) continue;
+    if (prev != null && prev.width === f.width && !changed(prev.points, f.points))
+      continue;
     taken.push(...runsOf(f.points, reach(f.width)));
     if (prev != null) freed.push(...runsOf(prev.points, reach(prev.width)));
   }

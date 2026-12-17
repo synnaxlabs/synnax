@@ -165,7 +165,7 @@ func (u RawValue) Type() RawValueType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u RawValue) Validate() error {
-	v := validate.New("RawValue")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -316,7 +316,7 @@ func (u Transport) Type() TransportType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Transport) Validate() error {
-	v := validate.New("Transport")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -363,7 +363,7 @@ func (c *CANIdentifier) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CANIdentifier) Validate() error {
-	v := validate.New("CANIdentifier")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(c.Transport.Validate(), "transport") })
 	return v.Error()
 }
@@ -381,7 +381,7 @@ func (FieldIdentifier) isIdentifierVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FieldIdentifier) Validate() error {
-	v := validate.New("FieldIdentifier")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(f.Value.Validate(), "value") })
 	return v.Error()
 }
@@ -474,7 +474,7 @@ func (u Identifier) Type() IdentifierType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Identifier) Validate() error {
-	v := validate.New("Identifier")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case CANIdentifier:
@@ -517,7 +517,7 @@ func (b *BinaryBaseField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BinaryBaseField) Validate() error {
-	v := validate.New("BinaryBaseField")
+	v := validate.New()
 	v.Ternaryf("byte_order", !b.ByteOrder.IsValid(), "invalid byte_order: %v", b.ByteOrder)
 	v.GreaterThanEq("bit_length", b.BitLength, 1)
 	v.LessThanEq("bit_length", b.BitLength, 64)
@@ -561,7 +561,7 @@ func (f *FloatBinaryField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FloatBinaryField) Validate() error {
-	v := validate.New("FloatBinaryField")
+	v := validate.New()
 	v.Exec(f.BinaryBaseField.Validate)
 	return v.Error()
 }
@@ -584,7 +584,7 @@ func (i *IntegerBinaryField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i IntegerBinaryField) Validate() error {
-	v := validate.New("IntegerBinaryField")
+	v := validate.New()
 	v.Exec(i.BinaryBaseField.Validate)
 	return v.Error()
 }
@@ -607,7 +607,7 @@ func (u *UnsignedBinaryField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UnsignedBinaryField) Validate() error {
-	v := validate.New("UnsignedBinaryField")
+	v := validate.New()
 	v.Exec(u.BinaryBaseField.Validate)
 	return v.Error()
 }
@@ -719,7 +719,7 @@ func (u BinaryField) Kind() BinaryFieldType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u BinaryField) Validate() error {
-	v := validate.New("BinaryField")
+	v := validate.New()
 	v.Ternary("kind", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case FloatBinaryField:
@@ -778,7 +778,7 @@ func (t *TextBaseField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TextBaseField) Validate() error {
-	v := validate.New("TextBaseField")
+	v := validate.New()
 	v.Exec(t.BaseField.Validate)
 	return v.Error()
 }
@@ -815,7 +815,7 @@ func (d *DelimitedTextField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DelimitedTextField) Validate() error {
-	v := validate.New("DelimitedTextField")
+	v := validate.New()
 	v.Exec(d.TextBaseField.Validate)
 	return v.Error()
 }
@@ -837,7 +837,7 @@ func (t *TaggedTextField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TaggedTextField) Validate() error {
-	v := validate.New("TaggedTextField")
+	v := validate.New()
 	v.Exec(t.TextBaseField.Validate)
 	return v.Error()
 }
@@ -932,7 +932,7 @@ func (u TextField) Encoding() TextFieldType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u TextField) Validate() error {
-	v := validate.New("TextField")
+	v := validate.New()
 	v.Ternary("encoding", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case DelimitedTextField:
@@ -1084,7 +1084,7 @@ func (u TimestampDefault) Type() TimestampDefaultType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u TimestampDefault) Validate() error {
-	v := validate.New("TimestampDefault")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -1205,7 +1205,7 @@ func (u UUIDDefault) Type() UUIDDefaultType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u UUIDDefault) Validate() error {
-	v := validate.New("UUIDDefault")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -1233,7 +1233,7 @@ type States struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s States) Validate() error {
-	v := validate.New("States")
+	v := validate.New()
 	v.Unique("words", "text", len(s.Words), func(i int) any { return s.Words[i].Text })
 	return v.Error()
 }
@@ -1264,7 +1264,7 @@ func (f *FloatJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FloatJSONField) Validate() error {
-	v := validate.New("FloatJSONField")
+	v := validate.New()
 	v.Exec(f.JSONBaseField.Validate)
 	if f.States != nil {
 		v.Exec(func() error { return validate.PathedError(f.States.Validate(), "states") })
@@ -1293,7 +1293,7 @@ func (i *IntegerJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i IntegerJSONField) Validate() error {
-	v := validate.New("IntegerJSONField")
+	v := validate.New()
 	v.Exec(i.JSONBaseField.Validate)
 	if i.States != nil {
 		v.Exec(func() error { return validate.PathedError(i.States.Validate(), "states") })
@@ -1322,7 +1322,7 @@ func (u *UnsignedJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UnsignedJSONField) Validate() error {
-	v := validate.New("UnsignedJSONField")
+	v := validate.New()
 	v.Exec(u.JSONBaseField.Validate)
 	if u.States != nil {
 		v.Exec(func() error { return validate.PathedError(u.States.Validate(), "states") })
@@ -1349,7 +1349,7 @@ func (s *StringJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StringJSONField) Validate() error {
-	v := validate.New("StringJSONField")
+	v := validate.New()
 	v.Exec(s.JSONBaseField.Validate)
 	return v.Error()
 }
@@ -1373,7 +1373,7 @@ func (b *BooleanJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BooleanJSONField) Validate() error {
-	v := validate.New("BooleanJSONField")
+	v := validate.New()
 	v.Exec(b.JSONBaseField.Validate)
 	if b.States != nil {
 		v.Exec(func() error { return validate.PathedError(b.States.Validate(), "states") })
@@ -1400,7 +1400,7 @@ func (t *TimestampJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TimestampJSONField) Validate() error {
-	v := validate.New("TimestampJSONField")
+	v := validate.New()
 	v.Ternaryf("time_format", !t.TimeFormat.IsValid(), "invalid time_format: %v", t.TimeFormat)
 	v.Exec(t.JSONBaseField.Validate)
 	if t.Default != nil {
@@ -1427,7 +1427,7 @@ func (j *JSONJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (j JSONJSONField) Validate() error {
-	v := validate.New("JSONJSONField")
+	v := validate.New()
 	v.Exec(j.JSONBaseField.Validate)
 	return v.Error()
 }
@@ -1449,7 +1449,7 @@ func (u *UUIDJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UUIDJSONField) Validate() error {
-	v := validate.New("UUIDJSONField")
+	v := validate.New()
 	v.Exec(u.JSONBaseField.Validate)
 	if u.Default != nil {
 		v.Exec(func() error { return validate.PathedError(u.Default.Validate(), "default") })
@@ -1475,7 +1475,7 @@ func (b *BytesJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BytesJSONField) Validate() error {
-	v := validate.New("BytesJSONField")
+	v := validate.New()
 	v.Exec(b.JSONBaseField.Validate)
 	return v.Error()
 }
@@ -1689,7 +1689,7 @@ func (u JSONField) Type() payload.Kind {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u JSONField) Validate() error {
-	v := validate.New("JSONField")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case FloatJSONField:
@@ -2005,7 +2005,7 @@ func (u JSONMatch) Type() JSONMatchType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u JSONMatch) Validate() error {
-	v := validate.New("JSONMatch")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -2076,7 +2076,7 @@ func (BinaryPayload) isPayloadVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BinaryPayload) Validate() error {
-	v := validate.New("BinaryPayload")
+	v := validate.New()
 	if b.Identifier != nil {
 		v.Exec(func() error { return validate.PathedError(b.Identifier.Validate(), "identifier") })
 	}
@@ -2107,7 +2107,7 @@ func (t *TextPayload) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TextPayload) Validate() error {
-	v := validate.New("TextPayload")
+	v := validate.New()
 	v.NotEmptyString("delimiter", t.Delimiter)
 	for i := range t.Fields {
 		v.Exec(func() error { return validate.PathedError(t.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
@@ -2129,7 +2129,7 @@ func (JSONPayload) isPayloadVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (j JSONPayload) Validate() error {
-	v := validate.New("JSONPayload")
+	v := validate.New()
 	if j.Match != nil {
 		v.Exec(func() error { return validate.PathedError(j.Match.Validate(), "match") })
 	}
@@ -2244,7 +2244,7 @@ func (u Payload) Format() payload.Format {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Payload) Validate() error {
-	v := validate.New("Payload")
+	v := validate.New()
 	v.Ternary("format", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case BinaryPayload:
@@ -2273,7 +2273,7 @@ type Message struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m Message) Validate() error {
-	v := validate.New("Message")
+	v := validate.New()
 	v.NotEmptyString("name", m.Name)
 	v.Exec(func() error { return validate.PathedError(m.Payload.Validate(), "payload") })
 	return v.Error()
@@ -2339,7 +2339,7 @@ func (c *Checksum) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Checksum) Validate() error {
-	v := validate.New("Checksum")
+	v := validate.New()
 	v.Ternaryf("algorithm", !c.Algorithm.IsValid(), "invalid algorithm: %v", c.Algorithm)
 	v.Ternaryf("byte_order", !c.ByteOrder.IsValid(), "invalid byte_order: %v", c.ByteOrder)
 	return v.Error()
@@ -2409,7 +2409,7 @@ func (d *DelimitedFraming) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DelimitedFraming) Validate() error {
-	v := validate.New("DelimitedFraming")
+	v := validate.New()
 	v.NotEmptyString("delimiter", d.Delimiter)
 	return v.Error()
 }
@@ -2430,7 +2430,7 @@ func (f *FixedFraming) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FixedFraming) Validate() error {
-	v := validate.New("FixedFraming")
+	v := validate.New()
 	v.GreaterThanEq("length", f.Length, 1)
 	v.LessThanEq("length", f.Length, 65536)
 	return v.Error()
@@ -2470,7 +2470,7 @@ func (s *SyncFraming) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SyncFraming) Validate() error {
-	v := validate.New("SyncFraming")
+	v := validate.New()
 	v.Ternaryf("length_size", !s.LengthSize.IsValid(), "invalid length_size: %v", s.LengthSize)
 	v.Ternaryf("byte_order", !s.ByteOrder.IsValid(), "invalid byte_order: %v", s.ByteOrder)
 	v.MinBytes("sync", s.Sync, 1)
@@ -2634,7 +2634,7 @@ func (u Framing) Type() FramingType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Framing) Validate() error {
-	v := validate.New("Framing")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case DelimitedFraming:
@@ -2667,7 +2667,7 @@ type ICD struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (ic ICD) Validate() error {
-	v := validate.New("ICD")
+	v := validate.New()
 	v.NotEmptyString("name", ic.Name)
 	for i := range ic.Messages {
 		v.Exec(func() error { return validate.PathedError(ic.Messages[i].Validate(), "messages", strconv.Itoa(i)) })
@@ -2978,7 +2978,7 @@ func (u WriteValue) Type() payload.Kind {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteValue) Validate() error {
-	v := validate.New("WriteValue")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -3030,7 +3030,7 @@ func (ValueWriteBinding) isWriteBindingVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValueWriteBinding) Validate() error {
-	v := validate.New("ValueWriteBinding")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(va.Value.Validate(), "value") })
 	return v.Error()
 }
@@ -3122,7 +3122,7 @@ func (u WriteBinding) Type() WriteBindingType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteBinding) Validate() error {
-	v := validate.New("WriteBinding")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case ValueWriteBinding:
@@ -3168,7 +3168,7 @@ type WriteMessage struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteMessage) Validate() error {
-	v := validate.New("WriteMessage")
+	v := validate.New()
 	for i := range w.Bindings {
 		v.Exec(func() error { return validate.PathedError(w.Bindings[i].Validate(), "bindings", strconv.Itoa(i)) })
 	}

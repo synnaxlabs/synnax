@@ -7,17 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/schematic/node/vessels/tank/Form.css";
+
 import type { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { deep, primitive } from "@synnaxlabs/x";
+import { Text } from "@synnaxlabs/lyra/text";
+import { bounds, deep, type location, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { CSS } from "@/css";
+import { useHasCoil } from "@/schematic/assembly/coilHosts";
+import { COIL_MIN_HEIGHT, coilMinWidth } from "@/schematic/assembly/geometry";
+import { Ends } from "@/schematic/ends";
 import { Border } from "@/schematic/node/common/border";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
@@ -44,14 +52,12 @@ const BoxBorderRadiusNumeric = ({
 
 const BoxBorderRadiusInput = Component.renderProp(BoxBorderRadiusNumeric);
 
-/** SHAPES holds the name the Console shows for each shape of a vessel. */
 const SHAPES: Record<schematic.VesselShape, string> = {
   vertical: "Vertical",
   horizontal: "Horizontal",
   sphere: "Sphere",
 };
 
-/** HEADS holds the name the Console shows for each head of a vessel. */
 const HEADS: Record<schematic.VesselHeads, string> = {
   flat: "Flat",
   dished: "Dished",
@@ -59,7 +65,6 @@ const HEADS: Record<schematic.VesselHeads, string> = {
   cone: "Cone",
 };
 
-/** SUPPORTS holds the name the Console shows for each support of a vessel. */
 const SUPPORTS: Record<schematic.VesselSupports, string> = {
   legs: "Legs",
   skirt: "Skirt",
@@ -203,6 +208,77 @@ const VesselFields = (): ReactElement => {
   );
 };
 
+/** EDGES holds the name the Console shows for each side a nozzle leaves from, in the
+ * order the nozzles list. */
+const EDGES: Record<location.Outer, string> = {
+  top: "Top",
+  bottom: "Bottom",
+  left: "Left",
+  right: "Right",
+};
+
+const EDGE_ORDER = Object.keys(EDGES) as location.Outer[];
+
+/** nameOf returns the name the Console shows for a nozzle: its side and how far along
+ * the side it sits. */
+const nameOf = ({ edge, at }: schematic.Nozzle): string =>
+  `${EDGES[edge]} ${Math.round(at * 100)}%`;
+
+interface NozzleFieldProps {
+  nozzleKey: string;
+}
+
+/**
+ * NozzleField edits one nozzle: how a pipe joins it, and whether a blind flange keeps
+ * it when no pipe holds it. A nozzle that is not blind leaves when no pipe holds it.
+ */
+const NozzleField = ({ nozzleKey }: NozzleFieldProps): ReactElement | null => {
+  const { set } = Base.useContext();
+  const nozzles = Base.useFieldValue(path.nozzles, { optional: true });
+  const nozzle = nozzles?.[nozzleKey];
+  if (nozzle == null) return null;
+  // A change sets this nozzle alone, so it keeps a nozzle another editor adds.
+  const change = (next: Partial<schematic.Nozzle>): void =>
+    set(path.nozzles[nozzleKey], { ...nozzle, ...next });
+  return (
+    <Input.Item label={nameOf(nozzle)} align="start" padHelpText={false}>
+      <Flex.Box x align="center" gap="small">
+        <Ends.Select
+          className={CSS.BE("tank-form", "ends")}
+          value={nozzle.ends}
+          inherits
+          inherited="Tank default"
+          onChange={(ends) => change({ ends })}
+        />
+        <Text.Text level="small" color={9}>
+          Blind
+        </Text.Text>
+        <Input.Switch value={nozzle.blind} onChange={(blind) => change({ blind })} />
+      </Flex.Box>
+    </Input.Item>
+  );
+};
+
+/** NozzlesSection lists the nozzles a tank places, by side and then along it. A tank
+ * that places none draws its default points, which hold nothing to edit. */
+const NozzlesSection = (): ReactElement | null => {
+  const nozzles = Base.useFieldValue(path.nozzles, { optional: true });
+  const keys = Object.entries(nozzles ?? {})
+    .sort(
+      ([, a], [, b]) =>
+        EDGE_ORDER.indexOf(a.edge) - EDGE_ORDER.indexOf(b.edge) || a.at - b.at,
+    )
+    .map(([key]) => key);
+  if (keys.length === 0) return null;
+  return (
+    <Base.Section title="Nozzles">
+      {keys.map((key) => (
+        <NozzleField key={key} nozzleKey={key} />
+      ))}
+    </Base.Section>
+  );
+};
+
 export interface TankFormProps extends NodeFormProps {
   showBorderRadius?: boolean;
   showStrokeWidth?: boolean;
@@ -240,12 +316,27 @@ const FillForm = (): ReactElement => {
 };
 
 export const TankForm = ({
+  nodeKey,
+  accessories,
   tab,
   onTabChange,
   showBorderRadius = false,
   showStrokeWidth = false,
   showFillTab = false,
 }: TankFormProps): ReactElement => {
+  const hasCoil = useHasCoil(nodeKey);
+  const shape = Base.useFieldValue(path.shape, { optional: true }) ?? undefined;
+  const sizeProps = (lower: number) =>
+    hasCoil
+      ? {
+          ...Form.DIMENSIONS_INPUT_PROPS,
+          bounds: {
+            ...bounds.construct(Form.DIMENSIONS_INPUT_PROPS.bounds ?? bounds.INFINITE),
+            lower,
+          },
+        }
+      : Form.DIMENSIONS_INPUT_PROPS;
+  const jacket = Base.useFieldValue(path.jacketCoverage, { optional: true }) != null;
   const label = (
     <Base.Section title="Label">
       <Label.Form path={path.label} />
@@ -262,23 +353,39 @@ export const TankForm = ({
             {BoxBorderRadiusInput}
           </Base.Field>
         ) : (
-          <VesselFields />
+          !jacket && <VesselFields />
         )}
         {showStrokeWidth && <Form.StrokeWidthField />}
         {!showBorderRadius && <Form.EndsField />}
       </Base.Section>
-      <Base.Section title="Dimensions">
-        <Base.NumericField
-          path={path.dimensions.width}
-          label="Width"
-          inputProps={Form.DIMENSIONS_INPUT_PROPS}
-        />
-        <Base.NumericField
-          path={path.dimensions.height}
-          label="Height"
-          inputProps={Form.DIMENSIONS_INPUT_PROPS}
-        />
-      </Base.Section>
+      {jacket ? (
+        <Base.Section title="Jacket">
+          <Base.NumericField
+            path={path.jacketCoverage}
+            label="Coverage"
+            inputProps={{
+              bounds: { lower: 10, upper: 100 },
+              endContent: "%",
+              integer: true,
+            }}
+          />
+        </Base.Section>
+      ) : (
+        <Base.Section title="Dimensions">
+          <Base.NumericField
+            path={path.dimensions.width}
+            label="Width"
+            inputProps={sizeProps(coilMinWidth(shape))}
+          />
+          <Base.NumericField
+            path={path.dimensions.height}
+            label="Height"
+            inputProps={sizeProps(COIL_MIN_HEIGHT)}
+          />
+        </Base.Section>
+      )}
+      {showFillTab && !jacket && accessories}
+      {!showBorderRadius && <NozzlesSection />}
     </>
   );
   if (!showFillTab)

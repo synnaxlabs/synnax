@@ -28,7 +28,7 @@ import (
 // Writer creates, changes, and deletes certificates.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Certificate]
+	table      *gorp.Table[Key, *Certificate]
 	now        func() telem.TimeStamp
 	secrets    secret.Writer
 	statuses   status.Writer
@@ -51,7 +51,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // The commit carries a create action that holds the certificate.
 func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) error {
 	if c.Variant == nil {
-		v := validate.New("certificate")
+		v := validate.New()
 		v.Ternary("source", true, "required")
 		return v.Error()
 	}
@@ -89,23 +89,23 @@ func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) e
 func (w Writer) Refresh(ctx context.Context, key Key, details Details) error {
 	var prev, next Certificate
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Certificate](key)).
-		ChangeErr(func(_ gorp.Context, c Certificate) (Certificate, error) {
+		Where(gorp.MatchKeys[Key, *Certificate](key)).
+		ChangeErr(func(_ gorp.Context, c *Certificate) (*Certificate, error) {
 			file, ok := c.Variant.(FileCertificate)
 			if !ok {
-				v := validate.New("refresh")
+				v := validate.New()
 				v.Ternaryf(
 					"key",
 					true,
 					"certificate %q is stored, so the Core reads its details",
 					c.Base().Name,
 				)
-				return Certificate{}, v.Error()
+				return nil, v.Error()
 			}
-			prev = c
+			prev = *c
 			file.Details = &details
 			next = Certificate{Variant: file}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -115,7 +115,7 @@ func (w Writer) Refresh(ctx context.Context, key Key, details Details) error {
 }
 
 func checkFile(f FileCertificate, privateKey []byte) error {
-	v := validate.New("certificate")
+	v := validate.New()
 	v.NotEmptyString("path", f.Path)
 	if f.PrivateKeyFile != nil {
 		secret.ValidateFilename(v, "private_key_file", *f.PrivateKeyFile)
@@ -204,18 +204,18 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	)
 	broadcast := slices.Clone(acts)
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Certificate](key)).
-		ChangeErr(func(_ gorp.Context, c Certificate) (Certificate, error) {
+		Where(gorp.MatchKeys[Key, *Certificate](key)).
+		ChangeErr(func(_ gorp.Context, c *Certificate) (*Certificate, error) {
 			var err error
-			prev, next, added = c, c, nil
+			prev, next, added = *c, *c, nil
 			for i, a := range acts {
 				if next, err = Reduce(next, a); err != nil {
-					return Certificate{}, err
+					return nil, err
 				}
 				if a.Type == ActionTypeReplacePem {
 					s, ok := next.Variant.(StoredCertificate)
 					if !ok {
-						return Certificate{}, errors.Newf(
+						return nil, errors.Newf(
 							"cannot replace the PEM of a %T certificate",
 							next.Variant,
 						)
@@ -227,9 +227,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				}
 			}
 			if err = next.Validate(); err != nil {
-				return Certificate{}, err
+				return nil, err
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
@@ -261,14 +261,13 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // private keys, and their expiry statuses. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	var certs []Certificate
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Certificate](keys...)).
-		Entries(&certs).
+	if err := gorp.BindValues(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Certificate](keys...)), &certs).
 		Exec(ctx, w.tx); errors.Skip(err, query.ErrNotFound) != nil {
 		return err
 	}
 	if err := w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Certificate](keys...)).
+		Where(gorp.MatchKeys[Key, *Certificate](keys...)).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}

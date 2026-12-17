@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"slices"
 	"time"
 
@@ -106,10 +107,10 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		)
 	}
 	skipZ := func(k cesium.ChannelKey) bool { return k == z }
-	closeWriters := func(ws ...*cesium.Writer) {
+	closeWriters := func(ctx context.Context, ws ...*cesium.Writer) {
 		GinkgoHelper()
 		for _, w := range ws {
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 	}
 
@@ -132,7 +133,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			func(ctx SpecContext) {
 				Expect(mustCommit(ctx, b)).To(Equal(6*telem.SecondTS + 1))
 				Expect(mustCommit(ctx, a)).To(Equal(2*telem.SecondTS + 1))
-				closeWriters(a, b)
+				closeWriters(ctx, a, b)
 				Expect(between(ctx, d, 1, 3)).To(Equal([]int64{101, 102}))
 				Expect(between(ctx, d, 3, 5)).To(BeEmpty())
 				Expect(between(ctx, d, 5, 7)).To(Equal([]int64{105, 106}))
@@ -144,7 +145,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				Expect(mustCommit(ctx, a)).To(Equal(2*telem.SecondTS + 1))
 				Expect(between(ctx, d, 1, 3)).To(Equal([]int64{101, 102}))
 				Expect(between(ctx, d, 3, 7)).To(BeEmpty())
-				closeWriters(a, b)
+				closeWriters(ctx, a, b)
 			},
 		)
 
@@ -154,7 +155,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				Expect(mustCommit(ctx, b)).To(Equal(6*telem.SecondTS + 1))
 				mustWrite(ctx, a, dataOf(103))
 				Expect(mustCommit(ctx, a)).To(Equal(3*telem.SecondTS + 1))
-				closeWriters(a, b)
+				closeWriters(ctx, a, b)
 				Expect(between(ctx, d, 3, 4)).To(Equal([]int64{103}))
 				Expect(between(ctx, d, 4, 5)).To(BeEmpty())
 				Expect(between(ctx, d, 5, 7)).To(Equal([]int64{105, 106}))
@@ -167,7 +168,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				mustWrite(ctx, a, dataOf(103))
 				Expect(mustCommit(ctx, b)).To(Equal(6*telem.SecondTS + 1))
 				Expect(mustCommit(ctx, a)).To(Equal(3*telem.SecondTS + 1))
-				closeWriters(a, b)
+				closeWriters(ctx, a, b)
 				Expect(
 					values(ctx, d, telem.TimeRangeMax),
 				).To(Equal([]int64{101, 102, 103, 105, 106}))
@@ -218,7 +219,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				writeIndex(ctx)
 				Expect(mustCommit(ctx, a)).To(Equal(12*telem.SecondTS + 1))
 				MustSucceed2(b.Commit(ctx, nil))
-				closeWriters(a, b)
+				closeWriters(ctx, a, b)
 				Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{111, 112}))
 				Expect(errs).ToNot(Receive())
 			},
@@ -232,7 +233,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				b = open(ctx, 15*telem.SecondTS, false, d)
 				mustWrite(ctx, b, dataOf(115))
 				Expect(errs).To(Receive(MatchError(domain.ErrRangeNotFound)))
-				closeWriters(a, b)
+				closeWriters(ctx, a, b)
 				Expect(errs).ToNot(Receive())
 			},
 		)
@@ -251,7 +252,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 					MatchError(index.ErrDiscontinuous),
 					MatchError(ContainSubstring((11 * telem.SecondTS).String())),
 				)))
-				closeWriters(a, b)
+				closeWriters(ctx, a, b)
 				Expect(between(ctx, d, 11, 13)).To(Equal([]int64{111, 112}))
 				Expect(errs).ToNot(Receive())
 			},
@@ -264,7 +265,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				writeBoth(ctx)
 				Expect(mustCommit(ctx, a)).To(Equal(12*telem.SecondTS + 1))
 				Expect(mustCommit(ctx, b)).To(Equal(15*telem.SecondTS + 1))
-				closeWriters(a, b)
+				closeWriters(ctx, a, b)
 				Expect(between(ctx, d, 11, 13)).To(Equal([]int64{111, 112}))
 				Expect(between(ctx, d, 13, 15)).To(BeEmpty())
 				Expect(between(ctx, d, 15, 16)).To(Equal([]int64{115}))
@@ -293,7 +294,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				if !autoCommit {
 					Expect(mustCommit(ctx, a)).To(Equal(4*telem.SecondTS + 1))
 				}
-				closeWriters(a, b)
+				closeWriters(ctx, a, b)
 				Expect(between(ctx, y, 1, 2)).To(Equal([]int64{1}))
 				Expect(between(ctx, y, 2, 4)).To(BeEmpty())
 				Expect(between(ctx, y, 4, 5)).To(Equal([]int64{4}))
@@ -336,7 +337,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			end, skipped := MustSucceed2(w1.Commit(ctx, skipFor(w1)))
 			Expect(end).To(Equal(3*telem.SecondTS + 1))
 			Expect(skipped).To(BeFalse())
-			closeWriters(w0, w1)
+			closeWriters(ctx, w0, w1)
 			Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{1, 3}))
 		},
 	)
@@ -371,7 +372,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			gate.open()
 			Eventually(restarted).Should(BeClosed())
 			Eventually(wrote).Should(BeClosed())
-			closeWriters(a, b)
+			closeWriters(ctx, a, b)
 		},
 		// Each data commit then opens a new file, where the gate holds it.
 		Entry("while it commits the data", cesium.WithFileSizeCap(8*telem.Byte)),
@@ -391,9 +392,9 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			mustWrite(ctx, a, indexed(y, 1))
 			mustWrite(ctx, b, indexed(z, 2, 3))
 			mustWrite(ctx, a, indexed(y, 4))
-			closeWriters(a, b)
+			closeWriters(ctx, a, b)
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db = mustOpenDBOnFS(ctx, fsys)
 			Expect(values(ctx, y, telem.TimeRangeMax)).To(Equal([]int64{1}))
 			Expect(between(ctx, y, 1, 2)).To(Equal([]int64{1}))
@@ -431,7 +432,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				mustWrite(ctx, a, dataOf(104))
 				mustCommit(ctx, a)
 				mustCommit(ctx, b)
-				closeWriters(a, b)
+				closeWriters(ctx, a, b)
 				Expect(between(ctx, d, 1, 5)).To(Equal([]int64{101, 102, 203, 104}))
 			},
 		)
@@ -444,7 +445,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				mustWrite(ctx, a, dataOf(103))
 				mustCommit(ctx, a)
 				mustCommit(ctx, c)
-				closeWriters(a, b, c)
+				closeWriters(ctx, a, b, c)
 				Expect(between(ctx, d, 1, 4)).To(Equal([]int64{101, 202, 103}))
 			},
 		)
@@ -465,7 +466,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			mustWrite(ctx, a, dataOf(103))
 			mustCommit(ctx, b)
 			mustCommit(ctx, a)
-			closeWriters(a, b, c)
+			closeWriters(ctx, a, b, c)
 			Expect(between(ctx, d, 1, 4)).To(Equal([]int64{101, 202, 103}))
 		},
 	)
@@ -485,7 +486,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			mustWrite(ctx, b, indexed(d, 5, 6))
 			Expect(between(ctx, idx, 5, 7)).To(BeEmpty())
 			Expect(mustCommit(ctx, b)).To(Equal(6*telem.SecondTS + 1))
-			closeWriters(a, b)
+			closeWriters(ctx, a, b)
 			Expect(between(ctx, idx, 5, 7)).To(Equal([]int64{
 				int64(5 * telem.SecondTS),
 				int64(6 * telem.SecondTS),
@@ -512,7 +513,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			mustWrite(ctx, b, indexed(d, at))
 			Expect(values(ctx, idx, telem.TimeRangeMax)).To(BeEmpty())
 			Expect(mustCommit(ctx, b)).To(Equal(at*telem.SecondTS + 1))
-			closeWriters(a, b)
+			closeWriters(ctx, a, b)
 			Expect(values(ctx, idx, telem.TimeRangeMax)).
 				To(Equal([]int64{int64(at * telem.SecondTS)}))
 			Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{int64(at)}))
@@ -540,8 +541,8 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			Expect(b.Write(ctx, indexed(d, 5), nil)).
 				Error().To(MatchError(index.ErrDiscontinuous))
 			Expect(b.Commit(ctx, nil)).Error().To(MatchError(index.ErrDiscontinuous))
-			Expect(b.Close()).To(MatchError(index.ErrDiscontinuous))
-			Expect(a.Close()).To(Succeed())
+			Expect(b.Close(ctx)).To(MatchError(index.ErrDiscontinuous))
+			Expect(a.Close(ctx)).To(Succeed())
 			Expect(values(ctx, idx, telem.TimeRangeMax)).To(BeEmpty())
 			Expect(values(ctx, d, telem.TimeRangeMax)).To(BeEmpty())
 			Expect(errs).ToNot(Receive())
@@ -566,7 +567,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 					Expect(skipped).To(BeTrue())
 					mustWrite(ctx, w, yz(4))
 					Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
-					closeWriters(w)
+					closeWriters(ctx, w)
 					Expect(between(ctx, y, 10, 14)).To(Equal([]int64{1, 2, 3, 4}))
 					Expect(between(ctx, z, 10, 13)).To(Equal([]int64{1, 2}))
 					Expect(between(ctx, z, 13, 14)).To(Equal([]int64{4}))
@@ -603,7 +604,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 					first := 10 + skips
 					Expect(mustCommit(ctx, w)).
 						To(Equal(telem.TimeStamp(first)*telem.SecondTS + 1))
-					closeWriters(w)
+					closeWriters(ctx, w)
 					all := make([]int64, skips+1)
 					for i := range all {
 						all[i] = int64(i + 1)
@@ -635,10 +636,10 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 					if holderEnds {
 						Expect(h.EndDomain(ctx, nil)).To(BeFalse())
 					}
-					closeWriters(h)
+					closeWriters(ctx, h)
 					mustWrite(ctx, w, dataOf(2))
 					Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
-					closeWriters(w)
+					closeWriters(ctx, w)
 					Expect(between(ctx, d, 10, 12)).To(Equal([]int64{1, 2}))
 					Expect(between(ctx, d, 20, 21)).To(Equal([]int64{20}))
 				},

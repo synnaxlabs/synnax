@@ -902,7 +902,7 @@ class TaskCase[TaskT: Task](TestCase):
                 self.log(f"Task '{self.task_name}' already deleted")
             with self._try_to("delete task channels"):
                 self.release_channels()
-                delete_channels(self.client, self._channel_keys(self.tsk))
+                delete_channels(self.client, self._keys_to_delete(self.tsk))
         super().teardown()
 
     def release_channels(self) -> None:
@@ -911,6 +911,10 @@ class TaskCase[TaskT: Task](TestCase):
     @abstractmethod
     def _channel_keys(self, task: TaskT) -> list[int]:
         """Extract channel keys from task config."""
+
+    def _keys_to_delete(self, task: TaskT) -> list[int]:
+        """Return the channels that teardown deletes with the task."""
+        return self._channel_keys(task)
 
     def test_task_exists(self) -> None:
         """Verify the task exists and has the expected channels."""
@@ -1118,6 +1122,9 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
 
     command_values: list[list[float]] | None = None
     state_values: list[list[float]] | None = None
+
+    def _keys_to_delete(self, task: TaskT) -> list[int]:
+        return [*self._channel_keys(task), *self._state_keys(task)]
 
     def run(self) -> None:
         """Execute the standard write task lifecycle test."""

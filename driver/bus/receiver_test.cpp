@@ -432,7 +432,7 @@ TEST(Receiver, DropsPartialFrameWhenIdle) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_EQ(res.warning.message, "Dropped invalid data");
-    ASSERT_FALSE(res.warning.description.empty());
+    ASSERT_EQ(res.warning.description, "dropped 1 bytes of a partial frame");
     t.push(std::vector<std::uint8_t>{0, 7});
     ASSERT_NIL(r.read(t, fr).error);
     ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));

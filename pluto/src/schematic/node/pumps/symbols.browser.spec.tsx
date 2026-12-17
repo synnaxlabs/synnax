@@ -49,15 +49,6 @@ const SUCTIONS: Array<[name: string, handle: string]> = [
   ["ejection_pump", "4"],
 ];
 
-/** WIDE are the pumps whose casing holds the widest pipe. */
-const WIDE = [
-  "pump",
-  "screw_pump",
-  "turbo_compressor",
-  "roller_vane_compressor",
-  "liquid_ring_compressor",
-];
-
 /** Reach is how far each thing at a port reaches past the center of its handle, in
  * pixels along the way out of the handle. */
 interface Reach {
@@ -68,6 +59,7 @@ interface Reach {
 }
 
 interface Rendered {
+  node: HTMLElement;
   /** handle returns the center of a handle, from the top left of the flow. */
   handle: (key: string) => xy.XY;
   /** reach measures the port of handle key, which holds a pipe of outer width tube. */
@@ -84,16 +76,24 @@ const renderPump = async (
   name: string,
   pipes: Array<[handle: string, tube: number]>,
   scale = 1,
+  edit?: { orientation: location.Outer; mirrored: boolean },
 ): Promise<Rendered> => {
   const SymbolNode = Node.REGISTRY.symbol.Node;
+  const selected = edit != null;
   const config = Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name },
     scale,
+    ...edit,
   });
   const nodeTypes: NodeTypes = {
     symbol: ({ id }) => (
-      <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+      <SymbolNode
+        nodeKey={id}
+        selected={selected}
+        config={config}
+        onConfigChange={NOOP}
+      />
     ),
   };
   const occupied = Node.Handle.occupiedOf(
@@ -101,7 +101,7 @@ const renderPump = async (
       key: `p${handle}`,
       source: { node: "p", param: handle },
       target: { node: `x${handle}`, param: "1" },
-      tube: { width: tube, wall: WALL },
+      tube: { width: tube },
     })),
   );
   const { container } = await renderThemed(
@@ -111,9 +111,15 @@ const renderPump = async (
           <ReactFlowProvider>
             <Node.Handle.OccupiedProvider value={occupied}>
               <ReactFlow
-                className={CSS.B("schematic")}
+                className={CSS.cls(CSS.B("schematic"), CSS.editable(selected))}
                 nodes={[
-                  { id: "p", type: "symbol", position: { x: 200, y: 200 }, data: {} },
+                  {
+                    id: "p",
+                    type: "symbol",
+                    position: { x: 200, y: 200 },
+                    data: {},
+                    selected,
+                  },
                 ]}
                 nodeTypes={nodeTypes}
                 defaultViewport={{ x: 0, y: 0, zoom: 1 }}
@@ -127,6 +133,8 @@ const renderPump = async (
   const node = await vi.waitUntil(() =>
     container.querySelector<HTMLElement>(".react-flow__node"),
   );
+  if (selected)
+    await vi.waitUntil(() => getComputedStyle(node).visibility === "visible");
   const walls = await vi.waitUntil(() => {
     const found = node.querySelectorAll<SVGPathElement>(".pluto-pump__wall");
     return found.length > 0 ? Array.from(found) : null;
@@ -192,6 +200,7 @@ const renderPump = async (
   if (frame == null) throw new Error("drawing has no frame");
   const r = frame.getBoundingClientRect();
   return {
+    node,
     handle,
     reach,
     ends,
@@ -205,9 +214,11 @@ const expectMeetsAt = ({ handle, ends }: Rendered, key: string, tube: number): v
   const port = handle(key);
   const across = key === "4" ? "x" : "y";
   const along = key === "4" ? "y" : "x";
-  // Each wall ends a pixel past its port.
+  // The ejector's side walls can pass close to its bottom port. Only the two ends
+  // one pixel past this port belong to it.
+  const end = port[along] + (key === "1" ? -LAP : LAP);
   const meeting = ends
-    .filter((e) => Math.abs(e[along] - port[along]) < LAP + 1)
+    .filter((e) => Math.abs(e[along] - end) < TOLERANCE)
     .map((e) => e[across] - port[across])
     .sort((a, b) => a - b);
   const half = tube / 2 - WALL / 2;
@@ -221,6 +232,62 @@ const expectMeets = async (name: string, key: string, tube: number, scale = 1) =
   expectMeetsAt(await renderPump(name, [[key, tube]], scale), key, tube);
 
 describe("Pump symbols", () => {
+  it.each([
+    ["piston_pump", "left", false, 1],
+    ["diaphragm_pump", "right", true, 1.5],
+    ["pump", "top", false, 1],
+    ["centrifugal_compressor", "right", false, 1],
+    ["ejection_pump", "left", true, 1],
+    ["ejector_compressor", "bottom", true, 2],
+  ] as const)(
+    "should fit the grips to the drawing of %s facing %s",
+    async (name, orientation, mirrored, scale) => {
+      const { node } = await renderPump(
+        name,
+        [
+          ["1", 6],
+          ["2", 20],
+        ],
+        scale,
+        {
+          orientation,
+          mirrored,
+        },
+      );
+      const rect = (selector: string): DOMRect => {
+        const el = node.querySelector(selector);
+        if (el == null) throw new Error(`missing ${selector}`);
+        return el.getBoundingClientRect();
+      };
+      const drawing = rect(".pluto-symbol__drawing > g");
+      const first = rect(".react-flow__resize-control.top.left");
+      const last = rect(".react-flow__resize-control.bottom.right");
+      for (const gap of [
+        drawing.top - (first.top + first.height / 2),
+        drawing.left - (first.left + first.width / 2),
+        last.bottom - last.height / 2 - drawing.bottom,
+        last.right - last.width / 2 - drawing.right,
+      ]) {
+        expect(gap).toBeGreaterThanOrEqual(-TOLERANCE);
+        expect(gap).toBeLessThan(3 * scale);
+      }
+    },
+  );
+
+  it("should let a press below the piston casing reach the canvas", async () => {
+    const { node } = await renderPump("piston_pump", [], 1, {
+      orientation: "left",
+      mirrored: false,
+    });
+    const frame = node.getBoundingClientRect();
+    const hit = (y: number) =>
+      document
+        .elementFromPoint(frame.left + frame.width / 2, y)
+        ?.closest(".react-flow__node");
+    expect(hit(frame.top + frame.height / 2)).toBe(node);
+    expect(hit(frame.bottom - 2)).toBeNull();
+  });
+
   describe.each(SUCTIONS)("%s handle %s", (name, key) => {
     it.each([
       [6, 1],
@@ -230,22 +297,6 @@ describe("Pump symbols", () => {
       await expectMeets(name, key, tube, scale);
     });
   });
-
-  it.each(WIDE)("should meet the walls of a pipe 20 wide with %s", async (name) => {
-    await expectMeets(name, "1", 20);
-  });
-
-  it.each(SUCTIONS.filter(([, key]) => key === "1").map(([name]) => name))(
-    "should meet a suction pipe 12 wide and a discharge pipe 8 wide with %s",
-    async (name) => {
-      const rendered = await renderPump(name, [
-        ["1", 12],
-        ["2", 8],
-      ]);
-      expectMeetsAt(rendered, "1", 12);
-      expectMeetsAt(rendered, "2", 8);
-    },
-  );
 
   it("should meet a motive pipe 12 wide and a suction stub 6 wide", async () => {
     const rendered = await renderPump("ejection_pump", [
@@ -278,22 +329,44 @@ describe("Pump symbols", () => {
 
   describe.each(KINDS)("%s", (name, keys) => {
     it.each([
+      [12, 8, 1],
+      [6, 20, 0.5],
+      [20, 6, 0.5],
+    ])(
+      "should meet suction %i and discharge %i at scale %s",
+      async (suction, discharge, scale) => {
+        const rendered = await renderPump(
+          name,
+          [
+            ["1", suction],
+            ["2", discharge],
+          ],
+          scale,
+        );
+        expectMeetsAt(rendered, "1", suction);
+        expectMeetsAt(rendered, "2", discharge);
+      },
+    );
+
+    it.each([
       [10, 0.5],
       [10, 1],
       [10, 2],
+      [14, 1],
       [20, 0.5],
       [20, 1],
       [20, 2],
     ])(
       "should run its casing past the end of a pipe %i wide at scale %s",
       async (tube, scale) => {
-        const { reach } = await renderPump(
+        const rendered = await renderPump(
           name,
           keys.map((key): [string, number] => [key, tube]),
           scale,
         );
         for (const key of keys) {
-          const { pipe, casing, walls } = reach(key, tube);
+          expectMeetsAt(rendered, key, tube);
+          const { pipe, casing, walls } = rendered.reach(key, tube);
           expect(casing, `casing at port ${key}`).toBeGreaterThan(pipe);
           expect(walls, `walls at port ${key}`).toBeGreaterThan(pipe);
           expect(Math.abs(casing - LAP), `lap at port ${key}`).toBeLessThan(TOLERANCE);

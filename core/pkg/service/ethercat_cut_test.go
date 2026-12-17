@@ -54,7 +54,7 @@ var _ = Describe("EtherCAT cut", func() {
 			BaseWriteChannel: v1.BaseWriteChannel{Key: "c", Device: "ethercat_slave_1"},
 			PDO:              "Output",
 		}}}
-		Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](node.DB).Set(ctx, write)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](node.DB).Set(ctx, &write)).
 			To(Succeed())
 
 		layer := MustOpenContext(svclayer.Open(ctx, node))
@@ -78,7 +78,7 @@ var _ = Describe("EtherCAT cut", func() {
 		one := storeRetrievePolicy(
 			ctx,
 			node.DB,
-			device.ResourceID("ethercat_slave_1"),
+			device.Device{Key: "ethercat_slave_1"}.ResourceID(),
 		)
 		every := storeRetrievePolicy(
 			ctx,

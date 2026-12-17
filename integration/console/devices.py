@@ -42,6 +42,8 @@ class DevicesClient(ResourceClient):
 
     RACK_PREFIX = "rack:"
     MODBUS_SERVER_PREFIX = "modbus_server:"
+    NI_CHASSIS_PREFIX = "ni_chassis:"
+    NI_DEVICE_PREFIX = "ni_device:"
 
     def __init__(self, *, layout: LayoutClient, client: sy.Synnax):
         super().__init__(layout)
@@ -137,7 +139,6 @@ class DevicesClient(ResourceClient):
         return self._find_server(name)
 
     def _find_server(self, name: str) -> Locator | None:
-        """Find a visible Modbus server item by name."""
         return self.tree.find_by_name(self.MODBUS_SERVER_PREFIX, name, exact=False)
 
     def _retrieve_rack_key(self, name: str) -> int | None:
@@ -168,8 +169,8 @@ class DevicesClient(ResourceClient):
         status_icon = item.locator("svg.pluto-rack__heartbeat")
         status_icon.wait_for(state="visible", timeout=2000)
         status_icon.hover()
-        # A tooltip from a previously hovered item lingers with lyra--closing
-        # while it fades out, so exclude it to keep the lookup unambiguous.
+        # A tooltip from a previously hovered item lingers with lyra--closing while it
+        # fades out, so exclude it to keep the lookup unambiguous.
         tooltip = self.layout.page.locator(".lyra-tooltip:not(.lyra--closing)")
         tooltip.wait_for(state="visible", timeout=5000)
         message = tooltip.inner_text().strip()

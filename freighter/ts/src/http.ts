@@ -25,8 +25,10 @@ import {
 } from "@/connector";
 import {
   asTLSFailure,
+  HTTPStatusError,
   NoTLS,
   registerErrors,
+  RequestTooLarge,
   RequiresTLS,
   Timeout,
   Unreachable,
@@ -113,10 +115,16 @@ const isProxyTunnelFailure = (err: unknown): boolean =>
   (PROXY_TUNNEL_FAILURE.test(err.message) || isProxyTunnelFailure(err.cause));
 
 // Browsers hide the cause of a failed fetch, so a certificate failure looks like this.
-const BROWSER_FETCH_FAILURE = /load failed|failed to fetch|networkerror|network error/i;
+// The last text is from React Native.
+const BROWSER_FETCH_FAILURE =
+  /load failed|failed to fetch|networkerror|network error|network request failed/i;
+
+// The fetch of Expo adds this prefix to the error text of the phone.
+const EXPO_FETCH_FAILURE = /^fetch failed: /;
 
 const isBrowserFetchFailure = (err: Error): boolean =>
-  err.name === "TypeError" && BROWSER_FETCH_FAILURE.test(err.message);
+  (err.name === "TypeError" && BROWSER_FETCH_FAILURE.test(err.message)) ||
+  EXPO_FETCH_FAILURE.test(err.message);
 
 // A server that closes an HTTP/2 connection with GOAWAY does not process the streams
 // after its last stream ID. Undici sends such a request again only if it can replay
@@ -163,6 +171,24 @@ const isRedirect = ({ type, status }: FetchResponse): boolean =>
   type === "opaqueredirect" || (status >= 300 && status < 400);
 
 const HTTP_STATUS_BAD_REQUEST = 400;
+const HTTP_STATUS_CONTENT_TOO_LARGE = 413;
+
+/**
+ * The largest request body in bytes that an {@link HTTPClient} sends. It is the default
+ * `RequestSizeLimit` of Freighter's Go router (freighter/go/http/router.go:95), which
+ * the spec "should read a body of at most 4 MiB by default" in
+ * freighter/go/http/router_test.go pins. The router answers a larger body with HTTP
+ * 413. A stream body goes out, since its size is unknown until it is sent.
+ */
+export const REQUEST_SIZE_LIMIT = 4 * 1024 * 1024;
+
+// sizeOf returns the size in bytes of body, or null for a stream.
+const sizeOf = (body: FetchInit["body"]): number | null => {
+  if (body == null) return 0;
+  if (body instanceof Blob) return body.size;
+  if (isStream(body)) return null;
+  return body.byteLength;
+};
 
 const DEFAULT_TIMEOUT = TimeSpan.seconds(60);
 
@@ -222,10 +248,45 @@ const detectRequestStreams = (): boolean => {
 // else a stream rides HTTP/1.1 chunked, which is what the Core speaks.
 const STREAMS_REQUEST_BODIES = runtime.usesNodeNetwork() && detectRequestStreams();
 
+// React Native can have no ReadableStream.
+const isStream = (body: unknown): body is ReadableStream<Uint8Array> =>
+  typeof ReadableStream !== "undefined" && body instanceof ReadableStream;
+
+// The Response of React Native has no body stream.
+const responseStreams = (): boolean => "body" in Response.prototype;
+
+const readAll = async (
+  stream: ReadableStream<Uint8Array>,
+): Promise<Uint8Array<ArrayBuffer>> => {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.byteLength;
+  }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+};
+
 const toSendableBody = async (body: UploadBody): Promise<UploadBody> => {
-  if (STREAMS_REQUEST_BODIES || !(body instanceof ReadableStream)) return body;
+  if (STREAMS_REQUEST_BODIES || !isStream(body)) return body;
+  // A Response that cannot hold a stream sends its name as text instead.
+  if (!responseStreams()) return await readAll(body);
   return await new Response(body).blob();
 };
+
+const NO_RESPONSE_STREAM =
+  "[freighter] the fetch of this runtime cannot stream a response, so it cannot " +
+  "download. In an Expo app, do not set EXPO_PUBLIC_USE_RN_FETCH, so the app keeps " +
+  "the fetch of Expo";
 
 /** Configures an {@link HTTPClient}. */
 export interface HTTPClientConfig {
@@ -293,6 +354,10 @@ export class HTTPClient
    * @throws {NoTLS} if the request uses TLS and the target does not.
    * @throws {RequiresTLS} if the request does not use TLS and the target does. Its
    * cause is an UntrustedCertificate when the runtime does not trust the certificate.
+   * @throws {KeyExchangeRefused} in Node with OpenSSL before 3.5, if a Core in cnsa2
+   * mode refuses the handshake.
+   * @throws {RequestTooLarge} if the body is larger than {@link REQUEST_SIZE_LIMIT},
+   * before it sends the request, or if the target answers HTTP 413.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -408,7 +473,11 @@ export class HTTPClient
         });
         if (httpRes.ok) {
           if (httpRes.body == null)
-            throw new Error("[freighter] response body is empty");
+            throw new Error(
+              responseStreams()
+                ? "[freighter] response body is empty"
+                : NO_RESPONSE_STREAM,
+            );
           stream = httpRes.body;
           return outCtx;
         }
@@ -435,7 +504,13 @@ export class HTTPClient
   ): Promise<FetchResponse> {
     const cast = async (e: unknown, answered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
-      const tls = asTLSFailure(err, url, this.connector.proxied === true);
+      if (request.signal?.aborted === true) return err;
+      const tls = asTLSFailure(
+        err,
+        url,
+        this.connector.proxied === true,
+        this.connector.missingGroups,
+      );
       if (tls != null) return tls;
       if (!shouldCastToUnreachable(err)) return err;
       if (!answered && isBrowserFetchFailure(err)) {
@@ -454,7 +529,14 @@ export class HTTPClient
         throw await cast(e, false);
       }
     };
-    const res = await send(!(request.body instanceof ReadableStream));
+    const size = sizeOf(request.body);
+    if (size != null && size > REQUEST_SIZE_LIMIT)
+      throw new RequestTooLarge(
+        `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
+          `client sends at most ${REQUEST_SIZE_LIMIT}`,
+        { size, limit: REQUEST_SIZE_LIMIT },
+      );
+    const res = await send(!isStream(request.body));
     // The connection can fail after the headers arrive, while the body is read.
     return {
       ok: res.ok,
@@ -538,25 +620,27 @@ export class HTTPClient
     httpRes: FetchResponse,
     target: string,
   ): Error {
-    if (httpRes.status !== HTTP_STATUS_BAD_REQUEST)
-      return new Error(
+    const statusError = (): HTTPStatusError =>
+      new HTTPStatusError(
         `[freighter] HTTP ${httpRes.status} from ${target}: ${httpRes.statusText}`,
+        httpRes.status,
       );
+    if (httpRes.status === HTTP_STATUS_CONTENT_TOO_LARGE)
+      return new RequestTooLarge(
+        `[freighter] ${target} refused the request as too large: HTTP 413`,
+      );
+    if (httpRes.status !== HTTP_STATUS_BAD_REQUEST) return statusError();
     let decoded: Error | null;
     try {
       decoded = errors.decode(this.encoder.decode(data, errors.payloadZ));
     } catch (e) {
       const err = errors.fromUnknown(e);
-      return new Error(
+      return new HTTPStatusError(
         `[freighter] - failed to decode error: ${httpRes.statusText}: ${err.message}`,
+        httpRes.status,
         { cause: e },
       );
     }
-    return (
-      decoded ??
-      new Error(
-        `[freighter] HTTP ${httpRes.status} from ${target}: ${httpRes.statusText}`,
-      )
-    );
+    return decoded ?? statusError();
   }
 }

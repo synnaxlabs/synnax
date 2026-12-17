@@ -24,6 +24,7 @@ import {
   set,
 } from "@/rack/actions.gen";
 import {
+  type Integration,
   type Key,
   keyZ,
   type New,
@@ -137,6 +138,8 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Omit<Payload, "status">, Action>;
   /** Builds requests that move racks between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -210,6 +213,7 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/rack/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
@@ -354,7 +358,7 @@ export class Rack {
   key: Key;
   name: string;
   status?: Status;
-  integrations: string[];
+  integrations: Integration[];
   embedded: boolean;
   version?: string;
   group?: group.Key;
@@ -367,7 +371,7 @@ export class Rack {
     role: role.Key,
     taskClient: task.Client,
     status?: Status,
-    integrations: string[] = [],
+    integrations: Integration[] = [],
     embedded: boolean = false,
     version?: string,
     groupKey?: group.Key,

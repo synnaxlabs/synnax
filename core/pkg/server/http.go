@@ -119,8 +119,9 @@ func (b *SecureHTTPBranch) Serve(ctx BranchContext) error {
 	return errors.Skip(b.server.Serve(ctx.Lis), http.ErrServerClosed)
 }
 
-// Stop implements Branch. It cancels the requests in flight, waits up to
-// ShutdownTimeout for them to finish, and then ends the open streams.
+// Stop implements Branch. It cancels the requests in flight and waits up to
+// ShutdownTimeout for them to finish. The caller ends the Run of Router after Stop, so
+// that the streams drain first.
 func (b *SecureHTTPBranch) Stop() {
 	if b.server == nil {
 		return
@@ -140,9 +141,6 @@ func (b *SecureHTTPBranch) Stop() {
 			if err := b.server.Close(); err != nil {
 				b.ins.L.Error("failed to close http server", zap.Error(err))
 			}
-		}
-		if b.Router != nil {
-			b.Router.Stop()
 		}
 	})
 }

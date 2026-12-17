@@ -12,6 +12,7 @@ package service_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -47,14 +48,18 @@ var _ = Describe("NI cut", func() {
 		Expect(d.Name).To(Equal("Module"))
 		Expect(d.ResourceName).To(Equal("Dev1"))
 		Expect(layer.Device.NewRetrieve().
-			Where(device.MatchKeys("01BB4F2A")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("01BB4F2A")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 
 	It("Should point the policies on a legacy NI device at the moved device", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("01BB4F2A"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "01BB4F2A"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,

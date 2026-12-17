@@ -105,16 +105,16 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 		"v63_opcua_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := cfg.Legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, deviceMake), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				cfg.Legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, deviceMake), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			nodes, err := taskNodes(ctx, tx)
@@ -122,12 +122,11 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				return err
 			}
 			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes}
-			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err = m.run(ctx, d); err != nil {
 					return err
 				}
-				if err = w.Delete(ctx, d.Key); err != nil {
+				if err = cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}

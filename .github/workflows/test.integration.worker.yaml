@@ -192,9 +192,11 @@ jobs:
         working-directory: integration
         run: uv run python -c "from examples.kafka_sim import install; install()"
 
-      - name: Make apt wait for the dpkg lock (Ubuntu)
+      - name: Prepare apt (Ubuntu)
         if: runner.os == 'Linux'
-        run: .github/scripts/apt_lock_timeout.sh
+        run: |
+          .github/scripts/apt_lock_timeout.sh
+          .github/scripts/apt_drop_microsoft.sh
 
       # The Console cases use only Chromium. On Windows, --with-deps adds the Media
       # Foundation feature that only WebKit needs, which takes 3 minutes.
@@ -257,7 +259,7 @@ jobs:
             inputs.flags }}
         run: |
           $tcArgs = @("$env:TC_ARGS" -split '\s+' | Where-Object { $_ })
-          uv run test-conductor --name tc_win `
+          uv run test-conductor --name tc_win --password synnax-test-password `
             --core-binary "$env:USERPROFILE\synnax-binaries\synnax.exe" `
             --driver-binary "$env:USERPROFILE\synnax-binaries\synnax-driver.exe" `
             --release-driver-binary `
@@ -278,7 +280,7 @@ jobs:
             inputs.flags }}
         run: |
           read -ra args <<< "$TC_ARGS"
-          uv run test-conductor --name tc_unix \
+          uv run test-conductor --name tc_unix --password synnax-test-password \
             --core-binary "$HOME/synnax-binaries/synnax" \
             --driver-binary "$HOME/synnax-binaries/synnax-driver" \
             --release-driver-binary "$HOME/synnax-binaries/synnax-driver-release" \

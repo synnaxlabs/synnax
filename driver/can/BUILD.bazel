@@ -304,6 +304,7 @@ cc_library(
         "//client/cpp/channel",
         "//client/cpp/framer",
         "//client/cpp/icd",
+        "//client/cpp/rack",
         "//client/cpp/status",
         "//client/cpp/task",
         "//driver/bus:device",

@@ -125,7 +125,11 @@ func stratifyParallel(
 	// any node they contain (directly or transitively) is owned by the
 	// member that wraps them at this level.
 	ownership := collectOwnership(members)
-	stratum, ok := assignStrata(members, edges, ownership, bumped)
+	stratum, ok := assignStrata(members, edges, ownership, bumped, true)
+	if !ok {
+		// Scopes that start each other have no order, and the scheduler settles them.
+		stratum, ok = assignStrata(members, edges, ownership, bumped, false)
+	}
 	if !ok {
 		cycle := findCycle(members, edges, ownership)
 		diag.Add(codes.FlowLoop.Atf(
@@ -158,13 +162,14 @@ func stratifyParallel(
 }
 
 // assignStrata computes a longest-path stratum for each member. Bumped members start
-// at stratum 1. An edge or an activation handle puts its target after its source. It
-// returns false when the relaxation does not converge, which means a cycle.
+// at stratum 1. An edge or an activation handle puts its target after its source, and
+// a handle in a scope does so only with fromScopes. It returns false for a cycle.
 func assignStrata(
 	members ir.Members,
 	edges []ir.Edge,
 	ownership map[string]int,
 	bumped set.Set[string],
+	fromScopes bool,
 ) ([]int, bool) {
 	stratum := make([]int, len(members))
 	for i, m := range members {
@@ -173,7 +178,7 @@ func assignStrata(
 		}
 	}
 	maxPasses := len(members) + 1
-	for pass := 0; relaxStrata(members, edges, ownership, stratum); pass++ {
+	for pass := 0; relaxStrata(members, edges, ownership, stratum, fromScopes); pass++ {
 		if pass == maxPasses {
 			return nil, false
 		}
@@ -188,6 +193,7 @@ func relaxStrata(
 	edges []ir.Edge,
 	ownership map[string]int,
 	stratum []int,
+	fromScopes bool,
 ) bool {
 	changed := false
 	raise := func(src, tgt int) {
@@ -206,7 +212,8 @@ func relaxStrata(
 			continue
 		}
 		for _, a := range m.Scope.Activations {
-			if src, ok := ownership[a.On.Node]; ok && src != i {
+			src, ok := ownership[a.On.Node]
+			if ok && src != i && (fromScopes || members[src].Scope == nil) {
 				raise(src, i)
 			}
 		}

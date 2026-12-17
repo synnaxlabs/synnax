@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.mqtt.broker")
+	v := validate.New()
 	v.NotNil("broker", c.Broker)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -140,9 +140,7 @@ func (s *Service) Create(
 	return CreateResponse{Brokers: req.Brokers}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one broker. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one broker.
 type DispatchRequest = actions.DispatchRequest[broker.Key, broker.Action]
 
 // Dispatch applies the action sequence to the broker atomically. Subscribers to

@@ -19,7 +19,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -42,9 +41,8 @@ var _ = Describe("Channel references", func() {
 	retrieve := func(ctx SpecContext, db *gorp.DB, key log.Key) log.Log {
 		GinkgoHelper()
 		var res log.Log
-		Expect(gorp.NewRetrieve[log.Key, log.Log]().
-			Where(gorp.MatchKeys[log.Key, log.Log](key)).
-			Entry(&res).
+		Expect(gorp.BindValue(gorp.NewRetrieve[log.Key, *log.Log]().
+			Where(gorp.MatchKeys[log.Key, *log.Log](key)), &res).
 			Exec(ctx, db)).To(Succeed())
 		return res
 	}
@@ -160,10 +158,7 @@ var _ = Describe("Channel references", func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groups := channeltestutil.OpenGroups(ctx, node.DB)
 		channelSvc := channeltestutil.OpenService(ctx, node, statusSvc, groups)
 		kept := MustSucceed(
 			channeltestutil.CreateVirtual(ctx, node.DB, channelSvc, 1),
@@ -178,7 +173,7 @@ var _ = Describe("Channel references", func() {
 			Name:     "log",
 			Channels: []log.ChannelEntry{{Channel: 6}, {Channel: kept}},
 		})
-		Expect(gorp.NewCreate[log.Key, log.Log]().
+		Expect(gorp.NewCreate[log.Key, *log.Log]().
 			Entry(&stored).
 			Exec(ctx, node.DB)).To(Succeed())
 		MustOpen(log.OpenService(ctx, log.ServiceConfig{

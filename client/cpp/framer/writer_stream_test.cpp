@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <condition_variable>
+#include <deque>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -71,7 +72,12 @@ public:
 
 /// @brief a client whose writers end with the given status after they open.
 Client ended_client(const x::errors::Error &status) {
-    return {nullptr, std::make_unique<EndedStreamClient>(status), channel::Client()};
+    return {
+        nullptr,
+        std::make_unique<EndedStreamClient>(status),
+        nullptr,
+        channel::Client()
+    };
 }
 
 /// @brief a writer stream that answers the open, then blocks reads until the test ends
@@ -134,6 +140,121 @@ public:
     void cancel() override { this->end(freighter::STREAM_CLOSED); }
 };
 
+/// @brief a writer stream that answers the open, and then, like the Core, answers each
+/// request but a write with a response of its command. It refuses the request at
+/// position refused with a VALIDATION error, and holds back the responses until
+/// release. It ends once the writer closes its sending end.
+class AnsweringStream final : public WriterStream {
+    mutable std::mutex mu;
+    mutable std::condition_variable cv;
+    mutable std::deque<grpc::framer::WriterResponse> responses;
+    bool held = true;
+    bool closed = false;
+    bool answered = false;
+    std::size_t reads = 0;
+
+    bool next(grpc::framer::WriterResponse &res) {
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [this] {
+            return (!this->held && !this->responses.empty()) || this->closed;
+        });
+        if (this->held || this->responses.empty()) return false;
+        res = this->responses.front();
+        this->responses.pop_front();
+        return true;
+    }
+
+public:
+    std::size_t refused = 0;
+    mutable std::size_t sent = 0;
+
+    void release() {
+        {
+            std::lock_guard lock(this->mu);
+            this->held = false;
+        }
+        this->cv.notify_all();
+    }
+
+    [[nodiscard]] std::size_t sent_count() const {
+        std::lock_guard lock(this->mu);
+        return this->sent;
+    }
+
+    /// @brief the calls to read that have started. Only wait() calls read.
+    [[nodiscard]] std::size_t read_count() const {
+        std::lock_guard lock(this->mu);
+        return this->reads;
+    }
+
+    std::pair<grpc::framer::WriterResponse, x::errors::Error> receive() override {
+        if (!this->answered) {
+            this->answered = true;
+            return {grpc::framer::WriterResponse(), x::errors::NIL};
+        }
+        grpc::framer::WriterResponse res;
+        if (!this->next(res)) return {res, freighter::ERR_EOF};
+        return {res, x::errors::NIL};
+    }
+
+    bool read(grpc::framer::WriterResponse &res) override {
+        {
+            std::lock_guard lock(this->mu);
+            this->reads++;
+        }
+        return this->next(res);
+    }
+
+    x::errors::Error send(grpc::framer::WriterRequest &req) const override {
+        {
+            std::lock_guard lock(this->mu);
+            if (req.command() == static_cast<std::int32_t>(WriterCommand::Open) ||
+                req.command() == static_cast<std::int32_t>(WriterCommand::Write))
+                return x::errors::NIL;
+            this->sent++;
+            grpc::framer::WriterResponse res;
+            res.set_command(req.command());
+            res.mutable_error()->set_type(
+                this->sent == this->refused ? x::errors::VALIDATION.type()
+                                            : x::errors::NIL.type()
+            );
+            this->responses.push_back(res);
+        }
+        this->cv.notify_all();
+        return x::errors::NIL;
+    }
+
+    void close_send() override {
+        {
+            std::lock_guard lock(this->mu);
+            this->closed = true;
+        }
+        this->cv.notify_all();
+    }
+
+    void cancel() override {}
+};
+
+/// @brief a writer transport that opens one AnsweringStream.
+class AnsweringStreamClient final : public WriterClient {
+    std::size_t refused;
+
+public:
+    AnsweringStream *opened = nullptr;
+
+    explicit AnsweringStreamClient(const std::size_t refused): refused(refused) {}
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<std::unique_ptr<WriterStream>, x::errors::Error>
+    stream(const std::string &) override {
+        auto s = std::make_unique<AnsweringStream>();
+        s->refused = this->refused;
+        this->opened = s.get();
+        return {std::move(s), x::errors::NIL};
+    }
+};
+
 /// @brief a writer transport that opens one WatchedStream.
 class WatchedStreamClient final : public WriterClient {
 public:
@@ -181,7 +302,7 @@ TEST(WriterStream, ReturnsPermanentErrorOfEndedStream) {
 TEST(WriterStream, WaitLeavesFinishingToClose) {
     auto transport = std::make_unique<WatchedStreamClient>();
     auto *watched = transport.get();
-    const Client client{nullptr, std::move(transport), channel::Client()};
+    const Client client{nullptr, std::move(transport), nullptr, channel::Client()};
     auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
     std::thread waiter([&writer] { writer.wait(); });
     ASSERT_NIL(writer.set_authority({}, {100}, false));
@@ -199,7 +320,7 @@ TEST(WriterStream, WaitLeavesFinishingToClose) {
 TEST(WriterStream, WaitEndsOnAnErrorResponse) {
     auto transport = std::make_unique<WatchedStreamClient>();
     auto *watched = transport.get();
-    const Client client{nullptr, std::move(transport), channel::Client()};
+    const Client client{nullptr, std::move(transport), nullptr, channel::Client()};
     auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
     std::thread waiter([&writer] { writer.wait(); });
     watched->opened->respond(x::errors::VALIDATION);
@@ -213,12 +334,45 @@ TEST(WriterStream, WaitEndsOnAnErrorResponse) {
 TEST(WriterStream, WriteReturnsAnErrorResponseThatAWaitRead) {
     auto transport = std::make_unique<WatchedStreamClient>();
     auto *watched = transport.get();
-    const Client client{nullptr, std::move(transport), channel::Client()};
+    const Client client{nullptr, std::move(transport), nullptr, channel::Client()};
     auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
     std::thread waiter([&writer] { writer.wait(); });
     watched->opened->respond(x::errors::VALIDATION);
     waiter.join();
     ASSERT_OCCURRED_AS(writer.write(x::telem::Frame{}), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+}
+
+/// @brief it should return the response to an acked set_authority, not the response
+/// to an earlier set_authority without ack.
+TEST(WriterStream, AckedSetAuthoritySkipsResponseOfUnackedOne) {
+    auto transport = std::make_unique<AnsweringStreamClient>(2);
+    auto *answering = transport.get();
+    const Client client{nullptr, std::move(transport), nullptr, channel::Client()};
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    answering->opened->release();
+    ASSERT_NIL(writer.set_authority({}, {100}, false));
+    ASSERT_OCCURRED_AS(writer.set_authority({}, {50}, true), x::errors::VALIDATION);
+}
+
+/// @brief it should hand an acked set_authority its own response through a running
+/// wait, not the response to an earlier set_authority without ack.
+TEST(WriterStream, WaitSkipsResponseOfUnackedSetAuthority) {
+    auto transport = std::make_unique<AnsweringStreamClient>(2);
+    auto *answering = transport.get();
+    const Client client{nullptr, std::move(transport), nullptr, channel::Client()};
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    auto *stream = answering->opened;
+    std::thread waiter([&writer] { writer.wait(); });
+    ASSERT_NIL(writer.set_authority({}, {100}, false));
+    ASSERT_EVENTUALLY_GE(stream->read_count(), 1);
+    auto acked = std::async(std::launch::async, [&writer] {
+        return writer.set_authority({}, {50}, true);
+    });
+    ASSERT_EVENTUALLY_EQ(stream->sent_count(), 2);
+    stream->release();
+    ASSERT_OCCURRED_AS(acked.get(), x::errors::VALIDATION);
+    waiter.join();
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
 }
 

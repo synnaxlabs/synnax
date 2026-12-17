@@ -329,13 +329,13 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
 
 	It("Should compile a one-stage sequence", func(ctx SpecContext) {
 		mod := compile(ctx,
-			`sequence seg {
+			`sequence seg() {
     stage init {
         1 -> output
     }
 }
 inline stage {
-    inline seg
+    inline seg()
 }`,
 			symbol.Symbol{
 				Name: "output",
@@ -449,9 +449,9 @@ inline stage {
 
 	It("Should compile a three stage sequence", func(ctx SpecContext) {
 		mod := compile(ctx, `
-start_seq_cmd => main
+start_seq_cmd => main()
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_vlv_cmd
         press_pt > 50 => next
@@ -504,17 +504,17 @@ sequence main {
 		Expect(ok).To(BeFalse())
 
 		// press → stop transition comes from `press_pt > 50 => next`.
-		Expect(main.Transitions).ToNot(BeEmpty())
+		Expect(main.Transitions).To(HaveLen(1))
 
 		continuousEdges := lo.Filter(mod.Edges, func(e ir.Edge, _ int) bool {
 			return e.Kind == ir.EdgeKindContinuous
 		})
-		Expect(continuousEdges).ToNot(BeEmpty())
+		Expect(continuousEdges).To(HaveLen(3))
 	})
 
 	It("Should correctly generate strata for a loop", func(ctx SpecContext) {
 		mod := compile(ctx, `
-		start_seq_cmd => main
+		start_seq_cmd => main()
 
 		func expr() {in f32} bool {
 		    return in > 2
@@ -524,7 +524,7 @@ sequence main {
 		    return in < 0.3
 		}
 
-		sequence main {
+		sequence main() {
 		    stage press {
 		        1 -> press_vlv_cmd
 		        press_pt -> expr() => next
@@ -588,14 +588,14 @@ sequence main {
 
 	It("Should correctly compile a node with a unit literal", func(ctx SpecContext) {
 		mod := compile(ctx, `
-			sequence main {
+			sequence main() {
 			    stage initial {
 			        wait(duration=5s) => next
 			    }
 			    stage end {}
 			}
 			inline stage {
-			    inline main
+			    inline main()
 			}`)
 		// The wait node is the only IR node. Stages and entries are not nodes.
 		Expect(mod.Nodes).To(HaveLen(1))
@@ -703,9 +703,9 @@ flag -> select() => {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     1 -> valve_a
     1 -> valve_b
 }
@@ -736,7 +736,7 @@ sequence main {
 				Expect(isFlowMember(main.Steps[0])).To(BeTrue())
 				Expect(isFlowMember(main.Steps[1])).To(BeTrue())
 				// Auto-wired transitions connect the flow steps.
-				Expect(main.Transitions).ToNot(BeEmpty())
+				Expect(main.Transitions).To(HaveLen(2))
 			},
 		)
 
@@ -746,9 +746,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     1 -> valve_cmd
     wait(duration=2s)
     0 -> valve_cmd
@@ -780,9 +780,9 @@ sequence main {
 			mod := compile(
 				ctx,
 				`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_cmd
         press_pt > 50 => next
@@ -823,7 +823,7 @@ sequence main {
 			Expect(isStageMember(main.Steps[0])).To(BeTrue())
 			Expect(isFlowMember(main.Steps[1])).To(BeTrue())
 			Expect(isFlowMember(main.Steps[2])).To(BeTrue())
-			Expect(main.Transitions).ToNot(BeEmpty())
+			Expect(main.Transitions).To(HaveLen(3))
 		})
 	})
 
@@ -834,9 +834,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => abort
+start_cmd => abort()
 
-stage abort {
+stage abort() {
     0 -> all_valves
     1 -> vent_cmd
 }
@@ -874,16 +874,16 @@ stage abort {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage fire {
         1 -> engine_cmd
-        abort_btn => inline abort
+        abort_btn => inline abort()
     }
 }
 
-stage abort {
+stage abort() {
     0 -> engine_cmd
     1 -> vent_cmd
 }
@@ -928,16 +928,16 @@ stage abort {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage fire {
         1 -> engine_cmd
-        abort_btn => abort
+        abort_btn => abort()
     }
 }
 
-stage abort {
+stage abort() {
     0 -> engine_cmd
     1 -> vent_cmd
 }
@@ -976,6 +976,7 @@ stage abort {
 				Expect(run.Steps[1].Key()).To(Equal("$abort_0"))
 				Expect(run.Transitions).To(ConsistOf(
 					HaveField("Target.Variant", Equal(ir.StepTarget{Key: "$abort_0"})),
+					HaveField("Target.Variant", Equal(ir.StepTarget{Key: "$main_0"})),
 				))
 				Expect(run.Steps[0].Scope.Transitions).To(BeEmpty())
 			},
@@ -989,9 +990,9 @@ stage abort {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     1 -> valve_cmd
     wait(duration=2s)
     0 -> valve_cmd
@@ -1032,9 +1033,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_cmd
         press_pt > 50 => next
@@ -1087,9 +1088,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => abort
+start_cmd => abort()
 
-stage abort {
+stage abort() {
     0 -> all_valves
     1 -> vent_cmd
 }

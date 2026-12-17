@@ -27,8 +27,13 @@ const MOTION_ATTRIBUTE = "data-styletest-motion";
 
 const PARKED_KEY = "__styletestPointerParked";
 
+interface Position {
+  x: number;
+  y: number;
+}
+
 interface PointerPage extends Window {
-  [PARKED_KEY]?: boolean;
+  [PARKED_KEY]?: Position;
 }
 
 /**
@@ -45,14 +50,25 @@ export const setupBrowser = (): void => {
   // hovered. WebKit answers a hover only after its next frame and can draw none for
   // seconds, so the pointer moves only when a spec moved it. The pointer also stays
   // between spec files, and the top window, which outlives the frame of each file,
-  // tells the next file that it is parked. A hover waits on the Vitest server, which a
-  // cold module load of another page can hold for longer than the hook timeout.
+  // tells the next file where it is parked. A hover waits on the Vitest server, which a
+  // cold module load of another page can hold for longer than the hook timeout. When
+  // the element under the parked pointer changes, WebKit sends a pointerout from the
+  // parked position, so an event there does not count as a move.
   const page: PointerPage = window.top ?? window;
-  let pointerMoved = page[PARKED_KEY] !== true;
+  let pointerMoved = page[PARKED_KEY] == null;
+  let pointerAt: Position | undefined;
   const onPointer = (e: Event): void => {
-    if (!e.isTrusted || pointerMoved) return;
+    if (!e.isTrusted || !(e instanceof PointerEvent)) return;
+    pointerAt = { x: e.clientX, y: e.clientY };
+    const parkedAt = page[PARKED_KEY];
+    // Browsers can round the coordinates of a pointer event to whole pixels.
+    const atParked =
+      parkedAt != null &&
+      Math.abs(parkedAt.x - pointerAt.x) <= 1 &&
+      Math.abs(parkedAt.y - pointerAt.y) <= 1;
+    if (pointerMoved || atParked) return;
     pointerMoved = true;
-    page[PARKED_KEY] = false;
+    page[PARKED_KEY] = undefined;
   };
   for (const type of ["pointermove", "pointerdown", "pointerout"])
     window.addEventListener(type, onPointer, { capture: true });
@@ -63,12 +79,14 @@ export const setupBrowser = (): void => {
   afterEach(async () => {
     if (!pointerMoved) return;
     const parked = spec;
+    pointerAt = undefined;
     const corner = document.createElement("div");
     // The id keeps the selector of the hover unique while a late render adds elements.
     corner.id = "styletest-corner";
     corner.style.cssText =
       "position: fixed; right: 0; bottom: 0; width: 1px; height: 1px";
     document.body.appendChild(corner);
+    const box = corner.getBoundingClientRect();
     try {
       await userEvent.hover(corner, { force: true });
     } finally {
@@ -80,7 +98,12 @@ export const setupBrowser = (): void => {
     // A park that outlives its hook timeout ends during a later spec.
     if (spec !== parked) return;
     pointerMoved = false;
-    page[PARKED_KEY] = true;
+    // A hover to where the pointer already is can send no event. The hover then goes
+    // to the center of the corner.
+    page[PARKED_KEY] = pointerAt ?? {
+      x: box.left + box.width / 2,
+      y: box.top + box.height / 2,
+    };
   });
 };
 
@@ -109,9 +132,37 @@ export const resolve = (value: string, property: string = "color"): string => {
   return computed;
 };
 
+/** How strongly a drop target shows that it can take the current drag. */
+export type DropHighlight = "none" | "light" | "strong";
+
+/**
+ * @returns the drop highlight that the element shows, as an overlay or as its own fill.
+ * @throws {Error} if the theme does not tell the light and strong highlights apart.
+ */
+export const dropHighlight = (el: Element): DropHighlight => {
+  const light = resolve("var(--haul-background)", "background-color");
+  const strong = resolve("var(--haul-over-background)", "background-color");
+  if (light === strong) throw new Error("the drop highlight tokens are not set");
+  const fills = [getComputedStyle(el, "::before"), getComputedStyle(el)].map((s) =>
+    s.getPropertyValue("background-color"),
+  );
+  if (fills.includes(strong)) return "strong";
+  if (fills.includes(light)) return "light";
+  return "none";
+};
+
 /** @returns the computed value of a CSS property on the element. */
 export const computed = (el: Element, property: string): string =>
   getComputedStyle(el).getPropertyValue(property);
+
+/**
+ * Resolves once a floating dialog shows. The frame shows it only once a resize
+ * observation places it, and WebKit can draw no frame, and so observe nothing, for
+ * longer than a poll waits. Only the spec timeout limits the wait.
+ */
+export const placed = async (dialog: Element): Promise<void> => {
+  while (computed(dialog, "opacity") !== "1") await scheduler.nextFrame();
+};
 
 /** A text treatment: Inter, Inter with tabular digits, or monospace. */
 export type Treatment = "prose" | "numeric" | "code";

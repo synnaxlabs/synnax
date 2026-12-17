@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -75,8 +76,8 @@ var _ config.Config[Config] = Config{}
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("streamer.config")
-	v.GreaterThanEq("throttle_rate", c.ThrottleRate, 0)
+	v := validate.New()
+	v.Exec(func() error { return throttleRateError(c.ThrottleRate) })
 	if c.KeepAlive != 0 {
 		v.GreaterThanEq("keep_alive", c.KeepAlive, MinKeepAlive)
 	}
@@ -84,12 +85,31 @@ func (c Config) Validate() error {
 	return v.Error()
 }
 
+// throttleRateError returns an error when rate is negative, is above telem.MaxRate, or
+// has a period longer than telem.TimeSpanMax.
+func throttleRateError(rate telem.Rate) error {
+	v := validate.New()
+	if v.GreaterThanEq("throttle_rate", rate, 0) || rate == 0 {
+		return v.Error()
+	}
+	if !v.LessThanEq("throttle_rate", rate, telem.MaxRate) {
+		v.Ternaryf(
+			"throttle_rate",
+			float64(telem.Second)/float64(rate) > float64(telem.TimeSpanMax),
+			"must have a period of at most %s",
+			telem.TimeSpanMax,
+		)
+	}
+	return v.Error()
+}
+
 // validateUntimed adds an error to v for each key of untimed that keys does not hold.
 func validateUntimed(v *validate.Validator, keys, untimed channel.Keys) {
+	requested := keys.Lookup(len(untimed))
 	for _, key := range untimed {
 		v.Ternaryf(
 			"untimed_keys",
-			!keys.Contains(key),
+			!requested.Contains(key),
 			"channel %d is not requested",
 			key,
 		)
@@ -150,7 +170,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 }
 
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("streamer")
+	v := validate.New()
 	v.NotNil("calculation", cfg.Calculation)
 	v.NotNil("channel", cfg.Channel)
 	v.NotNil("framer", cfg.Framer)
@@ -233,7 +253,7 @@ func (s *Service) newCalculationUpdaterTransform(
 	}
 	ut.Transform = ut.transform
 	if err := ut.calcManager.Set(ctx, cfg.Keys); err != nil {
-		return nil, err
+		return nil, errors.Join(err, ut.calcManager.Close())
 	}
 	return ut, nil
 }

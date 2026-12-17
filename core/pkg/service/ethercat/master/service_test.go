@@ -51,7 +51,7 @@ var _ = Describe("Service", func() {
 			Name:      "EtherCAT " + iface,
 			Interface: iface,
 		}
-		Expect(gorp.NewCreate[master.Key, master.Master]().Entry(&m).Exec(ctx, tx)).
+		Expect(gorp.NewCreate[master.Key, *master.Master]().Entry(&m).Exec(ctx, tx)).
 			To(Succeed())
 		return m
 	}
@@ -145,59 +145,43 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Group", func() {
-		It(
-			"Should keep a master only in a group under its rack",
-			func(ctx SpecContext) {
-				r := create(ctx, "eth0")
-				under := group.Group{
-					Key:    uuid.New(),
-					Name:   "Pumps",
-					Parent: new(r.Rack.ResourceID()),
-					Scope:  resource.TypeDevice,
-				}
-				top := group.Group{
-					Key:   uuid.New(),
-					Name:  "Top",
-					Scope: resource.TypeDevice,
-				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
-					Entries(&[]group.Group{under, top}).
-					Exec(ctx, tx)).To(Succeed())
-				move := func(g group.Key) error {
-					act := master.NewSetAction(master.SetPayload{
-						Path:  []string{"group"},
-						Value: g,
-					})
-					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
-				}
-				Expect(move(under.Key)).To(Succeed())
-				var got master.Master
-				Expect(svc.NewRetrieve().
-					Where(master.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(Equal(&under.Key))
-				other := rack.Rack{Name: "Bench"}
-				Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				toOther := master.NewSetAction(master.SetPayload{
-					Path:  []string{"rack"},
-					Value: other.Key,
-				})
-				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
-				got = master.Master{}
-				Expect(svc.NewRetrieve().
-					Where(master.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(BeNil())
-				Expect(
-					move(top.Key),
-				).To(MatchError(ContainSubstring("does not sit under rack")))
-				r.Key, r.Group = uuid.Nil(), &top.Key
-				Expect(svc.NewWriter(tx).Create(ctx, &r)).
-					To(MatchError(ContainSubstring("does not sit under rack")))
-			},
-		)
-	})
+	racktestutil.DescribeGroups(
+		"master",
+		func() racktestutil.Groups[master.Key, master.Action] {
+			return racktestutil.Groups[master.Key, master.Action]{
+				Tx:    tx,
+				Racks: env.Rack,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (master.Key, rack.Key, error) {
+					e := master.Master{
+						Rack:      rackKey,
+						Name:      "EtherCAT",
+						Interface: "eth0",
+					}
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return master.Key{}, 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) master.Action {
+					return master.NewSetAction(
+						master.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key master.Key) *group.Key {
+					GinkgoHelper()
+					var m master.Master
+					Expect(svc.NewRetrieve().
+						Where(master.MatchKeys(key)).
+						Entry(&m).
+						Exec(ctx, tx)).To(Succeed())
+					return m.Group
+				},
+			}
+		},
+	)
 })

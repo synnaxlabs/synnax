@@ -340,7 +340,89 @@ func (p *Plugin) processStruct(
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
 	serializer.Checks = append(lessThans(s, data.table), ruleChecks(checked, data)...)
+	if check, ok := samplesPerReadCheck(s, data); ok {
+		serializer.Checks = append(serializer.Checks, check)
+	}
 	return serializer, nil
+}
+
+// samplesPerReadCheck returns the check of the max_samples_per_read rule of s, which
+// skips s when one of the rule's fields failed to parse.
+func samplesPerReadCheck(s resolution.Type, data *templateData) (checkData, bool) {
+	rule := validation.SamplesPerReadOf(s)
+	if rule == nil {
+		return checkData{}, false
+	}
+	all, _ := resolution.RecordFields(s, data.table)
+	fields := lo.KeyBy(all, func(f resolution.Field) string { return f.Name })
+	var guards []string
+	rate := func(name string) string {
+		f := fields[name]
+		value, guard := checkTarget(f)
+		guards = append(guards, strings.TrimSuffix(guard, " && "))
+		base := resolution.PrimitiveBase(f.Type, data.table)
+		value, _ = numberValue(f.Type, base, value, memberAccess(f), data)
+		return value
+	}
+	sampleRate, streamRate := rate(rule.SampleRate), rate(rule.StreamRate)
+	items := fields[rule.Items]
+	value, guard := checkTarget(items)
+	guards = append(guards, strings.TrimSuffix(guard, " && "))
+	counted := "[](const auto &) { return true; }"
+	if rule.Flag != "" {
+		not := "!"
+		if rule.Counted {
+			not = ""
+		}
+		counted = fmt.Sprintf(
+			"[](const auto &item) { return %sitem.%s; }",
+			not, memberName(itemFlag(items, rule.Flag, data.table)),
+		)
+		if isUnionItem(items, data.table) {
+			data.AddSystem("variant")
+			counted = fmt.Sprintf(
+				"[](const auto &item) { return std::visit([](const auto &v) "+
+					"{ return %sv.%s; }, item); }",
+				not, memberName(itemFlag(items, rule.Flag, data.table)),
+			)
+		}
+	}
+	return checkData{
+		Invalid: strings.Join(guards, " && "),
+		Call: fmt.Sprintf(
+			"x::json::check_samples_per_read(parser, %q, %s, %s, %s, %s, %d, %s)",
+			casing.FieldSnake(rule.SampleRate), sampleRate, streamRate, value,
+			counted, rule.Max, literal.CppString(rule.Message()),
+		),
+	}, true
+}
+
+// isUnionItem reports whether the items of the list field f are a union.
+func isUnionItem(f resolution.Field, table *resolution.Table) bool {
+	item, _, ok := resolution.Dealias(f.Type.TypeArgs[0], table)
+	if !ok {
+		return false
+	}
+	_, isUnion := item.Form.(resolution.UnionForm)
+	return isUnion
+}
+
+// itemFlag returns the field named flag of the items of the list field f. A union item
+// takes it from its first variant, since the analyzer requires it of every variant.
+func itemFlag(
+	f resolution.Field,
+	flag string,
+	table *resolution.Table,
+) resolution.Field {
+	item, _, _ := resolution.Dealias(f.Type.TypeArgs[0], table)
+	fields := resolution.UnifiedFields(item, table)
+	if form, isUnion := item.Form.(resolution.UnionForm); isUnion {
+		fields = resolution.UnifiedVariantFields(item, form.Variants[0], table)
+	}
+	return lo.Must(lo.Find(
+		fields,
+		func(f resolution.Field) bool { return f.Name == flag },
+	))
 }
 
 // ruleChecks returns the checks of the @validate rules on fields.
@@ -1130,6 +1212,9 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 	if !ok {
 		return f.vector(innerType)
 	}
+	if enum, drops := resolution.DropUnknownElem(f.field.Type, f.data.table); drops {
+		return f.dropUnknown(enum, f.vector(innerType))
+	}
 	if structForm, isStruct := elemResolved.Form.(resolution.StructForm); isStruct {
 		structType := f.data.qualifiedName(elemResolved) +
 			f.typeArgsToCpp(structForm.TypeParams, elemType.TypeArgs, f.data)
@@ -1161,6 +1246,26 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 		)
 	}
 	return f.vector(innerType)
+}
+
+// dropUnknown wraps the parse expression of a list of the enum with @unknown drop, and
+// drops each parsed value that no member of the enum has.
+func (f fieldParser) dropUnknown(enum resolution.Type, parse string) string {
+	is := cppnaming.EnumIs(enum.Name)
+	if outputPath := f.data.foreignOutputPath(enum); outputPath != "" {
+		f.data.AddInternal(foreignInclude(enum, outputPath, f.data))
+		is = qualify(outputPath, is)
+	}
+	target := "values"
+	guard := ""
+	if f.field.Optional {
+		target, guard = "*values", "if (values) "
+	}
+	return fmt.Sprintf(`[&] {
+        auto values = %s;
+        %sstd::erase_if(%s, [](const std::string &v) { return !%s(v); });
+        return values;
+    }()`, parse, guard, target, is)
 }
 
 // nonEmptyBefore returns the statement that counts the parser's errors before a

@@ -7,12 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 from collections.abc import Callable
-from uuid import uuid4
+from pathlib import Path
+from uuid import UUID, uuid4
 
 import pytest
 
+import freighter
 import synnax as sy
+from freighter import http as freighter_http
 from synnax import calculation
 from synnax.task.types_gen import resource_id as task_resource_id
 from tests.conftest import HOST, PORT
@@ -194,24 +198,20 @@ class TestImpact:
             data_type=sy.DataType.FLOAT32,
             virtual=True,
         )
-        calc = client.channels.create(
-            sy.Channel(
-                name=f"test_{random_name()}",
-                data_type=sy.DataType.FLOAT32,
-                expression=f"return {source.name} * 2",
-            )
+        calc = client.calculations.create(
+            name=f"test_{random_name()}",
+            expression=f"return {source.name} * 2",
         )
-        record = client.calculations.retrieve(output=calc.key, one=True)
         name = f"test_{random_name()}"
         change = sy.impact.rename_channel(source.key, name)
         planned = client.impact.plan(change)
         assert [(e.record, e.effect, e.choices, e.notes) for e in planned.entries] == [
-            (calculation.resource_id(record.key), "update_text", [], [])
+            (calculation.resource_id(calc.key), "update_text", [], [])
         ]
         client.impact.apply(change, token=planned.token)
 
         def edited() -> None:
-            assert client.channels.retrieve(calc.key).expression == (
+            assert client.calculations.retrieve(key=calc.key).expression == (
                 f"return {name} * 2"
             )
 
@@ -268,6 +268,165 @@ class TestImpact:
                     sy.impact.Pick(record=sy.resource.ID("channel:1"), effect="delete")
                 ],
             )
+
+    @staticmethod
+    def _log_file(tmp_path: Path, *keys: int, padding: str = "") -> Path:
+        """Writes a log file whose entries hold keys, and returns its path."""
+        path = tmp_path / "Pressures.json"
+        channels = json.dumps([{"channel": key} for key in keys])
+        path.write_text(
+            f'{{{padding}"version":2,"type":"log","name":"{uuid4()}",'
+            f'"channels":{channels}}}',
+            encoding="utf-8",
+            newline="\n",
+        )
+        return path
+
+    def test_import_file(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should plan the raw keys of a file and import it with the plan's picks"""
+        kept, dropped = (
+            client.channels.create(
+                name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
+            )
+            for _ in range(2)
+        )
+        proj = client.projects.create(name=str(uuid4()))
+        change = sy.impact.import_file(
+            self._log_file(tmp_path, kept.key, dropped.key),
+            parent=sy.project.resource_id(proj.key),
+        )
+        assert change.filename == "Pressures.json"
+        picks = [sy.impact.Pick(record=dropped.resource_id, effect="drop")]
+        plan = client.impact.plan(change, picks=picks)
+        by_record = {str(e.record): e for e in plan.entries}
+        assert len(by_record) == 2
+        for ch, effect in ((kept, "keep"), (dropped, "drop")):
+            e = by_record[str(ch.resource_id)]
+            assert (e.effect, e.choices, e.default, e.path) == (
+                effect,
+                ["keep", "drop"],
+                "keep",
+                ch.name,
+            )
+        applied = client.impact.apply(change, token=plan.token, picks=picks)
+        assert applied.entries == plan.entries
+        assert len(applied.records) == 1
+        imported = client.logs.retrieve(key=UUID(applied.records[0].key))
+        assert [e.channel for e in imported.channels] == [kept.key]
+
+    def test_import_file_larger_than_a_request_as_text(
+        self, client: sy.Synnax, tmp_path: Path
+    ) -> None:
+        """Should plan and import a file whose text, escaped as a JSON string, is
+        larger than a request takes"""
+        kept = client.channels.create(
+            name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        # Each newline escapes to two characters, so the text of the file escaped as a
+        # JSON string is about 7.8 MB, and the file is 3.9 MB.
+        path = self._log_file(tmp_path, kept.key, padding="\n" * 3_900_000)
+        assert path.stat().st_size < 4 * 1024 * 1024
+        proj = client.projects.create(name=str(uuid4()))
+        change = sy.impact.import_file(path, parent=sy.project.resource_id(proj.key))
+        plan = client.impact.plan(change)
+        assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
+        applied = client.impact.apply(change, token=plan.token)
+        assert len(applied.records) == 1
+
+    def test_import_file_with_no_json_extension(
+        self, client: sy.Synnax, tmp_path: Path
+    ) -> None:
+        """Should plan and import a file whose path has no .json extension, by the
+        filename it is given"""
+        kept = client.channels.create(
+            name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        path = self._log_file(tmp_path, kept.key).rename(tmp_path / "Pressures.log")
+        proj = client.projects.create(name=str(uuid4()))
+        change = sy.impact.import_file(
+            path, "Pressures.json", parent=sy.project.resource_id(proj.key)
+        )
+        plan = client.impact.plan(change)
+        assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
+        applied = client.impact.apply(change, token=plan.token)
+        assert len(applied.records) == 1
+
+    def _sized_file(self, tmp_path: Path, size: int, *keys: int) -> Path:
+        """Writes a log file of size bytes whose entries hold keys, and returns its
+        path."""
+        path = self._log_file(tmp_path, *keys)
+        padding = " " * (size - path.stat().st_size)
+        path = self._log_file(tmp_path, *keys, padding=padding)
+        assert path.stat().st_size == size
+        return path
+
+    def test_import_file_of_the_most_bytes(
+        self, client: sy.Synnax, tmp_path: Path
+    ) -> None:
+        """Should plan a file of the most bytes that an import takes"""
+        kept = client.channels.create(
+            name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        proj = client.projects.create(name=str(uuid4()))
+        path = self._sized_file(tmp_path, freighter.REQUEST_SIZE_LIMIT, kept.key)
+        change = sy.impact.import_file(path, parent=sy.project.resource_id(proj.key))
+        plan = client.impact.plan(change)
+        assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
+
+    def test_import_file_too_large(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should refuse a file one byte larger than an import takes, before it sends
+        it"""
+        path = self._sized_file(tmp_path, freighter.REQUEST_SIZE_LIMIT + 1)
+        change = sy.impact.import_file(path)
+        message = "the file has 4,194,305 bytes, and an import takes at most 4,194,304"
+        with pytest.raises(sy.TooLargeError, match=message) as plan_err:
+            client.impact.plan(change)
+        with pytest.raises(sy.TooLargeError, match=message) as apply_err:
+            client.impact.apply(change)
+        # The cause of an HTTP 413 would have no size.
+        for err in (plan_err, apply_err):
+            assert isinstance(err.value.__cause__, freighter.RequestTooLarge)
+            assert err.value.__cause__.size == 4_194_305
+            assert err.value.__cause__.limit == 4_194_304
+
+    def test_import_file_too_large_for_the_core(
+        self,
+        client: sy.Synnax,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should raise a TooLargeError caused by the Core's HTTP 413 for a file that
+        the Core refuses"""
+        monkeypatch.setattr(freighter_http, "REQUEST_SIZE_LIMIT", 8 * 1024 * 1024)
+        path = self._sized_file(tmp_path, 6 * 1024 * 1024)
+        with pytest.raises(
+            sy.TooLargeError,
+            match=r"^the Core or a proxy on the way refused the file as too large$",
+        ) as e:
+            client.impact.plan(sy.impact.import_file(path))
+        assert isinstance(e.value.__cause__, freighter.RequestTooLarge)
+        assert e.value.__cause__.size is None
+
+    def test_import_file_too_many_picks(
+        self, client: sy.Synnax, tmp_path: Path
+    ) -> None:
+        """Should refuse an import with more picks than an import takes, before it
+        sends the file"""
+        change = sy.impact.import_file(self._log_file(tmp_path))
+        picks = [
+            sy.impact.Pick(record=sy.resource.ID(f"channel:{i + 1}"), effect="drop")
+            for i in range(sy.impact.MAX_IMPORT_PICKS + 1)
+        ]
+        message = "an import takes at most 2,000 picks, and this one has 2,001"
+        with pytest.raises(sy.ValidationError, match=message):
+            client.impact.plan(change, picks=picks)
+        with pytest.raises(sy.ValidationError, match=message):
+            client.impact.apply(change, picks=picks)
+
+    def test_import_file_no_filename(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should refuse an import with no filename"""
+        with pytest.raises(sy.ValidationError):
+            client.impact.plan(sy.impact.import_file(self._log_file(tmp_path), ""))
 
 
 @pytest.mark.impact

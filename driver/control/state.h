@@ -32,6 +32,15 @@ namespace driver::control {
 /// @brief receives a frame that the mirror lets onto the local bus.
 using Publish = std::function<void(const x::telem::Frame &)>;
 
+/// @brief what States::route did with a frame.
+struct Routed {
+    /// @brief true when the control state decided the channels that the subject may
+    /// write.
+    bool checked = false;
+    /// @brief the channels that the subject may write, when they are not all of them.
+    std::optional<x::telem::Frame> kept;
+};
+
 /// @brief maintains a local mirror of per-channel authority state. It also keeps a gate
 /// for each local writer. While the Core is connected, the Core's holder of a channel
 /// decides for the writers open on the Core, and the mirror takes their authority
@@ -556,7 +565,9 @@ public:
 
     /// @brief publishes the channels of frame that subject may write. During a hold it
     /// keeps the frame instead, and before the first set it drops the frame.
-    void route(
+    /// @returns whether the control state decided the channels of frame that subject
+    /// may write, and those channels when they are not all of them.
+    Routed route(
         const x::telem::Frame &frame,
         const x::control::Subject &subject,
         const Publish &publish
@@ -576,13 +587,13 @@ public:
                 for (auto [key, series]: frame)
                     copy.emplace(key, series.shallow_copy());
                 this->held.push_back({std::move(copy), subject, publish});
-                return;
+                return {};
             }
             if (this->mode == Mode::CLOSED) {
                 LOG_EVERY_N(WARNING, 1000)
                     << "[bus.writer] dropped a frame from the bus for " << subject.name
                     << ": the control state was never read";
-                return;
+                return {};
             }
         }
         x::telem::Frame filtered;
@@ -591,7 +602,7 @@ public:
             if (this->all_authorized_locked(frame, subject)) {
                 lock.unlock();
                 publish(frame);
-                return;
+                return {.checked = true};
             }
             filtered = this->filter_locked(frame, subject);
         }
@@ -600,7 +611,10 @@ public:
                 << "[bus.writer] dropped " << frame.size() - filtered.size() << " of "
                 << frame.size() << " channels from bus for " << subject.name
                 << ": no authority. This is normal when another writer holds control.";
-        if (!filtered.empty()) publish(filtered);
+        // An empty frame without buffers, so this thread frees them, not the forwarder.
+        if (filtered.empty()) return {.checked = true, .kept = x::telem::Frame()};
+        publish(filtered);
+        return {.checked = true, .kept = std::move(filtered)};
     }
 
     /// @brief applies the control updates carried by a series from the control channel.
@@ -811,6 +825,22 @@ public:
         if (changed) this->notify();
     }
 
+    /// @returns the keys that subject may write: the ones that it holds, and the ones
+    /// with no authority state.
+    [[nodiscard]] std::vector<synnax::channel::Key> writable(
+        const x::control::Subject &subject,
+        const std::vector<synnax::channel::Key> &keys
+    ) const {
+        std::shared_lock lock(this->mu);
+        std::vector<synnax::channel::Key> out;
+        for (const auto key: keys) {
+            const auto it = this->states.find(key);
+            if (it == this->states.end() || it->second.subject == subject)
+                out.push_back(key);
+        }
+        return out;
+    }
+
     /// @brief filters a frame, keeping only channels where subject holds authority or
     /// no authority state exists (uncontrolled). Series are shallow copied (shared_ptr
     /// refcount bump), not deep-copied.
@@ -818,32 +848,6 @@ public:
     filter(const x::telem::Frame &frame, const x::control::Subject &subject) const {
         std::shared_lock lock(this->mu);
         return this->filter_locked(frame, subject);
-    }
-
-    /// @brief filters a frame by move, keeping only channels where subject holds
-    /// authority or no authority state exists (uncontrolled). Takes ownership of the
-    /// input frame and moves passing series instead of copying them.
-    x::telem::Frame
-    filter(x::telem::Frame &&frame, const x::control::Subject &subject) const {
-        std::shared_lock lock(this->mu);
-        if (frame.channels == nullptr || frame.series == nullptr) return {};
-        bool all_pass = true;
-        for (unsigned int i: *frame.channels) {
-            auto it = this->states.find(i);
-            if (it != this->states.end() && it->second.subject != subject) {
-                all_pass = false;
-                break;
-            }
-        }
-        if (all_pass) return std::move(frame);
-        x::telem::Frame out;
-        for (size_t i = 0; i < frame.channels->size(); i++) {
-            auto key = frame.channels->at(i);
-            auto it = this->states.find(key);
-            if (it == this->states.end() || it->second.subject == subject)
-                out.emplace(key, std::move(frame.series->at(i)));
-        }
-        return out;
     }
 
     /// @brief returns true if subject holds authority (or no state exists) for every

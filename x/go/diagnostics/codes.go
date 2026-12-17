@@ -18,8 +18,8 @@ import (
 	"go.lsp.dev/protocol"
 )
 
-// ErrorCode identifies a diagnostic category. Each language defines its own
-// constants (e.g. E2001 for Arc type-mismatch errors).
+// ErrorCode identifies a diagnostic category. Each language defines its own constants
+// (e.g. E2001 for Arc type-mismatch errors).
 type ErrorCode string
 
 // Kind is the declaration of a diagnostic.

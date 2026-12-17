@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
@@ -315,11 +316,11 @@ func (h *holder) DecodeOrc(r *orc.Reader) (err error) {
 // spec.
 func createHolders(ctx SpecContext, sym symbol.Key, keys ...string) {
 	GinkgoHelper()
-	holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, holder]{
+	holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *holder]{
 		DB:   db,
 		Name: string(resource.TypeSchematic),
-		References: []gorp.Reference[string, holder]{gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[string, holder, symbol.Key]{
+		References: []gorp.Reference[string, *holder]{gorp.NewKeyReference(
+			gorp.KeyReferenceConfig[string, *holder, symbol.Key]{
 				Name:     "symbol",
 				Table:    string(resource.TypeSchematicSymbol),
 				OnDelete: gorp.Restrict,
@@ -332,12 +333,12 @@ func createHolders(ctx SpecContext, sym symbol.Key, keys ...string) {
 		return holder{Key: k, Symbol: sym}
 	})
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return holders.NewCreate().Entries(&entries).Exec(ctx, tx)
+		return holders.NewCreate().Entries(new(lo.ToSlicePtr(entries))).Exec(ctx, tx)
 	})).To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return holders.NewDelete().
-				Where(gorp.MatchKeys[string, holder](keys...)).
+				Where(gorp.MatchKeys[string, *holder](keys...)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 	})
@@ -618,5 +619,6 @@ var _ = Describe("RetrieveBuiltins", func() {
 	It("Should return the symbols that the Core ships", func(ctx SpecContext) {
 		res := MustSucceed(apiSvc.RetrieveBuiltins(ctx, struct{}{}))
 		Expect(res.Builtins).To(Equal(symbol.Builtins()))
+		Expect(res.Lines).To(Equal(schematic.Lines()))
 	})
 })

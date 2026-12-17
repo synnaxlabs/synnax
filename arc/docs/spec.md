@@ -217,6 +217,8 @@ LocalVariable ::= Identifier ':=' Expression
 StatefulVariable ::= Identifier '$=' Expression
                    | Identifier Type '$=' Expression
 
+BodyVariable ::= Identifier ':=' (SequenceDeclaration | StageDeclaration)
+
 Assignment ::= Identifier '=' Expression
 ```
 
@@ -236,6 +238,9 @@ A variable's kind is inferred from its initializer:
   value.
 - **Channel read/write**: a bare channel reference (`c := valve_cmd`). Reads and writes
   the channel; `=` rebinds it to another channel of the same type.
+- **Stage or sequence**: the name or a call of a top-level sequence or stage
+  (`fill_a := fill(10, valve_a)`). The variable
+  [names one copy of it](#named-top-level-stages-and-sequences).
 
 ```arc
 count := 0 // local
@@ -329,7 +334,7 @@ import program
 burn_done => program.exit(message="Burn complete")
 pressure > 900 => program.exit(message="Over pressure", variant="error")
 
-sequence main {
+sequence main() {
     stage burn {
         burn_timer => next
     }
@@ -372,7 +377,7 @@ each fails with error E2010: test with `math.is_nan(x)` or `not math.is_nan(x)`.
 ```arc
 import math
 
-sequence main {
+sequence main() {
     stage spin_down {
         not math.is_finite(pump_speed) or pump_speed < 15 => next
     }
@@ -471,8 +476,8 @@ func clamp() {value f64, min f64 = 0.0, max f64 = 1.0} f64 {
   `average(10ms, 100)` sets the first and second. Trailing inputs with defaults may be
   omitted.
 - With any expression: `trigger -> f(time.now())` passes the value computed when the
-  call fires. A channel name is not an input value; read it in an expression or pass it
-  to a `chan` input.
+  call fires. A channel name passes the value of the channel at that time, or the
+  channel itself to a `chan` input.
 
 ### Triggers
 
@@ -483,6 +488,9 @@ the parameters that edges feed:
   `value` in `clamp`). The upstream value binds to it.
 - A function with no triggers has only inputs: the edge activates the node without
   binding a value. `func f(x f64) { }` declares an input `x`, not a trigger.
+- A call that starts a flow and gives every input and then every trigger a value by
+  position, such as `median3(a, b, c) -> out`, is an expression that reads its
+  arguments.
 
 ### Calling functions (imperative scope)
 
@@ -614,10 +622,12 @@ RoutingEntry ::= RoutingKey ':' FlowNode (('->' | '=>') FlowNode)*
 RoutingKey ::= Identifier | 'true' | 'false'
 
 FlowNode ::= Identifier           // channel, variable, stage, or sequence name
-           | FunctionInvocation   // func(...), sequence(...), or stage(...)
+           | FunctionInvocation MemberPath?   // func(...), sequence(...), or stage(...)
            | Expression           // inline computation
            | InlineBody           // a stage or sequence that runs in place
            | 'next'               // ends its stage
+
+MemberPath ::= ('.' Identifier)+
 
 InlineBody ::= 'inline' (StageDeclaration | SequenceDeclaration
                          | FunctionInvocation | Identifier)
@@ -703,8 +713,8 @@ abort => vent(vent_valve)
 ```
 
 Each call is its own instance with its own state, and instances run at the same time. A
-sequence or stage is called with parentheses if and only if its declaration has a
-parameter list, and the list cannot be empty.
+named top-level sequence or stage has a parameter list in its declaration and
+parentheses in each call. The list can be empty.
 
 - Arguments are all positional or all named. Trailing parameters with defaults may be
   omitted.
@@ -744,7 +754,7 @@ SequenceDeclaration ::= 'sequence' Identifier? Parameters? Body
 
 StageDeclaration ::= 'stage' Identifier? Parameters? Body
 
-Parameters ::= '(' InputList ')'
+Parameters ::= '(' InputList? ')'
 
 Body ::= '{' BodyItem* '}'
 
@@ -756,7 +766,7 @@ BodyItem ::= FlowStatement | Assignment | SingleInvocation
 ### Example
 
 ```arc
-sequence main {
+sequence main() {
     stage pressurize {
         // Reactive flows: run continuously while stage is active
         sensor -> pressure_control(target=500.0)
@@ -787,7 +797,7 @@ The `next` keyword resolves to the next step in definition order. In the last st
 sequence, it completes the sequence (see [Step completion](#step-completion)):
 
 ```arc
-sequence main {
+sequence main() {
     stage step1 {
         true => next
     } // next = step2
@@ -810,11 +820,13 @@ sequence main {
 
 - `=> next` — End this stage and go to the next stage in definition order
 - `=> stage_name` — Jump to any stage in the same sequence
-- `=> sequence_name` — Leave the top-level sequence or stage that holds this stage, and
-  start a copy of the named one
-- `=> inline name` — Run a copy of a top-level sequence or stage inside this stage
+- `=> sequence_name()` — Leave the top-level sequence or stage that holds this stage,
+  and start a copy of the named one
+- `=> inline name()` — Run a copy of a top-level sequence or stage inside this stage
 - `=> name(args)` — Start an instance of a sequence or stage with
   [parameters](#sequence-and-stage-parameters)
+- `=> variable` or `=> variable.stage_name` — Start the copy that a
+  [variable](#named-top-level-stages-and-sequences) names
 
 ### Step completion
 
@@ -838,8 +850,8 @@ stage is active. A `->` in front of a stage, a sequence, or `next` is an error.
 
 **Conditional transitions (`=>`)**: Propagate only when the condition is truthy (a
 `bool` `true`, a non-zero numeric, or a non-empty string). A transition to a running
-stage or sequence restarts it. A transition to the stage or sequence that holds it
-leaves and re-enters it.
+stage or sequence does not restart it. A transition to the stage or sequence that holds
+it leaves and re-enters it.
 
 **Entry nodes**: Fire once per scope activation, and again on re-entry. A node is an
 entry node when nothing flows into it and it reads no channels: a literal, or a call
@@ -864,7 +876,7 @@ again.
 
 ### Named top-level stages and sequences
 
-A flow can name a top-level sequence or stage (e.g., `=> abort`):
+A flow can call a top-level sequence or stage (e.g., `=> abort()`):
 
 1. The line starts a copy of the sequence or stage. Each line has its own copy, with its
    own state.
@@ -874,17 +886,34 @@ A flow can name a top-level sequence or stage (e.g., `=> abort`):
    the line. The holder keeps running, and the copy stops when the holder stops.
 4. An anonymous stage or sequence runs in place, and must have `inline`.
 
-A line that fires while its copy runs starts the copy again. If the copy left for a
+A copy that is running does not start again from its line. If the copy left for a
 different stage or sequence, a line at the top level stops that one and starts the copy
 again. Within one sequence, only the first true transition in source order acts.
+
+A `:=` variable can name one copy of a top-level sequence or stage, such as
+`fill_a := fill(10, valve_a)`. The declaration does not start the copy. Each line that
+names the variable uses that copy:
+
+- `=> fill_a` starts the copy. It does nothing while the copy runs.
+- `=> fill_a.close` starts the copy at `close`, or moves it there.
+- `inline fill_a` and `inline fill_a.close` run a new copy in place, with the arguments
+  of the variable.
+
+A variable can also declare its sequence or stage, such as `main := sequence { ... }`.
+That sequence or stage has no name and no parameter list, and the variable names its one
+copy. A function cannot declare one.
+
+A member path after a call, such as `=> fill(10, valve_a).close`, starts a new copy at
+that member. Each line has its own copy. The path can name only the steps of a sequence,
+at any depth.
 
 ### Top-level entry points
 
 Entry points connect external events to sequences:
 
 ```arc
-start_cmd => main // channel triggers sequence
-emergency_stop => abort // multiple entries allowed, each starts its own copy
+start_cmd => main() // channel triggers sequence
+emergency_stop => abort() // multiple entries allowed, each starts its own copy
 ```
 
 With `=>`, the sequence starts when the source produces a truthy value. A `->` in front
@@ -910,6 +939,8 @@ These simplify implementation while maintaining expressiveness:
 4. **No partial function application**: Must provide all required arguments
 5. **No closures**: Functions cannot capture variables from enclosing scope
 6. **No nested functions**: Functions cannot be defined inside other functions
+7. **No space before `(`**: The `(` of a call or of a function, stage, or sequence
+   declaration must touch the name before it
 
 ## Error handling
 

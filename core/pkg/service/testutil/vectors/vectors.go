@@ -14,9 +14,9 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -89,7 +89,15 @@ func DescribeCases[K gorp.Key, R gorp.Entry[K], W, F any, Q Retrieve[Q, F, R]](
 }
 
 // Create creates each record of v in db, one transaction per record.
-func Create[K gorp.Key, R gorp.Entry[K], W any](
+func Create[
+	K gorp.Key,
+	R gorp.Entry[K],
+	W any,
+	PR interface {
+		*R
+		gorp.Entry[K]
+	},
+](
 	ctx context.Context,
 	db *gorp.DB,
 	v Vectors[R, W],
@@ -97,7 +105,7 @@ func Create[K gorp.Key, R gorp.Entry[K], W any](
 	ginkgo.GinkgoHelper()
 	for _, r := range v.Records {
 		gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[K, R]().Entry(&r).Exec(ctx, tx)
+			return gorp.NewCreate[K, PR]().Entry(&r).Exec(ctx, tx)
 		})).To(gomega.Succeed())
 	}
 }
@@ -121,16 +129,12 @@ func Aliases[K gorp.Key, R gorp.Entry[K], W any](
 }
 
 // Read reads the filter vectors of the entity, such as "ranges", which the TypeScript
-// client shares. It returns an error if the entity has no vectors or a vector has an
-// unknown member.
+// client shares. It takes testdata/filter/vectors.json from the working directory or
+// from its nearest parent that has the file. It returns an error if none has it, if the
+// entity has no vectors, or if a vector has an unknown member.
 func Read[R, W any](entity string) (Vectors[R, W], error) {
 	var v Vectors[R, W]
-	_, file, _, _ := runtime.Caller(0)
-	path := filepath.Join(
-		filepath.Dir(file),
-		"../../../../testdata/filter/vectors.json",
-	)
-	b, err := os.ReadFile(filepath.Clean(path))
+	b, err := readNearest("testdata/filter/vectors.json")
 	if err != nil {
 		return v, err
 	}
@@ -146,4 +150,27 @@ func Read[R, W any](entity string) (Vectors[R, W], error) {
 		return Vectors[R, W]{}, err
 	}
 	return v, nil
+}
+
+// readNearest reads the file at path in the working directory, or in its nearest parent
+// that has the file.
+func readNearest(path string) ([]byte, error) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	for dir := wd; ; dir = filepath.Dir(dir) {
+		b, err := fs.ReadFile(os.DirFS(dir), path)
+		if err == nil || !errors.Is(err, fs.ErrNotExist) {
+			return b, err
+		}
+		if dir == filepath.Dir(dir) {
+			return nil, errors.Wrapf(
+				fs.ErrNotExist,
+				"no %s in %s or a parent",
+				path,
+				wd,
+			)
+		}
+	}
 }

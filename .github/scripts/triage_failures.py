@@ -41,16 +41,17 @@ explains files it: a merge group without that pull request, a push to main, Nigh
 a job that the pull request's CI runs. Reads go through the retrying gh_api.sh, and each
 write is sent one time.
 
-Slack posts only when a person should act: a new failure of one test, which has no open
-issue; a new job failure with no single test on main, in Nightly, or in the merge
-groups of more than one pull request within QUEUE_LOOKBACK; a known flake with no open
-issue and no open fix; or a known flake whose issue reaches RATE failures in
-RATE_WINDOW during this sweep. It does not post a known flake with an open issue below
-that rate, a failure that one pull request caused, an infra fault, a job that an
-earlier successful sweep handled, or a run it could not read. A failure that a digest
-posted in the last REPOST is not new again: it shows under Known with its count since
-that post, and only in a digest that has something new. When nothing new qualifies, it
-does not post. Each sweep keeps the posted failures in an annotation for the next.
+Slack posts only when a person should act. From a push to main or Nightly, it posts a
+new failure of one test, with the issue it filed; a new job failure with no single test;
+and a known flake with no open issue and no open fix. From any run, it posts a known
+flake whose issue reaches RATE failures in RATE_WINDOW during this sweep. A Nightly with
+only infra faults that the sweep cannot rerun gets one line, one time. It does not post
+a failure in the merge queue, since the queue tells its author, a known flake with an
+open issue below that rate, any other infra fault, a job that an earlier successful
+sweep handled, or a run it could not read. A failure that a digest posted in the last
+REPOST, or RUN_REPOST for a whole Nightly, is not posted again. A run with more than one
+job failure and no single test gets one line. When nothing qualifies, it does not post.
+Each sweep keeps the posted failures in an annotation for the next.
 
 It writes to <out>:
 
@@ -64,8 +65,10 @@ It writes to <out>:
 
 A failed request for one run does not stop the others, and that run does not post.
 The sweep leaves an annotation that lists it, and the next sweeps read it again, up
-to MAX_TRIES sweeps in all. Then the summary lists it as given up. --dry-run makes
-no change on GitHub. Environment: GH_TOKEN and GITHUB_REPOSITORY.
+to MAX_TRIES sweeps in all. Then the summary lists it as given up. But when only the
+rerun request of a failed Nightly still fails in the last of these sweeps, the Nightly
+posts as one that got no rerun. --dry-run makes no change on GitHub. Environment:
+GH_TOKEN and GITHUB_REPOSITORY.
 """
 
 import argparse
@@ -98,11 +101,6 @@ MAX_TRIES = 3
 REPOST = timedelta(hours=24)
 # The posted failures an annotation keeps, so it stays small.
 MAX_POSTED = 100
-SOURCES = (
-    "actions/workflows/ci.yaml/runs?event=merge_group",
-    "actions/workflows/nightly.yaml/runs?event=schedule",
-    "actions/runs?event=push&branch=main",
-)
 # Workflows of a push to main that are not builds or tests.
 IGNORED = ("agent.", "dispatch.", "relay.", "report.", "merge.", "review.", "label.")
 GATES = ("OK", "Fail fast", "Wake the shepherd")
@@ -112,12 +110,22 @@ FIRST_WINDOW = timedelta(minutes=30)
 MAX_WINDOW = timedelta(hours=6)
 # A run can wait for runners and the groups ahead of it for hours before it ends.
 CREATED = timedelta(hours=6)
+# A job can wait 24 hours for a runner, and a Nightly has taken 26 hours to end.
+NIGHTLY_CREATED = timedelta(hours=48)
+# Each source of runs, and how long before the window its runs can start.
+SOURCES = (
+    ("actions/workflows/ci.yaml/runs?event=merge_group", CREATED),
+    ("actions/workflows/nightly.yaml/runs?event=schedule", NIGHTLY_CREATED),
+    ("actions/runs?event=push&branch=main", CREATED),
+)
+# The post of a whole run is kept for as long as a sweep can read the run again.
+RUN_REPOST = NIGHTLY_CREATED + MAX_WINDOW
 MAX_TESTS = 5
 # A known flake whose issue reaches RATE failures in RATE_WINDOW goes to Slack.
 RATE = 5
 RATE_WINDOW = timedelta(hours=24)
-# How far back a job failure with no single test counts the pull requests it failed.
-QUEUE_LOOKBACK = timedelta(hours=6)
+# The events of the runs whose failures Slack posts one by one.
+REPORTED = ("push", "schedule")
 TIMED_OUT = "exceeded the maximum execution time"
 LABEL = "flake"
 MARKER = re.compile(r"<!-- flake-key: (.+?) -->")
@@ -125,7 +133,11 @@ MARKER = re.compile(r"<!-- flake-key: (.+?) -->")
 GENERIC = {"test", "tests", "spec", "index", "client", "main", "util", "utils", "types"}
 MAX_TAIL = 6_000
 AGAIN = "Failed again."
+# The outcome of a run that the sweep reran.
+RERUN = "rerun"
 MAX_SLACK = 3_500
+# The job names that one line shows before it counts the rest.
+MAX_NAMES = 3
 RUN_FIELDS = (
     "{id, name, path, event, status, conclusion, run_attempt, head_branch, head_sha,"
     " updated_at, html_url, workflow_id, display_title}"
@@ -167,7 +179,8 @@ class Failure:
     alert: bool = False
     # The failures in RATE_WINDOW, when they reached RATE in this sweep.
     recent: int = 0
-    # The failures since a digest posted the group in the last REPOST, or 0.
+    # The failures since an earlier digest posted this one, while that post is kept,
+    # or 0.
     repeat: int = 0
 
     @property
@@ -265,25 +278,32 @@ def holds(api: Api, repo: str) -> dict[str, Hold]:
 
 def posted(api: Api, repo: str) -> dict[str, dict[str, Any]]:
     """Returns the failures that digests posted, as the last successful sweep kept
-    them: by the hash of the group, the time of the post and the failures since."""
+    them: by the key that _key returns, the time of the post and the failures since."""
     return _note(api, repo, POSTED) or {}
 
 
-def _hash(group: str) -> str:
-    return hashlib.sha256(group.encode()).hexdigest()[:16]
+def _key(failure: Failure) -> str:
+    """Returns the key of the post of failure. The infra faults of a run share one."""
+    if failure.category == "infra":
+        return f"run {failure.run['id']}"
+    return hashlib.sha256(failure.group().encode()).hexdigest()[:16]
+
+
+def _kept(key: str) -> timedelta:
+    return RUN_REPOST if key.startswith("run ") else REPOST
 
 
 def repeats(
     result: Result, before: dict[str, dict[str, Any]], until: datetime
 ) -> dict[str, dict[str, Any]]:
-    """Marks each failure to post whose group a digest posted in the REPOST before
-    until, with its failures since that post. Returns the posts for the next sweep
-    when this sweep posts nothing."""
-    after = {k: v for k, v in before.items() if _time(v["at"]) > until - REPOST}
+    """Marks each failure to post that a digest posted in the REPOST before until, or
+    the RUN_REPOST for a whole run, with its failures since that post. Returns the posts
+    for the next sweep when this sweep posts nothing."""
+    after = {k: v for k, v in before.items() if _time(v["at"]) > until - _kept(k)}
     groups: dict[str, list[Failure]] = {}
     for f in result.failures:
         if f.alert:
-            groups.setdefault(_hash(f.group()), []).append(f)
+            groups.setdefault(_key(f), []).append(f)
     for key, group in groups.items():
         if key not in after:
             continue
@@ -329,6 +349,24 @@ def watched(run: Run, since: datetime, until: datetime) -> bool:
         )
         and not name.startswith(IGNORED)
     )
+
+
+def _failed_nightly(run: Run) -> bool:
+    """Returns True if run is a scheduled Nightly that ended in failure. An unread run
+    can be in progress again, or a person can have cancelled it."""
+    return (
+        run["event"] == "schedule"
+        and run["status"] == "completed"
+        and run["conclusion"] in FAILED
+    )
+
+
+def names(jobs: list[Job]) -> str:
+    """Returns the names of at most MAX_NAMES jobs, and the count of the rest."""
+    shown = [j["name"] for j in jobs[:MAX_NAMES]]
+    if len(jobs) > MAX_NAMES:
+        shown.append(f"and {len(jobs) - MAX_NAMES} more")
+    return ", ".join(shown)
 
 
 def failed_jobs(run: Run, jobs: list[Job], since: datetime | None = None) -> list[Job]:
@@ -400,8 +438,6 @@ class Sweep:
         # each comment of a later failure.
         self._records: dict[int, list[tuple[datetime, str]]] = {}
         self._bodies: dict[int, str] = {}
-        # The merge queue runs before the window, sorted.
-        self._lookback: dict[int, list[Failure]] | None = None
         self._fix_prs: list[dict[str, Any]] | None = None
         # The pull requests in the merge group of each head commit.
         self._group_prs: dict[str, set[int]] = {}
@@ -410,10 +446,10 @@ class Sweep:
         self.touched: list[dict[str, Any]] = []
 
     def runs(self, since: datetime, until: datetime) -> list[Run]:
-        created = (since - CREATED).strftime("%Y-%m-%dT%H:%M:%SZ")
         jq = f".workflow_runs[] | {RUN_FIELDS}"
         runs = []
-        for source in SOURCES:
+        for source, age in SOURCES:
+            created = (since - age).strftime("%Y-%m-%dT%H:%M:%SZ")
             path = f"repos/{self.repo}/{source}&created=>={created}&per_page=100"
             runs += [r for r in _rows(self.api, path, jq) if watched(r, since, until)]
         return runs
@@ -533,30 +569,6 @@ class Sweep:
             return True
         body = self._bodies.get(self.issues().get(key) or 0, "")
         return any(_links(body, j) for j in jobs)
-
-    def queue_prs(self, group: str, since: datetime, until: datetime) -> set[int]:
-        """Returns the pull requests whose merge groups had a new failure of group in
-        the runs that ended from since to until. It skips a run it cannot read."""
-        if self._lookback is None:
-            self._lookback = {}
-            try:
-                runs = self.runs(since, until)
-            except subprocess.CalledProcessError as e:
-                print(f"Runs before the window: {e}", file=sys.stderr)
-                runs = []
-            for run in runs:
-                if run["event"] != "merge_group":
-                    continue
-                try:
-                    self._lookback[run["id"]] = self.sort(run)
-                except subprocess.CalledProcessError as e:
-                    print(f"Run {run['id']}: {e}", file=sys.stderr)
-        return {
-            f.pr
-            for failures in self._lookback.values()
-            for f in failures
-            if f.pr and f.category == "new" and f.group() == group
-        }
 
     def group_prs(self, failure: Failure) -> set[int]:
         """Returns the pull requests in the merge group of failure: its own, and each
@@ -683,7 +695,7 @@ class Sweep:
         if not self.dry_run:
             path = f"repos/{self.repo}/actions/runs/{run['id']}/rerun-failed-jobs"
             self.write(path, "-X", "POST")
-        return "rerun"
+        return RERUN
 
     def sort(self, run: Run, since: datetime | None = None) -> list[Failure]:
         """Sorts the failed jobs of run. It reads only, so a sweep can sort every run
@@ -838,14 +850,24 @@ def sweep(
                     if not f.held:
                         sweeper.file(f)
             if all(f.category == "infra" for f in failures):
-                result.reruns[run["id"]] = sweeper.rerun(run)
+                last = unread.get(run["id"], 0) + 1 >= MAX_TRIES
+                try:
+                    outcome = sweeper.rerun(run)
+                except subprocess.CalledProcessError:
+                    if not (last and _failed_nightly(run)):
+                        raise
+                    outcome = "not rerun: the request failed"
+                result.reruns[run["id"]] = outcome
+                if outcome != RERUN and _failed_nightly(run):
+                    for f in failures:
+                        f.alert = True
         except subprocess.CalledProcessError as e:
             print(f"Run {run['id']}: {e}", file=sys.stderr)
             result.errors.append(run)
     errored = {r["id"] for r in result.errors}
     result.failures = [f for f in result.failures if f.run["id"] not in errored]
     _queue_only(result.failures, sweeper)
-    _alert(result.failures, sweeper, since, until)
+    _alert(result.failures, sweeper, until)
     for run in {r["id"]: r for r in result.errors}.values():
         tries = unread.get(run["id"], 0) + 1
         if tries < MAX_TRIES:
@@ -855,39 +877,28 @@ def sweep(
     return result
 
 
-def _alert(
-    failures: list[Failure], sweeper: Sweep, since: datetime, until: datetime
-) -> None:
+def _alert(failures: list[Failure], sweeper: Sweep, until: datetime) -> None:
     """Marks the failures that a person should act on, which Slack posts. An issue or
     comment that links a job of this sweep came from this sweep, or from a sweep that
     failed before its Slack post, so it counts as this sweep's own."""
     fresh: dict[str, int] = {}
     jobs: dict[str, set[str]] = {}
-    prs: dict[str, set[int]] = {}
     for f in failures:
         if f.test and f.category == "known":
             fresh[f.group()] = fresh.get(f.group(), 0) + 1
             jobs.setdefault(f.group(), set()).add(f.job["html_url"])
-        if f.pr:
-            prs.setdefault(f.group(), set()).add(f.pr)
     for f in failures:
         if f.category not in ("new", "known") or f.held:
             continue
+        reported = f.run["event"] in REPORTED
         if f.category == "new":
-            if f.test or not f.pr:
-                f.alert = True
-                continue
-            group = prs[f.group()]
-            if len(group) == 1:
-                lookback = since - QUEUE_LOOKBACK
-                group |= sweeper.queue_prs(f.group(), lookback, since)
-            f.alert = len(group) > 1
+            f.alert = reported
             continue
         if not f.test:
             continue
         key = f.test.key()
         if sweeper.opened_for(key, jobs[key]):
-            f.alert = sweeper.fix_pr(f.test) is None
+            f.alert = reported and sweeper.fix_pr(f.test) is None
             continue
         before = sweeper.rate(key, until - RATE_WINDOW, jobs[key])
         after = before + fresh[key]
@@ -908,14 +919,26 @@ def _slack(text: str) -> str:
 
 
 def _line(group: list[Failure], repo_url: str) -> str:
-    """Returns one line for the failures of one test, or of one cause in one job."""
+    """Returns one line for the failures of one test, of one cause in one job, or of
+    the jobs of one run that failed with no single test."""
     first = group[0]
+    if first.category == "infra":
+        run = first.run
+        cause = "still has only infrastructure faults after its rerun"
+        if run["run_attempt"] == 1:
+            cause = "has only infrastructure faults and got no rerun"
+        jobs = _slack(names([f.job for f in group]))
+        return f"• `{_slack(run['name'])}` {cause}: {jobs}, <{run['html_url']}|run>"
+    if not first.test and len({f.job["name"] for f in group}) > 1:
+        run = first.run
+        return (
+            f"• `{_slack(run['name'])}`: {len(group)} jobs failed with no single "
+            f"test, <{run['html_url']}|run>"
+        )
     name = first.test.key() if first.test else f"{first.job['name']}: {first.what()}"
-    n = first.repeat or first.recent or len(group)
+    n = first.recent or len(group)
     count = f"{n} failure{'' if n == 1 else 's'}"
-    if first.repeat:
-        count += " since its first post"
-    elif first.recent:
+    if first.recent:
         count += f" in {int(RATE_WINDOW.total_seconds() // 3600)} hours"
     if first.issue:
         link = f"<{repo_url}/issues/{first.issue}|#{first.issue}>"
@@ -924,41 +947,40 @@ def _line(group: list[Failure], repo_url: str) -> str:
     return f"• `{_slack(name)}`: {count}, {link}"
 
 
-def _new(f: Failure) -> bool:
-    return f.category == "new" and not f.repeat
-
-
-SECTIONS: tuple[tuple[str, Callable[[Failure], bool]], ...] = (
-    ("*New*", _new),
-    ("*Known*", lambda f: not _new(f)),
-)
+def _groups(shown: list[Failure]) -> list[list[Failure]]:
+    """Returns the failures of each digest line: one test, one cause in one job, or
+    the jobs of one run that failed with no single test."""
+    runs: dict[int, list[Failure]] = {}
+    for f in shown:
+        if not f.test:
+            runs.setdefault(f.run["id"], []).append(f)
+    groups: dict[str, list[Failure]] = {}
+    for f in shown:
+        whole = runs.get(f.run["id"], [])
+        one = len(whole) > 1 or f.category == "infra"
+        key = f"run {f.run['id']}" if not f.test and one else f.group()
+        groups.setdefault(key, []).append(f)
+    return list(groups.values())
 
 
 @dataclass(kw_only=True)
 class Digest:
     text: str
-    # The failures of each group that text posts for the first time, by the hash of
-    # the group.
+    # The failures of each post that text makes for the first time, by the key that
+    # _key returns.
     sent: dict[str, int]
 
 
 def digest(result: Result, since: datetime, repo_url: str) -> Digest | None:
-    """Returns the Slack text of the failures that a person should act on, or None
-    when each of them is a repeat of a post."""
-    shown = [f for f in result.failures if f.alert]
-    if all(f.repeat for f in shown):
+    """Returns the Slack text of the failures that a person should act on and that no
+    earlier digest posted, while that post is kept, or None when there are none."""
+    shown = [f for f in result.failures if f.alert and not f.repeat]
+    if not shown:
         return None
     lines: list[tuple[str, list[Failure]]] = [
         (f"*CI failures since {since:%H:%M} UTC*", [])
     ]
-    for title, member in SECTIONS:
-        groups: dict[str, list[Failure]] = {}
-        for f in shown:
-            if member(f):
-                groups.setdefault(f.group(), []).append(f)
-        if groups:
-            lines.append((title, []))
-            lines += [(_line(g, repo_url), g) for g in groups.values()]
+    lines += [(_line(g, repo_url), g) for g in _groups(shown)]
     size = len(lines[0][0])
     end = 1
     while end < len(lines) and size + 1 + len(lines[end][0]) <= MAX_SLACK:
@@ -967,11 +989,11 @@ def digest(result: Result, since: datetime, repo_url: str) -> Digest | None:
     text = "\n".join(line for line, _ in lines[:end])
     if end < len(lines):
         text += "\n… more in the run summary."
-    sent = {
-        _hash(g[0].group()): g[0].recent or len(g)
-        for _, g in lines[:end]
-        if g and not g[0].repeat
-    }
+    sent: dict[str, int] = {}
+    for _, g in lines[:end]:
+        for f in g:
+            key = _key(f)
+            sent[key] = f.recent or sent.get(key, 0) + 1
     return Digest(text=text, sent=sent)
 
 

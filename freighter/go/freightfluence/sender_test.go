@@ -70,15 +70,12 @@ var _ = Describe("Sender", func() {
 				sender.InFrom(senderStream)
 				sender.Flow(sCtx)
 				senderStream.Inlet() <- 1
-				v := <-receiverStream.Outlet()
-				Expect(v).To(Equal(1))
+				Eventually(receiverStream.Outlet()).Should(Receive(Equal(1)))
 				senderStream.Inlet() <- 2
-				v = <-receiverStream.Outlet()
-				Expect(v).To(Equal(2))
+				Eventually(receiverStream.Outlet()).Should(Receive(Equal(2)))
 				cancel()
 				Expect(sCtx.Wait()).To(MatchError(context.Canceled))
-				_, ok := <-receiverStream.Outlet()
-				Expect(ok).To(BeFalse())
+				Eventually(receiverStream.Outlet()).Should(BeClosed())
 			})
 		})
 		Describe("Sender KeepAlive", func() {
@@ -172,12 +169,10 @@ var _ = Describe("Sender", func() {
 				sender.InFrom(senderStream)
 				sender.Flow(sCtx)
 				senderStream.Inlet() <- 1
-				v := <-receiverStream.Outlet()
-				Expect(v).To(Equal(2))
+				Eventually(receiverStream.Outlet()).Should(Receive(Equal(2)))
 				cancel()
 				Expect(sCtx.Wait()).To(MatchError(context.Canceled))
-				_, ok := <-receiverStream.Outlet()
-				Expect(ok).To(BeFalse())
+				Eventually(receiverStream.Outlet()).Should(BeClosed())
 			})
 			It(
 				"Should exit when the transform returns an error",
@@ -292,8 +287,10 @@ var _ = Describe("Sender", func() {
 				sender.InFrom(senderStream)
 				sender.Flow(sCtx)
 				senderStream.Inlet() <- 2
-				Expect(<-receiverStreams["localhost:2"].Outlet()).To(Equal(2))
-				Expect(<-receiverStreams["localhost:3"].Outlet()).To(Equal(3))
+				Eventually(receiverStreams["localhost:2"].Outlet()).
+					Should(Receive(Equal(2)))
+				Eventually(receiverStreams["localhost:3"].Outlet()).
+					Should(Receive(Equal(3)))
 				senderStream.Close()
 				Expect(sCtx.Wait()).To(Succeed())
 			})

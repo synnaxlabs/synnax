@@ -415,11 +415,13 @@ class Read(BaseModel):
     """Binds a value that read tasks read to its channel.
 
     Attributes:
+        key: Uniquely identifies the binding within the server.
         location: Is the value that the channel holds.
         index: Is the index channel of the channel.
         channel: Is the channel that holds the samples of the value.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     location: Location
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
@@ -429,10 +431,12 @@ class Write(BaseModel):
     """Binds a value that write tasks write to its command channel.
 
     Attributes:
+        key: Uniquely identifies the binding within the server.
         location: Is the value that the channel commands.
         channel: Is the channel whose commands write tasks send to the value.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     location: WriteLocation
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -457,12 +461,16 @@ class Server(BaseModel):
     name: str = Field(min_length=1)
     connection: Connection
     request_policy: RequestPolicy = Field(default_factory=lambda: RequestPolicy())
-    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
-    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
+    reads: Annotated[
+        list[Read],
+        AfterValidator(validate.unique("channel")),
+        AfterValidator(validate.unique("key")),
+    ] = Field(default_factory=list)
+    writes: Annotated[
+        list[Write],
+        AfterValidator(validate.unique("channel")),
+        AfterValidator(validate.unique("key")),
+    ] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
 

@@ -13,24 +13,29 @@ import * as z from "zod";
 
 import { secret } from "@/secret";
 
-/** NoneAuth sends no credentials. */
-export const noneAuthZ = z.object({
+const noneAuthZSchema = z.object({
   type: z.literal("none"),
 });
+type NoneAuthZSchema = typeof noneAuthZSchema;
+export interface NoneAuthZ extends NoneAuthZSchema {}
+/** NoneAuth sends no credentials. */
+export const noneAuthZ: NoneAuthZ = noneAuthZSchema;
 export interface NoneAuth extends z.infer<typeof noneAuthZ> {}
 
-/** BearerAuth sends a bearer token in the Authorization header. */
-export const bearerAuthZ = z.object({
+const bearerAuthZSchema = z.object({
   type: z.literal("bearer"),
   /** token is the secret that holds the bearer token. */
   token: secret.keyZ
     .min(1, "Token is required")
     .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Token is required"),
 });
+type BearerAuthZSchema = typeof bearerAuthZSchema;
+export interface BearerAuthZ extends BearerAuthZSchema {}
+/** BearerAuth sends a bearer token in the Authorization header. */
+export const bearerAuthZ: BearerAuthZ = bearerAuthZSchema;
 export interface BearerAuth extends z.infer<typeof bearerAuthZ> {}
 
-/** BasicAuth sends a user name and password with HTTP basic authentication. */
-export const basicAuthZ = z.object({
+const basicAuthZSchema = z.object({
   type: z.literal("basic"),
   /** username is the user name to authenticate with. */
   username: z.string().min(1, "Username is required"),
@@ -42,10 +47,13 @@ export const basicAuthZ = z.object({
       "Password is required",
     ),
 });
+type BasicAuthZSchema = typeof basicAuthZSchema;
+export interface BasicAuthZ extends BasicAuthZSchema {}
+/** BasicAuth sends a user name and password with HTTP basic authentication. */
+export const basicAuthZ: BasicAuthZ = basicAuthZSchema;
 export interface BasicAuth extends z.infer<typeof basicAuthZ> {}
 
-/** APIKeyHeaderAuth sends an API key in a request header. */
-export const apiKeyHeaderAuthZ = z.object({
+const apiKeyHeaderAuthZSchema = z.object({
   type: z.literal("api_key_header"),
   /** key is the secret that holds the API key. */
   key: secret.keyZ
@@ -54,10 +62,13 @@ export const apiKeyHeaderAuthZ = z.object({
   /** header is the name of the header that carries the key. */
   header: z.string().min(1, "Header is required"),
 });
+type APIKeyHeaderAuthZSchema = typeof apiKeyHeaderAuthZSchema;
+export interface APIKeyHeaderAuthZ extends APIKeyHeaderAuthZSchema {}
+/** APIKeyHeaderAuth sends an API key in a request header. */
+export const apiKeyHeaderAuthZ: APIKeyHeaderAuthZ = apiKeyHeaderAuthZSchema;
 export interface APIKeyHeaderAuth extends z.infer<typeof apiKeyHeaderAuthZ> {}
 
-/** APIKeyQueryParamAuth sends an API key in a URL query parameter. */
-export const apiKeyQueryParamAuthZ = z.object({
+const apiKeyQueryParamAuthZSchema = z.object({
   type: z.literal("api_key_query_param"),
   /** key is the secret that holds the API key. */
   key: secret.keyZ
@@ -66,6 +77,10 @@ export const apiKeyQueryParamAuthZ = z.object({
   /** parameter is the name of the URL query parameter that carries the key. */
   parameter: z.string().min(1, "Parameter is required"),
 });
+type APIKeyQueryParamAuthZSchema = typeof apiKeyQueryParamAuthZSchema;
+export interface APIKeyQueryParamAuthZ extends APIKeyQueryParamAuthZSchema {}
+/** APIKeyQueryParamAuth sends an API key in a URL query parameter. */
+export const apiKeyQueryParamAuthZ: APIKeyQueryParamAuthZ = apiKeyQueryParamAuthZSchema;
 export interface APIKeyQueryParamAuth extends z.infer<typeof apiKeyQueryParamAuthZ> {}
 
 export const AUTH_TYPES = [
@@ -75,17 +90,23 @@ export const AUTH_TYPES = [
   "api_key_header",
   "api_key_query_param",
 ] as const;
-export const authTypeZ = z.enum(AUTH_TYPES);
+const authTypeZSchema = z.enum(AUTH_TYPES);
+type AuthTypeZSchema = typeof authTypeZSchema;
+export interface AuthTypeZ extends AuthTypeZSchema {}
+export const authTypeZ: AuthTypeZ = authTypeZSchema;
 export type AuthType = z.infer<typeof authTypeZ>;
 
-/** Auth holds the credentials that the Driver sends with each request. */
-export const authZ = z.discriminatedUnion("type", [
+const authZSchema = z.discriminatedUnion("type", [
   noneAuthZ,
   bearerAuthZ,
   basicAuthZ,
   apiKeyHeaderAuthZ,
   apiKeyQueryParamAuthZ,
 ]);
+type AuthZSchema = typeof authZSchema;
+export interface AuthZ extends AuthZSchema {}
+/** Auth holds the credentials that the Driver sends with each request. */
+export const authZ: AuthZ = authZSchema;
 export type Auth =
   NoneAuth | BearerAuth | BasicAuth | APIKeyHeaderAuth | APIKeyQueryParamAuth;
 

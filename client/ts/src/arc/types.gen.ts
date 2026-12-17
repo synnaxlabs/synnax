@@ -20,25 +20,33 @@ import { resource } from "@/resource";
 import { status } from "@/status";
 
 export const TYPES = ["automation", "module"] as const;
-export const typeZ = z.enum(TYPES);
+const typeZSchema = z.enum(TYPES);
+type TypeZSchema = typeof typeZSchema;
+export interface TypeZ extends TypeZSchema {}
+export const typeZ: TypeZ = typeZSchema;
 export type Type = z.infer<typeof typeZ>;
 
 export const CHANGE_KINDS = ["changed", "added", "removed"] as const;
-export const changeKindZ = z.enum(CHANGE_KINDS);
+const changeKindZSchema = z.enum(CHANGE_KINDS);
+type ChangeKindZSchema = typeof changeKindZSchema;
+export interface ChangeKindZ extends ChangeKindZSchema {}
+export const changeKindZ: ChangeKindZ = changeKindZSchema;
 export type ChangeKind = z.infer<typeof changeKindZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
 export const MODES = ["text", "graph"] as const;
-export const modeZ = z.enum(MODES);
+const modeZSchema = z.enum(MODES);
+type ModeZSchema = typeof modeZSchema;
+export interface ModeZ extends ModeZSchema {}
+export const modeZ: ModeZ = modeZSchema;
 export type Mode = z.infer<typeof modeZ>;
-
-/**
- * Change is one difference between an automation's content and what its task last ran.
- */
-export const changeZ = z.object({
+const changeZSchema = z.object({
   /** type is whether the automation's own text or a module changed. */
   type: typeZ,
   /** path is the import path of the module. Empty for the automation. */
@@ -46,21 +54,31 @@ export const changeZ = z.object({
   /** kind is how the content differs from what the task last ran. */
   kind: changeKindZ,
 });
-export interface Change extends z.infer<typeof changeZ> {}
-
+type ChangeZSchema = typeof changeZSchema;
+export interface ChangeZ extends ChangeZSchema {}
 /**
- * Calculation is a calculated channel that an automation reads, compiled to a module.
+ * Change is one difference between an automation's content and what its task last ran.
  */
-export const calculationZ = z.object({
+export const changeZ: ChangeZ = changeZSchema;
+export interface Change extends z.infer<typeof changeZ> {}
+const calculationZSchema = z.object({
   /** channel is the key of the calculated channel. */
   channel: channel.keyZ,
   /** program is the compiled module that computes the channel. */
   program: program.programZ,
 });
+type CalculationZSchema = typeof calculationZSchema;
+export interface CalculationZ extends CalculationZSchema {}
+/**
+ * Calculation is a calculated channel that an automation reads, compiled to a module.
+ */
+export const calculationZ: CalculationZ = calculationZSchema;
 export interface Calculation extends z.infer<typeof calculationZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of arcs. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -69,24 +87,33 @@ export type Key = z.infer<typeof keyZ>;
 export const statusZ = status.statusZ();
 export type Status = z.infer<typeof statusZ>;
 
-/** TextSource is Arc source code written as text. */
-export const textSourceZ = z.object({
+const textSourceZSchema = z.object({
   mode: z.literal("text"),
   /** text is the text-based Arc source code. */
   text: text.textZ.prefault({}),
 });
+type TextSourceZSchema = typeof textSourceZSchema;
+export interface TextSourceZ extends TextSourceZSchema {}
+/** TextSource is Arc source code written as text. */
+export const textSourceZ: TextSourceZ = textSourceZSchema;
 export interface TextSource extends z.infer<typeof textSourceZ> {}
 
-/** GraphSource is Arc source code drawn as a visual dataflow graph. */
-export const graphSourceZ = z.object({
+const graphSourceZSchema = z.object({
   mode: z.literal("graph"),
   /** graph is the visual dataflow graph representation of the module. */
   graph: graph.graphZ.prefault({}),
 });
+type GraphSourceZSchema = typeof graphSourceZSchema;
+export interface GraphSourceZ extends GraphSourceZSchema {}
+/** GraphSource is Arc source code drawn as a visual dataflow graph. */
+export const graphSourceZ: GraphSourceZ = graphSourceZSchema;
 export interface GraphSource extends z.infer<typeof graphSourceZ> {}
 
+const sourceZSchema = z.discriminatedUnion("mode", [textSourceZ, graphSourceZ]);
+type SourceZSchema = typeof sourceZSchema;
+export interface SourceZ extends SourceZSchema {}
 /** Source is the source code of an Arc. The mode selects text or a graph. */
-export const sourceZ = z.discriminatedUnion("mode", [textSourceZ, graphSourceZ]);
+export const sourceZ: SourceZ = sourceZSchema;
 export type Source = TextSource | GraphSource;
 
 export const SOURCE_SCHEMAS: {
@@ -116,18 +143,18 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/** Cursor is a position in an order of arcs: the sort value and the key of a arc. */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the arc at the position. */
   key: keyZ,
   /** name is the name of the arc at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/** Cursor is a position in an order of arcs: the sort value and the key of a arc. */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/** Base carries the fields that every Arc shares. */
-export const baseZ = z.object({
+const baseZSchema = z.object({
   /** key is the unique identifier for this module. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the module. */
@@ -149,10 +176,12 @@ export const baseZ = z.object({
    */
   writes: channel.keyZ.array().default(() => []),
 });
+type BaseZSchema = typeof baseZSchema;
+export interface BaseZ extends BaseZSchema {}
+/** Base carries the fields that every Arc shares. */
+export const baseZ: BaseZ = baseZSchema;
 export interface Base extends z.infer<typeof baseZ> {}
-
-/** RetrieveRequest is a request to retrieve arcs. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the arcs that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the arcs. An absent order returns them in no set order. */
@@ -166,36 +195,44 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve arcs. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
-/** AutomationArc is an Arc that runs on a rack as a task. */
-export const automationArcZ = baseZ.extend({
+const automationArcZSchema = baseZ.extend({
   type: z.literal("automation"),
   /** program is the compiled module output including IR and WebAssembly bytecode. */
   program: program.programZ.optional(),
   /** changes is what changed in the automation since its task was deployed. */
   changes: changeZ.array().default(() => []),
-  /**
-   * calculations are the calculated channels that the program reads, nested ones
-   * included. Dependencies come before the channels that read them.
-   */
-  calculations: calculationZ.array().default(() => []),
 });
+type AutomationArcZSchema = typeof automationArcZSchema;
+export interface AutomationArcZ extends AutomationArcZSchema {}
+/** AutomationArc is an Arc that runs on a rack as a task. */
+export const automationArcZ: AutomationArcZ = automationArcZSchema;
 export interface AutomationArc extends z.infer<typeof automationArcZ> {}
 
-/** ModuleArc is an Arc that holds code for other Arcs to import. */
-export const moduleArcZ = baseZ.extend({
+const moduleArcZSchema = baseZ.extend({
   type: z.literal("module"),
   /** status is the result of the module's last compile on the Core. */
   status: statusZ.optional(),
 });
+type ModuleArcZSchema = typeof moduleArcZSchema;
+export interface ModuleArcZ extends ModuleArcZSchema {}
+/** ModuleArc is an Arc that holds code for other Arcs to import. */
+export const moduleArcZ: ModuleArcZ = moduleArcZSchema;
 export interface ModuleArc extends z.infer<typeof moduleArcZ> {}
 
+const arcZSchema = z.discriminatedUnion("type", [automationArcZ, moduleArcZ]);
+type ArcZSchema = typeof arcZSchema;
+export interface ArcZ extends ArcZSchema {}
 /**
  * Arc is an Arc module combining visual graph representation and text-based source code
  * for reactive control systems. Compiles to WebAssembly for sandboxed execution.
  */
-export const arcZ = z.discriminatedUnion("type", [automationArcZ, moduleArcZ]);
+export const arcZ: ArcZ = arcZSchema;
 export type Arc = AutomationArc | ModuleArc;
 
 export const ARC_SCHEMAS: {
@@ -205,12 +242,14 @@ export const ARC_SCHEMAS: {
   module: moduleArcZ,
 };
 export type New = z.input<typeof arcZ>;
-
-/** RetrieveResponse holds the arcs a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** arcs are the arcs the request selects. */
   arcs: arcZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the arcs a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("arc");

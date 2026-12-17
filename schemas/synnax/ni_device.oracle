@@ -65,6 +65,7 @@ Device struct {
             every scan, so it follows a rename.
         """
         @filter
+        @go validate  pattern "^[^,:/]*$" "Alias must not contain a comma, a colon, or a slash"
         @index lookup
         @patch
     }
@@ -170,6 +171,14 @@ Where filter Device {
     alias
     model
     rack
+    chassis
+    nested        bool        {
+        @cpp omit
+        @doc value """
+            matches the devices in a chassis, or standalone devices when false.
+        """
+        @go match  MatchHasChassis
+    }
     groups        group.Key[] {
         @cpp omit
         @doc value "matches the devices in any of the given groups."

@@ -15,6 +15,13 @@ import { TankForm } from "@/schematic/node/vessels/tank/Form";
 import { Preview, Symbol } from "@/schematic/node/vessels/tank/Symbol";
 
 export { TankForm as Form } from "@/schematic/node/vessels/tank/Form";
+export {
+  add,
+  clearance,
+  release,
+  type Spot,
+  spot,
+} from "@/schematic/node/vessels/tank/nozzles";
 export { Tank as Primitive } from "@/schematic/node/vessels/tank/Primitive";
 
 export const spec: Spec<"tank", schematic.TankNodeConfig> = {
@@ -26,4 +33,5 @@ export const spec: Spec<"tank", schematic.TankNodeConfig> = {
   zIndex: 2,
   needsPosition: true,
   colorFallbacks: Scale.colorFallbacks,
+  labelInside: true,
 };

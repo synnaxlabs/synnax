@@ -19,6 +19,11 @@ import (
 
 // MigrateText lifts a v0 text into the v1 shape, seeding the replicated document from
 // the previously persisted raw source. Raw is derived and no longer persisted.
-func MigrateText(_ context.Context, old v0.Text) (Text, error) {
-	return Text{Doc: Create(old.Raw)}, nil
+func MigrateText(ctx context.Context, old v0.Text) (Text, error) {
+	text, err := autoMigrateText(ctx, old)
+	if err != nil {
+		return Text{}, err
+	}
+	text.Doc = Create(old.Raw)
+	return text, nil
 }

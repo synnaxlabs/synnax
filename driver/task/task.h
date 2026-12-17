@@ -35,6 +35,7 @@
 #include "driver/bypass/outage.h"
 #include "driver/control/state.h"
 #include "driver/outbox/outbox.h"
+#include "driver/spool/spool.h"
 #include "driver/task/operation.h"
 #include "driver/task/status_cache.h"
 
@@ -136,6 +137,14 @@ public:
     /// @brief returns how tasks hold frames for the Core while it is slow or
     /// unreachable.
     virtual bypass::OutageConfig outage() { return {}; }
+
+    /// @brief returns the spool that keeps the frames the Core could not take, or
+    /// nullptr when the Driver has none.
+    virtual std::shared_ptr<spool::Spool> spool() { return nullptr; }
+
+    /// @brief returns the cluster, rack, and Driver version of each segment that a
+    /// task starts in the spool.
+    virtual spool::Header segment_header() { return {}; }
 
     /// @brief returns the rack key for this driver, used as the group identity for
     /// Core-side deduplication filtering.
@@ -293,6 +302,8 @@ class SynnaxContext final : public Context {
     std::shared_ptr<control::States> states;
     std::shared_ptr<bypass::Budget> budget;
     bypass::OutageConfig outage_cfg;
+    std::shared_ptr<spool::Spool> frames;
+    spool::Header segment;
     synnax::rack::Key rack;
     std::shared_ptr<StatusCache> statuses;
     std::shared_ptr<DeviceStatusCache> device_statuses;
@@ -320,7 +331,9 @@ class SynnaxContext final : public Context {
     void write(synnax::task::Status &status) {
         if (status.time == 0) status.time = x::telem::Timestamp::now();
         status.details.rack = this->rack;
-        if (const auto err = this->statuses->set(status); err)
+        // The cache keeps a status that a stop cut, and the stop sends it last.
+        if (const auto err = this->statuses->set(status);
+            err && !err.matches(x::errors::CANCELLED))
             LOG(ERROR) << "[task.context] failed to write task status update: " << err;
     }
 
@@ -334,13 +347,17 @@ public:
         const std::shared_ptr<control::States> &control_states = nullptr,
         const synnax::rack::Key rack_key = 0,
         const bypass::OutageConfig &outage = {},
-        const x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY
+        const x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY,
+        std::shared_ptr<spool::Spool> spool = nullptr,
+        spool::Header segment_header = {}
     ):
         Context(client),
         bypass_bus(bus),
         states(control_states),
         budget(std::make_shared<bypass::Budget>(outage.queue_size)),
         outage_cfg(outage),
+        frames(std::move(spool)),
+        segment(std::move(segment_header)),
         rack(rack_key),
         statuses(std::move(statuses)),
         device_statuses(std::move(device_statuses)),
@@ -367,6 +384,10 @@ public:
     std::shared_ptr<bypass::Budget> queue_budget() override { return this->budget; }
 
     bypass::OutageConfig outage() override { return this->outage_cfg; }
+
+    std::shared_ptr<spool::Spool> spool() override { return this->frames; }
+
+    spool::Header segment_header() override { return this->segment; }
 
     synnax::rack::Key rack_key() override { return this->rack; }
 
@@ -593,29 +614,25 @@ struct ManagerConfig {
             this->shutdown_timeout,
             x::telem::SECOND
         );
-        this->worker_count = p.field(
-            "worker_count",
-            static_cast<int>(this->worker_count)
+        this->worker_count = std::clamp(
+            p.field("worker_count", static_cast<int>(this->worker_count)),
+            1,
+            64
         );
-        this->worker_count = std::max<size_t>(this->worker_count, 1);
-        this->worker_count = std::min<size_t>(this->worker_count, 64);
-        const auto core_warning_delay_s = p.field(
+        const auto core_warning_delay = x::telem::span_field(
+            p,
             "core_warning_delay",
-            this->core_warning_delay.seconds()
+            this->core_warning_delay,
+            x::telem::SECOND
         );
-        // The cast is undefined for NaN or a value out of range, so check first.
-        const auto core_warning_delay_ns = core_warning_delay_s * 1e9;
-        if (!(core_warning_delay_ns >= 1 &&
-              core_warning_delay_ns <=
-                  static_cast<double>(MAX_CORE_WARNING_DELAY.nanoseconds())))
+        if (core_warning_delay <= x::telem::TimeSpan::ZERO() ||
+            core_warning_delay > MAX_CORE_WARNING_DELAY)
             p.field_err(
                 "core_warning_delay",
                 "must be more than 0 and at most 3600 seconds"
             );
         else
-            this->core_warning_delay = x::telem::TimeSpan(
-                static_cast<int64_t>(core_warning_delay_ns)
-            );
+            this->core_warning_delay = core_warning_delay;
     }
 
     friend std::ostream &operator<<(std::ostream &os, const ManagerConfig &cfg) {
@@ -648,7 +665,9 @@ public:
         std::unique_ptr<Factory> factory,
         std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
         const ManagerConfig &cfg = {},
-        const bypass::OutageConfig &outage = {}
+        const bypass::OutageConfig &outage = {},
+        std::shared_ptr<spool::Spool> spool = nullptr,
+        spool::Header segment_header = {}
     ):
         rack(std::move(rack)),
         control_states(std::make_shared<control::States>()),
@@ -663,7 +682,9 @@ public:
             this->control_states,
             this->rack.key,
             outage,
-            cfg.core_warning_delay
+            cfg.core_warning_delay,
+            std::move(spool),
+            std::move(segment_header)
         )),
         factory(std::move(factory)),
         op_timeout(cfg.op_timeout),
@@ -683,7 +704,15 @@ public:
     x::errors::Error run(const std::function<void()> &on_started = nullptr);
 
     /// @brief stops the task manager, halting all tasks and freeing resources.
-    void stop();
+    /// @param calls ends the Core calls of the client, so the tasks stop at once
+    /// whatever the Core does. Null lets each call in progress finish.
+    void stop(const std::shared_ptr<freighter::Canceler> &calls = nullptr);
+
+    /// @brief writes with client the task statuses that the canceler of stop cut. Call
+    /// it once the tasks stopped.
+    void send_cut_statuses(const synnax::status::Client &client) {
+        this->statuses->send_cut(client);
+    }
 
     /// @brief stops the tasks that a failed run left running. Call it on the thread of
     /// run once no run follows. Does nothing after a run that stop() ended.
@@ -827,7 +856,10 @@ private:
     /// With known_kept set, a task that already has an entry only gets its row
     /// updated, so its instance runs on, as it does after a set event.
     x::errors::Error sync_tasks(bool known_kept);
-    /// @brief stops all running tasks and cancels their running starts.
+    /// @brief cancels the running start of each task. Callers must hold mu.
+    void cancel_starts();
+    /// @brief stops all running tasks and cancels their running starts. Each task gets
+    /// a worker of its own, so none waits for the stop of another.
     void stop_all_tasks();
     /// @brief re-reads this rack's name so a rename made before the streamer opened
     /// is not lost. Best-effort: a failed read is logged and keeps the boot name.
@@ -856,6 +888,8 @@ private:
     void discard(const synnax::task::Key &key, bool even_if_processing = false);
     /// @brief starts the worker pool and monitor thread.
     void start_workers();
+    /// @brief adds one worker to the pool.
+    void add_worker();
     /// @brief stops workers and waits for them to finish.
     void stop_workers();
     /// @brief main loop for worker threads - pops and executes operations until close.

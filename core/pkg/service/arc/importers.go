@@ -80,7 +80,8 @@ func (s *Service) importersOf(
 	path string,
 ) ([]Key, error) {
 	var arcs []Arc
-	if err := s.table.NewRetrieve().Entries(&arcs).Exec(ctx, snap); err != nil {
+	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).
+		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
 	byPath := make(map[string][]Arc)
@@ -122,7 +123,8 @@ func (s *Service) importersOf(
 // committed state with no lock.
 func (s *Service) resyncImporting(ctx context.Context, _ struct{}) {
 	var arcs []Arc
-	if err := s.table.NewRetrieve().Entries(&arcs).Exec(ctx, s.cfg.DB); err != nil {
+	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).
+		Exec(ctx, s.cfg.DB); err != nil {
 		if failed(err) {
 			s.cfg.L.Error("failed to resync importing arcs", zap.Error(err))
 		}
@@ -130,7 +132,7 @@ func (s *Service) resyncImporting(ctx context.Context, _ struct{}) {
 	}
 	for _, a := range arcs {
 		if len(s.importsOf(a)) > 0 {
-			s.taskSync.Trigger(syncKey{arc: a.Base().Key})
+			trigger(s.cfg.L, s.taskSync, syncKey{arc: a.Base().Key})
 		}
 	}
 }

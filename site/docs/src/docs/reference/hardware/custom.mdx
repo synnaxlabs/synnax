@@ -3,7 +3,6 @@ title: "Connect custom devices"
 description:
   "Connect a device that the Driver does not support with a Python or TypeScript script:
   record its values, send it commands, and show its state in the Console."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -481,5 +480,10 @@ on when the Arduino reports the new state:
   id="client/resources/build-device-driver/console-setup"
   label="A schematic switch shows the state that the Arduino reports"
 />
+
+To reject a command, keep writing the current state to `arduino_state`. The last command
+and the state then disagree, so the next click asks which command to send. The schematic
+knows the last command only while it stays open: after a reload, a click sends the
+command opposite to the state.
 
 To plot `arduino_value`, add it to a line plot, as in the first section.

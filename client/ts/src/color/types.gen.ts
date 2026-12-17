@@ -16,21 +16,21 @@ import { group } from "@/group";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of colors. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/**
- * Named is a color with a name. A record that uses it holds its key, so an edit to the
- * color changes each user.
- */
-export const namedZ = z.object({
+const namedZSchema = z.object({
   /** key is the key of the named color. */
   key: keyZ.default(uuid.create),
   /** name is the name of the color. */
@@ -38,16 +38,23 @@ export const namedZ = z.object({
   /** light is the color in the light theme. */
   light: color.colorZ,
   /** dark is the color in the dark theme. When absent, the theme derives it. */
-  dark: color.colorZ.optional(),
+  dark: zod.nullToUndefined(color.colorZ),
   /** group is the palette that holds the color, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
   /**
    * position is where the color sits in its palette, as a fractional index. A palette
    * sorts its colors by position, compared by code point, and a color with none comes
    * last.
    */
-  position: z.string().optional(),
+  position: zod.nullToUndefined(z.string()),
 });
+type NamedZSchema = typeof namedZSchema;
+export interface NamedZ extends NamedZSchema {}
+/**
+ * Named is a color with a name. A record that uses it holds its key, so an edit to the
+ * color changes each user.
+ */
+export const namedZ: NamedZ = namedZSchema;
 export interface Named extends z.infer<typeof namedZ> {}
 
 /** Where is a filter that selects named colors. */
@@ -73,40 +80,54 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of colors: the sort value and the key of a color.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the color at the position. */
   key: keyZ,
   /** name is the name of the color at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of colors: the sort value and the key of a color.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
-/** NamedRef is a reference to a named color. */
-export const namedRefZ = z.object({
+const namedRefZSchema = z.object({
   type: z.literal("named"),
   /** key is the key of the named color. */
   key: keyZ,
 });
+type NamedRefZSchema = typeof namedRefZSchema;
+export interface NamedRefZ extends NamedRefZSchema {}
+/** NamedRef is a reference to a named color. */
+export const namedRefZ: NamedRefZ = namedRefZSchema;
 export interface NamedRef extends z.infer<typeof namedRefZ> {}
 
-/** FixedRef is a color with no name. */
-export const fixedRefZ = z.object({
+const fixedRefZSchema = z.object({
   type: z.literal("fixed"),
   /** value is the color. */
   value: color.colorZ,
 });
+type FixedRefZSchema = typeof fixedRefZSchema;
+export interface FixedRefZ extends FixedRefZSchema {}
+/** FixedRef is a color with no name. */
+export const fixedRefZ: FixedRefZ = fixedRefZSchema;
 export interface FixedRef extends z.infer<typeof fixedRefZ> {}
 
 export const REF_TYPES = ["named", "fixed"] as const;
-export const refTypeZ = z.enum(REF_TYPES);
+const refTypeZSchema = z.enum(REF_TYPES);
+type RefTypeZSchema = typeof refTypeZSchema;
+export interface RefTypeZ extends RefTypeZSchema {}
+export const refTypeZ: RefTypeZ = refTypeZSchema;
 export type RefType = z.infer<typeof refTypeZ>;
 
+const refZSchema = z.discriminatedUnion("type", [namedRefZ, fixedRefZ]);
+type RefZSchema = typeof refZSchema;
+export interface RefZ extends RefZSchema {}
 /** Ref is the color that a record shows: a named color or a fixed color. */
-export const refZ = z.discriminatedUnion("type", [namedRefZ, fixedRefZ]);
+export const refZ: RefZ = refZSchema;
 export type Ref = NamedRef | FixedRef;
 
 export const REF_SCHEMAS: {
@@ -116,16 +137,16 @@ export const REF_SCHEMAS: {
   fixed: fixedRefZ,
 };
 export interface New extends z.input<typeof namedZ> {}
-
-/** RetrieveResponse holds the colors a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** colors are the colors the request selects. */
   colors: namedZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the colors a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
-
-/** RetrieveRequest is a request to retrieve colors. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the colors that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the colors. An absent order returns them in no set order. */
@@ -133,6 +154,10 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the colors strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve colors. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 export const resourceID = resource.createIDFactory<Key>("color");

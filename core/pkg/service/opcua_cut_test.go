@@ -12,6 +12,7 @@ package service_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -79,14 +80,18 @@ var _ = Describe("OPC UA cut", func() {
 		Expect(ok).To(BeTrue())
 		Expect(stored.Pem).To(Equal(certPEM))
 		Expect(layer.Device.NewRetrieve().
-			Where(device.MatchKeys("pump-plc")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("pump-plc")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 
 	It("Should point a policy on a legacy OPC UA device at the moved server", func(
 		ctx SpecContext,
 	) {
-		key := storeRetrievePolicy(ctx, node.DB, device.ResourceID("pump-plc"))
+		key := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "pump-plc"}.ResourceID(),
+		)
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, key)).To(Equal([]resource.ID{
 			server.ResourceID(device.TypedKey("pump-plc")),

@@ -22,18 +22,21 @@ import { status } from "@/status";
 import { tls } from "@/tls";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** BaseResponse carries the fields that every expected response shares. */
-export const baseResponseZ = z.object({
+const baseResponseZSchema = z.object({
   /** pointer is the JSON Pointer to the value in the response body. */
   pointer: payload.pointerZ,
 });
+type BaseResponseZSchema = typeof baseResponseZSchema;
+export interface BaseResponseZ extends BaseResponseZSchema {}
+/** BaseResponse carries the fields that every expected response shares. */
+export const baseResponseZ: BaseResponseZ = baseResponseZSchema;
 export interface BaseResponse extends z.infer<typeof baseResponseZ> {}
-
-/** Request identifies the request that a write task sends. */
-export const requestZ = z.object({
+const requestZSchema = z.object({
   /** method is the method of the request. */
   method: http.methodZ.default("POST"),
   /** path is the path appended to the base URL. Empty requests the base URL. */
@@ -41,10 +44,12 @@ export const requestZ = z.object({
   /** query are the query parameters of the request, in sorted order. */
   query: http.queryParamZ.array().default(() => []),
 });
+type RequestZSchema = typeof requestZSchema;
+export interface RequestZ extends RequestZSchema {}
+/** Request identifies the request that a write task sends. */
+export const requestZ: RequestZ = requestZSchema;
 export interface Request extends z.infer<typeof requestZ> {}
-
-/** ReadRequest identifies the request that a read task polls. */
-export const readRequestZ = z.object({
+const readRequestZSchema = z.object({
   /** method is the method of the request. */
   method: http.methodZ.default("GET"),
   /** path is the path appended to the base URL. Empty requests the base URL. */
@@ -52,56 +57,80 @@ export const readRequestZ = z.object({
   /** query are the query parameters of the request, in sorted order. */
   query: http.queryParamZ.array().default(() => []),
 });
+type ReadRequestZSchema = typeof readRequestZSchema;
+export interface ReadRequestZ extends ReadRequestZSchema {}
+/** ReadRequest identifies the request that a read task polls. */
+export const readRequestZ: ReadRequestZ = readRequestZSchema;
 export interface ReadRequest extends z.infer<typeof readRequestZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of servers. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** StringResponse expects a string. */
-export const stringResponseZ = baseResponseZ.extend({
+const stringResponseZSchema = baseResponseZ.extend({
   expectedValueType: z.literal("string"),
   /** expectedValue is the string that the value must equal. */
   expectedValue: z.string(),
 });
+type StringResponseZSchema = typeof stringResponseZSchema;
+export interface StringResponseZ extends StringResponseZSchema {}
+/** StringResponse expects a string. */
+export const stringResponseZ: StringResponseZ = stringResponseZSchema;
 export interface StringResponse extends z.infer<typeof stringResponseZ> {}
 
-/** NumberResponse expects a number. */
-export const numberResponseZ = baseResponseZ.extend({
+const numberResponseZSchema = baseResponseZ.extend({
   expectedValueType: z.literal("number"),
   /** expectedValue is the number that the value must equal. */
   expectedValue: z.number(),
 });
+type NumberResponseZSchema = typeof numberResponseZSchema;
+export interface NumberResponseZ extends NumberResponseZSchema {}
+/** NumberResponse expects a number. */
+export const numberResponseZ: NumberResponseZ = numberResponseZSchema;
 export interface NumberResponse extends z.infer<typeof numberResponseZ> {}
 
-/** BooleanResponse expects a boolean. */
-export const booleanResponseZ = baseResponseZ.extend({
+const booleanResponseZSchema = baseResponseZ.extend({
   expectedValueType: z.literal("boolean"),
   /** expectedValue is the boolean that the value must equal. */
   expectedValue: z.boolean(),
 });
+type BooleanResponseZSchema = typeof booleanResponseZSchema;
+export interface BooleanResponseZ extends BooleanResponseZSchema {}
+/** BooleanResponse expects a boolean. */
+export const booleanResponseZ: BooleanResponseZ = booleanResponseZSchema;
 export interface BooleanResponse extends z.infer<typeof booleanResponseZ> {}
 
-/** NullResponse expects null. */
-export const nullResponseZ = baseResponseZ.extend({
+const nullResponseZSchema = baseResponseZ.extend({
   expectedValueType: z.literal("null"),
 });
+type NullResponseZSchema = typeof nullResponseZSchema;
+export interface NullResponseZ extends NullResponseZSchema {}
+/** NullResponse expects null. */
+export const nullResponseZ: NullResponseZ = nullResponseZSchema;
 export interface NullResponse extends z.infer<typeof nullResponseZ> {}
 
 export const RESPONSE_TYPES = ["string", "number", "boolean", "null"] as const;
-export const responseTypeZ = z.enum(RESPONSE_TYPES);
+const responseTypeZSchema = z.enum(RESPONSE_TYPES);
+type ResponseTypeZSchema = typeof responseTypeZSchema;
+export interface ResponseTypeZ extends ResponseTypeZSchema {}
+export const responseTypeZ: ResponseTypeZ = responseTypeZSchema;
 export type ResponseType = z.infer<typeof responseTypeZ>;
 
-/** Response is the value that a health check expects at a point in the response. */
-export const responseZ = z.discriminatedUnion("expectedValueType", [
+const responseZSchema = z.discriminatedUnion("expectedValueType", [
   stringResponseZ,
   numberResponseZ,
   booleanResponseZ,
   nullResponseZ,
 ]);
+type ResponseZSchema = typeof responseZSchema;
+export interface ResponseZ extends ResponseZSchema {}
+/** Response is the value that a health check expects at a point in the response. */
+export const responseZ: ResponseZ = responseZSchema;
 export type Response = StringResponse | NumberResponse | BooleanResponse | NullResponse;
 
 export const RESPONSE_SCHEMAS: {
@@ -112,9 +141,7 @@ export const RESPONSE_SCHEMAS: {
   boolean: booleanResponseZ,
   null: nullResponseZ,
 };
-
-/** Write binds a request to the channel whose commands send it. */
-export const writeZ = z.object({
+const writeZSchema = z.object({
   /** key uniquely identifies the binding within the server. */
   key: z.string().min(1, "Key is required").default(id.create),
   /** request is the request that commands send. */
@@ -122,12 +149,14 @@ export const writeZ = z.object({
   /** channel is the channel whose commands send the request. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
   /** field is the ICD field whose values the commands of the channel set, if any. */
-  field: icd.fieldKeyZ.optional(),
+  field: zod.nullToUndefined(icd.fieldKeyZ),
 });
+type WriteZSchema = typeof writeZSchema;
+export interface WriteZ extends WriteZSchema {}
+/** Write binds a request to the channel whose commands send it. */
+export const writeZ: WriteZ = writeZSchema;
 export interface Write extends z.infer<typeof writeZ> {}
-
-/** Read binds a value in the responses of a request to a channel. */
-export const readZ = z.object({
+const readZSchema = z.object({
   /** key uniquely identifies the binding within the server. */
   key: z.string().min(1, "Key is required").default(id.create),
   /** request is the request whose responses hold the value. */
@@ -139,10 +168,12 @@ export const readZ = z.object({
   /** channel is the channel that holds the samples of the value. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
+type ReadZSchema = typeof readZSchema;
+export interface ReadZ extends ReadZSchema {}
+/** Read binds a value in the responses of a request to a channel. */
+export const readZ: ReadZ = readZSchema;
 export interface Read extends z.infer<typeof readZ> {}
-
-/** StatusDetails identifies the server and rack that a status pertains to. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the server belongs to. */
   rack: rack.keyZ,
   /** server is the key of the server. */
@@ -150,6 +181,10 @@ export const statusDetailsZ = z.object({
   /** connected is true when the server passed the last health check. */
   connected: z.boolean().default(false),
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails identifies the server and rack that a status pertains to. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
 /** Where is a filter that selects HTTP servers. */
@@ -178,20 +213,20 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of servers: the sort value and the key of a server.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the server at the position. */
   key: keyZ,
   /** name is the name of the server at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of servers: the sort value and the key of a server.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/** HealthCheck is the request that the Driver sends to check that a server answers. */
-export const healthCheckZ = z.object({
+const healthCheckZSchema = z.object({
   /** method is the method of the health check request. */
   method: http.methodZ.default("GET"),
   /** path is the path appended to the base URL. Empty requests the base URL. */
@@ -208,13 +243,15 @@ export const healthCheckZ = z.object({
    */
   response: zod.nullToUndefined(responseZ),
 });
+type HealthCheckZSchema = typeof healthCheckZSchema;
+export interface HealthCheckZ extends HealthCheckZSchema {}
+/** HealthCheck is the request that the Driver sends to check that a server answers. */
+export const healthCheckZ: HealthCheckZ = healthCheckZSchema;
 export interface HealthCheck extends z.infer<typeof healthCheckZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve servers. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the servers that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the servers. An absent order returns them in no set order. */
@@ -224,10 +261,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve servers. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** Server is an HTTP server that a rack's Driver connects to. */
-export const serverZ = z.object({
+const serverZSchema = z.object({
   /** key uniquely identifies the server. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack whose Driver connects to the server. */
@@ -270,16 +309,22 @@ export const serverZ = z.object({
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
   /** group is the group the server sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
+type ServerZSchema = typeof serverZSchema;
+export interface ServerZ extends ServerZSchema {}
+/** Server is an HTTP server that a rack's Driver connects to. */
+export const serverZ: ServerZ = serverZSchema;
 export interface Server extends z.infer<typeof serverZ> {}
 export interface New extends z.input<typeof serverZ> {}
-
-/** RetrieveResponse holds the servers a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** servers are the servers the request selects. */
   servers: serverZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the servers a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("http_server");

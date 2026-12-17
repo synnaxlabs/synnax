@@ -11,6 +11,8 @@ package lsp
 
 import (
 	"context"
+	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -89,6 +91,7 @@ func (s *Server) SemanticTokensFull(
 	}
 	tokens := extractSemanticTokens(
 		ctx,
+		doc.Content,
 		doc.tokens.of(doc.Content).tokens,
 		doc.IR,
 		s.parserConfig(),
@@ -96,14 +99,18 @@ func (s *Server) SemanticTokensFull(
 	return &protocol.SemanticTokens{Data: tokens}, nil
 }
 
+// extractSemanticTokens returns the encoded semantic tokens of allTokens, the tokens of
+// content.
 func extractSemanticTokens(
 	ctx context.Context,
+	content string,
 	allTokens []antlr.Token,
 	docIR ir.IR,
 	cfg parser.Config,
 ) []uint32 {
 	importIdents := text.ImportNames(allTokens)
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
+	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
 	var tokens []lsp.Token
 	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
 	// control.set_authority).
@@ -125,6 +132,10 @@ func extractSemanticTokens(
 		}
 		if channels.Contains(i) {
 			tokens = appendTokenPerLine(tokens, t, SemanticTokenTypeChannel)
+			continue
+		}
+		if member, ok := members[i]; ok {
+			tokens = appendTokenPerLine(tokens, t, *mapSymbolKind(member.Kind))
 			continue
 		}
 		var prevType, nextType int
@@ -153,7 +164,39 @@ func extractSemanticTokens(
 		}
 		tokens = appendTokenPerLine(tokens, t, *tokenType)
 	}
+	toUTF16(tokens, content)
 	return lsp.EncodeSemanticTokens(tokens)
+}
+
+// toUTF16 converts the columns and lengths of tokens from the runes of content, as
+// ANTLR counts them, to the UTF-16 units that LSP clients count.
+func toUTF16(tokens []lsp.Token, content string) {
+	var (
+		lines = strings.Split(content, "\n")
+		line  = -1
+		runes []rune
+	)
+	for i := range tokens {
+		t := &tokens[i]
+		if int(t.Line) >= len(lines) {
+			continue
+		}
+		if int(t.Line) != line {
+			line, runes = int(t.Line), []rune(lines[t.Line])
+		}
+		start := min(int(t.StartChar), len(runes))
+		end := min(start+int(t.Length), len(runes))
+		t.StartChar = utf16Len(runes[:start])
+		t.Length = utf16Len(runes[start:end])
+	}
+}
+
+func utf16Len(runes []rune) uint32 {
+	var n uint32
+	for _, r := range runes {
+		n += uint32(utf16.RuneLen(r))
+	}
+	return n
 }
 
 // pathChannelIdents returns the index of each identifier of a dotted name in tokens

@@ -120,6 +120,12 @@ public:
         return x::errors::NIL;
     }
 
+    /// @brief returns once the Core confirms that it stored every frame written so far.
+    /// A writer that does not write to the Core has nothing to confirm.
+    /// @returns x::errors::UNAUTHORIZED when the writer lacked control of a channel, so
+    /// the Core may have dropped frames. The writer stays open.
+    [[nodiscard]] virtual x::errors::Error commit() { return x::errors::NIL; }
+
     /// @brief closes the writer, returning any error that occurred during normal
     /// operation. After a transient error (synnax::errors::classify), the acquisition
     /// pipeline backs off and retries with no retry limit, unless a read error of the
@@ -186,7 +192,7 @@ public:
     /// subject wait has passed since the first refusal. Any other error is permanent,
     /// and the pipeline exits.
     /// @param canceler ends an open that waits on the Core, which then returns
-    /// x::errors::CANCELLED. Null means the open cannot be cancelled.
+    /// x::errors::CANCELLED. Null leaves the open to synnax::Config::canceler.
     virtual std::pair<std::unique_ptr<Writer>, x::errors::Error> open_writer(
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler
@@ -210,6 +216,9 @@ public:
     /// @brief implements pipeline::Writer to set authority.
     [[nodiscard]] x::errors::Error
     set_authority(const Authorities &authorities) override;
+
+    /// @brief implements pipeline::Writer to commit the writes to Synnax.
+    [[nodiscard]] x::errors::Error commit() override;
 
     /// @brief implements pipeline::Writer to close the writer.
     [[nodiscard]] x::errors::Error close() override;

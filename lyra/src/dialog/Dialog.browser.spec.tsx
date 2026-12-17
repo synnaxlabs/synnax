@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { scheduler } from "@synnaxlabs/x";
 // The pure entry leaves the act environment of the browser specs alone.
 import { act, cleanup, fireEvent, render } from "@testing-library/react/pure";
 import {
@@ -36,7 +37,7 @@ import { List } from "@/list";
 import { Menu } from "@/menu";
 import { Portal } from "@/portal";
 import { Shortcut } from "@/shortcut";
-import { computed, renderThemed, resolve, withMotion } from "@/styletest";
+import { computed, placed, renderThemed, resolve, withMotion } from "@/styletest";
 
 const TALL = <div style={{ height: 2000, flexShrink: 0 }}>Tall</div>;
 const WIDE = <p>{"wide ".repeat(200)}</p>;
@@ -60,7 +61,7 @@ const openDialog = async (
   const dialog = page.getByRole("dialog").element();
   // toBeVisible accepts zero opacity, and the frame shows a floating dialog only once
   // it has placed it.
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return { trigger, dialog, unmount };
 };
 
@@ -551,7 +552,7 @@ describe("Dialog", () => {
       await renderThemed(<Growing />);
       await userEvent.click(button("Menu"));
       const dialog = page.getByRole("dialog").element();
-      await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+      await placed(dialog);
       const before = dialog.getBoundingClientRect().left;
       await userEvent.click(button("Grow"));
       const trigger = button("A much longer menu");
@@ -564,16 +565,14 @@ describe("Dialog", () => {
     it("should open again hidden until it is placed at its trigger's new place", async () => {
       await renderThemed(<Widening />);
       await userEvent.click(button("Menu"));
-      await expect
-        .poll(() => computed(page.getByRole("dialog").element(), "opacity"))
-        .toBe("1");
+      await placed(page.getByRole("dialog").element());
       await userEvent.click(button("Menu"));
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
       await userEvent.click(button("Grow"));
       const shown = watchDialogMounts((d) => d.classList.contains(CSS.visible(true)));
       await userEvent.click(button("A much longer menu"));
       const dialog = page.getByRole("dialog").element();
-      await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+      await placed(dialog);
       expect(shown).toEqual([false]);
       const { left } = button("A much longer menu").getBoundingClientRect();
       expect(dialog.getBoundingClientRect().left).toBeCloseTo(left, 0);
@@ -584,7 +583,7 @@ describe("Dialog", () => {
       for (let open = 0; open < 2; open++) {
         await userEvent.click(button("Toggle"));
         const dialog = page.getByRole("dialog").element();
-        await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+        await placed(dialog);
         await expect.element(page.getByText("item-0")).toBeVisible();
         await expect
           .poll(() => dialog.querySelectorAll(".lyra-list__item").length)
@@ -772,7 +771,7 @@ describe("Dialog", () => {
         Dialog.open("menu");
         await expect.element(page.getByRole("dialog")).toBeVisible();
         const dialog = page.getByRole("dialog").element();
-        await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+        await placed(dialog);
         before.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
         await userEvent.keyboard("{Shift}");
         expect(button("Menu").getAttribute("aria-expanded")).toBe("true");
@@ -783,7 +782,7 @@ describe("Dialog", () => {
         Dialog.open("anchored");
         await expect.element(page.getByLabelText("Search")).toHaveFocus();
         const dialog = page.getByRole("dialog").element();
-        await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+        await placed(dialog);
         button("Anchor").focus();
         await userEvent.keyboard("{Shift}");
         const frame = document.getElementById("anchored");
@@ -995,31 +994,35 @@ describe("Dialog", () => {
     });
 
     describe("position", () => {
-      it("should place a modal that grows in the frame that it grows", async () => {
-        const { dialog } = await openModal(<GrowingBody />);
-        const surface = surfaceOf(dialog);
-        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
-        // This observer comes after the frame's, so it reads the class that the frame
-        // set for the same size, before the browser paints it.
-        const seen: boolean[] = [];
-        const observer = new ResizeObserver(() =>
-          seen.push(surface.classList.contains(shifted)),
-        );
-        observer.observe(surface);
-        onTestFinished(() => observer.disconnect());
-        await expect.poll(() => seen).toEqual([false]);
-        await userEvent.click(button("Grow"));
-        await expect.element(surface).toHaveClass(shifted);
-        expect(seen).toEqual([false, true]);
-      });
-
-      it("should not commit other updates as it moves a modal that grows", async () => {
+      /** @returns the ResizeObserver loop errors that the window reports. */
+      const watchLoops = (): string[] => {
         const loops: string[] = [];
         const handleError = ({ message }: ErrorEvent): void => {
           if (message.startsWith("ResizeObserver loop")) loops.push(message);
         };
         window.addEventListener("error", handleError);
         onTestFinished(() => window.removeEventListener("error", handleError));
+        return loops;
+      };
+
+      it("should not loop the observer when a move changes the size of a modal", async () => {
+        const loops = watchLoops();
+        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
+        // As WebKit does when a restyle lays out a scrollbar of the body again.
+        const grow = document.createElement("style");
+        grow.textContent = `.${shifted}::after { content: ""; height: 6px; }`;
+        document.head.appendChild(grow);
+        onTestFinished(() => grow.remove());
+        const { dialog } = await openModal(<GrowingBody />);
+        const surface = surfaceOf(dialog);
+        await userEvent.click(button("Grow"));
+        await expect.element(surface).toHaveClass(shifted);
+        await scheduler.nextFrame();
+        expect(loops).toEqual([]);
+      });
+
+      it("should not commit other updates as it moves a modal that grows", async () => {
+        const loops = watchLoops();
         const { dialog } = await openModal(<TwiceGrowingBody />);
         const surface = surfaceOf(dialog);
         await userEvent.click(button("Grow"));
@@ -1084,10 +1087,13 @@ describe("Dialog", () => {
         expect(onVisibleChange).toHaveBeenCalledWith(false);
       });
 
-      it("should close on a click on the page while pending", async () => {
-        const { onVisibleChange } = await openPending();
+      it("should stay open through a click on the page while pending", async () => {
+        const { dialog, settle, onVisibleChange } = await openPending();
         await userEvent.click(document.body, { force: true });
-        expect(onVisibleChange).toHaveBeenCalledWith(false);
+        expect(onVisibleChange).not.toHaveBeenCalled();
+        expect(dialog.matches(":modal")).toBe(true);
+        settle();
+        await expect.element(page.getByRole("dialog")).toBeVisible();
       });
     });
 
@@ -1166,7 +1172,7 @@ describe("Dialog", () => {
         const dropdown = search.closest("[role=dialog]");
         assert(dropdown instanceof HTMLElement);
         expect(dialog.contains(dropdown)).toBe(true);
-        await expect.poll(() => computed(dropdown, "opacity")).toBe("1");
+        await placed(dropdown);
         expect(onTop(dropdown)).toBe(true);
         await userEvent.fill(page.getByLabelText("Search"), "abc");
         await expect.element(page.getByLabelText("Search")).toHaveValue("abc");

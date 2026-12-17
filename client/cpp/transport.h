@@ -56,11 +56,14 @@ struct Transport {
 
     std::unique_ptr<auth::SessionCreateClient> auth_session_create;
     std::unique_ptr<auth::SessionDeleteClient> auth_session_delete;
+    std::unique_ptr<auth::SessionDeleteClient> auth_sessions_delete;
     std::unique_ptr<auth::apikey::CreateClient> auth_api_key_create;
     std::unique_ptr<auth::apikey::RetrieveClient> auth_api_key_retrieve;
     std::unique_ptr<auth::apikey::DeleteClient> auth_api_key_delete;
+    std::unique_ptr<auth::apikey::RotateClient> auth_api_key_rotate;
     std::unique_ptr<framer::StreamerClient> frame_stream;
     std::unique_ptr<framer::WriterClient> frame_write;
+    std::unique_ptr<framer::IteratorClient> frame_iterate;
     std::shared_ptr<channel::CreateClient> chan_create;
     std::shared_ptr<channel::RetrieveClient> chan_retrieve;
     std::unique_ptr<ranger::RetrieveClient> range_retrieve;

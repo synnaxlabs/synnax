@@ -52,6 +52,13 @@ from x.telem.time_span import TimeSpan
 from x.telem.timestamp import Timestamp
 
 _VARIABLE_LENGTH_PREFIX_SIZE = 4
+# NumPy wraps a datetime64 of these units that overflows nanoseconds instead of raising:
+# years and months in every release, and each unit coarser than nanoseconds before 2.5.
+_WRAPPING_UNITS = (
+    {"Y", "M"}
+    if np.lib.NumpyVersion(np.__version__) >= "2.5.0"
+    else {"Y", "M", "W", "D", "h", "m", "s", "ms", "us"}
+)
 
 SampleValue: TypeAlias = (
     np.number | np.bool_ | uuid.UUID | Timestamp | bytes | JsonValue
@@ -372,7 +379,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             else:
                 data_type = data_type or DataType(arr.dtype)
                 if arr.dtype.kind == "M":
-                    arr = arr.astype("datetime64[ns]")
+                    arr = _to_nanoseconds(arr)
                 if data_type.has_np:
                     data_ = arr.astype(data_type.np).tobytes()
                 else:
@@ -560,14 +567,16 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             upper=int(self.alignment) + len(self) * self.alignment_multiple,
         )
 
-    def astype(self, data_type: DataType) -> Series:
+    def astype(self, data_type: CrudeDataType) -> Series:
         """Converts the Series to data_type. Numeric and timestamp types convert to
         each other. They and STRING convert to JSON, where each sample is a JSON number,
         boolean, or string.
 
         :raises TypeError: When the Series cannot convert to data_type.
-        :raises ValueError: When a sample converted to JSON is NaN or infinity.
+        :raises ValueError: When data_type names no data type, or when a sample
+            converted to JSON is NaN or infinity.
         """
+        data_type = DataType(data_type)
         data: list[Any] | np.ndarray
         if self.data_type.has_np and data_type.has_np:
             data = self.__array__().astype(data_type.np)
@@ -615,6 +624,15 @@ def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
     if isinstance(np_dtype, np.dtype):
         return data.to_numpy(dtype=np_dtype), None
     return data.to_numpy(dtype=object), None
+
+
+def _to_nanoseconds(arr: np.ndarray) -> np.ndarray:
+    out = arr.astype("datetime64[ns]")
+    if np.datetime_data(arr.dtype)[0] in _WRAPPING_UNITS:
+        present = ~np.isnat(arr)
+        if (out[present].astype(arr.dtype) != arr[present]).any():
+            raise OverflowError("Overflow when converting between datetime64 units")
+    return out
 
 
 def _missing_values(data: object) -> ValueError:

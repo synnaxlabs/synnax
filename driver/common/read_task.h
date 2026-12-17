@@ -9,7 +9,11 @@
 
 #pragma once
 
+#include <cstddef>
+#include <limits>
 #include <mutex>
+#include <optional>
+#include <string>
 
 #include "absl/log/log.h"
 
@@ -25,6 +29,17 @@
 #include "driver/transform/transform.h"
 
 namespace driver::common {
+/// @brief the most samples a read task reads at once, summed across its channels. It
+/// bounds the size of the buffers that the task allocates for each read.
+constexpr std::size_t MAX_SAMPLES_PER_READ = 100'000'000;
+
+/// @brief returns a * b, or std::nullopt when the product does not fit in a size_t.
+inline std::optional<std::size_t>
+checked_mul(const std::size_t a, const std::size_t b) {
+    if (a != 0 && b > std::numeric_limits<std::size_t>::max() / a) return std::nullopt;
+    return a * b;
+}
+
 /// @brief common read task configuration shared across hardware acquisition tasks.
 /// Wraps the schema-generated read config (auto_start, data_saving_disabled,
 /// sample_rate, stream_rate) with the Driver-only timing options, so the field set
@@ -50,6 +65,40 @@ struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
                 "sample_rate",
                 "must be greater than or equal to stream rate"
             );
+        else if (
+            this->sample_rate.hz() / this->stream_rate.hz() >
+            static_cast<double>(MAX_SAMPLES_PER_READ)
+        )
+            cfg.field_err(
+                "sample_rate",
+                "must be at most " + std::to_string(MAX_SAMPLES_PER_READ) +
+                    " times the stream rate"
+            );
+    }
+
+    /// @brief returns the number of samples that each channel gets in one read, or 0
+    /// when the stream rate is not positive or the ratio of the rates is too large.
+    [[nodiscard]] std::size_t chan_samples_per_read() const {
+        if (this->stream_rate <= x::telem::Rate(0)) return 0;
+        const double ratio = this->sample_rate.hz() / this->stream_rate.hz();
+        if (!(ratio <= static_cast<double>(MAX_SAMPLES_PER_READ))) return 0;
+        return static_cast<std::size_t>(ratio);
+    }
+
+    /// @brief adds a field error to cfg when a read of samples_per_chan samples from
+    /// each of n_channels channels holds more than MAX_SAMPLES_PER_READ samples.
+    static void check_read_size(
+        x::json::Parser &cfg,
+        const std::size_t samples_per_chan,
+        const std::size_t n_channels
+    ) {
+        const auto total = checked_mul(samples_per_chan, n_channels);
+        if (total.has_value() && *total <= MAX_SAMPLES_PER_READ) return;
+        cfg.field_err(
+            "sample_rate",
+            "must be at most " + std::to_string(MAX_SAMPLES_PER_READ) +
+                " times the stream rate, divided by the number of channels"
+        );
     }
 };
 
@@ -298,6 +347,7 @@ public:
             std::move(source),
             bypass::pipeline::create_writer_factory(
                 ctx,
+                task.key,
                 [this](const std::string &message, const std::string &description) {
                     this->state.set_background_warning(
                         common::Background::Forwarder,
