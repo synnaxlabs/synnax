@@ -129,36 +129,35 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     it("should list only the channel at a path that the expression reads", async () => {
       const leaf = uniqueName("pt");
       // Two channels share the name, and only one is in the folder.
-      const [inFolder] = await Promise.all(
-        [0, 1].map(
-          async () =>
-            await client.channels.create({
-              name: leaf,
-              dataType: DataType.FLOAT32,
-              virtual: true,
-            }),
-        ),
-      );
+      const create = async () =>
+        await client.channels.create({
+          name: leaf,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        });
       const folder = await client.groups.create({
         name: uniqueName("stand"),
         scope: "channel",
       });
+      const inFolder = await create();
       await client.batch.send(
         client.channels.setGroupRequest(inFolder.key, folder.key),
       );
+      await create();
       await openModal();
       await userEvent.click(await findEditor());
       await userEvent.keyboard(`return ${folder.name}.${leaf}`);
       const auto = await findDialogTriggerByText("Auto");
       await fire(() => fireEvent.click(auto));
       await screen.findByPlaceholderText("Search channels...");
-      await waitFor(
-        () =>
-          expect(
-            screen.getAllByRole("option", { name: new RegExp(leaf) }),
-          ).toHaveLength(1),
+      // Each option carries the key of its channel as its id, and the query of the
+      // picker answers in one read.
+      const options = await screen.findAllByRole(
+        "option",
+        { name: new RegExp(leaf) },
         { timeout: MONACO_TIMEOUT },
       );
+      expect(options.map(({ id }) => id)).toEqual([String(inFolder.key)]);
     });
 
     it("should show the Core refusal of a primary input under the field on create", async () => {
