@@ -29,6 +29,7 @@ import {
   type UseCursorProps,
   type UseCursorReturn,
 } from "@/select/useCursor";
+import { Shortcut } from "@/shortcut";
 
 /** Extra information passed as a second argument to a selection's `onChange`. */
 export interface UseOnChangeExtra<K extends record.Key = record.Key> {
@@ -247,8 +248,9 @@ export const useSingle = <K extends record.Key>({
 
 /**
  * Drives a multi-entry selection over the options of the enclosing frame. Shift extends
- * a range from the last click, control toggles one key, and a plain click adds or
- * removes unless `replaceOnSingle` is set.
+ * a range from the last click, Ctrl (⌘ on macOS) toggles one key, and a plain click
+ * adds or removes unless `replaceOnSingle` is set. On macOS, a ⌃ click opens the
+ * context menu, so it leaves the selection alone.
  */
 export const useMultiple = <K extends record.Key>({
   value = [],
@@ -264,6 +266,7 @@ export const useMultiple = <K extends record.Key>({
 }: UseMultipleProps<K>): UseReturn<K> => {
   const shiftValueRef = useRef<K | null>(null);
   const modifiers = BaseCursor.useModifiersRef();
+  const mac = Shortcut.useContext().os === "macOS";
   const { close } = Dialog.useContext();
   const valueRef = useSyncedRef(value);
   const order = useOrder<K>();
@@ -294,13 +297,15 @@ export const useMultiple = <K extends record.Key>({
     return subscribe(select);
   }, [autoSelectOnNone, onChange, value, getOrder, subscribe]);
   const onSelect = (key: K): void => {
+    const { shiftKey, ctrlKey, metaKey } = modifiers.current;
+    if (mac && ctrlKey) return;
     setCursor(key);
     const shiftValue = shiftValueRef.current;
     let nextSelected: K[];
     const value = array.toArray(valueRef.current).filter((v) => v != null);
     const order = getOrder();
-    const { shiftKey, ctrlKey, metaKey } = modifiers.current;
-    if ((ctrlKey || metaKey) && replaceOnSingle)
+    const toggle = mac ? metaKey : ctrlKey || metaKey;
+    if (toggle && replaceOnSingle)
       if (value.includes(key)) nextSelected = array.remove(value, key);
       else nextSelected = [...value, key];
     else if (shiftKey && shiftValue !== null && !order.includes(shiftValue)) {
