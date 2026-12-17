@@ -424,7 +424,8 @@ describe("LinePlot", () => {
     const setRelative = async (
       key: string,
       lines: lineplotClient.Line[] = [],
-    ): Promise<void> => setX(key, { kind: { type: "time", mode: "relative" } }, lines);
+    ): Promise<void> =>
+      await setX(key, { kind: { type: "time", mode: "relative" } }, lines);
 
     // renderTraces renders a plot of RANGES with one stored line for each label, and
     // returns its key and a function that renders the plot again with more props.
