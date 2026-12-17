@@ -258,6 +258,7 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     const auto budget = std::make_shared<Budget>(4 * frame_size);
     auto calls = std::make_shared<std::atomic<int>>(0);
     auto written = std::make_shared<std::atomic<int>>(0);
+    auto writing = std::make_shared<std::atomic<bool>>(true);
     // More frames than one second of them, so the spec reads past the first second.
     constexpr int spilled = 2000;
     auto opened = std::make_shared<std::atomic<bool>>(false);
@@ -277,7 +278,7 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = spool,
          .segment_header =
-             [calls, header, written] {
+             [calls, header, written, writing] {
                  // The first call is the claim at the open, before the spill.
                  const auto call = (*calls)++;
                  if (call == 0)
@@ -288,8 +289,8 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
                  // The second call is the first frame of the spill. The writes go on
                  // into the spill until the refusal.
                  if (call == 1)
-                     for (auto n = written->load(); n < spilled; n = written->load())
-                         written->wait(n);
+                     while (*written < spilled && *writing)
+                         std::this_thread::yield();
                  return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
              }}
     );
@@ -300,10 +301,10 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     // Core.
     std::atomic<bool> stop = false;
     std::thread writes([&] {
+        x::defer::defer ended([&writing] { *writing = false; });
         while (!stop) {
             ASSERT_NIL(forwarder.write(at(written->load())));
             ++*written;
-            written->notify_all();
         }
     });
     ASSERT_EVENTUALLY_EQ(budget->waiting(), 1);
