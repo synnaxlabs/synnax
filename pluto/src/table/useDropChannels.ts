@@ -44,9 +44,9 @@ const newRow = (t: table.Table, ch: channel.Key): table.Row => {
 };
 
 /**
- * Drops channels on the table. On a value cell, the first channel binds it. Each other
- * channel adds a row at the end with a value cell bound to it. The drop is one undo
- * step, and it selects the cells it binds.
+ * Drops channels on the table. On a cell, the first channel binds it, and a text cell
+ * becomes a value cell. Each other channel adds a row at the end with a value cell
+ * bound to it. The drop is one undo step, and it selects the cells it binds.
  * @param target - The key of the cell under the pointer, if any.
  */
 export type DropChannels = (keys: channel.Key[], target?: string) => void;
@@ -72,15 +72,19 @@ export const useDropChannels = ({
       if (!query.isLive(t) || keys.length === 0) return;
       const row = t.rows.find((r) => r.cells.some((c) => c.key === target));
       const base = row?.cells.find((c) => c.key === target)?.config;
-      const bound = row != null && target != null && base?.variant === "value";
       const actions: table.Action[] = [];
       const selected: string[] = [];
-      if (bound) {
-        const next = { ...base, channel: keys[0] };
-        actions.push(...table.setChanged({ row: row.key, key: target, base, next }));
+      if (row != null && target != null && base != null) {
+        if (base.variant === "value") {
+          const next = { ...base, channel: keys[0] };
+          actions.push(...table.setChanged({ row: row.key, key: target, base, next }));
+        } else {
+          const config = { ...Cell.changeVariant(base, "value"), channel: keys[0] };
+          actions.push(table.setCell({ cell: { key: target, config } }));
+        }
         selected.push(target);
       }
-      for (const ch of bound ? keys.slice(1) : keys) {
+      for (const ch of selected.length > 0 ? keys.slice(1) : keys) {
         const { key: rowKey, size, cells } = newRow(t, ch);
         actions.push(
           table.addRow({ index: math.MAX_UINT32, key: rowKey, size, cells }),

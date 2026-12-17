@@ -27,7 +27,6 @@ import {
 } from "@synnaxlabs/pluto";
 import { deep, type text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
-import type { z } from "zod";
 
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
@@ -144,15 +143,10 @@ const buildVariantSwapActions = (
   cells: Iterable<[string, Table.Cell.Config]>,
   variant: Table.Cell.Variant,
 ): table.Action[] => {
-  const spec = Table.Cell.REGISTRY[variant];
   const actions: table.Action[] = [];
   for (const [key, cell] of cells) {
     if (cell.variant === variant) continue;
-    const config = deep.overrideValidItems(
-      cell,
-      Table.Cell.defaultConfig(variant),
-      spec.schema as z.ZodType<Table.Cell.Config>,
-    );
+    const config = Table.Cell.changeVariant(cell, variant);
     actions.push(table.setCell({ cell: { key, config } }));
   }
   return actions;

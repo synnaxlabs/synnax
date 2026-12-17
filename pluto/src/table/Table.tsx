@@ -48,6 +48,7 @@ import {
   useRows,
   useUndo,
 } from "@/table/queries";
+import { DragOver } from "@/table/dragOver";
 import { Row } from "@/table/Row";
 import { Selection } from "@/table/selection";
 import { useKey } from "@/table/Suspended";
@@ -60,6 +61,17 @@ const BASE_ROW_SIZE = table.rowZ.parse({}).size;
 const BASE_COL_SIZE = table.columnZ.parse({}).size;
 const NONE_HIDDEN: string[] = [];
 const CELL_SELECTOR = `.${CSS.BE("table", "cell")}`;
+const NO_CELLS: string[] = [];
+
+// cellKeyOf returns the key of the cell that holds an event target, if any.
+const cellKeyOf = (target: EventTarget | null): string | undefined => {
+  const el =
+    target instanceof Node && !(target instanceof Element)
+      ? target.parentElement
+      : target;
+  if (!(el instanceof Element)) return undefined;
+  return el.closest(CELL_SELECTOR)?.id;
+};
 
 // fullySelectedRows returns the keys of the rows whose every cell is selected.
 const fullySelectedRows = (rows: RowLayout[], selected: string[]): string[] => {
@@ -283,20 +295,32 @@ export const Table = ({
     onSelectionChange?.(cells);
   };
   const dropChannels = useDropChannels({ onSelectionChange: focusSelection });
-  const dropProps = Haul.useDropTarget({
+  const [enteredCell, setEnteredCell] = useState<string | null>(null);
+  const {
+    "data-drag-over": dragOver,
+    onDragEnter,
+    ...dropProps
+  } = Haul.useDropTarget({
     type: "Table",
     key,
     canDrop: (props) => editable && Channel.canDropHaulItem(props),
     onDrop: ({ items, event }) => {
       const channels = Channel.filterHaulItems(items);
-      const target = event?.target instanceof Element ? event.target : null;
       dropChannels(
         channels.map((c) => c.key),
-        target?.closest(CELL_SELECTOR)?.id,
+        cellKeyOf(event?.target ?? null),
       );
       return channels;
     },
   });
+  const handleDragEnter = (e: React.DragEvent): void => {
+    setEnteredCell(cellKeyOf(e.target) ?? null);
+    onDragEnter(e);
+  };
+  // Only the cell under the drag shows the drop highlight. The surface shows it over
+  // the area outside the cells, where a drop adds rows.
+  const dragOverCell = dragOver === true ? enteredCell : null;
+  const dragOverSurface = dragOver === true && enteredCell == null ? true : undefined;
 
   const selectedRows = fullySelectedRows(rows, selected);
   const selectedCols = fullySelectedCols(rows, columns, selected);
@@ -536,6 +560,9 @@ export const Table = ({
       className={CSS.cls(CSS.B("table-surface"), className)}
       onContextMenu={menuProps.open}
       {...dropProps}
+      onDragEnter={handleDragEnter}
+      data-droppable={dragOverSurface}
+      data-drag-over={dragOverSurface}
       {...rest}
     >
       <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
@@ -578,41 +605,45 @@ export const Table = ({
               <tbody>
                 <Aether.Composite path={path}>
                   <Selection.Context value={selected}>
-                    {showIndicators && (
-                      <Indicator.Columns
-                        columns={columns}
-                        rows={rows}
-                        selected={selected}
-                        editable={editable}
-                        onSelect={handleColSelect}
-                        onSelectAll={handleSelectAll}
-                        onResize={handleColResize}
-                        onMovePress={editable ? colMove.press : undefined}
-                        shifts={colShifts}
-                      />
-                    )}
-                    {rows.map((row, rowIndex) => (
-                      <Row
-                        key={row.key}
-                        index={rowIndex}
-                        itemKey={row.key}
-                        resourceKey={key}
-                        cells={row.cells}
-                        columns={colSizes}
-                        x={cellXOrigin}
-                        y={rowYs[rowIndex]}
-                        size={row.size}
-                        editable={editable}
-                        last={rowIndex === rows.length - 1}
-                        showIndicator={showIndicators}
-                        onSelect={handleRowSelect}
-                        onResize={handleRowResize}
-                        onCellSelect={handleCellSelect}
-                        onMovePress={editable ? rowMove.press : undefined}
-                        shift={rowShifts?.[rowIndex]}
-                        colShifts={colShifts}
-                      />
-                    ))}
+                    <DragOver.Context
+                      value={dragOverCell == null ? NO_CELLS : [dragOverCell]}
+                    >
+                      {showIndicators && (
+                        <Indicator.Columns
+                          columns={columns}
+                          rows={rows}
+                          selected={selected}
+                          editable={editable}
+                          onSelect={handleColSelect}
+                          onSelectAll={handleSelectAll}
+                          onResize={handleColResize}
+                          onMovePress={editable ? colMove.press : undefined}
+                          shifts={colShifts}
+                        />
+                      )}
+                      {rows.map((row, rowIndex) => (
+                        <Row
+                          key={row.key}
+                          index={rowIndex}
+                          itemKey={row.key}
+                          resourceKey={key}
+                          cells={row.cells}
+                          columns={colSizes}
+                          x={cellXOrigin}
+                          y={rowYs[rowIndex]}
+                          size={row.size}
+                          editable={editable}
+                          last={rowIndex === rows.length - 1}
+                          showIndicator={showIndicators}
+                          onSelect={handleRowSelect}
+                          onResize={handleRowResize}
+                          onCellSelect={handleCellSelect}
+                          onMovePress={editable ? rowMove.press : undefined}
+                          shift={rowShifts?.[rowIndex]}
+                          colShifts={colShifts}
+                        />
+                      ))}
+                    </DragOver.Context>
                   </Selection.Context>
                 </Aether.Composite>
               </tbody>
