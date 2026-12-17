@@ -238,7 +238,7 @@ import control
 
 authority 100
 
-sequence main {
+sequence main() {
     stage pressurize {
         1 -> press_vlv_cmd
         0 -> vent_vlv_cmd
@@ -257,7 +257,7 @@ sequence main {
     }
 }
 
-start_cmd == 1 => main
+start_cmd == 1 => main()
 ```
 
 A schematic that shows these channels now lists the automation in its control legend. An

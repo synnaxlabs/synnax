@@ -31,6 +31,7 @@ export const Symbol = ({
       nodeKey={nodeKey}
       orientation={orientation}
       onRotate={onConfigChange}
+      resizeValue={{ label: "Side length", value: config.sideLength }}
       onResize={({ width }) =>
         onConfigChange({
           sideLength: sideLengthOfWidth(width, config.numSides, config.strokeWidth),
