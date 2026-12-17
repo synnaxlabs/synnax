@@ -92,7 +92,8 @@ Control::Control(
     const std::shared_ptr<Sink> &sink,
     const x::breaker::Config &breaker_config,
     std::string thread_name,
-    const x::telem::TimeSpan max_command_age
+    const x::telem::TimeSpan max_command_age,
+    std::function<std::chrono::steady_clock::time_point()> now
 ):
     Control(
         std::make_shared<SynnaxStreamerFactory>(client),
@@ -100,7 +101,8 @@ Control::Control(
         sink,
         breaker_config,
         std::move(thread_name),
-        max_command_age
+        max_command_age,
+        std::move(now)
     ) {}
 
 Control::Control(
@@ -109,13 +111,15 @@ Control::Control(
     std::shared_ptr<Sink> sink,
     const x::breaker::Config &breaker_config,
     std::string thread_name,
-    const x::telem::TimeSpan max_command_age
+    const x::telem::TimeSpan max_command_age,
+    std::function<std::chrono::steady_clock::time_point()> now
 ):
     Base(breaker_config, std::move(thread_name)),
     factory(std::move(streamer_factory)),
     config(std::move(streamer_config)),
     sink(std::move(sink)),
-    max_command_age(max_command_age) {
+    max_command_age(max_command_age),
+    now(std::move(now)) {
     this->config.on_missed = [this] {
         LOG(WARNING) << "[control] the Core dropped commands because the pipeline "
                         "fell behind";
@@ -210,11 +214,10 @@ bool Control::run_once() {
             else {
                 auto [frame, cmd_err] = this->streamer->read();
                 if (cmd_err) break;
-                cmd = {std::move(frame), std::chrono::steady_clock::now()};
+                cmd = {std::move(frame), this->now()};
             }
         }
-        const auto oldest = std::chrono::steady_clock::now() -
-                            this->max_command_age.chrono();
+        const auto oldest = this->now() - this->max_command_age.chrono();
         if (bounded && (!held.empty() || cmd.at < oldest)) {
             held.add(cmd);
             while (const auto newer = this->streamer->poll())
