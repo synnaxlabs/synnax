@@ -192,8 +192,9 @@ using RetrieveChannels = std::function<
 
 /// @brief retrieves the channels of a writer and registers their clocks with the bus
 /// before it opens the writer on the Core, so a transient Core error fails the open and
-/// the forwarder backs off. Once the clocks are registered, it only opens. open_writer
-/// is called from one forwarder thread, and channels from any thread.
+/// the forwarder backs off. A failed retrieve gives the channels the clocks that the
+/// bus kept from an earlier retrieve. Once the clocks are registered, it only opens.
+/// open_writer is called from one forwarder thread, and channels from any thread.
 class ClockFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     std::shared_ptr<Bus> bus;
@@ -218,7 +219,10 @@ public:
     ) override {
         if (this->channels().empty()) {
             auto [channels, err] = this->retrieve_channels(config.channels, canceler);
-            if (err) return {nullptr, err};
+            if (err) {
+                this->bus->restore_clocks(config.channels);
+                return {nullptr, err};
+            }
             this->bus->register_channels(channels);
             std::lock_guard lock(this->mu);
             this->retrieved = std::move(channels);

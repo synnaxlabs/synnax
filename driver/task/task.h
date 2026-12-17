@@ -667,7 +667,8 @@ public:
         const ManagerConfig &cfg = {},
         const bypass::OutageConfig &outage = {},
         std::shared_ptr<spool::Spool> spool = nullptr,
-        spool::Header segment_header = {}
+        spool::Header segment_header = {},
+        std::shared_ptr<bypass::Clocks> clocks = nullptr
     ):
         rack(std::move(rack)),
         control_states(std::make_shared<control::States>()),
@@ -678,7 +679,7 @@ public:
             this->statuses,
             this->device_statuses,
             std::move(outbox),
-            std::make_shared<bypass::Bus>(),
+            std::make_shared<bypass::Bus>(std::move(clocks)),
             this->control_states,
             this->rack.key,
             outage,
