@@ -459,7 +459,7 @@ const baseAIChannelZSchema = z.object({
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
 });
 type BaseAIChannelZSchema = typeof baseAIChannelZSchema;
 export interface BaseAIChannelZ extends BaseAIChannelZSchema {}
@@ -493,7 +493,7 @@ const baseCIChannelZSchema = z.object({
   /** port is the physical counter the channel uses. */
   port: zod.uint16.default(0),
   /** device is the key of the device the counter belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
 });
 type BaseCIChannelZSchema = typeof baseCIChannelZSchema;
 export interface BaseCIChannelZ extends BaseCIChannelZSchema {}
@@ -508,7 +508,7 @@ const baseAOChannelZSchema = z.object({
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
 });
 type BaseAOChannelZSchema = typeof baseAOChannelZSchema;
 export interface BaseAOChannelZ extends BaseAOChannelZSchema {}
@@ -527,7 +527,7 @@ const diChannelZSchema = z.object({
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
   /** line is the digital line within the port the channel reads from. */
   line: zod.uint8.max(31).default(0),
 });
@@ -552,7 +552,7 @@ const doChannelZSchema = z.object({
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
   /** line is the digital line within the port the channel writes to. */
   line: zod.uint8.max(31).default(0),
 });
@@ -563,8 +563,8 @@ export const doChannelZ: DOChannelZ = doChannelZSchema;
 export interface DOChannel extends z.infer<typeof doChannelZ> {}
 
 const writeConfigZSchema = task.persistConfigZ.extend({
-  stateRate: z.number().gt(0).default(10),
-  executionRate: z.number().min(0).default(0),
+  stateRate: z.number().gt(0).max(1000000000).default(10),
+  executionRate: z.number().min(0).max(1000000000).default(0),
 });
 type WriteConfigZSchema = typeof writeConfigZSchema;
 export interface WriteConfigZ extends WriteConfigZSchema {}

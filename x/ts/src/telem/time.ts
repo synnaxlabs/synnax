@@ -201,6 +201,11 @@ export class TimeStamp
     return this.valueOf() === 0n;
   }
 
+  /** @returns true if the TimeStamp is TimeStamp.MAX. */
+  get isMax(): boolean {
+    return this.valueOf() === math.MAX_INT64;
+  }
+
   /** @returns True if the TimeStamp is after the given TimeStamp, false otherwise. */
   after(other: CrudeTimeStamp): boolean {
     return this.valueOf() > new TimeStamp(other).valueOf();
@@ -1175,9 +1180,19 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
     return this.start.isZero && this.end.isZero;
   }
 
+  /** @returns true if the end of the TimeRange is TimeStamp.MAX. */
+  get isOpenEnded(): boolean {
+    return this.end.isMax;
+  }
+
   /** @returns the TimeRange as a numeric object with start and end properties. */
   get numeric(): NumericTimeRange {
     return { start: Number(this.start.valueOf()), end: Number(this.end.valueOf()) };
+  }
+
+  /** @returns the TimeRange as decimal strings, which keep every nanosecond. */
+  get string(): StringTimeRange {
+    return { start: String(this.start.valueOf()), end: String(this.end.valueOf()) };
   }
 
   /** @returns A TimeRange with the start and end swapped. */
@@ -1388,6 +1403,17 @@ export const stringTimeStampZ = z.preprocess(
  * precision in plain-data document state.
  */
 export type StringTimeStamp = z.infer<typeof stringTimeStampZ>;
+
+export const stringTimeRangeZ = z.object({
+  start: stringTimeStampZ,
+  end: stringTimeStampZ,
+});
+
+/**
+ * A time range backed by decimal strings. Keeps int64 precision in plain-data form
+ * and document state.
+ */
+export interface StringTimeRange extends z.infer<typeof stringTimeRangeZ> {}
 
 export const timeRangeZ = TimeRange.z;
 export const timeStampZ = TimeStamp.z;

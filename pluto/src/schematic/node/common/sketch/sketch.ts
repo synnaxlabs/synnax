@@ -49,12 +49,39 @@ export const WHITE = "var(--pluto-white)";
 export const SANS = "var(--pluto-font-family)";
 export const MONO = "var(--pluto-code-font-family)";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
+export const round = (v: number): number => Math.round(v * 100) / 100;
+export const xy = ([x, y]: Point): string => `${round(x)} ${round(y)}`;
 
 /** polyline is a path through pts. */
-const polyline = (pts: Point[]): string =>
+export const polyline = (pts: Point[]): string =>
   pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
+
+/** box is a rectangle from x0 to x1 and y0 to y1 with corners of radius r. */
+export const box = (
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  r: number = 0,
+): string => rectangle(x0, x1, y0, y1, Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2));
+
+export const polygon = (points: Point[]): string => `M${points.map(xy).join("L")}Z`;
+
+export const dot = (x: number, y: number, r: number): string =>
+  `M${round(x - r)} ${round(y)}A${round(r)} ${round(r)} 0 1 0 ${round(x + r)} ${round(y)}` +
+  `A${round(r)} ${round(r)} 0 1 0 ${round(x - r)} ${round(y)}Z`;
+
+export const part = (
+  key: string,
+  name: string,
+  className: string,
+): schematic.symbol.Part => ({
+  key,
+  name,
+  selectors: [`.${className}`],
+});
+
+export const px = (units: number): number => round(units * Primitive.BASE_SCALE);
 
 /** rounded is a rectangle centered on (cx, cy), with corners of radius r. */
 export const rounded = (
@@ -63,14 +90,22 @@ export const rounded = (
   w: number,
   h: number,
   r: number,
+): string => rectangle(cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2, r);
+
+const rectangle = (
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  r: number,
 ): string => {
-  const [x0, x1, y0, y1] = [cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2];
-  if (r <= 0) return `M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`;
-  const a = `A${n(r)} ${n(r)} 0 0 1`;
+  if (r <= 0)
+    return `M${round(x0)} ${round(y0)}H${round(x1)}V${round(y1)}H${round(x0)}Z`;
+  const a = `A${round(r)} ${round(r)} 0 0 1`;
   return (
-    `M${n(x0 + r)} ${n(y0)}H${n(x1 - r)}${a} ${n(x1)} ${n(y0 + r)}V${n(y1 - r)}` +
-    `${a} ${n(x1 - r)} ${n(y1)}H${n(x0 + r)}${a} ${n(x0)} ${n(y1 - r)}V${n(y0 + r)}` +
-    `${a} ${n(x0 + r)} ${n(y0)}Z`
+    `M${round(x0 + r)} ${round(y0)}H${round(x1 - r)}${a} ${round(x1)} ${round(y0 + r)}V${round(y1 - r)}` +
+    `${a} ${round(x1 - r)} ${round(y1)}H${round(x0 + r)}${a} ${round(x0)} ${round(y1 - r)}V${round(y0 + r)}` +
+    `${a} ${round(x0 + r)} ${round(y0)}Z`
   );
 };
 
@@ -89,7 +124,7 @@ export const stroke = (
   { cap = "round", className, extra = "" }: StrokeOptions = {},
 ): string =>
   `<path${className == null ? "" : ` class="${className}"`} d="${d}" fill="none" ` +
-  `stroke="${c}" stroke-width="${n(w)}" stroke-linecap="${cap}" ` +
+  `stroke="${c}" stroke-width="${round(w)}" stroke-linecap="${cap}" ` +
   `stroke-linejoin="round"${extra} />`;
 
 /** fill fills d in the color c. extra holds more attributes, each with a leading
@@ -106,7 +141,7 @@ export const group = (attrs: string, body: string): string => `<g${attrs}>${body
  * radius r.
  */
 export const curve = (pts: Point[], r: number): string => {
-  let d = `M${n(pts[0][0])} ${n(pts[0][1])}`;
+  let d = `M${round(pts[0][0])} ${round(pts[0][1])}`;
   for (let i = 1; i < pts.length - 1; i++) {
     const [[px, py], [cx, cy], [nx, ny]] = [pts[i - 1], pts[i], pts[i + 1]];
     const [l1, l2] = [Math.hypot(cx - px, cy - py), Math.hypot(nx - cx, ny - cy)];
@@ -114,11 +149,11 @@ export const curve = (pts: Point[], r: number): string => {
     const [ux, uy] = [(cx - px) / l1, (cy - py) / l1];
     const [vx, vy] = [(nx - cx) / l2, (ny - cy) / l2];
     d +=
-      `L${n(cx - ux * a)} ${n(cy - uy * a)}` +
-      `Q${n(cx)} ${n(cy)} ${n(cx + vx * b)} ${n(cy + vy * b)}`;
+      `L${round(cx - ux * a)} ${round(cy - uy * a)}` +
+      `Q${round(cx)} ${round(cy)} ${round(cx + vx * b)} ${round(cy + vy * b)}`;
   }
   const [lx, ly] = pts[pts.length - 1];
-  return `${d}L${n(lx)} ${n(ly)}`;
+  return `${d}L${round(lx)} ${round(ly)}`;
 };
 
 /** arcPoints returns count points on an ellipse around c, from angle a0 to a1. */
@@ -402,7 +437,7 @@ export const chord = (pts: Point[], y: number): string => {
     if (p[1] >= y === q[1] >= y) return [];
     return [p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1])];
   });
-  return `M${n(Math.min(...xs))} ${n(y)}H${n(Math.max(...xs))}`;
+  return `M${round(Math.min(...xs))} ${round(y)}H${round(Math.max(...xs))}`;
 };
 
 /** Steel paints a solid part: its fill, its edge, and the line on its lit edge. */
@@ -441,7 +476,7 @@ export const plate = (
   r: number = 1,
 ): Shape => ({
   d: rounded(x + w / 2, y + h / 2, w, h, Math.min(r, h / 2, w / 2)),
-  lit: `M${n(x + 1.2)} ${n(y + 0.6)}H${n(x + w - 1.2)}`,
+  lit: `M${round(x + 1.2)} ${round(y + 0.6)}H${round(x + w - 1.2)}`,
 });
 
 /** member is a straight bar of width w from one point to another, lit on its upper
@@ -488,6 +523,8 @@ export const paint = (look: Steel, ...shapes: Shape[]): string => {
   return filled + stroke(lit, look.lit, 1);
 };
 
+export const front = (...shapes: Shape[]): string => paint(STEEL, ...shapes);
+
 /**
  * display draws the bars of a display along d, w wide: a quiet track, and the bar that
  * fills along it with the value a part reads, marked with the class reading.
@@ -498,9 +535,9 @@ export const display = (d: string, w: number, reading: string): string =>
 /** housing draws the round housing of a transmitter's head at (x, y), with its
  * display, whose bar the class reading marks. */
 export const housing = (x: number, y: number, reading: string): string => {
-  const at = `cx="${n(x)}" cy="${n(y)}"`;
-  const rim = `M${n(x - 5.2)} ${n(y - 5)}A7.5 7.5 0 0 1 ${n(x + 5.2)} ${n(y - 5)}`;
-  const bar = display(`M${n(x - 2.4)} ${n(y)}H${n(x + 2.4)}`, 1.4, reading);
+  const at = `cx="${round(x)}" cy="${round(y)}"`;
+  const rim = `M${round(x - 5.2)} ${round(y - 5)}A7.5 7.5 0 0 1 ${round(x + 5.2)} ${round(y - 5)}`;
+  const bar = display(`M${round(x - 2.4)} ${round(y)}H${round(x + 2.4)}`, 1.4, reading);
   return (
     `<circle ${at} r="7.5" fill="${STEEL.fill}" stroke="${STEEL.edge}" ` +
     `stroke-width="1" stroke-linejoin="round" />${stroke(rim, STEEL.lit, 1)}` +
@@ -564,14 +601,17 @@ export const layout = ({
   handles = [],
   padding,
 }: Sketch): Layout => {
-  const [w, h] = [n(x1 - x0), n(y1 - y0)];
+  const [w, h] = [round(x1 - x0), round(y1 - y0)];
   return {
     padding,
-    svg: svgOf(w, h, n(-x0), n(-y0), shapes),
+    svg: svgOf(w, h, round(-x0), round(-y0), shapes),
     width: w,
     handles: handles.map(([key, side, [x, y]]) => ({
       key,
-      position: { x: n(((x - x0) / w) * 1e6) / 1e6, y: n(((y - y0) / h) * 1e6) / 1e6 },
+      position: {
+        x: round(((x - x0) / w) * 1e6) / 1e6,
+        y: round(((y - y0) / h) * 1e6) / 1e6,
+      },
       orientation: side,
     })),
   };
@@ -590,8 +630,8 @@ export const paddingOf = (
   { x0, x1, y0, y1 }: Box,
   k: number = 1,
 ): Layout["padding"] => {
-  const x = n(k * (x1 + x0));
-  const y = n(k * (y1 + y0));
+  const x = round(k * (x1 + x0));
+  const y = round(k * (y1 + y0));
   if (x === 0 && y === 0) return undefined;
   return {
     left: Math.max(0, x),
@@ -614,7 +654,7 @@ export const layoutOnLine = (
   const X = Math.max(-x0, x1) + margin;
   const Y = Math.max(-y0, y1) + margin;
   return {
-    svg: svgOf(n(2 * X), n(2 * Y), n(X), n(Y), shapes),
+    svg: svgOf(round(2 * X), round(2 * Y), round(X), round(Y), shapes),
     width: 2 * X,
     padding: padding ?? paddingOf({ x0, x1, y0, y1 }),
     handles: ports.map(([key, side]) => ({
@@ -714,8 +754,8 @@ export const sized = (
   return {
     frame: frame ?? {
       dimensions: {
-        width: n(initial.x1 - initial.x0),
-        height: n(initial.y1 - initial.y0),
+        width: round(initial.x1 - initial.x0),
+        height: round(initial.y1 - initial.y0),
       },
     },
     draw: (tubes, scale) => {

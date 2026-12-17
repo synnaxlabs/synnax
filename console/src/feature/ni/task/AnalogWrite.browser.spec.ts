@@ -9,6 +9,7 @@
 
 import { ni, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { preloadMath, settleMath } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -738,6 +739,7 @@ describe("AnalogWrite disabled channels", () => {
 });
 
 describe("AnalogWrite range units", () => {
+  preloadMath();
   const PSI_SCALE: NI.Task.Scale = {
     type: "linear",
     slope: 10,
@@ -771,6 +773,7 @@ describe("AnalogWrite range units", () => {
     const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
     await waitFor(() => expect(screen.getAllByText("psi")).toHaveLength(2));
     commitFieldInput(min, "500 mV");
-    await waitFor(() => expect(min.value).toBe("0"));
+    await settleMath();
+    expect(min.value).toBe("0");
   });
 });

@@ -429,4 +429,11 @@ TEST(TimestampInt64Tests, testGreaterThanEqual) {
     ASSERT_TRUE(ts >= std::int64_t{4});
     ASSERT_FALSE(ts >= std::int64_t{6});
 }
+
+/// @brief it should return true only for the maximum timestamp.
+TEST(TimestampTests, testIsMax) {
+    ASSERT_TRUE(Timestamp::max().is_max());
+    ASSERT_FALSE(Timestamp(Timestamp::max().nanoseconds() - 1).is_max());
+    ASSERT_FALSE(Timestamp::zero().is_max());
+}
 }

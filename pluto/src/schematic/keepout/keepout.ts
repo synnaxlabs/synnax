@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box } from "@synnaxlabs/x";
+import { box, observe } from "@synnaxlabs/x";
 import { createContext, type RefObject, use, useLayoutEffect } from "react";
 
 export interface Part {
@@ -89,12 +89,12 @@ export const createStore = (
   frame: (read: () => void) => void = requestAnimationFrame,
 ): Store => {
   let current = new Map<string, Part[]>();
-  const listeners = new Set<() => void>();
+  const listeners = new observe.Observer<void>();
   const queued = new Map<string, HTMLElement>();
   let scheduled = false;
   const publish = (next: Map<string, Part[]>): void => {
     current = next;
-    listeners.forEach((l) => l());
+    listeners.notify();
   };
   const read = (): void => {
     scheduled = false;
@@ -110,10 +110,7 @@ export const createStore = (
     if (next != null) publish(next);
   };
   return {
-    subscribe: (onChange) => {
-      listeners.add(onChange);
-      return () => listeners.delete(onChange);
-    },
+    subscribe: (onChange) => listeners.onChange(onChange),
     get: () => current,
     report: (node, el) => {
       queued.set(node, el);

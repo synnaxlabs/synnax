@@ -19,17 +19,17 @@ import (
 // CreatePrivateDir creates the folder at path and its missing parents. Only the user of
 // this process can open the folder at path or the files that it holds. On Windows,
 // SYSTEM and the local Administrators group can too. CreatePrivateDir does not change a
-// folder that exists.
+// folder that exists, and fails if a file is at path.
 func CreatePrivateDir(path string) error {
 	path = filepath.Clean(path)
-	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		return nil
-	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := mkdirPrivate(path); err != nil && !errors.Is(err, os.ErrExist) {
-		return err
+	err := mkdirPrivate(path)
+	if errors.Is(err, os.ErrExist) {
+		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+			return nil
+		}
 	}
-	return nil
+	return err
 }

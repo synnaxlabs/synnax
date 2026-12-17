@@ -3,7 +3,6 @@ title: "Stream data"
 description:
   "Get samples as the Core receives them with a streamer in the Python and TypeScript
   clients: read frames, change channels, slow the stream, and close the streamer."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -154,6 +153,11 @@ client. With the defaults, a read fails 15 seconds after the Core sent its last
 keep-alive. The TypeScript streamer is always async, and detects a lost connection with
 the [`streamKeepAlive`](/reference/client/connect#typescript-stream-keep-alive) of its
 client.
+
+To read stored samples in `asyncio` code, use
+[`open_async_iterator`](/reference/client/read-data#iterate-with-asyncio-in-python). To
+write samples, use
+[`open_async_writer`](/reference/client/write-data#write-with-asyncio-in-python).
 
 Other client calls, such as `client.channels.retrieve`, block until the Core answers. In
 `asyncio` code, run them in a thread so that they do not stop the event loop:

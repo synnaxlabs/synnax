@@ -54,6 +54,14 @@ describe("staticWindow", () => {
       timeRange: { start: "5", end: String(end) },
     });
   });
+
+  it("should take a range of bigints", () => {
+    const end = 2n ** 62n + 1n;
+    expect(staticWindow({ start: 5n, end })).toEqual({
+      variant: "static",
+      timeRange: { start: "5", end: String(end) },
+    });
+  });
 });
 
 describe("dynamicWindow", () => {

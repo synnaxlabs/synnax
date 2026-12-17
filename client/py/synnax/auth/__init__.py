@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax.auth import apikey, password, session
+from synnax.auth import apikey, oidc, password, session
 from synnax.auth.client import Client, api_key_id
 from synnax.auth.types_gen import (
     APIKeyCredentials,
@@ -36,6 +36,7 @@ __all__ = [
     "SessionKey",
     "api_key_id",
     "apikey",
+    "oidc",
     "password",
     "session",
 ]

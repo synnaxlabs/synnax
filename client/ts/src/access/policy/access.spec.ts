@@ -20,6 +20,7 @@ import {
   createTestClientWithPolicy,
   expectDeleted,
   expectLive,
+  waitForStreamLive,
 } from "@/testutil";
 import { user } from "@/user";
 
@@ -246,6 +247,7 @@ describe("cached reads", () => {
       const off = list.onChange(() => {});
       try {
         expect((await list.retrieve()).records).toEqual([]);
+        await waitForStreamLive(client.connection);
         await remote.users.setRole(u.key, owner.key);
         await expect
           .poll(() => list.getCached()?.records.some(({ key }) => key === p.key))
@@ -261,6 +263,7 @@ describe("cached reads", () => {
       const off = client.access.policies.watch(p.key).onChange((r) => results.push(r));
       try {
         await client.access.policies.retrieve(p.key);
+        await waitForStreamLive(client.connection);
         await remote.access.policies.delete(p.key);
         await expect
           .poll(() =>

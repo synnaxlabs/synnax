@@ -42,9 +42,9 @@ const bindAddressZSchema = z.object({
    * host is the IP address of the local interface to bind. Absent binds every
    * interface.
    */
-  host: ipZ.optional(),
+  host: zod.nullToUndefined(ipZ),
   /** port is the local port to bind. Absent lets the operating system pick one. */
-  port: zod.uint16.min(1).optional(),
+  port: zod.nullToUndefined(zod.uint16.min(1)),
 });
 type BindAddressZSchema = typeof bindAddressZSchema;
 export interface BindAddressZ extends BindAddressZSchema {}
@@ -55,7 +55,7 @@ const addressZSchema = z.object({
   /** host is the hostname or IP address. */
   host: hostZ,
   /** port is the TCP port. Absent takes the default port of the owner. */
-  port: zod.uint16.min(1).optional(),
+  port: zod.nullToUndefined(zod.uint16.min(1)),
 });
 type AddressZSchema = typeof addressZSchema;
 export interface AddressZ extends AddressZSchema {}

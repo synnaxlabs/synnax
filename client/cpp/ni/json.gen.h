@@ -441,8 +441,13 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     );
     if (!parser.field_has_err("state_rate") && result.state_rate.hz() <= 0)
         parser.field_err("state_rate", "must be greater than 0");
+    if (!parser.field_has_err("state_rate") && result.state_rate.hz() > 1000000000)
+        parser.field_err("state_rate", "must be less than or equal to 1e+09");
     if (!parser.field_has_err("execution_rate") && result.execution_rate.hz() < 0)
         parser.field_err("execution_rate", "must be greater than or equal to 0");
+    if (!parser.field_has_err("execution_rate") &&
+        result.execution_rate.hz() > 1000000000)
+        parser.field_err("execution_rate", "must be less than or equal to 1e+09");
     return result;
 }
 

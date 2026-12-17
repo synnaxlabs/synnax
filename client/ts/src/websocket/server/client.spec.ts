@@ -14,7 +14,12 @@ import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 import { websocket } from "@/websocket";
 
 const client = createTestClient();
@@ -368,9 +373,7 @@ describe("WebSocket server", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["websocket_server" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.websocket.servers.dispatch(
         s.key,
         websocket.server.set({ path: ["name"], value: `${token} renamed` }),

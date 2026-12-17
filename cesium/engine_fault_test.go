@@ -291,6 +291,71 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(stamps).To(Equal([]telem.TimeStamp{telem.SecondTS, 3 * telem.SecondTS}))
 	})
 
+	It("Should write the log entries queued when the context of Run ends, and a clean "+
+		"mark after them", func(ctx SpecContext) {
+		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(hold.release) })
+		// Cleanups run last first, so a failed spec releases the sync before it shuts
+		// the database.
+		DeferCleanup(release)
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx},
+			Start:    next,
+		}))
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+			idx,
+			telem.NewSeries([]telem.TimeStamp{next}),
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		hold.armed.Store(true)
+		faults.logHold.Store(hold)
+		synced := make(chan error, 1)
+		go func() { synced <- w.Sync(ctx) }()
+		Eventually(hold.held).Should(BeClosed())
+		cancel()
+		Consistently(ran).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+		release()
+		Eventually(synced).Should(Receive(Succeed()))
+		Expect(shut(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
+		Expect(errs()).To(BeEmpty())
+		Expect(brkView(log.Name(1), brkReadFile(mem, log.Name(1))).clean).To(BeTrue())
+		faults.logHold.Store(nil)
+		open(ctx)
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
+		series := fr.Get(idx).Series
+		stamps := make([]telem.TimeStamp, 0, len(series))
+		for _, s := range series {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		Expect(stamps).To(Equal([]telem.TimeStamp{telem.SecondTS}))
+	})
+
+	It("Should finish a removal of the files of a deleted channel before Run stops "+
+		"the state and the log", func(ctx SpecContext) {
+		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(hold.release) })
+		// Cleanups run last first, so a failed spec releases the removal before it
+		// shuts the database.
+		DeferCleanup(release)
+		hold.armed.Store(true)
+		faults.channelHold.Store(hold)
+		deleted := make(chan error, 1)
+		go func() { deleted <- db.Delete([]cesium.ChannelKey{idx}) }()
+		Eventually(hold.held).Should(BeClosed())
+		cancel()
+		Consistently(ran).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+		release()
+		Eventually(deleted).Should(Receive(Succeed()))
+		Expect(shut(ctx)).To(Succeed())
+		Expect(errs()).ToNot(ContainElement(beMarked(cesium.ErrRemoveFailed)))
+		faults.channelHold.Store(nil)
+		open(ctx)
+		Expect(db.RetrieveChannel(ctx, idx)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+	})
+
 	It("Should return ErrDBClosed from a Delete after the stop of Run closes the log, "+
 		"and delete nothing", func(ctx SpecContext) {
 		cancel()
