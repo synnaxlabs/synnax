@@ -3350,6 +3350,10 @@ class Forwarder {
                 this->opening = nullptr;
             }
             if (open_err) {
+                {
+                    std::lock_guard lock(this->mu);
+                    if (this->reachable) this->set_reachable(false);
+                }
                 if (this->on_close) this->on_close();
                 if (this->wait(open_err)) continue;
                 return;
@@ -3407,7 +3411,10 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 lost = this->lost;
-                this->set_reachable(false);
+                // The Core is still reachable through a reopen for a spill, so writes
+                // in the meantime queue for the next live writer.
+                if (!op_err.matches(SPILL_BACKLOG) || lost || this->expired())
+                    this->set_reachable(false);
             }
             const auto close_err = writer->close();
             {
