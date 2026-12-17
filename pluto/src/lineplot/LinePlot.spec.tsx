@@ -400,13 +400,19 @@ describe("LinePlot", () => {
 
     const components = (): aether.Component[] => roots.flatMap(all);
 
-    const setRelative = async (key: string): Promise<void> => {
+    // setRelative sets x1 to relative time and then sets lines, as a change of x1
+    // drops each line whose channel is on no y axis.
+    const setRelative = async (
+      key: string,
+      lines: lineplotClient.Line[] = [],
+    ): Promise<void> => {
       const { result } = renderHook(() => LinePlot.useDispatch(), { wrapper });
       await act(async () => {
         await result.current.dispatchAsync({
           key,
           actions: [
             lineplotClient.setXChannel({ kind: { type: "time", mode: "relative" } }),
+            ...lines.map((line) => lineplotClient.setLine({ line })),
           ],
         });
       });
@@ -436,8 +442,8 @@ describe("LinePlot", () => {
           return { ...LINE, key: `${LINE.key}${i || ""}`, yChannel: data.key, label };
         }),
       );
-      const key = await createPlot(lines);
-      if (relative) await setRelative(key);
+      const key = await createPlot(relative ? [] : lines);
+      if (relative) await setRelative(key, lines);
       const plot = (p: Partial<LinePlot.LinePlotProps>): ReactElement => (
         <GLHost>
           <LinePlot.Scope.Provider value={key}>
