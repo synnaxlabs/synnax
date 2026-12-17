@@ -246,6 +246,9 @@ jobs:
           core: true
           port: ${{ env.SYNNAX_TEST_PORT }}
 
+      # A test tagged requires-core needs the external tag, unless its job passes
+      # --nocache_test_results as the C++ client job does. The Core is not in the test's
+      # cache key, so without either Bazel serves a stale result after a Core change.
       - name: Choose the test tags
         id: tags
         shell: bash

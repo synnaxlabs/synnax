@@ -183,6 +183,36 @@ const Widening = (): ReactElement => {
   );
 };
 
+const SHORT_TEXT = "Short";
+const LONG_TEXT = "A sentence that is much wider than the short one";
+
+/**
+ * A dropdown at the right edge whose text a button in it lengthens. It adds the line
+ * count of the long text to the list as the change commits, before the frame can move
+ * the dialog.
+ */
+const Lengthening = ({ lines }: { lines: number[] }): ReactElement => {
+  const [text, setText] = useState(SHORT_TEXT);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current == null || text !== LONG_TEXT) return;
+    const range = document.createRange();
+    range.selectNodeContents(ref.current);
+    lines.push(range.getClientRects().length);
+  }, [text, lines]);
+  return (
+    <div style={{ display: "flex", justifyContent: "flex-end" }}>
+      <Dialog.Frame>
+        <Dialog.Trigger>Menu</Dialog.Trigger>
+        <Dialog.Dialog>
+          <p ref={ref}>{text}</p>
+          <button onClick={() => setText(LONG_TEXT)}>Lengthen</button>
+        </Dialog.Dialog>
+      </Dialog.Frame>
+    </div>
+  );
+};
+
 /** A dropdown whose content a button in it widens and narrows again. */
 const Stretching = (): ReactElement => {
   const [width, setWidth] = useState(100);
@@ -1565,6 +1595,37 @@ describe("Dialog", () => {
   });
 
   describe("side", () => {
+    it("should not wrap content that widens after it is placed", async () => {
+      const lines: number[] = [];
+      await renderThemed(<Lengthening lines={lines} />);
+      await userEvent.click(button("Menu"));
+      const dialog = page.getByRole("dialog").element();
+      await placed(dialog);
+      await userEvent.click(button("Lengthen"));
+      expect(lines).toEqual([1]);
+    });
+
+    it("should keep a width that a component rule gives it", async () => {
+      // One class in the layer of Lyra's components, the lowest place a caller's rule
+      // can be.
+      const sized = document.createElement("style");
+      sized.textContent = "@layer lyra.components { .sized { width: 200px; } }";
+      document.head.appendChild(sized);
+      onTestFinished(() => sized.remove());
+      await renderThemed(
+        <Dialog.Frame>
+          <Dialog.Trigger>Menu</Dialog.Trigger>
+          <Dialog.Dialog className="sized">
+            <p>{LONG_TEXT}</p>
+          </Dialog.Dialog>
+        </Dialog.Frame>,
+      );
+      await userEvent.click(button("Menu"));
+      const dialog = page.getByRole("dialog").element();
+      await placed(dialog);
+      expect(dialog.getBoundingClientRect().width).toBe(200);
+    });
+
     it("should open on its first side again after it closes", async () => {
       await renderThemed(<Stretching />);
       await userEvent.click(button("Menu"));
