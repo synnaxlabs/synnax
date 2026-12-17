@@ -110,8 +110,11 @@ type Store = Awaited<ReturnType<typeof renderLog>>["store"];
 const searchIn = (store: Store, key: string): Session.Log.SearchState | undefined =>
   documentIn(store.getState()[Session.Log.SLICE_NAME], key)?.search;
 
+const searchToggle = async (): Promise<HTMLElement> =>
+  await screen.findByRole("button", { name: "Search" });
+
 const openSearch = async (text: string): Promise<void> => {
-  fireEvent.click(await screen.findByRole("button", { name: "Search" }));
+  fireEvent.click(await searchToggle());
   fireEvent.change(screen.getByLabelText("Search text"), { target: { value: text } });
 };
 
@@ -243,6 +246,46 @@ describe("log/Controls search", () => {
     expect(screen.queryByLabelText("Search text")).toBeNull();
   });
 
+  it("should keep the row 1 buttons in place when the search opens", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    const toggle = await searchToggle();
+    const pause = screen.getByRole("button", { name: "Pause scrolling" });
+    const before = [toggle.getBoundingClientRect(), pause.getBoundingClientRect()];
+    await openSearch("err");
+    expect([toggle.getBoundingClientRect(), pause.getBoundingClientRect()]).toEqual(
+      before,
+    );
+  });
+
+  it("should press the search toggle while the search is open", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    const toggle = await searchToggle();
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await openSearch("err");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("should end the search on a second press of the search toggle", async () => {
+    const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    fireEvent.click(await searchToggle());
+    await waitFor(() => expect(searchIn(store, key)?.text).toBe(""));
+    expect(screen.queryByLabelText("Search text")).toBeNull();
+    expect((await searchToggle()).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("should draw the close button with the border of the other buttons", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    const close = getComputedStyle(
+      screen.getByRole("button", { name: "Close search" }),
+    );
+    const regex = getComputedStyle(screen.getByRole("button", { name: "Use regex" }));
+    expect(close.borderTopWidth).not.toBe("0px");
+    expect(close.borderTopWidth).toBe(regex.borderTopWidth);
+    expect(close.borderTopStyle).toBe(regex.borderTopStyle);
+  });
+
   it("should end the search on Escape", async () => {
     const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
     await openSearch("err");
@@ -251,7 +294,27 @@ describe("log/Controls search", () => {
     expect(screen.queryByLabelText("Search text")).toBeNull();
   });
 
-  it("should show a stored search when the controls mount", async () => {
+  it("should end the search on Escape from a search button", async () => {
+    const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    const regex = screen.getByRole("button", { name: "Use regex" });
+    regex.focus();
+    fireEvent.keyDown(regex, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(searchIn(store, key)?.text).toBe(""));
+    expect(screen.queryByLabelText("Search text")).toBeNull();
+  });
+
+  it("should keep Escape in the search box from the commands around it", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    const onKeyDown = vi.fn();
+    document.addEventListener("keydown", onKeyDown);
+    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Escape" });
+    document.removeEventListener("keydown", onKeyDown);
+    expect(onKeyDown).not.toHaveBeenCalled();
+  });
+
+  it("should show a stored search without taking the focus", async () => {
     await renderLog(Content, {
       additionalRegistry: REGISTRY,
       preloadedState: (key) => ({
@@ -268,7 +331,14 @@ describe("log/Controls search", () => {
         },
       }),
     });
-    expect(await screen.findByDisplayValue("err")).toBeDefined();
+    const input = await screen.findByDisplayValue("err");
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("should focus the search text when the toggle opens the search", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    fireEvent.click(await searchToggle());
+    expect(document.activeElement).toBe(screen.getByLabelText("Search text"));
   });
 
   it("should keep a copy in the search box from reaching the log", async () => {
