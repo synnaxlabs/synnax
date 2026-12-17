@@ -433,18 +433,20 @@ func (l *Log) refused(records []Record, err error) {
 }
 
 // refuseFit refuses p, which did not fit, with err and the last failure of the next log
-// file, if any. When the flush of the entries ahead of p failed, it refuses p with
-// failed alone. A refused fenced entry stops every later fenced entry until the next
-// log file.
+// file, if any. An entry larger than a frame gets err alone, as no log file takes it.
+// When the flush of the entries ahead of p failed, it refuses p with failed alone. A
+// refused fenced entry stops every later fenced entry until the next log file.
 func (l *Log) refuseFit(p pending, err, failed error) {
 	if failed != nil {
 		l.refuse(p, failed)
 		return
 	}
 	l.fencedFull = l.fencedFull || p.fenced
-	l.mu.Lock()
-	err = errors.Join(err, l.mu.prepareErr)
-	l.mu.Unlock()
+	if FrameHeaderSize+len(p.entry) <= MaxFrame {
+		l.mu.Lock()
+		err = errors.Join(err, l.mu.prepareErr)
+		l.mu.Unlock()
+	}
 	l.refuse(p, err)
 }
 
