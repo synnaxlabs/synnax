@@ -21,3 +21,5 @@ func TestTestutil(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Graph Testutil Suite", SuiteConfig())
 }
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
