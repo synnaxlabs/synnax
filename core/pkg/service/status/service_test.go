@@ -521,7 +521,7 @@ var _ = Describe("Failed index population", func() {
 		Expect(svc.NewRetrieve[any]().
 			Where(status.MatchNames[any]("pump")).
 			Entries(&matched).
-			Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+			Exec(ctx, db)).To(MatchError(ContainSubstring("index failed to populate")))
 	})
 })
 

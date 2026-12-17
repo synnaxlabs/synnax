@@ -567,8 +567,8 @@ func (r *reference[K, E, T]) Get(
 // it counts the entries of a commit in flight, which can fail. in runs while the index
 // is locked, so it must not read the index.
 //
-// Referenced waits for the index to populate, or for ctx to end. It returns
-// ErrIndexInvalid if population failed.
+// Referenced waits for the index to populate, or for ctx to end. It fails if
+// population failed.
 func (r *reference[K, E, T]) Referenced(
 	ctx context.Context,
 	snap Snapshot,
@@ -598,8 +598,8 @@ func (r *reference[K, E, T]) Referenced(
 // staged against snap, and like Get, it counts the entries of a commit in flight, which
 // can fail.
 //
-// AllReferenced waits for the index to populate, or for ctx to end. It returns
-// ErrIndexInvalid if population failed.
+// AllReferenced waits for the index to populate, or for ctx to end. It fails if
+// population failed.
 func (r *reference[K, E, T]) AllReferenced(
 	ctx context.Context,
 	snap Snapshot,

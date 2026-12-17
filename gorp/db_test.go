@@ -244,7 +244,7 @@ var _ = Describe("DB", func() {
 					kvs.unblock()
 					Expect(stop()).To(Succeed())
 					Expect(nameIdx.Get(ctx, runDB, "a")).Error().
-						To(MatchError(gorp.ErrIndexInvalid))
+						To(matchIndexInvalid())
 				},
 			)
 
@@ -260,7 +260,7 @@ var _ = Describe("DB", func() {
 				kvs.unblock()
 				Eventually(closed).Should(Receive(BeNil()))
 				Expect(nameIdx.Get(ctx, runDB, "a")).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			})
 		})
 	})

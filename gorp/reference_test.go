@@ -2427,21 +2427,21 @@ var _ = Describe("Reference", func() {
 
 			It("Should fail a probe of the reference", func(ctx SpecContext) {
 				Expect(deviceRef.rack.Get(ctx, nil, 1)).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 				Expect(racks.Dependents(ctx, db, 1)).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			})
 
 			It("Should fail a delete of a target", func(ctx SpecContext) {
 				Expect(racks.NewDelete().
 					Where(gorp.MatchKeys[uint32, *refRack](1)).
-					Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+					Exec(ctx, db)).To(matchIndexInvalid())
 				Expect(rackExists(ctx, 1)).To(BeTrue())
 			})
 
 			It("Should fail a retarget of a target", func(ctx SpecContext) {
 				Expect(racks.Retarget(ctx, db, map[uint32]uint32{1: 2})).
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			})
 
 			DescribeTable(
@@ -2451,7 +2451,7 @@ var _ = Describe("Reference", func() {
 					Expect(devices.NewRetrieve().
 						Where(filter()).
 						Entries(&res).
-						Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+						Exec(ctx, db)).To(matchIndexInvalid())
 				},
 				Entry("by target", func() gorp.Filter[string, *refDevice] {
 					return deviceRef.rack.Filter(1)
@@ -2463,13 +2463,13 @@ var _ = Describe("Reference", func() {
 
 			It("Should fail AllReferenced", func(ctx SpecContext) {
 				Expect(deviceRef.rack.AllReferenced(ctx, db)).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			})
 
 			It("Should fail Referenced", func(ctx SpecContext) {
 				all := func(string) bool { return true }
 				Expect(deviceRef.rack.Referenced(ctx, db, all, 1)).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			})
 
 			It("Should fail a filter on another entry type", func(ctx SpecContext) {
@@ -2477,7 +2477,7 @@ var _ = Describe("Reference", func() {
 				Expect(gorp.NewRetrieve[string, *refDeviceName]().
 					Where(deviceRef.rack.FilterAs[*refDeviceName](1)).
 					Entries(&res).
-					Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+					Exec(ctx, db)).To(matchIndexInvalid())
 			})
 		})
 	})

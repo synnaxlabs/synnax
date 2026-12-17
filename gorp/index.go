@@ -20,10 +20,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// ErrIndexInvalid indicates that a registered secondary index failed to populate. Every
-// read of the index returns it, filters included. The failure stays for the life of the
-// process: restart to populate the index again.
-var ErrIndexInvalid = errors.New("gorp: index failed to populate")
+// errIndexInvalid is the error of every read of a secondary index that failed to
+// populate. The failure stays for the life of the process.
+var errIndexInvalid = errors.New("gorp: index failed to populate")
 
 // Index is a registered secondary index on a Table. Implementations are provided by
 // Gorp (LookupIndex, SortedIndex, SearchIndex) and constructed via NewLookupIndex,
@@ -67,7 +66,7 @@ func populateErr(name string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return errors.Wrapf(ErrIndexInvalid, "%q", name)
+	return errors.Wrapf(errIndexInvalid, "%q", name)
 }
 
 // scopeOf returns the per-tx state of snap, or nil when snap is nil or is not a real
@@ -247,8 +246,8 @@ func (l *LookupIndex[K, E, V]) stageDelete(tx Tx, key K) {
 // in flight, which can fail, so check each key against storage. The keys come in the
 // order of values, and the keys of a commit in flight come last.
 //
-// Get waits for the index to populate, or for ctx to end. It returns ErrIndexInvalid
-// if population failed. The caller owns the returned slice.
+// Get waits for the index to populate, or for ctx to end. It fails if population
+// failed. The caller owns the returned slice.
 func (l *LookupIndex[K, E, V]) Get(
 	ctx context.Context,
 	snap Snapshot,
@@ -265,7 +264,7 @@ func (l *LookupIndex[K, E, V]) Get(
 // returns the entries in the order of values.
 //
 // Filter blocks the Retrieve until the index has finished populating. The Retrieve
-// fails with ErrIndexInvalid if population failed.
+// fails if population failed.
 func (l *LookupIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 	return indexFilter[K, E](l.store, holdsValue(l.extract), values)
 }

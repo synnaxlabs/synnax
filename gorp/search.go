@@ -86,8 +86,8 @@ func (s *SearchIndex[K, E]) stageDelete(tx Tx, key K) {
 // search.Index.Search does. Search merges committed index state with the changes staged
 // against snap; pass the DB to read committed state only. Search panics if snap is nil.
 //
-// Search blocks until the index has finished populating. It returns ErrIndexInvalid if
-// population failed.
+// Search blocks until the index has finished populating. It fails if population
+// failed.
 func (s *SearchIndex[K, E]) Search(
 	ctx context.Context,
 	snap Snapshot,

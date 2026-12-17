@@ -357,7 +357,7 @@ var _ = Describe("Index", func() {
 					)
 					DeferClose(openIndexedTable(ctx, idxDB, nameIdx))
 					Expect(nameIdx.Get(ctx, nil, "alpha")).Error().
-						To(MatchError(gorp.ErrIndexInvalid))
+						To(matchIndexInvalid())
 				})
 
 			It("Should populate a bool-typed Lookup", func(ctx SpecContext) {
@@ -1893,7 +1893,7 @@ var _ = Describe("Populate failure", func() {
 			})),
 		)
 		Expect(nameIdx.Get(ctx, nil, "alpha")).Error().
-			To(MatchError(gorp.ErrIndexInvalid))
+			To(matchIndexInvalid())
 	})
 
 	It("Should log the populate error", func() {
@@ -1910,7 +1910,7 @@ var _ = Describe("Populate failure", func() {
 			var got []*indexedEntry
 			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
 				Where(filter()).
-				Entries(&got).Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+				Entries(&got).Exec(ctx, db)).To(matchIndexInvalid())
 		},
 		Entry("by Filter", func() gorp.Filter[int32, *indexedEntry] {
 			return nameIdx.Filter("alpha")

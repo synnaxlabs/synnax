@@ -289,7 +289,8 @@ var _ = Describe("Where", func() {
 				Expect(reader.NewRetrieve().
 					Where(ranger.MatchAncestors(root.Key)).
 					Entries(&res).
-					Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+					Exec(ctx, db),
+				).To(MatchError(ContainSubstring("index failed to populate")))
 			},
 		)
 

@@ -237,7 +237,7 @@ var _ = Describe("PlanDelete", func() {
 			Name: "channel",
 		}))
 		Expect(chans.PlanDelete(ctx, failing, []uint32{1})).Error().
-			To(MatchError(gorp.ErrIndexInvalid))
+			To(matchIndexInvalid())
 	})
 
 	It("Should list each effect of a delete and write nothing", func(ctx SpecContext) {

@@ -480,13 +480,13 @@ var _ = Describe("SearchIndex", func() {
 			)
 			DeferClose(openIndexedTable(ctx, failing, categories, failed))
 			Expect(categories.Get(ctx, nil, "x")).Error().
-				To(MatchError(gorp.ErrIndexInvalid))
+				To(matchIndexInvalid())
 		})
 
 		It("Should fail a search", func(ctx SpecContext) {
 			Expect(
 				failed.Search(ctx, failing, search.Query[int32]{Term: "analog"}),
-			).Error().To(MatchError(gorp.ErrIndexInvalid))
+			).Error().To(matchIndexInvalid())
 		})
 
 		DescribeTable(
@@ -496,7 +496,7 @@ var _ = Describe("SearchIndex", func() {
 				Expect(gorp.NewRetrieve[int32, *indexedEntry]().
 					Where(filter()).
 					Entries(&got).
-					Exec(ctx, failing)).To(MatchError(gorp.ErrIndexInvalid))
+					Exec(ctx, failing)).To(matchIndexInvalid())
 			},
 			Entry("alone", func() gorp.Filter[int32, *indexedEntry] {
 				return failed.Filter("analog")

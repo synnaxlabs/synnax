@@ -208,7 +208,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 					Indexes: []gorp.Index[int32, *optionalEntry]{optional},
 				}))
 				Expect(optional.Get(ctx, loaded, "")).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			},
 		)
 	})

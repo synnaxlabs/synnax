@@ -474,10 +474,10 @@ var _ = Describe("UniqueIndex", func() {
 				)
 				tx := db.OpenTx()
 				Expect(itemIndex.Key(ctx, tx, uniqueSibling{Name: "pt"})).
-					Error().To(MatchError(gorp.ErrIndexInvalid))
+					Error().To(matchIndexInvalid())
 				Expect(tx.Close()).To(Succeed())
 				Expect(itemIndex.Holder(ctx, db, uniqueSibling{Name: "pt"})).
-					Error().To(MatchError(gorp.ErrIndexInvalid))
+					Error().To(matchIndexInvalid())
 			})
 
 			It("Should find only what storage holds around a commit that fails", func(
@@ -883,7 +883,7 @@ var _ = Describe("UniqueIndex", func() {
 			openFolders(ctx)
 			openItems(ctx)
 			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt"})).
-				To(MatchError(gorp.ErrIndexInvalid))
+				To(matchIndexInvalid())
 		})
 	})
 })

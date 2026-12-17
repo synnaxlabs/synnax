@@ -122,9 +122,9 @@ func (t *Table[K, E]) Close() error {
 // idx.Filter and SortedIndex.FilterRange inside Retrieve block the query until the
 // index has finished populating. After populate completes the index serves queries
 // normally. If populate fails, the failure is logged via cfg.Instrumentation, and every
-// read of a failed index returns ErrIndexInvalid: its filters, idx.Get, Dependents, and
-// the reference checks of each write and delete. OpenTable panics when E is not a
-// pointer type.
+// read of a failed index fails until the process restarts: its filters, idx.Get,
+// Dependents, and the reference checks of each write and delete. OpenTable panics when
+// E is not a pointer type.
 func OpenTable[K Key, E Entry[K]](
 	ctx context.Context,
 	cfg TableConfig[K, E],
