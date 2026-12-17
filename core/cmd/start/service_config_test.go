@@ -115,6 +115,21 @@ var _ = Describe("FIPS setting", func() {
 			Expect(logs.FilterMessageSnippet("can go").Len()).To(Equal(1))
 		})
 
+		It("Should fail when the file cannot be read again", func() {
+			readConfig(servicePath, "fips: false\n")
+			Expect(os.Remove(servicePath)).To(Succeed())
+			Expect(start.GetCoreConfigFromViper(ins, servicePath)).Error().
+				To(MatchError(ContainSubstring("failed to read config file")))
+		})
+
+		It("Should fail when the file is no longer valid YAML", func() {
+			readConfig(servicePath, "fips: false\n")
+			Expect(os.WriteFile(servicePath, []byte("fips: [\n"), 0o600)).
+				To(Succeed())
+			Expect(start.GetCoreConfigFromViper(ins, servicePath)).Error().
+				To(MatchError(ContainSubstring("failed to read config file")))
+		})
+
 		It("Should count a true as set", func() {
 			readConfig(servicePath, "fips: true\n")
 			Expect(fips()).To(BeTrue())

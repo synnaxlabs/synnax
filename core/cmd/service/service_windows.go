@@ -46,10 +46,16 @@ const (
 )
 
 // ConfigDir returns the directory where the service config file is stored.
-func ConfigDir() string { return filepath.Dir(ConfigPath()) }
+func ConfigDir() string {
+	programData := os.Getenv("ProgramData")
+	if programData == "" {
+		programData = "C:\\ProgramData"
+	}
+	return filepath.Join(programData, "Synnax")
+}
 
 // ConfigPath returns the full path to the service config file.
-func ConfigPath() string { return cmdstart.ServiceConfigPath() }
+func ConfigPath() string { return filepath.Join(ConfigDir(), "config.yaml") }
 
 // Is returns true if the current process is running as a Windows Service.
 func Is() (bool, error) { return svc.IsWindowsService() }

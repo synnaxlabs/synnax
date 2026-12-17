@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
@@ -21,22 +20,6 @@ import (
 	"go.uber.org/zap"
 	"go.yaml.in/yaml/v3"
 )
-
-// ServiceConfigPath returns the config file that synnax service install writes, or an
-// empty string on a platform with no Core service.
-func ServiceConfigPath() string {
-	switch runtime.GOOS {
-	case "linux":
-		return "/etc/synnax/config.yaml"
-	case "windows":
-		programData := os.Getenv("ProgramData")
-		if programData == "" {
-			programData = `C:\ProgramData`
-		}
-		return filepath.Join(programData, "Synnax", "config.yaml")
-	}
-	return ""
-}
 
 // fipsFromViper returns the FIPS setting, or nil when no flag, environment variable, or
 // config file sets it. An older install wrote fips: false to the service config file
@@ -80,10 +63,10 @@ func dropOldServiceFIPS(ins alamos.Instrumentation, serviceConfigPath string) er
 		return nil
 	}
 	delete(settings, FlagFIPS)
-	if data, err = yaml.Marshal(settings); err != nil {
-		return err
+	if data, err = yaml.Marshal(settings); err == nil {
+		err = viper.ReadConfig(bytes.NewReader(data))
 	}
-	if err = viper.ReadConfig(bytes.NewReader(data)); err != nil {
+	if err != nil {
 		return errors.Wrapf(err, "failed to read config file %s", path)
 	}
 	ins.L.Info(
