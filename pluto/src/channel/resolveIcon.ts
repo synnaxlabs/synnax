@@ -14,6 +14,5 @@ import { Telem } from "@/telem";
 
 export const resolveIcon = (ch?: channel.Payload): Icon.FC => {
   if (ch == null) return Icon.Channel;
-  if (ch.calculated) return Icon.Calculation;
   return Telem.resolveDataTypeIcon(ch.dataType) ?? Icon.Channel;
 };
