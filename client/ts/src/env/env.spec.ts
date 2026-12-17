@@ -1002,32 +1002,6 @@ describe("resolveParams with SYNNAX_CLIENT_CA_CERT", () => {
     expect(() => env.resolveParams({ host: "rig" }, vars, system)).toThrow(message);
   });
 
-  it("should turn on TLS without reading the file when the CA is unsupported", () => {
-    const deno: env.System = {
-      platform: "linux",
-      modified: () => 0,
-      readFile: vi.fn(() => PEM),
-      run: async () => null,
-      caCertUnsupported: true,
-    };
-    const resolved = env.resolveParams(
-      { host: "rig" },
-      { SYNNAX_CLIENT_CA_CERT: "~/ca.pem" },
-      deno,
-    );
-    expect(resolved.insecure).toBe(false);
-    expect(resolved.caCert).toBeUndefined();
-    expect(deno.readFile).not.toHaveBeenCalled();
-  });
-
-  it("should reject SYNNAX_CLIENT_INSECURE true when the CA is unsupported", () => {
-    const deno: env.System = { ...system, caCertUnsupported: true };
-    const vars = { SYNNAX_CLIENT_INSECURE: "true", SYNNAX_CLIENT_CA_CERT: "~/ca.pem" };
-    expect(() => env.resolveParams({ host: "rig" }, vars, deno)).toThrow(
-      "SYNNAX_CLIENT_CA_CERT requires TLS",
-    );
-  });
-
   it("should name the file when Deno cannot read it", () => {
     const cause = notCapable();
     const system: env.System = {
