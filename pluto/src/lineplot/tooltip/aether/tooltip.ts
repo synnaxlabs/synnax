@@ -142,12 +142,28 @@ export interface Layout {
   hidden: bounds.Bounds | null;
   /** The values of the lines at the pointer, with finite x. */
   values: line.FindResult[];
+  /** The values whose x is nearest the pointer. The tooltip marks only these. */
+  marked: line.FindResult[];
   hovered: Hovered | null;
 }
 
 /** The pass that every line tooltip draws in. */
 export const PASS: render.Pass = { key: "tooltips", canvas: "upper2d" };
 const PASSES = [PASS];
+
+// nearestInX returns the results whose x is within line.HOVER_DISTANCE pixels of the
+// result nearest the cursor in x, so a line with a gap under the cursor is not marked.
+const nearestInX = (
+  results: line.FindResult[],
+  toPixels: scale.XY,
+  cursor: xy.XY,
+): line.FindResult[] => {
+  const distances = results.map((r) =>
+    Math.abs(toPixels.x.pos(r.position.x) - cursor.x),
+  );
+  const min = Math.min(...distances);
+  return results.filter((_, i) => distances[i] - min <= line.HOVER_DISTANCE);
+};
 
 // nearest returns the line whose value is nearest the cursor, or null when no value is
 // within line.HOVER_DISTANCE.
@@ -206,28 +222,40 @@ export class Tooltip
   }
 
   layout({ pointer: cursor, region, hiddenAt, findByXDecimal }: LayoutContext): Layout {
-    const none = { region, cursor: null, hidden: null, values: [], hovered: null };
+    const none = {
+      region,
+      cursor: null,
+      hidden: null,
+      values: [],
+      marked: [],
+      hovered: null,
+    };
     if (cursor == null) return none;
     const x = scale.XY.scale(region).scale(box.DECIMAL).x.pos(cursor.x);
     const hidden = hiddenAt(x);
     if (hidden != null) return { ...none, cursor, hidden };
     const values = findByXDecimal(x).filter((c) => Number.isFinite(c.value.x));
     const toPixels = scale.XY.scale(box.DECIMAL).scale(region);
-    return { ...none, cursor, values, hovered: nearest(values, toPixels, cursor) };
+    const m = nearestInX(values, toPixels, cursor);
+    return {
+      ...none,
+      cursor,
+      values,
+      marked: m,
+      hovered: nearest(m, toPixels, cursor),
+    };
   }
 
-  draw({ region, cursor, hidden, values, hovered }: Layout): void {
+  draw({ region, cursor, hidden, values, marked, hovered }: Layout): void {
     if (cursor == null) return;
     if (hidden != null) return this.drawHidden(hidden, region, cursor);
+    if (marked.length === 0 || !bounds.contains(box.xBounds(region), cursor.x)) return;
     const scale_ = scale.XY.scale(box.DECIMAL).scale(region);
     const { upper2d } = this.internal.render;
-    const avgXPosition = values.reduce((p, c) => p + c.position.x, 0) / values.length;
-    const avgX = values.reduce((p, c) => p + c.value.x, 0) / values.length;
+    const avgX = marked.reduce((p, c) => p + c.value.x, 0) / marked.length;
     const timeValue = this.state.relative
       ? axis.formatRelativeTime(avgX, MILLISECOND)
       : new TimeStamp(avgX).toString("preciseDate", "local");
-    const rulePosition = scale_.x.pos(avgXPosition);
-    if (!bounds.contains(box.xBounds(region), rulePosition)) return;
 
     upper2d.rule({
       stroke: this.internal.ruleColor,
@@ -235,10 +263,10 @@ export class Tooltip
       lineDash: this.state.ruleStrokeDash,
       direction: "y",
       region,
-      position: rulePosition,
+      position: cursor.x,
     });
 
-    values.forEach((r) => {
+    marked.forEach((r) => {
       if (!Number.isFinite(r.value.y)) return;
       const position = scale_.pos(r.position);
       upper2d.circle({ fill: color.setOpacity(r.color, 0.5), radius: 8, position });

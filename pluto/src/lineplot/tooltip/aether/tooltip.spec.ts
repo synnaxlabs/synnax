@@ -59,6 +59,10 @@ const texts = (recorder: canvasTest.Recorder): string[] =>
 const arcs = (recorder: canvasTest.Recorder): number =>
   recorder.upper2d.calls.filter((c) => c.op === "arc").length;
 
+// ruleXs is the x of each vertical line drawn.
+const ruleXs = (recorder: canvasTest.Recorder): number[] =>
+  recorder.upper2d.calls.filter((c) => c.op === "moveTo").map((c) => Number(c.args[0]));
+
 const CURSOR = { x: 200, y: 100 };
 
 // frame draws one frame of t with the pointer at pointer.
@@ -123,6 +127,17 @@ describe("Tooltip", () => {
       expect(component.state.hovered).toBeNull();
     });
 
+    it("should mark only the values whose x is nearest the pointer", () => {
+      const { component } = mount();
+      const near = found("near", 1);
+      // A gap puts this line's nearest sample far from the pointer, at the same height.
+      const gap = { ...found("gap", 1), position: { x: 0.1, y: 0.5 } };
+      const layout = component.layout({ ...CTX, findByXDecimal: () => [gap, near] });
+      expect(layout.values.map(({ key }) => key)).toEqual(["gap", "near"]);
+      expect(layout.marked.map(({ key }) => key)).toEqual(["near"]);
+      expect(layout.hovered?.key).toEqual("near");
+    });
+
     it("should lay out nothing with no pointer", () => {
       const { component } = mount();
       const layout = component.layout({
@@ -133,6 +148,36 @@ describe("Tooltip", () => {
       expect(layout.cursor).toBeNull();
       expect(layout.hovered).toBeNull();
     });
+  });
+
+  it("should draw its rule at the cursor, not at the nearest sample", () => {
+    const { recorder, component } = mount();
+    // The sample sits at x = 200 px.
+    frame(
+      component,
+      { hiddenAt: noBreak, findByXDecimal: () => [FOUND], region: REGION },
+      { x: 207, y: 100 },
+    );
+    expect(ruleXs(recorder)).toEqual([207]);
+  });
+
+  it("should not move its rule or mark a line with a gap under the cursor", () => {
+    const { recorder, component } = mount();
+    const gap = { ...found("gap", 3), position: { x: 0.1, y: 0.2 } };
+    frame(component, {
+      hiddenAt: noBreak,
+      findByXDecimal: () => [found("near", 2), gap],
+      region: REGION,
+    });
+    expect(ruleXs(recorder)).toEqual([CURSOR.x]);
+    expect(texts(recorder)).toEqual(expect.arrayContaining(["near", "gap"]));
+    const nearOnly = mount();
+    frame(nearOnly.component, {
+      hiddenAt: noBreak,
+      findByXDecimal: () => [found("near", 2)],
+      region: REGION,
+    });
+    expect(arcs(recorder)).toBe(arcs(nearOnly.recorder));
   });
 
   it("should list a non-finite value without a dot", () => {
