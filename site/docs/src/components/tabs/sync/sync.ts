@@ -155,6 +155,22 @@ export const start = (queries: Queries): void => {
     apply(key, value, anchor);
   };
 
+  // A choice that no picker on the page offers fills no block there, so the page keeps
+  // its first tabs and notes nothing.
+  const offered = (key: string, value: string): boolean => {
+    const pickers = document.querySelectorAll(
+      `[${PICKER_ATTRIBUTE}][${QUERY_ATTRIBUTE}="${key}"]`,
+    );
+    return (
+      pickers.length === 0 ||
+      [...pickers].some((picker) =>
+        [...picker.querySelectorAll<HTMLElement>(OPTION)].some(
+          (option) => option.dataset.tabKey === value,
+        ),
+      )
+    );
+  };
+
   const load = (): void => {
     const url = new URL(window.location.href);
     const keys = new Set(
@@ -166,7 +182,7 @@ export const start = (queries: Queries): void => {
     for (const key of keys) {
       const fromURL = url.searchParams.get(key);
       const value = fromURL ?? query(key).initial?.() ?? null;
-      if (value == null) continue;
+      if (value == null || !offered(key, value)) continue;
       if (fromURL == null) {
         url.searchParams.set(key, value);
         replaced = true;

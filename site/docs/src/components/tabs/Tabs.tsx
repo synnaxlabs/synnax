@@ -47,6 +47,11 @@ export interface TabsProps<K extends string = string> extends FilterProps<K> {
   tabs: TabEntry<K>[];
   /** Syncs the selected tab with every block on the page that shares the key. */
   queryParamKey?: string;
+  /**
+   * Notes each tab the block leaves out, for a reader who chooses it. A tab in
+   * `unavailable` always has a note.
+   */
+  notesMissing?: boolean;
 }
 
 /**
@@ -57,6 +62,7 @@ export interface TabsProps<K extends string = string> extends FilterProps<K> {
 export const Tabs = <K extends string>({
   tabs,
   queryParamKey,
+  notesMissing = false,
   exclude = [],
   unavailable = {},
   priority = [],
@@ -74,7 +80,9 @@ export const Tabs = <K extends string>({
         (!optional || rest[slotName(tabKey)] != null),
     )
     .sort((a, b) => rank(a.tabKey) - rank(b.tabKey));
-  const missing = tabs.filter((tab) => !shown.includes(tab));
+  const missing = tabs.filter(
+    (tab) => !shown.includes(tab) && (notesMissing || unavailable[tab.tabKey] != null),
+  );
   return (
     <Base.Frame
       initialValue={shown[0].tabKey}

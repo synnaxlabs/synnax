@@ -18,10 +18,20 @@ const TAB = /<[^>]*\srole="tab"[^>]*>/g;
 const MARKUP = /<!--.*?-->|<[^>]*>/g;
 const NOTE_PREFIX = /^Not available in [^.]*\.\s*/;
 
+// Strips until none is left, since a removal can join the halves of another tag.
+const textOf = (html: string): string => {
+  let prev: string;
+  do {
+    prev = html;
+    html = html.replace(MARKUP, "");
+  } while (html !== prev);
+  return html;
+};
+
 const reasonOf = (frame: string, key: string): string => {
   const note = elements(frame, "div", "data-tabs-missing", key)[0];
   if (note == null) return "";
-  return unescapeHTML(note.body.replace(MARKUP, "")).trim().replace(NOTE_PREFIX, "");
+  return unescapeHTML(textOf(note.body)).trim().replace(NOTE_PREFIX, "");
 };
 
 /**

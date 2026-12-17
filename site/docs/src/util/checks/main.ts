@@ -25,7 +25,7 @@ import fs from "fs";
 import { styleText } from "util";
 
 import { warning } from "@/util/checks/annotation";
-import type { Check, Context, Source } from "@/util/checks/check";
+import { type Check, type Context, heading, type Source } from "@/util/checks/check";
 import { clients } from "@/util/checks/clients";
 import { crawlPages, enumerateRoutes } from "@/util/checks/crawl";
 import { createFetcher } from "@/util/checks/fetch";
@@ -66,12 +66,13 @@ for (let i = 0; i < argv.length; i++)
 const fullCrawl = prefixes.length === 0;
 const ALL: Check[] = [
   tabs(fullCrawl),
-  clients(),
   links(fullCrawl, strict),
   media(fullCrawl),
   notes(fullCrawl),
   nav(fullCrawl),
   sizes(image.RECORDED, inferRemoteSize, (message) => warnUnverified(message)),
+  // Last, so its many warnings never push the link warnings out of view.
+  clients(),
 ];
 const unknown = names.filter((name) => ALL.every((check) => check.name !== name));
 if (unknown.length > 0) {
@@ -176,7 +177,7 @@ try {
     );
   for (const [check, found] of warnings) {
     if (found.length === 0) continue;
-    warn(`${found.length} ${check.warning ?? `${check.name} warnings`}`, null);
+    warn(heading(check, found.length), null);
     for (const { message, at } of found) warn(message, at);
   }
   if (counts.size > 0) {

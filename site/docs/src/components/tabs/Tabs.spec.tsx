@@ -70,7 +70,7 @@ describe("Tabs", () => {
 
     it("should keep a hidden note for each tab the block leaves out", () => {
       document.body.innerHTML = renderToString(
-        <Tabs.Tabs tabs={TABS} exclude={["cpp"]} />,
+        <Tabs.Tabs tabs={TABS} notesMissing exclude={["cpp"]} />,
       );
       const note = document.querySelector<HTMLElement>('[data-tabs-missing="cpp"]');
       expect(note?.hidden).toBe(true);
@@ -84,9 +84,16 @@ describe("Tabs", () => {
     });
 
     it("should keep a note for an optional tab the block does not fill", () => {
-      expect(notes(<Tabs.Tabs tabs={TABS} />)).toEqual({
+      expect(notes(<Tabs.Tabs tabs={TABS} notesMissing />)).toEqual({
         arc: "Not available in Arc.",
       });
+    });
+
+    it("should note only unavailable tabs in a block that does not note the rest", () => {
+      const page = (
+        <Tabs.Tabs tabs={TABS} exclude={["cpp"]} unavailable={{ python: "No." }} />
+      );
+      expect(notes(page)).toEqual({ python: "Not available in Python. No." });
     });
   });
 });

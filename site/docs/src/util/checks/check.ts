@@ -53,3 +53,7 @@ export interface Check {
     progress: (done: number, total: number) => void,
   ) => Promise<void>;
 }
+
+/** Heads the warnings of a check with their count. */
+export const heading = (check: Check, count: number): string =>
+  `${count} ${check.warning ?? `${check.name} warnings`}`;
