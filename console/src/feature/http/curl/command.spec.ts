@@ -115,7 +115,8 @@ describe("Curl.parseCommand", () => {
 
   it("should let a -H after --json replace or remove its headers", () => {
     const req = Curl.parseCommand(
-      `curl --json '{}' -H 'Accept: application/vnd.api+json' -H 'Content-Type:' http://a`,
+      `curl --json '{}' -H 'Accept: application/vnd.api+json' ` +
+        "-H 'Content-Type:' http://a",
     );
     expect(req.headers).toEqual([
       { name: "Accept", value: "application/vnd.api+json" },
