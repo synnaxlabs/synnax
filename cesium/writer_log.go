@@ -71,8 +71,7 @@ type logWriter struct {
 	// which releases the pin of the clock.
 	pinned bool
 	// wanted holds the keys of the running Write that w does not claim and that its
-	// skip
-	// does not skip.
+	// skip does not skip.
 	wanted []ChannelKey
 	// syncClock is the SyncClock of the writer's group.
 	syncClock func(context.Context) error
@@ -1606,8 +1605,7 @@ func (w *logWriter) skipHeld(
 }
 
 // checkClockFree returns the refusal of a take of the clock, with the stamps of s,
-// while
-// another writer claims the clock, unless skip skips the clock.
+// while another writer claims the clock, unless skip skips the clock.
 func (w *logWriter) checkClockFree(
 	s telem.Series,
 	skip func(ChannelKey) bool,
@@ -1622,9 +1620,8 @@ func (w *logWriter) checkClockFree(
 }
 
 // claimFree claims each of wanted that no other writer claims, and goes on with its
-// open
-// segment. A writer that claims its clock goes on with the stretch that the clock kept.
-// It returns the refusal of the first of wanted that another writer claims.
+// open segment. A writer that claims its clock goes on with the stretch that the clock
+// kept. It returns the refusal of the first of wanted that another writer claims.
 func (w *logWriter) claimFree(ctx context.Context) error {
 	claimed, err := w.st.ClaimFree(ctx, w.wanted)
 	if err != nil {
