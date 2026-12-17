@@ -487,7 +487,8 @@
             var(--pluto-drop-region-border-color);
     }
 
-    &[data-drag-over] {
+    /* A row keeps its own edge: an outline there reads as the focus ring. */
+    &[data-drag-over]:not(.lyra-list__item) {
         outline: 1px solid var(--pluto-primary-z);
         outline-offset: var(--pluto-focus-ring-offset);
         z-index: 2;

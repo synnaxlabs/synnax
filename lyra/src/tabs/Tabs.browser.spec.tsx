@@ -100,7 +100,7 @@ describe("Tabs", () => {
     );
   });
 
-  it("should ring a pill that takes a drag", async () => {
+  it("should ring a pill that takes a drag over its resting look", async () => {
     const { getByRole } = await renderThemed(
       <Tabs.Frame initialValue="selected">
         <Tabs.Selector variant="pill">
@@ -122,6 +122,11 @@ describe("Tabs", () => {
     expect(ring("Selected")).toContain(light);
     expect(ring("Light")).toContain(light);
     expect(ring("Strong")).toContain(resolve("var(--haul-over-border-color)"));
+    const pill = getByRole("tab", { name: "Light" }).element();
+    expect(computed(pill, "border-top-color")).toBe(resolve("var(--pluto-gray-l5)"));
+    expect(computed(pill, "background-color")).toBe(
+      resolve("var(--pluto-gray-l4)", "background-color"),
+    );
   });
 
   it("should keep the parts of a name close, and space the last from the close", async () => {
