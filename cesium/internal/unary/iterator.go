@@ -343,12 +343,17 @@ func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	return ok
 }
 
-// seekForward moves the cursor to the first domain that holds a sample in tr, and
-// returns false when none does.
-func (i *Iterator) seekForward(ctx context.Context, tr telem.TimeRange) (bool, error) {
+// clearFailure lets a new seek retry after a failed move of the cursor.
+func (i *Iterator) clearFailure() {
 	if i.internal.Error() != nil {
 		i.internal.SetBounds(i.bounds)
 	}
+}
+
+// seekForward moves the cursor to the first domain that holds a sample in tr, and
+// returns false when none does.
+func (i *Iterator) seekForward(ctx context.Context, tr telem.TimeRange) (bool, error) {
+	i.clearFailure()
 	if tr.End <= tr.Start {
 		return false, nil
 	}
@@ -364,9 +369,7 @@ func (i *Iterator) seekForward(ctx context.Context, tr telem.TimeRange) (bool, e
 // seekBackward moves the cursor to the last domain that holds a sample in tr, and
 // returns false when none does.
 func (i *Iterator) seekBackward(ctx context.Context, tr telem.TimeRange) (bool, error) {
-	if i.internal.Error() != nil {
-		i.internal.SetBounds(i.bounds)
-	}
+	i.clearFailure()
 	if tr.End <= tr.Start {
 		return false, nil
 	}
@@ -1242,6 +1245,10 @@ func (i *Iterator) readStamps(
 	if !cursor.SeekFirst(ctx) ||
 		cursor.TimeRange().Start != seg.TimeRange.Start ||
 		!cursor.TimeRange().ContainsRange(seg.TimeRange) {
+		// The Close of cursor reports a failed move.
+		if cursor.Error() != nil {
+			return segmentRead{}, nil
+		}
 		return segmentRead{}, noStamps()
 	}
 	offset := int64(seg.Alignment.SampleIndex() - cursor.Alignment().SampleIndex())

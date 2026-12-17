@@ -387,8 +387,9 @@ func checkRepairHead(fs xfs.FS, keys []cesium.ChannelKey, n, size int) {
 		if _, restart := rec.(*log.Restart); restart {
 			break
 		}
-		Expect(rec).To(BeAssignableToTypeOf(&log.Tombstone{}))
-		cut = append(cut, rec.(*log.Tombstone).Key)
+		tomb, ok := rec.(*log.Tombstone)
+		Expect(ok).To(BeTrue())
+		cut = append(cut, tomb.Key)
 	}
 	Expect(cut).To(ConsistOf(keys))
 	Expect(cut[len(cut)-1]).To(Equal(keys[0]))
