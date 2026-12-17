@@ -884,8 +884,8 @@ TEST_F(DrainerTest, DropsTheChannelsOfADroppedIndex) {
         },
     });
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
-    ASSERT_EVENTUALLY_EQ(reported->load(), 1);
     ASSERT_EQ(drainer.lost(), Losses{.uncontrolled_samples = 1});
+    ASSERT_EVENTUALLY_EQ(reported->load(), 1);
     ASSERT_EQ(
         this->stored(this->data, {start, start + 10 * x::telem::SECOND}),
         (std::vector<float>{0, 2})
