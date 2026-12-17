@@ -1346,6 +1346,32 @@ var _ = Describe("Framer", func() {
 								closeWriter(client, done)
 							},
 						)
+						It(
+							"Should give a calculated channel no clock",
+							func(ctx SpecContext) {
+								calc := MustSucceed(calctestutil.Creator{
+									DB:          nodeDB,
+									Channel:     l.Channel,
+									Calculation: l.Calculation,
+								}.Create(ctx, calctestutil.Calculation{
+									Name: UniqueChannelName(),
+									Expression: fmt.Sprintf(
+										"return %s * 2",
+										indexed.Name,
+									),
+								}))
+								Expect(calc.Index()).ToNot(BeZero())
+								var index channel.Channel
+								Expect(l.Channel.NewRetrieve().
+									Where(channel.MatchKeys(calc.Index())).
+									Entry(&index).
+									Exec(ctx, nodeDB)).To(Succeed())
+								keys = channel.Keys{calc.Key()}
+								client, done := open(ctx, 100, calc, index)
+								Expect(ack.Clocks).To(BeEmpty())
+								closeWriter(client, done)
+							},
+						)
 					})
 					// openHolder opens a writer of idx at 10s that writes stamps and
 					// commits them.

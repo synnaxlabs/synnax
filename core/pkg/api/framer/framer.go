@@ -512,23 +512,26 @@ func (s *Service) untimed(
 	return untimed, nil
 }
 
-// replyClocks returns each distinct index of the stored channels of channels that
-// channels holds, and then writable.
+// replyClocks returns each distinct index of the stored channels in channels that
+// channels or writable holds. A virtual channel has no clock, even when the Core gives
+// it a free index.
 func replyClocks(channels []channel.Channel, writable channel.Keys) channel.Keys {
 	var (
-		keys   = set.New(channel.KeysFromChannels(channels)...)
-		seen   = set.New[channel.Key]()
-		clocks channel.Keys
+		keys    = set.New(channel.KeysFromChannels(channels)...)
+		allowed = set.New(writable...)
+		seen    = set.New[channel.Key]()
+		clocks  channel.Keys
 	)
 	for _, ch := range channels {
 		index := ch.Index()
-		if index == 0 || !keys.Contains(index) || seen.Contains(index) {
+		if ch.Virtual || index == 0 || seen.Contains(index) ||
+			(!keys.Contains(index) && !allowed.Contains(index)) {
 			continue
 		}
 		seen.Add(index)
 		clocks = append(clocks, index)
 	}
-	return append(clocks, writable...)
+	return clocks
 }
 
 // writableClocks returns the index of each channel in channels that channels does not
