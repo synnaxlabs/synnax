@@ -63,11 +63,18 @@ func dropZeroRack(details json.RawMessage) (json.RawMessage, bool, error) {
 	if !ok {
 		return details, false, nil
 	}
-	var key json.Number
-	if err := json.Unmarshal(rack, &key); err != nil || key != "0" {
+	if !isZeroRack(rack) {
 		return details, false, nil
 	}
 	delete(fields, "rack")
 	next, err := json.Marshal(fields)
 	return next, err == nil, err
+}
+
+// isZeroRack returns true when rack is the JSON number 0. A rack that is not a number
+// is
+// not 0.
+func isZeroRack(rack json.RawMessage) bool {
+	var key json.Number
+	return json.Unmarshal(rack, &key) == nil && key == "0"
 }

@@ -44,6 +44,16 @@ var _ = Describe("TaskRackMigration", func() {
 				Owner:   &rackID,
 				Details: json.RawMessage(`{"rack":0}`),
 			},
+			&v2.Status[json.RawMessage]{
+				Key:     "text-rack",
+				Owner:   &taskID,
+				Details: json.RawMessage(`{"rack":"main"}`),
+			},
+			&v2.Status[json.RawMessage]{
+				Key:     "no-rack",
+				Owner:   &taskID,
+				Details: json.RawMessage(`{"running":true}`),
+			},
 			&v2.Status[json.RawMessage]{Key: "no-details", Owner: &taskID},
 		)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -64,6 +74,8 @@ var _ = Describe("TaskRackMigration", func() {
 		Expect(details["draft"]).To(MatchJSON(`{"running":false}`))
 		Expect(details["deployed"]).To(MatchJSON(`{"rack":7,"running":true}`))
 		Expect(details["other"]).To(MatchJSON(`{"rack":0}`))
+		Expect(details["text-rack"]).To(MatchJSON(`{"rack":"main"}`))
+		Expect(details["no-rack"]).To(MatchJSON(`{"running":true}`))
 		Expect(details).To(HaveKey("no-details"))
 	})
 })
