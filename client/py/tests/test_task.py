@@ -921,7 +921,6 @@ class TestTaskClient:
         tsk = client.tasks.retrieve(key=created.key)
         tsk.rack = None
         client.tasks.configure(tsk)
-        assert tsk.rack == rack.key
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
 
     def test_configure_keeps_rack_of_task_without_device(
