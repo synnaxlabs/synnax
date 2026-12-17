@@ -124,7 +124,7 @@ upper case. The integrations and the secrets folder have no variable.
 SYNNAX_DRIVER_HOST=10.0.0.45
 SYNNAX_DRIVER_PORT=9090
 SYNNAX_DRIVER_API_KEY=syk_...
-SYNNAX_DRIVER_SECURE=false
+SYNNAX_DRIVER_INSECURE=false
 SYNNAX_DRIVER_CORRECT_SKEW=true
 SYNNAX_DRIVER_KEEPALIVE_TIME=10
 SYNNAX_DRIVER_KEEPALIVE_TIMEOUT=20
@@ -166,6 +166,10 @@ SYNNAX_DRIVER_SPILL_SIZE=67108864
 
 To learn what each parameter does, see [Parameters](#parameters).
 
+The embedded Driver of a Core ignores the variables that set the connection: `HOST`,
+`PORT`, `USERNAME`, `PASSWORD`, `API_KEY`, `SECURE`, and `CA_CERT`, each with the
+`SYNNAX_DRIVER_` prefix. It always connects to its own Core.
+
 ### Environment file
 
 On Linux, NI Linux Real-Time, and macOS, the service and `login` read
@@ -199,7 +203,7 @@ The file cannot hold comments.
     "host": "10.0.0.45",
     "port": 9090,
     "api_key": "syk_...",
-    "secure": false
+    "insecure": false
   },
   "timing": {
     "correct_skew": true
@@ -317,20 +321,21 @@ names.
   Ignored when an API key is set.
 </Field.Item>
 
-<Field.Item name="secure" default="false">
-  Connect to the Core over TLS. With `ca_cert` set and `secure` not set, the Driver uses
-  TLS. With `ca_cert` set and `secure` false in the same source, the Driver fails to
-  connect.
+<Field.Item name="insecure" default="false">
+  Connect to the Core without TLS. Set it to `true` for a Core that runs with
+  `--insecure`. With `ca_cert` set and `insecure` true in the same source, the Driver
+  fails to connect. `secure`, its inverse, still works in 0.63 with a warning, and stops
+  working in 0.64.
 </Field.Item>
 
 <Field.Item name="ca_cert">
   The path to a PEM file of the CA certificates that sign the certificate of the Core.
-  Without it, the Driver uses the system trust store. `secure` and `ca_cert` go
+  Without it, the Driver uses the system trust store. `insecure` and `ca_cert` go
   together: the first source that sets either one, in the order command line,
   environment, config file, and saved state, gives both. When the Driver enrolls, it
   saves both with the API key, so a CA stays in use after you remove it from a higher
-  source. To stop using a saved CA, set `secure` in a higher source, run `login` again,
-  or run [`clear`](/reference/enterprise/driver/cli-reference#clear).
+  source. To stop using a saved CA, set `insecure` in a higher source, run `login`
+  again, or run [`clear`](/reference/enterprise/driver/cli-reference#clear).
 </Field.Item>
 
 <Field.Item name="correct_skew" default="true">

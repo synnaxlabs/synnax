@@ -72,6 +72,27 @@ func run(svc *oidc.Service) *oidc.Service {
 	return svc
 }
 
+// unlinking removes the link that a proof proves before the login that asked opens its
+// session.
+type unlinking struct {
+	*oidc.Service
+	proved *auth.Identity
+}
+
+func (u unlinking) Authenticate(
+	ctx context.Context,
+	proof auth.Proof,
+) (auth.Identity, error) {
+	identity, err := u.Service.Authenticate(ctx, proof)
+	if err != nil {
+		return identity, err
+	}
+	*u.proved = identity
+	return identity, db.WithTx(ctx, func(tx gorp.Tx) error {
+		return u.NewWriter(tx).Delete(ctx, identity.Credential)
+	})
+}
+
 var _ = Describe("Service", func() {
 	var svc *oidc.Service
 	open := func(ctx SpecContext, providers ...oidc.Provider) *oidc.Service {
@@ -580,6 +601,25 @@ var _ = Describe("Service", func() {
 				To(MatchError(auth.ErrInvalidCredentials))
 			Expect(svc.NewRetrieve().Where(oidc.MatchAccounts(sub)).Exists(ctx, db)).
 				To(BeFalse())
+		})
+		It("Should open no session for a link removed during its login", func(
+			ctx SpecContext,
+		) {
+			var proved auth.Identity
+			authSvc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+				DB: db,
+				Authenticators: auth.Authenticators{
+					OIDC: unlinking{Service: svc, proved: &proved},
+				},
+			}))
+			code := uuid.New().String()
+			provider.Grant(code, testutil.Grant{
+				Subject: uuid.New().String(), Verifier: "v", RedirectURI: redirect,
+			})
+			Expect(authSvc.LogIn(ctx, proof(credentials("idp", code, "v")))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(authSvc.NewRetrieve().Where(auth.MatchSubjects(proved.Subject)).
+				Exists(ctx, db)).To(BeFalse())
 		})
 		It("Should open a session through the auth service", func(ctx SpecContext) {
 			authSvc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{

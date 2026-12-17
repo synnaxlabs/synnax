@@ -12,7 +12,14 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { binary } from "@/binary";
 import { math } from "@/math";
 import { primitive } from "@/primitive";
-import { Rate, TimeRange, TimeSpan, TimeStamp, type TimestampFormat } from "@/telem";
+import {
+  Rate,
+  stringTimeRangeZ,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+  type TimestampFormat,
+} from "@/telem";
 
 describe("TimeStamp", () => {
   test("construct", () => {
@@ -517,6 +524,13 @@ describe("TimeStamp", () => {
   test("isZero", () => {
     const ts = new TimeStamp(0);
     expect(ts.isZero).toBe(true);
+  });
+
+  test("isMax", () => {
+    expect(TimeStamp.MAX.isMax).toBe(true);
+    expect(new TimeStamp(Infinity).isMax).toBe(true);
+    expect(new TimeStamp(math.MAX_INT64 - 1n).isMax).toBe(false);
+    expect(TimeStamp.ZERO.isMax).toBe(false);
   });
 
   test("after", () => {
@@ -1846,6 +1860,13 @@ describe("TimeRange", () => {
     expect(tr2.isZero).toBe(false);
   });
 
+  test("isOpenEnded", () => {
+    expect(TimeRange.MAX.isOpenEnded).toBe(true);
+    expect(new TimeRange(TimeStamp.MAX, TimeStamp.MAX).isOpenEnded).toBe(true);
+    expect(new TimeRange(0, math.MAX_INT64 - 1n).isOpenEnded).toBe(false);
+    expect(TimeRange.ZERO.isOpenEnded).toBe(false);
+  });
+
   test("swap", () => {
     const tr = new TimeRange(new TimeStamp(0), new TimeStamp(1000));
     expect(tr.swap().equals(new TimeRange(new TimeStamp(1000), new TimeStamp(0)))).toBe(
@@ -2176,6 +2197,24 @@ describe("TimeRange", () => {
       const bounds = tr.numericBounds;
       expect(bounds.lower).toBe(tr.start.nanoseconds);
       expect(bounds.upper).toBe(tr.end.nanoseconds);
+    });
+  });
+
+  describe("string", () => {
+    it("should keep every nanosecond of each bound", () => {
+      const start = new TimeStamp(1_781_000_000_123_456_789n);
+      const tr = new TimeRange(start, TimeStamp.MAX);
+      expect(tr.string).toEqual({
+        start: "1781000000123456789",
+        end: "9223372036854775807",
+      });
+    });
+
+    it("should round-trip through stringTimeRangeZ and JSON", () => {
+      const tr = new TimeRange(1_781_000_000_000_000_001n, 1_781_000_000_000_000_003n);
+      const parsed = stringTimeRangeZ.parse(JSON.parse(JSON.stringify(tr.string)));
+      expect(BigInt(parsed.start)).toBe(tr.start.valueOf());
+      expect(BigInt(parsed.end)).toBe(tr.end.valueOf());
     });
   });
 

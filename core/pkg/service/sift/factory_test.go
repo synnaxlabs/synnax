@@ -158,7 +158,7 @@ var _ = Describe("Factory", func() {
 		})
 
 		It(
-			"Should reject a scan rate whose period rounds to zero",
+			"Should reject a scan rate above 1 GHz",
 			func(ctx SpecContext) {
 				t := task.Task{
 					Key:    uuid.New(),
@@ -168,7 +168,9 @@ var _ = Describe("Factory", func() {
 				}
 				Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("the rate 2e+09 is too high")),
+					MatchError(
+						ContainSubstring("rate: must be less than or equal to 1e+09"),
+					),
 				))
 			},
 		)

@@ -120,8 +120,12 @@ class ReadConfig(task.ReadConfig):
             index.
     """
 
-    sample_rate: telem.Rate = Field(default=telem.Rate(50), gt=0, allow_inf_nan=False)
-    stream_rate: telem.Rate = Field(default=telem.Rate(25), ge=0, allow_inf_nan=False)
+    sample_rate: telem.Rate = Field(
+        default=telem.Rate(50), gt=0, le=1000000000, allow_inf_nan=False
+    )
+    stream_rate: telem.Rate = Field(
+        default=telem.Rate(25), ge=0, le=1000000000, allow_inf_nan=False
+    )
     device: server.Key | None = None
     sampling: Sampling = Field(default_factory=lambda: UnarySampling(type="unary"))
     channels: list[ReadChannel] = Field(default_factory=list)
@@ -132,7 +136,7 @@ class ReadConfig(task.ReadConfig):
         return hash(self.key)
 
 
-class WriteConfig(task.PersistConfig):
+class WriteConfig(task.StartConfig):
     """Configures an OPC UA write task.
 
     Attributes:

@@ -530,6 +530,16 @@ TEST(WholeRatio, RejectsRatesThatDoNotDivide) {
     EXPECT_EQ(whole_ratio(x::telem::Rate(1000), x::telem::Rate(1000)), 1u);
 }
 
+/// @brief it should reject a ratio that a size_t cannot hold exactly.
+TEST(WholeRatio, RejectsRatiosTooLargeToHold) {
+    EXPECT_EQ(whole_ratio(x::telem::Rate(1e300), x::telem::Rate(1)), std::nullopt);
+    EXPECT_EQ(whole_ratio(x::telem::Rate(1e17), x::telem::Rate(1)), std::nullopt);
+    EXPECT_EQ(
+        whole_ratio(x::telem::Rate(1e15), x::telem::Rate(1)),
+        1'000'000'000'000'000u
+    );
+}
+
 TEST(ReadWriteRoundTrip, SingleBit) {
     uint8_t buffer[] = {0x00};
     write_pdo_from_value(buffer, 3, 1, x::telem::UINT8_T, uint8_t{1});

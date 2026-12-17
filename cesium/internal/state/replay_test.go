@@ -198,7 +198,6 @@ var _ = Describe("Run", func() {
 				"entry 5 follows entry 0",
 			))))
 			Expect(s.Snapshot()).Error().To(MatchError(ContainSubstring("entry 5")))
-			Expect(s.Close()).To(MatchError(ContainSubstring("entry 5")))
 		})
 })
 

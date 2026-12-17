@@ -48,7 +48,7 @@ fail() {
 }
 
 login() {
-    printf 'localhost\n%s\ny\nsynnax\nseldon\n' "$PORT" \
+    printf 'localhost\n%s\nn\nsynnax\nseldon\n' "$PORT" \
         | sudo "$DRIVER" login --state-file "$WORK/state.json" \
             > "$WORK/login.log" 2>&1
 }

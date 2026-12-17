@@ -163,6 +163,29 @@ TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
+/// @brief it should bound the samples in one read across the enabled channels only.
+TEST(ReadTaskConfigTest, testReadSizeCountsEnabledChannels) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = create_analog_config(client);
+    j["sample_rate"] = 60'000'000;
+    j["stream_rate"] = 1;
+    auto second = j["channels"][0];
+    second["key"] = "second";
+    second["port"] = 1;
+    j["channels"].push_back(second);
+
+    auto over = x::json::Parser(j);
+    ni::ReadTaskConfig over_cfg(client, over, "ni_analog_read");
+    ASSERT_OCCURRED_AS(over.error(), x::errors::VALIDATION);
+    ASSERT_EQ(over.errors->size(), 1);
+    EXPECT_EQ(over.errors->at(0)["path"], "sample_rate");
+
+    j["channels"][1]["disabled"] = true;
+    auto under = x::json::Parser(j);
+    ni::ReadTaskConfig under_cfg(client, under, "ni_analog_read");
+    ASSERT_NIL(under.error());
+}
+
 /// @brief it should return a validation error if no channels in the task are enabled.
 TEST(ReadTaskConfigTest, testNoEnabledChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
