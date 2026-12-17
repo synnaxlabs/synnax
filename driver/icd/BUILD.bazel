@@ -26,6 +26,7 @@ cc_library(
         "//client/cpp/channel",
         "//client/cpp/icd",
         "//driver/codec",
+        "//driver/common:device_clock",
         "//driver/errors",
         "//x/cpp/errors",
         "//x/cpp/payload",

@@ -79,6 +79,9 @@ public:
     /// @brief returns the channels used in this task.
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
 
+    /// @brief forgets the device times from before this start.
+    x::errors::Error start(const std::string &, x::breaker::Breaker &) override;
+
     /// @brief reads data from the task.
     /// @param breaker the breaker used to stop the read.
     /// @param frame the frame to write the data to.

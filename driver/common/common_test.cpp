@@ -37,6 +37,33 @@ TEST(UnlimitedRetryConfig, testRetriesWithoutLimit) {
     EXPECT_EQ(cfg.max_interval, 5 * x::telem::SECOND);
 }
 
+/// @brief it should name the index channels whose device time is stalled, and show
+/// nothing with none.
+TEST(StalledClocks, NamesIndexChannels) {
+    Warning warning;
+    add_stalled_clocks(warning, {});
+    EXPECT_TRUE(warning.empty());
+    add_stalled_clocks(warning, {"time_a", "time_b"});
+    EXPECT_EQ(warning.message, "Device time not advancing");
+    EXPECT_EQ(
+        warning.description,
+        "The time of time_a, time_b stopped or went back. Samples use the clock of the "
+        "Driver until it moves on. Check the clock of the device."
+    );
+}
+
+/// @brief it should keep the message and the description of a warning that is there.
+TEST(StalledClocks, AddsToWarning) {
+    Warning warning{.message = "Received bad values", .description = "a: bad."};
+    add_stalled_clocks(warning, {"time"});
+    EXPECT_EQ(warning.message, "Received bad values");
+    EXPECT_EQ(
+        warning.description,
+        "a: bad. The time of time stopped or went back. Samples use the clock of the "
+        "Driver until it moves on. Check the clock of the device."
+    );
+}
+
 /// @brief it should show a license warning at once.
 TEST(CoreWarning, ShowsLicenseAtOnce) {
     const auto w = core_warning(

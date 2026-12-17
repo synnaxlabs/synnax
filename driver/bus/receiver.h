@@ -175,6 +175,14 @@ public:
     /// request again at its next read.
     void reopen();
 
+    /// @brief returns the name of each index channel whose device time is stalled.
+    [[nodiscard]] std::vector<std::string> stalled() const {
+        return this->reader.stalled();
+    }
+
+    /// @brief forgets the device times of earlier reads. Call it when a task starts.
+    void reset() { this->reader.reset(); }
+
     /// @brief sends the start requests on t when they are due, then the poll query on
     /// t that has been due the longest when no reply to the last query is due, and
     /// then reads into fr up to BATCH frames: the frames left from the last read, or

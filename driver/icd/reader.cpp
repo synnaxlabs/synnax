@@ -239,7 +239,10 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
                 ),
             };
         }
-        if (index_field) m.index_field = i;
+        if (index_field) {
+            m.index_field = i;
+            m.index_name = ch.name;
+        }
         const auto key = index_field ? ch.key : ch.index;
         if (key == 0) {
             m.groups.emplace_back();
@@ -494,11 +497,19 @@ void Reader::add(
     for (std::size_t g = 0; g < m.indexes.size(); g++) {
         if (!this->present[g]) continue;
         const auto &[key, field] = m.indexes[g];
-        series(fr, key, x::telem::TIMESTAMP_T, cap, m.index_positions[g])
-            .write(
-                field.has_value() ? samples[*field].at<x::telem::Timestamp>(0)
-                                  : received
-            );
+        auto stamp = received;
+        if (field.has_value()) {
+            this->last.clear();
+            for (std::size_t k = 0; k < samples.size(); k++)
+                if (m.groups[k] == g)
+                    common::DeviceClock::append(this->last, samples[k]);
+            if (m.clock.repeats(this->last)) {
+                this->present[g] = false;
+                continue;
+            }
+            stamp = m.clock.stamp(samples[*field].at<x::telem::Timestamp>(0), received);
+        }
+        series(fr, key, x::telem::TIMESTAMP_T, cap, m.index_positions[g]).write(stamp);
     }
     for (std::size_t k = 0; k < samples.size(); k++) {
         if (k == m.index_field) continue;
@@ -511,5 +522,17 @@ void Reader::add(
         else if (!samples[k].empty())
             series(fr, m.channels[k], dt, cap, m.positions[k]).write(samples[k]);
     }
+}
+
+std::vector<std::string> Reader::stalled() const {
+    std::vector<std::string> names;
+    for (const auto &m: this->messages)
+        if (m.clock.stalled()) names.push_back(m.index_name);
+    return names;
+}
+
+void Reader::reset() {
+    for (auto &m: this->messages)
+        m.clock = {};
 }
 }

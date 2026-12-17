@@ -480,6 +480,91 @@ TEST(Reader, StampsSamplesWithIndexField) {
     ASSERT_EQ(fr.at<double>(2, 0), 2.0);
 }
 
+/// @brief it should drop a message whose time and values are all equal to those of the
+/// last one, and keep one of which a single value changed.
+TEST(Reader, DropsRepeatedMessage) {
+    auto e = indexed();
+    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T));
+    auto r = ASSERT_NIL_P(e.create());
+    const auto read = [&](const std::string &doc, const x::telem::TimeSpan passed) {
+        x::telem::Frame fr(3);
+        EXPECT_TRUE(
+            ASSERT_NIL_P(r.read(bytes(doc), RECEIVED + passed, fr)).has_value()
+        );
+        return fr;
+    };
+    const auto ns = x::telem::NANOSECOND;
+    ASSERT_EQ(read(R"({"v": 1, "w": 2, "t": 5})", ns * 0).size(), 3);
+    ASSERT_TRUE(read(R"({"v": 1, "w": 2, "t": 5})", ns * 10).empty());
+    const auto changed = read(R"({"v": 1, "w": 3, "t": 5})", ns * 30);
+    ASSERT_EQ(changed.at<std::int64_t>(1, 0), 35);
+    ASSERT_EQ(changed.at<double>(2, 0), 1.0);
+    ASSERT_EQ(changed.at<double>(3, 0), 3.0);
+}
+
+/// @brief it should still write the channels of other indexes when the samples on the
+/// index field repeat.
+TEST(Reader, KeepsOtherIndexesOfRepeatedMessage) {
+    auto e = indexed();
+    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 4));
+    e.bind(float_field("x"), channel(5, x::telem::FLOAT64_T, 0));
+    auto r = ASSERT_NIL_P(e.create());
+    const auto doc = bytes(R"({"v": 2, "t": 5, "w": 3, "x": 4})");
+    x::telem::Frame first;
+    ASSERT_NIL_P(r.read(doc, RECEIVED, first));
+    x::telem::Frame fr;
+    ASSERT_NIL_P(r.read(doc, RECEIVED + x::telem::NANOSECOND, fr));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3, 5}));
+}
+
+/// @brief it should keep every sample that arrives on an index with no index field,
+/// even when the values repeat.
+TEST(Reader, KeepsRepeatedValuesWithArrivalTime) {
+    auto r = ASSERT_NIL_P(reading().create());
+    x::telem::Frame fr;
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 2})"), RECEIVED, fr, 2));
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 2})"), RECEIVED + x::telem::NANOSECOND, fr, 2));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{2.0, 2.0}));
+}
+
+/// @brief it should name the index channel whose device time is stalled, through the
+/// reads that it drops, until the device time moves on.
+TEST(Reader, NamesStalledIndexChannel) {
+    auto e = indexed();
+    e.channels.at(1).name = "device_time";
+    auto r = ASSERT_NIL_P(e.create());
+    const auto read = [&](const std::string &doc, const x::telem::TimeSpan passed) {
+        x::telem::Frame fr;
+        EXPECT_TRUE(
+            ASSERT_NIL_P(r.read(bytes(doc), RECEIVED + passed, fr)).has_value()
+        );
+        return r.stalled();
+    };
+    const std::vector<std::string> stalled{"device_time"};
+    ASSERT_TRUE(read(R"({"v": 1, "t": 5})", x::telem::TimeSpan::ZERO()).empty());
+    ASSERT_TRUE(read(R"({"v": 2, "t": 5})", 10 * x::telem::SECOND).empty());
+    ASSERT_EQ(read(R"({"v": 3, "t": 5})", 11 * x::telem::SECOND), stalled);
+    ASSERT_EQ(read(R"({"v": 3, "t": 5})", 12 * x::telem::SECOND), stalled);
+    ASSERT_TRUE(read(R"({"v": 3, "t": 20000000000})", 13 * x::telem::SECOND).empty());
+}
+
+/// @brief it should follow an earlier device time, and keep a repeated message, after a
+/// reset.
+TEST(Reader, ForgetsDeviceTimeOnReset) {
+    auto r = ASSERT_NIL_P(indexed().create());
+    const auto doc = bytes(R"({"v": 2, "t": 5})");
+    x::telem::Frame first;
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 2, "t": 9})"), RECEIVED, first));
+    r.reset();
+    x::telem::Frame fr;
+    ASSERT_NIL_P(r.read(doc, RECEIVED, fr));
+    ASSERT_EQ(fr.at<std::int64_t>(1, 0), 5);
+    r.reset();
+    x::telem::Frame again;
+    ASSERT_NIL_P(r.read(doc, RECEIVED, again));
+    ASSERT_EQ(again.at<std::int64_t>(1, 0), 5);
+}
+
 /// @brief it should list each channel that it writes, with index channels last.
 TEST(Reader, ListsChannelsWithIndexesLast) {
     auto e = indexed();

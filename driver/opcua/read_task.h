@@ -18,6 +18,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -37,6 +38,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/common/device_clock.h"
 #include "driver/common/read_task.h"
 #include "driver/errors/errors.h"
 #include "driver/opcua/connection/connection.h"
@@ -290,6 +292,9 @@ protected:
     std::optional<std::size_t> namespace_position;
     /// @brief when read_types last ran.
     x::telem::Timestamp types_read;
+    /// @brief the clock of each channel, used for the index channels that the task
+    /// reads from the server.
+    std::vector<common::DeviceClock> clocks;
 
     /// @brief reads the channels on conn from now on, with the namespace indexes of its
     /// server.
@@ -476,6 +481,55 @@ protected:
         return nan(this->cfg.channels[i]->ch.data_type);
     }
 
+    /// @brief passes each time that an index channel has in values, the samples of one
+    /// read that arrived at arrival, through the clock of the channel. Adds an index to
+    /// skipped when its read repeats the last one.
+    template<typename T>
+    void follow_device(
+        std::vector<std::optional<T>> &values,
+        std::set<synnax::channel::Key> &skipped,
+        const x::telem::Timestamp arrival
+    ) {
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            const auto idx = this->cfg.channels[i]->synnax_key;
+            if (this->cfg.indexes[i] != idx || skipped.contains(idx)) continue;
+            auto &clock = this->clocks[i];
+            std::string read;
+            for (std::size_t j = 0; j < values.size(); ++j) {
+                if (this->cfg.indexes[j] != idx) continue;
+                if constexpr (std::is_same_v<T, x::telem::SampleValue>)
+                    common::DeviceClock::append(read, x::telem::Series(*values[j]));
+                else
+                    common::DeviceClock::append(read, *values[j]);
+            }
+            if (clock.repeats(read)) {
+                skipped.insert(idx);
+                continue;
+            }
+            auto &times = *values[i];
+            const auto stamp = [&](const x::telem::Timestamp device) {
+                return clock.stamp(device, arrival);
+            };
+            if constexpr (std::is_same_v<T, x::telem::SampleValue>)
+                times = stamp(x::telem::cast<x::telem::Timestamp>(times));
+            else
+                for (int j = 0; j < static_cast<int>(times.size()); ++j)
+                    times.set(j, stamp(times.template at<x::telem::Timestamp>(j)));
+        }
+    }
+
+    /// @returns the warning of q, and of the index channels whose device time is
+    /// stalled.
+    [[nodiscard]] common::Warning warning(const Quality &q) const {
+        auto warning = q.warning();
+        std::vector<std::string> stalled;
+        for (std::size_t i = 0; i < this->clocks.size(); ++i)
+            if (this->clocks[i].stalled())
+                stalled.push_back(this->cfg.channels[i]->ch.name);
+        common::add_stalled_clocks(warning, stalled);
+        return warning;
+    }
+
     /// @brief reads the value of every channel. Connects first when the task has no
     /// connection, and drops a connection that is lost so the next read connects again.
     /// When the read fails after the client certificate changed, connects again with
@@ -516,7 +570,8 @@ protected:
             this->cfg.device_key,
             "[opc.read] "
         ),
-        connection(nullptr, nullptr, "") {}
+        connection(nullptr, nullptr, ""),
+        clocks(this->cfg.channels.size()) {}
 
 public:
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
@@ -527,6 +582,7 @@ public:
     /// effect on restart. A server that is off or refuses Sessions does not stop the
     /// start, since the reads connect again.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
+        this->clocks.assign(this->cfg.channels.size(), {});
         auto [c, err] = this->connector.start();
         if (!err) err = this->use(std::move(c));
         if (err.matches(driver::errors::TEMPORARY_HARDWARE_ERROR)) {
@@ -621,6 +677,7 @@ public:
             if (!series.has_value()) skipped.insert(this->cfg.indexes[i]);
             values.push_back(std::move(series));
         }
+        this->follow_device(values, skipped, end);
         for (std::size_t i = 0; i < values.size(); ++i)
             if (values[i].has_value() && !skipped.contains(this->cfg.indexes[i]))
                 fr.emplace(
@@ -641,7 +698,7 @@ public:
                     x::telem::Series::linspace(start, end, this->array_size)
                 );
         this->prev_end = end;
-        res.warning = quality.warning();
+        res.warning = this->warning(quality);
         return res;
     }
 };
@@ -690,6 +747,7 @@ class UnaryReadTaskSource final : public BaseReadTaskSource {
             if (!sample.has_value()) skipped.insert(this->cfg.indexes[i]);
             values.push_back(std::move(sample));
         }
+        this->follow_device(values, skipped, ts);
         for (std::size_t i = 0; i < values.size(); ++i)
             if (!skipped.contains(this->cfg.indexes[i]))
                 this->samples[i].push_back(std::move(values[i].value()));
@@ -744,7 +802,7 @@ public:
                 );
         for (const auto &[idx, idx_stamps]: this->stamps)
             if (!idx_stamps.empty()) fr.emplace(idx, x::telem::Series(idx_stamps));
-        res.warning = quality.warning();
+        res.warning = this->warning(quality);
         return res;
     }
 

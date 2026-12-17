@@ -32,6 +32,7 @@ cc_library(
         "//client/cpp/secret",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:device_clock",
         "//driver/opcua/certificate",
         "//driver/opcua/certificate:records",
         "//driver/opcua/connection",

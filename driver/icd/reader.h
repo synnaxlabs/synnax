@@ -27,6 +27,7 @@
 #include "driver/codec/binary.h"
 #include "driver/codec/json.h"
 #include "driver/codec/text.h"
+#include "driver/common/device_clock.h"
 
 namespace driver::icd {
 /// @brief Reader reads payloads, each one of several ICD messages of one format, into
@@ -72,6 +73,10 @@ private:
         std::vector<Index> indexes;
         /// @brief index_field is the position in the bindings of the index field.
         std::optional<std::size_t> index_field;
+        /// @brief index_name is the name of the channel of the index field, and clock
+        /// gives its stamps.
+        std::string index_name;
+        common::DeviceClock clock;
         /// @brief positions holds the position of the series of each binding in the
         /// frame of the last read, and index_positions that of each index. A read
         /// checks one before it scans the frame.
@@ -80,12 +85,14 @@ private:
     };
     std::vector<Message> messages;
     std::variant<codec::Binary, codec::Text, codec::JSON> decoder;
-    /// @brief present is scratch space that marks the index groups of a read whose
-    /// channels all have a sample.
+    /// @brief present is scratch space that marks the index groups of a read that take
+    /// a sample.
     std::vector<bool> present;
     /// @brief filled is scratch space that marks the bindings of a read that take its
     /// fill value.
     std::vector<bool> filled;
+    /// @brief last is scratch space for the samples on the index field of a read.
+    std::string last;
     /// @brief failed holds the failures of the last read.
     std::vector<Failure> failed;
 
@@ -139,7 +146,10 @@ public:
 
     /// @brief reads payload as the message it belongs to, and adds one sample for each
     /// channel of that message to fr. The index channel of the index field takes its
-    /// value, and every other index channel takes received. An index channel and the
+    /// value, or a later time when that value is not after the last one, as
+    /// common::DeviceClock gives it. It and the channels it indexes take no sample when
+    /// their values are all equal to those of the last read of the message. Every other
+    /// index channel takes received. An index channel and the
     /// channels it indexes take no sample when the multiplexors of payload select none
     /// of their fields, or when the decoder cannot decode one of their fields. A
     /// virtual channel whose field the decoder cannot decode takes no sample. failures
@@ -183,5 +193,12 @@ public:
     /// @brief returns the failures of the last read, in binding order. Empty after a
     /// read that returned no message or an error.
     [[nodiscard]] const std::vector<Failure> &failures() const { return this->failed; }
+
+    /// @brief returns the name of each index channel whose device time is stalled.
+    [[nodiscard]] std::vector<std::string> stalled() const;
+
+    /// @brief forgets the device times and the samples of earlier reads. Call it when a
+    /// task starts.
+    void reset();
 };
 }

@@ -10,10 +10,12 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/framer/framer.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/task/task.h"
@@ -40,6 +42,19 @@ struct Warning {
 
     bool operator==(const Warning &) const = default;
 };
+
+/// @brief adds to warning that the device time of each index channel in indexes stopped
+/// or went back. A warning that is there keeps its message. Does nothing with no
+/// indexes.
+inline void
+add_stalled_clocks(Warning &warning, const std::vector<std::string> &indexes) {
+    if (indexes.empty()) return;
+    if (warning.empty()) warning.message = "Device time not advancing";
+    if (!warning.description.empty()) warning.description += " ";
+    warning.description += "The time of " + x::strings::join(indexes, ", ") +
+                           " stopped or went back. Samples use the clock of the "
+                           "Driver until it moves on. Check the clock of the device.";
+}
 
 /// @returns the text of err as a sentence: its data, or its type when it has no data,
 /// ending in one period.

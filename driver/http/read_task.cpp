@@ -163,6 +163,12 @@ std::vector<synnax::channel::Channel> ReadTaskSource::channels() const {
     return chs;
 }
 
+x::errors::Error ReadTaskSource::start(const std::string &, x::breaker::Breaker &) {
+    for (auto &reader: this->readers.endpoints)
+        reader.reset();
+    return x::errors::NIL;
+}
+
 common::ReadResult
 ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     common::ReadResult res;
@@ -275,6 +281,8 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
         };
     } else if (!overrun.empty())
         res.warning = {.message = "Falling behind poll rate", .description = overrun};
+    for (const auto &reader: this->readers.endpoints)
+        common::add_stalled_clocks(res.warning, reader.stalled());
     return res;
 }
 
