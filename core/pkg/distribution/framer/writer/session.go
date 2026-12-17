@@ -320,7 +320,7 @@ func (s *session) joinClock(ctx context.Context, c *clockWriter) ([]transfer, er
 	}
 	transfers, err := s.gates.join(*c.deferred, nil)
 	if err == nil {
-		c.member.keys = append(c.member.keys, c.clock)
+		c.member.add(c.clock)
 		c.entry.follow(ctx, s.ts)
 	}
 	return transfers, err

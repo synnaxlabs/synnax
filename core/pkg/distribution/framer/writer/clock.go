@@ -69,8 +69,11 @@ type clockMember struct {
 	// subject is the control subject of the session, which names it as the holder of
 	// the writer it opens.
 	subject control.Subject
-	// keys are the keys of the session on the clock.
+	// keys are the keys of the session on the clock. Only add changes them.
 	keys []cesium.ChannelKey
+	// positions maps each key of keys to its first position once keys holds more than
+	// linearKeyLimit keys, and is nil until then.
+	positions map[cesium.ChannelKey]int
 	// end is the end of the last commit of the session, or the session's start, which a
 	// commit without the clock returns, as a writer with nothing to commit does. last
 	// is the end of its last commit through the entry's writer, or zero.
@@ -94,6 +97,67 @@ type clockMember struct {
 	// closed is true once the own writer of the session in the entry's own closed. Its
 	// close sets it under the entry's lock to read.
 	closed bool
+}
+
+// linearKeyLimit is the most keys of a member that position scans instead of looking a
+// key up in a map. A scan of a few keys costs less than a map lookup.
+const linearKeyLimit = 8
+
+func newClockMember(
+	subject control.Subject,
+	keys []cesium.ChannelKey,
+	end telem.TimeStamp,
+) *clockMember {
+	m := &clockMember{subject: subject, keys: keys, end: end}
+	m.index(0)
+	return m
+}
+
+// add appends key to the keys of m.
+func (m *clockMember) add(key cesium.ChannelKey) {
+	m.keys = append(m.keys, key)
+	m.index(len(m.keys) - 1)
+}
+
+// index maps the keys of m from position from on, once m holds more than
+// linearKeyLimit keys.
+func (m *clockMember) index(from int) {
+	if len(m.keys) <= linearKeyLimit {
+		return
+	}
+	if m.positions == nil {
+		from = 0
+		m.positions = make(map[cesium.ChannelKey]int, len(m.keys))
+	}
+	for i, key := range m.keys[from:] {
+		if _, ok := m.positions[key]; !ok {
+			m.positions[key] = from + i
+		}
+	}
+}
+
+// position returns the first position of key in the keys of m, and false when m does
+// not hold key.
+func (m *clockMember) position(key cesium.ChannelKey) (int, bool) {
+	if m.positions == nil {
+		i := slices.Index(m.keys, key)
+		return i, i >= 0
+	}
+	i, ok := m.positions[key]
+	return i, ok
+}
+
+// heldBy reports whether fr holds a series of one of the keys of m.
+func (m *clockMember) heldBy(fr cesium.Frame) bool {
+	for i, key := range fr.RawKeys() {
+		if fr.ShouldExcludeRaw(i) {
+			continue
+		}
+		if _, ok := m.position(key); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // lose records err as the loss of the samples that m wrote before the writer moved
@@ -412,9 +476,9 @@ type clockWriter struct {
 	shares bool
 	// synced is true when own writes the clock and is in the entry's own.
 	synced bool
-	// lacked holds the keys of member that the session lacked control of when the
-	// running call read control.
-	lacked []cesium.ChannelKey
+	// lacked holds, at the position of each key of member, whether the session lacked
+	// control of the key when the running call read control.
+	lacked []bool
 	// skipLacked reports from lacked. It is nil unless the handle follows an entry.
 	skipLacked func(cesium.ChannelKey) bool
 	// deferred is the index of the clock while the session writes data against the
@@ -488,9 +552,7 @@ func (c *clockWriter) readControl(
 	defer c.entry.mu.RUnlock()
 	c.lacked = c.lacked[:0]
 	for _, key := range c.member.keys {
-		if skip(key) {
-			c.lacked = append(c.lacked, key)
-		}
+		c.lacked = append(c.lacked, skip(key))
 	}
 	return c.skipLacked
 }
@@ -498,7 +560,8 @@ func (c *clockWriter) readControl(
 // lackedAtRead reports whether the session lacked control of key when the running call
 // read control.
 func (c *clockWriter) lackedAtRead(key cesium.ChannelKey) bool {
-	return slices.Contains(c.lacked, key)
+	i, ok := c.member.position(key)
+	return ok && i < len(c.lacked) && c.lacked[i]
 }
 
 // readWrite reads control for a write of the clock, as readControl does. A handle that
@@ -546,10 +609,10 @@ func (c *clockWriter) Write(
 		return fr, false, err
 	}
 	if w == nil {
-		return refuse(fr, c.member.keys)
+		return refuse(fr, c.member)
 	}
 	written, skipped, err := w.Write(ctx, fr, skip)
-	if err == nil && c.own == nil && holds(written, c.member.keys) {
+	if err == nil && c.own == nil && c.member.heldBy(written) {
 		c.member.pending = true
 	}
 	if c.took && errors.Is(err, validate.ErrValidation) &&
@@ -584,7 +647,7 @@ func (c *clockWriter) takeClock(
 ) (cesium.Frame, bool, error) {
 	e := c.entry
 	if c.lackedAtRead(c.clock) || (mode != ModePersistOnly && !e.leads(c.member)) {
-		return refuse(fr, c.member.keys)
+		return refuse(fr, c.member)
 	}
 	// The stamps of the clock turn durable before c.own writes: its Write can sync
 	// under e.mu, and a sync that waits for stamps calls SyncClock, which takes e.mu.
@@ -614,7 +677,7 @@ func (c *clockWriter) takeClock(
 		return written, skipped, err
 	}
 	// Skip reads the control that the refusal above read, so Cesium does not refuse.
-	if !holds(written, []cesium.ChannelKey{c.clock}) {
+	if !holdsKey(written, c.clock) {
 		return fr, false, errors.Newf(
 			"the writer of clock %d neither took the clock nor refused it",
 			c.clock,
@@ -626,7 +689,7 @@ func (c *clockWriter) takeClock(
 		e.members[c.member.subject.Key] = c.member
 		e.w, e.owner, e.holder = c.own, c.member, c.member
 		c.own, c.shares = nil, true
-		c.member.pending = holds(written, c.member.keys)
+		c.member.pending = c.member.heldBy(written)
 	case ModePersistOnly:
 		e.own[c.member] = c.own
 		c.synced = true
@@ -652,10 +715,10 @@ func (e *clockEntry) ledByOther(m *clockMember) bool {
 	return st != nil && st.Subject.Key != m.subject.Key
 }
 
-// holds reports whether fr holds a series of one of keys.
-func holds(fr cesium.Frame, keys []cesium.ChannelKey) bool {
+// holdsKey reports whether fr holds a series of key.
+func holdsKey(fr cesium.Frame, key cesium.ChannelKey) bool {
 	for i, k := range fr.RawKeys() {
-		if !fr.ShouldExcludeRaw(i) && slices.Contains(keys, k) {
+		if k == key && !fr.ShouldExcludeRaw(i) {
 			return true
 		}
 	}
@@ -676,19 +739,20 @@ func holdsSamples(fr cesium.Frame, key cesium.ChannelKey) bool {
 
 func holdsAll(fr cesium.Frame, keys []cesium.ChannelKey) bool {
 	for _, k := range keys {
-		if !holds(fr, []cesium.ChannelKey{k}) {
+		if !holdsKey(fr, k) {
 			return false
 		}
 	}
 	return true
 }
 
-// refuse returns fr without keys, and true when fr held a series of one of them.
-func refuse(fr cesium.Frame, keys []cesium.ChannelKey) (cesium.Frame, bool, error) {
-	if !holds(fr, keys) {
+// refuse returns fr without the keys of m, and true when fr held a series of one of
+// them.
+func refuse(fr cesium.Frame, m *clockMember) (cesium.Frame, bool, error) {
+	if !m.heldBy(fr) {
 		return fr, false, nil
 	}
-	return fr.ExcludeKeys(keys), true, nil
+	return fr.ExcludeKeys(m.keys), true, nil
 }
 
 // Commit commits the writer of the clock. A session that does not hold the clock
