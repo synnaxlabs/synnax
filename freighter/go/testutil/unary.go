@@ -92,9 +92,9 @@ type UnaryClient[RQ, RS freighter.Payload] struct {
 	freighter.MiddlewareCollector
 }
 
-// Send implements the freighter.UnaryClient interface. It returns a
-// confluence.ErrTargetNotFound error when no server on the network hosts the target or
-// the server there has no handler bound.
+// Send implements the freighter.UnaryClient interface. It returns a target not found
+// error when no server on the network hosts the target or the server there has no
+// handler bound.
 func (uc *UnaryClient[RQ, RS]) Send(
 	ctx context.Context,
 	target string,

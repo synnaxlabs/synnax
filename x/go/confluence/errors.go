@@ -11,11 +11,10 @@ package confluence
 
 import "github.com/synnaxlabs/x/errors"
 
-// ErrTargetNotFound is returned when no inlet or server exists at a target.
-var ErrTargetNotFound = errors.New("[address] - not found")
+var errTargetNotFound = errors.New("[address] - not found")
 
 // NewTargetNotFoundError returns an error indicating that the given target could not
 // be located.
 func NewTargetNotFoundError(target string) error {
-	return errors.Wrapf(ErrTargetNotFound, "target %s not found", target)
+	return errors.Wrapf(errTargetNotFound, "target %s not found", target)
 }

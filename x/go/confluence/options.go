@@ -92,7 +92,7 @@ func WithBaseRetryInterval(interval time.Duration) Option {
 
 // WithAddress adds a key to the goroutine subtending the segment.
 func WithAddress(addr string) Option {
-	return func(fo *Options) { fo.Signal = append(fo.Signal, signal.WithKey(string(addr))) }
+	return func(fo *Options) { fo.Signal = append(fo.Signal, signal.WithKey(addr)) }
 }
 
 // CloseOutputInletsOnExit closes the output stream attached to the confluence segment

@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/confluence"
 )
 
 var _ = Describe("Unary", func() {
@@ -118,7 +117,7 @@ var _ = Describe("Unary", func() {
 			Expect(client.Send(ctx, target, testutil.Request{})).
 				Error().
 				To(SatisfyAll(
-					MatchError(confluence.ErrTargetNotFound),
+					MatchError(ContainSubstring("[address] - not found")),
 					MatchError(ContainSubstring(target)),
 				))
 		},

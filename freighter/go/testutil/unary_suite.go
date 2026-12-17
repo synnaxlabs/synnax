@@ -200,7 +200,7 @@ func passRemoteToUnaryMiddleware(deps unaryDeps) func(ctx ginkgo.SpecContext) {
 		)
 		gomega.Expect(client.Send(ctx, addr, Request{ID: 1})).
 			To(gomega.Equal(Response{ID: 1}))
-		host, _ := xtestutil.MustSucceed2(net.SplitHostPort(string(remote)))
+		host, _ := xtestutil.MustSucceed2(net.SplitHostPort(remote))
 		ip := net.ParseIP(host)
 		gomega.Expect(ip).ToNot(gomega.BeNil())
 		gomega.Expect(ip.IsLoopback()).To(gomega.BeTrue())
