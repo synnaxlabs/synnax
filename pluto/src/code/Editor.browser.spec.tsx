@@ -609,4 +609,150 @@ describe("Editor", () => {
       MONACO_TIMEOUT,
     );
   });
+
+  describe("semantic tokens", () => {
+    const TOKEN_CODE = "stand.pt\nreturn x";
+    const LEGEND = { tokenTypes: ["channel", "keyword"], tokenModifiers: [] };
+    // stand and pt on the first line, return and x on the second.
+    const TOKENS = [0, 0, 5, 0, 0, 0, 6, 2, 0, 0, 1, 0, 6, 1, 0, 0, 7, 1, 0, 0];
+
+    interface FakeProvider {
+      /** Sets the tokens of the next reads, as numbers in the Monaco encoding. */
+      setData: (data: number[]) => void;
+      /** Holds each read until the returned function runs. */
+      hold: () => () => void;
+      /** Tells the editor that the tokens changed, as a server refresh does. */
+      refresh: () => void;
+    }
+
+    /** Registers a plaintext semantic tokens provider for the rest of the spec. */
+    const registerTokens = async (data: number[]): Promise<FakeProvider> => {
+      const monaco = await import("@codingame/monaco-vscode-editor-api");
+      const changed = new monaco.Emitter<void>();
+      let current = data;
+      let gate: Promise<void> | null = null;
+      const registration = monaco.languages.registerDocumentSemanticTokensProvider(
+        "plaintext",
+        {
+          onDidChange: changed.event,
+          getLegend: () => LEGEND,
+          provideDocumentSemanticTokens: async () => {
+            const result = { data: new Uint32Array(current) };
+            if (gate != null) await gate;
+            return result;
+          },
+          releaseDocumentSemanticTokens: () => {},
+        },
+      );
+      onTestFinished(() => {
+        registration.dispose();
+        changed.dispose();
+      });
+      return {
+        setData: (d) => {
+          current = d;
+        },
+        hold: () => {
+          let release = () => {};
+          gate = new Promise((resolve) => {
+            release = () => {
+              gate = null;
+              resolve();
+            };
+          });
+          return release;
+        },
+        refresh: () => changed.fire(),
+      };
+    };
+
+    const tokensOf = (text: string, types: string[]): Code.SemanticToken[] => {
+      const names = text.split(/[^a-z]+/).filter((n) => n.length > 0);
+      let from = 0;
+      return names.map((name, i) => {
+        const offset = text.indexOf(name, from);
+        from = offset + name.length;
+        return { type: types[i], text: name, offset };
+      });
+    };
+
+    it(
+      "should report the tokens of a provider that registers after the editor opens",
+      async () => {
+        const onChange = vi.fn();
+        await renderEditor({
+          initialValue: TOKEN_CODE,
+          onSemanticTokensChange: onChange,
+        });
+        await registerTokens(TOKENS);
+        await expect
+          .poll(() => onChange.mock.lastCall, { timeout: MONACO_TIMEOUT })
+          .toEqual([
+            tokensOf(TOKEN_CODE, ["channel", "channel", "keyword", "channel"]),
+            TOKEN_CODE,
+          ]);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should read the tokens again when the provider says they changed",
+      async () => {
+        const onChange = vi.fn();
+        const provider = await registerTokens(TOKENS);
+        await renderEditor({
+          initialValue: TOKEN_CODE,
+          onSemanticTokensChange: onChange,
+        });
+        await expect
+          .poll(() => onChange.mock.lastCall?.[0], { timeout: MONACO_TIMEOUT })
+          .toHaveLength(4);
+        // The text stays the same, so only the refresh can bring the new tokens.
+        provider.setData([0, 0, 5, 1, 0]);
+        provider.refresh();
+        await expect
+          .poll(() => onChange.mock.lastCall)
+          .toEqual([[{ type: "keyword", text: "stand", offset: 0 }], TOKEN_CODE]);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should report only tokens of the text that the editor holds",
+      async () => {
+        const onChange = vi.fn();
+        const provider = await registerTokens(TOKENS);
+        const release = provider.hold();
+        const editor = await renderEditor({
+          initialValue: TOKEN_CODE,
+          onSemanticTokensChange: onChange,
+        });
+        const next = "return y";
+        editor.setValue(next);
+        provider.setData([0, 0, 6, 1, 0, 0, 7, 1, 0, 0]);
+        release();
+        await expect
+          .poll(() => onChange.mock.lastCall, { timeout: MONACO_TIMEOUT })
+          .toEqual([tokensOf(next, ["keyword", "channel"]), next]);
+        expect(onChange.mock.calls.map(([, text]) => text)).not.toContain(TOKEN_CODE);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should skip a token whose type the legend does not hold",
+      async () => {
+        const onChange = vi.fn();
+        await registerTokens([0, 0, 5, 7, 0, 0, 6, 2, 0, 0]);
+        await renderEditor({
+          initialValue: TOKEN_CODE,
+          onSemanticTokensChange: onChange,
+        });
+        await expect
+          .poll(() => onChange.mock.lastCall, { timeout: MONACO_TIMEOUT })
+          .toEqual([[{ type: "channel", text: "pt", offset: 6 }], TOKEN_CODE]);
+      },
+      MONACO_TIMEOUT,
+    );
+  });
 });
