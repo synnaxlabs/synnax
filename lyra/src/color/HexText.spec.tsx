@@ -100,4 +100,30 @@ describe("HexText", () => {
     expect(onChange).toHaveBeenCalledOnce();
     expect(color.hex(onChange.mock.calls[0][0])).toEqual("#0000ff");
   });
+
+  it("should commit typed text, not a held paste, after the user types", () => {
+    const onChange = vi.fn();
+    const c = renderHexText({ onChange, onlyChangeOnBlur: true });
+    act(() => textOf(c).focus());
+    fireEvent.paste(textOf(c), {
+      clipboardData: { getData: () => "rgb(0, 0, 255)" },
+    });
+    fireEvent.change(textOf(c), { target: { value: "00ff00" } });
+    fireEvent.blur(textOf(c));
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(color.hex(onChange.mock.calls[0][0])).toEqual("#00ff00");
+  });
+
+  it("should discard a held paste on Escape", () => {
+    const onChange = vi.fn();
+    const c = renderHexText({ onChange, onlyChangeOnBlur: true });
+    act(() => textOf(c).focus());
+    fireEvent.paste(textOf(c), {
+      clipboardData: { getData: () => "rgb(0, 0, 255)" },
+    });
+    fireEvent.keyDown(textOf(c), { key: "Escape" });
+    fireEvent.blur(textOf(c));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(textOf(c).value).toEqual("ff0000");
+  });
 });
