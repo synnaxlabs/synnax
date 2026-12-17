@@ -70,11 +70,6 @@ var (
 	_ grpc.BackwardTranslator[slave.DeleteRequest, *DeleteRequest]        = deleteRequestTranslator{}
 )
 
-// invalid types a request parse error as a validation error at path.
-func invalid(err error, path ...string) error {
-	return common.Invalid(err, path...)
-}
-
 func (createRequestTranslator) Backward(
 	_ context.Context,
 	req *CreateRequest,
@@ -103,7 +98,7 @@ func (retrieveRequestTranslator) Backward(
 ) (slave.RetrieveRequest, error) {
 	r, err := pb.RetrieveRequestFromPB(req)
 	if err != nil {
-		return slave.RetrieveRequest{}, invalid(err)
+		return slave.RetrieveRequest{}, common.Invalid(err)
 	}
 	return r, nil
 }
