@@ -753,13 +753,13 @@ func (m marks) mark(index, ch channel.Key) bool {
 
 // markUnindexed marks the channels of each flow that fr holds without the index of the
 // flow. Their timestamps are only in storage.
-func (m marks) markUnindexed(flows []flow, fr framer.Frame) {
+func (m marks) markUnindexed(flows []flow, fr keyed) {
 	for _, f := range flows {
-		if len(fr.Get(f.index.Key()).Series) > 0 {
+		if len(fr[f.index.Key()]) > 0 {
 			continue
 		}
 		for _, ch := range f.channels {
-			if len(fr.Get(ch.Key()).Series) > 0 {
+			if len(fr[ch.Key()]) > 0 {
 				m.mark(f.index.Key(), ch.Key())
 			}
 		}
@@ -853,7 +853,7 @@ func (l *live) drop(frames <-chan framer.Frame) marks {
 	m := l.take()
 	if frames != nil {
 		for fr := range frames {
-			m.markUnindexed(l.engine.flows, fr)
+			m.markUnindexed(l.engine.flows, newKeyed(fr))
 		}
 	}
 	return m
@@ -881,7 +881,7 @@ func (l *live) receive(fr framer.Frame) {
 			l.frames = nil
 		}
 	}
-	l.dropped.markUnindexed(l.engine.flows, fr)
+	l.dropped.markUnindexed(l.engine.flows, newKeyed(fr))
 }
 
 func (l *live) end() {
