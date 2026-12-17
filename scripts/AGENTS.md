@@ -184,18 +184,18 @@ and stops. The scaler deletes a runner's registration, then drains it with
 runner is offline, the scaler deletes the registration again, then stops its instance;
 the GitHub App needs administration write for the delete. Its own uv project and CI job.
 A pool in `pools.py` must use the label the workflows request (`windows-test-bot`, not
-`windows-latest`), or its jobs never start an instance. A queued job starts or borrows
-an instance only after it waited 15 s (`START_GRACE` in `scaler.py`), because a runner
-that ends its job usually takes the next one in that time. A younger job still keeps
-idle runners up.
+`windows-latest`), or its jobs never start an instance. A queued job starts an instance
+only after it waited 15 s (`START_GRACE` in `scaler.py`), because a runner that ends its
+job usually takes the next one in that time. A younger job still keeps idle runners up.
 
 The agent deploy also installs `start-runner.sh` and `start-runner.ps1`. On each start
-they set the labels of a runner GitHub lists, and register a runner it does not list.
-`STARTS` in `agent_deploy.py` gives each pool's runner name prefix and labels by the
-instance's `Name` tag; a new pool needs an entry. The build bots also carry the
-`ubuntu-cpp-bot` label, so they take C++ jobs. Once every C++ instance is up and none is
-on its way down, the scaler starts stopped build bots for the C++ jobs, and an idle
-build bot stays up while C++ jobs wait.
+they set the labels of a runner GitHub lists, and register a runner it does not list. On
+Ubuntu, the agent deploy also sets the labels of each runner GitHub lists, so a runner
+that is up or busy gets them before its next start. `STARTS` in `agent_deploy.py` gives
+each pool's runner name prefix and labels by the instance's `Name` tag; a new pool needs
+an entry. Each runner carries the label of one pool only, because the scaler starts
+instances for a pool's own jobs only. The build bots (16 GB) do not take C++ jobs: a
+Driver test that misses the remote cache outruns its timeout on them.
 
 `reruns.py` reruns the failed jobs of a run once it completes, when a scaled runner's
 instance went down during its job without a stop from the scaler, such as by a spot
@@ -213,14 +213,13 @@ tokens in Secrets Manager.
 The Core on the box stores the scaler log in `runner_scaler_history`, one line per
 sample, timestamped by `runner_scaler_history_time`. Each line names its pool or runner.
 `<Pool>: N jobs queued, ...` logs each change in a pool's queue. It ends with
-`starting <runners>` when the scaler starts instances, `borrowing <runners>` when it
-starts the instances of another pool whose runners carry the label, `none needed` when
-runners cover the queue, `waiting out the 15s start grace` when runners cover the jobs
-past the grace, `none ready to start` when a stopped instance waits out its last
-command, and `none to start` when no stopped instance is left. `<Pool>: 0 jobs queued`
-ends the queue. A closed gate hides the queue, so it logs no end.
-`<runner> online <span> after its start` is when a runner in a `starting` or `borrowing`
-line connects. Read it next to `runner_<pool>_queue_wait`.
+`starting <runners>` when the scaler starts instances, `none needed` when runners cover
+the queue, `waiting out the 15s start grace` when runners cover the jobs past the grace,
+`none ready to start` when a stopped instance waits out its last command, and
+`none to start` when no stopped instance is left. `<Pool>: 0 jobs queued` ends the
+queue. A closed gate hides the queue, so it logs no end.
+`<runner> online <span> after its start` is when a runner in a `starting` line connects.
+Read it next to `runner_<pool>_queue_wait`.
 
 Deploy with the `Deploy - Runners` workflow. Its checkboxes select the controller, a
 Core release or dev build, a backup of the Core, and the runner agents, and the steps
