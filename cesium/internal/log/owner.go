@@ -674,10 +674,14 @@ func (l *Log) writeFrame(start int64) error {
 }
 
 // mark writes and syncs a frame with no entry at the next block boundary, which
-// confirms every frame before it.
+// confirms every frame before it. It writes nothing when a recovery entry took the last
+// block of the log.
 func (l *Log) mark(clean bool) {
 	l.frame = Frame{Sequence: l.seq, PrevCRC: l.prevCRC, Clean: clean}
 	start := (l.lastEnd + BlockSize - 1) &^ (BlockSize - 1)
+	if start+int64(l.frame.Size()) > l.size {
+		return
+	}
 	if err := l.writeFrame(start); err == nil {
 		l.markDue = false
 	}
