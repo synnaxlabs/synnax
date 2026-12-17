@@ -76,6 +76,3 @@ const (
 	TypeAutomation Type = v5.TypeAutomation
 	TypeModule     Type = v5.TypeModule
 )
-
-// Calculation is a calculated channel that an automation reads, compiled to a module.
-type Calculation = v5.Calculation
