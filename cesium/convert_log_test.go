@@ -331,13 +331,18 @@ var _ = Describe("Conversion on the pointer log", func() {
 	It("Should recover a short segment file whose index is converted", func(
 		ctx SpecContext,
 	) {
-		const idx, data, late cesium.ChannelKey = 1, 2, 3
+		const idx, data, text, late cesium.ChannelKey = 1, 2, 3, 4
 		disk := xfs.NewMem()
 		old := openDBOnFS(ctx, disk)
 		createWithIndex(ctx, old, idx, data, telem.Int64T)
+		Expect(old.CreateChannel(ctx, cesium.Channel{
+			Key: text, Index: idx, DataType: telem.StringT,
+		})).To(Succeed())
 		stamps, values := make([]telem.TimeStamp, 20), make([]int64, 20)
+		words := make([]string, 20)
 		for i := range stamps {
 			stamps[i], values[i] = telem.TimeStamp(i+1)*telem.SecondTS, int64(i+1)
+			words[i] = strings.Repeat("w", i+1)
 		}
 		write := func(db *cesium.DB, start telem.TimeStamp, fr cesium.Frame) {
 			GinkgoHelper()
@@ -352,8 +357,14 @@ var _ = Describe("Conversion on the pointer log", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 		}
 		write(old, telem.SecondTS, telem.MultiFrame(
-			[]cesium.ChannelKey{idx, data},
-			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
+			[]cesium.ChannelKey{idx, data, text},
+			[]telem.Series{
+				telem.NewSeries(
+					stamps,
+				),
+				telem.NewSeries(values),
+				telem.NewSeries(words),
+			},
 		))
 		Expect(old.Close(ctx)).To(Succeed())
 
@@ -387,11 +398,14 @@ var _ = Describe("Conversion on the pointer log", func() {
 		for _, err := range reported {
 			Expect(err).ToNot(MatchError(os.ErrNotExist))
 		}
-		fr := MustSucceed(recovered.Read(ctx, telem.TimeRangeMax, idx, data, late))
-		Expect(fr.Get(late).Len()).To(BeZero())
-		for _, key := range []cesium.ChannelKey{idx, data} {
-			Expect(fr.Get(key).Len()).To(BeEquivalentTo(16))
-		}
+		// The repair cuts stamps 5 to 8 out of the one converted pointer of each key.
+		Expect(bytesOf(ctx, recovered, []cesium.ChannelKey{idx, data, text, late})).
+			To(Equal(map[cesium.ChannelKey][]byte{
+				idx:  telem.NewSeries(slices.Delete(stamps, 4, 8)).Data,
+				data: telem.NewSeries(slices.Delete(values, 4, 8)).Data,
+				text: telem.NewSeries(slices.Delete(words, 4, 8)).Data,
+				late: {},
+			}))
 	})
 
 	It("Should skip a channel directory with no meta.json and leave it in place "+
