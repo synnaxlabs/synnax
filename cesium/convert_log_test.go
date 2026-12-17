@@ -328,6 +328,72 @@ var _ = Describe("Conversion on the pointer log", func() {
 		closeDB()
 	})
 
+	It("Should recover a short segment file whose index is converted", func(
+		ctx SpecContext,
+	) {
+		const idx, data, late cesium.ChannelKey = 1, 2, 3
+		disk := xfs.NewMem()
+		old := openDBOnFS(ctx, disk)
+		createWithIndex(ctx, old, idx, data, telem.Int64T)
+		stamps, values := make([]telem.TimeStamp, 20), make([]int64, 20)
+		for i := range stamps {
+			stamps[i], values[i] = telem.TimeStamp(i+1)*telem.SecondTS, int64(i+1)
+		}
+		write := func(db *cesium.DB, start telem.TimeStamp, fr cesium.Frame) {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: fr.KeysSlice(),
+				Clock:    idx,
+				Start:    start,
+			}))
+			MustSucceed2(w.Write(ctx, fr, nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+		write(old, telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data},
+			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
+		))
+		Expect(old.Close(ctx)).To(Succeed())
+
+		db, _ := openConverted(ctx, disk)
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: late, Index: idx, DataType: telem.Int64T,
+		})).To(Succeed())
+		write(db, 5*telem.SecondTS, telem.UnaryFrame(
+			late, telem.NewSeriesV[int64](5, 6, 7, 8),
+		))
+
+		crashed := xfs.NewMem()
+		Expect(xfs.CopyDir(disk, crashed, "")).To(Succeed())
+		dir := MustSucceed(crashed.Sub(channelKeyToPath(late)))
+		var torn int
+		for _, info := range MustSucceed(dir.List("")) {
+			if !strings.HasSuffix(info.Name(), ".seg") {
+				continue
+			}
+			f := MustSucceed(dir.Open(info.Name(), os.O_RDWR))
+			Expect(f.Truncate(0)).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+			torn++
+		}
+		Expect(torn).To(Equal(1))
+
+		var reported []error
+		recovered, _ := openConverted(ctx, crashed, cesium.WithErrorHandler(
+			func(err error) { reported = append(reported, err) },
+		))
+		for _, err := range reported {
+			Expect(err).ToNot(MatchError(os.ErrNotExist))
+		}
+		fr := MustSucceed(recovered.Read(ctx, telem.TimeRangeMax, idx, data, late))
+		Expect(fr.Get(late).Len()).To(BeZero())
+		for _, key := range []cesium.ChannelKey{idx, data} {
+			Expect(fr.Get(key).Len()).To(BeEquivalentTo(16))
+		}
+	})
+
 	It("Should skip a channel directory with no meta.json and leave it in place "+
 		"through a reopen", func(ctx SpecContext) {
 		root := oldRootOf("two-writers")
