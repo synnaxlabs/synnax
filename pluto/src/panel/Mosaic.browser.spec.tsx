@@ -726,7 +726,7 @@ describe("Panel.Mosaic", () => {
         });
       });
 
-      expect(onSelect).toHaveBeenCalledExactlyOnceWith(open.key);
+      await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(open.key));
     });
 
     // Content renders through a portal, so a yielding drag over it never reaches the
@@ -784,6 +784,75 @@ describe("Panel.Mosaic", () => {
       await waitFor(async () => {
         const fetched = await client.panels.retrieve(p.key);
         expect(panel.findTabByResource(fetched.root, id)).toBeDefined();
+      }, ROUND_TRIP);
+    });
+
+    it("should split the pane when a yielding tab drops near an edge of a tab's content", async () => {
+      const shown = resourceTab();
+      const p = await createPanel(shown);
+      const id = resourceID();
+      const raw = JSON.stringify(id);
+      const resolveDroppedTab = async (
+        key: string,
+      ): Promise<panel.NewTab | undefined> =>
+        key === raw ? { variant: "resource", resource: id } : undefined;
+      const DragSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+        const items = [Mosaic.createTabCreateHaulItem(raw, { yielding: true })];
+        return (
+          <div
+            draggable
+            onDragStart={(event) => startDrag({ event, items, preview: null })}
+          >
+            source
+          </div>
+        );
+      };
+      let utils!: RenderResult;
+      await act(async () => {
+        utils = render(
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <DragSource />
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic resolveDroppedTab={resolveDroppedTab}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
+          { wrapper },
+        );
+      });
+      await waitFor(() =>
+        expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
+      );
+      const content = utils.container.querySelector(
+        ".pluto-panel-mosaic__content-drop",
+      );
+      if (content == null) throw new Error("no tab content");
+      const b = content.getBoundingClientRect();
+      const edge = { clientX: b.right - 2, clientY: b.top + b.height / 2 };
+      await act(async () => {
+        fireEvent.dragStart(utils.getByText("source"), {
+          dataTransfer: new DataTransfer(),
+        });
+        fireEvent.dragEnter(content);
+        fireEvent.dragOver(content, { ...edge, screenX: 1, screenY: 1 });
+      });
+      expect(
+        content.querySelector(":scope > .pluto-mosaic__mask--right"),
+      ).not.toBeNull();
+      await act(async () => {
+        fireEvent.drop(content, { ...edge, dataTransfer: new DataTransfer() });
+      });
+      await waitFor(async () => {
+        const fetched = await client.panels.retrieve(p.key);
+        expect(fetched.root.variant).toEqual("split");
+        expect(panel.findTabByResource(fetched.root, id)).toBeDefined();
+        expect(panel.findTab(fetched.root, shown.key)).toBeDefined();
       }, ROUND_TRIP);
     });
   });

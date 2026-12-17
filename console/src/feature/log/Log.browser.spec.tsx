@@ -136,9 +136,11 @@ describe("Log tab content drop", () => {
     const content = target.closest(".pluto-panel-mosaic__content-drop");
     if (content == null) throw new Error("no tab content");
     await expect
-      .poll(() => getComputedStyle(content, "::before").display)
-      .toBe("block");
-    const overlay = Number(getComputedStyle(content, "::before").zIndex);
+      .poll(() => content.querySelector(":scope > .pluto-mosaic__mask"))
+      .not.toBeNull();
+    const mask = content.querySelector(":scope > .pluto-mosaic__mask")!;
+    expect(getComputedStyle(mask).display).not.toBe("none");
+    const overlay = Number(getComputedStyle(mask).zIndex);
     expect(overlay).toBeGreaterThan(Number(getComputedStyle(target).zIndex) || 0);
   });
 });

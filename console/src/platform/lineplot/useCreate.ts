@@ -9,6 +9,7 @@
 
 import { lineplot, type panel, type project } from "@synnaxlabs/client";
 import { LinePlot } from "@synnaxlabs/pluto";
+import { uuid } from "@synnaxlabs/x";
 
 import { Analytics } from "@/platform/analytics";
 import { Panel } from "@/platform/panel";
@@ -19,24 +20,38 @@ export interface UseCreateProps {
   tabKey?: panel.TabKey;
 }
 
-export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
+/**
+ * Returns a function that creates a line plot and resolves to the tab that shows it, or
+ * to undefined when the Core refuses the create. It opens no tab.
+ */
+export const useCreateTab = ({ project }: Pick<UseCreateProps, "project"> = {}): ((
   params?: Partial<lineplot.New>,
-) => void) => {
+) => Promise<panel.NewTab | undefined>) => {
   const getActiveProject = Session.Project.useGetSelected();
-  const openTab = Panel.useOpenTab();
   const { capture } = Analytics.use();
-  const { update } = LinePlot.useCreate({
-    // A refused create must not leave a tab for a line plot that does not exist.
-    afterSuccess: ({ data: { key } }) => {
-      openTab({ variant: "resource", resource: lineplot.resourceID(key), key: tabKey });
-      capture("plot_created", {});
-    },
-  });
-  return (params = {}) =>
-    update({
+  const { updateAsync } = LinePlot.useCreate();
+  return async ({ key = uuid.create(), ...params } = {}) => {
+    const created = await updateAsync({
       name: "Line plot",
       ranges: [Session.Range.RECENT_REF],
       ...params,
+      key,
       project: project ?? getActiveProject(),
+    });
+    if (!created) return undefined;
+    capture("plot_created", {});
+    return { variant: "resource", resource: lineplot.resourceID(key) };
+  };
+};
+
+export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
+  params?: Partial<lineplot.New>,
+) => void) => {
+  const openTab = Panel.useOpenTab();
+  const createTab = useCreateTab({ project });
+  // A refused create must not leave a tab for a line plot that does not exist.
+  return (params) =>
+    void createTab(params).then((tab) => {
+      if (tab != null) openTab({ ...tab, key: tabKey });
     });
 };

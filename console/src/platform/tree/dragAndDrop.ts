@@ -15,6 +15,7 @@ import { Tree as Base } from "@synnaxlabs/lyra/tree";
 import { Color } from "@synnaxlabs/pluto";
 import type { DragEvent, RefObject } from "react";
 
+import { LinePlot } from "@/platform/lineplot";
 import type { Drop, Item } from "@/platform/tree/item";
 import { Store } from "@/platform/tree/store";
 import type { GetResource } from "@/platform/tree/types";
@@ -52,6 +53,7 @@ export const useDragAndDrop = ({
   const { startDrag, onDragEnd } = Haul.useDrag({ type: Base.HAUL_TYPE });
   // Only a drag preview reads the colors, so a color change must not re-render rows.
   const resolveColorRef = useSyncedRef(Color.useResolve());
+  const addPlotItem = LinePlot.useAddCreateHaulItem();
 
   const onDrop = (
     key: string,
@@ -96,10 +98,12 @@ export const useDragAndDrop = ({
     const dragged = selectedRef.current.includes(key)
       ? selectedRef.current.filter((k) => !Store.isMoreKey(k))
       : [key];
-    const items = getResource(dragged).flatMap((res) => [
-      Base.createHaulItem(resource.idToString(res.id)),
-      ...resolveItem(res.id.type).haulItems(res, client),
-    ]);
+    const items = addPlotItem(
+      getResource(dragged).flatMap((res) => [
+        Base.createHaulItem(resource.idToString(res.id)),
+        ...resolveItem(res.id.type).haulItems(res, client),
+      ]),
+    );
     const pressed = getResource(key);
     const preview = resolveItem(pressed.id.type).haulPreview({
       resource: pressed,
