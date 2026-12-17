@@ -15,6 +15,7 @@ import { primitive } from "@/primitive";
 import {
   numericTimeSpanZ,
   Rate,
+  stringTimeRangeZ,
   stringTimeStampZ,
   TimeRange,
   TimeSpan,
@@ -2198,6 +2199,24 @@ describe("TimeRange", () => {
       const bounds = tr.numericBounds;
       expect(bounds.lower).toBe(tr.start.nanoseconds);
       expect(bounds.upper).toBe(tr.end.nanoseconds);
+    });
+  });
+
+  describe("string", () => {
+    it("should keep every nanosecond of each bound", () => {
+      const start = new TimeStamp(1_781_000_000_123_456_789n);
+      const tr = new TimeRange(start, TimeStamp.MAX);
+      expect(tr.string).toEqual({
+        start: "1781000000123456789",
+        end: "9223372036854775807",
+      });
+    });
+
+    it("should round-trip through stringTimeRangeZ and JSON", () => {
+      const tr = new TimeRange(1_781_000_000_000_000_001n, 1_781_000_000_000_000_003n);
+      const parsed = stringTimeRangeZ.parse(JSON.parse(JSON.stringify(tr.string)));
+      expect(BigInt(parsed.start)).toBe(tr.start.valueOf());
+      expect(BigInt(parsed.end)).toBe(tr.end.valueOf());
     });
   });
 

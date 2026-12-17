@@ -1190,6 +1190,11 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
     return { start: Number(this.start.valueOf()), end: Number(this.end.valueOf()) };
   }
 
+  /** @returns the TimeRange as decimal strings, which keep every nanosecond. */
+  get string(): StringTimeRange {
+    return { start: String(this.start.valueOf()), end: String(this.end.valueOf()) };
+  }
+
   /** @returns A TimeRange with the start and end swapped. */
   swap(): TimeRange {
     return new TimeRange(this.end, this.start);
@@ -1416,6 +1421,17 @@ export const stringTimeStampZ = z.union([
  * precision in plain-data document state.
  */
 export type StringTimeStamp = z.infer<typeof stringTimeStampZ>;
+
+export const stringTimeRangeZ = z.object({
+  start: stringTimeStampZ,
+  end: stringTimeStampZ,
+});
+
+/**
+ * A time range backed by decimal strings. Keeps int64 precision in plain-data form
+ * and document state.
+ */
+export interface StringTimeRange extends z.infer<typeof stringTimeRangeZ> {}
 
 export const timeRangeZ = TimeRange.z;
 export const timeStampZ = TimeStamp.z;
