@@ -156,11 +156,11 @@ func (i *Domain) seekDistanceStart(
 	continuous continuousPolicy,
 ) (telem.TimeRange, bool, error) {
 	if !iter.SeekFirst(ctx) {
-		// The Close of iter reports a failed move.
-		if iter.Error() != nil {
-			return telem.TimeRange{}, false, nil
+		if iter.Error() == nil {
+			return telem.TimeRange{}, false, newDiscontinuousTRError(tr)
 		}
-		return telem.TimeRange{}, false, newDiscontinuousTRError(tr)
+		// The Close of iter reports a failed move.
+		return telem.TimeRange{}, false, nil
 	}
 
 	effectiveDomainTR, _ := resolveForwardEffectiveDomainTR(iter)

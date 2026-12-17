@@ -32,6 +32,15 @@ type Ranges interface {
 	Prev() bool
 	// Valid returns true when the cursor is at a range in its bounds.
 	Valid() bool
+	currentRange
+	// Error returns the error that stopped a move, until SetBounds clears it.
+	Error() error
+	// Close closes the cursor.
+	Close() error
+}
+
+// currentRange describes the range that a cursor is at.
+type currentRange interface {
 	// TimeRange returns the time range of the current range.
 	TimeRange() telem.TimeRange
 	// Alignment returns the alignment of the first sample of the current range.
@@ -47,10 +56,6 @@ type Ranges interface {
 	// OpenReader returns a reader of the bytes of the current range, which the caller
 	// closes before it closes the cursor.
 	OpenReader(ctx context.Context) (RangeReader, error)
-	// Error returns the error that stopped a move, until SetBounds clears it.
-	Error() error
-	// Close closes the cursor.
-	Close() error
 }
 
 // Location is the place of the first byte of a committed range: a stream offset in a

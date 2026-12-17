@@ -429,7 +429,10 @@ func (c *Cache) header(f xfs.File, p *namedPart, sector []byte) (Header, error) 
 	}); err != nil {
 		return Header{}, err
 	}
-	return h, p.check(h, c.db)
+	if err = p.check(h, c.db); err != nil {
+		return Header{}, err
+	}
+	return h, nil
 }
 
 func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
