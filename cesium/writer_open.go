@@ -135,7 +135,6 @@ func (c WriterConfig) Validate() error {
 		group := c.Groups[0]
 		v.Ternary("groups.index", group.Index == 0, "must be set")
 		v.NotEmptySlice("groups.keys", group.Keys)
-		v.Ternary("groups.keys", slices.Contains(group.Keys, 0), "keys must be nonzero")
 	default:
 		v.Ternary("groups", true, "expected one group")
 	}
@@ -187,7 +186,6 @@ func (db *DB) OpenWriter(
 			)
 		}
 		cfg.Clock, cfg.Channels = cfg.Groups[0].Index, cfg.Groups[0].Keys
-		cfg.Groups = nil
 	}
 	cfg.Channels = lo.Uniq(cfg.Channels)
 	if err = db.checkStart(cfg); err != nil {

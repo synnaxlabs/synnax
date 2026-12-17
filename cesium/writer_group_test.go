@@ -43,15 +43,9 @@ var _ = Describe("Writer groups", func() {
 			Start:  10 * telem.SecondTS,
 		}
 	}
-	read := func(ctx SpecContext, key cesium.ChannelKey) telem.Series {
+	read := func(ctx SpecContext, key cesium.ChannelKey) []byte {
 		GinkgoHelper()
-		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
-		Expect(series).ToNot(BeEmpty())
-		merged := series[0].DeepCopy()
-		for _, s := range series[1:] {
-			merged.Data = append(merged.Data, s.Data...)
-		}
-		return merged
+		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Data()
 	}
 
 	It("Should write the keys of a group on its index", func(ctx SpecContext) {
@@ -70,8 +64,8 @@ var _ = Describe("Writer groups", func() {
 		end, _ := MustSucceed2(w.Commit(ctx, nil))
 		Expect(end).To(Equal(11*telem.SecondTS + 1))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(read(ctx, index).Data).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
-		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+		Expect(read(ctx, index)).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
+		Expect(read(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 		Expect(cfg).To(Equal(group(data, index, data)))
 	})
 
@@ -101,8 +95,8 @@ var _ = Describe("Writer groups", func() {
 		))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(read(ctx, index).Data).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
-		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+		Expect(read(ctx, index)).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
+		Expect(read(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 	})
 
 	It("Should refuse a group with neither its index in the keys nor a start", func(
@@ -154,12 +148,6 @@ var _ = Describe("Writer groups", func() {
 		Entry("with no keys",
 			func(cfg *cesium.WriterConfig) { cfg.Groups[0].Keys = nil },
 			"groups.keys: must be non-empty",
-		),
-		Entry("with a zero key",
-			func(cfg *cesium.WriterConfig) {
-				cfg.Groups[0].Keys = []cesium.ChannelKey{index, 0}
-			},
-			"groups.keys: keys must be nonzero",
 		),
 		Entry("beside another group",
 			func(cfg *cesium.WriterConfig) {
