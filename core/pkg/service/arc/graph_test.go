@@ -22,11 +22,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
-// graphArc returns an Arc that holds g.
-func graphArc(g graph.Graph) arc.Arc {
+// heldGraph returns an Arc that holds g.
+func heldGraph(g graph.Graph) arc.Arc {
 	return arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 		Name:   "graph",
 		Source: arc.Source{Variant: arc.GraphSource{Graph: g}},
@@ -60,7 +59,7 @@ var _ = Describe("ConvertGraph", func() {
 		folder := channeltestutil.UniqueChannelName()
 		src := createIn(ctx, folder, channeltestutil.UniqueChannelName())
 		dst := createIn(ctx, "", channeltestutil.UniqueChannelName())
-		a := graphArc(graph.Graph{
+		a := heldGraph(graph.Graph{
 			Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
 			Edges: graph.Edges{{Edge: ir.Edge{
 				Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
@@ -85,7 +84,7 @@ var _ = Describe("ConvertGraph", func() {
 			Nodes:  graph.Nodes{{Key: "a"}},
 			Inputs: map[string]msgpack.EncodedJSON{"a": {"type": "select"}},
 		}
-		a := graphArc(g)
+		a := heldGraph(g)
 		Expect(convert(ctx, &a)).To(MatchError(graph.ErrNoText))
 		raw := rawOf(a)
 		Expect(raw).To(ContainSubstring("{ return 1 < 2 && 3 > 2 }"))
