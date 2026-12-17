@@ -62,7 +62,7 @@ class TestLinePlot:
         assert p.channels.y1 == [2, 3]
         assert p.lines[0].detail == "high"
         assert p.lines[0].color == sy.color.FixedRef(value=sy.color.Color("#ff0000"))
-        assert p.channels.x1 is None
+        assert p.channels.x1 == 1
         assert p.axes.x1.kind == lineplot.TimeXAxisKind()
         assert p.rules[0].line_width == 1
         assert p.ranges[0] == ranger.KeyRef(key=range_key)
