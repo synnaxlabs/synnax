@@ -321,3 +321,14 @@ describe("Curl.formatCommand", () => {
     expect(req.method).toBe("HEAD");
   });
 });
+
+describe("Curl.isProgram", () => {
+  it.each(["curl", "curl.exe", "/usr/bin/curl", "C:/tools/curl.exe"])(
+    "should accept %s",
+    (word) => expect(Curl.isProgram(word)).toBe(true),
+  );
+
+  it.each(["", "wget", "curly", "/curl/bin", "mycurl"])("should reject %s", (word) =>
+    expect(Curl.isProgram(word)).toBe(false),
+  );
+});
