@@ -9,9 +9,9 @@
 
 # Tells Check - Review that a pull request got a review, starts Merge - Auto for a
 # person's verdict on a bot pull request, and wakes Agent - Shepherd. A person's edit of
-# a review only wakes Agent - Shepherd, since the body can hold new findings. It runs the
-# workflow file of the pull request, so it can only dispatch, and only for a branch of
-# this repository. The run name carries the pull request number.
+# a review only wakes Agent - Shepherd, since the body can hold new findings. It runs
+# the workflow file of the pull request, so it can only dispatch, and only for a branch
+# of this repository. The run name carries the pull request number.
 
 name: Relay - Review
 run-name: ${{ github.event.pull_request.number }}
