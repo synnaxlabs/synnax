@@ -2624,7 +2624,62 @@ Channel struct {
 	internal bool
 }
 `)).To(MatchError(ContainSubstring(
-			"schemas/synnax/channel v2 aliases Key to v0, but v1 declares Key at v1",
+			"schemas/synnax/channel v2 aliases Key to v0.Key, but v1 carries Key as v1.Key",
+		)))
+	})
+
+	It("Should fail when the current version aliases to another name", func() {
+		Expect(generate(map[string]string{
+			"schemas/synnax/versions/channel/v0.oracle": `
+Key = uuid
+OtherKey = string
+
+Channel struct {
+	key Key @key
+	name string
+
+	@go marshal
+}
+`,
+			"schemas/synnax/versions/channel/v1.oracle": `
+Key = v0.Key
+OtherKey = v0.OtherKey
+
+Channel struct {
+	key Key @key
+	name string
+	virtual bool
+
+	@go marshal
+}
+`,
+			"schemas/synnax/versions/channel/v2.oracle": `
+Key = v0.OtherKey
+OtherKey = v0.OtherKey
+
+Channel struct {
+	key Key @key
+	name string
+	virtual bool
+	internal bool
+
+	@go marshal
+}
+`,
+		}, `
+@go output "core/pkg/service/channel"
+
+Key = string
+OtherKey = string
+
+Channel struct {
+	key Key @key
+	name string
+	virtual bool
+	internal bool
+}
+`)).To(MatchError(ContainSubstring(
+			"schemas/synnax/channel v2 aliases Key to v0.OtherKey, but v1 carries Key as v0.Key",
 		)))
 	})
 
@@ -2659,7 +2714,7 @@ Channel struct {
 	other bool
 }
 `)).To(MatchError(ContainSubstring(
-			"schemas/synnax/channel v2 aliases Key to v0, but v1 declares Key at v1",
+			"schemas/synnax/channel v2 aliases Key to v0.Key, but v1 carries Key as v1.Key",
 		)))
 	})
 })

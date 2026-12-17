@@ -90,10 +90,11 @@ func predecessorAliases(
 				livePath, f.N, name, prev,
 			)
 		}
-		if v := surf[name].Version; v != def.Version {
+		got := surf[name].Type.QualifiedName
+		if got != def.Type.QualifiedName {
 			return nil, errors.Newf(
-				"%s v%d aliases %s to v%d, but v%d declares %s at v%d",
-				livePath, f.N, name, v, prev, name, def.Version,
+				"%s v%d aliases %s to %s, but v%d carries %s as %s",
+				livePath, f.N, name, got, prev, name, def.Type.QualifiedName,
 			)
 		}
 		defs[name] = def
