@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/synnaxlabs/x/errors"
 )
@@ -20,7 +21,7 @@ import (
 // ReadBoolFile reports whether the file at path holds 1, such as a Linux kernel switch
 // under /proc. A missing file reads as false.
 func ReadBoolFile(path string) (bool, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(filepath.Clean(path))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
