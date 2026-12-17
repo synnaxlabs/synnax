@@ -165,7 +165,7 @@ func BenchmarkAllows(b *testing.B) {
 	b.Run("type", func(b *testing.B) {
 		run(b, []resource.ID{{Type: resource.TypeChannel}}, channels(1))
 	})
-	for _, n := range []int{1, 8, 10, 1000, 10000} {
+	for _, n := range []int{1, 16, 20, 1000, 10000} {
 		b.Run("ids="+strconv.Itoa(n), func(b *testing.B) {
 			ids := channels(n)
 			run(b, ids, ids)

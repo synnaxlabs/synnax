@@ -371,7 +371,7 @@ func firstDenied(req access.Request, policies []policy.Policy) (resource.ID, boo
 
 // linearCoverLimit is the most objects checked or granted for which grants scans the
 // policies instead of building sets. A scan of a small policy allocates nothing.
-const linearCoverLimit = 8
+const linearCoverLimit = 16
 
 // grants is what the policies of a subject grant it for one action.
 type grants struct {
@@ -430,7 +430,9 @@ func (g grants) covers(obj resource.ID) bool {
 		return g.types.Contains(obj.Type) || g.ids.Contains(obj)
 	}
 	for _, p := range g.policies {
-		if g.action == access.ActionRetrieve && obj == p.ResourceID() {
+		if g.action == access.ActionRetrieve &&
+			obj.Type == resource.TypePolicy &&
+			obj == p.ResourceID() {
 			return true
 		}
 		if !slices.Contains(p.Actions, g.action) {
