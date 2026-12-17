@@ -2461,6 +2461,7 @@ TEST(HTTPWriteTask, RetriedCommandWritesResponse) {
     auto route = text_server("STATE,1");
     route.routes[0].status_code = 503;
     route.routes[0].remaining_failures = 1;
+    route.routes[0].recovered_body = "STATE,1";
     testutil::Server server(route);
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });

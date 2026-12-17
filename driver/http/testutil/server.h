@@ -46,6 +46,8 @@ struct Route {
     int remaining_failures = 0;
     /// @brief the status code the route returns once remaining_failures runs out.
     int recovered_status_code = 200;
+    /// @brief the body the route returns once remaining_failures runs out.
+    std::string recovered_body = R"({"status":"ok"})";
 };
 
 /// @brief a received request logged by the mock server.

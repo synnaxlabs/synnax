@@ -133,7 +133,7 @@ struct Server::Impl {
             }
             if (route.remaining_failures > 0 && counter->fetch_sub(1) <= 0) {
                 res.status = route.recovered_status_code;
-                res.set_content(R"({"status":"ok"})", route.content_type);
+                res.set_content(route.recovered_body, route.content_type);
             } else {
                 res.status = route.status_code;
                 res.set_content(route.response_body, route.content_type);
