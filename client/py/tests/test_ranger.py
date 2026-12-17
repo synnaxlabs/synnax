@@ -1234,6 +1234,16 @@ class TestRangeLabels:
         rng.add_label(a.key, b.key)
         assert {lb.key for lb in rng.retrieve_labels()} == {a.key, b.key}
 
+    def test_add_label_order(self, client: sy.Synnax, rng: sy.Range) -> None:
+        """Should keep labels in the order they were added"""
+        a, b, c = (
+            client.labels.create(name=random_name(), color="#FF0000") for _ in range(3)
+        )
+        rng.add_label(a.key)
+        rng.add_label(b.key, c.key)
+        stored = client.ranges.retrieve(key=rng.key).labels
+        assert stored == [a.key, b.key, c.key]
+
     def test_retrieve_labels_empty(self, rng: sy.Range) -> None:
         """Should retrieve no labels for a range without labels"""
         assert rng.retrieve_labels() == []

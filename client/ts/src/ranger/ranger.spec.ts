@@ -460,6 +460,26 @@ describe("range", () => {
       expect(await rng.retrieveLabels()).toEqual([label]);
     });
 
+    it("should keep labels in the order they were added", async () => {
+      const [first, second, third] = await client.labels.create(
+        ["First", "Second", "Third"].map((name) => ({
+          name,
+          color: { type: "fixed" as const, value: "#E774D0" },
+        })),
+      );
+      const rng = await client.ranges.create({
+        name: "Labeled in order",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await client.ranges.editLabels(rng.key, { added: [first.key] });
+      await client.ranges.editLabels(rng.key, { added: [second.key, third.key] });
+      const order = [first.key, second.key, third.key];
+      expect(expectLive(client.ranges.watch(rng.key).getCached()).labels).toEqual(
+        order,
+      );
+      expect((await createTestClient().ranges.retrieve(rng.key)).labels).toEqual(order);
+    });
+
     it("should remove a label from the range", async () => {
       const label = await client.labels.create({
         name: "Removed",

@@ -72,8 +72,12 @@ def _remove(key: str, path: list[str] | None = None) -> actions_gen.RemoveAction
     return actions_gen.remove(actions_gen.RemovePayload(path=path or [], key=key))
 
 
-def _insert(path: list[str], value: JsonValue) -> actions_gen.InsertAction:
-    return actions_gen.insert(actions_gen.InsertPayload(path=path, value=value))
+def _insert(
+    path: list[str], value: JsonValue, after: str | None = None
+) -> actions_gen.InsertAction:
+    return actions_gen.insert(
+        actions_gen.InsertPayload(path=path, value=value, after=after)
+    )
 
 
 # A string holds every 64-bit timestamp exactly.
@@ -484,7 +488,10 @@ class Range(Payload, _Clients):
 
         :param labels: The keys of the labels to add.
         """
-        self._client.dispatch(self.key, [_insert(["labels"], str(k)) for k in labels])
+        # An after key that no entry has puts the entry last, in the order of labels.
+        self._client.dispatch(
+            self.key, [_insert(["labels"], str(k), str(k)) for k in labels]
+        )
 
     def remove_label(self, *labels: label.Key) -> None:
         """Removes labels from the range.

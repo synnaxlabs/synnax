@@ -404,7 +404,8 @@ export class Client extends query.Retriever<
     { added = [], removed = [] }: EditLabelsParams,
   ): Promise<void> {
     await this.dispatcher.send(key, [
-      ...added.map((value) => insert({ path: ["labels"], value })),
+      // An after key that no entry has puts the entry last, in the order of added.
+      ...added.map((value) => insert({ path: ["labels"], value, after: value })),
       ...removed.map((k) => remove({ path: ["labels"], key: k })),
     ]);
   }

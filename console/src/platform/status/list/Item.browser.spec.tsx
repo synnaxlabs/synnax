@@ -14,6 +14,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Flux } from "@synnaxlabs/pluto";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -78,6 +79,29 @@ const Fixture = ({ status: stat, onSelect = vi.fn() }: FixtureProps): ReactEleme
   );
 };
 Fixture.displayName = "Fixture";
+
+/** Shows a status as the status explorer does: from a live list of the Core. */
+const LiveFixture = ({ statusKey }: { statusKey: status.Key }): ReactElement => {
+  const { data, getItem, subscribe } = Flux.useList((c) => c.statuses, {
+    name: "statuses",
+    query: { where: { key: { in: [statusKey] } } },
+  });
+  return (
+    <Select.Frame<status.Key, status.Status | undefined>
+      multiple
+      data={data}
+      getItem={getItem}
+      subscribe={subscribe}
+      value={[]}
+      onChange={vi.fn()}
+    >
+      <List.Scroll>
+        <List.Items>{item}</List.Items>
+      </List.Scroll>
+    </Select.Frame>
+  );
+};
+LiveFixture.displayName = "LiveFixture";
 
 const favoriteCheckbox = (): HTMLInputElement =>
   screen.getByRole("checkbox", { name: "Favorite" });
@@ -168,6 +192,45 @@ describe("Status.List.Item", () => {
       await waitFor(async () =>
         expect((await client.statuses.retrieve(stat.key)).labels).toEqual([lbl.key]),
       );
+    });
+
+    it("should keep each tag in place while labels are added", async () => {
+      const added = await Promise.all([1, 2, 3].map(() => createTestLabel(client)));
+      const stat = await createStatus();
+      const { wrapper } = await createConsoleWrapper({ client });
+      render(<LiveFixture statusKey={stat.key} />, { wrapper });
+      const trigger = await screen.findByRole("button", { name: "Labels" });
+      const tagNames = (): string[] =>
+        Array.from(trigger.querySelectorAll(".lyra-tag"), (t) => t.textContent);
+      const snapshots: string[][] = [];
+      const removedTags: string[] = [];
+      const observer = new MutationObserver((records) => {
+        snapshots.push(tagNames());
+        for (const r of records)
+          r.removedNodes.forEach((n) => {
+            if (n instanceof HTMLElement && n.matches(".lyra-tag"))
+              removedTags.push(n.textContent);
+          });
+      });
+      observer.observe(trigger, { childList: true, subtree: true });
+      fireEvent.click(trigger);
+      for (const lbl of added) {
+        const search = await screen.findByPlaceholderText("Search labels...");
+        fireEvent.change(search, { target: { value: lbl.name } });
+        fireEvent.click(await screen.findByRole("option", { name: lbl.name }));
+      }
+      const names = added.map(({ name }) => name);
+      await waitFor(() => expect(tagNames()).toEqual(names));
+      await waitFor(async () =>
+        expect((await client.statuses.retrieve(stat.key)).labels).toHaveLength(3),
+      );
+      await new Promise((r) => setTimeout(r, 500));
+      observer.disconnect();
+      expect(tagNames()).toEqual(names);
+      // Each snapshot holds the first labels added, in the order the user added them.
+      for (const snapshot of snapshots)
+        expect(snapshot).toEqual(names.slice(0, snapshot.length));
+      expect(removedTags).toEqual([]);
     });
 
     it("should leave the status unselected after a ctrl-click on its labels", async () => {
