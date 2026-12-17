@@ -30,10 +30,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// readBounds spans every timestamp the specs write.
 // frameEncoder is the frame encoder that the specs read with.
 var frameEncoder = framer.NewFrameEncoder(errors.NewCodec())
 
+// readBounds spans every timestamp the specs write.
 var readBounds = telem.TimeRange{Start: 0, End: telem.SecondTS * 100}
 
 // splitRanges reads the samples at 1, 2, 6, and 7 s of samples written each second from
