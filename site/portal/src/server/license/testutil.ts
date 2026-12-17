@@ -41,6 +41,7 @@ export const activationOf = (
   key: uuid.create(),
   license: LICENSE.key,
   fingerprint,
+  fingerprintScheme: 1,
   name: null,
   renewalSecretHash: null,
   firstSeen: NOW,

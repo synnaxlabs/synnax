@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
 import { uuid } from "@synnaxlabs/x";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { schema } from "@/server/db";
@@ -94,6 +97,11 @@ describe("activate.decide", () => {
     ).toEqual({ ok: false, reason: "revoked" });
   });
 });
+
+const MIGRATION = path.resolve(
+  import.meta.dirname,
+  "../../../drizzle/0007_fingerprint_scheme.sql",
+);
 
 const DESKTOP_REFUSED = {
   status: 400,
@@ -524,6 +532,7 @@ describe("activate", () => {
       expect(activated.activation).toMatchObject({
         key: held.key,
         fingerprint: [HASH_A, `2:${HASH_B}`],
+        fingerprintScheme: 1,
       });
       const result = await reissue(store, signer, {
         activationKey: held.key,
@@ -542,12 +551,41 @@ describe("activate", () => {
         license: lic.key,
         fingerprint: [HASH_A],
       });
-      await activate(store, signer, {
+      const activated = await activate(store, signer, {
         licenseKey: lic.key,
         fingerprint: [HASH_A, `2:${HASH_B}`],
         name: "Rig",
         actor: "user_a",
         now: NOW,
+      });
+      if (!activated.ok) throw new Error(activated.reason);
+      expect(activated.activation.fingerprintScheme).toBe(2);
+      const result = await reissue(store, signer, {
+        activationKey: held.key,
+        actor: "user_a",
+        now: NOW,
+      });
+      expect(readKey(result.key)).toMatchObject({
+        fingerprints: [HASH_B],
+        fingerprint_scheme: 2,
+      });
+    });
+
+    it("should sign the stored scheme without reading the events", async () => {
+      const lic = await createLicense(store, { organization: org.key });
+      const held = await createActivation(store, {
+        license: lic.key,
+        fingerprint: [HASH_A, `2:${HASH_B}`],
+        fingerprintScheme: 2,
+      });
+      await store.query.insert(schema.event).values({
+        at: NOW,
+        kind: "activate",
+        actor: "user_a",
+        organization: org.key,
+        license: lic.key,
+        activation: held.key,
+        detail: { fingerprint: [HASH_A] },
       });
       const result = await reissue(store, signer, {
         activationKey: held.key,
@@ -557,6 +595,31 @@ describe("activate", () => {
       expect(readKey(result.key)).toMatchObject({
         fingerprints: [HASH_B],
         fingerprint_scheme: 2,
+      });
+    });
+
+    it("should sign scheme 1 for a seat stored before the scheme column", async () => {
+      const old = await openMemory();
+      await old.query.execute(
+        sql`ALTER TABLE activation DROP COLUMN fingerprint_scheme`,
+      );
+      const oldOrg = await createOrganization(old, { kind: "team" });
+      const lic = await createLicense(old, { organization: oldOrg.key });
+      const [{ key }] = (
+        await old.query.execute<{ key: string }>(
+          sql`INSERT INTO activation (license, fingerprint)
+            VALUES (${lic.key}, ARRAY[${HASH_A}]) RETURNING key`,
+        )
+      ).rows;
+      await old.query.execute(sql.raw(await readFile(MIGRATION, "utf8")));
+      const result = await reissue(old, signer, {
+        activationKey: key,
+        actor: "user_a",
+        now: NOW,
+      });
+      expect(readKey(result.key)).toMatchObject({
+        fingerprints: [HASH_A],
+        fingerprint_scheme: 1,
       });
     });
 

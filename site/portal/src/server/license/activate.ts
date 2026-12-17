@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { and, desc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import { schema, type Store } from "@/server/db";
 import { badRequest, notFound } from "@/server/errors";
@@ -70,7 +70,8 @@ export type Result =
 
 /**
  * activate grants or refreshes a seat for a machine and signs its license key. A held
- * seat stores the request's hashes, as {@link refresh} returns them. The seat check and
+ * seat stores the request's hashes, as {@link refresh} returns them. The seat stores
+ * the scheme of the signed key, which {@link reissue} signs again. The seat check and
  * the ledger write run in one transaction under a row lock on the license, so
  * concurrent requests cannot oversubscribe it. A denial is recorded as an event and
  * returned, not thrown.
@@ -111,6 +112,7 @@ export const activate = async (
             .values({
               license: lic.key,
               fingerprint,
+              fingerprintScheme: scheme(fingerprint),
               name,
               firstSeen: now,
               lastSeen: now,
@@ -122,6 +124,7 @@ export const activate = async (
               lastSeen: now,
               name,
               fingerprint: refresh(decision.existing.fingerprint, fingerprint),
+              fingerprintScheme: scheme(fingerprint),
             })
             .where(eq(schema.activation.key, decision.existing.key))
             .returning();
@@ -173,7 +176,7 @@ export const reissue = async (
     build({
       license: row.license,
       fingerprint: row.activation.fingerprint,
-      scheme: await lastScheme(store, row.activation),
+      scheme: row.activation.fingerprintScheme,
       now,
     }),
   );
@@ -191,31 +194,6 @@ export const reissue = async (
     detail: {},
   });
   return { license: row.license, key: signed };
-};
-
-/**
- * lastScheme returns the scheme of the key the machine's Core got at its last
- * activation. A seat stores the hashes of both schemes after a request with one, so
- * the stored hashes alone do not show it.
- */
-const lastScheme = async (
-  store: Store,
-  activation: schema.Activation,
-): Promise<number> => {
-  const [last] = await store.query
-    .select({ detail: schema.event.detail })
-    .from(schema.event)
-    .where(
-      and(
-        eq(schema.event.license, activation.license),
-        eq(schema.event.activation, activation.key),
-        eq(schema.event.kind, "activate"),
-      ),
-    )
-    .orderBy(desc(schema.event.key))
-    .limit(1);
-  const sent = (last?.detail as { fingerprint?: string[] } | undefined)?.fingerprint;
-  return scheme(sent ?? activation.fingerprint);
 };
 
 export interface ReleaseArgs {
