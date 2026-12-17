@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { lineplot, type panel, type project } from "@synnaxlabs/client";
+import { Status } from "@synnaxlabs/lyra/status";
 import { LinePlot } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 
@@ -49,9 +50,11 @@ export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
 ) => void) => {
   const openTab = Panel.useOpenTab();
   const createTab = useCreateTab({ project });
+  const handleError = Status.useErrorHandler();
   // A refused create must not leave a tab for a line plot that does not exist.
   return (params) =>
-    void createTab(params).then((tab) => {
+    handleError(async () => {
+      const tab = await createTab(params);
       if (tab != null) openTab({ ...tab, key: tabKey });
-    });
+    }, "Failed to open line plot");
 };

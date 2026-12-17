@@ -877,7 +877,13 @@ describe("Panel.Mosaic channel drop", () => {
     const pan = await tabPanel("probe");
     const { drop } = await renderWithSource([ch.key], { selected: pan });
     const content = await screen.findByText(`content-${pan.key}`);
-    drop(content, rightEdge(screen.getByRole("tabpanel")));
+    // The content's own drop target marks itself droppable while the drag is over.
+    const target = await waitFor(() => {
+      const el = content.closest("[data-droppable]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    drop(content, rightEdge(target));
     const { channels } = await plotIn(pan.key);
     expect(channels.y1).toEqual([ch.key]);
     const { root } = await client.panels.retrieve(pan.key);

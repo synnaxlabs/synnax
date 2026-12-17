@@ -29,6 +29,7 @@ import {
   memo,
   type ReactElement,
   type ReactNode,
+  useRef,
   useState,
 } from "react";
 
@@ -352,7 +353,9 @@ const ContentDrop = ({
   disabled,
   children,
 }: ContentDropProps): ReactElement => {
-  const [mask, setMask] = useState<location.Location>("center");
+  const [mask, setMask] = useState<location.Location | null>(null);
+  const claimed = useRef(false);
+  const lastCursor = useRef<xy.XY | null>(null);
   const locationOf = (event: DragEvent): location.Location =>
     Base.dropLocation(
       event.currentTarget as HTMLElement,
@@ -363,6 +366,7 @@ const ContentDrop = ({
     key: tabKey,
     canDrop: ({ items }) => !disabled && filterYielding(items).length > 0,
     onDragOver: ({ event }) => {
+      claimed.current = true;
       if (event != null) setMask(locationOf(event));
     },
     onDrop: ({ items, event }) => {
@@ -375,10 +379,24 @@ const ContentDrop = ({
       return created;
     },
   });
+  // Haul skips a dragover at an unchanged cursor. A dragover at a new cursor that this
+  // target did not claim went to a target in the content, so the mask hides.
+  const handleDragOver = (event: DragEvent): void => {
+    const cursor = xy.construct(event.screenX, event.screenY);
+    const moved = lastCursor.current == null || !xy.equals(cursor, lastCursor.current);
+    lastCursor.current = cursor;
+    claimed.current = false;
+    dropProps.onDragOver(event);
+    if (moved && !claimed.current) setMask(null);
+  };
   return (
-    <div className={CSS.BE("panel-mosaic", "content-drop")} {...dropProps}>
+    <div
+      className={CSS.BE("panel-mosaic", "content-drop")}
+      {...dropProps}
+      onDragOver={handleDragOver}
+    >
       {children}
-      {dropProps["data-drag-over"] === true && (
+      {dropProps["data-drag-over"] === true && mask != null && (
         <div
           className={CSS.cls(CSS.BE("mosaic", "mask"), CSS.BEM("mosaic", "mask", mask))}
           data-drop-location={mask}

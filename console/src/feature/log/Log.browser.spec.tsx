@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, lineplot, log, panel, ranger } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  lineplot,
+  log,
+  panel,
+  ranger,
+} from "@synnaxlabs/client";
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
