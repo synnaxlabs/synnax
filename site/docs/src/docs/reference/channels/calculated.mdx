@@ -592,7 +592,7 @@ In Python and TypeScript, retrieve the calculation with its status:
   <Fragment slot="python">
 
 ```python
-calc = client.calculations.retrieve(key=pressure_drop.key, include_status=True)
+calc = client.calculations.retrieve(key=avg_pressure.key, include_status=True)
 ```
 
   </Fragment>
@@ -600,8 +600,8 @@ calc = client.calculations.retrieve(key=pressure_drop.key, include_status=True)
   <Fragment slot="typescript">
 
 ```typescript
-const calc = await client.calculations.retrieve({
-  key: pressureDrop.key,
+const avgWithStatus = await client.calculations.retrieve({
+  key: avgPressure.key,
   includeStatus: true,
 });
 ```
