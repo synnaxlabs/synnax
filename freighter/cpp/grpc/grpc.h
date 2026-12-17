@@ -70,6 +70,15 @@ inline std::string pem_error(const std::string &pem) {
     return " (" + std::string(reason) + ")";
 }
 
+/// @brief returns true when msg is the TLS error for a peer whose reply is not TLS.
+/// OpenSSL reads the first bytes of such a reply as a record header, so it reports a
+/// wrong version or, when the bytes hold a valid version, a record that is too long.
+inline bool is_not_tls(const std::string &msg) {
+    return msg.contains("wrong version number") ||
+           msg.contains("WRONG_VERSION_NUMBER") ||
+           msg.contains("packet length too long");
+}
+
 /// @brief adds each param of ctx to grpc_ctx as metadata. gRPC accepts only lowercase
 /// metadata keys, so each key is lowercased.
 inline void add_metadata(const Context &ctx, ::grpc::ClientContext &grpc_ctx) {
@@ -91,9 +100,7 @@ inline x::errors::Error err_from_status(const ::grpc::Status &status) {
     if (msg.contains("---")) return x::errors::Error(msg);
     switch (status.error_code()) {
         case ::grpc::StatusCode::UNAVAILABLE:
-            // BoringSSL reads the first bytes of a reply that is not TLS as a record
-            // of an unknown version.
-            if (msg.contains("WRONG_VERSION_NUMBER")) return {NO_TLS, msg};
+            if (priv::is_not_tls(msg)) return {NO_TLS, msg};
             return {UNREACHABLE, msg};
         case ::grpc::StatusCode::DEADLINE_EXCEEDED:
             return {TIMEOUT, msg};

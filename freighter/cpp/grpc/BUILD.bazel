@@ -113,8 +113,8 @@ cc_binary(
     name = "tls_bench",
     srcs = ["tls_bench.cpp"],
     deps = [
+        "@google_benchmark//:benchmark_main",
         "@openssl//:crypto",
         "@openssl//:ssl",
-        "@google_benchmark//:benchmark_main",
     ],
 )

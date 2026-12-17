@@ -52,10 +52,8 @@ struct Pair {
     SSL_CTX *server;
     SSL_CTX *client;
 
-    Pair() {
+    Pair(): server(SSL_CTX_new(TLS_method())), client(SSL_CTX_new(TLS_method())) {
         auto [key, cert] = make_cert();
-        this->server = SSL_CTX_new(TLS_method());
-        this->client = SSL_CTX_new(TLS_method());
         for (SSL_CTX *ctx: {this->server, this->client}) {
             check(SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION) == 1, "min");
             check(SSL_CTX_set1_groups_list(ctx, "MLKEM1024") == 1, "groups");
@@ -142,5 +140,5 @@ void BM_AES256GCM_Seal(benchmark::State &state) {
     EVP_CIPHER_CTX_free(ctx);
     state.SetBytesProcessed(static_cast<int64_t>(state.iterations() * size));
 }
-BENCHMARK(BM_AES256GCM_Seal)->Arg(16 * 1024)->Arg(256);
+BENCHMARK(BM_AES256GCM_Seal)->Arg(int64_t{16} * 1024)->Arg(256);
 }
