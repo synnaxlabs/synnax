@@ -759,13 +759,13 @@ var _ = Describe("Rehash", func() {
 		alice := subject()
 		name := uuid.New().String()
 		old := MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost))
-		createHash(ctx, db, alice, name, old)
 		changing := &changingAEAD{AEAD: aead}
 		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
 			DB:         db,
 			Cipher:     changing,
 			WeakHashes: new(true),
 		}))
+		createHash(ctx, db, alice, name, old)
 		changing.change = func() {
 			defer GinkgoRecover()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

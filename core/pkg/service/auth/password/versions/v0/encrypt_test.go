@@ -55,7 +55,8 @@ var _ = Describe("NewEncrypt", func() {
 		for _, p := range migrated {
 			Expect(aead.Open(nil, nil, p.Hash, p.Key[:])).To(Equal(stored[p.Key]))
 			other := uuid.New()
-			Expect(aead.Open(nil, nil, p.Hash, other[:])).Error().To(HaveOccurred())
+			Expect(aead.Open(nil, nil, p.Hash, other[:])).Error().
+				To(MatchError(ContainSubstring("message authentication failed")))
 		}
 	})
 })

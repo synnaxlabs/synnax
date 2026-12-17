@@ -29,9 +29,11 @@ var _ = Describe("NewCipher", func() {
 		aead := secrettestutil.NewCipher()
 		sealed := aead.Seal(nil, nil, []byte("hunter2"), []byte("a"))
 		Expect(aead.Open(nil, nil, sealed, []byte("a"))).To(Equal([]byte("hunter2")))
-		Expect(aead.Open(nil, nil, sealed, []byte("b"))).Error().To(HaveOccurred())
+		Expect(aead.Open(nil, nil, sealed, []byte("b"))).Error().
+			To(MatchError(ContainSubstring("message authentication failed")))
 		Expect(secrettestutil.NewCipher().Open(nil, nil, sealed, []byte("a"))).
-			Error().To(HaveOccurred())
+			Error().
+			To(MatchError(ContainSubstring("message authentication failed")))
 	})
 })
 
