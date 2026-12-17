@@ -15,6 +15,7 @@ self-hosted-runner:
     - review
     - ubuntu-build-bot
     - ubuntu-cpp-bot
+    - ubuntu-driver-bot
     - ubuntu-test-bot
     - windows-build-bot
     - windows-test-bot

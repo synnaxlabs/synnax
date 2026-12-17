@@ -1001,6 +1001,9 @@ jobs:
       targets: //driver/... //vendor/open62541:patch_test //vendor/open62541:parse_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
+      # A change to a header most of the Driver includes rebuilds it under ASan and
+      # coverage. At two jobs, a build bot takes past the time limit.
+      ubuntu_runner: ubuntu-driver-bot
       vcan: true
       windows:
         ${{ inputs.full || (needs.changes.outputs.driver == 'true' && (github.event_name

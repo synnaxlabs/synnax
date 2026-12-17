@@ -75,6 +75,13 @@ on:
         required: false
         type: boolean
         default: true
+      ubuntu_runner:
+        description:
+          The runner label of the Ubuntu test. The build bots carry `ubuntu-cpp-bot`,
+          and only the C++ bots carry `ubuntu-driver-bot`.
+        required: false
+        type: string
+        default: ubuntu-cpp-bot
       vcan:
         description: Whether to bring up the vcan0 virtual CAN interface on Ubuntu
         required: false
@@ -116,10 +123,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-build-bot, ubuntu-cpp-bot, windows-build-bot]
+        os: [macos-build-bot, "${{ inputs.ubuntu_runner }}", windows-build-bot]
         exclude:
           - os: ${{ !inputs.macos && 'macos-build-bot' }}
-          - os: ${{ !inputs.ubuntu && 'ubuntu-cpp-bot' }}
+          - os: ${{ !inputs.ubuntu && inputs.ubuntu_runner }}
           - os: ${{ !inputs.windows && 'windows-build-bot' }}
     runs-on: ${{ matrix.os }}
     # A cold-cache build passes 30 minutes on every OS.
