@@ -236,7 +236,7 @@ func BenchmarkUnaryKeepAlive(b *testing.B) {
 				) (testutil.Response, error) {
 					return testutil.Response(req), nil
 				})
-			url := "http://" + serveBench(b, router).String() + "/echo"
+			url := "http://" + serveBench(b, router) + "/echo"
 			transport := &http.Transport{MaxIdleConnsPerHost: clients}
 			b.Cleanup(transport.CloseIdleConnections)
 			client := &http.Client{Transport: transport}
