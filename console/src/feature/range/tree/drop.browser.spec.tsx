@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { label } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { label, Synnax, view } from "@synnaxlabs/client";
+import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Flux } from "@synnaxlabs/pluto";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, useEffect } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -21,11 +21,17 @@ import { createTestRange } from "@/platform/range/testutil";
 import { createConsoleWrapper, HaulProvider, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
+const roles = new RoleClients(client);
 
 const noop = () => {};
 
+interface HarnessProps {
+  label: label.Key;
+  layout: view.RangeLayout;
+}
+
 /** The ranges with the label as roots, in name order. */
-const Harness = ({ label }: { label: label.Key }): ReactElement => {
+const Harness = ({ label, layout }: HarnessProps): ReactElement => {
   const list = Flux.useList((c) => c.ranges, {
     name: "ranges",
     query: { where: { labels: [label] }, order: { field: "name", descending: false } },
@@ -43,7 +49,7 @@ const Harness = ({ label }: { label: label.Key }): ReactElement => {
       onChange={noop}
     >
       <Tree.Layout
-        layout="tree"
+        layout={layout}
         nodes={tree.nodes}
         expanded={expanded}
         onExpand={toggle}
@@ -53,11 +59,16 @@ const Harness = ({ label }: { label: label.Key }): ReactElement => {
   );
 };
 
-const renderTree = async (label: label.Key, names: string[]): Promise<void> => {
-  const { wrapper } = await createConsoleWrapper({ client });
+const renderTree = async (
+  label: label.Key,
+  names: string[],
+  layout: view.RangeLayout = "tree",
+  as: Synnax = client,
+): Promise<void> => {
+  const { wrapper } = await createConsoleWrapper({ client: as });
   await renderSuspended(
     <HaulProvider>
-      <Harness label={label} />
+      <Harness label={label} layout={layout} />
     </HaulProvider>,
     { wrapper },
   );
@@ -79,21 +90,24 @@ const createLabel = async (): Promise<label.Key> =>
   ).key;
 
 describe("range tree drop", () => {
-  it("should make the dropped range a child of the target", async () => {
-    const label = await createLabel();
-    const a = await createTestRange(client, { name: "a", labels: [label] });
-    const b = await createTestRange(client, { name: "b", labels: [label] });
-    await renderTree(label, ["a", "b"]);
-    drag("a");
-    await waitFor(() => expect(row("b").hasAttribute("data-droppable")).toBe(true));
-    expect(row("a").hasAttribute("data-droppable")).toBe(false);
-    fireEvent.dragEnter(row("b"));
-    expect(row("b").hasAttribute("data-drag-over")).toBe(true);
-    fireEvent.drop(row("b"), { dataTransfer: new DataTransfer() });
-    await waitFor(async () =>
-      expect((await client.ranges.retrieve(a.key)).parent).toBe(b.key),
-    );
-  });
+  it.each<view.RangeLayout>(["tree", "list"])(
+    "should make the dropped range a child of the target in the %s layout",
+    async (layout) => {
+      const label = await createLabel();
+      const a = await createTestRange(client, { name: "a", labels: [label] });
+      const b = await createTestRange(client, { name: "b", labels: [label] });
+      await renderTree(label, ["a", "b"], layout);
+      drag("a");
+      await waitFor(() => expect(row("b").hasAttribute("data-droppable")).toBe(true));
+      expect(row("a").hasAttribute("data-droppable")).toBe(false);
+      fireEvent.dragEnter(row("b"));
+      expect(row("b").hasAttribute("data-drag-over")).toBe(true);
+      fireEvent.drop(row("b"), { dataTransfer: new DataTransfer() });
+      await waitFor(async () =>
+        expect((await client.ranges.retrieve(a.key)).parent).toBe(b.key),
+      );
+    },
+  );
 
   it("should refuse a drop on a range nested in the dragged range", async () => {
     const label = await createLabel();
@@ -114,5 +128,26 @@ describe("range tree drop", () => {
     fireEvent.dragEnd(row("a"), { dataTransfer: new DataTransfer() });
     expect((await client.ranges.retrieve(a.key)).parent).not.toBe(c.key);
     expect((await client.ranges.retrieve(c.key)).parent).toBe(a.key);
+  });
+
+  it("should haul a color, not the range, from the swatch of a range", async () => {
+    const label = await createLabel();
+    await createTestRange(client, { name: "a", labels: [label] });
+    await renderTree(label, ["a"]);
+    const swatch = within(row("a")).getByLabelText("Color");
+    fireEvent.dragStart(swatch, { dataTransfer: new DataTransfer() });
+    expect(swatch.hasAttribute("data-haul-source")).toBe(true);
+    expect(row("a").hasAttribute("data-haul-source")).toBe(false);
+  });
+
+  it("should not drag a range the user cannot update", async () => {
+    const label = await createLabel();
+    const a = await createTestRange(client, { name: "a", labels: [label] });
+    const b = await createTestRange(client, { name: "b", labels: [label] });
+    await renderTree(label, ["a", "b"], "tree", await roles.get("Viewer"));
+    await waitFor(() => expect(row("a").getAttribute("draggable")).toBe("false"));
+    drag("a");
+    fireEvent.drop(row("b"), { dataTransfer: new DataTransfer() });
+    expect((await client.ranges.retrieve(a.key)).parent).not.toBe(b.key);
   });
 });

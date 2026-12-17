@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ranger } from "@synnaxlabs/client";
+import { ranger } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { Color, Ranger } from "@synnaxlabs/pluto";
+import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
 import type { DragEvent, PropsWithChildren, ReactElement, RefObject } from "react";
 
 interface DropState {
@@ -52,15 +52,22 @@ export interface UseDragAndDropReturn extends Haul.UseDropTargetReturn {
 
 /**
  * Makes a range a drag source and a drop target. A range dropped on it becomes its
- * child. It refuses itself and the ranges nested in it.
+ * child. It refuses itself, the ranges nested in it, and ranges the user cannot update.
  */
 export const useDragAndDrop = (key: ranger.Key): UseDragAndDropReturn => {
   const { refused, resolveColorRef } = useContext("Tree.useDragAndDrop");
   const { update } = Ranger.useSetParent();
+  const client = Synnax.use();
   const { startDrag, onDragEnd, ...drop } = Haul.useDragAndDrop({
     type: Ranger.HAUL_TYPE,
     key,
-    canDrop: () => refused != null && !refused.has(key),
+    canDrop: ({ items }) =>
+      refused != null &&
+      !refused.has(key) &&
+      Access.updateGranted({
+        client,
+        id: Ranger.filterHaulItems(items).map((item) => ranger.resourceID(item.key)),
+      }),
     onDrop: ({ items }) => {
       const dropped = Ranger.filterHaulItems(items);
       dropped.forEach((item) => update({ key: item.key, parent: key }));

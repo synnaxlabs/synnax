@@ -344,7 +344,10 @@ const Base = ({
       {...rest}
       {...dragAndDrop}
       draggable={!preview}
-      onDragStart={(event) => start(event, range)}
+      // A control in the row, such as the color swatch, starts its own drag.
+      onDragStart={(event) => {
+        if (event.target === event.currentTarget) start(event, range);
+      }}
       role="listitem"
       className={CSS.cls(CSS.B("range-item"), className)}
       aria-label={range.name}
