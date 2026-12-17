@@ -7,15 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Callable
 from typing import Any, Literal, overload
 
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
-from synnax import auth as auth_
+from synnax import resource
 from synnax.access import role as role_
-from synnax.auth import password
-from synnax.exceptions import NotFoundError
 from synnax.transport import send_batch
 from synnax.user import actions_gen
 from synnax.user.types_gen import (
@@ -49,9 +48,13 @@ class _RetrieveResponse(BaseModel):
 class Client:
     client: UnaryClient
 
-    def __init__(self, transport: UnaryClient, auth: auth_.Client) -> None:
+    def __init__(
+        self,
+        transport: UnaryClient,
+        change_username: Callable[[resource.ID, str], None],
+    ) -> None:
         self.client = transport
-        self._auth = auth
+        self._change_username = change_username
 
     @overload
     def create(self, *, name: str, role: role_.Key, key: Key | None = None) -> User: ...
@@ -104,13 +107,7 @@ class Client:
         :raises AccessDenied: if the caller may not retrieve or update the user.
         :raises ValidationError: if the username is empty.
         """
-        passwords = self._auth.passwords.retrieve(subjects=[resource_id(key)])
-        if len(passwords) == 0:
-            raise NotFoundError(f"user {key} has no password")
-        self._auth.passwords.dispatch(
-            passwords[0].key,
-            password.set_username(password.SetUsernamePayload(username=username)),
-        )
+        self._change_username(resource_id(key), username)
 
     def change_name(self, key: Key, *, name: str) -> None:
         payload = actions_gen.SetPayload(path=["name"], value=name)
