@@ -44,15 +44,11 @@ var testFS = fstest.MapFS{
 	},
 	"assets/index-abc123.js":  &fstest.MapFile{Data: []byte(entryScript)},
 	"assets/vendor-abc123.js": &fstest.MapFile{Data: []byte(vendorScript)},
-	"assets/vendor-def456.js": &fstest.MapFile{Data: []byte(otherVendorScript)},
 	"assets/logo-abc123.png":  &fstest.MapFile{Data: bytes.Repeat([]byte{0x89}, 4096)},
 }
 
 // vendorScript is large enough for the Console to gzip.
-var (
-	vendorScript      = strings.Repeat("export const v = () => {};\n", 200)
-	otherVendorScript = strings.Repeat("export const w = () => {};\n", 200)
-)
+var vendorScript = strings.Repeat("export const v = () => {};\n", 200)
 
 const (
 	workerScript = `self.onmessage = () => {};`
