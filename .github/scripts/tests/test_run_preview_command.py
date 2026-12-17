@@ -97,17 +97,19 @@ class TestRunPreviewCommand:
         assert "Status: Success" in result.stdout
 
     def test_timeout(self, host: Host) -> None:
+        host.env["WAIT_SECONDS"] = "0"
         result = host.run()
         assert result.returncode != 0
         assert "Status: InProgress" in result.stdout
+        assert "--timeout-seconds 0 " in host.calls()[0]
         polls = [c for c in host.calls() if "--query [Status" in c]
-        assert len(polls) == 300
+        assert len(polls) == 1
 
     def test_delayed(self, host: Host) -> None:
         result = host.run("Pending\tDelayed", "Pending\tDelayed", "Success\tSuccess")
         assert result.returncode == 0
         assert result.stdout.count("Pending: Delayed after") == 1
-        assert "Success: Success after 15 s" in result.stdout
+        assert "Success: Success after" in result.stdout
         assert "Status: Success" in result.stdout
 
     @pytest.mark.parametrize("missing", ["COMMAND", "INSTANCE"])

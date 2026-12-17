@@ -24,6 +24,8 @@ dir=$(dirname "${BASH_SOURCE[0]}")
 
 # SSM prints standard output, a tab, then standard error, so only the first field of
 # each line can be a notice.
+# A notice the run misses stays for the next run, so it waits less than a deploy.
+export WAIT_SECONDS=300
 output=$(COMMAND="/usr/local/bin/preview notices" "$dir/run_preview_command.sh")
 time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 notices=$(cut -f1 <<< "$output" | grep -E "^[0-9]+ $time (evicted [0-9]+|expired)$" \

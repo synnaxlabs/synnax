@@ -355,10 +355,18 @@ prune_sims() {
     done
 }
 
+# CI stops waiting for a deploy this long after it reads the labels. SSM can deliver the
+# command later, when a newer run may have deployed, so the late deploy does nothing.
+STALE_SECONDS=${PREVIEW_STALE_SECONDS:-1500}
+
 up() {
-    local pr=$1 image=$2 sample=$3 devices=${6:-} name sim
+    local pr=$1 image=$2 sample=$3 at=${5:-0} devices=${6:-} name sim
     check_pr "$pr"
-    mark "$pr" "${4:-none}" "${5:-0}"
+    if ((at > 0 && $(date +%s) - at > STALE_SECONDS)); then
+        echo "the deploy is stale: CI stopped waiting for it" >&2
+        exit 1
+    fi
+    mark "$pr" "${4:-none}" "$at"
     name=$(container "$pr")
     # An unlicensed Core rejects every request but login. The license and the image come
     # first, so a failure to get either leaves every running Core in place.

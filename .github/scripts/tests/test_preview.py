@@ -125,6 +125,8 @@ class Host:
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "FAKE_DIR": str(path),
             "PREVIEW_ENV": str(env_file),
+            # The specs mark with small times, which a real deploy never sends.
+            "PREVIEW_STALE_SECONDS": str(10**10),
         }
 
     def notices(self) -> list[str]:
@@ -243,6 +245,23 @@ class TestUp:
         result = host.run("up", "12", "image", "sample")
         assert result.returncode != 0
         assert host.docker() == []
+
+    def test_should_skip_a_deploy_ci_stopped_waiting_for(self, host: Host) -> None:
+        host.ready()
+        del host.env["PREVIEW_STALE_SECONDS"]
+        at = str(int(time.time()) - 1600)
+        result = host.run("up", "12", "image", "sample", "none", at)
+        assert result.returncode != 0
+        assert "stale" in result.stderr
+        assert host.docker() == []
+        assert not host.mark(12).exists()
+
+    def test_should_deploy_within_the_wait_of_ci(self, host: Host) -> None:
+        host.ready()
+        del host.env["PREVIEW_STALE_SECONDS"]
+        at = str(int(time.time()) - 1400)
+        result = host.run("up", "12", "image", "sample", "none", at)
+        assert result.returncode == 0, result.stderr
 
     def test_should_take_the_lock_first(self, host: Host) -> None:
         host.ready()
