@@ -19,25 +19,36 @@ from scripts_common import FakeGH
 SCRIPT = Path(__file__).resolve().parents[1] / "review_bodies.sh"
 
 
+SUBMITTED = "2026-01-01T00:00:00Z"
+
+
 def review(
     id: int,
     body: str = "1. A bug.",
     login: str = "someone",
     kind: str = "User",
     state: str = "COMMENTED",
+    edited: str | None = None,
 ) -> dict[str, Any]:
     return {
-        "id": id,
-        "user": {"login": login, "type": kind},
+        "databaseId": id,
+        "author": {"login": login, "__typename": kind},
         "state": state,
         "body": body,
-        "submitted_at": "2026-01-01T00:00:00Z",
-        "html_url": f"https://github.com/synnaxlabs/synnax/pull/7#review-{id}",
+        "submittedAt": SUBMITTED,
+        "lastEditedAt": edited,
+        "url": f"https://github.com/synnaxlabs/synnax/pull/7#review-{id}",
     }
 
 
-def comment(body: str, kind: str = "Bot") -> dict[str, Any]:
-    return {"user": {"login": "synnax-claude-code[bot]", "type": kind}, "body": body}
+def comment(
+    body: str, kind: str = "Bot", at: str = "2026-01-02T00:00:00Z"
+) -> dict[str, Any]:
+    return {
+        "user": {"login": "synnax-claude-code[bot]", "type": kind},
+        "body": body,
+        "created_at": at,
+    }
 
 
 class Harness:
@@ -50,12 +61,12 @@ class Harness:
             "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
             "GITHUB_REPOSITORY": "synnaxlabs/synnax",
         }
-        self.gh.serve("api */pulls/7", {"user": {"login": "agent[bot]"}})
         self.reviews()
         self.comments()
 
     def reviews(self, *reviews: dict[str, Any]) -> None:
-        self.gh.serve("api */reviews*", list(reviews))
+        pull = {"author": {"login": "agent"}, "reviews": {"nodes": list(reviews)}}
+        self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": pull}}})
 
     def comments(self, *comments: dict[str, Any]) -> None:
         self.gh.serve("api */comments*", list(comments))
@@ -91,7 +102,7 @@ class TestReviewBodies:
             "id": 1,
             "author": "someone",
             "state": "COMMENTED",
-            "submitted_at": "2026-01-01T00:00:00Z",
+            "submitted_at": SUBMITTED,
             "url": "https://github.com/synnaxlabs/synnax/pull/7#review-1",
             "body": "1. A bug.",
         }
@@ -101,8 +112,8 @@ class TestReviewBodies:
         [
             review(1, body=""),
             review(1, body=" \n "),
-            review(1, kind="Bot", login="sedosaur[bot]"),
-            review(1, login="agent[bot]"),
+            review(1, kind="Bot", login="sedosaur"),
+            review(1, login="agent"),
             review(1, state="APPROVED"),
             review(1, state="DISMISSED"),
         ],
@@ -125,3 +136,13 @@ class TestReviewBodies:
         gh.reviews(review(1))
         gh.comments(comment("<!-- agent:review 1 -->", kind="User"))
         assert gh.run() == [1]
+
+    def test_should_print_a_body_edited_after_the_answer(self, gh: Harness) -> None:
+        gh.reviews(review(1, edited="2026-01-03T00:00:00Z"))
+        gh.comments(comment("<!-- agent:review 1 -->"))
+        assert gh.run() == [1]
+
+    def test_should_skip_a_body_edited_before_the_answer(self, gh: Harness) -> None:
+        gh.reviews(review(1, edited="2026-01-01T12:00:00Z"))
+        gh.comments(comment("<!-- agent:review 1 -->"))
+        assert gh.run() == []

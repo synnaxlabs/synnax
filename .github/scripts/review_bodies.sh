@@ -13,7 +13,8 @@
 # Usage: review_bodies.sh <pr>. A body needs action when a person other than the pull
 # request author wrote it in a review that is not an approval and not dismissed. Review
 # threads hold only the inline comments, so a body is work of its own. A bot comment
-# holding "<!-- agent:review <id> -->" answers the review with that id.
+# holding "<!-- agent:review <id> -->" answers the review with that id until the person
+# edits the body again.
 
 set -euo pipefail
 
@@ -25,17 +26,36 @@ REVIEWS=$(mktemp)
 COMMENTS=$(mktemp)
 trap 'rm -f "$REVIEWS" "$COMMENTS"' EXIT
 
-AUTHOR=$("$GH_API" "repos/${REPO}/pulls/${PR}" --jq .user.login)
-"$GH_API" "repos/${REPO}/pulls/${PR}/reviews?per_page=100" --paginate > "$REVIEWS"
+# The REST reviews endpoint gives no edit time.
+# shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
+"$GH_API" graphql --paginate -F p="$PR" -f o="${REPO%/*}" -f r="${REPO#*/}" -f query='
+query($o: String!, $r: String!, $p: Int!, $endCursor: String) {
+  repository(owner: $o, name: $r) {
+    pullRequest(number: $p) {
+      author { login }
+      reviews(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          databaseId state body url submittedAt lastEditedAt
+          author { login __typename }
+        }
+      }
+    }
+  }
+}' > "$REVIEWS"
 "$GH_API" "repos/${REPO}/issues/${PR}/comments?per_page=100" --paginate > "$COMMENTS"
 
-jq -nc --arg author "$AUTHOR" --slurpfile reviews "$REVIEWS" \
-    --slurpfile comments "$COMMENTS" '
-    [$comments | add // [] | .[] | select(.user.type == "Bot") | .body
-        | scan("<!-- agent:review ([0-9]+) -->") | .[0]] as $answered
-    | $reviews | add // [] | .[]
-    | select(.user.type == "User" and .user.login != $author
+jq -nc --slurpfile pages "$REVIEWS" --slurpfile comments "$COMMENTS" '
+    [$comments | add // [] | .[] | select(.user.type == "Bot") | .created_at as $at
+        | .body | scan("<!-- agent:review ([0-9]+) -->") | {id: .[0], at: $at}]
+        as $answers
+    | $pages[0].data.repository.pullRequest.author.login as $author
+    | $pages[] | .data.repository.pullRequest.reviews.nodes[]
+    | (.lastEditedAt // .submittedAt) as $changed
+    | (.databaseId | tostring) as $id
+    | select(.author.__typename == "User" and .author.login != $author
         and (.state | IN("APPROVED", "DISMISSED", "PENDING") | not)
         and ((.body // "") | test("\\S"))
-        and ((.id | tostring) | IN($answered[]) | not))
-    | {id, author: .user.login, state, submitted_at, url: .html_url, body}'
+        and (any($answers[]; .id == $id and .at > $changed) | not))
+    | {id: .databaseId, author: .author.login, state, submitted_at: .submittedAt, url,
+        body}'

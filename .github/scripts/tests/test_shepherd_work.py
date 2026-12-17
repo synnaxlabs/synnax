@@ -56,6 +56,7 @@ class Harness:
             "SHEPHERD_RETRY_SECONDS": "0",
         }
         self.thread_count = 0
+        self.review_count = 0
         self.queue_events: list[dict[str, Any]] = []
         self.pull()
         self.ok()
@@ -63,7 +64,6 @@ class Harness:
         self.gate("success")
         self.codeql(check="success")
         self.graphql()
-        self.reviews()
         self.comments()
 
     def pull(self, state: str = "clean") -> None:
@@ -157,15 +157,27 @@ class Harness:
         pull = {
             "author": {"login": "agent"},
             "reviewThreads": {"nodes": [node] * self.thread_count},
+            "reviews": {
+                "nodes": [
+                    {
+                        "databaseId": i + 1,
+                        "state": "COMMENTED",
+                        "body": "A bug.",
+                        "url": f"u{i + 1}",
+                        "submittedAt": COMMITTED,
+                        "author": {"login": "someone", "__typename": "User"},
+                    }
+                    for i in range(self.review_count)
+                ]
+            },
             "commits": {"nodes": [{"commit": {"committedDate": COMMITTED}}]},
             "timelineItems": {"nodes": self.queue_events},
         }
         self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": pull}}})
 
     def reviews(self, count: int = 0) -> None:
-        user = {"login": "someone", "type": "User"}
-        review = {"id": 1, "user": user, "state": "COMMENTED", "body": "A bug."}
-        self.gh.serve("api */reviews*", [review] * count)
+        self.review_count = count
+        self.graphql()
 
     def comments(self, outside: bool = False) -> None:
         user = {"login": "sedosaur[bot]", "type": "Bot"}
@@ -331,7 +343,7 @@ class TestShepherdWork:
 
     def test_should_report_review_bodies_that_need_action(self, gh: Harness) -> None:
         gh.reviews(count=2)
-        assert gh.run() == ["reviews 2"]
+        assert gh.run() == ["review 1 u1", "review 2 u2"]
 
     def test_should_report_findings_outside_the_diff(self, gh: Harness) -> None:
         gh.comments(outside=True)
@@ -351,6 +363,6 @@ class TestShepherdWork:
             "codeql a.go:3 go/x Bad cast.",
             "queue 9",
             "threads 1",
-            "reviews 1",
+            "review 1 u1",
             "outside-diff",
         ]

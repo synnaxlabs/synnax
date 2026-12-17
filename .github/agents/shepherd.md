@@ -80,9 +80,10 @@ and style findings included, gets a fix or a reply that gives the reason.
 
 - `.github/scripts/review_threads.sh <number>` prints each review thread that needs
   action as one JSON line.
-- `.github/scripts/review_bodies.sh <number>` prints each review body from a person that
-  nobody answered yet, as one JSON line. A body can hold many findings. Each one needs a
-  fix or a reply.
+- Each `review <id> <url>` line of the work is a review body from a person that nobody
+  answered yet. Read it with
+  `gh api repos/synnaxlabs/synnax/pulls/<number>/reviews/<id> --jq .body`. A body can
+  hold many findings. Each one needs a fix or a reply.
 - `.github/scripts/outside_diff.sh <number>` prints Sedosaur's "Comments Outside Diff"
   comment when it lists findings nobody answered yet.
 
