@@ -13,7 +13,6 @@
 package password
 
 import (
-	"bytes"
 	"context"
 	"crypto/cipher"
 	"runtime"
@@ -384,20 +383,9 @@ func (s *Service) rehash(
 	if err != nil {
 		return err
 	}
-	sealed := s.seal(key, hash)
-	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		err := s.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, *Password](key)).
-			Change(func(_ gorp.Context, p *Password) *Password {
-				if bytes.Equal(p.Hash, checked) {
-					p.Hash = sealed
-				}
-				return p
-			}).
-			Exec(ctx, tx)
-		if errors.Is(err, query.ErrNotFound) {
-			return auth.ErrInvalidCredentials
-		}
-		return err
-	})
+	return auth.Rehasher[Key, *Password]{
+		Table: s.table,
+		Hash:  func(p *Password) *[]byte { return &p.Hash },
+		Gone:  auth.ErrInvalidCredentials,
+	}.Rehash(ctx, s.cfg.DB, key, checked, s.seal(key, hash))
 }

@@ -153,8 +153,8 @@ type cover struct {
 	// time an unlink ends.
 	unlinking map[ChannelKey]int
 	unlinked  chan struct{}
-	// dropped holds the keys that a Drop took out of the state and whose directory has
-	// not gone.
+	// dropped holds the keys that a Drop took out of the state and whose directory
+	// removal has not ended.
 	dropped set.Set[ChannelKey]
 	// failed holds the dropped keys whose directory a removal on the executor failed to
 	// remove, until removeDeleted marks them torn.
@@ -310,7 +310,7 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 
 // dropDir removes the directory of key, which a Drop that the log covers took out of
 // the state, once no segment of key is dead or in an unlink: at once, or after the last
-// unlink. Until the directory goes, dropping reports true for key.
+// unlink. Until the removal ends, dropping reports true for key.
 func (e *engine) dropDir(key ChannelKey) error {
 	e.cover.Lock()
 	e.cover.dropped.Add(key)
@@ -348,8 +348,8 @@ func (e *engine) removeDir(key ChannelKey) error {
 	return err
 }
 
-// dropping reports whether a Drop took key out of the state and its directory has not
-// gone.
+// dropping reports whether a Drop took key out of the state and the removal of its
+// directory has not ended.
 func (e *engine) dropping(key ChannelKey) bool {
 	e.cover.Lock()
 	defer e.cover.Unlock()

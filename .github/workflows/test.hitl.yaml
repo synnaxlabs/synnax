@@ -217,7 +217,7 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: >-
           uv run python -m tests.hitl.station --server $env:CORE_HOST --port
-          $env:CORE_PORT
+          $env:CORE_PORT --password synnax-test-password
 
       # Windows PowerShell drops an empty argument, so -x goes in only with a value. A
       # suite with no case left does not run, as tc stops with an error for it.
@@ -233,7 +233,7 @@ jobs:
         run: |
           $skip = @(); if ($env:EXCLUDE) { $skip = '-x', $env:EXCLUDE }
           uv run test-conductor --name tc_hitl --server $env:CORE_HOST `
-            --port $env:CORE_PORT @skip hitl
+            --port $env:CORE_PORT --password synnax-test-password @skip hitl
 
       - name: Performance tests
         if: >-
@@ -249,7 +249,7 @@ jobs:
         run: |
           $skip = @(); if ($env:EXCLUDE) { $skip = '-x', $env:EXCLUDE }
           uv run test-conductor --name tc_hitl_perf --server $env:CORE_HOST `
-            --port $env:CORE_PORT @skip hitl_perf
+            --port $env:CORE_PORT --password synnax-test-password @skip hitl_perf
 
       - name: Fail for missing hardware
         if: >-

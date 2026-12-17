@@ -11,15 +11,13 @@ import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { color } from "@synnaxlabs/x";
 import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
-import { asNode, center, renderOnPipe } from "@/schematic/node/symboltest";
+import { asNode, center, draw, find, renderOnPipe } from "@/schematic/node/symboltest";
 import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -29,42 +27,6 @@ const SynnaxWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: symbolNode.REGISTRY,
 });
-const MEDIUM = color.construct("#2bc46b");
-
-interface DrawnProps {
-  name: string;
-  values: Map<string, number>;
-}
-
-/** Drawn draws the built-in sensor with each state at its value, as a node does. */
-const Drawn = ({ name, values }: DrawnProps): ReactElement => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`${name} is not a built-in`);
-  const paints = Node.Custom.usePaints(spec, values, {
-    builtin: true,
-    nodeColor: MEDIUM,
-  });
-  const readings = Object.fromEntries(
-    [...values].map(([key, value]) => [key, { value }]),
-  );
-  return (
-    <Node.Primitive.Div>
-      <Node.Custom.Drawing spec={spec} builtin paints={paints} readings={readings} />
-    </Node.Primitive.Div>
-  );
-};
-
-const draw = async (name: string, values: Map<string, number>): Promise<Element> => {
-  const { container } = await renderThemed(
-    <SynnaxWrapper>
-      <Drawn name={name} values={values} />
-    </SynnaxWrapper>,
-  );
-  return container;
-};
-
-const find = async (container: Element, selector: string): Promise<SVGElement> =>
-  await vi.waitUntil(() => container.querySelector<SVGElement>(selector));
 
 describe("Sensors", () => {
   describe("display", () => {

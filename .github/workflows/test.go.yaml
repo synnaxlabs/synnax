@@ -533,6 +533,12 @@ jobs:
         &filtered ${{ !inputs.warm && (contains(inputs.ginkgo_flags, '-focus') ||
         contains(inputs.ginkgo_flags, '-skip') || contains(inputs.ginkgo_flags,
         '-label-filter')) }}
+      # A run on main or in the merge queue builds the code that main holds, so only
+      # those runs on Linux record the build and run time of each suite for
+      # go_suite_times.py. No workflow writes the times into go-suite-times.
+      RECORD:
+        ${{ matrix.os == 'ubuntu-latest' && (github.ref == 'refs/heads/main' ||
+        github.event_name == 'merge_group') }}
       # The relative path of each package that has tests.
       SUITE:
         "{{if or .TestGoFiles .XTestGoFiles}}.{{slice .ImportPath (len
@@ -772,7 +778,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
           SUITE_TIMES: .github/go-suite-times/${{ inputs.directory }}.json
-          TIMES: ${{ runner.temp }}/build-times/${{ matrix.shard }}.tsv
+          TIMES: ${{ runner.temp }}/suite-times/build-${{ matrix.shard }}.tsv
           WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
         run: |
           if [[ $WARMED == true ]]; then
@@ -793,19 +799,6 @@ jobs:
             go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
           fi
         working-directory: ${{ inputs.directory }}
-
-      # A run on main or in the merge queue builds the code that main holds, so only
-      # those runs keep the times.
-      - name: Upload the build times
-        if: >-
-          ${{ !cancelled() && runner.os == 'Linux' && steps.build.outputs.suites != ''
-          && (github.ref == 'refs/heads/main' || github.event_name == 'merge_group') }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: build-times-${{ inputs.coverage_flag }}-${{ matrix.shard }}
-          path: ${{ runner.temp }}/build-times
-          if-no-files-found: ignore
-          retention-days: 30
 
       # A suite that fails to build fails the job, and the suites that built still run.
       - name: Test
@@ -830,9 +823,10 @@ jobs:
             fi
           done
           ((${#suites[@]} > 0)) || exit 1
-          if [[ $FILTERED == true ]]; then
+          if [[ $FILTERED == true || $RECORD == true ]]; then
             flags+=("--json-report=$REPORT")
-          else
+          fi
+          if [[ $FILTERED != true ]]; then
             flags+=(--fail-on-empty)
           fi
           go tool ginkgo "${flags[@]}" --randomize-suites \
@@ -844,6 +838,31 @@ jobs:
           jq '[.[].PreRunStats.SpecsThatWillRun] | add // 0' "$REPORT" |
             tr -d '\r' > "$COUNT"
         working-directory: ${{ inputs.directory }}
+
+      # A suite that fails records no run time, because a failure can end it early.
+      - name: Record the run times
+        if: >-
+          ${{ !cancelled() && env.RECORD == 'true' && steps.build.outputs.suites != ''
+          && hashFiles(format('{0}/ginkgo.json', inputs.directory)) != '' }}
+        shell: bash
+        env:
+          TIMES: ${{ runner.temp }}/suite-times/run-${{ matrix.shard }}.tsv
+        run: |
+          mkdir -p "$(dirname "$TIMES")"
+          python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_suite_times.py" record \
+            ginkgo.json > "$TIMES"
+        working-directory: ${{ inputs.directory }}
+
+      - name: Upload the suite times
+        if: >-
+          ${{ !cancelled() && env.RECORD == 'true' && steps.build.outputs.suites != ''
+          }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: suite-times-${{ inputs.coverage_flag }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/suite-times
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Upload the spec count
         if: env.FILTERED == 'true'

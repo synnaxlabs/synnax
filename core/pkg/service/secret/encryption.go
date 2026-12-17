@@ -146,8 +146,9 @@ func openSecretCipher(
 }
 
 // OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
-// under k. The first call for a dataKeyKey creates its data key. It returns an error
-// when k cannot decrypt the stored data key.
+// under k. The first call for a dataKeyKey creates its data key, so callers must not
+// make first calls for the same dataKeyKey at once. It returns an error when k cannot
+// decrypt the stored data key.
 func OpenCipher(
 	ctx context.Context,
 	db *gorp.DB,

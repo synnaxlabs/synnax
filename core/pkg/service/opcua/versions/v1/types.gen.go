@@ -154,6 +154,9 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (r ReadConfig) Validate() error {
 	v := validate.New()
 	v.GreaterThan("sample_rate", r.SampleRate, 0)
+	v.LessThanEq("sample_rate", r.SampleRate, 1000000000)
+	v.GreaterThanEq("stream_rate", r.StreamRate, 0)
+	v.LessThanEq("stream_rate", r.StreamRate, 1000000000)
 	v.Exec(r.ReadConfig.Validate)
 	return v.Error()
 }

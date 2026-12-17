@@ -23,7 +23,7 @@ import { parse } from "./coreURL.ts";
 const client = new Synnax({
   ...parse(process.argv[2] ?? process.env.SYNNAX_TEST_PORT ?? "9090"),
   username: "synnax",
-  password: "seldon",
+  password: process.env.SYNNAX_PASSWORD ?? "synnax-test-password",
 });
 const read = (name: string): string =>
   readFileSync(new URL(`../src/feature/project/${name}`, import.meta.url), "utf8");
