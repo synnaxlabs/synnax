@@ -75,14 +75,16 @@
             var(--pluto-shadow-overlay);
     }
 
-    & .pluto-table-frame__drop-row {
+    & .pluto-table-frame__drop-row,
+    & .pluto-table-frame__drop-col {
         position: absolute;
         z-index: 1;
         pointer-events: none;
     }
 
-    /* The placeholder row takes the place of the add-row control while it shows. */
-    &.pluto-table-frame--drop-row .pluto-table-frame__add-row {
+    /* A placeholder row or column takes the place of its add control while it shows. */
+    &.pluto-table-frame--drop-row .pluto-table-frame__add-row,
+    &.pluto-table-frame--drop-col .pluto-table-frame__add-col {
         visibility: hidden;
     }
 

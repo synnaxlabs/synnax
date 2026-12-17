@@ -193,6 +193,77 @@ describe("Table", () => {
       expect(getComputedStyle(addRow).visibility).toBe("hidden");
     });
 
+    // at returns drag event init at an offset from the table's bottom right corner.
+    const at = (container: Element, right: number, below: number) => {
+      const b = (container.querySelector("table") as Element).getBoundingClientRect();
+      return { ...DRAG, clientX: b.right + right, clientY: b.bottom + below };
+    };
+
+    it("should show a placeholder column right of the table during a channel drag there", async () => {
+      const { surface, container } = await renderTable();
+      const col = () => container.querySelector(".pluto-table-frame__drop-col");
+      fireEvent.dragEnter(surface, DRAG);
+      fireEvent.dragOver(surface, at(container, 60, -10));
+      await waitFor(() => expect(col()).not.toBeNull());
+      const el = col() as HTMLElement;
+      expect(dropHighlight(el)).toBe("strong");
+      expect(el.style.width).toBe("100px");
+      expect(el.style.height).toBe("40px");
+      expect(container.querySelector(".pluto-table-frame__drop-row")).toBeNull();
+      const addCol = container.querySelector(".pluto-table-frame__add-col") as Element;
+      expect(getComputedStyle(addCol).visibility).toBe("hidden");
+    });
+
+    it("should show the placeholder row when a drag is further below the table than right of it", async () => {
+      const { surface, container } = await renderTable();
+      fireEvent.dragEnter(surface, DRAG);
+      fireEvent.dragOver(surface, at(container, 20, 60));
+      await waitFor(() =>
+        expect(container.querySelector(".pluto-table-frame__drop-row")).not.toBeNull(),
+      );
+      expect(container.querySelector(".pluto-table-frame__drop-col")).toBeNull();
+    });
+
+    it("should add a column bound to a channel dropped right of the table", async () => {
+      const { key, channels, surface, container, configs } = await renderTable();
+      fireEvent.drop(surface, at(container, 60, -10));
+      await waitFor(async () =>
+        expect(await configs()).toEqual([
+          [TEXT, VALUE, { ...VALUE, channel: channels[0] }],
+        ]),
+      );
+      const t = await client.tables.retrieve(key);
+      expect(t.columns.map((c) => c.size)).toEqual([100, 100, 100]);
+    });
+
+    it("should add rows for the channels dropped right of the table past its last row", async () => {
+      const { key, channels, surface, container, configs } = await renderTable({
+        channelCount: 3,
+      });
+      fireEvent.drop(surface, at(container, 60, -10));
+      await waitFor(async () =>
+        expect(await configs()).toEqual([
+          [TEXT, VALUE, { ...VALUE, channel: channels[0] }],
+          [BLANK, BLANK, { ...VALUE, channel: channels[1] }],
+          [BLANK, BLANK, { ...VALUE, channel: channels[2] }],
+        ]),
+      );
+      expect((await client.tables.retrieve(key)).rows.map((r) => r.size)).toEqual([
+        40, 40, 40,
+      ]);
+    });
+
+    it("should make a one-cell column in an empty table", async () => {
+      const { channels, surface, container, configs } = await renderTable({
+        rows: [],
+        columns: 0,
+      });
+      fireEvent.drop(surface, at(container, 60, -10));
+      await waitFor(async () =>
+        expect(await configs()).toEqual([[{ ...VALUE, channel: channels[0] }]]),
+      );
+    });
+
     it("should not highlight a table that is not editable", async () => {
       const { surface, cell } = await renderTable({ editable: false });
       fireEvent.dragEnter(cell("value"), DRAG);

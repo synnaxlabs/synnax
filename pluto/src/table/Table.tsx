@@ -52,7 +52,7 @@ import {
 import { Row } from "@/table/Row";
 import { Selection } from "@/table/selection";
 import { useKey } from "@/table/Suspended";
-import { useDropChannels } from "@/table/useDropChannels";
+import { type DropArea, useDropChannels } from "@/table/useDropChannels";
 import { Canvas } from "@/vis/canvas";
 
 const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
@@ -296,6 +296,15 @@ export const Table = ({
   };
   const dropChannels = useDropChannels({ onSelectionChange: focusSelection });
   const [enteredCell, setEnteredCell] = useState<string | null>(null);
+  const [area, setArea] = useState<DropArea>("rows");
+  // areaOf returns where a drop outside the cells goes: a new column when the pointer
+  // is further right of the table than below it, or else new rows.
+  const areaOf = ({ clientX, clientY }: React.DragEvent): DropArea => {
+    const b = tableElRef.current?.getBoundingClientRect();
+    if (b == null) return "rows";
+    const right = clientX - b.right;
+    return right > 0 && right > clientY - b.bottom ? "column" : "rows";
+  };
   const {
     "data-droppable": droppable,
     "data-drag-over": dragOver,
@@ -307,11 +316,15 @@ export const Table = ({
     canDrop: (props) => editable && Channel.canDropHaulItem(props),
     onDrop: ({ items, event }) => {
       const channels = Channel.filterHaulItems(items);
+      const cell = cellKeyOf(event?.target ?? null);
       dropChannels(
         channels.map((c) => c.key),
-        cellKeyOf(event?.target ?? null),
+        cell != null ? { cell } : event != null ? areaOf(event) : "rows",
       );
       return channels;
+    },
+    onDragOver: ({ event }) => {
+      if (event != null) setArea(areaOf(event));
     },
   });
   const handleDragEnter = (e: React.DragEvent): void => {
@@ -319,9 +332,12 @@ export const Table = ({
     onDragEnter(e);
   };
   // The cells show the light drop highlight, and only the cell under the drag shows
-  // the strong one. Outside the cells, a placeholder row shows where rows go.
+  // the strong one. Outside the cells, a placeholder row or column shows where the
+  // drop goes.
   const dragOverCell = dragOver === true ? enteredCell : null;
   const dragOverSurface = dragOver === true && enteredCell == null;
+  const dropRow = dragOverSurface && area === "rows";
+  const dropCol = dragOverSurface && area === "column";
 
   const selectedRows = fullySelectedRows(rows, selected);
   const selectedCols = fullySelectedCols(rows, columns, selected);
@@ -587,7 +603,8 @@ export const Table = ({
             CSS.B("table-frame"),
             CSS.editable(editable),
             (rowShifts != null || colShifts != null) && CSS.BM("table-frame", "moving"),
-            dragOverSurface && CSS.BM("table-frame", "drop-row"),
+            dropRow && CSS.BM("table-frame", "drop-row"),
+            dropCol && CSS.BM("table-frame", "drop-col"),
           )}
           style={frameStyle}
           onPointerDown={handlePointerDown}
@@ -669,7 +686,20 @@ export const Table = ({
               span={totalRow}
             />
           )}
-          {dragOverSurface && (
+          {dropCol && (
+            <div
+              className={CSS.BE("table-frame", "drop-col")}
+              data-droppable
+              data-drag-over
+              style={{
+                top: indicatorSize,
+                left: indicatorSize + totalCol,
+                width: columns.at(-1)?.size ?? BASE_COL_SIZE,
+                height: totalRow > 0 ? totalRow : BASE_ROW_SIZE,
+              }}
+            />
+          )}
+          {dropRow && (
             <div
               className={CSS.BE("table-frame", "drop-row")}
               data-droppable
