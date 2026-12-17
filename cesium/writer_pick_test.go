@@ -81,7 +81,8 @@ type refuseRootSyncFS struct {
 
 func (f refuseRootSyncFS) Sub(name string) (xfs.FS, error) {
 	sub, err := f.FS.Sub(name)
-	f.FS, f.sub = sub, true
+	// Open takes its root as the empty name, which is still the root.
+	f.FS, f.sub = sub, f.sub || name != ""
 	return f, err
 }
 
