@@ -491,11 +491,11 @@ describe("CounterRead range units", () => {
     });
 
   it.each([
-    ["ci_period", {}, "s"],
-    ["ci_frequency", { units: "Ticks" }, "ticks"],
-    ["ci_velocity_angular", { units: "Degrees/s" }, "°/s"],
-    ["ci_duty_cycle", {}, "Hz"],
-  ] as const)("should show a %s range in %s", async (type, overrides, units) => {
+    ["ci_period", "s", {}],
+    ["ci_frequency", "ticks", { units: "Ticks" }],
+    ["ci_velocity_angular", "°/s", { units: "Degrees/s" }],
+    ["ci_duty_cycle", "Hz", {}],
+  ] as const)("should show a %s range in %s", async (type, units, overrides) => {
     await renderCounterRead(
       createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
     );
