@@ -46,28 +46,27 @@ sha256() {
 
 GO_ROOT=$(native "$(go env GOROOT)")
 MODCACHE=$(native "$(go env GOMODCACHE)")
+MODCACHE=${MODCACHE%/}
 GO=go
 # Go refuses an overlay beneath GOMODCACHE, which holds the toolchain that Go downloads
 # when the installed one is older than go.mod. A link from outside GOMODCACHE gives that
 # toolchain another path. The path stays the same for each toolchain, so the build cache
 # keeps its links.
-case $GO_ROOT/ in
-    "$MODCACHE"/*)
-        LINK=$(posix "$(dirname "$MODCACHE")")/goroot/$(basename "$GO_ROOT")
-        if [ ! -e "$LINK" ]; then
-            mkdir -p "$(dirname "$LINK")"
-            if command -v cygpath > /dev/null; then
-                MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$LINK")" \
-                    "$(cygpath -w "$GO_ROOT")" > /dev/null || [ -e "$LINK" ]
-            else
-                ln -s "$GO_ROOT" "$LINK" || [ -e "$LINK" ]
-            fi
+if [ -n "$MODCACHE" ] && [[ $GO_ROOT/ == "$MODCACHE"/* ]]; then
+    LINK=$(posix "$(dirname "$MODCACHE")")/goroot/$(basename "$GO_ROOT")
+    if [ ! -e "$LINK" ]; then
+        mkdir -p "$(dirname "$LINK")"
+        if command -v cygpath > /dev/null; then
+            MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$LINK")" \
+                "$(cygpath -w "$GO_ROOT")" > /dev/null || [ -e "$LINK" ]
+        else
+            ln -s "$GO_ROOT" "$LINK" || [ -e "$LINK" ]
         fi
-        GO_ROOT=$(native "$LINK")
-        export GOROOT=$GO_ROOT GOTOOLCHAIN=local
-        GO=$LINK/bin/go
-        ;;
-esac
+    fi
+    GO_ROOT=$(native "$LINK")
+    export GOROOT=$GO_ROOT GOTOOLCHAIN=local
+    GO=$LINK/bin/go
+fi
 
 GOROOT_SRC=$GO_ROOT/src/crypto/tls/$NAME
 ORIGINAL=$(posix "$GOROOT_SRC")
