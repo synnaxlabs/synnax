@@ -264,11 +264,13 @@ class TestUp:
         assert "newer run" in result.stderr
         assert "docker pull --quiet image-a" not in host.docker()
 
-    def test_should_take_a_late_deploy_after_down(self, host: Host) -> None:
+    def test_should_skip_a_deploy_older_than_a_down(self, host: Host) -> None:
         host.ready()
-        assert host.run("up", "12", "image", "sample", "none", "200").returncode == 0
         assert host.run("down", "12").returncode == 0
-        assert host.run("up", "12", "image", "sample", "none", "100").returncode == 0
+        at = str(int(time.time()) - 60)
+        result = host.run("up", "12", "image", "sample", "none", at)
+        assert result.returncode != 0
+        assert "removed" in result.stderr
 
     def test_should_deploy_within_the_wait_of_ci(self, host: Host) -> None:
         host.ready()

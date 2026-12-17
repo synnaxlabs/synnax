@@ -15,8 +15,8 @@
 #                             Starts or replaces the Core for a pull request, runs
 #                             the sample image against it, and marks it as mark does.
 #                             It fails and changes nothing when <time> is more than
-#                             25 minutes old, or older than the <time> of an earlier
-#                             up for the pull request, since a newer run deployed.
+#                             25 minutes old, or older than the last up or down of
+#                             the pull request.
 #                             At the cap, it first removes a preview: ones not marked
 #                             human before ones marked human, and within each, the
 #                             one deployed or viewed longest ago. With a devices
@@ -362,8 +362,8 @@ prune_sims() {
 # command later, when a newer run may have deployed, so the late deploy does nothing.
 STALE_SECONDS=${PREVIEW_STALE_SECONDS:-1500}
 
-# Holds the <time> of the newest up for a pull request. An eviction keeps it, so a late
-# up cannot bring back an older image.
+# Holds the <time> of the newest up for a pull request, or the time of its down. An
+# eviction keeps it, so a late up cannot bring back an older image or a closed preview.
 deployed_file() { echo "$PREVIEW_SITES/pr-$1.deployed"; }
 
 up() {
@@ -374,7 +374,7 @@ up() {
         exit 1
     fi
     if ((at < $(cat "$(deployed_file "$pr")" 2> /dev/null || echo 0))); then
-        echo "the deploy is stale: a newer run deployed" >&2
+        echo "the deploy is stale: a newer run deployed or removed it" >&2
         exit 1
     fi
     echo "$at" > "$(deployed_file "$pr")"
@@ -464,7 +464,7 @@ remove() {
 down() {
     check_pr "$1"
     remove "$1"
-    rm -f "$(deployed_file "$1")"
+    date +%s > "$(deployed_file "$1")"
     prune_sims
     prune_images
 }
