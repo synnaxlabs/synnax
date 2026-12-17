@@ -399,12 +399,13 @@ var _ = Describe("Conversion on the pointer log", func() {
 		for _, err := range reported {
 			Expect(err).ToNot(MatchError(os.ErrNotExist))
 		}
-		// The repair cuts stamps 5 to 8 out of the one converted pointer of each key.
+		// No replayed Commit gave late and the clock samples together, so the repair
+		// cuts late alone.
 		Expect(bytesOf(ctx, recovered, []cesium.ChannelKey{idx, data, text, late})).
 			To(Equal(map[cesium.ChannelKey][]byte{
-				idx:  telem.NewSeries(slices.Delete(stamps, 4, 8)).Data,
-				data: telem.NewSeries(slices.Delete(values, 4, 8)).Data,
-				text: telem.NewSeries(slices.Delete(words, 4, 8)).Data,
+				idx:  telem.NewSeries(stamps).Data,
+				data: telem.NewSeries(values).Data,
+				text: telem.NewSeries(words).Data,
 				late: {},
 			}))
 	})
