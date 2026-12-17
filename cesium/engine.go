@@ -191,6 +191,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		Executor:   e.exec,
 		OnHead:     e.onHead,
 		OnDead:     e.pushDead,
+		Preload:    e.preload,
 		Bounds:     state.Bounds{Length: int64(o.fileSize)},
 		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
 		After:      e.drained,

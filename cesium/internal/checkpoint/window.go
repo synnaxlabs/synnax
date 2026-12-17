@@ -260,7 +260,7 @@ func (c *Cache) liveRecords(
 	ch *state.Channel,
 ) (*state.Channel, error) {
 	p, dead := o.parts[i], o.heads[i].Dead
-	e, err := c.records(p.ID, ch.Key)
+	e, _, err := c.records(p.ID, ch.Key, false)
 	if err != nil {
 		return nil, err
 	}
