@@ -11,14 +11,13 @@ import "@/feature/shell/Shell.css";
 
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Nebula } from "@synnaxlabs/lyra/nebula";
-import type { CSSProperties, ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Nav, type NavProps } from "@/feature/shell/Nav";
 import { CSS } from "@/platform/css";
 
 export interface FrameProps extends NavProps {
   className?: string;
-  style?: CSSProperties;
   children: ReactNode;
 }
 
@@ -26,13 +25,8 @@ export interface FrameProps extends NavProps {
  * Full-window shell for pre-workspace surfaces: window chrome, halftone nebula,
  * and the centered card that hosts the surface's content.
  */
-export const Frame = ({
-  className,
-  style,
-  children,
-  ...rest
-}: FrameProps): ReactElement => (
-  <Flex.Box y full empty className={CSS.cls(CSS.B("shell"), className)} style={style}>
+export const Frame = ({ className, children, ...rest }: FrameProps): ReactElement => (
+  <Flex.Box y full empty className={CSS.cls(CSS.B("shell"), className)}>
     <Nav {...rest} />
     <Flex.Box
       y
@@ -62,13 +56,8 @@ export const Frame = ({
 export interface PageProps extends FrameProps {}
 
 /** Full-window shell whose content fills the window below the nav. */
-export const Page = ({
-  className,
-  style,
-  children,
-  ...rest
-}: PageProps): ReactElement => (
-  <Flex.Box y full empty className={CSS.cls(CSS.B("shell"), className)} style={style}>
+export const Page = ({ className, children, ...rest }: PageProps): ReactElement => (
+  <Flex.Box y full empty className={CSS.cls(CSS.B("shell"), className)}>
     <Nav {...rest} />
     <Flex.Box
       y

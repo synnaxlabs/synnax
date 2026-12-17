@@ -14,7 +14,6 @@ import {
   SessionEndedError,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -34,11 +33,13 @@ import { createSessionConsoleWrapper, renderWithStatus } from "@/testutil";
 const CORE = createCore("alpha", { name: "Alpha", port: 9098 });
 
 const ENDED = "Your session ended. Log in again.";
-// long enough to wrap the note onto more lines and grow the card
-const LONG_REFUSAL = Array.from(
-  { length: 3 },
-  () => "The authentication service refused the login for a reason it did not give.",
-).join(" ");
+// as long as the longest note the Console writes: why the CNSA 2.0 proxy did not start
+const LONGEST_NOTE =
+  "The Console's CNSA 2.0 proxy did not start. The CA file " +
+  "/home/operator/.config/synnax/certificates/ca-bundle.pem, which " +
+  "SYNNAX_CLIENT_CA_CERT names, does not exist. Restart the Console after you fix it.";
+const TWO_LINE_NOTE = "This user already has a password. Log in with it instead.";
+const CARD_HEIGHT = 740;
 
 const PROVIDERS: auth.OIDCLogin[] = Array.from({ length: 10 }, (_, i) => ({
   provider: `idp-${i}`,
@@ -77,17 +78,10 @@ const formOf = (el: HTMLElement): HTMLElement => {
 const scrolls = (el: HTMLElement): boolean =>
   getComputedStyle(el).overflowY !== "hidden" && el.scrollHeight > el.clientHeight;
 
-/** Records each frame in which the login form shows a scrollbar, until stopped. */
-const watchScrollbars = (): { frames: number[]; stop: () => void } => {
-  const frames: number[] = [];
-  let running = true;
-  const sample = (time: number): void => {
-    const form = document.querySelector<HTMLElement>(".console-login__form");
-    if (form != null && scrolls(form)) frames.push(time);
-    if (running) requestAnimationFrame(sample);
-  };
-  requestAnimationFrame(sample);
-  return { frames, stop: () => (running = false) };
+const cardHeight = (): number => {
+  const card = document.querySelector(".console-shell__card");
+  assert(card != null);
+  return card.getBoundingClientRect().height;
 };
 
 const buttonOf = (text: string): HTMLElement => {
@@ -138,7 +132,7 @@ describe("auth/Login", () => {
     await screen.findByText("Log in with idp-9");
     const last = buttonOf("Log in with idp-9");
     const list = scrollParent(last);
-    const card = formOf(list);
+    const card = scrollParent(list);
     // the card grows to fit the form and the window, over a short transition
     await vi.waitFor(() => expect(card.scrollHeight).toBe(card.clientHeight));
     const bottom = (el: HTMLElement): number => el.getBoundingClientRect().bottom;
@@ -175,65 +169,59 @@ describe("auth/Login", () => {
         },
       );
       const form = formOf(await screen.findByText(ENDED));
-      // the card changes size over a short transition
-      const settled = async (): Promise<void> => {
-        let last = -1;
-        await vi.waitFor(() => {
-          const height = form.getBoundingClientRect().height;
-          const changed = height !== last;
-          last = height;
-          if (changed) throw new Error("the card is still changing size");
-        });
+      const showNote = async (message: string): Promise<void> => {
+        setStatus(rejected(new AuthError(message)));
+        await screen.findByText(message);
       };
-      await settled();
-      return { form, settled, setStatus };
+      return { form, showNote };
     };
 
-    const fits = (form: HTMLElement): void =>
-      expect(form.scrollHeight).toBe(form.clientHeight);
-
-    it("should fit the card to the form in a normal window", async () => {
+    it("should give the card one height in every state", async () => {
       await page.viewport(1280, 800);
-      const { form } = await renderEnded();
-      fits(form);
-    });
-
-    it("should fit the card to the providers and the invite code", async () => {
-      await page.viewport(1280, 800);
-      const { form, settled } = await renderEnded(PROVIDERS.slice(0, 2));
+      const { showNote } = await renderEnded(PROVIDERS.slice(0, 2));
       await screen.findByText("Log in with idp-1");
-      await settled();
-      fits(form);
+      const heights = [cardHeight()];
+      await showNote(LONGEST_NOTE);
+      heights.push(cardHeight());
       fireEvent.click(buttonOf("I have an invite code"));
       await screen.findByText("Choose a username and password");
-      await settled();
-      fits(form);
+      heights.push(cardHeight());
+      // the back button leaves the invite code, then the login
+      const back = (): void => {
+        const button = document.querySelector<HTMLElement>(".console-login__back");
+        assert(button != null);
+        fireEvent.click(button);
+      };
+      back();
+      await screen.findByText("I have an invite code");
+      back();
+      await screen.findByText(CORE.name);
+      heights.push(cardHeight());
+      expect(heights).toEqual(heights.map(() => CARD_HEIGHT));
     });
 
-    it("should scroll the form of a window too short for it", async () => {
+    it("should show the longest note with no scrollbar", async () => {
+      await page.viewport(1280, 800);
+      const { form, showNote } = await renderEnded();
+      await showNote(LONGEST_NOTE);
+      expect(scrolls(form)).toBe(false);
+    });
+
+    it("should fit an invite code, providers, and a two-line note", async () => {
+      await page.viewport(1280, 800);
+      const { form, showNote } = await renderEnded(PROVIDERS);
+      await screen.findByText("Log in with idp-1");
+      fireEvent.click(buttonOf("I have an invite code"));
+      await screen.findByText("Choose a username and password");
+      await showNote(TWO_LINE_NOTE);
+      expect(scrolls(form)).toBe(false);
+    });
+
+    it("should scroll the form of a window too short for the card", async () => {
       await page.viewport(1280, 480);
       const { form } = await renderEnded();
       expect(scrolls(form)).toBe(true);
-      // the card is the form's parent
-      const card = form.parentElement;
-      assert(card != null);
-      expect(card.getBoundingClientRect().height).toBeLessThan(window.innerHeight);
-    });
-
-    it("should show no scrollbar while it loads or a note grows", async () => {
-      await page.viewport(1280, 800);
-      await withMotionAsync(async () => {
-        const watch = watchScrollbars();
-        onTestFinished(watch.stop);
-        const { form, settled, setStatus } = await renderEnded();
-        const before = form.getBoundingClientRect().height;
-        setStatus(rejected(new AuthError(LONG_REFUSAL)));
-        await screen.findByText(LONG_REFUSAL);
-        await settled();
-        watch.stop();
-        expect(form.getBoundingClientRect().height).toBeGreaterThan(before);
-        expect(watch.frames).toEqual([]);
-      });
+      expect(cardHeight()).toBeLessThan(window.innerHeight);
     });
   });
 });

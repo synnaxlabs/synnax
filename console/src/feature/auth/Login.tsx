@@ -24,7 +24,6 @@ import {
   ValidationError,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import type { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -37,10 +36,8 @@ import { Credential, Synnax } from "@synnaxlabs/pluto";
 import { deep, errors } from "@synnaxlabs/x";
 import {
   type ReactElement,
-  type RefObject,
   type SubmitEvent,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -115,55 +112,6 @@ const FAILURE_MESSAGES: Record<Core.Purpose, string> = {
   login: "Failed to log in",
   link: "Failed to link account",
   invite: "Failed to redeem invite code",
-};
-
-interface Fit {
-  formRef: RefObject<HTMLDivElement | null>;
-  contentRef: RefObject<HTMLDivElement | null>;
-  /** The content's height in pixels. */
-  height: number;
-  /** Whether the content is taller than the form can grow. */
-  scrolls: boolean;
-  /** Whether a change of height animates. */
-  animated: boolean;
-}
-
-/**
- * Measures the login content before each step paints, and again on each resize. The
- * first height applies at once, so the first frame has no scrollbar.
- */
-const useFit = (step: Step): Fit => {
-  const formRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(0);
-  const [scrolls, setScrolls] = useState(false);
-  const [animated, setAnimated] = useState(false);
-  useLayoutEffect(() => {
-    const form = formRef.current;
-    const content = contentRef.current;
-    if (form == null || content == null) return;
-    const measure = (): void => {
-      const { paddingTop, paddingBottom, maxHeight } = getComputedStyle(form);
-      const next = content.getBoundingClientRect().height;
-      const padding = parseFloat(paddingTop) + parseFloat(paddingBottom);
-      setHeight(next);
-      setScrolls(next + padding > parseFloat(maxHeight));
-    };
-    measure();
-    // the form resizes with the window, which moves its largest height
-    const observer = new ResizeObserver(measure);
-    observer.observe(content);
-    observer.observe(form);
-    return () => observer.disconnect();
-  }, [step]);
-  useEffect(() => {
-    // the second frame, so the first one computes the first height without motion
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setAnimated(true));
-    });
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  return { formRef, contentRef, height, scrolls, animated };
 };
 
 type ProviderCore = Parameters<typeof Core.logInDesktop>[0];
@@ -373,16 +321,6 @@ export const Login = (): ReactElement => {
         ? undefined
         : noticeOf(status);
   const passwordFormRef = useRef<HTMLFormElement>(null);
-  const {
-    formRef,
-    contentRef,
-    height: contentHeight,
-    scrolls,
-    animated,
-  } = useFit(step);
-  const frameStyle: PCSS.VarProperties = {
-    "--console-login-content-height": `${contentHeight}px`,
-  };
   const providersRef = useRef<HTMLDivElement>(null);
   // a retry that succeeds unmounts the focused Try again button
   const retried = useRef(false);
@@ -635,12 +573,7 @@ export const Login = (): ReactElement => {
   );
   return (
     <Shell.Frame
-      className={CSS.cls(
-        CSS.B("login"),
-        CSS.M(`step-${step}`),
-        !animated && CSS.M("still"),
-      )}
-      style={frameStyle}
+      className={CSS.cls(CSS.B("login"), CSS.M(`step-${step}`))}
       connection={step === "login" ? target : undefined}
     >
       {step === "cores" ? (
@@ -650,12 +583,7 @@ export const Login = (): ReactElement => {
           onChange={handleSelectedCoreChange}
         />
       ) : (
-        <Flex.Box
-          ref={formRef}
-          y
-          className={CSS.cls(CSS.BE("login", "form"), scrolls && CSS.M("scrolls"))}
-          grow
-        >
+        <Flex.Box y gap="huge" className={CSS.BE("login", "form")} grow>
           {/* a Core that serves the page has no Core list to go back to */}
           {(servingCore == null || inviteShown) && (
             <Button.Button
@@ -669,9 +597,10 @@ export const Login = (): ReactElement => {
           )}
           <Form.Form<typeof credentialsZ> {...methods}>
             <Flex.Box
-              ref={contentRef}
               y
               align="center"
+              justify="center"
+              grow
               gap="huge"
               className={CSS.BE("login", "content")}
             >
