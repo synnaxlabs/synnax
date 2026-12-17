@@ -37,7 +37,7 @@ func clientPatterns() []string {
 	rule := regexp.MustCompile(`@(?:ts|py) validate\s+pattern\s+("(?:[^"\\]|\\.)*")`)
 	matches := rule.FindAllSubmatch(schema, -1)
 	Expect(matches).To(HaveLen(2))
-	var patterns []string
+	patterns := make([]string, 0, len(matches))
 	for _, m := range matches {
 		patterns = append(patterns, MustSucceed(strconv.Unquote(string(m[1]))))
 	}
