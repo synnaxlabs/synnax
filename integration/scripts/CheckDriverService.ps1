@@ -77,7 +77,7 @@ try {
     if (-not (Test-Path $installed)) { Fail "install did not copy the binary to $installed" }
 
     Write-Host "Logging in..."
-    $answers = "localhost`r`n$port`r`nn`r`nsynnax`r`nsynnax-test-password`r`n"
+    $answers = "localhost`r`n$port`r`ny`r`nsynnax`r`nsynnax-test-password`r`n"
     Set-Content -Path "$work\login-answers.txt" -Value $answers -Encoding ASCII -NoNewline
     $r = Invoke-Driver $installed "login < `"$work\login-answers.txt`""
     if ($r.Code -ne 0) { Write-Host $r.Out; Fail "login failed" }

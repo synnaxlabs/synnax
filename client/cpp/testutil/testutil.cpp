@@ -29,6 +29,7 @@ synnax::Config test_client_config() {
     cfg.password = "synnax-test-password";
     cfg.host = env.field("host", cfg.host);
     cfg.port = env.field("port", cfg.port);
+    cfg.insecure = true;
     if (const auto err = env.error()) throw std::runtime_error(err.message());
     return cfg;
 }
