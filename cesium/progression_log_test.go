@@ -72,6 +72,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 			FS:      mem,
 			counted: strconv.FormatUint(uint64(idx), 10),
 			reads:   &atomic.Int64{},
+			creates: &atomic.Int64{},
 		}
 	})
 	JustBeforeEach(func(ctx SpecContext) {
@@ -313,16 +314,24 @@ var _ = Describe("Progressions on the pointer log", func() {
 		Expect(reported()).To(BeEmpty())
 	})
 
-	It("Should free the dead half of an irregular clock with a version 1 copy", func(
-		ctx SpecContext,
-	) {
+	// writeHalf writes the stamps of irregular, deletes the middle half of them from
+	// both channels, and seals their segments. It returns the stamps. The delete comes
+	// before the seal, so no try sees the whole clock.
+	writeHalf := func(ctx context.Context) []telem.TimeStamp {
+		GinkgoHelper()
 		stamps := irregular()
-		// A delete before the seal lets no try see the whole clock first.
 		fill(ctx, stamps, 1_000)
 		dead := stamps[10_000].Range(stamps[30_000])
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, dead)).
 			To(Succeed())
 		seal(ctx, stamps)
+		return stamps
+	}
+
+	It("Should free the dead half of an irregular clock with a version 1 copy", func(
+		ctx SpecContext,
+	) {
+		writeHalf(ctx)
 		s1, v1, a1 := read(ctx, telem.TimeRangeMax)
 		Expect(v1).To(HaveLen(20_000 + 1))
 		Eventually(files(idx)).Should(ConsistOf(int64(196_620), int64(8)),
@@ -338,4 +347,30 @@ var _ = Describe("Progressions on the pointer log", func() {
 		Expect(a).To(Equal(a1))
 		Expect(reported()).To(BeEmpty())
 	})
+
+	It(
+		"Should try the version 1 copy of an irregular clock once, and never again",
+		func(
+			ctx SpecContext,
+		) {
+			stamps := writeHalf(ctx)
+			kept := ConsistOf(int64(196_620), int64(8))
+			Eventually(files(idx)).Should(kept)
+			// The signal of a small delete starts a pass that tries the copy. The
+			// writers created 2 files, and the compactor a try, the copy, and a try of
+			// the copy.
+			deleteData(ctx, stamps[0].Range(stamps[10]))
+			Eventually(fs.creates.Load).Should(BeEquivalentTo(5))
+			Eventually(files(idx)).Should(kept, "the last try left no file")
+			reopen(ctx)
+			// The second pass starts after the first one ends, with any try in it.
+			deleteData(ctx, stamps[10].Range(stamps[5_000]))
+			Eventually(files(data)).Should(ContainElement(int64(131_080)))
+			deleteData(ctx, stamps[5_000].Range(stamps[39_000]))
+			Eventually(files(data)).Should(ContainElement(int64(65_540)))
+			Expect(fs.creates.Load()).To(BeEquivalentTo(5))
+			Expect(files(idx)()).To(kept)
+			Expect(reported()).To(BeEmpty())
+		},
+	)
 })
