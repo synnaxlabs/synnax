@@ -103,8 +103,9 @@ class Client:
         :raises AccessDenied: if the caller may not create and update the subject.
         :raises NotFoundError: if the subject does not exist.
         :raises ValidationError: if the password is empty.
-        :raises pydantic.ValidationError: if the username is empty, has more than 64
-            characters, or has a space, control character, or invisible character.
+        :raises ValidationError: if the username breaks the username rule of the Core.
+        :raises pydantic.ValidationError: if the username is empty or has more than 64
+            characters.
         """
         self._client.send(
             _CREATE_ENDPOINT,

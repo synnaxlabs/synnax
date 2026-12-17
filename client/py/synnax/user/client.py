@@ -102,8 +102,9 @@ class Client:
         :raises NotFoundError: if the user has no password.
         :raises AuthError: if another user holds the username.
         :raises AccessDenied: if the caller may not retrieve or update the user.
-        :raises pydantic.ValidationError: if the username is empty, has more than 64
-            characters, or has a space, control character, or invisible character.
+        :raises ValidationError: if the username breaks the username rule of the Core.
+        :raises pydantic.ValidationError: if the username is empty or has more than 64
+            characters.
         """
         passwords = self._auth.passwords.retrieve(subjects=[resource_id(key)])
         if len(passwords) == 0:
