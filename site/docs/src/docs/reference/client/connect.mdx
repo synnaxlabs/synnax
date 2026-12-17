@@ -126,7 +126,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
 )
 ```
 
@@ -145,7 +145,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
 });
 await client.connect();
 ```
@@ -547,7 +547,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
 )
 ```
 
@@ -562,7 +562,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
     ca_cert="/path/to/ca.crt",
 )
 ```
@@ -583,7 +583,7 @@ client = sy.Synnax(
     host="localhost",
     port=9090,
     username="synnax",
-    password="secret",
+    password="your-password",
     insecure=True,
 )
 ```
@@ -597,7 +597,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
 });
 ```
 
@@ -608,7 +608,7 @@ const client = new Synnax({
   host: "localhost",
   port: 9090,
   username: "synnax",
-  password: "secret",
+  password: "your-password",
   insecure: true,
 });
 ```
@@ -623,7 +623,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
   caCert: readFileSync("/path/to/ca.crt", "utf8"),
 });
 ```
