@@ -10,6 +10,7 @@
 package ni_test
 
 import (
+	"maps"
 	"math"
 	"uuid"
 
@@ -598,6 +599,80 @@ var _ = Describe("Service", func() {
 			10.0,
 			2e9,
 			"stream_rate: must be less than or equal to 1e+09",
+		),
+		Entry(
+			"too many samples per read",
+			1e17,
+			1.0,
+			"sample_rate: must be at most 100000000 times the stream rate",
+		),
+	)
+
+	It("Should bound the samples in one read across the channels", func(
+		ctx SpecContext,
+	) {
+		cfg := func(n int) msgpack.EncodedJSON {
+			channels := make([]any, n)
+			for i := range channels {
+				channels[i] = map[string]any{"type": "ai_voltage", "port": i}
+			}
+			return msgpack.EncodedJSON{
+				"sample_rate": 6e7,
+				"stream_rate": 1.0,
+				"channels":    channels,
+			}
+		}
+		Expect(svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", cfg(1))).
+			Error().ToNot(HaveOccurred())
+		Expect(svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", cfg(2))).
+			Error().To(MatchError(ContainSubstring(
+			"sample_rate: must be at most 100000000 times the stream rate, " +
+				"divided by the number of channels",
+		)))
+	})
+
+	DescribeTable("Should leave disabled channels out of the read-size bound",
+		func(ctx SpecContext, disabledType string) {
+			cfg := msgpack.EncodedJSON{
+				"sample_rate": 6e7,
+				"stream_rate": 1.0,
+				"channels": []any{
+					map[string]any{"type": "ai_voltage", "port": 0},
+					map[string]any{"type": disabledType, "port": 1, "disabled": true},
+				},
+			}
+			Expect(svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", cfg)).
+				Error().ToNot(HaveOccurred())
+		},
+		Entry("a variant with a base", "ai_voltage"),
+		Entry("the built-in temperature variant", "ai_temp_builtin"),
+	)
+
+	DescribeTable("Should leave disabled counter and digital channels out of the "+
+		"read-size bound",
+		func(ctx SpecContext, store func() config.Store, ch map[string]any) {
+			cfg := func(disabled bool) msgpack.EncodedJSON {
+				second := maps.Clone(ch)
+				second["port"], second["disabled"] = 1, disabled
+				return msgpack.EncodedJSON{
+					"sample_rate": 6e7,
+					"stream_rate": 1.0,
+					"channels":    []any{ch, second},
+				}
+			}
+			Expect(store().Prepare(ctx, db, uuid.New(), "", cfg(false))).
+				Error().To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
+			MustSucceed(store().Prepare(ctx, db, uuid.New(), "", cfg(true)))
+		},
+		Entry("counter read",
+			func() config.Store { return svc.CounterRead },
+			map[string]any{"type": "ci_frequency", "port": 0},
+		),
+		Entry("digital read",
+			func() config.Store { return svc.DigitalRead },
+			map[string]any{"port": 0, "line": 0},
 		),
 	)
 

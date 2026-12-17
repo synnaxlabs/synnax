@@ -16,6 +16,7 @@ import {
   map,
   record,
   scheduler,
+  sleep,
   state,
   TimeSpan,
   TimeStamp,
@@ -31,6 +32,7 @@ import {
 import { Deleted } from "@/query/deleted";
 import type { LookupIndex } from "@/query/indexes";
 import { isOffline } from "@/query/offline";
+import { Retries } from "@/query/retry";
 import type { Listener } from "@/query/streamer";
 
 /**
@@ -1226,7 +1228,8 @@ export class Table<
 
   /**
    * Fetches the keys again in the background, as {@link reconcile} does for every key.
-   * Reports a failure other than a lost connection to the table's error sink.
+   * Retries a failure other than a lost connection with growing delay, and reports it
+   * to the table's error sink when the retries run out.
    */
   refetch(keys: Key[]): void {
     this.refetchKeys(keys, false);
@@ -1234,7 +1237,14 @@ export class Table<
 
   // With reconcile, the fetch is the repair of keys whose last fetch spanned a
   // reconcile, so it reports skips as a reconcile does.
-  private refetchKeys(keys: Key[], reconcile: boolean): void {
+  private refetchKeys(
+    keys: Key[],
+    reconcile: boolean,
+    retries: { count: Retries; resetSeq: number } = {
+      count: new Retries(),
+      resetSeq: this.resetSeq,
+    },
+  ): void {
     const { fetchBatcher } = this;
     if (fetchBatcher == null || keys.length === 0) return;
     const fetch = async (keys: Key[]) => {
@@ -1242,13 +1252,21 @@ export class Table<
       return await fetchBatcher.enqueue(keys);
     };
     const reconciles = this.reconciles;
+    // A reset discards the keys, and a closed table fetches nothing.
+    const discarded = () => this.closed || this.resetSeq !== retries.resetSeq;
     this.refresh(keys, fetch, { changed: true, reconcile })
       .then(() => {
         if (this.reconciles !== reconciles) this.refetchKeys(keys, true);
       })
-      .catch((exc: unknown) => {
+      .catch(async (exc: unknown) => {
         // The reconcile after the next reconnect fetches them.
-        if (isOffline(exc)) return;
+        if (isOffline(exc) || discarded()) return;
+        const wait = retries.count.fail();
+        if (wait != null) {
+          await sleep.sleep(wait);
+          if (discarded()) return;
+          return this.refetchKeys(keys, reconcile, retries);
+        }
         this.onError(new InternalError("cacheRefresh", { cause: exc }));
       });
   }

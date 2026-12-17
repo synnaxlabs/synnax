@@ -218,10 +218,13 @@ const LINE = {
    * top nozzle, with the pipe meeting it at the center of the flange's seam. Its horn
    * hangs in the pipe.
    */
-  level: (a) => {
+  level: (a, px) => {
     const flange = Part.shapesOf("flange", a);
     const mouth = 14;
-    const horn = `M-1.8 3L1.8 3L${n(a - 2.2)} ${mouth}H${n(-a + 2.2)}Z`;
+    const bore = a - Tube.WALL / px;
+    const neck = Math.min(1.8, bore);
+    const lip = bore - 0.7 / px;
+    const horn = `M${n(-neck)} 3L${n(neck)} 3L${n(lip)} ${mouth}H${n(-lip)}Z`;
     return {
       shapes:
         Sketch.group(' transform="rotate(90)"', flange.shapes) +
@@ -921,7 +924,7 @@ export const drawOnLine = (
   scale?: number,
   depth?: number,
 ): schematic.symbol.Spec => {
-  const px = kind === "level" ? 1 : Primitive.resolveScale(scale);
+  const px = Primitive.resolveScale(scale);
   const sketch = LINE[kind](tube / (2 * px), px, depth);
   return build(Sketch.layoutOnLine(sketch, ports, MARGIN), sketch.shapes, behavior);
 };
