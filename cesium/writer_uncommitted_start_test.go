@@ -162,9 +162,11 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 			MatchError(ErrFault),
 			MatchError(ContainSubstring("did not commit")),
 		)))
+		stamp(ctx, clock, 12, 13)
 		mustCommit(ctx, clock)
+		mustCommit(ctx, w)
 		closeAll(ctx, clock, w)
-		series := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(10, 12), d)).Get(d)
+		series := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(10, 14), d)).Get(d)
 		Expect(series.Series).To(BeEmpty())
 	})
 })
