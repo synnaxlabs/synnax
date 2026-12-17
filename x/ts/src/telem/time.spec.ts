@@ -179,6 +179,33 @@ describe("TimeStamp", () => {
     );
   });
 
+  describe("construct from a string of digits", () => {
+    it("should read the digits as nanoseconds", () => {
+      expect(new TimeStamp("1781000060000000003").valueOf()).toEqual(
+        1781000060000000003n,
+      );
+    });
+
+    it("should read a negative string of digits as nanoseconds", () => {
+      expect(new TimeStamp("-5").valueOf()).toEqual(-5n);
+    });
+
+    it("should read the same value as the schema", () => {
+      const text = "1781000060000000003";
+      expect(new TimeStamp(text)).toEqual(TimeStamp.z.parse(text));
+    });
+
+    it("should still parse a date string as a date", () => {
+      expect(new TimeStamp("2021-01-01T12:30:00Z").valueOf()).toEqual(
+        1609504200000000000n,
+      );
+    });
+
+    it("should still throw for digits with a sign but no digits", () => {
+      expect(() => new TimeStamp("-")).toThrow('unable to parse "-" as a timestamp');
+    });
+  });
+
   describe("datetime-local format parsing", () => {
     test("should parse as UTC by default", () => {
       const ts = new TimeStamp("2025-11-03T17:44:45.500");

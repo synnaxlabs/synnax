@@ -27,6 +27,7 @@ const SIMPLE_DAYS_IN_MONTH = 30;
 export type TimeSpanStringFormat = "full" | "semantic";
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const NANOSECONDS_RE = /^-?\d+$/;
 const TIME_OF_DAY_RE = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?\s*(am|pm)?$/i;
 const ISO_ZONE_RE = /^\d{4}-\d{2}-\d{2}[T ].*(Z|[+-]\d{2}:?\d{2})$/;
 // toPreciseString separates the fraction's digit groups with spaces.
@@ -79,7 +80,8 @@ const remainder = <T extends TimeStamp | TimeSpan>(
  *
  * @param value - nanoseconds since the Unix epoch, a Date, a `[year, month, day]`
  * {@link DateComponents} triple (midnight UTC, whatever the timeZone; add a TimeSpan
- * for finer resolution), or a string that {@link TimeStamp.parse} reads.
+ * for finer resolution), a string of digits in nanoseconds, or a string that
+ * {@link TimeStamp.parse} reads.
  * @param timeZone - "UTC" or "local", the zone of a string that names none. Ignored for
  * every other value.
  * @throws {Error} if the value is a string that {@link TimeStamp.parse} cannot read.
@@ -88,6 +90,7 @@ const remainder = <T extends TimeStamp | TimeSpan>(
  * @example ts = new TimeStamp([2021, 1, 1]) // 1/1/2021 midnight UTC
  * @example ts = new TimeStamp([2021, 1, 1]).add(TimeSpan.HOUR) // 1/1/2021 1am UTC
  * @example ts = new TimeStamp("2021-01-01T12:30:00Z") // 1/1/2021 12:30pm UTC
+ * @example ts = new TimeStamp("1609504200000000000") // 1/1/2021 12:30pm UTC
  */
 export class TimeStamp
   extends ValueExtension<bigint>
@@ -102,6 +105,8 @@ export class TimeStamp
     // Hot paths pass a bigint or a TimeStamp, so they skip the parsing checks.
     if (typeof value === "bigint") super(value);
     else if (value instanceof TimeStamp) super(value.valueOf());
+    else if (typeof value === "string" && NANOSECONDS_RE.test(value))
+      super(BigInt(value));
     else if (typeof value === "string") {
       const parsed = TimeStamp.parse(value, timeZone);
       if (parsed == null) throw new Error(`unable to parse "${value}" as a timestamp`);
