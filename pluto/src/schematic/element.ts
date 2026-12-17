@@ -13,6 +13,7 @@ import type { color } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
+import { DIMENSION_KEYS, DIMENSIONS, scalable } from "@/schematic/node/builtins";
 import type { Properties } from "@/vis/properties";
 
 export const elementConfigZ = schematic.elementConfigZ;
@@ -78,6 +79,31 @@ export interface TabFields {
   own: readonly ConfigField[];
 }
 
+/** The schema is shared across symbols. Paste only fields the drawing uses. */
+export const takesStyle = (
+  config: ElementConfig,
+  field: ConfigField,
+  fitted = false,
+): boolean => {
+  if (field === "scale" && config.variant === "symbol") return scalable(config, fitted);
+  if (field === "jacketCoverage")
+    return config.variant === "tank" && config.jacketCoverage != null;
+  if (config.variant === "tank" && config.jacketCoverage != null)
+    return (
+      field !== "shape" &&
+      field !== "heads" &&
+      field !== "supports" &&
+      field !== "borderRadius"
+    );
+  const dimension = DIMENSION_KEYS.find((key) => key === field);
+  return (
+    dimension == null ||
+    (config.variant === "symbol" &&
+      config.spec.type === "builtin" &&
+      DIMENSIONS[dimension](config.spec.name))
+  );
+};
+
 /**
  * The fields of the Properties tabs that edit an element's config. The Label tab edits
  * the fields inside label, so it has none here. A tab's fields include the ones that
@@ -86,10 +112,15 @@ export interface TabFields {
  */
 export const TAB_FIELDS = {
   style: {
-    shared: [...COLOR_FIELDS, "strokeWidth"],
+    shared: [...COLOR_FIELDS, "strokeWidth", "ends"],
     own: [
       "scale",
+      ...DIMENSION_KEYS,
+      "jacketCoverage",
       "borderRadius",
+      "shape",
+      "heads",
+      "supports",
       "level",
       "size",
       "barWidth",

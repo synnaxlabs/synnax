@@ -18,7 +18,7 @@ import "x/go/filter/pb/filter.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/can/bus/pb";
 
-// Backend is the driver library that the Driver reaches a CAN bus through.
+// Backend is the driver library that the Driver opens a CAN adapter through.
 enum Backend {
   BACKEND_UNSPECIFIED = 0;
   BACKEND_SOCKETCAN = 1;
@@ -36,33 +36,30 @@ message StatusDetails {
   uint32 rack = 1;
   // bus is the key of the bus.
   string bus = 2;
-  // connected is true when a task on the bus holds its interface open.
+  // connected is true when a task on the bus holds its adapter open.
   bool connected = 3;
 }
 
-// Bus is a CAN bus that a rack's Driver reaches through a network interface.
+// Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
 message Bus {
-  reserved 9, 10;
+  reserved 8, 9;
   // key uniquely identifies the bus.
   string key = 1;
   // rack is the key of the rack whose Driver opens the bus.
   uint32 rack = 2;
   // name is a human-readable name for the bus.
   string name = 3;
-  // backend is the driver library that the Driver reaches the bus through.
-  Backend backend = 4;
-  // interface is the name of the network interface that the Driver opens to reach the
-  // bus, such as can0.
-  string interface = 5;
+  // adapter is the CAN adapter that the Driver opens to reach the bus.
+  Adapter adapter = 4;
   // bitrate is the nominal bitrate of the bus, in bits/s.
-  uint32 bitrate = 6;
+  uint32 bitrate = 5;
   // fd configures CAN FD. Absent when the bus carries only classic frames.
-  optional FD fd = 7;
+  optional FD fd = 6;
   // listen_only is true when the Driver never sends or acknowledges a frame on the bus.
   // Only read tasks can use the bus.
-  bool listen_only = 8;
+  bool listen_only = 7;
   // status is the current status of the bus.
-  optional .service.status.pb.Status status = 11;
+  optional .service.status.pb.Status status = 10;
 }
 message WhereList {
   repeated Where values = 1;
@@ -106,4 +103,15 @@ message Where {
   optional .x.filter.pb.String name = 5;
   // rack selects by rack.
   optional RackKeySet rack = 6;
+}
+message AdapterSocketcanPayload {
+  // interface is the name of the network interface that the Driver opens, such as can0.
+  string interface = 1;
+}
+
+// Adapter is the CAN adapter that the Driver opens to reach a bus.
+message Adapter {
+  oneof variant {
+    AdapterSocketcanPayload socketcan = 1;
+  }
 }

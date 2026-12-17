@@ -34,7 +34,10 @@ Session struct {
     }
     hash               bytes           {
         @cpp omit
-        @doc value "is the SHA-256 hash of the secret in the session's token."
+        @doc value """
+            is the hash of the secret in the session's token: a tag byte and the SHA-384
+            hash, or the untagged SHA-256 hash that an earlier release stored.
+        """
         @go wire   omit
         @py omit
         @ts omit

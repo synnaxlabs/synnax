@@ -16,10 +16,15 @@
 #include <utility>
 #include <vector>
 
+#include "absl/log/log.h"
+
+#include "client/cpp/errors/errors.h"
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/tcp/server/server.h"
 #include "client/cpp/tcp/server/types.gen.h"
+#include "client/cpp/websocket/server/server.h"
+#include "client/cpp/websocket/server/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/task/status_cache.h"
@@ -55,7 +60,31 @@ x::errors::Error StatusCache::set(synnax::task::Status &status) {
     if (entry->dropped) return x::errors::NIL;
     entry->status = status;
     entry->status.details.cmd.clear();
-    return this->write(status);
+    const auto err = this->write(status);
+    if (!err)
+        entry->cut.clear();
+    else if (err.matches(x::errors::CANCELLED))
+        entry->cut.push_back(status);
+    return err;
+}
+
+void StatusCache::send_cut(const synnax::status::Client &client) {
+    std::vector<std::shared_ptr<Entry>> entries;
+    {
+        std::lock_guard lock{this->mu};
+        for (const auto &[_, entry]: this->entries)
+            entries.push_back(entry);
+    }
+    for (const auto &entry: entries) {
+        std::lock_guard lock{entry->mu};
+        if (entry->dropped) continue;
+        for (auto &status: std::exchange(entry->cut, {})) {
+            const auto err = client.set<synnax::task::StatusDetails>(status);
+            if (!err) continue;
+            LOG(WARNING) << "failed to write the last status of a task: " << err;
+            if (synnax::errors::classify(err) != synnax::errors::Kind::REJECTED) return;
+        }
+    }
 }
 
 x::errors::Error StatusCache::resend() {
@@ -75,7 +104,9 @@ x::errors::Error StatusCache::resend() {
         if (entry->dropped) continue;
         auto status = entry->status;
         status.time = x::telem::Timestamp::now();
-        if (const auto err = this->write(status); err && !first_err) first_err = err;
+        const auto err = this->write(status);
+        if (!err) entry->cut.clear();
+        if (err && !first_err) first_err = err;
     }
     return first_err;
 }
@@ -117,19 +148,6 @@ void StatusCache::claim(const synnax::task::Key &key) {
 }
 
 namespace {
-/// @returns the lookup of the name and rack of the legacy devices that devices reads.
-StatusOwnerLookup
-legacy_devices(std::shared_ptr<const synnax::device::Client> devices) {
-    return [devices = std::move(devices)](const std::vector<std::string> &keys) {
-        std::unordered_map<std::string, StatusOwner> found;
-        auto [devs, err] = devices->retrieve(keys);
-        if (err) return std::pair{found, err};
-        for (const auto &dev: devs)
-            found[dev.key] = StatusOwner{.name = dev.name, .rack = dev.rack};
-        return std::pair{found, x::errors::NIL};
-    };
-}
-
 /// @returns the lookup of the name and rack of the serial ports that ports reads. A key
 /// that is not a UUID names no port.
 StatusOwnerLookup
@@ -177,6 +195,30 @@ tcp_servers(std::shared_ptr<const synnax::tcp::server::Client> servers) {
         return std::pair{found, x::errors::NIL};
     };
 }
+
+/// @returns the lookup of the name and rack of the WebSocket servers that servers
+/// reads. A key that is not a UUID names no server.
+StatusOwnerLookup
+websocket_servers(std::shared_ptr<const synnax::websocket::server::Client> servers) {
+    return [servers = std::move(servers)](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, StatusOwner> found;
+        std::vector<synnax::websocket::server::Key> server_keys;
+        for (const auto &key: keys)
+            if (auto [server_key, err] = x::uuid::UUID::parse(key); !err)
+                server_keys.push_back(server_key);
+        if (server_keys.empty()) return std::pair{found, x::errors::NIL};
+        auto [found_servers, err] = servers->retrieve(
+            synnax::websocket::server::Where{.key = server_keys}
+        );
+        if (err) return std::pair{found, err};
+        for (const auto &server: found_servers)
+            found[server.key.to_string()] = StatusOwner{
+                .name = server.name,
+                .rack = server.rack,
+            };
+        return std::pair{found, x::errors::NIL};
+    };
+}
 }
 
 DeviceStatusCache::DeviceStatusCache(
@@ -187,28 +229,12 @@ DeviceStatusCache::DeviceStatusCache(
     statuses(std::move(statuses)), owners(std::move(owners)), rack(rack) {}
 
 DeviceStatusCache::DeviceStatusCache(
-    synnax::status::Client statuses,
-    std::shared_ptr<const synnax::device::Client> devices,
-    const synnax::rack::Key rack
-):
-    DeviceStatusCache(
-        std::move(statuses),
-        {{synnax::device::resource_id("").type, legacy_devices(std::move(devices))}},
-        rack
-    ) {}
-
-DeviceStatusCache::DeviceStatusCache(
     const std::shared_ptr<synnax::Synnax> &client,
     const synnax::rack::Key rack
 ):
     DeviceStatusCache(
         client->statuses,
         {
-            {synnax::device::resource_id("").type,
-             // Keeps client, which holds the device client, alive with the cache.
-             legacy_devices(
-                 std::shared_ptr<const synnax::device::Client>(client, &client->devices)
-             )},
             {synnax::serial::port::TYPE_RESOURCE_ID.type,
              serial_ports(
                  std::shared_ptr<const synnax::serial::port::Client>(
@@ -221,6 +247,13 @@ DeviceStatusCache::DeviceStatusCache(
                  std::shared_ptr<const synnax::tcp::server::Client>(
                      client,
                      &client->tcp.servers
+                 )
+             )},
+            {synnax::websocket::server::TYPE_RESOURCE_ID.type,
+             websocket_servers(
+                 std::shared_ptr<const synnax::websocket::server::Client>(
+                     client,
+                     &client->websocket.servers
                  )
              )},
         },
@@ -240,12 +273,6 @@ void DeviceStatusCache::set(synnax::status::Status<x::json::json> status) {
         .status = std::move(status),
         .version = ++this->versions,
     };
-}
-
-void DeviceStatusCache::set(const synnax::device::Status &status) {
-    this->set(
-        synnax::status::Status<x::json::json>::parse(x::json::Parser(status.to_json()))
-    );
 }
 
 x::errors::Error DeviceStatusCache::flush() {

@@ -12,6 +12,7 @@ import json as json_lib
 import pathlib
 import re
 import struct
+import sys
 from collections.abc import Callable
 from typing import Any, override
 
@@ -502,14 +503,12 @@ class TestCodec:
         encode/decode after update
         """
         codec = Codec()
-        # First update and verification
         codec.update(keys=[1], data_types=[sy.DataType.INT32])
         frame = _one_series_frame(1)
         encoded = codec.encode(frame)
         decoded = codec.decode(encoded)
         _assert_one_series(decoded, 1)
 
-        # Second update and verification
         codec.update(keys=[2], data_types=[sy.DataType.INT64])
         frame2 = _one_series_frame(2, np.int64)
         encoded2 = codec.encode(frame2)
@@ -865,6 +864,9 @@ class TestAgreement:
         )
         assert struct.unpack_from("<II", encoded, 7) == (1, 9)
 
+    @pytest.mark.skipif(
+        sys.maxsize < 2**32, reason="a 32-bit process cannot hold a 4 GiB series"
+    )
     def test_rejects_oversized_series(self) -> None:
         """Should raise on a series whose size a length field cannot hold."""
 

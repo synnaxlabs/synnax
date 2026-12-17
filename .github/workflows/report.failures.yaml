@@ -7,12 +7,14 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Posts to Slack when a scheduled run fails: on the first failure of a streak, then on
-# the first failure of each UTC day while it lasts. A failed scheduled run of a watched
-# workflow starts this from its last job, through relay.failure.yaml. A self-reporting
-# workflow posts its own failures, so it does not start this.
+# Posts to Slack when a scheduled workflow starts to fail and when it passes again.
+# failure_streak.py decides from the earlier scheduled runs whether a run posts. A failed
+# scheduled run of a watched workflow starts this from its last job, through
+# relay.failure.yaml. A scheduled run that passes starts it through workflow_run. A
+# self-reporting workflow posts its own failures, so it starts neither. Nightly starts
+# neither too, since the digest of Report - CI failures covers it.
 name: Report - Failures
-run-name: Report run ${{ inputs.run }}
+run-name: Report run ${{ inputs.run || github.event.workflow_run.id }}
 
 on:
   workflow_dispatch:
@@ -25,13 +27,37 @@ on:
         description: "Attempt of the run to report"
         type: string
         required: true
+  workflow_run:
+    workflows:
+      - Agent - Bug hunt
+      - Agent - Recording triage
+      - Agent - Shepherd
+      - Check - Go exports
+      - Check - Rulesets
+      - CodeQL
+      - Dispatch - Agents
+      - Fuzz - Go
+      - Relay - Queue
+      - Relay - Sweep
+      - Report - Agents
+      - Report - CI failures
+      - Security
+      - Sync - Agent runner group
+      - Sync - Runner webhook ranges
+      - Warm - Browsers
+      - Warm - Windows
+    types: [completed]
 
 permissions:
   actions: read
+  checks: read
 
 jobs:
   report:
     name: Report
+    if:
+      github.event_name == 'workflow_dispatch' || github.event.workflow_run.event ==
+      'schedule' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -39,16 +65,25 @@ jobs:
       RUN: ${{ inputs.run }}
       ATTEMPT: ${{ inputs.attempt }}
     steps:
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Read the passed run
+        if: github.event_name == 'workflow_run'
+        run: jq .workflow_run "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/run"
+
       - name: Wait for the attempt to complete
-        id: run
+        if: github.event_name == 'workflow_dispatch'
         run: |
           for _ in $(seq 120); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT" \
+            .github/scripts/gh_api.sh \
+              "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT" \
               > "$RUNNER_TEMP/run"
             if [ "$(jq -r .status "$RUNNER_TEMP/run")" = completed ]; then
-              jq -r '"event=\(.event)", "conclusion=\(.conclusion)", "name=\(.name)",
-                "workflow=\(.workflow_id)", "created=\(.created_at)",
-                "url=\(.html_url)"' "$RUNNER_TEMP/run" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             sleep 15
@@ -56,31 +91,21 @@ jobs:
           echo "::error::Attempt $ATTEMPT of run $RUN did not complete in 30 minutes."
           exit 1
 
-      - name: Post the failure to Slack
-        if:
-          steps.run.outputs.event == 'schedule' && contains(fromJSON('["failure",
-          "timed_out"]'), steps.run.outputs.conclusion)
+      - name: Post to Slack
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
-          WORKFLOW: ${{ steps.run.outputs.name }}
-          WORKFLOW_ID: ${{ steps.run.outputs.workflow }}
-          CREATED: ${{ steps.run.outputs.created }}
-          CONCLUSION: ${{ steps.run.outputs.conclusion }}
-          RUN_URL: ${{ steps.run.outputs.url }}
         run: |
-          # Earlier scheduled runs, newest first.
-          runs="repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW_ID/runs"
-          posted=$(gh api "$runs" -X GET -f event=schedule -f created="<$CREATED" -F per_page=100 |
-            jq --arg day "${CREATED:0:10}" '
-              def failed: .conclusion | IN("failure", "timed_out");
-              .workflow_runs as $runs
-              | ($runs[0] // {} | failed)
-                and any($runs[]; failed and .created_at[:10] == $day)')
-          if [ "$posted" = true ]; then
-            echo "$WORKFLOW already reported a failure today"
+          state=$(jq -r '"\(.event):\(.conclusion)"' "$RUNNER_TEMP/run")
+          case "$GITHUB_EVENT_NAME:$state" in
+            workflow_dispatch:schedule:failure | workflow_dispatch:schedule:timed_out) ;;
+            workflow_run:schedule:success) ;;
+            *) exit 0 ;;
+          esac
+          text=$(python3 .github/scripts/failure_streak.py "$RUNNER_TEMP/run")
+          if [ -z "$text" ]; then
+            echo "No change of state to post"
             exit 0
           fi
-          text="Scheduled run of $WORKFLOW ended in $CONCLUSION: $RUN_URL"
           jq --null-input --arg text "$text" '{text: $text}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"

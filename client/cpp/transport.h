@@ -18,7 +18,6 @@
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/connection/versions.h"
 #include "client/cpp/control/control.h"
-#include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/ethercat/master/master.h"
 #include "client/cpp/ethercat/slave/slave.h"
@@ -37,6 +36,7 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/server.h"
 #include "client/cpp/udp/socket/socket.h"
+#include "client/cpp/websocket/server/server.h"
 #include "freighter/cpp/freighter.h"
 
 namespace freighter::grpc {
@@ -56,11 +56,14 @@ struct Transport {
 
     std::unique_ptr<auth::SessionCreateClient> auth_session_create;
     std::unique_ptr<auth::SessionDeleteClient> auth_session_delete;
+    std::unique_ptr<auth::SessionDeleteClient> auth_sessions_delete;
     std::unique_ptr<auth::apikey::CreateClient> auth_api_key_create;
     std::unique_ptr<auth::apikey::RetrieveClient> auth_api_key_retrieve;
     std::unique_ptr<auth::apikey::DeleteClient> auth_api_key_delete;
+    std::unique_ptr<auth::apikey::RotateClient> auth_api_key_rotate;
     std::unique_ptr<framer::StreamerClient> frame_stream;
     std::unique_ptr<framer::WriterClient> frame_write;
+    std::unique_ptr<framer::IteratorClient> frame_iterate;
     std::shared_ptr<channel::CreateClient> chan_create;
     std::shared_ptr<channel::RetrieveClient> chan_retrieve;
     std::unique_ptr<ranger::RetrieveClient> range_retrieve;
@@ -74,10 +77,6 @@ struct Transport {
     std::shared_ptr<task::RetrieveClient> task_retrieve;
     std::shared_ptr<task::DeleteClient> task_delete;
     std::shared_ptr<task::DispatchClient> task_dispatch;
-    std::unique_ptr<device::CreateClient> device_create;
-    std::unique_ptr<device::RetrieveClient> device_retrieve;
-    std::unique_ptr<device::DeleteClient> device_delete;
-    std::unique_ptr<device::DispatchClient> device_dispatch;
     std::unique_ptr<labjack::device::CreateClient> labjack_device_create;
     std::unique_ptr<labjack::device::RetrieveClient> labjack_device_retrieve;
     std::unique_ptr<labjack::device::DispatchClient> labjack_device_dispatch;
@@ -114,6 +113,8 @@ struct Transport {
     std::unique_ptr<can::bus::RetrieveClient> can_bus_retrieve;
     std::unique_ptr<udp::socket::CreateClient> udp_socket_create;
     std::unique_ptr<udp::socket::RetrieveClient> udp_socket_retrieve;
+    std::unique_ptr<websocket::server::CreateClient> websocket_server_create;
+    std::unique_ptr<websocket::server::RetrieveClient> websocket_server_retrieve;
     std::shared_ptr<status::RetrieveClient> status_retrieve;
     std::shared_ptr<status::SetClient> status_set;
     std::shared_ptr<status::DeleteClient> status_delete;

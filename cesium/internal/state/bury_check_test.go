@@ -72,7 +72,11 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 					DataSurvivalRate:  0.5,
 				})))
 			}
+			// The state stops after the log, so the entries that the log writes as it
+			// stops reach the state.
+			logDone := make(chan struct{})
 			cfg := config(&appended{})
+			cfg.After = logDone
 			cfg.Append = func(e *log.Entry) { l.Append(e) }
 			cfg.Executor, cfg.OnHead = goExe, func(uint64, *state.Snapshot) {}
 			st := MustSucceed(state.Open(cfg, head(1, 1)))
@@ -97,7 +101,10 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 			ctx, cancel := context.WithCancel(context.Background())
 			var wg sync.WaitGroup
 			wg.Go(func() { fail(st.Run(ctx)) })
-			wg.Go(func() { fail(l.Run(ctx)) })
+			wg.Go(func() {
+				fail(l.Run(ctx))
+				close(logDone)
+			})
 			DeferCleanup(func() {
 				cancel()
 				wg.Wait()
@@ -128,10 +135,25 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 				Eventually(func() []uint64 { return emptySealed(st.Channel(5)) }).
 					Should(BeEmpty(), "run key %d, readers after %s", runKey, event)
 			}
+			// deleteRange deletes the stamps of the writer that started at start, and
+			// covers its pointers whole, so the Tombstone has no cut.
+			deleteRange := func(start telem.TimeStamp) {
+				GinkgoHelper()
+				end := start + telem.TimeStamp(1000)
+				d := MustSucceed(st.BeginDelete([]uint32{5}, st.Drops(), start, end))
+				if len(d.Ends) == 0 {
+					Expect(d.Release()).To(Succeed())
+					return
+				}
+				Expect(d.Ends).To(Equal([]state.Ends{{Key: 5}}))
+				t := &log.Tombstone{Key: 5, Start: int64(start), End: int64(end)}
+				Expect(d.Log([]*log.Tombstone{t})).To(Succeed())
+			}
 			// Each writer creates a segment and commits zero to two samples, of which
 			// the last may not be durable. It then seals the segment, leaves it open
 			// with no writer for the next writer or switch to seal, or holds it through
-			// the crash, for the Restart of the replay to seal.
+			// the crash, for the Restart of the replay to seal. A delete may then take
+			// the samples of a writer that let go of its segment.
 			generation := uint64(1)
 			for i := range 6 {
 				start := telem.TimeStamp(1000 * (i + 1))
@@ -156,11 +178,12 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 						first,
 						slot(id, uint32(8*(c+1))),
 					)
-					Expect(w.Commit(cm)).To(Succeed())
+					Expect(w.Commit(nil, cm)).Error().To(Succeed())
 					pending = append(pending, add(cm))
 				}
 				expectNone("the commits")
-				switch rnd.IntN(3) {
+				mode := rnd.IntN(3)
+				switch mode {
 				case 0:
 					seal := MustSucceed(w.Seal(5))
 					pending = append(pending, add(&seal))
@@ -172,6 +195,10 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 					Expect(w.Close()).To(Succeed())
 					expectNone("a close")
 				}
+				if mode != 2 && rnd.IntN(2) == 0 {
+					deleteRange(start)
+					expectNone("a delete")
+				}
 				if rnd.IntN(2) == 0 {
 					settle()
 					generation++
@@ -181,8 +208,6 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 			}
 			settle()
 			expectNone("the last event")
-			Expect(l.Close()).To(Succeed())
-			Expect(st.Close()).To(Succeed())
 			cancel()
 			wg.Wait()
 			mu.Lock()
@@ -196,7 +221,6 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 				runCtx, stop := context.WithCancel(context.Background())
 				go func() { ran <- s.Run(runCtx) }()
 				snapshot := MustSucceed(s.Snapshot())
-				Expect(s.Close()).To(Succeed())
 				stop()
 				Eventually(ran).Should(Receive(Not(HaveOccurred())))
 				Expect(emptySealed(snapshot.Channels...)).To(

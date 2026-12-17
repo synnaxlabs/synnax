@@ -133,12 +133,7 @@ var _ = Describe("Settle", func() {
 
 	It("Should return the error of a closed state", func() {
 		s := MustSucceed(state.Open(config(&appended{}), sample()))
-		ctx, cancel := context.WithCancel(context.Background())
-		ran := make(chan error, 1)
-		go func() { ran <- s.Run(ctx) }()
-		Expect(s.Close()).To(Succeed())
-		Eventually(ran).Should(Receive(BeNil()))
-		cancel()
+		run(s)()
 		Expect(s.Settle()).To(MatchError(ContainSubstring("state is closed")))
 	})
 })
@@ -201,7 +196,7 @@ var _ = Describe("Count", func() {
 		Eventually(s.Count).Should(Equal(count + 2))
 		chs := make([]*state.Channel, 1)
 		Expect(s.Load([]uint32{6}, chs)).To(Equal(count + 2))
-		Expect(chs[0]).ToNot(BeNil())
+		Expect(chs[0]).To(HaveField("Key", uint32(6)))
 	})
 
 	It("Should end after each request that publishes, not after the whole step",

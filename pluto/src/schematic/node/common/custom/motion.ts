@@ -10,8 +10,9 @@
 import type { schematic } from "@synnaxlabs/client";
 import { deep, type dimensions, type location, TimeSpan, xy } from "@synnaxlabs/x";
 
+import type { Cycle } from "@/schematic/node/common/custom/builtin";
 import type { Loop, Mover } from "@/schematic/node/common/custom/loop";
-import { matched } from "@/schematic/node/common/custom/paint";
+import { drawn, matched } from "@/schematic/node/common/custom/paint";
 
 /** Reading is what one state of a symbol reads. */
 export interface Reading {
@@ -31,6 +32,61 @@ export interface MotionParams {
    */
   readings: Record<string, Reading>;
   disabled: boolean;
+}
+
+/** Moves a built-in cycle on the same clock as the stored motions. */
+export class CycleMotion implements Mover {
+  private turns = 0;
+  private last?: number;
+  private velocity?: number;
+  private target = 0;
+  private readonly part: ReturnType<Cycle["mount"]>;
+
+  constructor(
+    readonly loop: Loop,
+    drawing: SVGGElement,
+    readonly cycle: Cycle,
+  ) {
+    this.part = cycle.mount(drawing);
+  }
+
+  update(
+    spec: schematic.symbol.Spec,
+    { readings, reduced, disabled }: MotionParams,
+  ): void {
+    const next = this.cycle.speed(spec, readings);
+    if (next == null || reduced || disabled) {
+      this.last = undefined;
+      this.velocity = undefined;
+      this.loop.delete(this);
+      return;
+    }
+    this.target = next;
+    this.velocity ??= next;
+    if (next !== 0 || this.velocity !== 0) this.loop.add(this);
+  }
+
+  step(now: number): boolean {
+    // Ignore long pauses while the window was hidden.
+    const dt = Math.min(0.1, (now - (this.last ?? now)) / 1000);
+    this.last = now;
+    const k = 1 - Math.exp(-dt / this.cycle.ease);
+    const v = this.velocity ?? 0;
+    this.velocity = v + (this.target - v) * k;
+    if (Math.abs(this.velocity - this.target) < 0.001) this.velocity = this.target;
+    if (this.velocity === 0 && this.target === 0) {
+      this.last = undefined;
+      return false;
+    }
+    this.turns = (((this.turns + dt * this.velocity) % 1) + 1) % 1;
+    this.part.draw(this.turns);
+    return true;
+  }
+
+  stop(): void {
+    this.loop.delete(this);
+    this.part.restore();
+  }
 }
 
 /** @returns whether a look moves its part. */
@@ -271,11 +327,12 @@ interface Space {
   rest: Map<Element, DOMMatrix>;
 }
 
-// toDrawing maps the coordinates of the parent of el to the coordinates of drawing.
+// toDrawing maps the coordinates of the parent of el to the coordinates of the parent
+// of drawing, in which the box starts at zero.
 const toDrawing = (el: Element, { drawing, rest }: Space): DOMMatrix => {
   const m = new DOMMatrix();
-  if (el === drawing) return m;
-  for (let a: Element | null = el.parentElement; a != null && a !== drawing;) {
+  const top = drawing.parentElement;
+  for (let a: Element | null = el.parentElement; a != null && a !== top;) {
     const t = rest.get(a);
     if (t != null) m.preMultiplySelf(t);
     a = a.parentElement;
@@ -395,8 +452,9 @@ const applies = (look: schematic.symbol.Look, ctx: Context): boolean => {
   if (look.when == null) return true;
   const state = ctx.states.get(look.when.state);
   if (state == null) return false;
-  const value = ctx.readings[look.when.state]?.value ?? NaN;
-  return look.when.values.includes(matched(state, value));
+  const reading = ctx.readings[look.when.state];
+  const value = reading == null ? matched(state, NaN) : drawn(state, reading.value);
+  return look.when.values.includes(value);
 };
 
 // resolve returns the motions that the looks in effect give each part, by part key. A
@@ -630,7 +688,7 @@ export class Motion {
     box: dimensions.Dimensions,
   ) {
     const rest = new Map<Element, DOMMatrix>();
-    for (const el of drawing.querySelectorAll("[transform]"))
+    for (const el of [drawing, ...drawing.querySelectorAll("[transform]")])
       rest.set(el, transformOf(el));
     this.space = { drawing, box, rest };
   }

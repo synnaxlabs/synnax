@@ -41,13 +41,13 @@ const retrievesOwn = (
  * Checks if a request is allowed based on the provided policies, as the Core does.
  *
  * @param req - The access request to check
- * @param policies - The policies of the subject's roles
+ * @param policies - The policies of the subject's role
  * @returns true if the request is allowed, false otherwise
  *
  * @remarks
  * A request is allowed when:
  * - For each requested object, check if any policy allows the action
- * - A subject can always retrieve its own record and the policies of its roles
+ * - A subject can always retrieve its own record and the policies of its role
  * - A policy allows an action if:
  *   1. The policy's actions include the requested action or "all"
  *   2. The policy's objects include the requested object, either:
@@ -79,7 +79,6 @@ export const allowRequest = (req: Request, policies: policy.Policy[]): boolean =
           policyObj.type === requestedObj.type &&
           policyObj.key === requestedObj.key
         ) {
-          // Instance-level match: both type and key must match
           allowed = true;
           break;
         }

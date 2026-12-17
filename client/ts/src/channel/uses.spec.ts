@@ -7,16 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { id } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { labjack } from "@/labjack";
 import { ni } from "@/ni";
 import {
-  countRequests,
   createTestClient,
+  expectUsesFetchOnlyOnMatch,
   RECONCILE_RETRY,
+  requestsTo,
+  spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -45,6 +47,98 @@ const createSchematic = async (ch: channel.Channel) => {
 };
 
 describe("Uses", () => {
+  it("should include each channel that reads an index", async () => {
+    const index = await client.channels.create({
+      name: id.create(),
+      isIndex: true,
+      dataType: "timestamp",
+    });
+    const channels = await client.channels.create(
+      [0, 1].map(() => ({
+        name: id.create(),
+        index: index.key,
+        dataType: "float32" as const,
+      })),
+    );
+    const [result] = await client.channels.retrieve({
+      where: { key: { eq: index.key }, used: { eq: true } },
+      includeUses: true,
+    });
+    const keys = channels.map(({ key }) => String(key)).sort();
+    expect(result.uses).toEqual(
+      keys.map((key) => ({ id: { type: "channel", key }, direction: "read" })),
+    );
+  });
+
+  it("should keep only used or only unused channels", async () => {
+    const used = await createChannel();
+    const unused = await createChannel();
+    await createSchematic(used);
+    const keys = [used.key, unused.key];
+    const retrieveKeys = async (isUsed: boolean) =>
+      (
+        await client.channels.retrieve({
+          where: { key: { in: keys }, used: { eq: isUsed } },
+        })
+      ).map((ch) => ch.key);
+    expect(await retrieveKeys(true)).toEqual([used.key]);
+    expect(await retrieveKeys(false)).toEqual([unused.key]);
+  });
+
+  it("should refresh an initially empty used query after a link and unlink", async () => {
+    await client.connect();
+    await waitForStreamLive(client.connection);
+    const ch = await createChannel();
+    const key = { eq: ch.key };
+    const watch = client.channels.watch({
+      where: { key, used: { eq: true } },
+      includeUses: true,
+    });
+    onTestFinished(watch.onChange(() => {}));
+    expect((await watch.retrieve()).records).toEqual([]);
+    const sch = await createSchematic(ch);
+    await expect
+      .poll(() => watch.getCached()?.records[0]?.uses)
+      .toEqual([{ id: { type: "schematic", key: sch.key }, direction: "read" }]);
+    await client.schematics.delete(sch.key);
+    await expect.poll(() => watch.getCached()?.records).toEqual([]);
+    const unused = await client.channels.retrieve({
+      where: { key, used: { eq: false } },
+    });
+    expect(unused.map(({ key }) => key)).toEqual([ch.key]);
+  });
+
+  it.each([false, true])(
+    "should fetch direct reads while a used watch holds a match of %s",
+    async (linked) => {
+      const ch = await createChannel();
+      if (linked) await createSchematic(ch);
+      const reader = createTestClient();
+      await reader.connect();
+      await waitForStreamLive(reader.connection);
+      const q = {
+        where: { key: { eq: ch.key }, used: { eq: true } },
+        includeUses: true,
+      };
+      const list = reader.channels.watch(q);
+      const stop = list.onChange(() => {});
+      onTestFinished(stop);
+      expect((await list.retrieve()).records).toHaveLength(linked ? 1 : 0);
+      const send = spyOnSend(reader);
+      const count = () =>
+        requestsTo(send, "/channel/retrieve").filter(
+          (r) => channel.retrieveRequestZ.parse(r).where?.key?.eq === ch.key,
+        ).length;
+      await list.retrieve();
+      expect(count()).toBe(0);
+      for (const n of [1, 2, 3]) {
+        if (n === 3) stop();
+        expect(await reader.channels.retrieve(q)).toHaveLength(linked ? 1 : 0);
+        expect(count()).toBe(n);
+      }
+    },
+  );
+
   it("should list a schematic that reads the channel", async () => {
     const ch = await createChannel();
     const sch = await createSchematic(ch);
@@ -175,34 +269,20 @@ describe("Uses", () => {
     async () => {
       const prefix = `uses_${id.create()}`;
       const otherName = `other_${id.create()}`;
-      const c = createTestClient();
-      await waitForStreamLive(c.connection);
-      const list = c.channels.watch({
-        where: { name: { startsWith: prefix } },
-        includeUses: true,
+      const create = async (name: string) =>
+        (await client.channels.create({ name, dataType: "float32", virtual: true }))
+          .key;
+      await expectUsesFetchOnlyOnMatch({
+        route: "/channel/retrieve",
+        watchMatched: (c) =>
+          c.channels.watch({
+            where: { name: { startsWith: prefix } },
+            includeUses: true,
+          }),
+        watchForeign: (c) => c.channels.watch({ where: { name: { eq: otherName } } }),
+        createMatched: async () => await create(`${prefix}_0`),
+        createForeign: async () => await create(otherName),
       });
-      // Lists the foreign channel that the list with uses does not match.
-      const others = c.channels.watch({ where: { name: { eq: otherName } } });
-      [list, others].forEach((l) => onTestFinished(l.onChange(() => {})));
-      await list.retrieve();
-      await others.retrieve();
-      const count = await countRequests(c);
-      const create = async (name: string): Promise<channel.Channel> =>
-        await client.channels.create({ name, dataType: "float32", virtual: true });
-      const other = await create(otherName);
-      await expect
-        .poll(() => others.getCached()?.records.map((ch) => ch.key))
-        .toEqual([other.key]);
-      // Past the debounce of a refetch that the channel could start.
-      await sleep.sleep(TimeSpan.milliseconds(250));
-      const listFetches = count
-        .to("/channel/retrieve")
-        .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
-      expect(listFetches).toHaveLength(0);
-      const matched = await create(`${prefix}_0`);
-      await expect
-        .poll(() => list.getCached()?.records.map(({ key, uses }) => ({ key, uses })))
-        .toEqual([{ key: matched.key, uses: [] }]);
     },
   );
 });

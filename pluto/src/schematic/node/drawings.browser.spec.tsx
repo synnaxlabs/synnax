@@ -15,7 +15,7 @@ import { type color, type location, narrow } from "@synnaxlabs/x";
 import { type Node as RFNode, type NodeProps, ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { server } from "vitest/browser";
+import { commands, server } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
@@ -79,10 +79,16 @@ interface Fingerprint {
   cases: Record<string, Drawn>;
 }
 
+// An alias has no item in the toolbar, but the nodes that store it still draw it.
+const aliasesOf = (symbols: string[]): string[] =>
+  [...Node.ALIASES].flatMap(([alias, name]) => (symbols.includes(name) ? [alias] : []));
+
 const FAMILIES = Node.GROUPS.filter(({ key }) => key !== EXCLUDED_GROUP).map(
   ({ key, symbols }) => ({
     key,
-    variants: symbols.filter((v) => !EXCLUDED_VARIANTS.has(v)),
+    variants: [...symbols, ...aliasesOf(symbols)].filter(
+      (v) => !EXCLUDED_VARIANTS.has(v),
+    ),
   }),
 );
 
@@ -123,6 +129,72 @@ const Drawing = ({
 const NODE_TYPES = { drawing: Drawing };
 
 const round = (value: number): number => Math.round(value * 100) / 100;
+
+// WebKit bounds an arc a few thousandths of a pixel differently on some hosts, which
+// can round a box one step off. A measured number within one step keeps its recorded
+// value.
+const STEP_TOLERANCE = 0.015;
+const NUMBER = /^-?\d+(?:\.\d+)?$/;
+const PAINT_SEPARATOR = " | ";
+
+/** @returns the measure with each number near its recorded number set to it. */
+const settleMeasure = (now: string, then?: string): string => {
+  if (then == null) return now;
+  const recorded = then.split(" ");
+  return now
+    .split(" ")
+    .map((token, i) =>
+      NUMBER.test(token) &&
+      NUMBER.test(recorded[i] ?? "") &&
+      Math.abs(Number(token) - Number(recorded[i])) <= STEP_TOLERANCE
+        ? recorded[i]
+        : token,
+    )
+    .join(" ");
+};
+
+// Only the place of a shape is measured. Its paint values are exact.
+const settleShape = (now: string, then?: string): string => {
+  const [place, ...paint] = now.split(PAINT_SEPARATOR);
+  const recorded = then?.split(PAINT_SEPARATOR)[0];
+  return [settleMeasure(place, recorded), ...paint].join(PAINT_SEPARATOR);
+};
+
+const settleDrawn = (now: Drawn, then?: Partial<Drawn>): Drawn => ({
+  box: settleMeasure(now.box, then?.box),
+  handles: Object.fromEntries(
+    Object.entries(now.handles).map(([id, h]) => [
+      id,
+      settleMeasure(h, then?.handles?.[id]),
+    ]),
+  ),
+  shapes: now.shapes.map((s, i) => settleShape(s, then?.shapes?.[i])),
+});
+
+/** Sets each measure of the record near its recorded value to that value. */
+const settle = (
+  record: Record<string, Fingerprint>,
+  recorded: Record<string, Partial<Fingerprint>>,
+): void => {
+  Object.entries(record).forEach(([variant, { cases }]) =>
+    Object.entries(cases).forEach(([name, drawn]) => {
+      cases[name] = settleDrawn(drawn, recorded[variant]?.cases?.[name]);
+    }),
+  );
+};
+
+// The read command resolves a path from the package root, not from this file.
+const readRecord = async (
+  path: string,
+): Promise<Record<string, Partial<Fingerprint>>> => {
+  try {
+    return JSON.parse(await commands.readFile(`src/schematic/node/${path}`));
+  } catch (e) {
+    if (!(e instanceof Error)) throw new Error(String(e), { cause: e });
+    if (e.message.includes("ENOENT")) return {};
+    throw e;
+  }
+};
 
 // A computed color has more digits than its math keeps the same on each platform.
 const roundAll = (text: string): string =>
@@ -200,15 +272,18 @@ const draw = async (cases: Case[], record: Record<string, Fingerprint>) => {
     position: { x: 0, y: 0 },
     data,
   }));
+  // A sensor's display and core move, so its drawing draws inside a MotionProvider.
   const { container, unmount } = await renderThemed(
-    <div style={{ width: 800, height: 800 }}>
-      <ReactFlow
-        className={CSS.B("schematic")}
-        nodes={nodes}
-        nodeTypes={NODE_TYPES}
-        defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-      />
-    </div>,
+    <Node.Custom.MotionProvider>
+      <div style={{ width: 800, height: 800 }}>
+        <ReactFlow
+          className={CSS.B("schematic")}
+          nodes={nodes}
+          nodeTypes={NODE_TYPES}
+          defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+        />
+      </div>
+    </Node.Custom.MotionProvider>,
   );
   const rendered = await vi.waitFor(() => {
     const els = container.querySelectorAll(".react-flow__node");
@@ -229,18 +304,92 @@ const sortKeys = (_: string, value: unknown): unknown =>
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
     : value;
 
-describe("Drawings", () => {
-  it.each(FAMILIES)(
-    "should draw each $key variant as recorded",
-    async ({ key, variants }) => {
-      const record: Record<string, Fingerprint> = {};
-      await draw(
-        variants.flatMap((v) => createCases(v)),
-        record,
-      );
-      await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-        `__snapshots__/drawings/${key}.${server.browser}.json`,
-      );
-    },
+describe("settle", () => {
+  const drawn = (box: string, shape: string): Drawn => ({
+    box,
+    handles: { 1: `top ${box.split(" ")[0]} 3` },
+    shapes: [shape],
+  });
+
+  it("should keep a recorded measure within one step", () => {
+    const record = {
+      v: { root: "div", geometry: [], cases: { a: drawn("1 39.03", "2.01 | 2px") } },
+    };
+    settle(record, { v: { cases: { a: drawn("1 39.02", "2 | 2px") } } });
+    expect(record.v.cases.a).toEqual(drawn("1 39.02", "2 | 2px"));
+  });
+
+  it("should keep a received measure more than one step off", () => {
+    const record = {
+      v: { root: "div", geometry: [], cases: { a: drawn("1 39.05", "2 | 2px") } },
+    };
+    settle(record, { v: { cases: { a: drawn("1 39.02", "2 | 2px") } } });
+    expect(record.v.cases.a.box).toEqual("1 39.05");
+  });
+
+  it("should keep a received paint value within one step", () => {
+    const shape = "2 | oklch(0.65 0.18 256.52) | 2.01px";
+    const record = {
+      v: { root: "div", geometry: [], cases: { a: drawn("1 2", shape) } },
+    };
+    settle(record, {
+      v: { cases: { a: drawn("1 2", "2 | oklch(0.65 0.19 256.52) | 2px") } },
+    });
+    expect(record.v.cases.a.shapes).toEqual([shape]);
+  });
+
+  it("should keep a measure near its record when another case is new", () => {
+    const record = {
+      v: {
+        root: "div",
+        geometry: [],
+        cases: { a: drawn("1 39.03", "2 | 2px"), b: drawn("5 5", "2 | 2px") },
+      },
+    };
+    settle(record, { v: { cases: { a: drawn("1 39.02", "2 | 2px") } } });
+    expect(record.v.cases.a.box).toEqual("1 39.02");
+    expect(record.v.cases.b.box).toEqual("5 5");
+  });
+
+  it("should read the record of a family", async () => {
+    const path = `__snapshots__/drawings/${FAMILIES[0].key}.${server.browser}.json`;
+    expect(Object.keys(await readRecord(path))).not.toHaveLength(0);
+  });
+});
+
+// The time to draw grows with the number of nodes, so a large family draws in parts,
+// and each part has its own test timeout.
+const PART_SIZE = 24;
+
+const partsOf = (variants: string[]): string[][] =>
+  Array.from({ length: Math.ceil(variants.length / PART_SIZE) }, (_, i) =>
+    variants.slice(i * PART_SIZE, (i + 1) * PART_SIZE),
   );
+
+describe("Drawings", () => {
+  describe.each(FAMILIES)("$key", ({ key, variants }) => {
+    const record: Record<string, Fingerprint> = {};
+
+    it.each(partsOf(variants).map((part) => ({ part, first: part[0] })))(
+      "should draw the variants from $first",
+      async ({ part }) => {
+        await draw(
+          part.flatMap((v) => createCases(v)),
+          record,
+        );
+      },
+    );
+
+    it("should draw each variant as recorded", async () => {
+      // A part that failed or did not run must not shorten the record on an update.
+      expect(Object.keys(record).sort(), "each part must draw first").toEqual(
+        [...variants].sort(),
+      );
+      const path = `__snapshots__/drawings/${key}.${server.browser}.json`;
+      settle(record, await readRecord(path));
+      await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
+        path,
+      );
+    });
+  });
 });

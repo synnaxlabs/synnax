@@ -21,36 +21,13 @@
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/stamps.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 #include "arc/cpp/stl/variable/variable.h"
 
 namespace arc::stl::variable {
 
-/// @brief builds a param with the given name, type, and configured value.
-static types::Param
-param(std::string name, const types::Kind kind, x::json::json value = nullptr) {
-    types::Param p;
-    p.name = std::move(name);
-    p.type.kind = kind;
-    p.value = std::move(value);
-    return p;
-}
-
-/// @brief builds an IR node with the given key, type, inputs, and outputs.
-static ir::Node make_node(
-    std::string key,
-    std::string type,
-    const std::vector<types::Param> &inputs,
-    const std::vector<types::Param> &outputs
-) {
-    ir::Node n;
-    n.key = std::move(key);
-    n.type = std::move(type);
-    for (const auto &p: inputs)
-        n.inputs.push_back(p);
-    for (const auto &p: outputs)
-        n.outputs.push_back(p);
-    return n;
-}
+using testutil::make_node;
+using testutil::param;
 
 /// @brief builds a variable node "v" with a value-carrying param and a feeder
 /// node "f" edged into its second param.
@@ -136,13 +113,7 @@ class Program {
 
 public:
     explicit Program(ir::IR prog):
-        prog(std::move(prog)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = this->prog, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        prog(std::move(prog)), state(testutil::open_state(this->prog)) {}
 
     Program(const Program &) = delete;
     Program &operator=(const Program &) = delete;
@@ -151,6 +122,15 @@ public:
 
     runtime::state::Node node(const std::string &key) {
         return ASSERT_NIL_P(this->state->node(key));
+    }
+
+    /// @returns the node that a variable module creates from ir_node over "v".
+    std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
+    create(const ir::Node &ir_node) {
+        Module module;
+        return module.create(
+            runtime::node::Config(this->prog, ir_node, this->node("v"))
+        );
     }
 };
 
@@ -205,12 +185,9 @@ static void expect_a_stamp_per_sample(const runtime::state::Node &v) {
 /// @brief creates a node of the given type over "v" with a declared initial of 42.
 static std::unique_ptr<runtime::node::Node>
 make_register(Program &p, const std::string &node_type) {
-    Module module;
     auto
         ir_node = make_node("v", node_type, {param("value", types::Kind::I64, 42)}, {});
-    return ASSERT_NIL_P(
-        module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-    );
+    return ASSERT_NIL_P(p.create(ir_node));
 }
 
 class SymbolShapeTest : public ::testing::TestWithParam<std::string> {};
@@ -236,83 +213,49 @@ TEST(VariableSymbolsTest, HandlesExactlyTheTwoVariableSymbols) {
 
 TEST(VariableModuleTest, ReturnsNotFoundForAnUnknownNodeType) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto ir_node = make_node("v", "unknown", {}, {});
-    ASSERT_OCCURRED_AS_P(
-        module.create(runtime::node::Config(p.ir(), ir_node, p.node("v"))),
-        x::errors::NOT_FOUND
-    );
+    ASSERT_OCCURRED_AS_P(p.create(ir_node), x::errors::NOT_FOUND);
 }
 
 TEST(VariableModuleTest, CreatesANodeForAValueInitializedVariable) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto
         ir_node = make_node("v", "variable", {param("value", types::Kind::I64, 1)}, {});
-    ASSERT_NE(
-        ASSERT_NIL_P(
-            module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-        ),
-        nullptr
-    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
 
 TEST(VariableModuleTest, CreatesANodeForAValueInitializedStatefulVariable) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto ir_node = make_node(
         "v",
         "stateful_variable",
         {param("value", types::Kind::I64, 1)},
         {}
     );
-    ASSERT_NE(
-        ASSERT_NIL_P(
-            module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-        ),
-        nullptr
-    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
 
 TEST(VariableModuleTest, CreatesANodeForAnEdgeFedVariable) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto ir_node = make_node("v", "variable", {param("f0", types::Kind::I64)}, {});
-    ASSERT_NE(
-        ASSERT_NIL_P(
-            module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-        ),
-        nullptr
-    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
 
 TEST(VariableModuleTest, CreatesANodeForAVariableWithNoInputs) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto ir_node = make_node("v", "variable", {}, {});
-    ASSERT_NE(
-        ASSERT_NIL_P(
-            module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-        ),
-        nullptr
-    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
 
 TEST(VariableModuleTest, CreatesANodeForAnEdgeFedStatefulVariable) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto ir_node = make_node(
         "v",
         "stateful_variable",
         {param("f0", types::Kind::I64)},
         {}
     );
-    ASSERT_NE(
-        ASSERT_NIL_P(
-            module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-        ),
-        nullptr
-    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
 
 TEST(RegisterTest, EmitsItsPendingInitialValueOnFirstNext) {
@@ -481,16 +424,13 @@ TEST(RegisterStatefulTest, StaysARegisterWhenItsFirstInputHasNoValue) {
     Program p(register_ir(types::Kind::I64, 42));
     std::vector<size_t> marked;
     auto ctx = mark_context(marked);
-    Module module;
     const auto ir_node = make_node(
         "v",
         "stateful_variable",
         {param("f0", types::Kind::I64)},
         {}
     );
-    const auto n = ASSERT_NIL_P(
-        module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-    );
+    const auto n = ASSERT_NIL_P(p.create(ir_node));
     emit(p.node("f"), int64_t(7), seconds(10));
     n->reset(ctx);
     ASSERT_NIL(n->next(ctx));
@@ -502,16 +442,13 @@ TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
     Program p(register_ir(types::Kind::String, "hello"));
     std::vector<size_t> marked;
     auto ctx = mark_context(marked);
-    Module module;
     auto ir_node = make_node(
         "v",
         "variable",
         {param("value", types::Kind::String, "hello")},
         {}
     );
-    const auto n = ASSERT_NIL_P(
-        module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-    );
+    const auto n = ASSERT_NIL_P(p.create(ir_node));
     n->reset(ctx);
     EXPECT_EQ(p.node("v").output(0)->strings(), std::vector<std::string>{"hello"});
     emit(p.node("f"), std::string("world"), seconds(10));
@@ -524,11 +461,8 @@ TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
 
 /// @brief creates the deref node over "v" for an edge-fed value param.
 static std::unique_ptr<runtime::node::Node> make_expr_read(Program &p) {
-    Module module;
     auto ir_node = make_node("v", "variable", {param("value", types::Kind::I64)}, {});
-    return ASSERT_NIL_P(
-        module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-    );
+    return ASSERT_NIL_P(p.create(ir_node));
 }
 
 TEST(ExprReadTest, EmitsTheDispatchersValue) {

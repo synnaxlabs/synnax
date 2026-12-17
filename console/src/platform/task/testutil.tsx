@@ -9,7 +9,6 @@
 
 import {
   channel,
-  device,
   type framer,
   group,
   mqtt,
@@ -32,7 +31,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { caseconv, id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -49,10 +48,11 @@ import {
   type ReactElement,
   useImperativeHandle,
 } from "react";
-import { beforeAll, expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
+import { expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
+import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import type { Notifications } from "@/platform/notifications";
 import { Forward } from "@/platform/notifications/testutil";
@@ -84,7 +84,7 @@ const defaultClient = createTestClient();
 
 const TASK_FORM_READS = [
   task.TYPE_RESOURCE_ID,
-  device.TYPE_RESOURCE_ID,
+  Device.SCOPE_RESOURCE_ID,
   rack.TYPE_RESOURCE_ID,
   channel.TYPE_RESOURCE_ID,
   panel.TYPE_RESOURCE_ID,
@@ -592,13 +592,12 @@ const renderTaskFormTabSteps = async (
 };
 
 /**
- * Loads the modules of a domain's lazy task forms before the specs of a file run, so a
- * cold load counts against the hook timeout and not the first spec that renders a form.
+ * Loads the modules of a domain's lazy task forms. Await it at the top level of a spec
+ * file, so the cold load runs while the file imports, which no timeout bounds.
  */
-export const preloadForms = (forms: Forms): void =>
-  beforeAll(async () => {
-    await Promise.all(Object.values(forms).map(async (Form) => await Form.preload()));
-  });
+export const preloadForms = async (forms: Forms): Promise<void> => {
+  await Promise.all(Object.values(forms).map(async (Form) => await Form.preload()));
+};
 
 /**
  * Waits for a wrapForm task form to leave preview mode. The form renders read-only
@@ -741,15 +740,17 @@ export const selectFromDropdown = async (
   optionText: string,
   search?: string,
 ): Promise<void> => {
-  fireEvent.click(await findDialogTriggerByText(triggerText));
+  const trigger = await findDialogTriggerByText(triggerText);
+  // Opening the list and searching it render parts that can suspend on a query.
+  await act(async () => fireEvent.click(trigger));
   const dialog = await waitFor(() => {
     const dialogs = screen.getAllByRole("dialog");
     return dialogs[dialogs.length - 1];
   });
-  if (search != null)
-    fireEvent.change(within(dialog).getByPlaceholderText(search), {
-      target: { value: optionText },
-    });
+  if (search != null) {
+    const input = within(dialog).getByPlaceholderText(search);
+    await act(async () => fireEvent.change(input, { target: { value: optionText } }));
+  }
   const option = await waitFor(() => {
     if (search == null) return within(dialog).getByText(optionText);
     const [first, ...rest] = within(within(dialog).getByRole("listbox")).queryAllByRole(
@@ -778,7 +779,7 @@ export const awaitCommand = async (
     for (;;) {
       const frame = await streamer.read();
       for (const sample of frame.get(task.COMMAND_CHANNEL_NAME)) {
-        const cmd = task.commandZ.parse(sample);
+        const cmd = task.commandZ.parse(caseconv.snakeToCamel(sample));
         if (cmd.task === taskKey && (type == null || cmd.type === type)) return cmd;
       }
     }
@@ -936,7 +937,7 @@ export const answerCommandsUntil = async (
     for (;;) {
       const frame = await streamer.read();
       for (const sample of frame.get(task.COMMAND_CHANNEL_NAME)) {
-        const cmd = task.commandZ.parse(sample);
+        const cmd = task.commandZ.parse(caseconv.snakeToCamel(sample));
         const tsk = tasks.find((t) => t.key === cmd.task);
         if (tsk == null) continue;
         commands.push(cmd);

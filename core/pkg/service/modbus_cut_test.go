@@ -12,17 +12,14 @@ package service_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Modbus cut", func() {
@@ -31,33 +28,17 @@ var _ = Describe("Modbus cut", func() {
 		rackKey rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		probe := testutil.NewNode(ctx)
-		rackKey = MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
-		node = testutil.NewNode(ctx)
-		markApplied(
-			ctx,
-			node.DB,
-			types.Name[device.Device](),
-			lo.Map(
-				deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
-				func(m gorp.Migration, _ int) string { return m.Key() },
-			)...,
-		)
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
-			ctx,
-			device.Device{
-				Key:      "pump-plc",
-				Rack:     rackKey,
-				Location: "127.0.0.1:502",
-				Make:     "modbus",
-				Model:    "Modbus",
-				Name:     "Pump PLC",
-				Properties: map[string]any{"connection": map[string]any{
-					"host": "127.0.0.1",
-					"port": 502,
-				}},
-			},
-		)).To(Succeed())
+		node, rackKey = newLegacyDeviceNode(ctx, device.Device{
+			Key:      "pump-plc",
+			Location: "127.0.0.1:502",
+			Make:     "modbus",
+			Model:    "Modbus",
+			Name:     "Pump PLC",
+			Properties: map[string]any{"connection": map[string]any{
+				"host": "127.0.0.1",
+				"port": 502,
+			}},
+		})
 	})
 
 	It("Should move a legacy Modbus device into the server table", func(
@@ -77,14 +58,18 @@ var _ = Describe("Modbus cut", func() {
 		Expect(tcp.Address.Host).To(Equal("127.0.0.1"))
 		By("Deleting the legacy row")
 		Expect(layer.Device.NewRetrieve().
-			Where(device.MatchKeys("pump-plc")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("pump-plc")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 
 	It("Should point a policy on a legacy Modbus device at the moved server", func(
 		ctx SpecContext,
 	) {
-		key := storeRetrievePolicy(ctx, node.DB, device.ResourceID("pump-plc"))
+		key := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "pump-plc"}.ResourceID(),
+		)
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, key)).To(Equal([]resource.ID{
 			server.ResourceID(device.TypedKey("pump-plc")),

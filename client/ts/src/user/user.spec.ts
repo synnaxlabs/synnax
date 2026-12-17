@@ -13,7 +13,12 @@ import { beforeAll, describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
 import { role } from "@/access/role";
-import { AccessDeniedError, AuthError, NotFoundError, ValidationError } from "@/index";
+import {
+  AccessDeniedError,
+  NotFoundError,
+  RepeatedUsernameError,
+  ValidationError,
+} from "@/index";
 import { query } from "@/query";
 import {
   createEmptyRole,
@@ -108,7 +113,7 @@ describe("User", () => {
           client.users.create({ key: userOne.key, name: "test", role: empty.key }),
         ).rejects.toThrow(ValidationError));
     });
-    test("should not create a second user when it retries a create", async () => {
+    test("should not send a create again after the Core may have run it", async () => {
       let attempts = 0;
       // Fails the first create after the Core runs it, as a connection that drops
       // before the response headers arrive.
@@ -127,9 +132,9 @@ describe("User", () => {
       const send = spyOnSend(local);
       const name = id.create();
       await expect(local.users.create({ name, role: empty.key })).rejects.toThrow(
-        ValidationError,
+        Unreachable,
       );
-      expect(attempts).toEqual(2);
+      expect(attempts).toEqual(1);
       const [, req] =
         send.mock.calls.find(([target]) => target === "/user/create") ?? [];
       const { users } = z.object({ users: user.userZ.array() }).parse(req);
@@ -298,7 +303,7 @@ describe("User", () => {
       const { username } = await createTestUser(client, { role: empty.key });
       const { user: u } = await createTestUser(client, { role: empty.key });
       await expect(client.users.changeUsername(u.key, username)).rejects.toThrow(
-        AuthError,
+        RepeatedUsernameError,
       );
     });
     test("should refuse a user with no password", async () => {
@@ -462,6 +467,7 @@ describe("cached reads", () => {
     const off = client.users.watch(u.key).onChange(handler);
     try {
       await client.users.retrieve(u.key);
+      await waitForStreamLive(client.connection);
       await remote.users.rename(u.key, "Abigail Adams");
       await expect
         .poll(() => {
@@ -492,6 +498,7 @@ describe("cached reads", () => {
     const r = await createEmptyRole(client);
     const u = await createUser();
     await client.users.retrieve(u.key);
+    await waitForStreamLive(client.connection);
     await remote.users.setRole(u.key, r.key);
     await expect
       .poll(() => expectLive(client.users.watch(u.key).getCached()).role)
@@ -504,6 +511,7 @@ describe("cached reads", () => {
     const off = client.users.watch(u.key).onChange((res) => results.push(res));
     try {
       await client.users.retrieve(u.key);
+      await waitForStreamLive(client.connection);
       await remote.users.delete(u.key);
       await expect
         .poll(() => query.Deleted.matches(client.users.watch(u.key).getCached()))

@@ -58,7 +58,6 @@ func (d *stackDumper) dump() []byte {
 	}
 }
 
-// currentGoroutineID returns the ID of the calling goroutine.
 func currentGoroutineID() uint64 {
 	var buf [64]byte
 	gs := parseStacks(string(buf[:runtime.Stack(buf[:], false)]))

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v1"
+import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/ni_chassis/v0"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
@@ -348,10 +349,11 @@ Device struct {
         """
     }
     alias          string = "" {
-        @doc value """
+        @doc value   """
             is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
             every scan, so it follows a rename.
         """
+        @go validate pattern "^[^,:/]*$" "Alias must not contain a comma, a colon, or a slash"
     }
     model          string                             {
         @doc value "is the product name of the device."
@@ -392,6 +394,9 @@ Device struct {
     status         Status?                            {
         @doc value  "is the current operational status of the device."
         @go marshal omit
+    }
+    group          group.Key?                         {
+        @doc value "is the group the device sits in, if any."
     }
 
     @doc value     "is an NI module in a chassis, or a standalone USB or PCIe device."

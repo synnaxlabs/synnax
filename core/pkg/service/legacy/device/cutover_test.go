@@ -10,17 +10,17 @@
 package device_test
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"math"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -29,6 +29,8 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Cutover", func() {
@@ -61,7 +63,6 @@ var _ = Describe("Cutover", func() {
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: stat,
-			Rack:   rackSvc,
 		}))
 		tx = DeferClose(db.OpenTx())
 		dev = device.Device{
@@ -73,60 +74,66 @@ var _ = Describe("Cutover", func() {
 			Model:      "NI 9205",
 			Properties: msgpack.EncodedJSON{"identifier": "dev1"},
 		}
-		Expect(svc.NewWriter(tx).Create(ctx, &dev)).To(Succeed())
+		Expect(
+			gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev),
+		).To(Succeed())
 	})
 
-	Describe("Quarantine", func() {
-		It("Should stage the device as JSON and leave it in place", func(
+	Describe("Drop", func() {
+		It("Should log a warning that names the device and leave it in place", func(
 			ctx SpecContext,
 		) {
-			Expect(device.Quarantine(
-				ctx, tx, alamos.Instrumentation{}, dev, "bad properties",
-			)).To(Succeed())
-			b, closer := MustSucceed2(tx.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			var staged device.Device
-			Expect(json.Unmarshal(b, &staged)).To(Succeed())
-			Expect(staged.Key).To(Equal(dev.Key))
-			Expect(staged.Properties).To(HaveKeyWithValue("identifier", "dev1"))
+			core, logs := observer.New(zap.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			device.Drop(
+				alamos.New("drop", alamos.WithLogger(logger)),
+				dev,
+				"bad properties",
+			)
+			entries := logs.FilterMessage(
+				"dropped a legacy device that cannot move to its typed table",
+			).All()
+			Expect(entries).To(HaveLen(1))
+			Expect(entries[0].ContextMap()).To(Equal(map[string]any{
+				"key":    dev.Key,
+				"name":   dev.Name,
+				"make":   dev.Make,
+				"reason": "bad properties",
+			}))
+			Expect(tx.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
+				To(MatchError(query.ErrNotFound))
 			Expect(svc.NewRetrieve().
-				Where(device.MatchKeys(dev.Key)).
+				Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 				Exists(ctx, tx)).To(BeTrue())
 		})
 	})
 
-	Describe("Quarantine with properties that JSON cannot encode", func() {
-		It("Should keep a string that is not valid UTF-8", func(ctx SpecContext) {
-			dev.Properties = msgpack.EncodedJSON{"serial": "\xff\xfe"}
-			Expect(device.Quarantine(
-				ctx, tx, alamos.Instrumentation{}, dev, "bad serial",
-			)).To(Succeed())
-			b, closer := MustSucceed2(tx.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(`"serial"`))
+	Describe("KeepGroup", func() {
+		keep := func(ctx SpecContext, g *group.Group) *group.Key {
+			GinkgoHelper()
+			g.Key, g.Scope = uuid.New(), resource.TypeDevice
+			Expect(gorp.NewCreate[group.Key, *group.Group]().Entry(g).Exec(ctx, tx)).
+				To(Succeed())
+			dev.Group = &g.Key
+			return MustSucceed(device.KeepGroup(
+				ctx,
+				tx,
+				alamos.Instrumentation{},
+				dev,
+				resource.TypeModbusServer,
+				dev.Rack.ResourceID(),
+			))
+		}
+
+		It("Should keep a group under the rack of the record", func(ctx SpecContext) {
+			g := group.Group{Name: "Pumps", Parent: new(dev.Rack.ResourceID())}
+			Expect(keep(ctx, &g)).To(Equal(&g.Key))
 		})
 
-		It("Should stage non-finite floats as strings and keep the rest", func(
-			ctx SpecContext,
-		) {
-			dev.Properties = msgpack.EncodedJSON{
-				"rate":   math.NaN(),
-				"limits": []any{math.Inf(1), math.Inf(-1), 2.5},
-				"nested": map[string]any{"gain": math.NaN(), "name": "\xff"},
-			}
-			Expect(device.Quarantine(
-				ctx, tx, alamos.Instrumentation{}, dev, "bad rate",
-			)).To(Succeed())
-			b, closer := MustSucceed2(tx.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			var staged map[string]any
-			Expect(json.Unmarshal(b, &staged, jsontext.AllowInvalidUTF8(true))).
-				To(Succeed())
-			Expect(staged["properties"]).To(Equal(map[string]any{
-				"rate":   "NaN",
-				"limits": []any{"+Inf", "-Inf", 2.5},
-				"nested": map[string]any{"gain": "NaN", "name": "\ufffd"},
-			}))
+		It("Should drop a group that the record cannot sit in", func(ctx SpecContext) {
+			Expect(keep(ctx, &group.Group{Name: "Top"})).To(BeNil())
 		})
 	})
 
@@ -141,13 +148,25 @@ var _ = Describe("Cutover", func() {
 				Make:     "NI",
 				Model:    "NI 9205",
 			}
-			Expect(svc.NewWriter(tx).Create(ctx, &owner)).To(Succeed())
+			Expect(
+				gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &owner),
+			).To(Succeed())
+			// A v0.62 Core gave each device an unknown status.
+			for _, d := range []device.Device{dev, owner} {
+				Expect(stat.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
+					Key:     d.Key + "-status",
+					Owner:   new(d.ResourceID()),
+					Name:    d.Name,
+					Variant: status.VariantDisabled,
+					Message: "Device status unknown",
+				})).To(Succeed())
+			}
 		})
 
 		It("Should copy the status of a device onto the owner's status", func(
 			ctx SpecContext,
 		) {
-			prev := device.Status{
+			prev := legacydevicev2.Status{
 				Owner:       new(dev.ResourceID()),
 				Name:        dev.Name,
 				Time:        telem.TimeStamp(42),
@@ -155,13 +174,15 @@ var _ = Describe("Cutover", func() {
 				Message:     "Device present",
 				Description: "Found on the last scan.",
 			}
-			Expect(stat.NewWriter(tx).Set(ctx, &prev)).To(Succeed())
-			Expect(device.CarryStatus[device.StatusDetails](
+			Expect(
+				stat.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny())),
+			).To(Succeed())
+			Expect(device.CarryStatus[legacydevicev2.StatusDetails](
 				ctx, tx, stat, dev.Key, owner.ResourceID(),
 			)).To(Succeed())
-			var got device.Status
-			Expect(stat.NewRetrieve[device.StatusDetails]().
-				Where(status.MatchOwners[device.StatusDetails](owner.ResourceID())).
+			var got legacydevicev2.Status
+			Expect(stat.NewRetrieve[legacydevicev2.StatusDetails]().
+				Where(status.MatchOwners[legacydevicev2.StatusDetails](owner.ResourceID())).
 				Entry(&got).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(got.Variant).To(Equal(status.VariantSuccess))
@@ -175,17 +196,17 @@ var _ = Describe("Cutover", func() {
 			ctx SpecContext,
 		) {
 			Expect(stat.NewWriter(tx).DeleteOwned(ctx, dev.ResourceID())).To(Succeed())
-			var before device.Status
-			Expect(stat.NewRetrieve[device.StatusDetails]().
-				Where(status.MatchOwners[device.StatusDetails](owner.ResourceID())).
+			var before legacydevicev2.Status
+			Expect(stat.NewRetrieve[legacydevicev2.StatusDetails]().
+				Where(status.MatchOwners[legacydevicev2.StatusDetails](owner.ResourceID())).
 				Entry(&before).
 				Exec(ctx, tx)).To(Succeed())
-			Expect(device.CarryStatus[device.StatusDetails](
+			Expect(device.CarryStatus[legacydevicev2.StatusDetails](
 				ctx, tx, stat, dev.Key, owner.ResourceID(),
 			)).To(Succeed())
-			var after device.Status
-			Expect(stat.NewRetrieve[device.StatusDetails]().
-				Where(status.MatchOwners[device.StatusDetails](owner.ResourceID())).
+			var after legacydevicev2.Status
+			Expect(stat.NewRetrieve[legacydevicev2.StatusDetails]().
+				Where(status.MatchOwners[legacydevicev2.StatusDetails](owner.ResourceID())).
 				Entry(&after).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(after).To(Equal(before))
@@ -194,7 +215,7 @@ var _ = Describe("Cutover", func() {
 		It("Should return not found when the owner holds no status", func(
 			ctx SpecContext,
 		) {
-			Expect(device.CarryStatus[device.StatusDetails](
+			Expect(device.CarryStatus[legacydevicev2.StatusDetails](
 				ctx,
 				tx,
 				stat,

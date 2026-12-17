@@ -15,26 +15,26 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { modbusServer } from "@/modbus/server";
 import { task } from "@/task";
-
-/** RegisterValue interprets one or more 16-bit registers as a single typed value. */
-export const registerValueZ = z.object({
+const registerValueZSchema = z.object({
   /** dataType is the data type the register contents are interpreted as. */
   dataType: z.string().default("uint16"),
   /**
    * bytesSwapped is true when the byte order within each 16-bit word is swapped. When
    * absent, the device's byte order applies.
    */
-  bytesSwapped: z.boolean().optional(),
+  bytesSwapped: zod.nullToUndefined(z.boolean()),
   /**
    * wordsSwapped is true when the word order of multi-register values is swapped. When
    * absent, the device's word order applies.
    */
-  wordsSwapped: z.boolean().optional(),
+  wordsSwapped: zod.nullToUndefined(z.boolean()),
 });
+type RegisterValueZSchema = typeof registerValueZSchema;
+export interface RegisterValueZ extends RegisterValueZSchema {}
+/** RegisterValue interprets one or more 16-bit registers as a single typed value. */
+export const registerValueZ: RegisterValueZ = registerValueZSchema;
 export interface RegisterValue extends z.infer<typeof registerValueZ> {}
-
-/** BaseReadChannel carries the fields every Modbus read channel shares. */
-export const baseReadChannelZ = z.object({
+const baseReadChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** name is the human-readable channel name. */
@@ -46,10 +46,12 @@ export const baseReadChannelZ = z.object({
   /** address is the Modbus address the channel reads from. */
   address: zod.uint16.default(0),
 });
+type BaseReadChannelZSchema = typeof baseReadChannelZSchema;
+export interface BaseReadChannelZ extends BaseReadChannelZSchema {}
+/** BaseReadChannel carries the fields every Modbus read channel shares. */
+export const baseReadChannelZ: BaseReadChannelZ = baseReadChannelZSchema;
 export interface BaseReadChannel extends z.infer<typeof baseReadChannelZ> {}
-
-/** BaseWriteChannel carries the fields every Modbus write channel shares. */
-export const baseWriteChannelZ = z.object({
+const baseWriteChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** name is the human-readable channel name. */
@@ -61,54 +63,77 @@ export const baseWriteChannelZ = z.object({
   /** address is the Modbus address the channel writes to. */
   address: zod.uint16.default(0),
 });
+type BaseWriteChannelZSchema = typeof baseWriteChannelZSchema;
+export interface BaseWriteChannelZ extends BaseWriteChannelZSchema {}
+/** BaseWriteChannel carries the fields every Modbus write channel shares. */
+export const baseWriteChannelZ: BaseWriteChannelZ = baseWriteChannelZSchema;
 export interface BaseWriteChannel extends z.infer<typeof baseWriteChannelZ> {}
 
-export const scanConfigZ = task.scanConfigZ;
+const scanConfigZSchema = task.scanConfigZ;
+type ScanConfigZSchema = typeof scanConfigZSchema;
+export interface ScanConfigZ extends ScanConfigZSchema {}
+export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
-
-/** RegisterBit addresses one bit of a 16-bit register. */
-export const registerBitZ = z.object({
+const registerBitZSchema = z.object({
   /** bit is the bit index, from 0 (least significant) to 15. */
   bit: zod.uint8.max(15).default(0),
 });
+type RegisterBitZSchema = typeof registerBitZSchema;
+export interface RegisterBitZ extends RegisterBitZSchema {}
+/** RegisterBit addresses one bit of a 16-bit register. */
+export const registerBitZ: RegisterBitZ = registerBitZSchema;
 export interface RegisterBit extends z.infer<typeof registerBitZ> {}
-
-/** RegisterString interprets consecutive 16-bit registers as a fixed-length string. */
-export const registerStringZ = z.object({
+const registerStringZSchema = z.object({
   /** length is the number of characters, two to each register. */
   length: zod.uint16.min(1).max(250),
   /**
    * bytesSwapped is true when the two characters of each register are swapped. When
    * absent, the device's byte order applies.
    */
-  bytesSwapped: z.boolean().optional(),
+  bytesSwapped: zod.nullToUndefined(z.boolean()),
 });
+type RegisterStringZSchema = typeof registerStringZSchema;
+export interface RegisterStringZ extends RegisterStringZSchema {}
+/** RegisterString interprets consecutive 16-bit registers as a fixed-length string. */
+export const registerStringZ: RegisterStringZ = registerStringZSchema;
 export interface RegisterString extends z.infer<typeof registerStringZ> {}
 
-/** CoilWriteChannel writes a single bit to a coil. */
-export const coilWriteChannelZ = baseWriteChannelZ.extend({
+const coilWriteChannelZSchema = baseWriteChannelZ.extend({
   type: z.literal("coil"),
 });
+type CoilWriteChannelZSchema = typeof coilWriteChannelZSchema;
+export interface CoilWriteChannelZ extends CoilWriteChannelZSchema {}
+/** CoilWriteChannel writes a single bit to a coil. */
+export const coilWriteChannelZ: CoilWriteChannelZ = coilWriteChannelZSchema;
 export interface CoilWriteChannel extends z.infer<typeof coilWriteChannelZ> {}
 
-/**
- * HoldingRegisterWriteChannel writes a typed value to one or more holding registers.
- */
-export const holdingRegisterWriteChannelZ = baseWriteChannelZ
+const holdingRegisterWriteChannelZSchema = baseWriteChannelZ
   .extend(registerValueZ.shape)
   .extend({
     type: z.literal("holding_register"),
   });
+type HoldingRegisterWriteChannelZSchema = typeof holdingRegisterWriteChannelZSchema;
+export interface HoldingRegisterWriteChannelZ extends HoldingRegisterWriteChannelZSchema {}
+/**
+ * HoldingRegisterWriteChannel writes a typed value to one or more holding registers.
+ */
+export const holdingRegisterWriteChannelZ: HoldingRegisterWriteChannelZ =
+  holdingRegisterWriteChannelZSchema;
 export interface HoldingRegisterWriteChannel extends z.infer<
   typeof holdingRegisterWriteChannelZ
 > {}
 
-/** HoldingRegisterBitWriteChannel writes one bit of a holding register. */
-export const holdingRegisterBitWriteChannelZ = baseWriteChannelZ
+const holdingRegisterBitWriteChannelZSchema = baseWriteChannelZ
   .extend(registerBitZ.shape)
   .extend({
     type: z.literal("holding_register_bit"),
   });
+type HoldingRegisterBitWriteChannelZSchema =
+  typeof holdingRegisterBitWriteChannelZSchema;
+export interface HoldingRegisterBitWriteChannelZ extends HoldingRegisterBitWriteChannelZSchema {}
+/** HoldingRegisterBitWriteChannel writes one bit of a holding register. */
+export const holdingRegisterBitWriteChannelZ: HoldingRegisterBitWriteChannelZ =
+  holdingRegisterBitWriteChannelZSchema;
 export interface HoldingRegisterBitWriteChannel extends z.infer<
   typeof holdingRegisterBitWriteChannelZ
 > {}
@@ -118,18 +143,24 @@ export const WRITE_CHANNEL_TYPES = [
   "holding_register",
   "holding_register_bit",
 ] as const;
-export const writeChannelTypeZ = z.enum(WRITE_CHANNEL_TYPES);
+const writeChannelTypeZSchema = z.enum(WRITE_CHANNEL_TYPES);
+type WriteChannelTypeZSchema = typeof writeChannelTypeZSchema;
+export interface WriteChannelTypeZ extends WriteChannelTypeZSchema {}
+export const writeChannelTypeZ: WriteChannelTypeZ = writeChannelTypeZSchema;
 export type WriteChannelType = z.infer<typeof writeChannelTypeZ>;
 
-/**
- * WriteChannel is a single Modbus write channel. The type field selects the register
- * space the channel writes to and the fields that accompany it.
- */
-export const writeChannelZ = z.discriminatedUnion("type", [
+const writeChannelZSchema = z.discriminatedUnion("type", [
   coilWriteChannelZ,
   holdingRegisterWriteChannelZ,
   holdingRegisterBitWriteChannelZ,
 ]);
+type WriteChannelZSchema = typeof writeChannelZSchema;
+export interface WriteChannelZ extends WriteChannelZSchema {}
+/**
+ * WriteChannel is a single Modbus write channel. The type field selects the register
+ * space the channel writes to and the fields that accompany it.
+ */
+export const writeChannelZ: WriteChannelZ = writeChannelZSchema;
 export type WriteChannel =
   CoilWriteChannel | HoldingRegisterWriteChannel | HoldingRegisterBitWriteChannel;
 
@@ -141,80 +172,113 @@ export const WRITE_CHANNEL_SCHEMAS: {
   holding_register_bit: holdingRegisterBitWriteChannelZ,
 };
 
-/** CoilReadChannel reads a single bit from a coil. */
-export const coilReadChannelZ = baseReadChannelZ.extend({
+const coilReadChannelZSchema = baseReadChannelZ.extend({
   type: z.literal("coil"),
 });
+type CoilReadChannelZSchema = typeof coilReadChannelZSchema;
+export interface CoilReadChannelZ extends CoilReadChannelZSchema {}
+/** CoilReadChannel reads a single bit from a coil. */
+export const coilReadChannelZ: CoilReadChannelZ = coilReadChannelZSchema;
 export interface CoilReadChannel extends z.infer<typeof coilReadChannelZ> {}
 
-/** DiscreteInputReadChannel reads a single bit from a discrete input. */
-export const discreteInputReadChannelZ = baseReadChannelZ.extend({
+const discreteInputReadChannelZSchema = baseReadChannelZ.extend({
   type: z.literal("discrete_input"),
 });
+type DiscreteInputReadChannelZSchema = typeof discreteInputReadChannelZSchema;
+export interface DiscreteInputReadChannelZ extends DiscreteInputReadChannelZSchema {}
+/** DiscreteInputReadChannel reads a single bit from a discrete input. */
+export const discreteInputReadChannelZ: DiscreteInputReadChannelZ =
+  discreteInputReadChannelZSchema;
 export interface DiscreteInputReadChannel extends z.infer<
   typeof discreteInputReadChannelZ
 > {}
 
-/**
- * HoldingRegisterReadChannel reads a typed value from one or more holding registers.
- */
-export const holdingRegisterReadChannelZ = baseReadChannelZ
+const holdingRegisterReadChannelZSchema = baseReadChannelZ
   .extend(registerValueZ.shape)
   .extend({
     type: z.literal("holding_register"),
   });
+type HoldingRegisterReadChannelZSchema = typeof holdingRegisterReadChannelZSchema;
+export interface HoldingRegisterReadChannelZ extends HoldingRegisterReadChannelZSchema {}
+/**
+ * HoldingRegisterReadChannel reads a typed value from one or more holding registers.
+ */
+export const holdingRegisterReadChannelZ: HoldingRegisterReadChannelZ =
+  holdingRegisterReadChannelZSchema;
 export interface HoldingRegisterReadChannel extends z.infer<
   typeof holdingRegisterReadChannelZ
 > {}
 
-/** InputRegisterReadChannel reads a typed value from one or more input registers. */
-export const inputRegisterReadChannelZ = baseReadChannelZ
+const inputRegisterReadChannelZSchema = baseReadChannelZ
   .extend(registerValueZ.shape)
   .extend({
     type: z.literal("input_register"),
   });
+type InputRegisterReadChannelZSchema = typeof inputRegisterReadChannelZSchema;
+export interface InputRegisterReadChannelZ extends InputRegisterReadChannelZSchema {}
+/** InputRegisterReadChannel reads a typed value from one or more input registers. */
+export const inputRegisterReadChannelZ: InputRegisterReadChannelZ =
+  inputRegisterReadChannelZSchema;
 export interface InputRegisterReadChannel extends z.infer<
   typeof inputRegisterReadChannelZ
 > {}
 
-/**
- * HoldingRegisterStringReadChannel reads a string from consecutive holding registers.
- */
-export const holdingRegisterStringReadChannelZ = baseReadChannelZ
+const holdingRegisterStringReadChannelZSchema = baseReadChannelZ
   .extend(registerStringZ.shape)
   .extend({
     type: z.literal("holding_register_string"),
   });
+type HoldingRegisterStringReadChannelZSchema =
+  typeof holdingRegisterStringReadChannelZSchema;
+export interface HoldingRegisterStringReadChannelZ extends HoldingRegisterStringReadChannelZSchema {}
+/**
+ * HoldingRegisterStringReadChannel reads a string from consecutive holding registers.
+ */
+export const holdingRegisterStringReadChannelZ: HoldingRegisterStringReadChannelZ =
+  holdingRegisterStringReadChannelZSchema;
 export interface HoldingRegisterStringReadChannel extends z.infer<
   typeof holdingRegisterStringReadChannelZ
 > {}
 
-/** InputRegisterStringReadChannel reads a string from consecutive input registers. */
-export const inputRegisterStringReadChannelZ = baseReadChannelZ
+const inputRegisterStringReadChannelZSchema = baseReadChannelZ
   .extend(registerStringZ.shape)
   .extend({
     type: z.literal("input_register_string"),
   });
+type InputRegisterStringReadChannelZSchema =
+  typeof inputRegisterStringReadChannelZSchema;
+export interface InputRegisterStringReadChannelZ extends InputRegisterStringReadChannelZSchema {}
+/** InputRegisterStringReadChannel reads a string from consecutive input registers. */
+export const inputRegisterStringReadChannelZ: InputRegisterStringReadChannelZ =
+  inputRegisterStringReadChannelZSchema;
 export interface InputRegisterStringReadChannel extends z.infer<
   typeof inputRegisterStringReadChannelZ
 > {}
 
-/** HoldingRegisterBitReadChannel reads one bit of a holding register. */
-export const holdingRegisterBitReadChannelZ = baseReadChannelZ
+const holdingRegisterBitReadChannelZSchema = baseReadChannelZ
   .extend(registerBitZ.shape)
   .extend({
     type: z.literal("holding_register_bit"),
   });
+type HoldingRegisterBitReadChannelZSchema = typeof holdingRegisterBitReadChannelZSchema;
+export interface HoldingRegisterBitReadChannelZ extends HoldingRegisterBitReadChannelZSchema {}
+/** HoldingRegisterBitReadChannel reads one bit of a holding register. */
+export const holdingRegisterBitReadChannelZ: HoldingRegisterBitReadChannelZ =
+  holdingRegisterBitReadChannelZSchema;
 export interface HoldingRegisterBitReadChannel extends z.infer<
   typeof holdingRegisterBitReadChannelZ
 > {}
 
-/** InputRegisterBitReadChannel reads one bit of an input register. */
-export const inputRegisterBitReadChannelZ = baseReadChannelZ
+const inputRegisterBitReadChannelZSchema = baseReadChannelZ
   .extend(registerBitZ.shape)
   .extend({
     type: z.literal("input_register_bit"),
   });
+type InputRegisterBitReadChannelZSchema = typeof inputRegisterBitReadChannelZSchema;
+export interface InputRegisterBitReadChannelZ extends InputRegisterBitReadChannelZSchema {}
+/** InputRegisterBitReadChannel reads one bit of an input register. */
+export const inputRegisterBitReadChannelZ: InputRegisterBitReadChannelZ =
+  inputRegisterBitReadChannelZSchema;
 export interface InputRegisterBitReadChannel extends z.infer<
   typeof inputRegisterBitReadChannelZ
 > {}
@@ -229,14 +293,13 @@ export const READ_CHANNEL_TYPES = [
   "holding_register_bit",
   "input_register_bit",
 ] as const;
-export const readChannelTypeZ = z.enum(READ_CHANNEL_TYPES);
+const readChannelTypeZSchema = z.enum(READ_CHANNEL_TYPES);
+type ReadChannelTypeZSchema = typeof readChannelTypeZSchema;
+export interface ReadChannelTypeZ extends ReadChannelTypeZSchema {}
+export const readChannelTypeZ: ReadChannelTypeZ = readChannelTypeZSchema;
 export type ReadChannelType = z.infer<typeof readChannelTypeZ>;
 
-/**
- * ReadChannel is a single Modbus read channel. The type field selects the register
- * space the channel reads from and the fields that accompany it.
- */
-export const readChannelZ = z.discriminatedUnion("type", [
+const readChannelZSchema = z.discriminatedUnion("type", [
   coilReadChannelZ,
   discreteInputReadChannelZ,
   holdingRegisterReadChannelZ,
@@ -246,6 +309,13 @@ export const readChannelZ = z.discriminatedUnion("type", [
   holdingRegisterBitReadChannelZ,
   inputRegisterBitReadChannelZ,
 ]);
+type ReadChannelZSchema = typeof readChannelZSchema;
+export interface ReadChannelZ extends ReadChannelZSchema {}
+/**
+ * ReadChannel is a single Modbus read channel. The type field selects the register
+ * space the channel reads from and the fields that accompany it.
+ */
+export const readChannelZ: ReadChannelZ = readChannelZSchema;
 export type ReadChannel =
   | CoilReadChannel
   | DiscreteInputReadChannel
@@ -269,14 +339,33 @@ export const READ_CHANNEL_SCHEMAS: {
   input_register_bit: inputRegisterBitReadChannelZ,
 };
 
-export const writeConfigZ = task.persistConfigZ.extend({
-  device: modbusServer.keyZ.optional(),
+const writeConfigZSchema = task.startConfigZ.extend({
+  device: zod.nullToUndefined(modbusServer.keyZ),
   channels: writeChannelZ.array().default(() => []),
 });
+type WriteConfigZSchema = typeof writeConfigZSchema;
+export interface WriteConfigZ extends WriteConfigZSchema {}
+export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
-export const readConfigZ = task.readConfigZ.extend({
-  device: modbusServer.keyZ.optional(),
-  channels: readChannelZ.array().default(() => []),
-});
+const readConfigZSchema = task.readConfigZ
+  .extend({
+    device: zod.nullToUndefined(modbusServer.keyZ),
+    channels: readChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      message:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
+type ReadConfigZSchema = typeof readConfigZSchema;
+export interface ReadConfigZ extends ReadConfigZSchema {}
+export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}

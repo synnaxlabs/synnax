@@ -138,11 +138,9 @@ public:
     /// start().
     /// @returns false if this is an N+1 call to stop() since the last call to
     /// start().
-    /// @details this function is safe to call from within the pipeline operation thread
-    /// itself. If done so, the pipeline breaker will be stopped, but the thread will
-    /// not be joined. If calling stop() from within the pipeline itself, it's important
-    /// that stop() be called again before the pipeline is destructed to properly join
-    /// the thread.
+    /// @details this function is safe to call from within the pipeline thread itself.
+    /// It then stops the breaker but does not join the thread, so call stop() again
+    /// before the pipeline is destroyed.
     virtual bool stop() {
         const auto stopped = this->breaker.stop();
         {

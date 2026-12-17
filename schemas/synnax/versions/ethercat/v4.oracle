@@ -118,7 +118,9 @@ WriteChannel union on type extends BaseWriteChannel {
     @go marshal
 }
 
-ReadConfig struct extends v3.ReadConfig {}
+ReadConfig struct extends v3.ReadConfig {
+    @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
+}
 
 WriteConfig struct extends v3.WriteConfig {}
 

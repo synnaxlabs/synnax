@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/x/color"
@@ -179,6 +180,61 @@ var _ = Describe("Dispatch", func() {
 		)
 	})
 
+	Describe("Channel view", func() {
+		BeforeEach(func(ctx SpecContext) {
+			v = channelView("Channels")
+			Expect(write(ctx, func(w view.Writer) error { return w.Create(ctx, &v) })).
+				To(Succeed())
+		})
+
+		It("Should store the edited where and layout", func(ctx SpecContext) {
+			where := channel.Where{Name: &filter.String{StartsWith: new("ox_")}}
+			Expect(apply(
+				ctx,
+				set("where", where),
+				set("layout", view.ChannelLayoutList),
+			)).To(Succeed())
+			Expect(retrieve(ctx)).To(Equal(view.View{Variant: view.ChannelView{
+				Base:   view.Base{Key: v.GorpKey(), Name: "Channels"},
+				Where:  &where,
+				Layout: view.ChannelLayoutList,
+			}}))
+		})
+
+		It("Should clear the where", func(ctx SpecContext) {
+			Expect(apply(ctx, set("where", channel.Where{Virtual: new(true)}))).
+				To(Succeed())
+			Expect(apply(ctx, set("where", nil))).To(Succeed())
+			Expect(retrieve(ctx)).To(Equal(v))
+		})
+
+		DescribeTable(
+			"Should refuse an invalid edit",
+			func(ctx SpecContext, act view.Action, matcher string) {
+				Expect(apply(ctx, act)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(matcher)),
+				))
+				Expect(retrieve(ctx)).To(Equal(v))
+			},
+			Entry(
+				"of the layout",
+				set("layout", "grid"),
+				"layout: invalid layout: grid",
+			),
+			Entry(
+				"that removes the layout",
+				view.NewRemoveAction(view.RemovePayload{Key: "layout"}),
+				"[layout]: the document requires a value",
+			),
+			Entry(
+				"to a where with no operator",
+				set("where", channel.Where{Key: &filter.Set[channel.Key]{}}),
+				"where.key: no operator set",
+			),
+		)
+	})
+
 	It("Should broadcast a create and an applied batch", func(ctx SpecContext) {
 		rec := record()
 		created := rangeView("Created")
@@ -192,6 +248,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created.GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []view.Action{
 					view.NewCreateAction(view.CreatePayload{View: created}),
 				},
@@ -200,6 +257,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         v.GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []view.Action{set("name", "After")},
 			},
 		}))

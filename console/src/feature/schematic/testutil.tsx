@@ -37,7 +37,6 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
-import { beforeAll } from "vitest";
 import * as z from "zod";
 
 import { Project } from "@/feature/project";
@@ -57,11 +56,13 @@ const TAB = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 /** The lazily loaded toolbar of a schematic tab. */
 export const TabToolbar = TAB.Toolbar;
 
-/** Loads the lazy tab content and toolbar before the specs of a file run. */
-export const preloadTab = (): void =>
-  beforeAll(async () => {
-    await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
-  });
+/**
+ * Loads the lazy tab content and toolbar. Await it at the top level of a spec file, so
+ * the cold load runs while the file imports, which no timeout bounds.
+ */
+export const preloadTab = async (): Promise<void> => {
+  await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
+};
 
 const stubStateZ = z.looseObject({});
 
@@ -98,6 +99,11 @@ class StringValueStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
+class BackdropStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "backdrop";
+  override schema = stubStateZ;
+}
+
 /**
  * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
  * and lines render with no GPU.
@@ -109,6 +115,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
+  [BackdropStub.TYPE]: BackdropStub,
 };
 
 /**
@@ -541,6 +548,7 @@ export const renderSelected = async (configs: Record<string, schematic.NodeConfi
       toolbar: {
         selectedTab: "properties",
         selectedSymbolGroup: "general",
+        symbolSet: "full",
         changing: false,
       },
     },
@@ -559,6 +567,21 @@ export const pickSymbol = async (name: string): Promise<void> => {
     target: { value: name },
   });
   fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));
+};
+
+/**
+ * Finds the tab of the toolbar with the name in the toolbar's own tab bar, because the
+ * symbols tab draws its groups as tabs too.
+ */
+export const findToolbarTab = async (name: string): Promise<HTMLElement> => {
+  const bar = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(
+      ".console-schematic__toolbar-tab-selector",
+    );
+    assertDefined(el);
+    return el;
+  });
+  return await within(bar).findByRole("tab", { name });
 };
 
 /** Creates a virtual channel on the test Core and returns its key. */

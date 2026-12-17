@@ -35,7 +35,6 @@ struct Input {
     explicit Input(const ::synnax::modbus::BaseReadChannel &cfg):
         address(cfg.address), synnax_key(cfg.channel) {}
 
-    /// @brief Binds remote channel information
     void bind_remote_info(const synnax::channel::Channel &remote_ch) {
         this->ch = remote_ch;
     }
@@ -93,8 +92,8 @@ struct InputRegister final : Input {
     ):
         Input(base),
         value_type(value.data_type),
-        bytes_swapped(value.bytes_swapped.value_or(conn.swap_bytes)),
-        words_swapped(value.words_swapped.value_or(conn.swap_words)) {}
+        bytes_swapped(value.bytes_swapped.value_or(conn.bytes_swapped)),
+        words_swapped(value.words_swapped.value_or(conn.words_swapped)) {}
 
     InputRegister(
         const ::synnax::modbus::BaseReadChannel &base,
@@ -103,7 +102,7 @@ struct InputRegister final : Input {
     ):
         Input(base),
         value_type(x::telem::STRING_T),
-        bytes_swapped(str.bytes_swapped.value_or(conn.swap_bytes)),
+        bytes_swapped(str.bytes_swapped.value_or(conn.bytes_swapped)),
         length(str.length) {}
 
     InputRegister(
@@ -216,8 +215,8 @@ struct OutputHoldingRegister final : Output {
     ):
         Output(cfg),
         value_type(cfg.data_type),
-        bytes_swapped(cfg.bytes_swapped.value_or(conn.swap_bytes)),
-        words_swapped(cfg.words_swapped.value_or(conn.swap_words)) {}
+        bytes_swapped(cfg.bytes_swapped.value_or(conn.bytes_swapped)),
+        words_swapped(cfg.words_swapped.value_or(conn.words_swapped)) {}
 
     /// @returns the number of registers the channel covers.
     [[nodiscard]] std::size_t width() const { return register_count(value_type); }

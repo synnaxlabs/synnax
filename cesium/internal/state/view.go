@@ -115,10 +115,15 @@ type keyEntry struct {
 	sealed []Segment
 	// order names each visible pointer in time order. Published Channels share it: only
 	// an append writes into its array, and every other change makes a new array.
-	order  []ref
+	order []ref
+	// clocks holds the clocks that segs name, in rising order. Published Channels share
+	// it: every change makes a new array.
+	clocks []uint32
 	claims []*claim
-	pub    atomic.Pointer[Channel]
-	count  *pubCount
+	// pub is the visible Channel that readers load. Each change of the visible pointers
+	// publishes it, so the owner reads them from it too.
+	pub   atomic.Pointer[Channel]
+	count *pubCount
 	// visSpan and durSpan join the spans of every segment in each view.
 	visSpan, durSpan span
 	// cuts is the Cuts of the next Channel that the owner publishes.
@@ -157,6 +162,7 @@ func (c *keyEntry) insert(s *segEntry) {
 	c.segs = slices.Insert(c.segs, i, s)
 	i, _ = slices.BinarySearchFunc(c.open, s.vis.ID, byID)
 	c.open = slices.Insert(c.open, i, s)
+	c.clocks = addClock(c.clocks, s.vis.Clock)
 }
 
 // seal seals the visible view of s, and moves it from the open segments of c to the
@@ -204,6 +210,14 @@ func (c *keyEntry) cut(s *segEntry, from int) {
 	}
 }
 
+// toDurable takes the visible view of s, a segment of c, back to its durable view.
+func (c *keyEntry) toDurable(s *segEntry) {
+	c.cut(s, s.dur.pointers.Len())
+	s.vis.Pointers, s.visSpan = s.dur.pointers.clip(), s.dur.span
+	s.vis.Length, s.vis.TailCRC = s.dur.length, s.dur.tailCRC
+	c.respan()
+}
+
 // remove takes s out of c. A sealed s leaves the sealed views in a new array, as
 // published Channels share the old one.
 func (c *keyEntry) remove(s *segEntry) {
@@ -217,6 +231,14 @@ func (c *keyEntry) remove(s *segEntry) {
 	} else {
 		c.open = slices.DeleteFunc(c.open, func(o *segEntry) bool { return o == s })
 	}
+	if !slices.ContainsFunc(c.segs, func(o *segEntry) bool {
+		return o.vis.Clock == s.vis.Clock
+	}) {
+		c.clocks = slices.DeleteFunc(
+			slices.Clone(c.clocks),
+			func(clock uint32) bool { return clock == s.vis.Clock },
+		)
+	}
 	c.respan()
 }
 
@@ -224,7 +246,7 @@ func (c *keyEntry) remove(s *segEntry) {
 // segments, in new arrays.
 func (c *keyEntry) split() {
 	c.open, c.sealed = nil, nil
-	c.order = c.orderOf()
+	c.order, c.clocks = c.orderOf(), c.clocksOf()
 	for _, s := range c.segs {
 		if s.vis.Sealed {
 			c.sealed = append(c.sealed, s.vis)
@@ -242,6 +264,16 @@ func (c *keyEntry) orderOf() []ref {
 	}
 	sortRefs(order)
 	return order
+}
+
+// clocksOf returns the clocks that the segments of c name, in rising order, or nil when
+// c has no segment.
+func (c *keyEntry) clocksOf() []uint32 {
+	var clocks []uint32
+	for _, s := range c.segs {
+		clocks = addClock(clocks, s.vis.Clock)
+	}
+	return clocks
 }
 
 // respan sets the spans of c from the spans of its segments.
@@ -307,6 +339,9 @@ func (c *keyEntry) checkViews() {
 	if !slices.Equal(c.order, c.orderOf()) {
 		panic(errors.Newf("state: time order of key %d is stale", c.key))
 	}
+	if !slices.Equal(c.clocks, c.clocksOf()) {
+		panic(errors.Newf("state: clocks of key %d are stale", c.key))
+	}
 	for _, segs := range [][]Segment{vis, dur} {
 		if err := checkApart(NewChannel(c.key, segs...)); err != nil {
 			panic(err)
@@ -327,7 +362,7 @@ func shareRoom(a, b []Pointer) bool {
 	return ca > len(a) && cb > len(b) && &a[:ca][ca-1] == &b[:cb][cb-1]
 }
 
-// samples returns the samples of ptrs.
+// samples returns the number of samples that ptrs hold.
 func samples(ptrs Pointers) uint64 {
 	var n uint64
 	for _, p := range ptrs.All() {
@@ -371,7 +406,7 @@ func (c *keyEntry) publish() {
 		Cuts:   c.cuts,
 		sealed: c.sealed,
 		order:  c.order,
-		last:   c.visSpan.last,
+		clocks: c.clocks,
 	}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {
@@ -382,8 +417,11 @@ func (c *keyEntry) publish() {
 }
 
 // overlaps returns the first pointer of c, in the durable view or the visible one, that
-// shares a stamp with [first, last], and false when there is none. It reads no segment
-// when the span of c misses, and every pointer of each segment whose span overlaps.
+// shares a stamp with [first, last], and false when there is none. In the visible view,
+// a pointer also holds the time after the pointer that it goes on with, as Channel.At
+// gives it, and overlaps then returns it with First at the start of that time. It reads
+// no segment when the span of c misses, and every pointer of each segment whose span
+// overlaps.
 func (c *keyEntry) overlaps(
 	first, last telem.TimeStamp,
 	durableView bool,
@@ -404,7 +442,37 @@ func (c *keyEntry) overlaps(
 			return p, true
 		}
 	}
-	return Pointer{}, false
+	if durableView {
+		return Pointer{}, false
+	}
+	i := after(c.order, last)
+	if i == 0 || i == len(c.order) {
+		return Pointer{}, false
+	}
+	prev, p := c.visible(c.order[i-1]), c.visible(c.order[i])
+	if prev.next() != p.Alignment {
+		return Pointer{}, false
+	}
+	p.First = prev.Last + 1
+	return p, true
+}
+
+// visible returns the visible pointer that r names.
+func (c *keyEntry) visible(r ref) Pointer {
+	i, _ := slices.BinarySearchFunc(c.segs, r.seg, byID)
+	return c.segs[i].vis.Pointers.At(int(r.ptr))
+}
+
+// occupied returns the first visible Range of c that shares a stamp with [first, last],
+// and false when there is none. The time between two samples that follow each other in
+// one stretch counts as stored, also over two segments, as it does for a read.
+func (c *keyEntry) occupied(first, last telem.TimeStamp) (Range, bool) {
+	if !c.visSpan.overlaps(first, last) {
+		return Range{}, false
+	}
+	ch := c.pub.Load()
+	r, ok := ch.At(ch.SearchGE(first))
+	return r, ok && r.Start <= last
 }
 
 // overlapping returns the first pointer of ptrs, whose span is sp, that shares a stamp
@@ -431,7 +499,7 @@ func grow(
 	from, to, samples uint32,
 ) (Pointer, bool) {
 	if p, ok := ptrs.Last(); ok {
-		if p.Alignment.AddSamples(p.Samples) == alignment && p.Offset+p.Length == from {
+		if p.next() == alignment && p.Offset+p.Length == from {
 			p.Last = last
 			p.Length += to - from
 			p.Samples += samples

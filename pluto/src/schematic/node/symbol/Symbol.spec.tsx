@@ -528,24 +528,21 @@ describe("Symbol node", () => {
     });
   });
 
-  it.each(["filter", "light", "thruster"])(
-    "should stroke the built-in %s in the node color",
-    async (name) => {
-      const { container } = renderNode({
-        spec: { type: "builtin", name },
-        color: COLOR,
-      });
-      await vi.waitFor(() =>
-        expect(container.querySelector<SVGElement>("path, circle")?.style.stroke).toBe(
-          STROKED,
-        ),
-      );
-    },
-  );
+  it("should stroke the built-in nozzle in the node color", async () => {
+    const { container } = renderNode({
+      spec: { type: "builtin", name: "nozzle" },
+      color: COLOR,
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector<SVGElement>("path, circle")?.style.stroke).toBe(
+        STROKED,
+      ),
+    );
+  });
 
   it.each([
     ["t_junction", "path.pluto--solid"],
-    ["flowmeter_orifice", "text"],
+    ["filter", 'path[fill="var(--pluto-gray-l0)"]'],
   ])(
     "should not stroke a shape of %s with no stroke of its own in a colored node",
     async (name, selector) => {
@@ -560,18 +557,30 @@ describe("Symbol node", () => {
     },
   );
 
-  it("should keep the contrast detail lines of a running pump in a colored node", async () => {
+  it("should keep a pump at rest when only Rate is bound", async () => {
+    const { container } = renderNode({
+      spec: { type: "builtin", name: "pump" },
+      color: COLOR,
+      states: [{ key: "rate", source: { type: "local", value: 100 } }],
+    });
+    await vi.waitFor(() => {
+      const rotor = container.querySelectorAll<SVGElement>(".pluto-pump__rotor path");
+      expect(rotor.length).toBeGreaterThan(0);
+      rotor.forEach((el) => expect(el.style.stroke).toBe(STROKED));
+    });
+  });
+
+  it("should draw the rotor of a running pump in the theme's ink, not its node color", async () => {
     const { container } = renderNode({
       spec: { type: "builtin", name: "pump" },
       color: COLOR,
       states: [{ key: "active", source: { type: "local", value: 1 } }],
     });
+    // The light theme shows the white of a running rotor as black.
     await vi.waitFor(() => {
-      const details = container.querySelectorAll<SVGElement>(".pluto--detail");
-      expect(details.length).toBeGreaterThan(0);
-      details.forEach((el) =>
-        expect(el.style.stroke).not.toMatch(/^$|^rgb\(160, 194, 227\)$/),
-      );
+      const rotor = container.querySelectorAll<SVGElement>(".pluto-pump__rotor path");
+      expect(rotor.length).toBeGreaterThan(0);
+      rotor.forEach((el) => expect(el.style.stroke).toBe("rgb(0, 0, 0)"));
     });
   });
 
@@ -671,6 +680,32 @@ describe("Symbol node", () => {
       states: [{ key: "active", default: 1 }],
     });
     await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+  });
+
+  it.each(["valve", "normally_open_solenoid_valve"])(
+    "should draw a %s with no source and no default of its own hollow",
+    async (name) => {
+      const { container } = renderNode({
+        spec: { type: "builtin", name },
+        color: COLOR,
+        states: [{ key: "active" }],
+      });
+      await vi.waitFor(() =>
+        expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+      );
+      expect(container.querySelector(FILLED)).toBeNull();
+    },
+  );
+
+  it("should draw an unbound normally open valve at its node's default", async () => {
+    const { container } = renderNode({
+      spec: { type: "builtin", name: "normally_open_solenoid_valve" },
+      color: COLOR,
+      states: [{ key: "active", default: 0 }],
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector(`.pluto-valve__body${FILLED}`)).not.toBeNull(),
+    );
   });
 
   it("should fill a built-in symbol while its channel reads active", async () => {
@@ -912,6 +947,48 @@ describe("Symbol node", () => {
     expect(parse.mock.calls.length).toBe(parsed);
   });
 
+  it("should parse the markup of a valve in a frame once while its channel reads", async () => {
+    const now = TimeStamp.now();
+    const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
+    const [reading] = core.data;
+    const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
+    const { container } = renderNode(
+      {
+        spec: { type: "builtin", name: "solenoid_valve" },
+        color: COLOR,
+        states: [
+          {
+            key: "active",
+            source: { type: "channel", key: reading.key },
+            match: WITHIN,
+          },
+        ],
+      },
+      createCoreWrapper(core),
+    );
+    await act(
+      async () => await vi.waitFor(() => expect(core.streams(reading.key)).toBe(true)),
+    );
+    await vi.waitFor(() => expect(container.querySelector("path")).not.toBeNull());
+    const parsed = parse.mock.calls.length;
+    await act(async () => core.advance(TimeSpan.seconds(1)));
+    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    expect(parse.mock.calls.length).toBe(parsed);
+  });
+
+  it("should draw a thruster inside the box it had before it drew from code", async () => {
+    const { container } = renderNode({ spec: { type: "builtin", name: "thruster" } });
+    const frame = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".pluto-custom-drawing__frame"),
+    );
+    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-width")).toBe(
+      "64.8px",
+    );
+    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-height")).toBe(
+      "33.6px",
+    );
+  });
+
   it("should warn for a custom symbol whose markup does not parse", async () => {
     const { key, Wrapper } = await createCustomSymbol("<svg><rect></svg>");
     const { findByText } = renderNode({ spec: { type: "custom", key } }, Wrapper);
@@ -948,6 +1025,24 @@ describe("Symbol node", () => {
       </LocalWrapper>,
     );
     await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+  });
+
+  it("should draw the preview of a valve with no source in its color, not muted", async () => {
+    const { container } = render(
+      <LocalWrapper>
+        <Node.REGISTRY.symbol.Preview
+          {...schematic.symbolNodeConfigZ.parse({
+            variant: "symbol",
+            spec: { type: "builtin", name: "solenoid_valve" },
+            color: COLOR,
+          })}
+        />
+      </LocalWrapper>,
+    );
+    await vi.waitFor(() =>
+      expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+    );
+    expect(container.querySelector(FILLED)).toBeNull();
   });
 
   it.each([

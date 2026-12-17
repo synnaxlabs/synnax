@@ -160,11 +160,21 @@ class Client:
         :param key: The key of the ICD to rename.
         :param name: The new name for the ICD.
         """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to an ICD, in order, in one transaction.
+
+        :param key: The key of the ICD.
+        :param actions: The actions to apply, such as ``icd.set`` and ``icd.insert``.
+        :raises NotFoundError: If no ICD has the key.
+        :raises ValidationError: If an action is invalid.
+        """
         req = DispatchRequest[Key, actions_gen.Action](
-            key=key,
-            actions=[
-                actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-            ],
+            key=key, actions=normalize(actions)
         )
         self._client.send("/icd/dispatch", req, Empty)
 
@@ -180,7 +190,7 @@ class Client:
         key and name.
 
         :param data: The contents of the file.
-        :param format: The format of the file: "dbc", "csv", or "xlsx".
+        :param format: The format of the file: "dbc", "csv", "xlsx", or "xtce".
         :param key: The key of an existing ICD, whose messages the import replaces.
             Messages and fields that match existing ones by name keep their keys.
         :param name: The name of a new ICD that the import creates to hold the

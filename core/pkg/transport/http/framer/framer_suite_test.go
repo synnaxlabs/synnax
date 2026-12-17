@@ -10,11 +10,13 @@
 package framer_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -56,15 +58,19 @@ func openServices(ctx context.Context, node testutil.Node) {
 	svc := MustOpenContext(layer.Open(ctx, node))
 	StartRun(svc.Framer.Run)
 	channelSvc, framerSvc = svc.Channel, svc.Framer
-	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
+	creator = calctestutil.Creator{
+		DB:          db,
+		Channel:     channelSvc,
+		Calculation: svc.Calculation,
+	}
 	apiChannelSvc = MustSucceed(channel.NewService(channel.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      db,
-		RBAC:    svc.RBAC,
-		Channel: svc.Channel,
-		Status:  svc.Status,
-		Impact:  svc.Impact,
-		Tree:    svc.Tree,
+		DB:          db,
+		RBAC:        svc.RBAC,
+		Channel:     svc.Channel,
+		Calculation: svc.Calculation,
+		Holders:     svc.TaskHolders,
+		Impact:      svc.Impact,
+		Tree:        svc.Tree,
 	}))
 }
 
@@ -93,3 +99,12 @@ func onPointerLog() {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// encode writes value with e and returns the body.
+func encode(ctx context.Context, e http.Encoder, value any) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := e.EncodeStream(ctx, &buf, value); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}

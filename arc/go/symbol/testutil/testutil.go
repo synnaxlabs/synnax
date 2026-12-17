@@ -7,9 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package testutil provides test-only helpers around the symbol
-// package. It is excluded from production code by convention: the only
-// callers are *_test.go files and ginkgo suites.
+// Package testutil provides helpers for the specs of the symbol package and its users.
 package testutil
 
 import (
@@ -27,10 +25,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// NewRoot builds a test root with all STL symbols plus extras attached
-// to the ambient prelude. extras are passed by value (taken by reference
-// internally) so tests can pass their per-test []symbol.Symbol resolver
-// slices directly without a conversion loop.
+// NewRoot builds a root with all STL symbols plus extras in the ambient prelude.
 func NewRoot(resolver symbol.Resolver, extras ...symbol.Symbol) *symbol.Symbol {
 	stlSyms := stl.NewSymbols()
 	syms := make([]*symbol.Symbol, 0, len(stlSyms)+len(extras))
@@ -73,15 +68,8 @@ func FirstChildOfKind(s *symbol.Symbol, kind symbol.Kind) (*symbol.Symbol, error
 	return nil, errors.Wrap(query.ErrNotFound, "undefined symbol")
 }
 
-// StaticResolver is a test-only slice-backed implementation of
-// symbol.Resolver. Tests use it to stand in for a real dynamic resolver
-// (production cluster channels) when only a fixed snapshot is needed
-// for analysis. Mutate via Add and Remove when a test needs to simulate
-// external state changes.
-//
-// Production cluster code implements its own symbol.Resolver against
-// live channel state; StaticResolver is not part of that surface and
-// must not be imported from production packages.
+// StaticResolver is a symbol.Resolver over a fixed slice of symbols. It stands in for
+// the resolver of the channels of a cluster. Production code must not import it.
 type StaticResolver []symbol.Symbol
 
 var _ symbol.Resolver = StaticResolver(nil)
@@ -131,8 +119,9 @@ func (r StaticResolver) ResolveKey(
 	return nil, errors.Wrapf(query.ErrNotFound, "symbol with key %d not found", key)
 }
 
-// Search returns entries whose name has the given prefix or is within a
-// Levenshtein distance of 2 from the term.
+// Search returns entries whose name, or the last segment of whose path, has the given
+// prefix, as a search of channels by name does, or whose name is within a Levenshtein
+// distance of 2 from the term.
 func (r StaticResolver) Search(
 	_ context.Context,
 	term string,
@@ -140,12 +129,10 @@ func (r StaticResolver) Search(
 	var results []*symbol.Symbol
 	for i := range r {
 		name := r[i].Name
-		if strings.HasPrefix(name, term) {
-			s := r[i]
-			results = append(results, &s)
-			continue
-		}
-		if len(term) > 2 && compare.LevenshteinDistance(name, term) <= 2 {
+		last := name[strings.LastIndexByte(name, '.')+1:]
+		if strings.HasPrefix(name, term) ||
+			strings.HasPrefix(last, term) ||
+			(len(term) > 2 && compare.LevenshteinDistance(name, term) <= 2) {
 			s := r[i]
 			results = append(results, &s)
 		}

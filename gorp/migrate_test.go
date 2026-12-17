@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -95,7 +94,7 @@ var _ = Describe("Migrate", func() {
 			"Should not commit when no migration is pending",
 			func(ctx SpecContext, migrations []gorp.Migration) {
 				testDB := gorp.Wrap(
-					hookkv.Wrap(memkv.New()),
+					hookkv.New(),
 					gorp.WithCodec(msgpack.Codec),
 				)
 				defer func() { Expect(testDB.Close()).To(Succeed()) }()
@@ -215,8 +214,8 @@ var _ = Describe("Migrate", func() {
 		It("Should not commit when a migration fails", func(ctx SpecContext) {
 			testDB := OpenGorpMsgpackDB()
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
-			w := gorp.WrapWriter[int32, entryV1](testDB)
-			Expect(w.Set(ctx, entryV1{ID: 1, Data: "original"})).To(Succeed())
+			w := gorp.WrapWriter[int32, *entryV1](testDB)
+			Expect(w.Set(ctx, &entryV1{ID: 1, Data: "original"})).To(Succeed())
 			migration := migrate.New(
 				"failing",
 				func(_ context.Context, _ gorp.Tx, _ alamos.Instrumentation) error {
@@ -225,7 +224,7 @@ var _ = Describe("Migrate", func() {
 			)
 			Expect(migrateWithEntryV1(ctx, testDB, []gorp.Migration{migration})).
 				To(MatchError(ContainSubstring("failing")))
-			r := gorp.WrapReader[int32, entryV1](testDB)
+			r := gorp.WrapReader[int32, *entryV1](testDB)
 			Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("original"))
 		})
 
@@ -288,8 +287,8 @@ var _ = Describe("Migrate", func() {
 			func(ctx SpecContext) {
 				testDB := OpenGorpMsgpackDB()
 				defer func() { Expect(testDB.Close()).To(Succeed()) }()
-				w := gorp.WrapWriter[int32, entryV1](testDB)
-				Expect(w.Set(ctx, entryV1{ID: 1, Data: "x"})).To(Succeed())
+				w := gorp.WrapWriter[int32, *entryV1](testDB)
+				Expect(w.Set(ctx, &entryV1{ID: 1, Data: "x"})).To(Succeed())
 				var order []string
 				base := migrate.New(
 					"base",
@@ -309,7 +308,7 @@ var _ = Describe("Migrate", func() {
 					migrateWithEntryV1(ctx, testDB, []gorp.Migration{base, entry}),
 				).To(Succeed())
 				Expect(order).To(Equal([]string{"base", "entry_after"}))
-				r := gorp.WrapReader[int32, entryV1](testDB)
+				r := gorp.WrapReader[int32, *entryV1](testDB)
 				Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("x_done"))
 			},
 		)

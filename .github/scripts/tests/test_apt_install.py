@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "apt_install.sh"
 
@@ -47,22 +48,21 @@ class Harness:
         real_timeout = shutil.which("timeout")
         if real_timeout is None:
             pytest.skip("needs coreutils timeout")
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
         stubs = {"dpkg-query": DPKG_QUERY, "sudo": SUDO, "timeout": TIMEOUT}
-        for name, body in stubs.items():
-            (bin_dir / name).write_text(body)
-            (bin_dir / name).chmod(0o755)
+        bin_dir = write_stubs(path / "bin", stubs)
         self.status_dir = path / "status"
         self.status_dir.mkdir()
         self.sudo_log = path / "sudo.log"
         self.apt_conf = path / "90-lock-timeout"
+        self.apt_sources = path / "sources.list.d"
+        self.apt_sources.mkdir()
         self.env = {
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "STATUS_DIR": str(self.status_dir),
             "SUDO_LOG": str(self.sudo_log),
             "APT_CONF_FILE": str(self.apt_conf),
+            "APT_SOURCES_DIR": str(self.apt_sources),
             "REAL_TIMEOUT": real_timeout,
         }
 
@@ -124,6 +124,15 @@ class TestAptInstall:
         result = harness.run("autoconf")
         assert result.returncode == 0, result.stderr
         assert harness.apt_conf.read_text() == 'DPkg::Lock::Timeout "600";\n'
+
+    def test_drops_the_microsoft_source_before_apt_runs(self, harness: Harness) -> None:
+        source = harness.apt_sources / "microsoft-prod.list"
+        source.write_text(
+            "deb https://packages.microsoft.com/ubuntu/26.04/prod x main\n"
+        )
+        result = harness.run("autoconf")
+        assert result.returncode == 0, result.stderr
+        assert harness.sudo_calls()[:2] == [f"rm -f {source}", "apt-get check -qq"]
 
     def test_reports_a_held_lock_as_no_slow_mirror(self, harness: Harness) -> None:
         harness.fail("apt-get check", 100)

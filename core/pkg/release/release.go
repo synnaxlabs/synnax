@@ -98,13 +98,12 @@ const mlDSAKey = "cCcftfOK8LsLzSgZrpZKe7SjC/2F0EBFgNb7/CnMD5E2V6JlmxSQlyVX" +
 	"FVOmTl7Y8BXp2tF+esLVyn3RGCXiY8qjjf2zH2QVLFtofaqOC++UAXmZAgvXQo9Ft41kgUJ9" +
 	"+4ptRWPDwfvabp71"
 
-// DefaultConfig gets the files of the Synnax releases on GitHub. Its minisign keys are
-// the updater signing keys, 7B5E66A4F279E515 and C845FA55E317C720.
+// DefaultConfig gets the files of the Synnax releases on GitHub. Its minisign key is
+// the updater signing key, 7B5E66A4F279E515.
 var DefaultConfig = Config{
 	URL: "https://github.com/synnaxlabs/synnax/releases/download",
 	PublicKeys: []string{
 		"RWQV5XnypGZee6srtdT2W0j01RTgCv5QJtt1kpgMiwLJFuyO4f4ptFyf",
-		"RWQgxxfjVfpFyJKxsLvQ4hcTpvkSs4DJq0kIvcvdk49PTCCkovyHWZr1",
 	},
 	MLDSAKeys:    map[string]string{"1": mlDSAKey},
 	StallTimeout: time.Minute,
@@ -113,7 +112,7 @@ var DefaultConfig = Config{
 // Validate returns an error when c has no URL, no minisign or ML-DSA public keys, a
 // public key that does not parse, or a stall timeout that is not positive.
 func (c Config) Validate() error {
-	v := validate.New("release.Config")
+	v := validate.New()
 	v.NotEmptyString("url", c.URL)
 	v.NotEmptySlice("public_keys", c.PublicKeys)
 	for i, text := range c.PublicKeys {

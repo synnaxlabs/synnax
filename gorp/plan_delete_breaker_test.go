@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 // bkGroup is deleted with any of its calcs.
@@ -80,43 +79,31 @@ var _ = Describe("PlanDelete breaker", func() {
 	var (
 		db       *gorp.DB
 		hooked   *hookkv.DB
-		channels *gorp.Table[uint32, pdChannel]
-		calcs    *gorp.Table[string, pdCalc]
-		widgets  *gorp.Table[string, pdWidget]
-		holders  *gorp.Table[string, pdHolder]
-		groups   *gorp.Table[string, bkGroup]
-		panels   *gorp.Table[string, bkPanel]
-		mixeds   *gorp.Table[string, bkMixed]
-		nodes    *gorp.Table[string, bkNode]
-		inliners *gorp.Table[string, bkInliner]
+		channels *gorp.Table[uint32, *pdChannel]
+		calcs    *gorp.Table[string, *pdCalc]
+		widgets  *gorp.Table[string, *pdWidget]
+		holders  *gorp.Table[string, *pdHolder]
+		groups   *gorp.Table[string, *bkGroup]
+		panels   *gorp.Table[string, *bkPanel]
+		mixeds   *gorp.Table[string, *bkMixed]
+		nodes    *gorp.Table[string, *bkNode]
+		inliners *gorp.Table[string, *bkInliner]
 		open     = func(ctx SpecContext, opts ...gorp.Option) {
 			GinkgoHelper()
-			hooked = hookkv.Wrap(memkv.New())
+			hooked = hookkv.New()
 			db = DeferClose(gorp.Wrap(
 				hooked,
 				append(opts, gorp.WithCodec(msgpack.Codec))...,
 			))
 			StartRun(db.Run)
-			channels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, pdChannel]{
-				DB:     db,
-				Name:   "channel",
-				Issued: func(uint32) bool { return true },
-			}))
-			calcs = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdCalc]{
-				DB:   db,
-				Name: "calc",
-				References: []gorp.Reference[string, pdCalc]{
-					pdChannelRef("output", gorp.Cascade, func(c *pdCalc) []uint32 {
-						return []uint32{c.Output}
-					}, 0),
-				},
-			}))
-			widgets = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdWidget]{
+			channels = openPDChannels(ctx, db)
+			calcs = openPDCalcs(ctx, db)
+			widgets = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *pdWidget]{
 				DB:   db,
 				Name: "widget",
-				References: []gorp.Reference[string, pdWidget]{
+				References: []gorp.Reference[string, *pdWidget]{
 					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[string, pdWidget, string]{
+						gorp.KeyReferenceConfig[string, *pdWidget, string]{
 							Name:     "calc",
 							Table:    "calc",
 							OnDelete: gorp.Cascade,
@@ -131,28 +118,13 @@ var _ = Describe("PlanDelete breaker", func() {
 					}, 0),
 				},
 			}))
-			holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdHolder]{
-				DB:   db,
-				Name: "holder",
-				References: []gorp.Reference[string, pdHolder]{
-					pdDetachRef(
-						"plotted",
-						func(h *pdHolder) *[]uint32 { return &h.Plotted },
-					),
-					pdChannelRef("tasks", gorp.Restrict, func(h *pdHolder) []uint32 {
-						return slices.Clone(h.Tasks)
-					}, pdTaskTag),
-					pdChannelRef("symbol", gorp.Weak, func(h *pdHolder) []uint32 {
-						return []uint32{h.Symbol}
-					}, 0),
-				},
-			}))
-			groups = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, bkGroup]{
+			holders = openPDHolders(ctx, db)
+			groups = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *bkGroup]{
 				DB:   db,
 				Name: "group",
-				References: []gorp.Reference[string, bkGroup]{
+				References: []gorp.Reference[string, *bkGroup]{
 					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[string, bkGroup, string]{
+						gorp.KeyReferenceConfig[string, *bkGroup, string]{
 							Name:     "calcs",
 							Table:    "calc",
 							OnDelete: gorp.Cascade,
@@ -164,12 +136,12 @@ var _ = Describe("PlanDelete breaker", func() {
 					),
 				},
 			}))
-			panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, bkPanel]{
+			panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *bkPanel]{
 				DB:   db,
 				Name: "panel",
-				References: []gorp.Reference[string, bkPanel]{
+				References: []gorp.Reference[string, *bkPanel]{
 					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[string, bkPanel, string]{
+						gorp.KeyReferenceConfig[string, *bkPanel, string]{
 							Name:     "widget",
 							Table:    "widget",
 							OnDelete: gorp.Cascade,
@@ -179,16 +151,16 @@ var _ = Describe("PlanDelete breaker", func() {
 					),
 				},
 			}))
-			mixeds = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, bkMixed]{
+			mixeds = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *bkMixed]{
 				DB:   db,
 				Name: "mixed",
-				References: []gorp.Reference[string, bkMixed]{
+				References: []gorp.Reference[string, *bkMixed]{
 					pdDetachRef(
 						"plotted",
 						func(m *bkMixed) *[]uint32 { return &m.Plotted },
 					),
 					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[string, bkMixed, string]{
+						gorp.KeyReferenceConfig[string, *bkMixed, string]{
 							Name:     "calc",
 							Table:    "calc",
 							OnDelete: gorp.Cascade,
@@ -198,12 +170,12 @@ var _ = Describe("PlanDelete breaker", func() {
 					),
 				},
 			}))
-			nodes = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, bkNode]{
+			nodes = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *bkNode]{
 				DB:   db,
 				Name: "node",
-				References: []gorp.Reference[string, bkNode]{
+				References: []gorp.Reference[string, *bkNode]{
 					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[string, bkNode, string]{
+						gorp.KeyReferenceConfig[string, *bkNode, string]{
 							Name:     "next",
 							Table:    "node",
 							OnDelete: gorp.Cascade,
@@ -212,7 +184,7 @@ var _ = Describe("PlanDelete breaker", func() {
 						},
 					),
 					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[string, bkNode, string]{
+						gorp.KeyReferenceConfig[string, *bkNode, string]{
 							Name:     "blocker",
 							Table:    "node",
 							OnDelete: gorp.Restrict,
@@ -222,44 +194,48 @@ var _ = Describe("PlanDelete breaker", func() {
 					),
 				},
 			}))
-			inliners = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, bkInliner]{
-				DB:   db,
-				Name: "inliner",
-				References: []gorp.Reference[string, bkInliner]{
-					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[string, bkInliner, uint32]{
-							Name:     "channel",
-							Table:    "channel",
-							OnDelete: gorp.Inline,
-							Kind:     gorp.Use,
-							Targets: func(i *bkInliner) []uint32 {
-								if i.Channel == 0 {
+			inliners = MustOpen(
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *bkInliner]{
+					DB:   db,
+					Name: "inliner",
+					References: []gorp.Reference[string, *bkInliner]{
+						gorp.NewKeyReference(
+							gorp.KeyReferenceConfig[string, *bkInliner, uint32]{
+								Name:     "channel",
+								Table:    "channel",
+								OnDelete: gorp.Inline,
+								Kind:     gorp.Use,
+								Targets: func(i *bkInliner) []uint32 {
+									if i.Channel == 0 {
+										return nil
+									}
+									return []uint32{i.Channel}
+								},
+								Inline: func(
+									ctx context.Context,
+									tx gorp.Tx,
+									i *bkInliner,
+									target uint32,
+								) error {
+									var c *pdChannel
+									if err := channels.NewRetrieve().
+										Where(gorp.MatchKeys[uint32, *pdChannel](target)).
+										Entry(&c).
+										Exec(ctx, tx); err != nil {
+										return err
+									}
+									i.Copied, i.Channel = c.Key, 0
 									return nil
-								}
-								return []uint32{i.Channel}
+								},
 							},
-							Inline: func(
-								ctx context.Context,
-								tx gorp.Tx,
-								i *bkInliner,
-								target uint32,
-							) error {
-								var c pdChannel
-								if err := channels.NewRetrieve().
-									Where(gorp.MatchKeys[uint32, pdChannel](target)).
-									Entry(&c).
-									Exec(ctx, tx); err != nil {
-									return err
-								}
-								i.Copied, i.Channel = c.Key, 0
-								return nil
-							},
-						},
-					),
-				},
-			}))
+						),
+					},
+				}),
+			)
 			for k := uint32(1); k <= 3; k++ {
-				Expect(channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db)).
+				Expect(
+					channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db),
+				).
 					To(Succeed())
 			}
 		}
@@ -267,22 +243,22 @@ var _ = Describe("PlanDelete breaker", func() {
 			GinkgoHelper()
 			for _, e := range entries {
 				switch e := e.(type) {
-				case pdCalc:
-					Expect(calcs.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
-				case pdWidget:
-					Expect(widgets.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
-				case pdHolder:
-					Expect(holders.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
-				case bkGroup:
-					Expect(groups.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
-				case bkPanel:
-					Expect(panels.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
-				case bkMixed:
-					Expect(mixeds.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
-				case bkNode:
-					Expect(nodes.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
-				case bkInliner:
-					Expect(inliners.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
+				case *pdCalc:
+					Expect(calcs.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
+				case *pdWidget:
+					Expect(widgets.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
+				case *pdHolder:
+					Expect(holders.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
+				case *bkGroup:
+					Expect(groups.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
+				case *bkPanel:
+					Expect(panels.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
+				case *bkMixed:
+					Expect(mixeds.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
+				case *bkNode:
+					Expect(nodes.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
+				case *bkInliner:
+					Expect(inliners.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
 				default:
 					Fail("unknown fixture")
 				}
@@ -307,7 +283,7 @@ var _ = Describe("PlanDelete breaker", func() {
 		}
 		deleteChannels = func(ctx SpecContext, tx gorp.Tx, keys ...uint32) error {
 			return channels.NewDelete().
-				Where(gorp.MatchKeys[uint32, pdChannel](keys...)).
+				Where(gorp.MatchKeys[uint32, *pdChannel](keys...)).
 				Exec(ctx, tx)
 		}
 		channel = func(k uint32) gorp.Target { return gorp.NewTarget("channel", k) }
@@ -330,10 +306,10 @@ var _ = Describe("PlanDelete breaker", func() {
 			ctx SpecContext,
 		) {
 			open(ctx)
-			create(ctx, db, pdHolder{Key: "h", Symbol: 3})
+			create(ctx, db, &pdHolder{Key: "h", Symbol: 3})
 			Expect(deleteChannels(ctx, db, 3)).To(Succeed())
 			Expect(channels.NewRetrieve().
-				Where(gorp.MatchKeys[uint32, pdChannel](3)).
+				Where(gorp.MatchKeys[uint32, *pdChannel](3)).
 				Exists(ctx, db)).To(BeFalse())
 			Expect(MustSucceed(channels.PlanDelete(ctx, db, []uint32{3})).Weak).
 				To(BeEmpty())
@@ -343,7 +319,7 @@ var _ = Describe("PlanDelete breaker", func() {
 			ctx SpecContext,
 		) {
 			open(ctx)
-			create(ctx, db, pdHolder{Key: "h", Tasks: []uint32{3}})
+			create(ctx, db, &pdHolder{Key: "h", Tasks: []uint32{3}})
 			tx := db.OpenTx()
 			Expect(channels.NewUncheckedWriter(tx).Delete(ctx, 3)).To(Succeed())
 			Expect(tx.Commit(ctx)).To(Succeed())
@@ -357,7 +333,7 @@ var _ = Describe("PlanDelete breaker", func() {
 			ctx SpecContext,
 		) {
 			open(ctx, gorp.WithMaxDeleteSize(1))
-			create(ctx, db, pdCalc{Key: "c", Output: 1})
+			create(ctx, db, &pdCalc{Key: "c", Output: 1})
 			deleteErr := deleteChannels(ctx, db, 1, 1)
 			Expect(deleteErr).To(MatchError(ContainSubstring(
 				"deleting channel 1 would change more than 1 entries",
@@ -374,9 +350,9 @@ var _ = Describe("PlanDelete breaker", func() {
 			create(
 				ctx,
 				tx,
-				pdCalc{Key: "a", Output: 1},
-				pdCalc{Key: "b", Output: 1},
-				bkGroup{Key: "g", Calcs: []string{"a", "b"}},
+				&pdCalc{Key: "a", Output: 1},
+				&pdCalc{Key: "b", Output: 1},
+				&bkGroup{Key: "g", Calcs: []string{"a", "b"}},
 			)
 			causes := set.New[gorp.Target]()
 			for range 64 {
@@ -393,9 +369,9 @@ var _ = Describe("PlanDelete breaker", func() {
 			keys := make([]string, 40)
 			for i := range keys {
 				keys[i] = "c" + string(rune('A'+i))
-				create(ctx, db, pdCalc{Key: keys[i], Output: 1})
+				create(ctx, db, &pdCalc{Key: keys[i], Output: 1})
 			}
-			create(ctx, db, bkGroup{Key: "g", Calcs: keys})
+			create(ctx, db, &bkGroup{Key: "g", Calcs: keys})
 			causes := set.New[gorp.Target]()
 			for range 64 {
 				effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1}))
@@ -432,7 +408,7 @@ var _ = Describe("PlanDelete breaker", func() {
 				committed,
 			).Should(Receive(MatchError(ContainSubstring("disk full"))))
 			Expect(calcs.NewRetrieve().
-				Where(gorp.MatchKeys[string, pdCalc]("phantom")).
+				Where(gorp.MatchKeys[string, *pdCalc]("phantom")).
 				Exists(ctx, db)).To(BeFalse())
 			Expect(effects.Cascades).To(BeEmpty())
 		})
@@ -446,12 +422,12 @@ var _ = Describe("PlanDelete breaker", func() {
 			create(
 				ctx,
 				db,
-				pdCalc{Key: "a", Output: 1},
-				pdCalc{Key: "b", Output: 1},
-				pdWidget{Key: "w", Calc: "a", Channel: 2},
-				bkPanel{Key: "p", Widget: "w"},
-				bkGroup{Key: "g", Calcs: []string{"a", "b"}},
-				bkGroup{Key: "keep"},
+				&pdCalc{Key: "a", Output: 1},
+				&pdCalc{Key: "b", Output: 1},
+				&pdWidget{Key: "w", Calc: "a", Channel: 2},
+				&bkPanel{Key: "p", Widget: "w"},
+				&bkGroup{Key: "g", Calcs: []string{"a", "b"}},
+				&bkGroup{Key: "keep"},
 			)
 			effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1}))
 			Expect(holdersOf(effects.Cascades)).To(Equal([]gorp.Target{
@@ -467,23 +443,23 @@ var _ = Describe("PlanDelete breaker", func() {
 			Expect(widgets.NewRetrieve().Exists(ctx, db)).To(BeFalse())
 			Expect(panels.NewRetrieve().Exists(ctx, db)).To(BeFalse())
 			Expect(groups.NewRetrieve().
-				Where(gorp.MatchKeys[string, bkGroup]("g")).
+				Where(gorp.MatchKeys[string, *bkGroup]("g")).
 				Exists(ctx, db)).To(BeFalse())
 			Expect(groups.NewRetrieve().
-				Where(gorp.MatchKeys[string, bkGroup]("keep")).
+				Where(gorp.MatchKeys[string, *bkGroup]("keep")).
 				Exists(ctx, db)).To(BeTrue())
 		})
 
 		It("Should follow a cycle of cascades once", func(ctx SpecContext) {
 			open(ctx)
-			create(ctx, db, bkNode{Key: "b"}, bkNode{Key: "a", Next: "b"})
-			create(ctx, db, bkNode{Key: "b", Next: "a"})
+			create(ctx, db, &bkNode{Key: "b"}, &bkNode{Key: "a", Next: "b"})
+			create(ctx, db, &bkNode{Key: "b", Next: "a"})
 			effects := MustSucceed(nodes.PlanDelete(ctx, db, []string{"a"}))
 			Expect(holdersOf(effects.Cascades)).To(Equal([]gorp.Target{
 				target("node", "b"),
 			}))
 			Expect(nodes.NewDelete().
-				Where(gorp.MatchKeys[string, bkNode]("a")).
+				Where(gorp.MatchKeys[string, *bkNode]("a")).
 				Exec(ctx, db)).To(Succeed())
 			Expect(nodes.NewRetrieve().Exists(ctx, db)).To(BeFalse())
 		})
@@ -495,9 +471,9 @@ var _ = Describe("PlanDelete breaker", func() {
 			create(
 				ctx,
 				db,
-				pdCalc{Key: "c", Output: 2},
-				bkMixed{Key: "m", Plotted: []uint32{1}, Calc: "c"},
-				bkMixed{Key: "n", Plotted: []uint32{1, 2}},
+				&pdCalc{Key: "c", Output: 2},
+				&bkMixed{Key: "m", Plotted: []uint32{1}, Calc: "c"},
+				&bkMixed{Key: "n", Plotted: []uint32{1, 2}},
 			)
 			effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1, 2}))
 			Expect(holdersOf(effects.Cascades)).To(Equal([]gorp.Target{
@@ -514,8 +490,8 @@ var _ = Describe("PlanDelete breaker", func() {
 			create(
 				ctx,
 				db,
-				pdCalc{Key: "c", Output: 1},
-				pdWidget{Key: "w", Calc: "c", Channel: 2},
+				&pdCalc{Key: "c", Output: 1},
+				&pdWidget{Key: "w", Calc: "c", Channel: 2},
 			)
 			Expect(MustSucceed(channels.PlanDelete(ctx, db, []uint32{2, 1})).Restricts).
 				To(BeEmpty())
@@ -528,7 +504,7 @@ var _ = Describe("PlanDelete breaker", func() {
 			create(
 				ctx,
 				db,
-				pdHolder{Key: "h", Plotted: []uint32{1}, Tasks: []uint32{2}},
+				&pdHolder{Key: "h", Plotted: []uint32{1}, Tasks: []uint32{2}},
 			)
 			effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1, 2}))
 			Expect(holdersOf(effects.Detaches)).To(Equal([]gorp.Target{
@@ -548,8 +524,8 @@ var _ = Describe("PlanDelete breaker", func() {
 			create(
 				ctx,
 				db,
-				bkInliner{Key: "i", Channel: 1},
-				bkInliner{Key: "j", Channel: 2},
+				&bkInliner{Key: "i", Channel: 1},
+				&bkInliner{Key: "j", Channel: 2},
 			)
 			effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1, 2}))
 			Expect(holdersOf(effects.Detaches)).To(Equal([]gorp.Target{
@@ -557,9 +533,9 @@ var _ = Describe("PlanDelete breaker", func() {
 				target("inliner", "j"),
 			}))
 			Expect(deleteChannels(ctx, db, 1, 2)).To(Succeed())
-			var i bkInliner
+			var i *bkInliner
 			Expect(inliners.NewRetrieve().
-				Where(gorp.MatchKeys[string, bkInliner]("i")).
+				Where(gorp.MatchKeys[string, *bkInliner]("i")).
 				Entry(&i).
 				Exec(ctx, db)).To(Succeed())
 			Expect(i.Copied).To(Equal(uint32(1)))
@@ -586,8 +562,13 @@ var _ = Describe("PlanDelete breaker", func() {
 			create(
 				ctx,
 				db,
-				pdCalc{Key: "c", Output: 1},
-				pdHolder{Key: "h", Plotted: []uint32{1}, Tasks: []uint32{1}, Symbol: 1},
+				&pdCalc{Key: "c", Output: 1},
+				&pdHolder{
+					Key:     "h",
+					Plotted: []uint32{1},
+					Tasks:   []uint32{1},
+					Symbol:  1,
+				},
 			)
 			effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1, 1, 1}))
 			Expect(effects.Cascades).To(HaveLen(1))
@@ -600,11 +581,11 @@ var _ = Describe("PlanDelete breaker", func() {
 			ctx SpecContext,
 		) {
 			open(ctx)
-			create(ctx, db, bkNode{Key: "r"}, bkNode{Key: "s", Blocker: "r"})
+			create(ctx, db, &bkNode{Key: "r"}, &bkNode{Key: "s", Blocker: "r"})
 			effects := MustSucceed(nodes.PlanDelete(ctx, db, []string{"r", "s"}))
 			Expect(effects.Restricts).To(BeEmpty())
 			Expect(nodes.NewDelete().
-				Where(gorp.MatchKeys[string, bkNode]("r", "s")).
+				Where(gorp.MatchKeys[string, *bkNode]("r", "s")).
 				Exec(ctx, db)).To(Succeed())
 			Expect(MustSucceed(nodes.PlanDelete(ctx, db, []string{"r"})).Restricts).
 				To(BeEmpty())
@@ -614,7 +595,7 @@ var _ = Describe("PlanDelete breaker", func() {
 			func(ctx SpecContext, n int, tooLarge bool) {
 				open(ctx, gorp.WithMaxDeleteSize(3))
 				for i := range n {
-					create(ctx, db, pdHolder{
+					create(ctx, db, &pdHolder{
 						Key:   string(rune('a' + i)),
 						Tasks: []uint32{1},
 					})
@@ -643,8 +624,8 @@ var _ = Describe("PlanDelete breaker", func() {
 				create(
 					ctx,
 					db,
-					pdCalc{Key: "c", Output: 1},
-					pdHolder{Key: "h", Plotted: []uint32{1}, Tasks: []uint32{2}},
+					&pdCalc{Key: "c", Output: 1},
+					&pdHolder{Key: "h", Plotted: []uint32{1}, Tasks: []uint32{2}},
 				)
 				tx := DeferClose(db.OpenTx())
 				MustSucceed(channels.PlanDelete(ctx, tx, []uint32{1, 2}))
@@ -654,9 +635,9 @@ var _ = Describe("PlanDelete breaker", func() {
 				Expect(deleteChannels(ctx, tx, 1)).To(Succeed())
 				MustSucceed(channels.PlanDelete(ctx, tx, []uint32{1}))
 				Expect(calcs.NewRetrieve().Exists(ctx, tx)).To(BeFalse())
-				var h pdHolder
+				var h *pdHolder
 				Expect(holders.NewRetrieve().
-					Where(gorp.MatchKeys[string, pdHolder]("h")).
+					Where(gorp.MatchKeys[string, *pdHolder]("h")).
 					Entry(&h).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(h.Tasks).To(Equal([]uint32{2}))
@@ -664,10 +645,10 @@ var _ = Describe("PlanDelete breaker", func() {
 
 		It("Should not list a holder whose delete is staged", func(ctx SpecContext) {
 			open(ctx)
-			create(ctx, db, pdHolder{Key: "h", Tasks: []uint32{1}})
+			create(ctx, db, &pdHolder{Key: "h", Tasks: []uint32{1}})
 			tx := DeferClose(db.OpenTx())
 			Expect(holders.NewDelete().
-				Where(gorp.MatchKeys[string, pdHolder]("h")).
+				Where(gorp.MatchKeys[string, *pdHolder]("h")).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(MustSucceed(channels.PlanDelete(ctx, tx, []uint32{1})).Restricts).
 				To(BeEmpty())
@@ -677,7 +658,7 @@ var _ = Describe("PlanDelete breaker", func() {
 
 		It("Should plan through a snapshot", func(ctx SpecContext) {
 			open(ctx)
-			create(ctx, db, pdHolder{Key: "h", Tasks: []uint32{1}})
+			create(ctx, db, &pdHolder{Key: "h", Tasks: []uint32{1}})
 			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 				effects := MustSucceed(channels.PlanDelete(ctx, snap, []uint32{1}))
 				Expect(effects.Restricts).To(HaveLen(1))
@@ -689,10 +670,12 @@ var _ = Describe("PlanDelete breaker", func() {
 			ctx SpecContext,
 		) {
 			open(ctx)
-			t := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, bkLoose]{
+			t := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *bkLoose]{
 				DB: db,
 			}))
-			Expect(t.NewCreate().Entry(&bkLoose{Key: 1}).Exec(ctx, db)).To(Succeed())
+			Expect(
+				t.NewCreate().Entry(&bkLoose{Key: 1}).Exec(ctx, db),
+			).To(Succeed())
 			Expect(MustSucceed(t.PlanDelete(ctx, db, []uint32{1}))).
 				To(Equal(gorp.DeleteEffects{}))
 		})
@@ -703,9 +686,9 @@ var _ = Describe("PlanDelete breaker", func() {
 			create(
 				ctx,
 				db,
-				pdHolder{Key: "a", Tasks: []uint32{1}},
-				pdHolder{Key: "b", Tasks: []uint32{1}},
-				pdHolder{Key: "c", Tasks: []uint32{1}},
+				&pdHolder{Key: "a", Tasks: []uint32{1}},
+				&pdHolder{Key: "b", Tasks: []uint32{1}},
+				&pdHolder{Key: "c", Tasks: []uint32{1}},
 			)
 			Expect(deleteChannels(ctx, db, 1)).To(MatchError(gorp.RestrictError{
 				Target:    channel(1),

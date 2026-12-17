@@ -85,8 +85,13 @@ var _ = Describe("Channel", func() {
 		Entry("an alias in a function",
 			"func h() f32 {\n    x := frame\n    return x\n}", "frame", 3, 11),
 		Entry("a variable that reads the channel", "x := frame * 2", "frame", 1, 5),
-		Entry("a reassigned variable that reads the channel",
-			"sequence main {\n    r := level + 1\n    r = frame + 2\n}", "frame", 3, 8),
+		Entry(
+			"a reassigned variable that reads the channel",
+			"sequence main() {\n    r := level + 1\n    r = frame + 2\n}",
+			"frame",
+			3,
+			8,
+		),
 		Entry("a flow in a stage", inStage("frame -> level"), "frame", 3, 8),
 		Entry(
 			"a read in a function",

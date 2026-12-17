@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, task } from "@synnaxlabs/client";
-import { createTestClient, newIndexedPair } from "@synnaxlabs/client/testutil";
+import { DataType, sift, task } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  newCalculatedChannel,
+  newIndexedPair,
+} from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -32,7 +36,7 @@ import { findDialogTriggerByText, pickOption } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(Sift.Task.FORMS);
+await preloadForms(Sift.Task.FORMS);
 
 const ZERO_DRAFT: task.New<Sift.Task.StreamSchemas> = {
   name: "Sift stream task",
@@ -95,7 +99,7 @@ describe("Sift stream form", () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Environment.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
     const dev = await createSiftEnvironment(client, { rack: rack.key });
@@ -114,7 +118,7 @@ describe("Sift stream form", () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Environment.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
     const dev = await createSiftEnvironment(client, { rack: rack.key });
@@ -185,7 +189,7 @@ describe("Sift stream form", () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Environment.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
     const first = await createSiftEnvironment(client, { rack: rack.key });
@@ -265,12 +269,7 @@ describe("Sift stream form", () => {
       dataType: DataType.FLOAT64,
       index: index.key,
     });
-    await client.channels.create({
-      name: `${prefix}_calc`,
-      dataType: DataType.FLOAT64,
-      virtual: true,
-      expression: `return ${data.name} * 2`,
-    });
+    await newCalculatedChannel(client, `return ${data.name} * 2`, `${prefix}_calc`);
     await renderStream();
     fireEvent.click(screen.getByText("Select channels to send"));
     fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {

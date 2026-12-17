@@ -26,8 +26,8 @@ type Sibling struct {
 	Name   string
 }
 
-// siblingSpace returns the name of the unique space of the siblings of scope.
-func siblingSpace(scope resource.Type) string { return "namespace." + string(scope) }
+// SiblingSpace returns the name of the unique space of the siblings of scope.
+func SiblingSpace(scope resource.Type) string { return "namespace." + string(scope) }
 
 // NewMemberIndex returns the index that keeps the name of each record of the namespaced
 // scope unique among the records and the groups in its group. sibling returns the
@@ -35,12 +35,12 @@ func siblingSpace(scope resource.Type) string { return "namespace." + string(sco
 // through gorp.WrapWriter included, must store its name in one normal form.
 func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 	scope resource.Type,
-	sibling func(*E) Sibling,
+	sibling func(E) Sibling,
 ) *gorp.UniqueIndex[K, E, Sibling] {
 	return gorp.NewUniqueIndex(
 		"sibling",
-		siblingSpace(scope),
-		func(e *E) (Sibling, bool) { return sibling(e), true },
+		SiblingSpace(scope),
+		func(e E) (Sibling, bool) { return sibling(e), true },
 	)
 }
 
@@ -70,7 +70,7 @@ func SiblingError(err error) error {
 }
 
 // siblingIndex is the index of the names of the groups of one namespaced scope.
-type siblingIndex = *gorp.UniqueIndex[Key, Group, Sibling]
+type siblingIndex = *gorp.UniqueIndex[Key, *Group, Sibling]
 
 // newSiblingIndexes returns the index of the names of the groups of each namespaced
 // scope.
@@ -92,7 +92,7 @@ func newSiblingIndexes() map[resource.Type]siblingIndex {
 func newSiblingIndex(scope resource.Type) siblingIndex {
 	return gorp.NewUniqueIndex(
 		"sibling_"+string(scope),
-		siblingSpace(scope),
+		SiblingSpace(scope),
 		func(g *Group) (Sibling, bool) {
 			if g.Scope != scope {
 				return Sibling{}, false

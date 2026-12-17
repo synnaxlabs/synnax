@@ -183,6 +183,11 @@ inline const Error UNKNOWN = {TYPE_UNKNOWN, ""};
 inline const Error NIL = {TYPE_NIL, ""};
 inline const Error SY("sy");
 inline const Error VALIDATION = SY.sub("validation");
+/// @brief a write that overlaps data the Core already stores.
+inline const Error OVERLAP = VALIDATION.sub("overlap");
+/// @brief the Core refused a commit, because another writer holds a time range that it
+/// reaches.
+inline const Error HELD_WRITE = VALIDATION.sub("held");
 inline const Error QUERY = SY.sub("query");
 inline const Error MULTIPLE_RESULTS = QUERY.sub("multiple_results");
 inline const Error NOT_FOUND = QUERY.sub("not_found");
@@ -196,6 +201,9 @@ inline const Error UNEXPECTED = SY.sub("unexpected");
 inline const Error CANCELLED = SY.sub("cancelled");
 inline const Error CONTROL = SY.sub("control");
 inline const Error UNAUTHORIZED = CONTROL.sub("unauthorized");
+/// @brief the Core refused a writer's open, because another writer holds a time range
+/// that it reaches. HELD_WRITE is the same refusal of a commit.
+inline const Error HELD = UNAUTHORIZED.sub("held");
 /// @brief the Core refused a writer, because another writer in the region holds its
 /// control subject.
 inline const Error SUBJECT_TAKEN = CONTROL.sub("subject_taken");

@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -56,19 +55,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        db,
-		NameRules: NameRules(),
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
+	groupSvc := OpenGroups(ctx, db)
+	channelSvc = OpenService(ctx, node, statusSvc, groupSvc)
 	enumerationSvc = MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: db},
@@ -121,7 +109,6 @@ func openRacks(ctx context.Context) *rack.Service {
 	}))
 }
 
-// createServer creates an HTTP server under key on the rack rk.
 func createServer(ctx context.Context, svc *http.Service, rk rack.Key, key server.Key) {
 	GinkgoHelper()
 	srv := server.Server{

@@ -19,11 +19,12 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/x/errors"
@@ -39,7 +40,9 @@ func main() {
 	protocols := flag.Bool("protocols", false, "print the protocols served and exit")
 	flag.Parse()
 	if *protocols {
-		fmt.Println("h1")
+		if _, err := fmt.Fprintln(os.Stdout, "h1"); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 	ctx, stop := signal.NotifyContext(
@@ -56,7 +59,6 @@ func main() {
 
 func run(ctx context.Context, addr string) error {
 	router, err := fhttp.NewRouter(
-		ctx,
 		fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 	)
 	if err != nil {
@@ -65,19 +67,21 @@ func run(ctx context.Context, addr string) error {
 	router.NewUnaryServer[message, message]("/echo").BindHandler(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
-	app := fiber.New()
-	router.BindTo(app)
+	srv := &http.Server{Handler: router, ReadHeaderTimeout: 5 * time.Second}
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
 	go func() {
-		err := app.Listener(lis, fiber.ListenConfig{DisableStartupMessage: true})
-		if err != nil {
+		if err := srv.Serve(lis); !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}
 	}()
-	fmt.Println("ready")
+	if _, err = fmt.Fprintln(os.Stdout, "ready"); err != nil {
+		return err
+	}
 	<-ctx.Done()
-	return app.Shutdown()
+	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdown)
 }

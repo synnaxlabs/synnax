@@ -70,9 +70,11 @@ var _ = Describe("Pointer log writer check", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
+		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithLogFileSize(minLogFileSize),
@@ -82,7 +84,7 @@ var _ = Describe("Pointer log writer check", func() {
 	reopen := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx, opts...)
 	}
 	start := func(ctx context.Context, opts ...cesium.Option) {
@@ -134,13 +136,13 @@ var _ = Describe("Pointer log writer check", func() {
 		w := openWriter(ctx, 10)
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Sync()).To(Succeed())
+		Expect(w.Sync(ctx)).To(Succeed())
 		MustSucceed2(w.Write(ctx, frame(12, 13), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		failing.Store(true)
-		Expect(w.Sync()).To(MatchError(syscall.EIO))
+		Expect(w.Sync(ctx)).To(MatchError(syscall.EIO))
 		failing.Store(false)
-		Expect(w.Close()).To(MatchError(syscall.EIO))
+		Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 		Expect(values(ctx)).To(Equal([]int64{10, 11}))
 		reopen(ctx, cesium.WithPointerLog())
 		Expect(values(ctx)).To(Equal([]int64{10, 11}))
@@ -158,7 +160,7 @@ var _ = Describe("Pointer log writer check", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("frame has no series for the channel")),
 			))
-			Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 		},
 		Entry("old layout", []cesium.Option(nil)),
 		Entry("pointer log", []cesium.Option{cesium.WithPointerLog()}),
@@ -171,7 +173,7 @@ var _ = Describe("Pointer log writer check", func() {
 		w := openWriter(ctx, 10)
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Delete(keys)).To(Succeed())
 		reopen(ctx, cesium.WithPointerLog())
 		for _, k := range keys {
@@ -187,7 +189,7 @@ var _ = Describe("Pointer log writer check", func() {
 			w := openWriter(ctx, 10)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(db.Delete([]cesium.ChannelKey{idx})).To(Succeed())
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: idx, IsIndex: true, DataType: telem.TimestampT,

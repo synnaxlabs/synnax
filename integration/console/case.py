@@ -18,7 +18,6 @@ from playwright.sync_api import (
     BrowserType,
     Page,
     Playwright,
-    TimeoutError as PlaywrightTimeoutError,
     sync_playwright,
 )
 
@@ -75,8 +74,8 @@ class ConsoleCase(TestCase):
     def _launch_browser(self) -> None:
         headed = param(self.params, "headed", self.options.headed)
         slow_mo = param(self.params, "slow_mo", self.options.slow_mo)
-        default_timeout = param(self.params, "default_timeout", 15000)  # 15s
-        default_nav_timeout = param(self.params, "default_nav_timeout", 15000)  # 15s
+        default_timeout = param(self.params, "default_timeout", 15000)
+        default_nav_timeout = param(self.params, "default_nav_timeout", 15000)
 
         self.log(f"Opening browser in {'headed' if headed else 'headless'} mode")
         self.playwright = sync_playwright().start()
@@ -108,8 +107,8 @@ class ConsoleCase(TestCase):
 
         self.page = self.context.new_page()
 
-        self.page.set_default_timeout(default_timeout)  # 1s
-        self.page.set_default_navigation_timeout(default_nav_timeout)  # 1s
+        self.page.set_default_timeout(default_timeout)
+        self.page.set_default_navigation_timeout(default_nav_timeout)
 
     def _goto_console(self, host: str | None = None, port: int | None = None) -> None:
         """Navigate to the Console, falling back to the dev server when the
@@ -176,11 +175,8 @@ class ConsoleCase(TestCase):
         if self._cleanup_pages:
             try:
                 self.console.pages.delete_many(self._cleanup_pages)
-            except PlaywrightTimeoutError:
-                pass
-        # Delete the per-test project through the client. Server-side delete is
-        # fast and works regardless of the browser's auth state, which a
-        # UI-driven delete does not (e.g. after a test logs out).
+            except Exception as e:
+                self.log(f"Failed to delete pages {self._cleanup_pages}: {e}")
         project = self._project
         if project is not None:
             try:
@@ -204,8 +200,8 @@ class ConsoleCase(TestCase):
             else:
                 self.context.tracing.stop()
         except Exception as e:
-            # Tracing teardown must never break test teardown. The trace is a
-            # debugging aid, not a correctness requirement.
+            # Tracing teardown must never break test teardown. The trace is a debugging
+            # aid, not a correctness requirement.
             self.log(f"Failed to stop trace: {e}")
 
     def determine_browser(self, playwright: Playwright) -> BrowserType:

@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +32,8 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 		data  []cesium.Channel
 		empty cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	// value is sample n of the key at position k of data, which holds no part of the
 	// values of the other keys.
 	value := func(k, n int) string {
@@ -95,12 +98,16 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 			}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 	})
 	// read reads key in bounds with an iterator of steps of seven samples, and returns
 	// each value as text.
-	read := func(key cesium.ChannelKey, bounds telem.TimeRange) []string {
+	read := func(
+		ctx context.Context,
+		key cesium.ChannelKey,
+		bounds telem.TimeRange,
+	) []string {
 		GinkgoHelper()
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:        bounds,
@@ -108,7 +115,7 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 			AutoChunkSize: 7,
 		}))
 		var got []string
-		for ok := iter.SeekFirst(); ok; ok = iter.Next(cesium.AutoSpan) {
+		for ok := iter.SeekFirst(ctx); ok; ok = iter.Next(ctx, cesium.AutoSpan) {
 			for _, s := range iter.Value().Get(key).Series {
 				if s.DataType == telem.StringT {
 					for j := range int(s.Len()) {
@@ -140,18 +147,19 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 	spans := [][2]int{{0, 1000}, {45, 60}, {98, 103}, {150, 151}, {120, 300}}
 
 	It("Should read only the samples of each key in its bounds, and none of a key "+
-		"with no samples, when each read follows a read of another key", func() {
-		for _, sp := range spans {
-			for k := range data {
-				Expect(read(data[k].Key, bounds(sp[0], sp[1]))).
-					To(Equal(want(k, sp[0], sp[1])), "key %d in %v", k, sp)
-				Expect(read(empty, bounds(sp[0], sp[1]))).To(BeEmpty())
+		"with no samples, when each read follows a read of another key",
+		func(ctx SpecContext) {
+			for _, sp := range spans {
+				for k := range data {
+					Expect(read(ctx, data[k].Key, bounds(sp[0], sp[1]))).
+						To(Equal(want(k, sp[0], sp[1])), "key %d in %v", k, sp)
+					Expect(read(ctx, empty, bounds(sp[0], sp[1]))).To(BeEmpty())
+				}
 			}
-		}
-	})
+		})
 
 	It("Should read only the samples of each key in its bounds while reads of "+
-		"other keys run at once", func() {
+		"other keys run at once", func(ctx SpecContext) {
 		var readers sync.WaitGroup
 		for r := range 8 {
 			readers.Go(func() {
@@ -160,10 +168,10 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 					sp := spans[(r+i)%len(spans)]
 					k := (r + 3*i) % (len(data) + 1)
 					if k == len(data) {
-						Expect(read(empty, bounds(sp[0], sp[1]))).To(BeEmpty())
+						Expect(read(ctx, empty, bounds(sp[0], sp[1]))).To(BeEmpty())
 						continue
 					}
-					Expect(read(data[k].Key, bounds(sp[0], sp[1]))).
+					Expect(read(ctx, data[k].Key, bounds(sp[0], sp[1]))).
 						To(Equal(want(k, sp[0], sp[1])), "key %d in %v", k, sp)
 				}
 			})

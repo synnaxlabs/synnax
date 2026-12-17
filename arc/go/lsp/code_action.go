@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"go.lsp.dev/protocol"
@@ -287,7 +288,7 @@ func missingImportPaths(
 	}
 	if sym, err := scope.ResolveName(
 		ctx,
-		parser.Name{Head: name, Callee: calleeAt(snap.Tokens, i)},
+		parser.Name{Head: name, Callee: text.CalleeAt(snap.Tokens, i)},
 		symbol.WithoutUsageTracking,
 	); err == nil &&
 		sym != nil {

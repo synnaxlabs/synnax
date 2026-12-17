@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -51,8 +52,8 @@ var _ = Describe("Retrieve", func() {
 			}
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[device.Key, device.Device]().
-				Entries(&created).
+			return gorp.NewCreate[device.Key, *device.Device]().
+				Entries(new(lo.ToSlicePtr(created))).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		breaker = created[2]
@@ -64,23 +65,14 @@ var _ = Describe("Retrieve", func() {
 		return lo.Map(res, func(d device.Device, _ int) string { return d.Name })
 	}
 
-	DescribeTable(
-		"Should walk the devices by name, ignoring case",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			q := svc.NewRetrieve().OrderBy(device.OrderByName(dir))
-			Expect(names(ctx, q)).To(Equal(expected))
+	svctestutil.DescribeNameOrder(
+		"devices",
+		device.OrderByName,
+		func(dir gorp.Direction) device.Order {
+			return device.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"amber", "Breaker", "Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"Valve", "Breaker", "amber"}),
-	)
-
-	DescribeTable(
-		"Should start strictly past the name and key",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			o := device.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-			Expect(names(ctx, svc.NewRetrieve().OrderBy(o))).To(Equal(expected))
+		func(ctx SpecContext, o device.Order) []string {
+			return names(ctx, svc.NewRetrieve().OrderBy(o))
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 	)
 })

@@ -19,6 +19,7 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/validate"
@@ -148,7 +149,7 @@ func (l *Line) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Line) Validate() error {
-	v := validate.New("Line")
+	v := validate.New()
 	v.Ternaryf("parity", !l.Parity.IsValid(), "invalid parity: %v", l.Parity)
 	v.Ternaryf("stop_bits", !l.StopBits.IsValid(), "invalid stop_bits: %v", l.StopBits)
 	v.Ternaryf("flow_control", !l.FlowControl.IsValid(), "invalid flow_control: %v", l.FlowControl)
@@ -208,6 +209,8 @@ type Port struct {
 	Writes map[string]WriteChannel `json:"writes" msgpack:"writes"`
 	// Status is the current status of the port.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the port sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -237,7 +240,7 @@ func (p *Port) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Port) Validate() error {
-	v := validate.New("Port")
+	v := validate.New()
 	v.NonZero("rack", p.Rack)
 	v.NotEmptyString("name", p.Name)
 	if p.Name != "" {

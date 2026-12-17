@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import re
+from datetime import timedelta
 from typing import override
 from uuid import uuid4
 
@@ -1200,6 +1201,23 @@ class TestRangeRetrieveFilters:
         res = client.ranges.retrieve(key=keys, recent=-span)
         assert {r.key for r in res} == {running.key, planned.key}
 
+    def test_recent_crude(self, client: sy.Synnax, staged: list[sy.Range]) -> None:
+        """Should keep the ranges that overlap a span given as a timedelta"""
+        done, running, _ = staged
+        keys = [r.key for r in staged]
+        res = client.ranges.retrieve(key=keys, recent=timedelta(minutes=90))
+        assert {r.key for r in res} == {done.key, running.key}
+
+    def test_recent_number(self, client: sy.Synnax, staged: list[sy.Range]) -> None:
+        """Should read a number or a decimal string for recent as nanoseconds"""
+        done, running, _ = staged
+        keys = [r.key for r in staged]
+        nanoseconds = int(90 * sy.TimeSpan.MINUTE)
+        res = client.ranges.retrieve(key=keys, recent=nanoseconds)
+        assert {r.key for r in res} == {done.key, running.key}
+        res = client.ranges.retrieve(key=keys, recent=str(nanoseconds))
+        assert {r.key for r in res} == {done.key, running.key}
+
     def test_order_by_end(
         self,
         client: sy.Synnax,
@@ -1233,6 +1251,16 @@ class TestRangeLabels:
         b = client.labels.create(name=random_name(), color="#00FF00")
         rng.add_label(a.key, b.key)
         assert {lb.key for lb in rng.retrieve_labels()} == {a.key, b.key}
+
+    def test_add_label_order(self, client: sy.Synnax, rng: sy.Range) -> None:
+        """Should keep labels in the order they were added"""
+        a, b, c = (
+            client.labels.create(name=random_name(), color="#FF0000") for _ in range(3)
+        )
+        rng.add_label(a.key)
+        rng.add_label(b.key, c.key)
+        stored = client.ranges.retrieve(key=rng.key).labels
+        assert stored == [a.key, b.key, c.key]
 
     def test_retrieve_labels_empty(self, rng: sy.Range) -> None:
         """Should retrieve no labels for a range without labels"""
@@ -1416,6 +1444,20 @@ class TestOnCreate:
         assert received[0].time_range == sy.TimeRange(
             start, start + sy.TimeSpan.NANOSECOND
         )
+
+    def test_several_samples(self, client: sy.Synnax) -> None:
+        """Should pass each range of a frame that holds several to the callback"""
+        received: list[sy.Range] = []
+        handler = client.ranges.on_create(received.append)
+        start = sy.Timestamp.now()
+        tr = {"start": int(start), "end": int(start + sy.TimeSpan.NANOSECOND)}
+        keys = [uuid4(), uuid4()]
+        samples = [
+            {"key": str(k), "name": f"on_create_{i}", "time_range": tr}
+            for i, k in enumerate(keys)
+        ]
+        handler(self.latest_state(client, sy.Series(samples, data_type="json")))
+        assert [r.key for r in received] == keys
 
     def test_non_object_sample(self, client: sy.Synnax) -> None:
         """Should raise a ValidationError when the sample is not a range"""

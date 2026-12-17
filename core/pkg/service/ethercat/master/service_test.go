@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -50,10 +51,21 @@ var _ = Describe("Service", func() {
 			Name:      "EtherCAT " + iface,
 			Interface: iface,
 		}
-		Expect(gorp.NewCreate[master.Key, master.Master]().Entry(&m).Exec(ctx, tx)).
+		Expect(gorp.NewCreate[master.Key, *master.Master]().Entry(&m).Exec(ctx, tx)).
 			To(Succeed())
 		return m
 	}
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[master.Key]{
+				Keys: []master.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
 
 	Describe("OpenService", func() {
 		It("Should reject a config missing the DB", func(ctx SpecContext) {
@@ -132,4 +144,44 @@ var _ = Describe("Service", func() {
 			Expect(res.Keys).To(ContainElement(m.ResourceID()))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"master",
+		func() racktestutil.Groups[master.Key, master.Action] {
+			return racktestutil.Groups[master.Key, master.Action]{
+				Tx:    tx,
+				Racks: env.Rack,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (master.Key, rack.Key, error) {
+					e := master.Master{
+						Rack:      rackKey,
+						Name:      "EtherCAT",
+						Interface: "eth0",
+					}
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return master.Key{}, 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) master.Action {
+					return master.NewSetAction(
+						master.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key master.Key) *group.Key {
+					GinkgoHelper()
+					var m master.Master
+					Expect(svc.NewRetrieve().
+						Where(master.MatchKeys(key)).
+						Entry(&m).
+						Exec(ctx, tx)).To(Succeed())
+					return m.Group
+				},
+			}
+		},
+	)
 })

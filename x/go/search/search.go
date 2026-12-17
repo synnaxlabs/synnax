@@ -9,7 +9,8 @@
 
 // Package search is an in-memory full-text index. It matches each word of a query
 // against the tokens of an entry exactly, by prefix, or, for a word of at least three
-// runes, within one rune edit.
+// runes, within one rune edit. The TypeScript search in X copies these rules, and
+// x/testdata/search/vectors.json pins both.
 package search
 
 import (

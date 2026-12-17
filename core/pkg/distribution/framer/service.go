@@ -63,7 +63,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("distribution.framer")
+	v := validate.New()
 	v.NotNil("ts", c.TS)
 	return v.Error()
 }
@@ -218,3 +218,7 @@ func (s *Service) DeleteTimeRange(
 ) error {
 	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr))
 }
+
+// StreamerBufferSize returns the most frames that the relay holds for each streamer
+// before it drops them.
+func (s *Service) StreamerBufferSize() int { return s.relay.StreamerBufferSize() }

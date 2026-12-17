@@ -41,7 +41,7 @@ var _ = Describe("Skip guard", func() {
 		data := GenerateChannelKey()
 		createWithIndex(ctx, db, index, data, telem.Int64T)
 		keys := []cesium.ChannelKey{index, data}
-		w = DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		w = DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
@@ -55,7 +55,7 @@ var _ = Describe("Skip guard", func() {
 			ctx,
 			cesium.Channel{Key: index2, IsIndex: true, DataType: telem.TimestampT},
 		)).To(Succeed())
-		w2 = DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		w2 = DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index2},
 			Clock:    index2,
 			Start:    10 * telem.SecondTS,
@@ -121,7 +121,10 @@ var _ = Describe("Skip guard", func() {
 			cancel()
 			Expect(db.Run(canceled)).To(Succeed())
 		}),
-		Entry("Close", func(context.Context) { Expect(db.Close()).To(Succeed()) }),
+		Entry(
+			"Close",
+			func(ctx context.Context) { Expect(db.Close(ctx)).To(Succeed()) },
+		),
 		Entry("OnHistoryChange", func(context.Context) {
 			db.OnHistoryChange(func(context.Context, cesium.HistoryChange) {})
 		}),
@@ -148,13 +151,13 @@ var _ = Describe("Skip guard", func() {
 				Start:    30 * telem.SecondTS,
 			}))
 		}),
-		Entry("Iterator.SeekFirst", func(context.Context) { it.SeekFirst() }),
-		Entry("Iterator.SeekLast", func(context.Context) { it.SeekLast() }),
-		Entry("Iterator.SeekLE", func(context.Context) {
-			it.SeekLE(10 * telem.SecondTS)
+		Entry("Iterator.SeekFirst", func(ctx context.Context) { it.SeekFirst(ctx) }),
+		Entry("Iterator.SeekLast", func(ctx context.Context) { it.SeekLast(ctx) }),
+		Entry("Iterator.SeekLE", func(ctx context.Context) {
+			it.SeekLE(ctx, 10*telem.SecondTS)
 		}),
-		Entry("Iterator.SeekGE", func(context.Context) {
-			it.SeekGE(10 * telem.SecondTS)
+		Entry("Iterator.SeekGE", func(ctx context.Context) {
+			it.SeekGE(ctx, 10*telem.SecondTS)
 		}),
 		Entry("Iterator.SetBounds", func(context.Context) {
 			it.SetBounds(telem.TimeRangeMax)
@@ -185,9 +188,11 @@ var _ = Describe("Skip guard", func() {
 		Entry("Writer.EndDomain", func(ctx context.Context) {
 			MustSucceed(w2.EndDomain(ctx, noSkip))
 		}),
-		Entry("Writer.Sync", func(context.Context) { Expect(w2.Sync()).To(Succeed()) }),
-		Entry("Writer.Close", func(context.Context) {
-			Expect(w2.Close()).To(Succeed())
+		Entry("Writer.Sync", func(ctx context.Context) {
+			Expect(w2.Sync(ctx)).To(Succeed())
+		}),
+		Entry("Writer.Close", func(ctx context.Context) {
+			Expect(w2.Close(ctx)).To(Succeed())
 		}),
 	)
 

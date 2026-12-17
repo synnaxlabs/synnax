@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"context"
 	"encoding/json/v2"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -37,7 +38,7 @@ type record struct {
 	Index       channel.Key    `json:"index"`
 	Virtual     bool           `json:"virtual"`
 	Builtin     bool           `json:"builtin"`
-	Expression  string         `json:"expression"`
+	Calculated  bool           `json:"calculated"`
 }
 
 var _ = Describe("Where", Ordered, func() {
@@ -54,8 +55,15 @@ var _ = Describe("Where", Ordered, func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
+		var outputs channel.Keys
+		cfg.Outputs = func(context.Context, gorp.Snapshot) (channel.Keys, error) {
+			return outputs, nil
+		}
 		chs := make([]channel.Channel, 0, len(v.Records))
 		for alias, r := range v.Records {
+			if r.Calculated {
+				outputs = append(outputs, r.Key)
+			}
 			byName[r.Name] = alias
 			chs = append(chs, channel.Channel{
 				Name:        r.Name,
@@ -65,7 +73,6 @@ var _ = Describe("Where", Ordered, func() {
 				LocalKey:    r.Key.LocalKey(),
 				LocalIndex:  r.Index.LocalKey(),
 				Virtual:     r.Virtual,
-				Expression:  r.Expression,
 			})
 		}
 		// The writer assigns its own keys, so the records go straight to the table
@@ -121,7 +128,8 @@ var _ = Describe("Where", Ordered, func() {
 		))
 	})
 
-	DescribeTable("Should return a path error for an operator that sets no operator",
+	DescribeTable(
+		"Should return a path error for an operator that sets no operator",
 		func(tree, message string) {
 			var w channel.Where
 			Expect(json.Unmarshal([]byte(tree), &w)).To(Succeed())
@@ -130,6 +138,11 @@ var _ = Describe("Where", Ordered, func() {
 				MatchError(message),
 			))
 		},
+		Entry(
+			"an empty used",
+			`{"used":{}}`,
+			"used: no operator set: validation error",
+		),
 		Entry("an empty key", `{"key":{}}`, "key: no operator set: validation error"),
 		Entry(
 			"case_insensitive alone",

@@ -18,6 +18,13 @@
     padding: 0 1rem 1rem;
 }
 
+.pluto-grid__bounds {
+    position: absolute;
+    inset: var(--pluto-grid-inset-top) var(--pluto-grid-inset-right)
+        var(--pluto-grid-inset-bottom) var(--pluto-grid-inset-left);
+    pointer-events: none;
+}
+
 .pluto-grid__item {
     border: var(--pluto-border);
     border-color: transparent;
@@ -33,56 +40,71 @@
     outline: none;
     padding: 0.5rem;
 
-    &.lyra-haul-drop-region {
-        background: var(--haul-background);
-        border-color: var(--haul-border-color);
-        border-radius: var(--pluto-border-radius);
-    }
-
-    &.pluto-dragging-over {
-        border-color: var(--pluto-primary-z);
-    }
+    /* An item sits around the body as drawn, which a symbol drawn smaller than the box
+       it keeps insets from the node's edges. An item beside the body centers on the
+       body above its foot. */
+    --pluto-grid-center-x: calc(
+        50% + (var(--pluto-grid-inset-left, 0px) - var(--pluto-grid-inset-right, 0px)) /
+            2
+    );
+    --pluto-grid-center-y: calc(
+        50% +
+            (
+                var(--pluto-grid-inset-top, 0px) - var(--pluto-grid-inset-bottom, 0px) -
+                    var(--pluto-grid-foot, 0px)
+            ) /
+            2
+    );
 
     &.lyra--direction-y {
-        min-width: 100%;
+        min-width: calc(
+            100% - var(--pluto-grid-inset-left, 0px) -
+                var(--pluto-grid-inset-right, 0px)
+        );
         min-height: 3rem;
     }
 
     &.lyra--direction-x {
         min-width: 3rem;
-        min-height: 100%;
+        min-height: calc(
+            100% - var(--pluto-grid-inset-top, 0px) -
+                var(--pluto-grid-inset-bottom, 0px)
+        );
     }
 
     &.lyra--location-top {
-        top: 0;
-        left: 50%;
+        top: var(--pluto-grid-inset-top, 0);
+        left: var(--pluto-grid-center-x);
         transform: translate(-50%, calc(-100% - var(--offset)));
     }
 
     &.lyra--location-bottom {
-        bottom: 0;
-        left: 50%;
+        bottom: var(--pluto-grid-inset-bottom, 0);
+        left: var(--pluto-grid-center-x);
         transform: translate(-50%, calc(100% + var(--offset)));
     }
 
     &.lyra--location-left {
-        left: 0;
-        top: 50%;
+        left: var(--pluto-grid-inset-left, 0);
+        top: var(--pluto-grid-center-y);
         transform: translate(calc(-100% - var(--offset)), -50%);
     }
 
     &.lyra--location-right {
-        right: 0;
-        top: 50%;
+        right: var(--pluto-grid-inset-right, 0);
+        top: var(--pluto-grid-center-y);
         transform: translate(calc(100% + var(--offset)), -50%);
     }
 
+    /* A label inside a drawing paints over its face, also when the drawing makes its
+       own stacking context, as it does while a person edits. */
     &.lyra--location-center {
-        left: 50%;
-        top: 50%;
+        left: var(--pluto-grid-center-x);
+        top: var(--pluto-grid-center-y);
         transform: translate(-50%, -50%);
         min-height: 5rem;
         min-width: 5rem;
+        z-index: 1;
     }
 }
 
@@ -109,8 +131,8 @@
 
 .react-flow__node {
     .pluto-grid__rotate {
-        top: -5rem;
-        left: -5rem;
+        top: calc(var(--pluto-grid-inset-top, 0px) - 5rem);
+        left: calc(var(--pluto-grid-inset-left, 0px) - 5rem);
         position: absolute;
         z-index: 30;
         width: 3.5rem;
@@ -121,12 +143,12 @@
        from it. */
     .lyra--location-top:has(.pluto-symbol__label) ~ .pluto-grid__rotate {
         top: auto;
-        bottom: -5rem;
+        bottom: calc(var(--pluto-grid-inset-bottom, 0px) - 5rem);
     }
 
     .lyra--location-left:has(.pluto-symbol__label) ~ .pluto-grid__rotate {
         left: auto;
-        right: -5rem;
+        right: calc(var(--pluto-grid-inset-right, 0px) - 5rem);
     }
 }
 

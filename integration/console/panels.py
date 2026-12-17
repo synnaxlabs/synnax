@@ -43,7 +43,6 @@ class PanelsClient:
         return self.pills.all_inner_texts()
 
     def selected_name(self) -> str:
-        """The name of the selected panel."""
         return self.strip.locator("[role='tab'][aria-selected='true']").inner_text()
 
     @property
@@ -123,8 +122,8 @@ class PanelsClient:
         with self.page.expect_navigation(wait_until="load", timeout=30000):
             self.ctx_menu.click_option("Reload Console")
         self.layout.wait_for_visible(self.pills.first)
-        # Selection reconciles after hydration and overrides any select
-        # dispatched before it lands, so wait for a selected pill.
+        # Selection reconciles after hydration and overrides any select dispatched
+        # before it lands, so wait for a selected pill.
         self.layout.wait_for_visible(
             self.strip.locator("[role='tab'][aria-selected='true']")
         )

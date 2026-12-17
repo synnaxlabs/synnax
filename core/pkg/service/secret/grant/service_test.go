@@ -33,7 +33,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// keysWithPrefix returns the keys in db that start with prefix.
 func keysWithPrefix(db *gorp.DB, prefix string) []string {
 	GinkgoHelper()
 	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte(prefix))))
@@ -102,8 +101,7 @@ var _ = Describe("Service", func() {
 	stored := func(ctx SpecContext) []grant.Grant {
 		GinkgoHelper()
 		var grants []grant.Grant
-		Expect(gorp.NewRetrieve[grant.Key, grant.Grant]().
-			Entries(&grants).
+		Expect(gorp.BindValues(gorp.NewRetrieve[grant.Key, *grant.Grant](), &grants).
 			Exec(ctx, db)).To(Succeed())
 		return grants
 	}
@@ -298,20 +296,19 @@ var _ = Describe("OpenService", func() {
 	It("Should give each stored v0 grant an empty command", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Grant]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Grant]{DB: db}))
 		old := v0.Grant{
 			Key:       uuid.New(),
 			Subject:   rack.Key(1).ResourceID(),
 			Secrets:   []uuid.UUID{uuid.New()},
 			ExpiresAt: 5,
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.Grant]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.Grant]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		MustOpen(grant.OpenService(ctx, grant.ServiceConfig{DB: db}))
 		var got grant.Grant
-		Expect(gorp.NewRetrieve[grant.Key, grant.Grant]().
-			Where(gorp.MatchKeys[grant.Key, grant.Grant](old.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[grant.Key, *grant.Grant]().
+			Where(gorp.MatchKeys[grant.Key, *grant.Grant](old.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(grant.Grant{
 			Key:       old.Key,

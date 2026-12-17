@@ -11,9 +11,21 @@ import * as z from "zod";
 
 /** The params of a length check. */
 export interface LengthParams {
+  /** Names the field at the start of the message, as in "Name must be ...". */
+  label?: string;
   /** Runs the check only when it returns true. */
   when?: (payload: z.core.ParsePayload) => boolean;
 }
+
+const lengthMessage = (
+  label: string | undefined,
+  bound: "least" | "most",
+  count: number,
+  unit: "characters" | "bytes",
+): string => {
+  const message = `must be at ${bound} ${count} ${unit} long`;
+  return label == null ? message : `${label} ${message}`;
+};
 
 const codePoints = (value: string): number => [...value].length;
 
@@ -23,11 +35,11 @@ const codePoints = (value: string): number => [...value].length;
  */
 export const minLength = (
   min: number,
-  params?: LengthParams,
+  { label, when }: LengthParams = {},
 ): z.core.$ZodCheck<string> =>
   z.refine<string>((value) => codePoints(value) >= min, {
-    error: `must be at least ${min} characters long`,
-    ...params,
+    error: lengthMessage(label, "least", min, "characters"),
+    when,
   });
 
 /**
@@ -36,26 +48,32 @@ export const minLength = (
  */
 export const maxLength = (
   max: number,
-  params?: LengthParams,
+  { label, when }: LengthParams = {},
 ): z.core.$ZodCheck<string> =>
   z.refine<string>((value) => codePoints(value) <= max, {
-    error: `must be at most ${max} characters long`,
-    ...params,
+    error: lengthMessage(label, "most", max, "characters"),
+    when,
   });
 
 /** @returns a check for `.check()` that rejects bytes with fewer than `min` bytes. */
-export const minBytes = (min: number): z.core.$ZodCheck<Uint8Array> =>
-  z.refine<Uint8Array>(
-    (value) => value.length >= min,
-    `must be at least ${min} bytes long`,
-  );
+export const minBytes = (
+  min: number,
+  { label, when }: LengthParams = {},
+): z.core.$ZodCheck<Uint8Array> =>
+  z.refine<Uint8Array>((value) => value.length >= min, {
+    error: lengthMessage(label, "least", min, "bytes"),
+    when,
+  });
 
 /** @returns a check for `.check()` that rejects bytes with more than `max` bytes. */
-export const maxBytes = (max: number): z.core.$ZodCheck<Uint8Array> =>
-  z.refine<Uint8Array>(
-    (value) => value.length <= max,
-    `must be at most ${max} bytes long`,
-  );
+export const maxBytes = (
+  max: number,
+  { label, when }: LengthParams = {},
+): z.core.$ZodCheck<Uint8Array> =>
+  z.refine<Uint8Array>((value) => value.length <= max, {
+    error: lengthMessage(label, "most", max, "bytes"),
+    when,
+  });
 
 const encoder = new TextEncoder();
 
@@ -65,9 +83,9 @@ const encoder = new TextEncoder();
  */
 export const maxUTF8Bytes = (
   max: number,
-  params?: LengthParams,
+  { label, when }: LengthParams = {},
 ): z.core.$ZodCheck<string> =>
   z.refine<string>((value) => encoder.encode(value).length <= max, {
-    error: `must be at most ${max} bytes long`,
-    ...params,
+    error: lengthMessage(label, "most", max, "bytes"),
+    when,
   });

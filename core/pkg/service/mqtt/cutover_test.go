@@ -21,11 +21,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -38,7 +41,10 @@ import (
 var _ = Describe("DeviceMigration", func() {
 	var rackKey rack.Key
 	BeforeEach(func(ctx SpecContext) {
-		r := rack.Rack{Name: "MQTT", Integrations: []string{broker.Integration}}
+		r := rack.Rack{
+			Name:         "MQTT",
+			Integrations: []rack.Integration{broker.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -57,7 +63,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -229,7 +235,7 @@ var _ = Describe("DeviceMigration", func() {
 
 	It("Should carry the status of a device", func(ctx SpecContext) {
 		dev := create(ctx, "mqtt", map[string]any{})
-		prev := device.Status{
+		prev := legacydevicev2.Status{
 			Owner:   new(dev.ResourceID()),
 			Name:    dev.Name,
 			Time:    telem.TimeStamp(42),
@@ -237,7 +243,7 @@ var _ = Describe("DeviceMigration", func() {
 			Message: "Connected",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statusSvc.NewWriter(tx).Set(ctx, &prev)
+			return statusSvc.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 		})).To(Succeed())
 		run(ctx)
 		var got broker.Status
@@ -251,18 +257,15 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
-	DescribeTable("Should quarantine a device that cannot move",
+	DescribeTable("Should drop a device that cannot move",
 		func(ctx SpecContext, props func() map[string]any) {
 			secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
 			certs := MustSucceed(certSvc.NewRetrieve().Count(ctx, db))
 			dev := create(ctx, "mqtt", props())
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
-			b, closer := MustSucceed2(db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(deviceSvc.NewRetrieve().
-				Where(device.MatchKeys(dev.Key)).
+				Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 				Exists(ctx, db)).To(BeFalse())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 			Expect(certSvc.NewRetrieve().Count(ctx, db)).To(Equal(certs))
@@ -338,6 +341,35 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 	})
 
+	It("Should keep the group of a device", func(ctx SpecContext) {
+		g := group.Group{
+			Key:    uuid.New(),
+			Name:   "Brokers",
+			Parent: new(rackKey.ResourceID()),
+			Scope:  resource.TypeDevice,
+		}
+		dev := device.Device{
+			Key:        uuid.New().String(),
+			Rack:       rackKey,
+			Location:   "broker.local",
+			Make:       "MQTT",
+			Model:      "MQTT broker",
+			Name:       "Plant",
+			Properties: map[string]any{"username": "u", "password": "pw"},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := gorp.NewCreate[group.Key, *group.Group]().
+				Entry(&g).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			dev.Group = &g.Key
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+		})).To(Succeed())
+		run(ctx)
+		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
+	})
+
 	It("Should leave a device of another make alone", func(ctx SpecContext) {
 		dev := create(ctx, "kafka", map[string]any{})
 		run(ctx)
@@ -351,7 +383,7 @@ var _ = Describe("DeviceMigration", func() {
 		run(ctx)
 		MustSucceed(retrieve(ctx, dev))
 		Expect(deviceSvc.NewRetrieve().
-			Where(device.MatchKeys(dev.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 			Exists(ctx, db)).To(BeFalse())
 	})
 
@@ -359,27 +391,24 @@ var _ = Describe("DeviceMigration", func() {
 		readBroker := func(ctx SpecContext, key uuid.UUID) *broker.Key {
 			GinkgoHelper()
 			var cfg mqtt.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, mqtt.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, mqtt.ReadConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *mqtt.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *mqtt.ReadConfig](key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			return cfg.Device
 		}
 		writeBroker := func(ctx SpecContext, key uuid.UUID) *broker.Key {
 			GinkgoHelper()
 			var cfg mqtt.WriteConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, mqtt.WriteConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, mqtt.WriteConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *mqtt.WriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *mqtt.WriteConfig](key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			return cfg.Device
 		}
 		edgeBroker := func(ctx SpecContext, key uuid.UUID) *broker.Key {
 			GinkgoHelper()
 			var cfg mqtt.EdgeConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, mqtt.EdgeConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, mqtt.EdgeConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *mqtt.EdgeConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *mqtt.EdgeConfig](key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			return cfg.Device
 		}
@@ -395,11 +424,11 @@ var _ = Describe("DeviceMigration", func() {
 			r.Key, r.Device = uuid.New(), &key
 			w.Key, w.Device = uuid.New(), &key
 			e.Key, e.Device = uuid.New(), &key
-			Expect(gorp.WrapWriter[uuid.UUID, mqtt.ReadConfig](db).Set(ctx, r)).
+			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.ReadConfig](db).Set(ctx, &r)).
 				To(Succeed())
-			Expect(gorp.WrapWriter[uuid.UUID, mqtt.WriteConfig](db).Set(ctx, w)).
+			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.WriteConfig](db).Set(ctx, &w)).
 				To(Succeed())
-			Expect(gorp.WrapWriter[uuid.UUID, mqtt.EdgeConfig](db).Set(ctx, e)).
+			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.EdgeConfig](db).Set(ctx, &e)).
 				To(Succeed())
 			return r.Key, w.Key, e.Key
 		}
@@ -470,7 +499,7 @@ var _ = Describe("DeviceMigration", func() {
 		storeRead := func(ctx SpecContext, owner *broker.Key, entries ...mqtt.ReadEntry) {
 			GinkgoHelper()
 			cfg := mqtt.ReadConfig{Key: uuid.New(), Device: owner, Entries: entries}
-			Expect(gorp.WrapWriter[uuid.UUID, mqtt.ReadConfig](db).Set(ctx, cfg)).
+			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.ReadConfig](db).Set(ctx, &cfg)).
 				To(Succeed())
 		}
 
@@ -506,7 +535,7 @@ var _ = Describe("DeviceMigration", func() {
 					}},
 				},
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, mqtt.WriteConfig](db).Set(ctx, w)).
+			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.WriteConfig](db).Set(ctx, &w)).
 				To(Succeed())
 			e := mqtt.EdgeConfig{
 				Key:      uuid.New(),
@@ -518,7 +547,7 @@ var _ = Describe("DeviceMigration", func() {
 					{Name: "off", CommandChannel: virtual.Key(), Disabled: true},
 				},
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, mqtt.EdgeConfig](db).Set(ctx, e)).
+			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.EdgeConfig](db).Set(ctx, &e)).
 				To(Succeed())
 			run(ctx)
 			b := MustSucceed(retrieve(ctx, dev))
@@ -603,7 +632,7 @@ var _ = Describe("DeviceMigration", func() {
 		storeWrite := func(ctx SpecContext, targets ...mqtt.WriteTarget) {
 			GinkgoHelper()
 			cfg := mqtt.WriteConfig{Key: uuid.New(), Device: &key, Targets: targets}
-			Expect(gorp.WrapWriter[uuid.UUID, mqtt.WriteConfig](db).Set(ctx, cfg)).
+			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.WriteConfig](db).Set(ctx, &cfg)).
 				To(Succeed())
 		}
 		storeEdge := func(ctx SpecContext, tags ...mqtt.EdgeTag) {
@@ -611,7 +640,7 @@ var _ = Describe("DeviceMigration", func() {
 			cfg := mqtt.EdgeConfig{
 				Key: uuid.New(), Device: &key, Group: "g", EdgeNode: "n", Tags: tags,
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, mqtt.EdgeConfig](db).Set(ctx, cfg)).
+			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.EdgeConfig](db).Set(ctx, &cfg)).
 				To(Succeed())
 		}
 		sparkplugTarget := func(ch channel.Channel) mqtt.WriteTarget {

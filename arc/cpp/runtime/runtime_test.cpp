@@ -60,43 +60,62 @@ std::shared_ptr<Runtime> create_test_runtime(
     );
 }
 
-/// @brief Creates a Runtime for lifecycle testing with MockLoop and minimal components.
-/// @param loop Unique pointer to the MockLoop (ownership transferred).
-/// @returns Pair of (runtime, raw pointer to loop for inspection).
-std::pair<std::shared_ptr<Runtime>, testutil::MockLoop *> create_lifecycle_runtime(
-    std::unique_ptr<testutil::MockLoop> loop,
-    std::function<bool()> exited = nullptr
-) {
-    auto *loop_ptr = loop.get();
-
-    state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
-    const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
-
-    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    auto scheduler = std::make_unique<scheduler::Scheduler>(arc::ir::IR{}, node_impls);
-
-    Config cfg{
+/// @returns the config of a test runtime whose queues hold 256 frames.
+Config runtime_config() {
+    return Config{
         .program = {},
         .breaker = x::breaker::Config{},
         .retrieve_channels = nullptr,
         .input_queue_capacity = 256,
         .output_queue_capacity = 256,
         .loop = {},
-        .exited = std::move(exited),
     };
+}
 
-    auto runtime = std::make_shared<Runtime>(
+/// @brief creates a runtime that runs node_impls, the nodes of prog, on loop.
+std::shared_ptr<Runtime> create_runtime(
+    const arc::ir::IR &prog,
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> &node_impls,
+    std::unique_ptr<loop::Loop> loop,
+    const Config &cfg = runtime_config(),
+    arc::runtime::errors::Handler error_handler = arc::runtime::errors::noop_handler
+) {
+    const auto state = ASSERT_NIL_P(
+        state::State::open(state::Config{.ir = prog, .channels = {}})
+    );
+    return std::make_shared<Runtime>(
         cfg,
         testutil::empty_module(),
         state,
-        std::move(scheduler),
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
         std::move(loop),
         make_time_module(),
         std::vector<arc::types::ChannelKey>{},
         std::vector<arc::types::ChannelKey>{},
-        arc::runtime::errors::noop_handler
+        std::move(error_handler)
     );
-    return {runtime, loop_ptr};
+}
+
+/// @brief runs runtime until loop has waited n times, and stops it.
+void run_until_waits(Runtime &runtime, const testutil::MockLoop &loop, const int n) {
+    ASSERT_TRUE(runtime.start());
+    x::defer::defer stop([&] { runtime.stop(); });
+    ASSERT_EVENTUALLY_GE(loop.wait_count.load(), n);
+    ASSERT_TRUE(runtime.stop());
+}
+
+/// @brief Creates a Runtime for lifecycle testing with MockLoop and minimal components.
+/// @param loop the loop of the runtime, a new MockLoop by default.
+/// @returns Pair of (runtime, raw pointer to loop for inspection).
+std::pair<std::shared_ptr<Runtime>, testutil::MockLoop *> create_lifecycle_runtime(
+    std::unique_ptr<testutil::MockLoop> loop = std::make_unique<testutil::MockLoop>(),
+    std::function<bool()> exited = nullptr
+) {
+    auto *loop_ptr = loop.get();
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    auto cfg = runtime_config();
+    cfg.exited = std::move(exited);
+    return {create_runtime(arc::ir::IR{}, node_impls, std::move(loop), cfg), loop_ptr};
 }
 
 /// @brief load should reject a program whose scope activation has no kind.
@@ -181,9 +200,7 @@ TEST(RuntimeTest, WriteSucceedsWithCapacity) {
 
 /// @brief Test that start() returns false if already running.
 TEST(RuntimeLifecycleTest, StartReturnsFalseIfAlreadyRunning) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     EXPECT_FALSE(runtime->start());
     ASSERT_TRUE(runtime->stop());
@@ -191,17 +208,13 @@ TEST(RuntimeLifecycleTest, StartReturnsFalseIfAlreadyRunning) {
 
 /// @brief Test that stop() returns false if not running.
 TEST(RuntimeLifecycleTest, StopReturnsFalseIfNotRunning) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     EXPECT_FALSE(runtime->stop());
 }
 
 /// @brief Test that stop() returns true when running and calls wake().
 TEST(RuntimeLifecycleTest, StopReturnsTrueWhenRunning) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
     EXPECT_EQ(loop->wake_count, 1);
@@ -209,9 +222,7 @@ TEST(RuntimeLifecycleTest, StopReturnsTrueWhenRunning) {
 
 /// @brief it should report running from a start until the stop that follows it.
 TEST(RuntimeLifecycleTest, RunningFollowsStartAndStop) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     EXPECT_FALSE(runtime->running());
     ASSERT_TRUE(runtime->start());
     EXPECT_TRUE(runtime->running());
@@ -221,9 +232,7 @@ TEST(RuntimeLifecycleTest, RunningFollowsStartAndStop) {
 
 /// @brief Test that runtime can be restarted after stop.
 TEST(RuntimeLifecycleTest, RestartSameInstanceSucceeds) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
 
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
@@ -236,9 +245,7 @@ TEST(RuntimeLifecycleTest, RestartSameInstanceSucceeds) {
 
 /// @brief Test that write() returns closed error after stop.
 TEST(RuntimeLifecycleTest, WriteReturnsClosedErrorAfterStop) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
 
@@ -250,9 +257,7 @@ TEST(RuntimeLifecycleTest, WriteReturnsClosedErrorAfterStop) {
 
 /// @brief Test that rapid start/stop cycles work without issues.
 TEST(RuntimeLifecycleTest, RapidStartStopCycles) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
 
     for (int i = 0; i < 10; i++) {
         ASSERT_TRUE(runtime->start()) << "Cycle " << i << " start failed";
@@ -265,9 +270,7 @@ TEST(RuntimeLifecycleTest, RapidStartStopCycles) {
 
 /// @brief Test that write succeeds after restart (verifies queue reopened).
 TEST(RuntimeLifecycleTest, WriteSucceedsAfterRestart) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
 
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
@@ -289,9 +292,7 @@ TEST(RuntimeLifecycleTest, WriteSucceedsAfterRestart) {
 
 /// @brief Test that loop's watch() is called during run.
 TEST(RuntimeLifecycleTest, LoopWatchCalled) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->watch_count.load(), 1);
@@ -300,20 +301,13 @@ TEST(RuntimeLifecycleTest, LoopWatchCalled) {
 
 /// @brief Test that loop's wait() is called during run.
 TEST(RuntimeLifecycleTest, LoopWaitCalled) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 1);
-    ASSERT_TRUE(runtime->stop());
+    auto [runtime, loop] = create_lifecycle_runtime();
+    run_until_waits(*runtime, *loop, 1);
 }
 
 /// @brief Test that write works while runtime is running.
 TEST(RuntimeLifecycleTest, WriteSucceedsWhileRunning) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
 
     auto series = x::telem::Series(x::telem::FLOAT32_T, 1);
@@ -325,9 +319,7 @@ TEST(RuntimeLifecycleTest, WriteSucceedsWhileRunning) {
 
 /// @brief Test that read() returns false after stop (output queue closed).
 TEST(RuntimeLifecycleTest, ReadReturnsFalseAfterStop) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
 
@@ -357,9 +349,7 @@ TEST(RuntimeLifecycleTest, ExitedClosesQueuesWithoutStop) {
 
 /// @brief Test that double stop returns false on second call.
 TEST(RuntimeLifecycleTest, DoubleStopReturnsFalse) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
     EXPECT_FALSE(runtime->stop()) << "Second stop should return false";
@@ -370,32 +360,14 @@ TEST(RuntimeLifecycleTest, LoopStartFailureCallsErrorHandler) {
     mock->start_error = x::errors::Error("epoll_create failed");
     auto *loop_ptr = mock.get();
 
-    state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
-    const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    auto scheduler = std::make_unique<scheduler::Scheduler>(arc::ir::IR{}, node_impls);
-
     std::atomic<bool> error_called{false};
     x::errors::Error captured_error;
-
-    Config cfg{
-        .program = {},
-        .breaker = x::breaker::Config{},
-        .retrieve_channels = nullptr,
-        .input_queue_capacity = 256,
-        .output_queue_capacity = 256,
-        .loop = {},
-    };
-
-    auto runtime = std::make_shared<Runtime>(
-        cfg,
-        testutil::empty_module(),
-        state,
-        std::move(scheduler),
+    auto runtime = create_runtime(
+        arc::ir::IR{},
+        node_impls,
         std::move(mock),
-        make_time_module(),
-        std::vector<arc::types::ChannelKey>{},
-        std::vector<arc::types::ChannelKey>{},
+        runtime_config(),
         [&](const x::errors::Error &err) {
             captured_error = err;
             error_called = true;
@@ -512,34 +484,9 @@ struct DeadlineRuntimeFixture {
                         .strata({{"deadline"}})
                         .build();
 
-        state::Config state_cfg{.ir = prog, .channels = {}};
-        const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
-
         std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
         node_impls["deadline"] = std::move(deadline_node);
-
-        auto scheduler = std::make_unique<scheduler::Scheduler>(prog, node_impls);
-
-        Config cfg{
-            .program = {},
-            .breaker = x::breaker::Config{},
-            .retrieve_channels = nullptr,
-            .input_queue_capacity = 256,
-            .output_queue_capacity = 256,
-            .loop = {},
-        };
-
-        auto rt = std::make_shared<Runtime>(
-            cfg,
-            testutil::empty_module(),
-            state,
-            std::move(scheduler),
-            std::move(mock_loop),
-            make_time_module(),
-            std::vector<arc::types::ChannelKey>{},
-            std::vector<arc::types::ChannelKey>{},
-            arc::runtime::errors::noop_handler
-        );
+        auto rt = create_runtime(prog, node_impls, std::move(mock_loop));
 
         return {rt, loop_ptr, node_ptr};
     }
@@ -577,33 +524,12 @@ TEST(RuntimeClockTest, ResumesAboveReservedStamps) {
                     .node("reserve")
                     .strata({{"reserve"}})
                     .build();
-    const auto state = ASSERT_NIL_P(
-        state::State::open(state::Config{.ir = prog, .channels = {}})
-    );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     node_impls["reserve"] = std::move(reserve_node);
-    auto scheduler = std::make_unique<scheduler::Scheduler>(prog, node_impls);
     const auto start = x::telem::Timestamp(10 * x::telem::SECOND);
-    Config cfg{
-        .program = {},
-        .breaker = x::breaker::Config{},
-        .retrieve_channels = nullptr,
-        .input_queue_capacity = 256,
-        .output_queue_capacity = 256,
-        .loop = {},
-        .now = [start] { return start; },
-    };
-    auto runtime = std::make_shared<Runtime>(
-        cfg,
-        testutil::empty_module(),
-        state,
-        std::move(scheduler),
-        std::move(mock_loop),
-        make_time_module(),
-        std::vector<arc::types::ChannelKey>{},
-        std::vector<arc::types::ChannelKey>{},
-        arc::runtime::errors::noop_handler
-    );
+    auto cfg = runtime_config();
+    cfg.now = [start] { return start; };
+    auto runtime = create_runtime(prog, node_impls, std::move(mock_loop), cfg);
     ASSERT_TRUE(runtime->start());
     x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(node_ptr->cycles(), 2);
@@ -645,10 +571,7 @@ TEST(RuntimeDeadlineTest, NoDeadlineInputWakeIsNotATimerTick) {
         x::telem::TimeSpan::max()
     );
     loop->wake_reason = loop::WakeReason::Input;
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 5);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 5);
     EXPECT_EQ(node->timer_ticks.load(), 1);
 }
 
@@ -658,10 +581,7 @@ TEST(RuntimeDeadlineTest, NoDeadlinePassesZeroTimeout) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(
         x::telem::TimeSpan::max()
     );
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 3);
 
     const auto timeouts = loop->get_max_timeouts();
     ASSERT_GE(timeouts.size(), 3);
@@ -678,10 +598,7 @@ TEST(RuntimeDeadlineTest, FutureDeadlinePassesItsSpan) {
         x::telem::TimeSpan(0),
         x::telem::SECOND * 3
     );
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 3);
 
     const auto spans = loop->get_spans();
     ASSERT_GE(spans.size(), 3);
@@ -697,10 +614,7 @@ TEST(RuntimeDeadlineTest, TimeoutExcludesTheWorkOfTheCycle) {
         x::telem::SECOND * 10,
         work
     );
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 2);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 2);
 
     const auto timeouts = loop->get_max_timeouts();
     ASSERT_GE(timeouts.size(), 2);
@@ -712,10 +626,7 @@ TEST(RuntimeDeadlineTest, TimeoutExcludesTheWorkOfTheCycle) {
 /// wait, so the first wait already holds the deadline.
 TEST(RuntimeDeadlineTest, FutureDeadlinePassesDecreasingTimeout) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::SECOND * 10);
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 3);
 
     const auto timeouts = loop->get_max_timeouts();
     ASSERT_GE(timeouts.size(), 3);
@@ -729,10 +640,7 @@ TEST(RuntimeDeadlineTest, FutureDeadlinePassesDecreasingTimeout) {
 /// every cycle.
 TEST(RuntimeDeadlineTest, PastDeadlinePassesMinimalTimeout) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::TimeSpan(1));
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 3);
 
     const auto timeouts = loop->get_max_timeouts();
     ASSERT_GE(timeouts.size(), 3);

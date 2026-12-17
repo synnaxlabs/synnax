@@ -25,6 +25,8 @@ EDGE_VARIANTS = [
     "Jacketed",
     "Connection",
     "Capillary",
+    "Vacuum",
+    "Power",
     "Electric signal",
     "Pneumatic signal",
     "Hydraulic signal",
@@ -121,7 +123,6 @@ class EditProps(ConsoleCase):
             "Control legend should not be visible"
         )
 
-        # Clean up schematic
         schematic.release_control()
         schematic.enable_edit()
         button.delete()

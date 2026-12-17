@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
@@ -75,6 +76,33 @@ func (k Keys) Uint32() []uint32 { return unsafe.ReinterpretSlice[Key, uint32](k)
 // Contains returns true if the slice contains the given key, false otherwise.
 func (k Keys) Contains(key Key) bool { return slices.Contains(k, key) }
 
+// lookupScanLimit is the most comparisons for which a Lookup scans its keys instead of
+// hashing them. A scan of a few keys costs less than a hash.
+const lookupScanLimit = 1024
+
+// Lookup reports whether a set of keys contains a key.
+type Lookup struct {
+	keys   Keys
+	hashed set.Set[Key]
+}
+
+// Lookup returns a Lookup of k for a caller that calls Contains about n times. The
+// caller must not change k while the Lookup is in use.
+func (k Keys) Lookup(n int) Lookup {
+	if len(k)*n <= lookupScanLimit {
+		return Lookup{keys: k}
+	}
+	return Lookup{hashed: set.New(k...)}
+}
+
+// Contains reports whether l contains key.
+func (l Lookup) Contains(key Key) bool {
+	if l.hashed != nil {
+		return l.hashed.Contains(key)
+	}
+	return l.keys.Contains(key)
+}
+
 // Unique removes duplicate keys from the slice and returns the result.
 func (k Keys) Unique() Keys { return lo.Uniq(k) }
 
@@ -121,7 +149,7 @@ func (c Channel) Index() Key {
 // Lease returns the key of the node that leases the channel.
 func (c Channel) Lease() node.Key { return c.Leaseholder }
 
-// String implements fmt.Stringer. It returns a readable form of the Channel.
+// String implements fmt.Stringer.
 func (c Channel) String() string {
 	if c.Name != "" {
 		return fmt.Sprintf("[%s]<%d>", c.Name, c.Key())
@@ -146,4 +174,17 @@ func ToStorage(channels []Channel) []cesium.Channel {
 		})
 	}
 	return stored
+}
+
+// StampedIndexes returns the index of each data channel in stored that has one, keyed
+// by the data channel. A writer of stored that auto indexes stamps these indexes, and
+// adds each one that it does not write to its keys.
+func StampedIndexes(stored []cesium.Channel) map[cesium.ChannelKey]cesium.ChannelKey {
+	indexes := make(map[cesium.ChannelKey]cesium.ChannelKey, len(stored))
+	for _, ch := range stored {
+		if !ch.IsIndex && ch.Index != 0 {
+			indexes[ch.Key] = ch.Index
+		}
+	}
+	return indexes
 }

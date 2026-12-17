@@ -21,6 +21,7 @@ import { CSS } from "@/css";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Toggle } from "@/schematic/node/common/toggle";
+import { srgb } from "@/schematic/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 
 const STROKE = color.construct("#cfd1d4");
@@ -91,16 +92,6 @@ const renderBuiltin = async (theme: Theming.ThemeSpec): Promise<Element> => {
   const rect = container.querySelector("rect");
   if (rect == null) throw new Error("built-in symbol not mounted");
   return rect;
-};
-
-// srgb returns a CSS color as the 8-bit sRGB channels that a canvas draws, so that an
-// oklch() and an rgb() value compare.
-const srgb = (css: string): number[] => {
-  const ctx = new OffscreenCanvas(1, 1).getContext("2d");
-  if (ctx == null) throw new Error("no 2D canvas context");
-  ctx.fillStyle = css;
-  ctx.fillRect(0, 0, 1, 1);
-  return [...ctx.getImageData(0, 0, 1, 1).data];
 };
 
 describe("Custom theme band", () => {
@@ -860,4 +851,36 @@ describe("Custom.Drawing size", () => {
       expect({ width, height }).toEqual(size);
     },
   );
+});
+
+describe("Custom.Drawing view box", () => {
+  it("should draw the area of a view box that does not start at zero", async () => {
+    const spec = createSpec(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="50 50 100 100"><rect x="50" y="50" width="100" height="100" fill="blue"/></svg>',
+    );
+    const { container } = await render(<Custom.Drawing spec={spec} />);
+    const svg = container.querySelector("svg");
+    const rect = container.querySelector("rect");
+    if (svg == null || rect == null) throw new Error("custom symbol not mounted");
+    const outer = svg.getBoundingClientRect();
+    const inner = rect.getBoundingClientRect();
+    expect(inner.x).toBeCloseTo(outer.x, 3);
+    expect(inner.y).toBeCloseTo(outer.y, 3);
+    expect(inner.width).toBeCloseTo(outer.width, 3);
+  });
+
+  it("should move the view box before the transform of the root", async () => {
+    const spec = createSpec(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="50 50 100 100" transform="scale(2)"><rect x="50" y="50" width="50" height="50" fill="blue"/></svg>',
+    );
+    const { container } = await render(<Custom.Drawing spec={spec} />);
+    const svg = container.querySelector("svg");
+    const rect = container.querySelector("rect");
+    if (svg == null || rect == null) throw new Error("custom symbol not mounted");
+    const outer = svg.getBoundingClientRect();
+    const inner = rect.getBoundingClientRect();
+    expect(inner.x).toBeCloseTo(outer.x, 3);
+    expect(inner.y).toBeCloseTo(outer.y, 3);
+    expect(inner.width).toBeCloseTo(outer.width, 3);
+  });
 });

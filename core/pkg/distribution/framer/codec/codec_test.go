@@ -751,6 +751,15 @@ var _ = Describe("Codec", func() {
 			}).To(PanicWith("dynamic codec was not updated for first call to Encode"))
 		})
 
+		It("Should return an error when decoding before the codec has keys", func() {
+			codec := codec.NewDynamic(nil)
+			Expect(codec.Decode([]byte{0, 0, 0, 0, 0})).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("before the codec had keys")),
+				))
+		})
+
 		Describe("UpdateDecodeOnly", func() {
 			fr := frame.NewMulti(
 				channel.Keys{dataCh, idxCh},
@@ -1537,7 +1546,7 @@ var _ = Describe("Codec", func() {
 				fr := frame.NewMulti(channel.Keys{1, 1}, []telem.Series{s1, s2})
 				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
 				Expect(decoded.Count()).To(Equal(1))
-				merged := decoded.SeriesAt(0)
+				merged := SeriesAt(decoded, 0)
 				Expect(merged.Unmarshal[int32]()).To(Equal([]int32{1, 2, 3, 4}))
 				Expect(merged.AlignmentMultiple).To(Equal(uint32(3)))
 			},
@@ -1555,8 +1564,8 @@ var _ = Describe("Codec", func() {
 				fr := frame.NewMulti(channel.Keys{1, 1}, []telem.Series{s1, s2})
 				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
 				Expect(decoded.Count()).To(Equal(2))
-				Expect(decoded.SeriesAt(0).AlignmentMultiple).To(Equal(uint32(2)))
-				Expect(decoded.SeriesAt(1).AlignmentMultiple).To(BeZero())
+				Expect(SeriesAt(decoded, 0).AlignmentMultiple).To(Equal(uint32(2)))
+				Expect(SeriesAt(decoded, 1).AlignmentMultiple).To(BeZero())
 			},
 		)
 
@@ -1681,10 +1690,10 @@ var _ = Describe("Codec", func() {
 
 				Expect(decoded.KeysSlice()).To(Equal([]channel.Key{2, 2}))
 				Expect(
-					decoded.SeriesAt(0),
+					SeriesAt(decoded, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[float64](10)))
 				Expect(
-					decoded.SeriesAt(1),
+					SeriesAt(decoded, 1),
 				).To(MatchSeriesData(telem.NewSeriesV[float64](20, 21)))
 			},
 		)
@@ -1821,7 +1830,7 @@ var _ = Describe("Bool Bit Packing", func() {
 			encoded := encodeBools(ctx, make([]bool, len(samples))...)
 			copy(encoded[len(encoded)-len(packed):], packed)
 			decoded := MustSucceed(newCodec().Decode(encoded))
-			Expect(decoded.SeriesAt(0)).To(
+			Expect(SeriesAt(decoded, 0)).To(
 				MatchSeriesData(telem.NewSeriesV(samples...)),
 			)
 		})
@@ -1834,7 +1843,7 @@ var _ = Describe("Bool Bit Packing", func() {
 			encoded := encodeBools(ctx, samples...)
 			Expect(encoded).To(HaveLen(header + (len(samples)+7)/8))
 			decoded := MustSucceed(newCodec().Decode(encoded))
-			Expect(decoded.SeriesAt(0)).To(
+			Expect(SeriesAt(decoded, 0)).To(
 				MatchSeriesData(telem.NewSeriesV(samples...)),
 			)
 		},
@@ -1953,6 +1962,43 @@ func BenchmarkEncodeShapes(b *testing.B) {
 	for _, sh := range gateShapes {
 		b.Run(fmt.Sprintf("%dx%d", sh[0], sh[1]), func(b *testing.B) {
 			cd, fr := shapeOf(sh[0], sh[1])
+			steadyFrame(b, cd, fr)
+			w := bytes.NewBuffer(nil)
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := cd.EncodeStream(b.Context(), w, fr); err != nil {
+					b.Fatal(err)
+				}
+				w.Reset()
+			}
+		})
+	}
+}
+
+// BenchmarkEncodeClocks encodes a steady frame of float32 series, each on its own
+// clock, beside the time series of each clock.
+func BenchmarkEncodeClocks(b *testing.B) {
+	for _, n := range []int{4, 1_000} {
+		b.Run(fmt.Sprintf("clocks=%d", n), func(b *testing.B) {
+			var (
+				keys      = make(channel.Keys, n)
+				dataTypes = make([]telem.DataType, n)
+				frKeys    = make(channel.Keys, 0, 2*n)
+				series    = make([]telem.Series, 0, 2*n)
+			)
+			for i := range keys {
+				keys[i] = channel.Key(i + 1)
+				dataTypes[i] = telem.Float32T
+				clock := uint32(n + i + 1)
+				frKeys = append(frKeys, keys[i], channel.Key(clock))
+				series = append(
+					series,
+					clocked(telem.NewSeriesV[float32](1), clock),
+					clocked(telem.NewSeriesSecondsTSV(1), clock),
+				)
+			}
+			cd := codec.NewStatic(keys, dataTypes)
+			fr := frame.NewMulti(frKeys, series)
 			steadyFrame(b, cd, fr)
 			w := bytes.NewBuffer(nil)
 			b.ReportAllocs()

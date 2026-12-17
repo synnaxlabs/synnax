@@ -264,8 +264,36 @@ var _ = Describe("Completion", func() {
 				Expect(found).To(BeTrue())
 				Expect(ItemInsertText(item)).ToNot(ContainSubstring("stage"),
 					"the sequence snippet should not pre-populate a nested stage block")
-				Expect(ItemInsertText(item)).To(Equal("sequence ${1:name} {\n\t$0\n}"))
+				Expect(
+					ItemInsertText(item),
+				).To(Equal("sequence ${1:name}() {\n\t$0\n}"))
 			},
+		)
+
+		DescribeTable(
+			"Should insert the declaration form of its place",
+			func(ctx SpecContext, content string, line, char uint32, label, insert string) {
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, line, char)
+				item, found := FindCompletion(completions.Items, label)
+				Expect(found).To(BeTrue())
+				Expect(ItemInsertText(item)).To(Equal(insert))
+			},
+			Entry("a sequence at the top level",
+				"seq", uint32(0), uint32(3),
+				"sequence", "sequence ${1:name}() {\n\t$0\n}"),
+			Entry("a stage at the top level",
+				"sta", uint32(0), uint32(3),
+				"stage", "stage ${1:name}() {\n\t$0\n}"),
+			Entry("a sequence in a sequence",
+				"sequence main() {\n    seq\n}", uint32(1), uint32(7),
+				"sequence", "sequence ${1:name} {\n\t$0\n}"),
+			Entry("a stage in a sequence",
+				"sequence main() {\n    sta\n}", uint32(1), uint32(7),
+				"stage", "stage ${1:name} {\n\t$0\n}"),
+			Entry("a stage in a stage",
+				"stage main() {\n    sta\n}", uint32(1), uint32(7),
+				"stage", "stage ${1:name} {\n\t$0\n}"),
 		)
 
 		It("should show func keyword at top level", func(ctx SpecContext) {
@@ -283,7 +311,7 @@ var _ = Describe("Completion", func() {
 		It(
 			"should show only stage keyword inside a sequence body",
 			func(ctx SpecContext) {
-				content := "sequence main {\n    \n}"
+				content := "sequence main() {\n    \n}"
 				OpenArcDocument(server, ctx, docURI, content)
 
 				completions := Completion(server, ctx, docURI, 1, 4)
@@ -334,7 +362,7 @@ var _ = Describe("Completion", func() {
 				}}))
 				server.SetClient(&MockClient{})
 
-				content := "sequence main {\n    \n}"
+				content := "sequence main() {\n    \n}"
 				OpenArcDocument(server, ctx, docURI, content)
 				completions := Completion(server, ctx, docURI, 1, 4)
 				Expect(
@@ -366,7 +394,12 @@ var _ = Describe("Completion", func() {
 		It(
 			"should not offer completions at a stage declaration name slot",
 			func(ctx SpecContext) {
-				OpenArcDocument(server, ctx, docURI, "sequence main {\n    stage ma\n}")
+				OpenArcDocument(
+					server,
+					ctx,
+					docURI,
+					"sequence main() {\n    stage ma\n}",
+				)
 				completions := Completion(server, ctx, docURI, 1, 12)
 				Expect(completions.Items).To(BeEmpty(),
 					"the slot for a new stage name introduces an identifier — no existing symbols should be offered")
@@ -422,7 +455,7 @@ var _ = Describe("Completion", func() {
 			BeforeEach(func() {
 				sources := map[string]string{
 					"lib.m":     "func f() {}",
-					"lib.sub.n": "func g() {}",
+					"lib.sub.n": "export func g() {}",
 					"other":     "func h() {}",
 				}
 				server = MustSucceed(lsp.New(lsp.Config{
@@ -455,6 +488,43 @@ var _ = Describe("Completion", func() {
 						},
 						NewText: "lib.sub.n",
 					}))
+				},
+			)
+
+			It(
+				"should not suggest an unexported member for a bare prefix",
+				func(ctx SpecContext) {
+					sources := map[string]string{
+						"lib": "export func fa() {}\nfunc fb() {}",
+					}
+					server = MustSucceed(lsp.New(lsp.Config{
+						NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
+					}))
+					server.SetClient(&MockClient{})
+					content := "import (lib)\nfunc g() {\n    x := f\n}"
+					OpenArcDocument(server, ctx, docURI, content)
+					completions := Completion(server, ctx, docURI, 2, 10)
+					Expect(HasCompletion(completions.Items, "lib.fa")).To(BeTrue())
+					Expect(HasCompletion(completions.Items, "lib.fb")).To(BeFalse())
+				},
+			)
+
+			It(
+				"should qualify a bare-name suggestion by the last segment of a dotted import",
+				func(ctx SpecContext) {
+					OpenArcDocument(
+						server,
+						ctx,
+						docURI,
+						"import (lib.sub.n)\n\nfunc test() {\n    g\n}",
+					)
+					completions := Completion(server, ctx, docURI, 3, 5)
+					item := MustBeOk(FindCompletion(completions.Items, "n.g"))
+					Expect(ItemTextEdit(item).NewText).To(Equal("n.g($0)"))
+					Expect(item.AdditionalTextEdits).To(BeEmpty())
+					Expect(
+						HasCompletion(completions.Items, "lib.sub.n.g"),
+					).To(BeFalse())
 				},
 			)
 		})
@@ -514,7 +584,7 @@ var _ = Describe("Completion", func() {
 		It("should show next and stage keywords inside a stage body", func(
 			ctx SpecContext,
 		) {
-			content := "sequence main {\n    stage first {\n        \n    }\n}"
+			content := "sequence main() {\n    stage first {\n        \n    }\n}"
 			OpenArcDocument(server, ctx, docURI, content)
 
 			completions := Completion(server, ctx, docURI, 2, 8)
@@ -1033,7 +1103,7 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("should not show loop keywords inside sequence body", func(ctx SpecContext) {
-			content := "sequence main {\n    \n}"
+			content := "sequence main() {\n    \n}"
 			OpenArcDocument(server, ctx, docURI, content)
 
 			completions := Completion(server, ctx, docURI, 1, 4)
@@ -1126,7 +1196,7 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("should suggest channels inside stage body", func(ctx SpecContext) {
-			content := "sequence main {\n    stage first {\n        \n    }\n}"
+			content := "sequence main() {\n    stage first {\n        \n    }\n}"
 			OpenArcDocument(server, ctx, docURI, content)
 
 			completions := Completion(server, ctx, docURI, 2, 8)
@@ -1146,7 +1216,7 @@ var _ = Describe("Completion", func() {
 		It(
 			"should suggest channels with prefix filter inside stage body",
 			func(ctx SpecContext) {
-				content := "sequence main {\n    stage first {\n        v\n    }\n}"
+				content := "sequence main() {\n    stage first {\n        v\n    }\n}"
 				OpenArcDocument(server, ctx, docURI, content)
 
 				completions := Completion(server, ctx, docURI, 2, 9)
@@ -1164,7 +1234,7 @@ var _ = Describe("Completion", func() {
 		It(
 			"should suggest channels inside stage after flow statement",
 			func(ctx SpecContext) {
-				content := "sequence main {\n    stage first {\n        1 -> vent_vlv_cmd\n        \n    }\n}"
+				content := "sequence main() {\n    stage first {\n        1 -> vent_vlv_cmd\n        \n    }\n}"
 				OpenArcDocument(server, ctx, docURI, content)
 
 				completions := Completion(server, ctx, docURI, 3, 8)
@@ -1182,7 +1252,7 @@ var _ = Describe("Completion", func() {
 		It(
 			"should suggest channels with prefix after flow statement",
 			func(ctx SpecContext) {
-				content := "sequence main {\n    stage first {\n        1 -> vent_vlv_cmd\n        v\n    }\n}"
+				content := "sequence main() {\n    stage first {\n        1 -> vent_vlv_cmd\n        v\n    }\n}"
 				OpenArcDocument(server, ctx, docURI, content)
 
 				completions := Completion(server, ctx, docURI, 3, 9)
@@ -1277,7 +1347,7 @@ var _ = Describe("Completion", func() {
 			Entry("in a func body", "func f() {\n    x := math.\n}", 1, 14),
 			Entry(
 				"in a stage",
-				"sequence s {\n    stage a {\n        math.\n    }\n}",
+				"sequence s() {\n    stage a {\n        math.\n    }\n}",
 				2,
 				13,
 			),
@@ -2006,13 +2076,87 @@ var _ = Describe("Completion", func() {
 		)
 
 		It(
+			"qualifies a bare-name suggestion by the alias of an as import",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server,
+					ctx,
+					docURI,
+					"import (time as t)\n\nfunc test() {\n    no\n}",
+				)
+				completions := Completion(server, ctx, docURI, 3, 6)
+				item := MustBeOk(FindCompletion(completions.Items, "t.now"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
+				Expect(item.AdditionalTextEdits).To(BeEmpty())
+				Expect(HasCompletion(completions.Items, "time.now")).To(BeFalse())
+			},
+		)
+
+		It(
+			"qualifies a bare-name suggestion by the alias while the document has a parse error",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server,
+					ctx,
+					docURI,
+					"import (time as t)\n\nfunc test() {\n    no\n",
+				)
+				completions := Completion(server, ctx, docURI, 3, 6)
+				item := MustBeOk(FindCompletion(completions.Items, "t.now"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
+				Expect(item.AdditionalTextEdits).To(BeEmpty())
+				Expect(HasCompletion(completions.Items, "time.now")).To(BeFalse())
+			},
+		)
+
+		DescribeTable(
+			"does not offer the bare module name of a module imported under an alias",
+			func(ctx SpecContext, content string, line, char uint32) {
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, line, char)
+				Expect(HasCompletion(completions.Items, "time")).To(BeFalse())
+			},
+			Entry(
+				"analyzed document",
+				"import (time as t)\n\nfunc test() {\n    ti\n}",
+				uint32(3), uint32(6),
+			),
+			Entry(
+				"document with a parse error",
+				"import (time as t)\n\nfunc test() {\n    ti\n",
+				uint32(3), uint32(6),
+			),
+		)
+
+		DescribeTable(
+			"inserts the alias for a member of a module imported under an alias",
+			func(ctx SpecContext, content string, line, char uint32) {
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, line, char)
+				item := MustBeOk(FindCompletion(completions.Items, "now"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
+				Expect(item.AdditionalTextEdits).To(BeEmpty())
+			},
+			Entry(
+				"analyzed document",
+				"import (time as t)\n\nfunc test() {\n    x := time.\n}",
+				uint32(3), uint32(14),
+			),
+			Entry(
+				"document with a parse error",
+				"import (time as t)\n\nfunc test() {\n    x := time.\n",
+				uint32(3), uint32(14),
+			),
+		)
+
+		It(
 			"appends a call-parens snippet when a function completes in a flow context",
 			func(ctx SpecContext) {
 				OpenArcDocument(
 					server,
 					ctx,
 					docURI,
-					"import math\n\nsequence main {\n    math.av\n}",
+					"import math\n\nsequence main() {\n    math.av\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 11)
 				item, found := FindCompletion(completions.Items, "avg")
@@ -2050,7 +2194,7 @@ var _ = Describe("Completion", func() {
 		It(
 			"appends a call-parens snippet for bare-name deep-search results in a flow context",
 			func(ctx SpecContext) {
-				OpenArcDocument(server, ctx, docURI, "sequence main {\n    wai\n}")
+				OpenArcDocument(server, ctx, docURI, "sequence main() {\n    wai\n}")
 				completions := Completion(server, ctx, docURI, 1, 7)
 				item, found := FindCompletion(completions.Items, "time.wait")
 				Expect(found).To(BeTrue())
@@ -2078,7 +2222,7 @@ var _ = Describe("Completion", func() {
 					return NewRoot(nil, channels...)
 				}}))
 				server.SetClient(&MockClient{})
-				OpenArcDocument(server, ctx, docURI, "sequence main {\n    temp\n}")
+				OpenArcDocument(server, ctx, docURI, "sequence main() {\n    temp\n}")
 				completions := Completion(server, ctx, docURI, 1, 8)
 				item, found := FindCompletion(completions.Items, "temperature_sensor")
 				Expect(found).To(BeTrue())
@@ -2118,13 +2262,13 @@ var _ = Describe("Completion", func() {
 			Entry("func, cursor after trailing space",
 				"func cat() { ", uint32(0), uint32(13)),
 			Entry("sequence, cursor flush against brace",
-				"sequence main {", uint32(0), uint32(15)),
+				"sequence main() {", uint32(0), uint32(17)),
 			Entry("sequence, cursor after trailing space",
-				"sequence main { ", uint32(0), uint32(16)),
+				"sequence main() { ", uint32(0), uint32(18)),
 			Entry("stage, cursor flush against brace",
-				"sequence main {\n    stage cat {", uint32(1), uint32(15)),
+				"sequence main() {\n    stage cat {", uint32(1), uint32(15)),
 			Entry("stage, cursor after trailing space",
-				"sequence main {\n    stage cat { ", uint32(1), uint32(16)),
+				"sequence main() {\n    stage cat { ", uint32(1), uint32(16)),
 			Entry("sequence with parameters, cursor flush against brace",
 				"sequence main(x f32) {", uint32(0), uint32(22)),
 		)
@@ -2141,23 +2285,23 @@ var _ = Describe("Completion", func() {
 			Entry("func body offers return",
 				"func cat() {\n    \n}", uint32(1), uint32(4), "return"),
 			Entry("sequence body offers stage",
-				"sequence main {\n    \n}", uint32(1), uint32(4), "stage"),
+				"sequence main() {\n    \n}", uint32(1), uint32(4), "stage"),
 			Entry("sequence body with parameters offers stage",
 				"sequence main(x f32) {\n    \n}", uint32(1), uint32(4), "stage"),
 			Entry("stage body with parameters offers its parameter",
 				"stage hold(out chan f32) {\n    \n}", uint32(1), uint32(4), "out"),
 			Entry(
 				"stage body offers next",
-				"sequence main {\n    stage cat {\n        \n    }\n}",
+				"sequence main() {\n    stage cat {\n        \n    }\n}",
 				uint32(2),
 				uint32(8),
 				"next",
 			),
 			Entry("sequence body offers inline",
-				"sequence main {\n    \n}", uint32(1), uint32(4), "inline"),
+				"sequence main() {\n    \n}", uint32(1), uint32(4), "inline"),
 			Entry(
 				"stage body offers inline",
-				"sequence main {\n    stage cat {\n        \n    }\n}",
+				"sequence main() {\n    stage cat {\n        \n    }\n}",
 				uint32(2),
 				uint32(8),
 				"inline",
@@ -2169,7 +2313,7 @@ var _ = Describe("Completion", func() {
 		const declarations = "sequence main(x f32, y chan f32) {\n" +
 			"    stage s {\n        x -> y\n    }\n}\n" +
 			"stage hold(out chan f32, value f32 = 2) {\n    value -> out\n}\n" +
-			"sequence manual {\n    stage s {}\n}\n"
+			"sequence manual() {\n    stage s {}\n}\n"
 
 		BeforeEach(func() {
 			channels := []symbol.Symbol{
@@ -2231,7 +2375,7 @@ var _ = Describe("Completion", func() {
 			},
 		)
 
-		It("Should insert parens only after a name that takes arguments", func(
+		It("Should insert parens after the name of each top-level sequence", func(
 			ctx SpecContext,
 		) {
 			OpenArcDocument(server, ctx, docURI, declarations+"trig => ma")
@@ -2239,6 +2383,17 @@ var _ = Describe("Completion", func() {
 			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "main")))).
 				To(Equal("main($0)"))
 			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "manual")))).
+				To(Equal("manual($0)"))
+		})
+
+		It("Should insert no parens after the name of a stage in a sequence", func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(server, ctx, docURI,
+				"sequence main() {\n    stage first {\n        trig => sec\n    }\n"+
+					"    stage second {}\n}\n")
+			items := Completion(server, ctx, docURI, 2, 19).Items
+			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "second")))).
 				To(BeEmpty())
 		})
 	})

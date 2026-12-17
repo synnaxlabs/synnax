@@ -59,11 +59,11 @@ var _ = Describe("Dispatch", func() {
 				return nil
 			},
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, project]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *project]{
 			DB:   db,
 			Name: "project",
 		}))
-		Expect(gorp.NewCreate[string, project]().
+		Expect(gorp.NewCreate[string, *project]().
 			Entry(&project{Key: "p1"}).
 			Exec(ctx, db)).To(Succeed())
 		parent = group.Group{Name: "Parent", Scope: resource.TypeProject}
@@ -201,6 +201,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []group.Action{
 					group.NewCreateAction(group.CreatePayload{Group: created}),
 				},
@@ -209,6 +210,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         child.Key,
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []group.Action{set("name", "Renamed")},
 			},
 		}))
@@ -249,8 +251,20 @@ var _ = Describe("Dispatch", func() {
 		Expect(frames).To(HaveLen(2))
 		want := []group.Action{setParent(&top)}
 		Expect(frames).To(Equal([]frame{
-			{Key: child.Key, DispatchKey: "dk", Seq: frames[0].Seq, Actions: want},
-			{Key: other.Key, DispatchKey: "dk", Seq: frames[1].Seq, Actions: want},
+			{
+				Key:         child.Key,
+				DispatchKey: "dk",
+				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
+				Actions:     want,
+			},
+			{
+				Key:         other.Key,
+				DispatchKey: "dk",
+				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
+				Actions:     want,
+			},
 		}))
 	})
 })

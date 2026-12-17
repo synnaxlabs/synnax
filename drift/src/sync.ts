@@ -142,8 +142,7 @@ const syncCurrent = async (
       async () => await runtime.setVisible(next),
     ]);
 
-  // If we're making the window invisible, we should make other changes AFTER
-  // we make it invisible.
+  // Hide the window before the other changes.
   if (nextVisible != null && changeVisibilityNow) changeVisibilityF(nextVisible);
 
   if (skipTaskbar != null && skipTaskbar !== prevWin.skipTaskbar)
@@ -244,8 +243,7 @@ const syncCurrent = async (
       async () => await runtime.setAlwaysOnTop(alwaysOnTop),
     ]);
 
-  // If we're going from invisible to visible, we should make other changes BEFORE
-  // we make it visible.
+  // Show the window after the other changes.
   if (nextVisible != null && !changeVisibilityNow) changeVisibilityF(nextVisible);
 
   if (changes.length === 0) return;

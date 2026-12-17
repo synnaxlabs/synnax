@@ -15,6 +15,8 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -26,7 +28,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Port]
+	table      *gorp.Table[Key, *Port]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -64,6 +66,9 @@ func (w Writer) Create(ctx context.Context, s *Port) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
+	if err := w.checkGroup(ctx, *s); err != nil {
+		return err
+	}
 	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -85,22 +90,37 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		return nil
 	}
 	var prev, next Port
+	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Port](key)).
-		ChangeErr(func(_ gorp.Context, s Port) (Port, error) {
-			prev = s
-			updated, err := Reduce(s, acts...)
+		Where(gorp.MatchKeys[Key, *Port](key)).
+		ChangeErr(func(_ gorp.Context, s *Port) (*Port, error) {
+			prev = *s
+			updated, err := Reduce(*s, acts...)
 			if err != nil {
-				return Port{}, err
+				return nil, err
+			}
+			if group.KeptOnMove(
+				s.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				s.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			updated.Key = key
 			if err = updated.Validate(); err != nil {
-				return Port{}, err
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if left {
+		w.leaveGroup(key)
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -115,6 +135,26 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // Delete removes the ports stored under keys with their statuses. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Port](keys...)).
+		Where(gorp.MatchKeys[Key, *Port](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
+}
+
+func (w Writer) checkGroup(ctx context.Context, p Port) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		p.Group,
+		resource.TypeSerialPort,
+		new(p.Rack.ResourceID()),
+	)
 }

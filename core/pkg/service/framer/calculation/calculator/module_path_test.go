@@ -15,9 +15,11 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -39,10 +41,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: NameRules(),
-		}))
+		groups := OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
@@ -54,7 +53,18 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 			Status:  statuses,
 			Group:   groups,
 		}))
-		creator = calctestutil.Creator{DB: db, Channel: channels}
+		creator = calctestutil.Creator{
+			DB:      db,
+			Channel: channels,
+			Calculation: MustOpen(calculation.OpenService(
+				ctx,
+				calculation.ServiceConfig{
+					DB:      db,
+					Channel: channels,
+					Framer:  node.Framer,
+				},
+			)),
+		}
 		g := group.Group{Name: "math", Scope: resource.TypeChannel}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groups.NewWriter(tx).Create(ctx, &g)
@@ -85,8 +95,9 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 			ChannelService: channels,
 			Channel:        out,
+			Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
 		}))
-		c := MustOpen(calculator.Open(ctx, calculator.Config{Module: mod}))
+		c := MustOpenContext(calculator.Open(ctx, calculator.Config{Module: mod}))
 		fr := frame.NewUnary(inf.Key(), telem.NewSeriesV(1.5, 2.5))
 		written, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 		Expect(changed).To(BeTrue())
@@ -97,17 +108,18 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 	It("Should fail a module member that no channel holds the same way at save and at "+
 		"compile", func(ctx SpecContext) {
 		calc := channel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float64T,
-			Virtual:    true,
-			Expression: "return math.nan * 2.0",
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
 		}
-		_, saveErr := channel.NewCalculationAnalyzer(channels.NewArcSymbolResolver(db)).
-			Analyze(ctx, calc)
+		const expression = "return math.nan * 2.0"
+		_, saveErr := compiler.NewAnalyzer(resolver.New(channels, db), db).
+			AnalyzeExpression(ctx, calc, expression, false)
 		Expect(saveErr).To(MatchError(ContainSubstring("math.nan does not exist")))
 		Expect(compiler.PreProcess(ctx, db, compiler.Config{
 			ChannelService: channels,
 			Channel:        calc,
+			Calculation:    calculation.Calculation{Expression: expression},
 		})).Error().To(MatchError(saveErr.Error()))
 	})
 })

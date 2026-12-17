@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/types"
@@ -203,10 +204,10 @@ var _ = Describe("Rewriter of a folder rename", func() {
 			GinkgoHelper()
 			calc := channel(4, "doubled", nil)
 			calc.Expression = "return pt * 2"
-			Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).
-				Set(ctx, append(channels, calc)...)).To(Succeed())
-			Expect(gorp.WrapWriter[groupv1.Key, groupv1.Group](db).
-				Set(ctx, folders...)).To(Succeed())
+			Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).
+				Set(ctx, lo.ToSlicePtr(append(channels, calc))...)).To(Succeed())
+			Expect(gorp.WrapWriter[groupv1.Key, *groupv1.Group](db).
+				Set(ctx, lo.ToSlicePtr(folders)...)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:        db,
 				Namespace: "channel",
@@ -218,9 +219,8 @@ var _ = Describe("Rewriter of a folder rename", func() {
 				},
 			})).To(Succeed())
 			var c v1.Channel
-			Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-				Where(gorp.MatchKeys[v1.Key, v1.Channel](calc.Key())).
-				Entry(&c).
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Channel]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Channel](calc.Key())), &c).
 				Exec(ctx, db)).To(Succeed())
 			return c.Expression
 		}
@@ -261,7 +261,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 				Expect(v1.StagedTextSites(db)).To(BeEmpty())
 			})
 
-		It("Should write the new name of the channel that v0.62 bound when a "+
+		It("Should write the new name of the channel with the highest key when a "+
 			"top-level channel keeps the old name", func(ctx SpecContext) {
 			builtin := channel(2, "pt", &first)
 			builtin.Internal = true

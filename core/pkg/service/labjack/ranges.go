@@ -27,17 +27,16 @@ import (
 // channel selects, keyed by device model. A T4 has fixed ranges, so it is absent.
 var maxRanges = map[device.Model]float64{device.ModelT7: 10, device.ModelT8: 11}
 
-// maxRangeOf returns the largest analog input range of the model of c's device, and the
-// model. ok is false when c has no device, the device does not exist, or its model has
-// fixed ranges.
-func maxRangeOf(
+// modelOf returns the model of c's device. ok is false when c has no device or the
+// device does not exist.
+func modelOf(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	devices *device.Service,
 	c ReadConfig,
-) (limit float64, model string, ok bool, err error) {
+) (model device.Model, ok bool, err error) {
 	if c.Device == nil {
-		return 0, "", false, nil
+		return "", false, nil
 	}
 	var found []device.Device
 	if err = devices.NewRetrieve().
@@ -45,25 +44,19 @@ func maxRangeOf(
 		SkipMissingKeys().
 		Entries(&found).
 		Exec(ctx, snap); err != nil || len(found) == 0 {
-		return 0, "", false, err
+		return "", false, err
 	}
-	limit, ok = maxRanges[found[0].Model]
-	return limit, strings.ToUpper(string(found[0].Model)), ok, nil
+	return found[0].Model, true, nil
 }
 
 // validateRanges rejects an analog channel whose range is above the largest range of
-// the model of c's device.
-func validateRanges(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	devices *device.Service,
-	c ReadConfig,
-) error {
-	limit, model, ok, err := maxRangeOf(ctx, snap, devices, c)
-	if err != nil || !ok {
-		return err
+// model.
+func validateRanges(model device.Model, c ReadConfig) error {
+	limit, ok := maxRanges[model]
+	if !ok {
+		return nil
 	}
-	v := validate.New("labjack.ReadConfig")
+	v := validate.New()
 	for i, ch := range c.Channels {
 		a, ok := ch.Variant.(AnalogReadChannel)
 		if !ok || a.Range <= limit {
@@ -74,7 +67,7 @@ func validateRanges(
 				validate.Errorf(
 					"%v V is above the largest range of a %s, %v V",
 					a.Range,
-					model,
+					strings.ToUpper(string(model)),
 					limit,
 				),
 				"channels", strconv.Itoa(i), "range",
@@ -93,9 +86,13 @@ func reconcileRanges(
 	devices *device.Service,
 	c *ReadConfig,
 ) ([]int, error) {
-	limit, _, ok, err := maxRangeOf(ctx, tx, devices, *c)
+	model, ok, err := modelOf(ctx, tx, devices, *c)
 	if err != nil || !ok {
 		return nil, err
+	}
+	limit, ok := maxRanges[model]
+	if !ok {
+		return nil, nil
 	}
 	var changed []int
 	for i := range c.Channels {
@@ -115,8 +112,7 @@ func readModelRangeMigration(devices *device.Service) gorp.Migration {
 		"v63_labjack_read_model_ranges",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var configs []ReadConfig
-			if err := gorp.NewRetrieve[uuid.UUID, ReadConfig]().
-				Entries(&configs).
+			if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig](), &configs).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -135,7 +131,7 @@ func readModelRangeMigration(devices *device.Service) gorp.Migration {
 						zap.String("channel", c.Channels[i].Base().Key),
 					)
 				}
-				if err = gorp.NewCreate[uuid.UUID, ReadConfig]().
+				if err = gorp.NewCreate[uuid.UUID, *ReadConfig]().
 					Entry(&c).
 					Exec(ctx, tx); err != nil {
 					return err

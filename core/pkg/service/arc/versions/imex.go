@@ -24,6 +24,10 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
+// PathVersion is the first version of an Arc file whose text reads a channel in a
+// folder by its path. In an older file, a bare name reads a channel in any folder.
+const PathVersion = v5.Version
+
 // FileType returns the type header of a file that holds an Arc of type t.
 func FileType(t Type) string { return v4.FileType(t) }
 
@@ -58,6 +62,10 @@ func DecodeImExEnvelope(
 	}
 	// A file written before inline was required has anonymous bodies with none.
 	a = v5.InlineArc(a, cfg)
+	// A file written before the paren rule can hold a space before a paren.
+	a = v5.TouchArc(a, cfg)
+	// A file written before a variable declared a body has a named top-level body.
+	a = v5.BodyVariableArc(a, cfg)
 	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.

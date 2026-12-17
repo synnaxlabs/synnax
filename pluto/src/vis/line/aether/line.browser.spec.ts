@@ -52,7 +52,7 @@ interface DrawProps {
   splits?: number[];
   /** The size of the canvas in CSS pixels. */
   size?: dimensions.Dimensions;
-  /** The data type of the y samples. */
+  xType?: DataType;
   yType?: DataType;
 }
 
@@ -73,16 +73,12 @@ const seriesSpec = (
         alignment: BigInt(start),
       }),
   );
-  const src = telemTest.source<[bounds.Bounds, MultiSeries]>([
-    bounds.union(series.map((s) => s.bounds)),
-    new MultiSeries(series),
-  ]);
-  return {
-    type: telemTest.TestSource.TYPE,
-    props: { testId: src.id },
-    variant: "source",
-    valueType: "series",
-  };
+  return telemTest.seriesSourceSpec(
+    telemTest.source<[bounds.Bounds, MultiSeries]>([
+      bounds.union(series.map((s) => s.bounds)),
+      new MultiSeries(series),
+    ]),
+  );
 };
 
 interface Drawn {
@@ -110,6 +106,7 @@ const draw = ({
   dpr = 1,
   splits = [],
   size = { width: WIDTH, height: HEIGHT },
+  xType,
   yType,
 }: DrawProps): Drawn => {
   const props = propsOf(size);
@@ -135,12 +132,12 @@ const draw = ({
   stack.driver.update(hostPath, lineTest.Host.TYPE, {});
   const linePath = [...hostPath, "line"];
   stack.driver.update(linePath, line.Line.TYPE, {
-    x: seriesSpec(x, splits),
+    x: seriesSpec(x, splits, xType),
     y: seriesSpec(y, splits, yType),
     color: color.construct("#000000"),
     strokeWidth,
   });
-  stack.driver.find<line.Line>(linePath).render(props);
+  lineTest.frame(stack.driver.find<line.Line>(linePath), props);
   const { renderCtx } = stack.driver.find<canvas.Canvas>(canvasPath);
   if (renderCtx == null) throw new Error("the canvas has no WebGL2 context");
   const { gl } = renderCtx;
@@ -389,6 +386,16 @@ describe("line", () => {
             )
               differ.push({ x: px, y: py });
         expect(differ).toEqual([]);
+      });
+
+      it.each([
+        { name: "float", yType: DataType.FLOAT64 },
+        { name: "uint8", yType: DataType.UINT8 },
+      ])("should draw uint8 x samples against $name y samples", ({ yType }) => {
+        const x = [20, 60, 100, 140, 180];
+        const y = [20, 80, 30, 70, 10];
+        const drawn = draw({ x, y, strokeWidth: 2, xType: DataType.UINT8, yType });
+        expect(uncoveredOnPath(drawn, x, y)).toEqual([]);
       });
     });
 

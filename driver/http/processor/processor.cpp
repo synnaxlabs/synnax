@@ -14,6 +14,7 @@
 #include "absl/log/log.h"
 #include "absl/strings/ascii.h"
 
+#include "driver/curl/curl.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
 
@@ -28,28 +29,10 @@ const auto SKIPPED = x::errors::Error(
     http::errors::SKIPPED_ERROR,
     "not sent, an earlier request to the device was unreachable"
 );
-struct CurlGlobal {
-    CurlGlobal() { curl_global_init(CURL_GLOBAL_DEFAULT); }
-    ~CurlGlobal() { curl_global_cleanup(); }
-};
-
-void ensure_curl_initialized() {
-    static CurlGlobal instance;
-}
-
 size_t write_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
     auto *response = static_cast<std::string *>(userdata);
     response->append(ptr, size * nmemb);
     return size * nmemb;
-}
-
-void set_blob(CURL *handle, const CURLoption option, std::string pem) {
-    curl_blob blob{
-        .data = pem.data(),
-        .len = pem.size(),
-        .flags = CURL_BLOB_COPY,
-    };
-    curl_easy_setopt(handle, option, &blob);
 }
 
 /// @brief returns the scheme, host, and port of url, or an empty string if curl cannot
@@ -117,6 +100,8 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     double total_secs = 0;
     curl_easy_getinfo(handle, CURLINFO_TOTAL_TIME, &total_secs);
     const auto elapsed = x::telem::TimeSpan(static_cast<int64_t>(total_secs * 1e9));
+    long request_size = 0;
+    curl_easy_getinfo(handle, CURLINFO_REQUEST_SIZE, &request_size);
     if (!has_response_body(t.method)) t.response_body.clear();
 
     x::errors::Error err = x::errors::NIL;
@@ -133,6 +118,7 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
             .status_code = static_cast<int>(status_code),
             .body = std::move(t.response_body),
             .time_range = {t.start, t.start + elapsed},
+            .sent = request_size > 0,
         },
         err,
     };
@@ -164,21 +150,7 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     t.handle = handle;
     t.origin = origin(req.url);
 
-    const auto &tls = req.tls;
-    if (tls.verification_disabled) {
-        curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 0L);
-        curl_easy_setopt(handle, CURLOPT_SSL_VERIFYHOST, 0L);
-    }
-    if (!tls.certificate_authority.empty())
-        set_blob(handle, CURLOPT_CAINFO_BLOB, tls.certificate_authority);
-    if (!tls.certificate.empty()) {
-        set_blob(handle, CURLOPT_SSLCERT_BLOB, tls.certificate);
-        curl_easy_setopt(handle, CURLOPT_SSLCERTTYPE, "PEM");
-        if (!tls.private_key.empty()) {
-            set_blob(handle, CURLOPT_SSLKEY_BLOB, tls.private_key);
-            curl_easy_setopt(handle, CURLOPT_SSLKEYTYPE, "PEM");
-        }
-    }
+    curl::set_tls(handle, req.tls);
 
     t.method = req.method;
     if (req.method == Method::HEAD)
@@ -212,7 +184,7 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
 Processor::Processor(const x::telem::TimeSpan active_poll_timeout):
     active_poll_timeout_ms(static_cast<int>(active_poll_timeout.milliseconds())) {
-    ensure_curl_initialized();
+    curl::init();
     // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer): curl inits first.
     this->multi = curl_multi_init();
     this->io_thread = std::thread([this] { run(); });
@@ -261,7 +233,11 @@ void Processor::finish(CURL *handle, const ActiveTransfer &t) {
 
 void Processor::fail_all(const x::errors::Error &err) {
     for (auto &[handle, transfer]: this->active) {
-        transfer.promise.set_value({Response{}, err});
+        Response resp{};
+        long request_size = 0;
+        curl_easy_getinfo(handle, CURLINFO_REQUEST_SIZE, &request_size);
+        resp.sent = request_size > 0;
+        transfer.promise.set_value({std::move(resp), err});
         this->finish(handle, transfer);
     }
     this->active.clear();

@@ -12,9 +12,9 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { arc } from "@/arc";
-import { device } from "@/device";
 import { group } from "@/group";
 import type { Synnax } from "@/index";
+import { ni } from "@/ni";
 import { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
@@ -84,19 +84,17 @@ const defineCase = <K extends record.Key, R extends Named & record.Keyed<K>, A>(
 
 const CASES: Case[] = [
   defineCase(
-    "device",
-    (c) => c.devices,
-    device.set,
+    "NI device",
+    (c) => c.ni.devices,
+    ni.device.set,
     async (c) => {
       const { key: r } = await c.racks.create({ name: uniqueName("dispatch") });
-      return await c.devices.create({
-        key: id.create(),
+      return await c.ni.devices.create({
         rack: r,
-        location: "dev1",
         name: uniqueName("dispatch"),
-        make: "ni",
+        resourceName: id.create(),
         model: "pxi",
-        properties: {},
+        alias: "dev1",
       });
     },
     "name: required",

@@ -23,6 +23,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
@@ -61,6 +62,7 @@ var _ = Describe("Cutover", func() {
 		statuses *status.Service
 		devices  *device.Service
 		channels *svcchannel.Service
+		groups   *group.Service
 		// released is true when the config tables migrate before the cut, as on a
 		// released Core.
 		released bool
@@ -79,10 +81,7 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        cdb,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groups = channeltestutil.OpenGroups(ctx, cdb)
 		channels = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -95,7 +94,6 @@ var _ = Describe("Cutover", func() {
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
-			Rack:   racks,
 		}))
 	})
 	JustBeforeEach(func(ctx SpecContext) {
@@ -136,7 +134,7 @@ var _ = Describe("Cutover", func() {
 			Properties: props,
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -163,13 +161,10 @@ var _ = Describe("Cutover", func() {
 		return s
 	}
 
-	quarantined := func(ctx SpecContext, props map[string]any) {
+	dropped := func(ctx SpecContext, props map[string]any) {
 		GinkgoHelper()
-		dev := create(ctx, "Modbus", props)
+		create(ctx, "Modbus", props)
 		svc := open(ctx)
-		b, closer := MustSucceed2(cdb.Get([]byte("sy_device_quarantine/" + dev.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(dev.Key))
 		Expect(svc.Servers.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	}
 
@@ -192,6 +187,21 @@ var _ = Describe("Cutover", func() {
 			Expect(tcp.WordsSwapped).To(BeFalse())
 			Expect(tcp.Timeout).To(Equal(250 * telem.Millisecond))
 			Expect(tcp.Retries).To(Equal(uint8(1)))
+		})
+
+		It("Should keep the group of a device", func(ctx SpecContext) {
+			dev := create(ctx, "Modbus", map[string]any{
+				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
+			})
+			g := group.Group{Name: "Pumps", Parent: new(racks.EmbeddedKey.ResourceID())}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := groups.NewWriter(tx).Create(ctx, &g); err != nil {
+					return err
+				}
+				dev.Group = &g.Key
+				return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+			})).To(Succeed())
+			Expect(retrieve(ctx, open(ctx), dev).Group).To(Equal(&g.Key))
 		})
 
 		It("Should keep a port other than 502", func(ctx SpecContext) {
@@ -250,7 +260,7 @@ var _ = Describe("Cutover", func() {
 			dev := create(ctx, "modbus", map[string]any{
 				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
 			})
-			prev := device.Status{
+			prev := legacydevicev2.Status{
 				Owner:   new(dev.ResourceID()),
 				Name:    dev.Name,
 				Time:    telem.TimeStamp(42),
@@ -258,7 +268,7 @@ var _ = Describe("Cutover", func() {
 				Message: "Connected",
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-				return statuses.NewWriter(tx).Set(ctx, &prev)
+				return statuses.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 			})).To(Succeed())
 			s := retrieve(ctx, open(ctx), dev)
 			var got server.Status
@@ -270,11 +280,11 @@ var _ = Describe("Cutover", func() {
 			Expect(got.Message).To(Equal("Connected"))
 		})
 
-		DescribeTable("Should quarantine a device", func(
+		DescribeTable("Should drop a device", func(
 			ctx SpecContext,
 			props map[string]any,
 		) {
-			quarantined(ctx, props)
+			dropped(ctx, props)
 		},
 			Entry("with an empty host", map[string]any{
 				"connection": map[string]any{"host": "", "port": 502},
@@ -363,7 +373,7 @@ var _ = Describe("Cutover", func() {
 						var old v3.ReadConfig
 						old.Key, old.Device = uuid.New(), dev.Key
 						old.Channels = c.Channels
-						err = gorp.NewCreate[uuid.UUID, v3.ReadConfig]().
+						err = gorp.NewCreate[uuid.UUID, *v3.ReadConfig]().
 							Entry(&old).Exec(ctx, tx)
 					case modbus.WriteConfig:
 						var old v3.WriteConfig
@@ -372,7 +382,7 @@ var _ = Describe("Cutover", func() {
 						if old.Key == (uuid.UUID{}) {
 							old.Key = uuid.New()
 						}
-						err = gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+						err = gorp.NewCreate[uuid.UUID, *v3.WriteConfig]().
 							Entry(&old).Exec(ctx, tx)
 					case taskv2.Task:
 						if c.Key == (uuid.UUID{}) {
@@ -381,10 +391,10 @@ var _ = Describe("Cutover", func() {
 						if c.Config != nil {
 							c.Config["device"] = dev.Key
 						}
-						err = gorp.NewCreate[taskv2.Key, taskv2.Task]().
+						err = gorp.NewCreate[taskv2.Key, *taskv2.Task]().
 							Entry(&c).Exec(ctx, tx)
 					case taskv3.Task:
-						err = gorp.NewCreate[taskv3.Key, taskv3.Task]().
+						err = gorp.NewCreate[taskv3.Key, *taskv3.Task]().
 							Entry(&c).Exec(ctx, tx)
 					}
 					if err != nil {
@@ -418,6 +428,7 @@ var _ = Describe("Cutover", func() {
 			)
 			Expect(s.Reads).To(ConsistOf(
 				server.Read{
+					Key: flag.Key().String(),
 					Location: server.Location{Variant: server.CoilLocation{
 						BaseLocation: server.BaseLocation{Address: 1},
 					}},
@@ -425,6 +436,7 @@ var _ = Describe("Cutover", func() {
 					Channel: flag.Key(),
 				},
 				server.Read{
+					Key: temp.Key().String(),
 					Location: server.Location{Variant: server.HoldingRegisterLocation{
 						BaseLocation: server.BaseLocation{Address: 4},
 						Value: server.Value{Variant: server.WholeValue{
@@ -438,6 +450,7 @@ var _ = Describe("Cutover", func() {
 				},
 			))
 			Expect(s.Writes).To(ConsistOf(server.Write{
+				Key: valve.Key().String(),
 				Location: server.WriteLocation{
 					Variant: server.HoldingRegisterWriteLocation{
 						BaseLocation: server.BaseLocation{Address: 9},
@@ -971,7 +984,7 @@ var _ = Describe("Cutover", func() {
 					Key: uuid.New(),
 				}
 				Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
+					return gorp.NewCreate[uuid.UUID, *v1.ReadConfig]().
 						Entry(&old).Exec(ctx, tx)
 				})).To(Succeed())
 				s := retrieve(ctx, open(ctx), dev)
@@ -999,7 +1012,7 @@ var _ = Describe("Cutover", func() {
 			GinkgoHelper()
 			var old v3.WriteConfig
 			old.Key, old.Device = uuid.New(), dev
-			Expect(gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+			Expect(gorp.NewCreate[uuid.UUID, *v3.WriteConfig]().
 				Entry(&old).
 				Exec(ctx, cdb)).To(Succeed())
 			return old.Key
@@ -1023,10 +1036,10 @@ var _ = Describe("Cutover", func() {
 			bad := create(ctx, "Modbus", map[string]any{
 				"connection": map[string]any{"host": "", "port": 502},
 			})
-			quarantinedKey := storeWrite(ctx, bad.Key)
+			droppedKey := storeWrite(ctx, bad.Key)
 			missingKey := storeWrite(ctx, "missing")
 			svc := open(ctx)
-			Expect(MustSucceed(svc.Write.Read(ctx, cdb, quarantinedKey))["device"]).
+			Expect(MustSucceed(svc.Write.Read(ctx, cdb, droppedKey))["device"]).
 				To(BeNil())
 			Expect(MustSucceed(svc.Write.Read(ctx, cdb, missingKey))["device"]).
 				To(BeNil())
@@ -1065,7 +1078,7 @@ var _ = Describe("Cutover", func() {
 		other := create(ctx, "NI", map[string]any{})
 		open(ctx)
 		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys(other.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](other.Key)).
 			Exists(ctx, cdb)).To(BeTrue())
 	})
 })

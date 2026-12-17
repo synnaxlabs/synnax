@@ -21,8 +21,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/state"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -33,6 +35,7 @@ import (
 
 var _ = Describe("Recovery", func() {
 	var fs xfs.FS
+	BeforeEach(func() { DeferCleanup(func() { fs = nil }) })
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx context.Context) (*cesium.DB, error) {
 		return cesium.Open(
@@ -50,7 +53,7 @@ var _ = Describe("Recovery", func() {
 		db := MustSucceed(open(ctx))
 		stop := StartRun(db.Run)
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	// frameOffsets returns the offsets of the frames of log 1, which hold only marks.
 	frameOffsets := func() []int64 {
@@ -116,23 +119,31 @@ var _ = Describe("Recovery", func() {
 
 	It("Should close a database that never ran", func(ctx SpecContext) {
 		db := MustSucceed(open(ctx))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		cycle(ctx)
 	})
 
-	It("Should refuse a root that holds the old layout", func(ctx SpecContext) {
-		old := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
-		Expect(old.CreateChannel(ctx, cesium.Channel{
-			Key:      1,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
-		Expect(old.Close()).To(Succeed())
-		Expect(open(ctx)).Error().To(And(
-			MatchError(xerrors.ErrUnsupported),
-			MatchError(ContainSubstring("cannot open a root of the old layout")),
-		))
-	})
+	DescribeTable("Should refuse a root that holds the old layout",
+		func(ctx SpecContext, empty ...string) {
+			old := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
+			Expect(old.CreateChannel(ctx, cesium.Channel{
+				Key:      1,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			Expect(old.Close(ctx)).To(Succeed())
+			Expect(cesium.CheckOldLayout(fs)).To(Succeed())
+			for _, name := range empty {
+				Expect(xfs.WriteFile(fs, name, nil)).To(Succeed())
+			}
+			Expect(open(ctx)).Error().To(And(
+				MatchError(xerrors.ErrUnsupported),
+				MatchError(ContainSubstring("cannot open a root of the old layout")),
+			))
+		},
+		Entry("alone"),
+		Entry("with a create cut short", log.Name(1), checkpoint.Name(1)),
+	)
 
 	DescribeTable("Should be refused by the old layout, which leaves the root as it is",
 		func(ctx SpecContext, headless bool) {
@@ -154,15 +165,25 @@ var _ = Describe("Recovery", func() {
 				}
 			}
 			before := names()
-			Expect(cesium.Open(ctx, "", cesium.WithFS(fs))).Error().To(And(
-				MatchError(xerrors.ErrUnsupported),
-				MatchError(ContainSubstring("cannot open a root of the pointer log")),
-			))
+			beRefused := And(
+				MatchError(func(err error) bool {
+					return xerrors.Is(err, xerrors.ErrUnsupported)
+				}, "errors.ErrUnsupported"),
+				MatchError("a newer version of Synnax wrote this data, and this "+
+					"version cannot read it, so start the newer version"),
+			)
+			Expect(cesium.Open(ctx, "", cesium.WithFS(fs))).Error().To(beRefused)
+			Expect(cesium.CheckOldLayout(fs)).To(beRefused)
 			Expect(names()).To(Equal(before))
+			if headless {
+				Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
+				Expect(names()).To(Equal(before))
+				return
+			}
 			cycle(ctx)
 		},
 		Entry("a root with heads and logs", false),
-		Entry("a root with only the logs of a create cut short", true),
+		Entry("a root with only logs, which the pointer log refuses too", true),
 	)
 
 	It("Should read a log of synced frames at most twice at open", func(
@@ -220,9 +241,9 @@ var _ = Describe("Recovery", func() {
 				[]telem.Series{telem.NewSeriesSecondsTSV(1, 2)},
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			var entries int64
 			for _, off := range frameOffsets() {
 				if size, ok := log.FrameSize(frameHeader(off)); ok &&
@@ -234,7 +255,7 @@ var _ = Describe("Recovery", func() {
 			Expect(entries).ToNot(BeZero())
 			fs = damageFS{FS: fs, at: entries + at, done: &atomic.Bool{}}
 			db = MustSucceed(open(ctx))
-			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(StartRun(db.Run))
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
 			Expect(fr.Get(1).Series[0]).To(
@@ -267,9 +288,9 @@ var _ = Describe("Recovery", func() {
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			starts := frameStarts()
 			var at int64
 			for i, off := range starts[:len(starts)-1] {
@@ -283,7 +304,7 @@ var _ = Describe("Recovery", func() {
 			Expect(at).ToNot(BeZero())
 			fs = damageFS{FS: fs, at: at + log.FrameHeaderSize, done: &atomic.Bool{}}
 			db = MustSucceed(open(ctx))
-			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(StartRun(db.Run))
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
 			Expect(fr.Get(1).Data()).To(
@@ -331,11 +352,11 @@ var _ = Describe("Recovery", func() {
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(func() (bool, error) { return fs.Exists(log.Name(2)) }).
 			Should(BeTrue())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
@@ -344,7 +365,7 @@ var _ = Describe("Recovery", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		StartRun(db.Run)()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		var logs int
 		for _, info := range MustSucceed(fs.List("")) {
 			if strings.HasSuffix(info.Name(), ".log") {
@@ -390,7 +411,7 @@ var _ = Describe("Recovery", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30),
 		))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 
 	It("Should cut a torn tail after the last frame", func(ctx SpecContext) {
@@ -466,16 +487,185 @@ var _ = Describe("Recovery", func() {
 		))
 	})
 
-	It("Should start a new database over a head 1 that is not complete and a log 1 "+
-		"with no frame", func(ctx SpecContext) {
+	DescribeTable("Should start a new database over a create that a crash cut short",
+		func(ctx SpecContext, size, head int) {
+			Expect(xfs.WriteFile(fs, log.Name(1), make([]byte, size))).To(Succeed())
+			if head >= 0 {
+				Expect(checkpoint.Write(fs, 1, 1, &state.Snapshot{})).To(Succeed())
+				whole := MustSucceed(xfs.ReadFile(fs, checkpoint.Name(1)))
+				clear(whole[:512])
+				Expect(xfs.WriteFile(
+					fs,
+					checkpoint.Name(1),
+					whole[:min(head, len(whole))],
+				)).To(Succeed())
+			}
+			cycle(ctx)
+			cycle(ctx)
+			Expect(fs.Exists(log.Name(2))).To(BeTrue())
+		},
+		Entry("after the create of log 1", 0, -1),
+		Entry("in the zeros of log 1", minLogFileSize/2, -1),
+		Entry("after the zeros of log 1", minLogFileSize, -1),
+		Entry("after the create of head 1", minLogFileSize, 0),
+		Entry("before the header sector of head 1", minLogFileSize, 1<<20),
+	)
+
+	It("Should start log 1 again when a crash tore its headers", func(
+		ctx SpecContext,
+	) {
+		b := make([]byte, minLogFileSize)
+		header := log.Header{DB: 1, Generation: 1, Size: minLogFileSize}
+		copy(b, header.Encode(0)[:32])
+		Expect(xfs.WriteFile(fs, log.Name(1), b)).To(Succeed())
+		Expect(checkpoint.Write(fs, 1, 1, &state.Snapshot{})).To(Succeed())
 		cycle(ctx)
-		f := MustSucceed(fs.Open("0000000000000001.head", os.O_RDWR))
-		MustSucceed(f.WriteAt(make([]byte, 512), 0))
+		cycle(ctx)
+		Expect(MustSucceed(xfs.ReadFile(fs, log.Name(1)))[:log.HeaderSize]).ToNot(
+			Equal(b[:log.HeaderSize]),
+		)
+	})
+
+	It("Should refuse a head that names a missing part", func(ctx SpecContext) {
+		cycle(ctx)
+		h, _ := MustSucceed2(checkpoint.Read(fs, 1))
+		failed := make(chan error, 1)
+		c := MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			DB:         h.DB,
+			LogSize:    log.FileSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   func(_ uint64, err error) { failed <- err },
+			Executor:   func(f func()) { go f() },
+			PartSize:   1,
+		}))
+		c.Head(2, &state.Snapshot{
+			Limits: state.Limits{Segments: 2, Alignments: 2},
+			Channels: []*state.Channel{state.NewChannel(1, state.Segment{
+				ID: 1, Clock: 1, Version: 1, DataType: 1, Sealed: true,
+			})},
+		})
+		stopped, stop := context.WithCancel(ctx)
+		stop()
+		c.Run(stopped)
+		Expect(failed).ToNot(Receive())
+		Expect(fs.Remove("0000000000000001.part")).To(Succeed())
+		// A switch makes the log of head 2 durable before the head.
+		f := MustSucceed(fs.Open(log.Name(2), os.O_RDWR|os.O_CREATE))
+		header := log.Header{DB: h.DB, Generation: 2, Size: minLogFileSize}
+		MustSucceed(f.WriteAt(header.Encode(0), 0))
+		Expect(f.Truncate(minLogFileSize)).To(Succeed())
 		Expect(f.Close()).To(Succeed())
-		g := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
-		MustSucceed(g.WriteAt(make([]byte, 1<<20), 0))
-		Expect(g.Close()).To(Succeed())
-		cycle(ctx)
+		Expect(open(ctx)).Error().To(And(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("part 1 that head 2 names is missing")),
+		))
+	})
+
+	It("Should open a head that names parts, keep them at the next switch, and remove "+
+		"a part that no head names", func(ctx SpecContext) {
+		open := func() *cesium.DB {
+			GinkgoHelper()
+			return MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(fs),
+				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithFileSizeCap(16*telem.Byte),
+			))
+		}
+		// fill commits one sample of each second from first until head generation
+		// exists, and returns the next second.
+		fill := func(db *cesium.DB, first telem.TimeStamp, generation uint64) telem.TimeStamp {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{1},
+				Clock:    1,
+				Start:    first * telem.SecondTS,
+			}))
+			next := first
+			for ; next < first+5_000; next++ {
+				if MustSucceed(fs.Exists(checkpoint.Name(generation))) {
+					break
+				}
+				MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+					cesium.ChannelKey(1),
+					telem.NewSeriesSecondsTSV(next),
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+			}
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(fs.Exists(checkpoint.Name(generation))).To(BeTrue())
+			return next
+		}
+		expectRead := func(db *cesium.DB, end telem.TimeStamp) {
+			GinkgoHelper()
+			stamps := make([]telem.TimeStamp, 0, end-1)
+			for s := telem.TimeStamp(1); s < end; s++ {
+				stamps = append(stamps, s)
+			}
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
+			Expect(
+				fr.Get(1).Data(),
+			).To(Equal(telem.NewSeriesSecondsTSV(stamps...).Data))
+		}
+		parts := func() map[string][]byte {
+			GinkgoHelper()
+			files := make(map[string][]byte)
+			for _, info := range MustSucceed(fs.List("")) {
+				if strings.HasSuffix(info.Name(), ".part") {
+					files[info.Name()] = MustSucceed(xfs.ReadFile(fs, info.Name()))
+				}
+			}
+			return files
+		}
+		db := open()
+		stop := StartRun(db.Run)
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      1,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		end := fill(db, 1, 2)
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		h, s := MustSucceed2(checkpoint.Read(fs, 2))
+		Expect(fs.Remove(checkpoint.Name(2))).To(Succeed())
+		failed := make(chan error, 1)
+		c := MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			DB:         h.DB,
+			LogSize:    minLogFileSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   func(_ uint64, err error) { failed <- err },
+			Executor:   func(f func()) { go f() },
+			PartSize:   1,
+		}))
+		c.Head(2, s)
+		stopped, cancel := context.WithCancel(ctx)
+		cancel()
+		c.Run(stopped)
+		Expect(failed).ToNot(Receive())
+		written := parts()
+		Expect(written).ToNot(BeEmpty())
+		const stray = "00000000000000ff.part"
+		Expect(xfs.WriteFile(fs, stray, []byte(stray))).To(Succeed())
+
+		db = open()
+		stop = StartRun(db.Run)
+		expectRead(db, end)
+		Eventually(func() (bool, error) { return fs.Exists(stray) }).Should(BeFalse())
+		Expect(parts()).To(Equal(written))
+		end = fill(db, end, 3)
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(parts()).To(Equal(written))
+
+		db = open()
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
+		DeferCleanup(StartRun(db.Run))
+		expectRead(db, end)
 	})
 
 	It("Should refuse a head 1 that is not complete when log 1 holds a frame", func(
@@ -485,7 +675,108 @@ var _ = Describe("Recovery", func() {
 		f := MustSucceed(fs.Open("0000000000000001.head", os.O_RDWR))
 		MustSucceed(f.WriteAt(make([]byte, 512), 0))
 		Expect(f.Close()).To(Succeed())
+		Expect(fs.Remove(log.Name(2))).To(Succeed())
 		Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
+	})
+
+	It("Should open again after an open that logs its Restart in the next log",
+		func(ctx SpecContext) {
+			// The full disk keeps log 2 from being made, so writes pass three quarters
+			// of log 1.
+			fs = fullDiskFS{
+				FS:       xfs.NewMem(),
+				live:     log.Name(1),
+				segments: &atomic.Bool{},
+			}
+			db := MustSucceed(open(ctx))
+			stop := StartRun(db.Run)
+			keys := make([]cesium.ChannelKey, 64)
+			channels := make([]cesium.Channel, len(keys))
+			for i := range keys {
+				keys[i] = cesium.ChannelKey(i + 1)
+				channels[i] = cesium.Channel{
+					Key:      keys[i],
+					Index:    keys[0],
+					DataType: telem.Int64T,
+				}
+			}
+			channels[0] = cesium.Channel{
+				Key: keys[0], IsIndex: true, DataType: telem.TimestampT,
+			}
+			Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    keys[0],
+				Start:    telem.SecondTS,
+			}))
+			var (
+				err error
+				n   int
+			)
+			for err == nil {
+				n++
+				series := make([]telem.Series, len(keys))
+				series[0] = telem.NewSeriesSecondsTSV(telem.TimeStamp(n))
+				for i := 1; i < len(keys); i++ {
+					series[i] = telem.NewSeriesV(int64(n))
+				}
+				fr := telem.MultiFrame(keys, series)
+				if _, _, err = w.Write(ctx, fr, nil); err != nil {
+					break
+				}
+				if _, _, err = w.Commit(ctx, nil); err == nil {
+					err = w.Sync(ctx)
+				}
+			}
+			Expect(err).To(MatchError(ContainSubstring("log file is full")))
+			Expect(w.Close(ctx)).To(MatchError(ContainSubstring("log file is full")))
+			// crash stops the database after it copies the files as a crash leaves
+			// them, and opens and runs the copy.
+			crash := func() {
+				GinkgoHelper()
+				cp := xfs.NewMem()
+				Expect(xfs.CopyDir(fs, cp, "")).To(Succeed())
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				fs = cp
+				db = MustSucceed(open(ctx))
+				stop = StartRun(db.Run)
+			}
+			// This open logs its Restart in log 1, then makes log 2.
+			crash()
+			Eventually(func() int64 {
+				for _, info := range MustSucceed(fs.List("")) {
+					if info.Name() == log.Name(2) {
+						return info.Size()
+					}
+				}
+				return 0
+			}).Should(BeEquivalentTo(minLogFileSize))
+			// The Restart of this open passes three quarters of log 1, so it goes in
+			// log 2, which then gets a head.
+			crash()
+			Eventually(func() error {
+				_, _, err := checkpoint.Read(fs, 2)
+				return err
+			}).Should(Succeed())
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			db = MustSucceed(open(ctx))
+			stop = StartRun(db.Run)
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[1])).Len()).
+				To(BeEquivalentTo(n - 1))
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+		})
+
+	It("Should write no block of head 1 at open, so that a crash at open keeps the "+
+		"database", func(ctx SpecContext) {
+		cycle(ctx)
+		mem := fs
+		fs = headCrashFS{FS: mem}
+		cycle(ctx)
+		fs = mem
+		cycle(ctx)
 	})
 })
 
@@ -633,4 +924,37 @@ type growingInfo struct {
 func (i *growingInfo) Size() int64 {
 	i.calls++
 	return i.FileInfo.Size() + (i.calls-1)<<20
+}
+
+var errHeadCrash = xerrors.New("crash at a write of a head")
+
+// headCrashFS models a crash at each write of a head: the write zeros each block that
+// it touches, then fails.
+type headCrashFS struct{ xfs.FS }
+
+func (f headCrashFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil || name != "" {
+		return sub, err
+	}
+	return headCrashFS{FS: sub}, nil
+}
+
+func (f headCrashFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || !strings.HasSuffix(name, ".head") {
+		return file, err
+	}
+	return headCrashFile{File: file}, nil
+}
+
+type headCrashFile struct{ xfs.File }
+
+func (f headCrashFile) WriteAt(p []byte, off int64) (int, error) {
+	start := off &^ (log.BlockSize - 1)
+	end := (off + int64(len(p)) + log.BlockSize - 1) &^ (log.BlockSize - 1)
+	if _, err := f.File.WriteAt(make([]byte, end-start), start); err != nil {
+		return 0, err
+	}
+	return 0, errHeadCrash
 }

@@ -105,16 +105,15 @@ public:
         }
 
         for (const auto &key: channels) {
-            if (!tare_channels.contains(key)) {
-                parser.field_err(
-                    "keys",
-                    "Channel " + std::to_string(key) +
-                        " is not a configured channel to tare."
-                );
-                return parser.error();
-            }
-            channels_to_tare.insert(key);
+            if (tare_channels.contains(key)) continue;
+            parser.field_err(
+                "keys",
+                "Channel " + std::to_string(key) +
+                    " is not a configured channel to tare."
+            );
+            return parser.error();
         }
+        channels_to_tare.insert(channels.begin(), channels.end());
         return x::errors::NIL;
     }
 
@@ -160,7 +159,6 @@ public:
     transform_inplace(const x::telem::Series &series) const {
         if (const auto err = check_data_type(this->dt, series)) return err;
 
-        // val * slope + offset
         series.multiply_inplace(slope);
         series.add_inplace(offset);
 
@@ -197,7 +195,7 @@ public:
         // scaled_min) + scaled_min
         series.sub_inplace(prescaled_min);
         series.divide_inplace(prescaled_max - prescaled_min);
-        series.multiply_inplace(scaled_max - scaled_min); // * (scaled_max - scaled_min)
+        series.multiply_inplace(scaled_max - scaled_min);
         series.add_inplace(scaled_min);
 
         return x::errors::NIL;

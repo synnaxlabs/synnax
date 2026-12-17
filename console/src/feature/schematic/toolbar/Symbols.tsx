@@ -63,7 +63,14 @@ const createSymbolParams = (
   label: string,
 ): Schematic.AddNodeProps<"symbol"> => ({
   key: id.create(),
-  config: { variant: "symbol", spec: ref, label: { label } },
+  config: {
+    variant: "symbol",
+    spec: ref,
+    label:
+      ref.type === "builtin" && Schematic.Node.labelInside(ref.name)
+        ? { label, orientation: "center" }
+        : { label },
+  },
 });
 
 /** A symbol of the toolbar that the Console holds: a built-in or another element. */
@@ -81,11 +88,21 @@ const createStaticItem = (key: string): StaticItem => {
   return { key, name: spec.name, label: spec.label ?? spec.name };
 };
 
-const STATIC_ITEMS: StaticItem[] = [
-  ...new Set(Schematic.Node.GROUPS.flatMap((g) => g.symbols)),
-].map(createStaticItem);
+const itemsOf = (groups: Schematic.Node.Group[]): StaticItem[] =>
+  [...new Set(groups.flatMap((g) => g.symbols))].map(createStaticItem);
+
+const STATIC_ITEMS: StaticItem[] = itemsOf(Schematic.Node.GROUPS);
+
+// SET_ITEMS holds the static symbols of each set, which a search looks through.
+const SET_ITEMS: Record<Schematic.Node.SymbolSet, StaticItem[]> = {
+  full: itemsOf(Schematic.Node.SET_GROUPS.full),
+  iso: itemsOf(Schematic.Node.SET_GROUPS.iso),
+};
 
 const SymbolPreview = Schematic.Node.REGISTRY.symbol.Preview;
+
+// A preview reads no source, so no state draws muted and a valve draws hollow.
+const NO_VALUES: Schematic.Node.Custom.StateValues = new Map();
 
 const createSymbolPreviewConfig = (ref: schematic.symbol.Ref) =>
   Schematic.Node.createConfig({ variant: "symbol", spec: ref });
@@ -98,17 +115,26 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const item = List.useItem<string, StaticItem>(itemKey);
   const change = use(ChangeContext);
   const builtin = Schematic.Node.BUILTINS.get(itemKey);
-  const paints = Schematic.Node.Custom.usePaints(builtin, 0, { builtin: true });
+  const paints = Schematic.Node.Custom.usePaints(builtin, NO_VALUES, { builtin: true });
   if (item == null) return null;
   const ref: schematic.symbol.Ref = { type: "builtin", name: itemKey };
   let preview: ReactElement;
   let dragPreview: ReactElement;
   if (builtin != null) {
-    preview = <SymbolPreview {...createSymbolPreviewConfig(ref)} scale={0.75} />;
-    // The drag preview renders once, so it draws the spec with no symbol node.
-    dragPreview = (
+    const config = createSymbolPreviewConfig(ref);
+    preview = <SymbolPreview {...config} scale={0.75} />;
+    // The drag preview renders once, so it draws the spec with no symbol node. A valve
+    // draws in the box its node keeps, so the drop puts it where the preview shows it.
+    dragPreview = Schematic.Node.isJunction(config) ? (
+      <SymbolPreview {...config} scale={1} />
+    ) : (
       <Schematic.Node.Primitive.Div orientation="left">
-        <Schematic.Node.Custom.Drawing spec={builtin} paints={paints} builtin />
+        <Schematic.Node.Custom.Drawing
+          spec={builtin}
+          paints={paints}
+          builtin
+          frame={Schematic.Node.frameOf(itemKey)}
+        />
       </Schematic.Node.Primitive.Div>
     );
   } else {
@@ -309,7 +335,7 @@ export interface RemoteListItemProps extends List.ItemProps<string> {}
 const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
   const { itemKey } = props;
   const symbol = List.useItem<string, schematic.symbol.Symbol>(itemKey);
-  const paints = Schematic.Node.Custom.usePaints(symbol?.data, 0);
+  const paints = Schematic.Node.Custom.usePaints(symbol?.data, NO_VALUES);
   const addNode = Schematic.useAddNode();
   const { startDrag, onDragEnd } = Haul.useDrag(HAUL_DRAG_PROPS);
 
@@ -602,6 +628,8 @@ const Actions = ({ selectedGroup, onSelectGroup }: ActionsProps): ReactElement =
 };
 
 export interface GroupListProps extends Input.Control<group.Key> {
+  /** The set whose groups of built-ins the list shows, before the custom groups. */
+  set: Schematic.Node.SymbolSet;
   /** Called on a click on the group that is already selected. */
   onReselect?: (key: group.Key) => void;
 }
@@ -651,9 +679,14 @@ const GroupListContextMenu = ({
 
 const groupListContextMenu = Component.renderProp(GroupListContextMenu);
 
-const GroupList = ({ value, onChange, onReselect }: GroupListProps): ReactElement => {
+const GroupList = ({
+  set,
+  value,
+  onChange,
+  onReselect,
+}: GroupListProps): ReactElement => {
   const staticData = List.useStaticData<group.Key, group.Group>({
-    data: Schematic.Node.GROUPS,
+    data: Schematic.Node.SET_GROUPS[set],
   });
   const remoteData = Flux.useList((client) => client.groups, {
     name: "symbol groups",
@@ -693,6 +726,7 @@ const GroupList = ({ value, onChange, onReselect }: GroupListProps): ReactElemen
 
 interface SearchSymbolListProps {
   searchTerm: string;
+  set: Schematic.Node.SymbolSet;
   onSelectGroup: (group: group.Key) => void;
 }
 
@@ -718,10 +752,13 @@ const searchListItem = Component.renderProp(SearchListItem);
 
 const SearchSymbolList = ({
   searchTerm,
+  set,
   onSelectGroup,
 }: SearchSymbolListProps): ReactElement => {
   const remote = Schematic.Symbol.useList();
-  const staticData = List.useStaticData<string, StaticItem>({ data: STATIC_ITEMS });
+  const staticData = List.useStaticData<string, StaticItem>({
+    data: SET_ITEMS[set],
+  });
   const { data, getItem, subscribe } = List.useCombinedData<
     string,
     StaticItem | schematic.symbol.Symbol
@@ -758,6 +795,34 @@ const SearchSymbolList = ({
   );
 };
 
+const SET_TOOLTIPS: Record<Schematic.Node.SymbolSet, string> = {
+  full: "Show the detailed symbols",
+  iso: "Show the ISO symbols",
+};
+
+interface SetChoiceProps extends Input.Control<Schematic.Node.SymbolSet> {}
+
+/** SetChoice picks the set of built-in symbols that the tab offers. */
+const SetChoice = ({ value, onChange }: SetChoiceProps): ReactElement => (
+  <Select.Buttons<Schematic.Node.SymbolSet>
+    value={value}
+    onChange={onChange}
+    aria-label="Symbol set"
+    className={CSS.BE("schematic", "symbols", "set")}
+  >
+    {Schematic.Node.symbolSetZ.options.map((set) => (
+      <Select.Item<Schematic.Node.SymbolSet>
+        key={set}
+        itemKey={set}
+        size="small"
+        tooltip={SET_TOOLTIPS[set]}
+      >
+        {Schematic.Node.SET_NAMES[set]}
+      </Select.Item>
+    ))}
+  </Select.Buttons>
+);
+
 export interface SymbolsProps {
   /** Makes a click on a symbol change the given symbols in place of adding one. */
   change?: SymbolsChangeProps;
@@ -767,11 +832,14 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
   const dispatch = Session.useDispatch();
   const key = Schematic.useKey();
   const groupKey = Session.Schematic.useSelectSelectedSymbolGroup({ key });
+  const set = Session.Schematic.useSelectSymbolSet({ key });
   const [searchTerm, setSearchTerm] = useState("");
   const setGroupKey = (group: group.Key) => {
     setSearchTerm("");
     dispatch(Session.Schematic.setSelectedSymbolGroup({ key, group }));
   };
+  const setSet = (set: Schematic.Node.SymbolSet) =>
+    dispatch(Session.Schematic.setSymbolSet({ key, set }));
   const isRemoteGroup = z.validate(group.keyZ, groupKey);
   const searchMode = searchTerm.length > 0;
   let symbolList = (
@@ -779,7 +847,7 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
   );
   if (searchMode)
     symbolList = (
-      <SearchSymbolList searchTerm={searchTerm} onSelectGroup={setGroupKey} />
+      <SearchSymbolList searchTerm={searchTerm} set={set} onSelectGroup={setGroupKey} />
     );
   else if (isRemoteGroup)
     symbolList = <RemoteSymbolList key={groupKey} groupKey={groupKey} />;
@@ -802,7 +870,9 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
             flush
             className={CSS.BE("schematic", "symbols", "search")}
           />
+          <SetChoice value={set} onChange={setSet} />
           <GroupList
+            set={set}
             value={groupKey}
             onChange={setGroupKey}
             onReselect={() => setSearchTerm("")}

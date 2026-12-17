@@ -22,6 +22,7 @@ import (
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
+	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -48,16 +49,8 @@ var _ = Describe("Codec", func() {
 				LocalIndex:  v2.LocalKey(7),
 				Virtual:     true,
 				Concurrency: control.Concurrency(0),
-				Operations: []v2.Operation{
-					{
-						Type:         v2.OperationType("min"),
-						ResetChannel: v2.Key(12),
-						Duration:     telem.TimeSpan(13),
-					},
-				},
-				Expression:  "test_13",
-				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-				Description: "test_15",
+				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Description: "test_10",
 			}),
 			Entry("zero values", v2.Channel{
 				Name:        "",
@@ -68,24 +61,8 @@ var _ = Describe("Codec", func() {
 				LocalIndex:  v2.LocalKey(0),
 				Virtual:     false,
 				Concurrency: control.Concurrency(0),
-				Operations:  []v2.Operation{},
-				Expression:  "",
 				Group:       nil,
 				Description: "",
-			}),
-			Entry("empty collections", v2.Channel{
-				Name:        "test_1",
-				Leaseholder: node.Key(3),
-				DataType:    telem.DataType("test_3"),
-				IsIndex:     false,
-				LocalKey:    v2.LocalKey(6),
-				LocalIndex:  v2.LocalKey(7),
-				Virtual:     true,
-				Concurrency: control.Concurrency(0),
-				Operations:  []v2.Operation{},
-				Expression:  "test_10",
-				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
-				Description: "test_12",
 			}),
 		)
 	})
@@ -112,6 +89,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v2.PendingDrop]()).To(Equal("PendingDrop"))
+			Expect(types.Name[*v2.PendingDrop]()).To(Equal("PendingDrop"))
 		})
 	})
 	Describe("Tombstone", func() {
@@ -138,7 +116,207 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v2.Tombstone]()).To(Equal("channel_tombstone"))
+			Expect(types.Name[*v2.Tombstone]()).To(Equal("channel_tombstone"))
 		})
+	})
+	Describe("Where", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v2.Where) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v2.Where
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v2.Where{
+				And: []v2.Where{
+					{
+						And: []v2.Where{{}},
+						Or:  []v2.Where{{}},
+						Not: new(v2.Where{}),
+						Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(7)), In: []v2.Key{v2.Key(8)}}),
+						Name: new(filter.String{
+							Eq:              new(string("test_9")),
+							In:              []string{"test_10"},
+							Contains:        new(string("test_11")),
+							StartsWith:      new(string("test_12")),
+							Regex:           new(string("test_13")),
+							CaseInsensitive: false,
+						}),
+						Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(17)), In: []node.Key{node.Key(18)}}),
+						DataType: new(filter.Set[telem.DataType]{
+							Eq: new(telem.DataType("test_19")),
+							In: []telem.DataType{telem.DataType("test_20")},
+						}),
+						IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+						Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+						Virtual:    new(bool(true)),
+						Path:       new(filter.Set[string]{Eq: new(string("test_27")), In: []string{"test_28"}}),
+						Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d")},
+						Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781e")},
+						Grouped:    new(bool(true)),
+						Calculated: new(bool(false)),
+						Used:       new(filter.Bool{Eq: new(bool(false))}),
+					},
+				},
+				Or: []v2.Where{
+					{
+						And: []v2.Where{{}},
+						Or:  []v2.Where{{}},
+						Not: new(v2.Where{}),
+						Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(41)), In: []v2.Key{v2.Key(42)}}),
+						Name: new(filter.String{
+							Eq:              new(string("test_43")),
+							In:              []string{"test_44"},
+							Contains:        new(string("test_45")),
+							StartsWith:      new(string("test_46")),
+							Regex:           new(string("test_47")),
+							CaseInsensitive: false,
+						}),
+						Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(51)), In: []node.Key{node.Key(52)}}),
+						DataType: new(filter.Set[telem.DataType]{
+							Eq: new(telem.DataType("test_53")),
+							In: []telem.DataType{telem.DataType("test_54")},
+						}),
+						IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+						Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+						Virtual:    new(bool(true)),
+						Path:       new(filter.Set[string]{Eq: new(string("test_61")), In: []string{"test_62"}}),
+						Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f")},
+						Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567840")},
+						Grouped:    new(bool(true)),
+						Calculated: new(bool(false)),
+						Used:       new(filter.Bool{Eq: new(bool(false))}),
+					},
+				},
+				Not: new(v2.Where{
+					And: []v2.Where{{}},
+					Or:  []v2.Where{{}},
+					Not: new(v2.Where{}),
+					Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(75)), In: []v2.Key{v2.Key(76)}}),
+					Name: new(filter.String{
+						Eq:              new(string("test_77")),
+						In:              []string{"test_78"},
+						Contains:        new(string("test_79")),
+						StartsWith:      new(string("test_80")),
+						Regex:           new(string("test_81")),
+						CaseInsensitive: false,
+					}),
+					Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(85)), In: []node.Key{node.Key(86)}}),
+					DataType: new(filter.Set[telem.DataType]{
+						Eq: new(telem.DataType("test_87")),
+						In: []telem.DataType{telem.DataType("test_88")},
+					}),
+					IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+					Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+					Virtual:    new(bool(true)),
+					Path:       new(filter.Set[string]{Eq: new(string("test_95")), In: []string{"test_96"}}),
+					Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567861")},
+					Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567862")},
+					Grouped:    new(bool(true)),
+					Calculated: new(bool(false)),
+					Used:       new(filter.Bool{Eq: new(bool(false))}),
+				}),
+				Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(105)), In: []v2.Key{v2.Key(106)}}),
+				Name: new(filter.String{
+					Eq:              new(string("test_107")),
+					In:              []string{"test_108"},
+					Contains:        new(string("test_109")),
+					StartsWith:      new(string("test_110")),
+					Regex:           new(string("test_111")),
+					CaseInsensitive: false,
+				}),
+				Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(115)), In: []node.Key{node.Key(116)}}),
+				DataType: new(filter.Set[telem.DataType]{
+					Eq: new(telem.DataType("test_117")),
+					In: []telem.DataType{telem.DataType("test_118")},
+				}),
+				IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+				Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+				Virtual:    new(bool(true)),
+				Path:       new(filter.Set[string]{Eq: new(string("test_125")), In: []string{"test_126"}}),
+				Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456787f")},
+				Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567880")},
+				Grouped:    new(bool(true)),
+				Calculated: new(bool(false)),
+				Used:       new(filter.Bool{Eq: new(bool(false))}),
+			}),
+			Entry("zero values", v2.Where{
+				And:         []v2.Where{},
+				Or:          []v2.Where{},
+				Not:         nil,
+				Key:         nil,
+				Name:        nil,
+				Leaseholder: nil,
+				DataType:    nil,
+				IsIndex:     nil,
+				Builtin:     nil,
+				Virtual:     nil,
+				Path:        nil,
+				Groups:      []uuid.UUID{},
+				Within:      []uuid.UUID{},
+				Grouped:     nil,
+				Calculated:  nil,
+				Used:        nil,
+			}),
+			Entry("empty collections", v2.Where{
+				And: []v2.Where{},
+				Or:  []v2.Where{},
+				Not: new(v2.Where{
+					And: []v2.Where{},
+					Or:  []v2.Where{},
+					Not: new(v2.Where{}),
+					Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(9)), In: []v2.Key{}}),
+					Name: new(filter.String{
+						Eq:              new(string("test_11")),
+						In:              []string{},
+						Contains:        new(string("test_13")),
+						StartsWith:      new(string("test_14")),
+						Regex:           new(string("test_15")),
+						CaseInsensitive: false,
+					}),
+					Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(19)), In: []node.Key{}}),
+					DataType: new(filter.Set[telem.DataType]{
+						Eq: new(telem.DataType("test_21")),
+						In: []telem.DataType{},
+					}),
+					IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+					Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+					Virtual:    new(bool(true)),
+					Path:       new(filter.Set[string]{Eq: new(string("test_29")), In: []string{}}),
+					Groups:     []uuid.UUID{},
+					Within:     []uuid.UUID{},
+					Grouped:    new(bool(true)),
+					Calculated: new(bool(false)),
+					Used:       new(filter.Bool{Eq: new(bool(false))}),
+				}),
+				Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(39)), In: []v2.Key{}}),
+				Name: new(filter.String{
+					Eq:              new(string("test_41")),
+					In:              []string{},
+					Contains:        new(string("test_43")),
+					StartsWith:      new(string("test_44")),
+					Regex:           new(string("test_45")),
+					CaseInsensitive: false,
+				}),
+				Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(49)), In: []node.Key{}}),
+				DataType: new(filter.Set[telem.DataType]{
+					Eq: new(telem.DataType("test_51")),
+					In: []telem.DataType{},
+				}),
+				IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+				Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+				Virtual:    new(bool(true)),
+				Path:       new(filter.Set[string]{Eq: new(string("test_59")), In: []string{}}),
+				Groups:     []uuid.UUID{},
+				Within:     []uuid.UUID{},
+				Grouped:    new(bool(true)),
+				Calculated: new(bool(false)),
+				Used:       new(filter.Bool{Eq: new(bool(false))}),
+			}),
+		)
 	})
 })
 
@@ -152,16 +330,8 @@ func BenchmarkEncodeDecodeChannel(b *testing.B) {
 		LocalIndex:  v2.LocalKey(7),
 		Virtual:     true,
 		Concurrency: control.Concurrency(0),
-		Operations: []v2.Operation{
-			{
-				Type:         v2.OperationType("min"),
-				ResetChannel: v2.Key(12),
-				Duration:     telem.TimeSpan(13),
-			},
-		},
-		Expression:  "test_13",
-		Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-		Description: "test_15",
+		Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+		Description: "test_10",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -219,6 +389,135 @@ func BenchmarkEncodeDecodeTombstone(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeWhere(b *testing.B) {
+	seed := v2.Where{
+		And: []v2.Where{
+			{
+				And: []v2.Where{{}},
+				Or:  []v2.Where{{}},
+				Not: new(v2.Where{}),
+				Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(7)), In: []v2.Key{v2.Key(8)}}),
+				Name: new(filter.String{
+					Eq:              new(string("test_9")),
+					In:              []string{"test_10"},
+					Contains:        new(string("test_11")),
+					StartsWith:      new(string("test_12")),
+					Regex:           new(string("test_13")),
+					CaseInsensitive: false,
+				}),
+				Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(17)), In: []node.Key{node.Key(18)}}),
+				DataType: new(filter.Set[telem.DataType]{
+					Eq: new(telem.DataType("test_19")),
+					In: []telem.DataType{telem.DataType("test_20")},
+				}),
+				IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+				Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+				Virtual:    new(bool(true)),
+				Path:       new(filter.Set[string]{Eq: new(string("test_27")), In: []string{"test_28"}}),
+				Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d")},
+				Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781e")},
+				Grouped:    new(bool(true)),
+				Calculated: new(bool(false)),
+				Used:       new(filter.Bool{Eq: new(bool(false))}),
+			},
+		},
+		Or: []v2.Where{
+			{
+				And: []v2.Where{{}},
+				Or:  []v2.Where{{}},
+				Not: new(v2.Where{}),
+				Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(41)), In: []v2.Key{v2.Key(42)}}),
+				Name: new(filter.String{
+					Eq:              new(string("test_43")),
+					In:              []string{"test_44"},
+					Contains:        new(string("test_45")),
+					StartsWith:      new(string("test_46")),
+					Regex:           new(string("test_47")),
+					CaseInsensitive: false,
+				}),
+				Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(51)), In: []node.Key{node.Key(52)}}),
+				DataType: new(filter.Set[telem.DataType]{
+					Eq: new(telem.DataType("test_53")),
+					In: []telem.DataType{telem.DataType("test_54")},
+				}),
+				IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+				Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+				Virtual:    new(bool(true)),
+				Path:       new(filter.Set[string]{Eq: new(string("test_61")), In: []string{"test_62"}}),
+				Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f")},
+				Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567840")},
+				Grouped:    new(bool(true)),
+				Calculated: new(bool(false)),
+				Used:       new(filter.Bool{Eq: new(bool(false))}),
+			},
+		},
+		Not: new(v2.Where{
+			And: []v2.Where{{}},
+			Or:  []v2.Where{{}},
+			Not: new(v2.Where{}),
+			Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(75)), In: []v2.Key{v2.Key(76)}}),
+			Name: new(filter.String{
+				Eq:              new(string("test_77")),
+				In:              []string{"test_78"},
+				Contains:        new(string("test_79")),
+				StartsWith:      new(string("test_80")),
+				Regex:           new(string("test_81")),
+				CaseInsensitive: false,
+			}),
+			Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(85)), In: []node.Key{node.Key(86)}}),
+			DataType: new(filter.Set[telem.DataType]{
+				Eq: new(telem.DataType("test_87")),
+				In: []telem.DataType{telem.DataType("test_88")},
+			}),
+			IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+			Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+			Virtual:    new(bool(true)),
+			Path:       new(filter.Set[string]{Eq: new(string("test_95")), In: []string{"test_96"}}),
+			Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567861")},
+			Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567862")},
+			Grouped:    new(bool(true)),
+			Calculated: new(bool(false)),
+			Used:       new(filter.Bool{Eq: new(bool(false))}),
+		}),
+		Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(105)), In: []v2.Key{v2.Key(106)}}),
+		Name: new(filter.String{
+			Eq:              new(string("test_107")),
+			In:              []string{"test_108"},
+			Contains:        new(string("test_109")),
+			StartsWith:      new(string("test_110")),
+			Regex:           new(string("test_111")),
+			CaseInsensitive: false,
+		}),
+		Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(115)), In: []node.Key{node.Key(116)}}),
+		DataType: new(filter.Set[telem.DataType]{
+			Eq: new(telem.DataType("test_117")),
+			In: []telem.DataType{telem.DataType("test_118")},
+		}),
+		IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+		Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+		Virtual:    new(bool(true)),
+		Path:       new(filter.Set[string]{Eq: new(string("test_125")), In: []string{"test_126"}}),
+		Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456787f")},
+		Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567880")},
+		Grouped:    new(bool(true)),
+		Calculated: new(bool(false)),
+		Used:       new(filter.Bool{Eq: new(bool(false))}),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v2.Where
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func FuzzDecodeChannel(f *testing.F) {
 	{
 		seed := v2.Channel{
@@ -230,16 +529,8 @@ func FuzzDecodeChannel(f *testing.F) {
 			LocalIndex:  v2.LocalKey(7),
 			Virtual:     true,
 			Concurrency: control.Concurrency(0),
-			Operations: []v2.Operation{
-				{
-					Type:         v2.OperationType("min"),
-					ResetChannel: v2.Key(12),
-					Duration:     telem.TimeSpan(13),
-				},
-			},
-			Expression:  "test_13",
-			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-			Description: "test_15",
+			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Description: "test_10",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -257,31 +548,8 @@ func FuzzDecodeChannel(f *testing.F) {
 			LocalIndex:  v2.LocalKey(0),
 			Virtual:     false,
 			Concurrency: control.Concurrency(0),
-			Operations:  []v2.Operation{},
-			Expression:  "",
 			Group:       nil,
 			Description: "",
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v2.Channel{
-			Name:        "test_1",
-			Leaseholder: node.Key(3),
-			DataType:    telem.DataType("test_3"),
-			IsIndex:     false,
-			LocalKey:    v2.LocalKey(6),
-			LocalIndex:  v2.LocalKey(7),
-			Virtual:     true,
-			Concurrency: control.Concurrency(0),
-			Operations:  []v2.Operation{},
-			Expression:  "test_10",
-			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
-			Description: "test_12",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -401,6 +669,236 @@ func FuzzDecodeTombstone(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v2.Tombstone
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeWhere(f *testing.F) {
+	{
+		seed := v2.Where{
+			And: []v2.Where{
+				{
+					And: []v2.Where{{}},
+					Or:  []v2.Where{{}},
+					Not: new(v2.Where{}),
+					Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(7)), In: []v2.Key{v2.Key(8)}}),
+					Name: new(filter.String{
+						Eq:              new(string("test_9")),
+						In:              []string{"test_10"},
+						Contains:        new(string("test_11")),
+						StartsWith:      new(string("test_12")),
+						Regex:           new(string("test_13")),
+						CaseInsensitive: false,
+					}),
+					Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(17)), In: []node.Key{node.Key(18)}}),
+					DataType: new(filter.Set[telem.DataType]{
+						Eq: new(telem.DataType("test_19")),
+						In: []telem.DataType{telem.DataType("test_20")},
+					}),
+					IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+					Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+					Virtual:    new(bool(true)),
+					Path:       new(filter.Set[string]{Eq: new(string("test_27")), In: []string{"test_28"}}),
+					Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d")},
+					Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781e")},
+					Grouped:    new(bool(true)),
+					Calculated: new(bool(false)),
+					Used:       new(filter.Bool{Eq: new(bool(false))}),
+				},
+			},
+			Or: []v2.Where{
+				{
+					And: []v2.Where{{}},
+					Or:  []v2.Where{{}},
+					Not: new(v2.Where{}),
+					Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(41)), In: []v2.Key{v2.Key(42)}}),
+					Name: new(filter.String{
+						Eq:              new(string("test_43")),
+						In:              []string{"test_44"},
+						Contains:        new(string("test_45")),
+						StartsWith:      new(string("test_46")),
+						Regex:           new(string("test_47")),
+						CaseInsensitive: false,
+					}),
+					Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(51)), In: []node.Key{node.Key(52)}}),
+					DataType: new(filter.Set[telem.DataType]{
+						Eq: new(telem.DataType("test_53")),
+						In: []telem.DataType{telem.DataType("test_54")},
+					}),
+					IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+					Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+					Virtual:    new(bool(true)),
+					Path:       new(filter.Set[string]{Eq: new(string("test_61")), In: []string{"test_62"}}),
+					Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f")},
+					Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567840")},
+					Grouped:    new(bool(true)),
+					Calculated: new(bool(false)),
+					Used:       new(filter.Bool{Eq: new(bool(false))}),
+				},
+			},
+			Not: new(v2.Where{
+				And: []v2.Where{{}},
+				Or:  []v2.Where{{}},
+				Not: new(v2.Where{}),
+				Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(75)), In: []v2.Key{v2.Key(76)}}),
+				Name: new(filter.String{
+					Eq:              new(string("test_77")),
+					In:              []string{"test_78"},
+					Contains:        new(string("test_79")),
+					StartsWith:      new(string("test_80")),
+					Regex:           new(string("test_81")),
+					CaseInsensitive: false,
+				}),
+				Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(85)), In: []node.Key{node.Key(86)}}),
+				DataType: new(filter.Set[telem.DataType]{
+					Eq: new(telem.DataType("test_87")),
+					In: []telem.DataType{telem.DataType("test_88")},
+				}),
+				IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+				Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+				Virtual:    new(bool(true)),
+				Path:       new(filter.Set[string]{Eq: new(string("test_95")), In: []string{"test_96"}}),
+				Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567861")},
+				Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567862")},
+				Grouped:    new(bool(true)),
+				Calculated: new(bool(false)),
+				Used:       new(filter.Bool{Eq: new(bool(false))}),
+			}),
+			Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(105)), In: []v2.Key{v2.Key(106)}}),
+			Name: new(filter.String{
+				Eq:              new(string("test_107")),
+				In:              []string{"test_108"},
+				Contains:        new(string("test_109")),
+				StartsWith:      new(string("test_110")),
+				Regex:           new(string("test_111")),
+				CaseInsensitive: false,
+			}),
+			Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(115)), In: []node.Key{node.Key(116)}}),
+			DataType: new(filter.Set[telem.DataType]{
+				Eq: new(telem.DataType("test_117")),
+				In: []telem.DataType{telem.DataType("test_118")},
+			}),
+			IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+			Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+			Virtual:    new(bool(true)),
+			Path:       new(filter.Set[string]{Eq: new(string("test_125")), In: []string{"test_126"}}),
+			Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456787f")},
+			Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567880")},
+			Grouped:    new(bool(true)),
+			Calculated: new(bool(false)),
+			Used:       new(filter.Bool{Eq: new(bool(false))}),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v2.Where{
+			And:         []v2.Where{},
+			Or:          []v2.Where{},
+			Not:         nil,
+			Key:         nil,
+			Name:        nil,
+			Leaseholder: nil,
+			DataType:    nil,
+			IsIndex:     nil,
+			Builtin:     nil,
+			Virtual:     nil,
+			Path:        nil,
+			Groups:      []uuid.UUID{},
+			Within:      []uuid.UUID{},
+			Grouped:     nil,
+			Calculated:  nil,
+			Used:        nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v2.Where{
+			And: []v2.Where{},
+			Or:  []v2.Where{},
+			Not: new(v2.Where{
+				And: []v2.Where{},
+				Or:  []v2.Where{},
+				Not: new(v2.Where{}),
+				Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(9)), In: []v2.Key{}}),
+				Name: new(filter.String{
+					Eq:              new(string("test_11")),
+					In:              []string{},
+					Contains:        new(string("test_13")),
+					StartsWith:      new(string("test_14")),
+					Regex:           new(string("test_15")),
+					CaseInsensitive: false,
+				}),
+				Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(19)), In: []node.Key{}}),
+				DataType: new(filter.Set[telem.DataType]{
+					Eq: new(telem.DataType("test_21")),
+					In: []telem.DataType{},
+				}),
+				IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+				Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+				Virtual:    new(bool(true)),
+				Path:       new(filter.Set[string]{Eq: new(string("test_29")), In: []string{}}),
+				Groups:     []uuid.UUID{},
+				Within:     []uuid.UUID{},
+				Grouped:    new(bool(true)),
+				Calculated: new(bool(false)),
+				Used:       new(filter.Bool{Eq: new(bool(false))}),
+			}),
+			Key: new(filter.Set[v2.Key]{Eq: new(v2.Key(39)), In: []v2.Key{}}),
+			Name: new(filter.String{
+				Eq:              new(string("test_41")),
+				In:              []string{},
+				Contains:        new(string("test_43")),
+				StartsWith:      new(string("test_44")),
+				Regex:           new(string("test_45")),
+				CaseInsensitive: false,
+			}),
+			Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(49)), In: []node.Key{}}),
+			DataType: new(filter.Set[telem.DataType]{
+				Eq: new(telem.DataType("test_51")),
+				In: []telem.DataType{},
+			}),
+			IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+			Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+			Virtual:    new(bool(true)),
+			Path:       new(filter.Set[string]{Eq: new(string("test_59")), In: []string{}}),
+			Groups:     []uuid.UUID{},
+			Within:     []uuid.UUID{},
+			Grouped:    new(bool(true)),
+			Calculated: new(bool(false)),
+			Used:       new(filter.Bool{Eq: new(bool(false))}),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v2.Where
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v2.Where
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

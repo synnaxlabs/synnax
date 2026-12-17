@@ -12,8 +12,10 @@ package validate_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -44,6 +46,19 @@ var _ = Describe("Errors", func() {
 				validate.PathedError(first, "parent"),
 			).To(MatchError(ContainSubstring("parent.first: cat")))
 		})
+		It("Should keep diagnostics whole under nested paths", func() {
+			var diag diagnostics.Diagnostics
+			diag.Add(diagnostics.Error(errors.New("undefined symbol: missing"), nil))
+			err := validate.PathedError(
+				validate.PathedError(&diag, "expression"),
+				"calculations",
+				"0",
+			)
+			got := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+			Expect(got).To(BeIdenticalTo(&diag))
+			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+			Expect(pathErr.Path).To(Equal([]string{"calculations", "0", "expression"}))
+		})
 		It("Should prefix every member of a joined error independently", func() {
 			joined := errors.Join(
 				validate.PathedError(errors.New("cat"), "level"),
@@ -62,6 +77,21 @@ var _ = Describe("Errors", func() {
 			Expect(pathed).To(MatchError(validate.ErrValidation))
 			Expect(pathed).To(MatchError(base))
 		})
+		DescribeTable("Segment case",
+			func(segment, expected string) {
+				pathErr := MustBeOk(errors.AsType[validate.PathError](
+					validate.PathedError(errors.New("cat"), segment),
+				))
+				Expect(pathErr.Path).To(Equal([]string{expected}))
+			},
+			Entry("digit before a separator", "sync0_cycle", "sync0_cycle"),
+			Entry("digit at the end", "y1", "y1"),
+			Entry("digit before an upper case letter", "sync0Cycle", "sync0_cycle"),
+			Entry("digit before a lower case letter", "2d", "2d"),
+			Entry("camel case", "maxRetries", "max_retries"),
+			Entry("acronym before a word", "HTTPServer2", "http_server2"),
+			Entry("separators at the ends", "_max-retries_", "max_retries"),
+		)
 		It("Should return nil when the error is nil", func() {
 			Expect(validate.PathedError(nil, "field")).To(Succeed())
 		})

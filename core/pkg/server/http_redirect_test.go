@@ -97,7 +97,7 @@ var _ = Describe("HttpRedirect", func() {
 			loopback = 0
 			named    = 1
 		)
-		redirect := func(listener int, host string) string {
+		respond := func(listener int, host string) *http.Response {
 			GinkgoHelper()
 			// These Listeners bind all interfaces, so loopback reaches them.
 			addr := b.Addresses()[listener]
@@ -108,8 +108,17 @@ var _ = Describe("HttpRedirect", func() {
 			res := MustSucceed(http.ReadResponse(bufio.NewReader(conn), nil))
 			Expect(res.Body.Close()).To(Succeed())
 			Expect(res.StatusCode).To(Equal(http.StatusMovedPermanently))
-			return res.Header.Get("Location")
+			return res
 		}
+		redirect := func(listener int, host string) string {
+			GinkgoHelper()
+			return respond(listener, host).Header.Get("Location")
+		}
+		It("Should let a page from any origin read the redirect", func() {
+			Expect(respond(loopback, "localhost").Header.Get(
+				"Access-Control-Allow-Origin",
+			)).To(Equal("*"))
+		})
 		target := func(listener int, host string) string {
 			return "https://" + host + b.Addresses()[listener].PortString() + "/a/b?c=d"
 		}

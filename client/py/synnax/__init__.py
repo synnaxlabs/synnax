@@ -16,9 +16,9 @@ __lazy_modules__ = [
     "synnax.access.policy",
     "synnax.access.role",
     "synnax.arc",
+    "synnax.calculation",
     "synnax.channel",
     "synnax.control",
-    "synnax.device",
     "synnax.enumeration",
     "synnax.exceptions",
     "synnax.framer",
@@ -46,9 +46,10 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
-from freighter.exceptions import NoTLS, Timeout, Unreachable
+from freighter.exceptions import NoTLS, StreamClosed, Timeout, Unreachable
 from synnax import (
     bus,
+    calculation,
     can,
     color,
     enumeration,
@@ -75,6 +76,7 @@ from synnax import (
     tcp,
     tls,
     udp,
+    websocket,
 )
 from synnax.access.policy import Policy
 from synnax.access.role import Role
@@ -90,14 +92,15 @@ from synnax.arc import (
 )
 from synnax.channel import Channel
 from synnax.control import Controller
-from synnax.device import Device
 from synnax.exceptions import (
     AccessDenied,
     AuthError,
+    Busy,
     ConfigurationError,
     ControlError,
     ExpiredLicense,
     ExpiredToken,
+    InProgressError,
     InvalidLicense,
     InvalidToken,
     LicenseEditionMismatch,
@@ -111,6 +114,7 @@ from synnax.exceptions import (
     QueryError,
     RouteError,
     SessionEnded,
+    TooLargeError,
     UnauthorizedError,
     UnexpectedError,
     ValidationError,
@@ -192,6 +196,7 @@ __all__ = [
     "AuthError",
     "Authority",
     "Bounds",
+    "Busy",
     "Channel",
     "Color",
     "CommitResult",
@@ -210,7 +215,6 @@ __all__ = [
     "CrudeTimestamp",
     "DataType",
     "Density",
-    "Device",
     "Edge",
     "Error",
     "ExpiredLicense",
@@ -220,6 +224,7 @@ __all__ = [
     "GraphEdge",
     "GraphNode",
     "Handle",
+    "InProgressError",
     "InvalidLicense",
     "InvalidToken",
     "Iterator",
@@ -257,6 +262,7 @@ __all__ = [
     "SessionEnded",
     "Size",
     "Status",
+    "StreamClosed",
     "Streamer",
     "StrideReduction",
     "Synnax",
@@ -270,6 +276,7 @@ __all__ = [
     "Timeout",
     "Timer",
     "Timestamp",
+    "TooLargeError",
     "UnauthorizedError",
     "UnexpectedError",
     "Unreachable",
@@ -280,6 +287,7 @@ __all__ = [
     "WriterClosed",
     "WriterMode",
     "bus",
+    "calculation",
     "can",
     "color",
     "convert_time_units",
@@ -310,4 +318,5 @@ __all__ = [
     "tcp",
     "tls",
     "udp",
+    "websocket",
 ]

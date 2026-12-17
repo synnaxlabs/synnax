@@ -30,24 +30,14 @@
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/compile.h"
 #include "arc/cpp/stl/strings/state.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 #include "arc/cpp/stl/time/time.h"
 
 namespace arc::stl::time {
 /// @brief drops every warning, for tests that do not check them.
 const Reporter discard = [](const std::string &, const std::string &) {};
 
-runtime::node::Context make_context(
-    const x::telem::TimeSpan elapsed,
-    const runtime::node::RunReason reason = runtime::node::RunReason::TimerTick
-) {
-    return runtime::node::Context{
-        .cycle = {.elapsed = elapsed, .reason = reason},
-        .mark_changed = [](size_t) {},
-        .mark_self_changed = [] {},
-        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using testutil::make_context;
 
 struct TickResult {
     bool fired = false;
@@ -71,6 +61,17 @@ TickResult tick(
     };
     EXPECT_NIL(node.next(ctx));
     return r;
+}
+
+/// @returns params that hold one i64 param with the name and value.
+types::Params i64_params(const std::string &name, const x::json::json &value) {
+    types::Param param;
+    param.name = name;
+    param.type = types::Type{.kind = types::Kind::I64};
+    param.value = value;
+    types::Params params;
+    params.push_back(param);
+    return params;
 }
 
 struct TestSetup {
@@ -117,43 +118,23 @@ private:
 };
 
 TEST(IntervalInputsTest, CreatesInputsFromValidParams) {
-    types::Param period_param;
-    period_param.name = "period";
-    period_param.type = types::Type{.kind = types::Kind::I64};
-    period_param.value = x::telem::SECOND.nanoseconds();
-    types::Params params;
-    params.push_back(period_param);
+    const auto params = i64_params("period", x::telem::SECOND.nanoseconds());
     const auto inputs = ASSERT_NIL_P(IntervalInputs::create(params));
     EXPECT_EQ(inputs.interval, x::telem::SECOND);
 }
 
 TEST(IntervalInputsTest, ReturnsErrorForNullPeriod) {
-    types::Param period_param;
-    period_param.name = "period";
-    period_param.type = types::Type{.kind = types::Kind::I64};
-    period_param.value = nullptr;
-    types::Params params;
-    params.push_back(period_param);
+    const auto params = i64_params("period", nullptr);
     ASSERT_OCCURRED_AS_P(IntervalInputs::create(params), x::errors::VALIDATION);
 }
 
 TEST(IntervalInputsTest, ReturnsErrorForZeroPeriod) {
-    types::Param period_param;
-    period_param.name = "period";
-    period_param.type = types::Type{.kind = types::Kind::I64};
-    period_param.value = 0;
-    types::Params params;
-    params.push_back(period_param);
+    const auto params = i64_params("period", 0);
     ASSERT_OCCURRED_AS_P(IntervalInputs::create(params), x::errors::VALIDATION);
 }
 
 TEST(IntervalInputsTest, ReturnsErrorForNegativePeriod) {
-    types::Param period_param;
-    period_param.name = "period";
-    period_param.type = types::Type{.kind = types::Kind::I64};
-    period_param.value = -x::telem::SECOND.nanoseconds();
-    types::Params params;
-    params.push_back(period_param);
+    const auto params = i64_params("period", -x::telem::SECOND.nanoseconds());
     ASSERT_OCCURRED_AS_P(IntervalInputs::create(params), x::errors::VALIDATION);
 }
 
@@ -172,33 +153,18 @@ TEST(IntervalInputsTest, AllowsZeroVarBoundPeriod) {
 }
 
 TEST(WaitInputsTest, CreatesInputsFromValidParams) {
-    types::Param duration_param;
-    duration_param.name = "duration";
-    duration_param.type = types::Type{.kind = types::Kind::I64};
-    duration_param.value = x::telem::SECOND.nanoseconds();
-    types::Params params;
-    params.push_back(duration_param);
+    const auto params = i64_params("duration", x::telem::SECOND.nanoseconds());
     const auto inputs = ASSERT_NIL_P(WaitInputs::create(params));
     EXPECT_EQ(inputs.duration, x::telem::SECOND);
 }
 
 TEST(WaitInputsTest, ReturnsErrorForNullDuration) {
-    types::Param duration_param;
-    duration_param.name = "duration";
-    duration_param.type = types::Type{.kind = types::Kind::I64};
-    duration_param.value = nullptr;
-    types::Params params;
-    params.push_back(duration_param);
+    const auto params = i64_params("duration", nullptr);
     ASSERT_OCCURRED_AS_P(WaitInputs::create(params), x::errors::VALIDATION);
 }
 
 TEST(WaitInputsTest, ReturnsErrorForZeroDuration) {
-    types::Param duration_param;
-    duration_param.name = "duration";
-    duration_param.type = types::Type{.kind = types::Kind::I64};
-    duration_param.value = 0;
-    types::Params params;
-    params.push_back(duration_param);
+    const auto params = i64_params("duration", 0);
     ASSERT_OCCURRED_AS_P(WaitInputs::create(params), x::errors::VALIDATION);
 }
 
@@ -328,8 +294,7 @@ TEST(IntervalTest, FiresWhenIntervalReached) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx = make_context(x::telem::SECOND);
-    ASSERT_NIL(node.next(ctx));
+    tick(node, x::telem::SECOND);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
@@ -342,19 +307,16 @@ TEST(IntervalTest, FiresRepeatedly) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::SECOND);
-    ASSERT_NIL(node.next(ctx1));
+    tick(node, x::telem::SECOND);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 1);
 
-    auto ctx2 = make_context(x::telem::SECOND * 2);
-    ASSERT_NIL(node.next(ctx2));
+    tick(node, x::telem::SECOND * 2);
     EXPECT_EQ(output->size(), 1);
 
-    auto ctx3 = make_context(x::telem::SECOND * 3);
-    ASSERT_NIL(node.next(ctx3));
+    tick(node, x::telem::SECOND * 3);
     EXPECT_EQ(output->size(), 1);
 }
 
@@ -392,8 +354,7 @@ TEST(IntervalTest, DoesNotCallMarkChangedWhenNotFiring) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::SECOND);
-    node.next(ctx1);
+    tick(node, x::telem::SECOND);
 
     int call_count = 0;
     auto ctx2 = make_context(x::telem::SECOND + x::telem::MILLISECOND * 100);
@@ -408,8 +369,7 @@ TEST(IntervalTest, IsOutputTruthyDelegatesToState) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx = make_context(x::telem::SECOND);
-    node.next(ctx);
+    tick(node, x::telem::SECOND);
 
     EXPECT_TRUE(node.is_output_truthy(0));
 }
@@ -427,8 +387,7 @@ TEST(IntervalTest, IsOutputTruthyFalseForUnknownParam) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx = make_context(x::telem::SECOND);
-    node.next(ctx);
+    tick(node, x::telem::SECOND);
 
     EXPECT_FALSE(node.is_output_truthy(7));
 }
@@ -438,8 +397,7 @@ TEST(IntervalTest, ResetAllowsImmediateFiring) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
@@ -452,8 +410,7 @@ TEST(IntervalTest, ResetAllowsImmediateFiring) {
 
     node.reset(ctx2);
 
-    auto ctx3 = make_context(x::telem::MILLISECOND * 600);
-    node.next(ctx3);
+    tick(node, x::telem::MILLISECOND * 600);
     EXPECT_EQ(output->size(), 1);
 }
 
@@ -534,8 +491,7 @@ TEST(WaitTest, DoesNotFireBeforeDurationElapses) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx = make_context(x::telem::MILLISECOND * 500);
-    ASSERT_NIL(node.next(ctx));
+    tick(node, x::telem::MILLISECOND * 500);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
@@ -547,19 +503,16 @@ TEST(WaitTest, FiresOnceAfterDuration) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    ASSERT_NIL(node.next(ctx1));
+    tick(node, x::telem::TimeSpan(0));
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx2 = make_context(x::telem::SECOND - x::telem::NANOSECOND);
-    ASSERT_NIL(node.next(ctx2));
+    tick(node, x::telem::SECOND - x::telem::NANOSECOND);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx3 = make_context(x::telem::SECOND);
-    ASSERT_NIL(node.next(ctx3));
+    tick(node, x::telem::SECOND);
     EXPECT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<uint8_t>(0), 1);
 }
@@ -569,19 +522,16 @@ TEST(WaitTest, DoesNotFireAgain) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
-    auto ctx2 = make_context(x::telem::SECOND);
-    node.next(ctx2);
+    tick(node, x::telem::SECOND);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 1);
     output->resize(0);
 
-    auto ctx3 = make_context(x::telem::SECOND * 5);
-    node.next(ctx3);
+    tick(node, x::telem::SECOND * 5);
 
     EXPECT_EQ(output->size(), 0);
 }
@@ -591,8 +541,7 @@ TEST(WaitTest, ResetAllowsFiringAgain) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
     auto ctx2 = make_context(x::telem::SECOND);
     node.next(ctx2);
@@ -604,11 +553,9 @@ TEST(WaitTest, ResetAllowsFiringAgain) {
 
     node.reset(ctx2);
 
-    auto ctx3 = make_context(x::telem::SECOND * 2);
-    node.next(ctx3);
+    tick(node, x::telem::SECOND * 2);
 
-    auto ctx4 = make_context(x::telem::SECOND * 3);
-    node.next(ctx4);
+    tick(node, x::telem::SECOND * 3);
 
     EXPECT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<uint8_t>(0), 1);
@@ -650,15 +597,13 @@ TEST(WaitTest, MeasuresDurationFromFirstNextCall) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::SECOND * 10);
-    node.next(ctx1);
+    tick(node, x::telem::SECOND * 10);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx2 = make_context(x::telem::SECOND * 11);
-    node.next(ctx2);
+    tick(node, x::telem::SECOND * 11);
 
     EXPECT_EQ(output->size(), 1);
 }
@@ -670,18 +615,13 @@ TEST(WaitTest, StartsTimingFromChannelInputThatActivatesStage) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(
-        x::telem::SECOND * 5,
-        runtime::node::RunReason::ChannelInput
-    );
-    node.next(ctx1);
+    tick(node, x::telem::SECOND * 5, runtime::node::RunReason::ChannelInput);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx2 = make_context(x::telem::SECOND * 6);
-    node.next(ctx2);
+    tick(node, x::telem::SECOND * 6);
 
     EXPECT_EQ(output->size(), 1);
 }
@@ -693,8 +633,7 @@ TEST(WaitTest, StartsTimingFromChannelInputAfterReset) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
     auto ctx2 = make_context(x::telem::SECOND);
     node.next(ctx2);
@@ -706,15 +645,10 @@ TEST(WaitTest, StartsTimingFromChannelInputAfterReset) {
 
     node.reset(ctx2);
 
-    auto ctx3 = make_context(
-        x::telem::SECOND * 2,
-        runtime::node::RunReason::ChannelInput
-    );
-    node.next(ctx3);
+    tick(node, x::telem::SECOND * 2, runtime::node::RunReason::ChannelInput);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx4 = make_context(x::telem::SECOND * 3);
-    node.next(ctx4);
+    tick(node, x::telem::SECOND * 3);
 
     EXPECT_EQ(output->size(), 1);
 }
@@ -798,8 +732,7 @@ TEST(WaitTest, SetsTimestampOnFire) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::SECOND * 2);
-    node.next(ctx1);
+    tick(node, x::telem::SECOND * 2);
 
     auto ctx2 = make_context(x::telem::SECOND * 3);
     ctx2.cycle.now = x::telem::Timestamp(4 * x::telem::SECOND);
@@ -816,8 +749,7 @@ TEST(WaitTest, CallsMarkChangedOnFire) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
     std::vector<size_t> marked;
     auto ctx2 = make_context(x::telem::SECOND);
@@ -846,11 +778,9 @@ TEST(WaitTest, IsOutputTruthyDelegatesToState) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
-    auto ctx2 = make_context(x::telem::SECOND);
-    node.next(ctx2);
+    tick(node, x::telem::SECOND);
 
     EXPECT_TRUE(node.is_output_truthy(0));
 }
@@ -865,15 +795,13 @@ TEST(WaitTest, ResetRestartsTimingFromZero) {
 
     node.reset(ctx1);
 
-    auto ctx2 = make_context(x::telem::SECOND * 5 + x::telem::MILLISECOND * 500);
-    node.next(ctx2);
+    tick(node, x::telem::SECOND * 5 + x::telem::MILLISECOND * 500);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx3 = make_context(x::telem::SECOND * 6 + x::telem::MILLISECOND * 500);
-    node.next(ctx3);
+    tick(node, x::telem::SECOND * 6 + x::telem::MILLISECOND * 500);
 
     EXPECT_EQ(output->size(), 1);
 }
@@ -910,20 +838,17 @@ TEST(IntervalTest, FiresOnItsDeadlineAndNotBefore) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    ASSERT_NIL(node.next(ctx1));
+    tick(node, x::telem::TimeSpan(0));
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 1);
     output->resize(0);
 
-    auto ctx2 = make_context(x::telem::SECOND - x::telem::NANOSECOND);
-    ASSERT_NIL(node.next(ctx2));
+    tick(node, x::telem::SECOND - x::telem::NANOSECOND);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx3 = make_context(x::telem::SECOND);
-    ASSERT_NIL(node.next(ctx3));
+    tick(node, x::telem::SECOND);
     EXPECT_EQ(output->size(), 1);
 }
 
@@ -1478,7 +1403,7 @@ time.interval(period=60ms) -> %b%
         ShortestCase{
             "two_intervals_fed_by_vars_never_reassigned",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     q := i64 ns(60ms)
     stage run {
@@ -1486,14 +1411,14 @@ sequence main {
         time.interval(period=q) -> %b%
     }
 }
-true => main
+true => main()
 )",
             60
         },
         ShortestCase{
             "two_intervals_fed_by_vars_each_reassigned_with_a_literal",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     q := i64 ns(60ms)
     stage run {
@@ -1506,14 +1431,14 @@ sequence main {
         q = i64 ns(45ms)
     }
 }
-true => main
+true => main()
 )",
             10
         },
         ShortestCase{
             "two_intervals_fed_by_vars_expression_reassignments_excluded",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     q := i64 ns(60ms)
     stage run {
@@ -1526,7 +1451,7 @@ sequence main {
         q = i64 ns(3 * 20ms)
     }
 }
-true => main
+true => main()
 )",
             60
         },
@@ -1541,7 +1466,7 @@ time.wait(duration=50ms) -> %b%
         ShortestCase{
             "two_waits_fed_by_vars_each_reassigned_with_a_literal",
             R"(
-sequence main {
+sequence main() {
     d := i64 ns(80ms)
     e := i64 ns(50ms)
     stage run {
@@ -1554,14 +1479,14 @@ sequence main {
         e = i64 ns(35ms)
     }
 }
-true => main
+true => main()
 )",
             30
         },
         ShortestCase{
             "interval_and_wait_fed_by_vars_never_reassigned",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     d := i64 ns(75ms)
     stage run {
@@ -1569,14 +1494,14 @@ sequence main {
         time.wait(duration=d) -> %b%
     }
 }
-true => main
+true => main()
 )",
             75
         },
         ShortestCase{
             "interval_and_wait_fed_by_vars_each_reassigned_with_a_literal",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     d := i64 ns(80ms)
     stage run {
@@ -1589,14 +1514,14 @@ sequence main {
         d = i64 ns(30ms)
     }
 }
-true => main
+true => main()
 )",
             30
         },
         ShortestCase{
             "interval_and_wait_fed_by_vars_expression_reassignments_excluded",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     d := i64 ns(75ms)
     stage run {
@@ -1609,14 +1534,14 @@ sequence main {
         d = i64 ns(3 * 15ms)
     }
 }
-true => main
+true => main()
 )",
             75
         },
         ShortestCase{
             "literal_interval_and_reassigned_var_wait",
             R"(
-sequence main {
+sequence main() {
     d := i64 ns(60ms)
     stage run {
         time.interval(period=100ms) -> %a%
@@ -1627,14 +1552,14 @@ sequence main {
         d = i64 ns(45ms)
     }
 }
-true => main
+true => main()
 )",
             45
         },
         ShortestCase{
             "var_interval_two_reassignment_sites",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     stage run {
         time.interval(period=p) -> %a%
@@ -1648,14 +1573,14 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
-true => main
+true => main()
 )",
             30
         },
         ShortestCase{
             "same_var_feeding_both_timer_kinds",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(40ms)
     stage run {
         time.interval(period=p) -> %a%
@@ -1666,14 +1591,14 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
-true => main
+true => main()
 )",
             30
         },
         ShortestCase{
             "reassignment_in_an_unreached_stage_still_counts",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     stage run {
         time.interval(period=p) -> %a%
@@ -1682,7 +1607,7 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
-true => main
+true => main()
 )",
             30
         }
@@ -1727,7 +1652,7 @@ TEST_P(ShortestSpanUnitTest, IsTheShortestSpanOfAVariableInAUnit) {
     const auto client = new_test_client();
     const auto shortest = compile_shortest(
         client,
-        "sequence main {\n    p := " + c.declared +
+        "sequence main() {\n    p := " + c.declared +
             R"(
     stage run {
         time.interval(period=p) -> %a%
@@ -1736,7 +1661,7 @@ TEST_P(ShortestSpanUnitTest, IsTheShortestSpanOfAVariableInAUnit) {
     }
     stage faster {
         p = )" +
-            c.reassigned + "\n    }\n}\ntrue => main\n"
+            c.reassigned + "\n    }\n}\ntrue => main()\n"
     );
     EXPECT_EQ(shortest, c.expected);
     EXPECT_EQ(runtime::loop::Config().apply_defaults(shortest).mode, auto_mode(c.rate));
@@ -1860,7 +1785,7 @@ TEST_P(ShortestSpanRateTest, IsTheShortestSpanOfAnIntervalVariableInARateUnit) {
     const auto client = new_test_client();
     const auto shortest = compile_shortest(
         client,
-        "sequence main {\n    p := " + c.declared +
+        "sequence main() {\n    p := " + c.declared +
             R"(
     stage run {
         time.interval(period=p) -> %a%
@@ -1868,7 +1793,7 @@ TEST_P(ShortestSpanRateTest, IsTheShortestSpanOfAnIntervalVariableInARateUnit) {
     }
     stage faster {
         p = )" +
-            c.reassigned + "\n    }\n}\ntrue => main\n"
+            c.reassigned + "\n    }\n}\ntrue => main()\n"
     );
     EXPECT_EQ(shortest, c.expected);
     EXPECT_EQ(runtime::loop::Config().apply_defaults(shortest).mode, auto_mode(c.rate));

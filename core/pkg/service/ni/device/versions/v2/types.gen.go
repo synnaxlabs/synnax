@@ -16,6 +16,7 @@ import (
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
@@ -25,7 +26,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^[^,:/]*$")
+
+var validatePattern1 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an NI device.
 type Key = v1.Key
@@ -77,7 +80,7 @@ type DigitalOutputChannels struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DigitalOutputChannels) Validate() error {
-	v := validate.New("DigitalOutputChannels")
+	v := validate.New()
 	for key, value := range d.Lines {
 		v.Exec(func() error {
 			return validate.PathedError(value.Validate(), "lines", strconv.FormatUint(uint64(key), 10))
@@ -240,7 +243,7 @@ type AnalogInputPort struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AnalogInputPort) Validate() error {
-	v := validate.New("AnalogInputPort")
+	v := validate.New()
 	if a.DefaultTerminalConfig != nil {
 		v.Ternaryf("default_terminal_config", !a.DefaultTerminalConfig.IsValid(), "invalid default_terminal_config: %v", *a.DefaultTerminalConfig)
 	}
@@ -280,7 +283,7 @@ type DigitalPort struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DigitalPort) Validate() error {
-	v := validate.New("DigitalPort")
+	v := validate.New()
 	v.LessThanEq("lines", d.Lines, 32)
 	return v.Error()
 }
@@ -326,7 +329,7 @@ type Hardware struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h Hardware) Validate() error {
-	v := validate.New("Hardware")
+	v := validate.New()
 	if h.AIMinRate != nil {
 		v.GreaterThan("ai_min_rate", *h.AIMinRate, 0)
 		v.Finite("ai_min_rate", *h.AIMinRate)
@@ -414,20 +417,23 @@ type Device struct {
 	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output" msgpack:"digital_output"`
 	// Status is the current operational status of the device.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the device sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d Device) Validate() error {
-	v := validate.New("Device")
+	v := validate.New()
 	v.NotEmptyString("name", d.Name)
 	if d.Serial != nil {
 		v.NotEmptyString("serial", *d.Serial)
 	}
 	v.NotEmptyString("resource_name", d.ResourceName)
+	v.Ternary("alias", !validatePattern0.MatchString(string(d.Alias)), "Alias must not contain a comma, a colon, or a slash")
 	v.NotEmptyString("model", d.Model)
 	if d.Identifier != nil {
-		v.Ternary("identifier", !validatePattern0.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+		v.Ternary("identifier", !validatePattern1.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	}
 	if d.Hardware != nil {
 		v.Exec(func() error { return validate.PathedError(d.Hardware.Validate(), "hardware") })

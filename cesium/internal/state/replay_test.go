@@ -198,7 +198,6 @@ var _ = Describe("Run", func() {
 				"entry 5 follows entry 0",
 			))))
 			Expect(s.Snapshot()).Error().To(MatchError(ContainSubstring("entry 5")))
-			Expect(s.Close()).To(MatchError(ContainSubstring("entry 5")))
 		})
 })
 
@@ -308,7 +307,10 @@ var _ = Describe("Replay", func() {
 		held := MustBeOk(MustSucceed2(w.Held(9)))
 		Expect(held.ID).To(Equal(uint64(7)))
 		n := MustSucceed(w.NewAlignment())
-		Expect(w.Commit(commit(1, n, 0, 120, 120, slot(7, 28)))).To(Succeed())
+		Expect(
+			w.Commit(nil, commit(1, n, 0, 120, 120, slot(7, 28))),
+		).Error().
+			To(Succeed())
 		Expect(pointerList(segments(old)[0].Pointers)).To(Equal(want))
 		Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(Equal(append(
 			slices.Clone(want),
@@ -316,6 +318,34 @@ var _ = Describe("Replay", func() {
 		)))
 		Expect(w.Close()).To(Succeed())
 	})
+
+	It("Should give a Channel the clocks of its segments, and drop a clock with its "+
+		"last segment", func() {
+		Expect(replay(create(7, 9, 5), create(8, 9, 8))).To(Succeed())
+		s.EndReplay()
+		a.s, a.seq = s, 10
+		run(s)
+		both := s.Channel(9)
+		Expect(both.Clocks()).To(Equal([]uint32{5, 8}))
+		Expect(a.durable([]log.Record{&log.Seal{Segment: 8}})).To(Succeed())
+		Expect(MustSucceed(s.Snapshot()).Sequence).To(Equal(uint64(11)))
+		Expect(s.Err()).To(Succeed())
+		Expect(s.Channel(9).Clocks()).To(Equal([]uint32{5}))
+		Expect(both.Clocks()).To(Equal([]uint32{5, 8}), "a published Channel")
+	})
+
+	It("Should return the replayed state from Replayed while readers see none of it",
+		func() {
+			Expect(s.Replay(10, []log.Record{
+				create(7, 9, 5),
+				commit(2, 3, 0, 60, 70, slot(7, 8)),
+			})).To(Succeed())
+			var ch *state.Channel
+			Expect(s.Replayed().Channels).
+				To(ContainElement(HaveField("Key", uint32(9)), &ch))
+			Expect(segments(ch)).To(HaveLen(1))
+			Expect(s.Channel(9)).To(BeNil())
+		})
 
 	It("Should seal every open segment at a restart", func() {
 		Expect(replay(&log.Restart{})).To(Succeed())

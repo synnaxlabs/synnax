@@ -84,6 +84,10 @@ class Latest:
     def __getitem__(self, ch: channel.Key | str) -> SampleValue:
         return self._state[ch][-1]
 
+    def series(self, ch: channel.Key | str) -> MultiSeries:
+        """Returns every sample of the channel in the latest frame."""
+        return self._state[ch]
+
     def __getattr__(self, name: str) -> SampleValue:
         if name.startswith("_"):
             raise AttributeError(name)

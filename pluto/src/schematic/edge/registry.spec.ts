@@ -16,12 +16,11 @@ const STROKES: Array<[Edge.Variant, Edge.Draw]> = [
   ["connection", {}],
   ["capillary", { glyph: "cross" }],
   ["electric", { dashed: true }],
-  ["pneumatic", { glyph: "slash" }],
-  ["hydraulic", { glyph: "foot" }],
+  ["power", { heavy: true }],
   ["data", { glyph: "circle" }],
 ];
 
-const DRAWN = STROKES.map(([variant]) => variant);
+const DRAWN = STROKES.filter(([name]) => name !== "power").map(([variant]) => variant);
 
 describe("Schematic.Edge.isConfig", () => {
   it("should accept an edge config", () => {
@@ -40,6 +39,9 @@ describe("edge registry", () => {
 
   it.each([
     ["pipe", "tube"],
+    ["pneumatic", "pneumatic"],
+    ["hydraulic", "hydraulic"],
+    ["vacuum", "vacuum"],
     ["jacketed", "jacketed"],
     ["hose", "hose"],
   ] satisfies Array<[Edge.Variant, Edge.Draw]>)(
@@ -49,6 +51,25 @@ describe("edge registry", () => {
       expect(Edge.tubular(Edge.REGISTRY[variant].draw)).toBe(true);
     },
   );
+
+  // Each variant is listed, so a new one must say whether it is a wire.
+  const WIRES: Record<Edge.Variant, boolean> = {
+    pipe: false,
+    vacuum: false,
+    power: true,
+    electric: true,
+    jacketed: false,
+    hydraulic: false,
+    pneumatic: false,
+    data: true,
+    connection: false,
+    hose: false,
+    capillary: false,
+  };
+
+  it.each(Object.entries(WIRES))("should mark a %s as a wire: %s", (variant, wire) => {
+    expect(Edge.REGISTRY[variant as Edge.Variant].wire === true).toBe(wire);
+  });
 });
 
 describe("renderedWidth", () => {
@@ -56,12 +77,19 @@ describe("renderedWidth", () => {
     expect(Edge.REGISTRY[variant].renderedWidth(6)).toBe(6);
   });
 
-  it.each(["pipe", "hose"] satisfies Edge.Variant[])(
-    "should be the tube width for a %s",
-    (variant) => {
-      expect(Edge.REGISTRY[variant].renderedWidth(6)).toBe(Edge.Lines.tubeWidth(6));
-    },
-  );
+  it("should draw power with a 3 px pen at the default width", () => {
+    expect(Edge.REGISTRY.power.renderedWidth(2)).toBe(3);
+  });
+
+  it.each([
+    "pipe",
+    "hose",
+    "hydraulic",
+    "pneumatic",
+    "vacuum",
+  ] satisfies Edge.Variant[])("should be the tube width for a %s", (variant) => {
+    expect(Edge.REGISTRY[variant].renderedWidth(6)).toBe(Edge.Lines.tubeWidth(6));
+  });
 
   it.each([2, 8, 20])(
     "should be the jacket width for a jacketed edge at %i px",

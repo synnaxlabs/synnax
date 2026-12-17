@@ -65,18 +65,34 @@ Edge struct extends v13.Edge {
 
 Segment = v9.Segment
 
-SegmentedEdgeConfig struct extends v13.SegmentedEdgeConfig {
-    stroke_color color.Ref?   {
+Glow enum {
+    off      = "off" {
+        @doc value "keeps the line unlit."
+    }
+    flowing  = "flowing" {
+        @doc value "lights the line while the medium flows."
+    }
+    changing = "changing" {
+        @doc value "lights the line when its state changes."
+    }
+
+    @doc value "sets when a line lights up."
+}
+
+SegmentedEdgeConfig struct extends StalenessConfig {
+    stroke_color color.Ref?     {
         @doc value "is the stroke color of the edge, a named color or a fixed color."
     }
-    segments     Segment[]    {
+    segments     Segment[]      {
         @doc value """
             is a path dragged before bends existed, as orthogonal runs from the source
             handle to the target handle. It draws only when bends is empty.
         """
     }
-    stroke_width
-    bends        spatial.XY[] {
+    stroke_width uint8 = 2 {
+        @doc value "is the stroke width of the edge in pixels."
+    }
+    bends        spatial.XY[]   {
         @doc value """
             are the corners of a path a person drew, in order, in schematic space. The
             legs from each handle to its nearest corner are routed. Empty means the edge
@@ -87,6 +103,15 @@ SegmentedEdgeConfig struct extends v13.SegmentedEdgeConfig {
     label        EdgeLabel = {} {
         @doc value "is the text written along the edge."
     }
+    states       StateBinding[] = [] {
+        @doc value "binds the states of the line to channels."
+    }
+    glow         Glow = GlowChanging {
+        @doc value "sets when the line lights up."
+    }
+
+    @doc value  "is the configuration shared by every segmented edge variant."
+    @go marshal
 }
 
 EdgeLabel struct {
@@ -145,6 +170,12 @@ EdgeConfig union on variant extends v13.EdgeConfig {
             is the configuration for capillary edges, the filled tubes that join a
             remote seal or thermal bulb to its instrument.
         """
+    }
+    vacuum     SegmentedEdgeConfig {
+        @doc value "is the configuration for vacuum lines."
+    }
+    power      SegmentedEdgeConfig {
+        @doc value "is the configuration for power lines."
     }
 }
 
@@ -212,7 +243,7 @@ FormatConfig struct {
 
 StateBinding struct extends FormatConfig {
     key         string                {
-        @doc value "is the key of the state of the symbol that the binding sets."
+        @doc value "is the key of the state that the binding sets."
     }
     source      Source?               {
         @doc value "is where the state reads its value, or nowhere."
@@ -230,7 +261,7 @@ StateBinding struct extends FormatConfig {
         @doc value "replaces the default of the state."
     }
 
-    @doc value  "is how one node reads one state of its symbol."
+    @doc value  "is how a node or line reads one state."
     @go marshal
 }
 
@@ -357,33 +388,105 @@ NodeConfig union on variant extends v13.NodeConfig {
     -valve
     -vent
     symbol extends LabeledConfig, ScaledConfig, StalenessConfig {
-        spec            symbol.Ref          {
+        shaft_length      float64?            {
+            @doc value    """
+                is the reach from the mount to the last impeller at unit scale.
+            """
+            @validate max 10000
+            @validate min 0.1
+        }
+        impeller_diameter float64?            {
+            @doc value    "is the impeller diameter in pixels at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
+        impeller_spacing  float64?            {
+            @doc value    "is the distance between impeller centers at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
+        probe_depth       float64?            {
+            @doc value    "is the probe insertion depth in pixels at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
+        impeller_height   float64?            {
+            @doc value    "is the blade height in pixels at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
+        stack_height      float64?            {
+            @doc value    "is the stack height above its inlet in pixels at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
+        port_spacing      float64?            {
+            @doc value    """
+                is the distance between the two pressure ports in pixels at unit scale.
+            """
+            @validate max 10000
+            @validate min 0.1
+        }
+        mounting_height   float64?            {
+            @doc value    """
+                is the height from the mount to the sensor head in pixels at unit scale.
+            """
+            @validate max 10000
+            @validate min 0.1
+        }
+        coil_depth        float64?            {
+            @doc value    "is the depth of the coil winding in pixels at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
+        coil_span         float64?            {
+            @doc value    "is the width of the coil winding in pixels at unit scale."
+            @validate max 10000
+            @validate min 0.1
+        }
+        turns             uint8?              {
+            @doc value    "is the number of turns of an immersion coil."
+            @validate max 12
+            @validate min 1
+        }
+        tube_size         uint8?              {
+            @doc value    "is the pipe size of an immersion coil."
+            @validate max 4
+            @validate min 1
+        }
+        spec              symbol.Ref          {
             @doc value "is the symbol that the node draws."
         }
-        color           color.Ref?          {
+        ends              Ends?               {
+            @doc value """
+                is how pipes join the symbol's handles. Absent takes the schematic's
+                ends.
+            """
+        }
+        color             color.Ref?          {
             @doc value "is the color that node paint reads."
         }
-        disabled        bool = false {
+        disabled          bool = false {
             @doc value "is true when the node takes no clicks."
         }
-        motion_disabled bool = false {
+        motion_disabled   bool = false {
             @doc value "is true when the node draws no motion."
         }
-        on_click_delay  telem.TimeSpan = 0s {
+        on_click_delay    telem.TimeSpan = 0s {
             @doc value    "is the debounce delay applied to clicks."
             @validate max 2147483647ms
             @validate min 0s
         }
-        states          StateBinding[] = [] {
+        states            StateBinding[] = [] {
             @doc value "are how the node reads the states of its symbol."
         }
-        commands        CommandBinding[] = [] {
+        commands          CommandBinding[] = [] {
             @doc value "are the channels of the commands that have no state."
         }
-        control         ControlStateConfig? {
+        control           ControlStateConfig? {
             @doc value "is the control state display configuration."
         }
-        mirrored        bool = false {
+        mirrored          bool = false {
             @doc value """
                 is true when the symbol draws flipped across its vertical axis, before
                 its orientation turns it.
@@ -394,8 +497,17 @@ NodeConfig union on variant extends v13.NodeConfig {
     }
     group_box {
         -locked
-        name string = "" {
+        assembly bool?  {
+            @doc value "is true for a tank grouped with its accessories."
+        }
+        name     string = "" {
             @doc value "is the name of the group. Empty shows the default name."
+        }
+        wall     Wall?  {
+            @doc value """
+                is the wall that makes the group a container of a fixed size. Absent,
+                the box fits its members.
+            """
         }
     }
     box {
@@ -537,14 +649,48 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
     }
     tank {
-        stroke_color color.Ref? {
+        jacket_coverage float64?            {
+            @doc value    "is the percent of the vessel height that this jacket covers."
+            @validate max 100
+            @validate min 10
+        }
+        ends            Ends?               {
+            @doc value """
+                is how pipes join the tank's nozzles. Absent takes the schematic's ends.
+            """
+        }
+        stroke_color    color.Ref?          {
             @doc value """
                 is the color of the tank's wall, a named color or a fixed color.
             """
         }
-        fill_color   color.Ref? {
+        fill_color      color.Ref?          {
             @doc value """
                 is the fill color of the tank body, a named color or a fixed color.
+            """
+        }
+        border_radius   border.Radius?      {
+            @doc value """
+                is the corner radius of the tank, drawn while it has no heads. Absent
+                draws 50 by 10 percent.
+            """
+        }
+        shape           VesselShape?        {
+            @doc value "is how the tank stands. Absent stands it up."
+        }
+        heads           VesselHeads?        {
+            @doc value """
+                is how the ends of the tank close. Absent draws its corners from its
+                border radius.
+            """
+        }
+        supports        VesselSupports?     {
+            @doc value "is what the tank stands or hangs on. Absent draws none."
+        }
+        nozzles         map<string, Nozzle> = {} {
+            @doc value """
+                are the places on the tank's wall where pipes connect, by handle key.
+                Empty places the eight default points, keyed "1" to "8".
             """
         }
     }
@@ -562,4 +708,165 @@ NodeConfig union on variant extends v13.NodeConfig {
     }
 }
 
-Schematic struct extends v13.Schematic {}
+Ends enum {
+    plain       = "plain" {
+        @doc value "joins a pipe with no fitting drawn."
+    }
+    welded      = "welded" {
+        @doc value "joins a pipe with a weld bead."
+    }
+    flanged     = "flanged" {
+        @doc value "joins a pipe with a pair of flange rings."
+    }
+    socket_weld = "socket_weld" {
+        @doc value "joins a pipe that slides into a socket and is welded."
+    }
+    tri_clamp   = "tri_clamp" {
+        @doc value "joins a pipe with a sanitary clamp."
+    }
+    grooved     = "grooved" {
+        @doc value "joins a pipe with a grooved coupling."
+    }
+    compression = "compression" {
+        @doc value "joins a tube with a compression fitting."
+    }
+
+    @doc value "is how a pipe joins a part, as drawn where they meet."
+}
+
+Nozzle struct {
+    edge  spatial.OuterLocation {
+        @doc value "is the side of the tank that the nozzle leaves from."
+    }
+    at    float64               {
+        @doc value    """
+            is where the nozzle sits along its edge, as a share of the tank's width on
+            the top or bottom, or of its height on the left or right, from the top left.
+        """
+        @validate max 1
+        @validate min 0
+    }
+    blind bool = false {
+        @doc value """
+            is true when a blind flange closes the nozzle, so it stays when no pipe
+            holds it.
+        """
+    }
+    ends  Ends?                 {
+        @doc value "is how a pipe joins the nozzle. Absent takes the tank's ends."
+    }
+
+    @doc value  "is a short pipe in the wall of a tank, where a pipe connects."
+    @go marshal
+}
+
+Wall struct {
+    kind       WallKind           {
+        @doc value "is what the wall is, which sets the mark where a line crosses it."
+    }
+    outline    symbol.Ref         {
+        @doc value "is the symbol that draws the wall around the container."
+    }
+    dimensions spatial.Dimensions {
+        @doc value "is the size of the container in pixels."
+    }
+
+    @doc value  "is the wall of a container: a group box that holds parts inside it."
+    @go marshal
+}
+
+WallKind enum {
+    sealed    = "sealed" {
+        @doc value """
+            is a vacuum or pressure wall. A pipe crosses it at a port, and wires at a
+            feedthrough.
+        """
+    }
+    shield    = "shield" {
+        @doc value """
+            is a thin wall, such as a thermal shield, that lines cross unmarked.
+        """
+    }
+    enclosure = "enclosure" {
+        @doc value "is a cabinet wall. Cables cross it at a gland."
+    }
+    scope     = "scope" {
+        @doc value """
+            is the limit of a skid, package, or room, with no wall. A line that crosses
+            it gets a flag that names the next system.
+        """
+    }
+
+    @doc value "is what the wall of a container is."
+}
+
+VesselShape enum {
+    vertical   = "vertical" {
+        @doc value "stands the vessel up, with its heads at the top and bottom."
+    }
+    horizontal = "horizontal" {
+        @doc value "lays the vessel down, with its heads at the left and right."
+    }
+    sphere     = "sphere" {
+        @doc value "draws the vessel as a sphere, which has no heads."
+    }
+
+    @doc value "is how a vessel stands."
+}
+
+VesselHeads enum {
+    flat   = "flat" {
+        @doc value "closes the vessel with flat plates."
+    }
+    dished = "dished" {
+        @doc value "closes the vessel with 2:1 elliptical heads."
+    }
+    round  = "round" {
+        @doc value "closes the vessel with hemispherical heads."
+    }
+    cone   = "cone" {
+        @doc value """
+            closes a vertical vessel with a cone at the bottom and a dished head at the
+            top. A horizontal vessel draws it as dished heads.
+        """
+    }
+
+    @doc value "is how the ends of a vessel close."
+}
+
+VesselSupports enum {
+    legs    = "legs" {
+        @doc value """
+            stands the vessel on braced legs. A horizontal vessel draws them as saddles.
+        """
+    }
+    skirt   = "skirt" {
+        @doc value """
+            stands the vessel on a skirt under its bottom head. A horizontal vessel
+            draws it as saddles.
+        """
+    }
+    saddles = "saddles" {
+        @doc value """
+            rests a horizontal vessel on two saddles. A vertical vessel or a sphere
+            draws them as legs.
+        """
+    }
+    lugs    = "lugs" {
+        @doc value """
+            hangs a vertical vessel from lugs on its sides. A sphere draws them as legs,
+            and a horizontal vessel as saddles.
+        """
+    }
+
+    @doc value "is what a vessel stands or hangs on."
+}
+
+Schematic struct extends v13.Schematic {
+    ends Ends? {
+        @doc value """
+            is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
+        """
+    }
+}

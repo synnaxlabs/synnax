@@ -75,6 +75,16 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Keys channel.Keys
+	// Clocks are the indexes outside Keys that the requests to the writer may carry. On
+	// the pointer log, the service writer takes a series of the index of a stored
+	// channel in Keys, and with it a join of the control of that index, or an end of
+	// the domain of that index, only when Clocks holds the index. It stops with an
+	// error that denies access otherwise. Clocks does not limit the stamps of
+	// AutoIndex, which are the Core's own writes: the API checks access on those
+	// indexes when it opens the writer. The distribution writer ignores Clocks.
+	//
+	// [OPTIONAL] - Defaults to no indexes.
+	Clocks channel.Keys
 	// Authorities sets the control authority the writer has on each channel for the
 	// write. This should either be a single authority for all channels or a slice of
 	// authorities with the same length as the number of channels where each authority
@@ -83,8 +93,9 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Authorities []control.Authority
-	// Start marks the start of the writer's control region. When Start is zero, the
-	// region starts at the time the writer opens. If telemetry occupying a non-zero
+	// Start marks the start of the time range that the writer claims, which keeps late
+	// data and deletes of other callers out. When Start is zero, the writer claims no
+	// time until its first write, in every mode. If telemetry occupying a non-zero
 	// Start already exists for the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
@@ -112,6 +123,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	AutoIndex *bool
+	// Aligned marks a writer whose caller sets the alignment of each series of a free
+	// channel. The writer keeps those alignments, where it otherwise numbers each
+	// series in a domain of its own.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Aligned *bool
 }
 
 var _ config.Config[Config] = Config{}
@@ -129,6 +146,7 @@ func DefaultConfig() Config {
 		AutoIndexPersistInterval: 1 * telem.Second,
 		Sync:                     new(false),
 		AutoIndex:                new(false),
+		Aligned:                  new(false),
 	}
 }
 
@@ -167,7 +185,7 @@ func (c Config) controlled() Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("distribution.framer.writer")
+	v := validate.New()
 	v.NotEmptySlice("keys", c.Keys)
 	v.Exec(func() error {
 		return validate.PathedError(c.ControlSubject.Validate(), "control_subject")
@@ -176,6 +194,7 @@ func (c Config) Validate() error {
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)
 	v.NotNil("auto_index", c.AutoIndex)
+	v.NotNil("aligned", c.Aligned)
 	v.Ternaryf(
 		"mode",
 		c.Mode < ModePersistStream || c.Mode > ModeStreamOnly,
@@ -205,6 +224,7 @@ func (c Config) Override(other Config) Config {
 		other.ControlSubject.Group,
 	)
 	c.Keys = override.Slice(c.Keys, other.Keys.Unique())
+	c.Clocks = override.Slice(c.Clocks, other.Clocks)
 	c.Start = override.Zero(c.Start, other.Start)
 	c.Authorities = override.Slice(c.Authorities, other.Authorities)
 	c.ErrOnUnauthorized = override.Nil(c.ErrOnUnauthorized, other.ErrOnUnauthorized)
@@ -216,6 +236,7 @@ func (c Config) Override(other Config) Config {
 	)
 	c.Sync = override.Nil(c.Sync, other.Sync)
 	c.AutoIndex = override.Nil(c.AutoIndex, other.AutoIndex)
+	c.Aligned = override.Nil(c.Aligned, other.Aligned)
 	return c
 }
 
@@ -252,7 +273,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("distribution.framer.writer")
+	v := validate.New()
 	v.NotNil("writes", cfg.Writes)
 	v.NotNil("relay_stopped", cfg.RelayStopped)
 	v.NotNil("ts", cfg.TS)
@@ -473,10 +494,12 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			}
 			s.controls.notify(transfers)
 		}
+		a := newAligner(keys, freeIndexes, alignments)
+		a.kept = *cfg.Aligned
 		w := s.newFree(
 			cfg.Mode,
 			*cfg.Sync,
-			newAligner(keys, freeIndexes, alignments),
+			a,
 			cfg.ControlSubject.Group,
 			g,
 			lo.Ternary(freeLeased, releaseLeased, nil),
@@ -521,7 +544,7 @@ func (s *Service) resolve(
 ) {
 	var (
 		unresolved channel.Keys
-		notFound   map[channel.Key]error
+		unstored   map[channel.Key]error
 	)
 	stored = make([]cesium.Channel, 0, len(keys))
 	for _, k := range keys {
@@ -530,12 +553,15 @@ func (s *Service) resolve(
 			continue
 		}
 		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(k))
-		if errors.Is(err, cesium.ErrChannelNotFound) {
-			if notFound == nil {
-				notFound = make(map[channel.Key]error)
+		// Storage reads no channel from a directory that it skipped, so the record of
+		// the key decides, as it does for a key with no directory.
+		if errors.Is(err, cesium.ErrChannelNotFound) ||
+			errors.Is(err, cesium.ErrMetaInvalid) {
+			if unstored == nil {
+				unstored = make(map[channel.Key]error)
 			}
 			unresolved = append(unresolved, k)
-			notFound[k] = err
+			unstored[k] = err
 			continue
 		}
 		if err != nil {
@@ -562,7 +588,7 @@ func (s *Service) resolve(
 		}
 		r, ok := records[k]
 		if !ok || !r.LeasedVirtual() {
-			return nil, nil, nil, notFound[k]
+			return nil, nil, nil, unstored[k]
 		}
 		virtual = append(virtual, cesium.Channel{Key: uint32(k), Virtual: true})
 	}

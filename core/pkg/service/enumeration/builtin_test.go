@@ -71,7 +71,7 @@ var _ = Describe("Built-in enumerations", func() {
 	})
 
 	DescribeTable(
-		"Should ship each built-in with its two states",
+		"Should ship each switch or indicator with its two states",
 		func(ctx SpecContext, name, zero, one string) {
 			e := byName(stored(ctx, open(ctx)), name)
 			Expect(entries(e)).To(Equal([]entry{{0, zero}, {1, one}}))
@@ -86,6 +86,14 @@ var _ = Describe("Built-in enumerations", func() {
 		Entry("Switch", "Switch", "Off", "On"),
 		Entry("Light", "Light", "Off", "On"),
 	)
+
+	It("Should ship the contents of a line", func(ctx SpecContext) {
+		contents := byName(stored(ctx, open(ctx)), "Line contents")
+		Expect(contents.Key).To(Equal(enumeration.LineContentsKey))
+		Expect(entries(contents)).To(Equal([]entry{
+			{0, "Empty"}, {1, "Gas"}, {2, "Liquid"}, {3, "Two phase"},
+		}))
+	})
 
 	It("Should keep an edited built-in when the Core opens again", func(
 		ctx SpecContext,
@@ -102,7 +110,7 @@ var _ = Describe("Built-in enumerations", func() {
 		})).To(Succeed())
 		Expect(svc.Close()).To(Succeed())
 		all := stored(ctx, open(ctx))
-		Expect(all).To(HaveLen(5))
+		Expect(all).To(HaveLen(6))
 		Expect(entries(byName(all, "Valve"))).
 			To(Equal([]entry{{0, "Closed"}, {1, "Opened"}}))
 	})
@@ -123,15 +131,15 @@ var _ = Describe("Built-in enumerations", func() {
 				return err
 			}
 			// A release that adds a built-in finds it missing, as here.
-			return gorp.NewDelete[enumeration.Key, enumeration.Enumeration]().
-				Where(gorp.MatchKeys[enumeration.Key, enumeration.Enumeration](
+			return gorp.NewDelete[enumeration.Key, *enumeration.Enumeration]().
+				Where(gorp.MatchKeys[enumeration.Key, *enumeration.Enumeration](
 					pump.Key,
 				)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svc.Close()).To(Succeed())
 		all = stored(ctx, open(ctx))
-		Expect(all).To(HaveLen(5))
+		Expect(all).To(HaveLen(6))
 		Expect(byName(all, "Pump")).To(Equal(pump))
 		Expect(byName(all, "Gate").Key).To(Equal(valve.Key))
 	})
@@ -145,7 +153,7 @@ var _ = Describe("Built-in enumerations", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("cannot delete built-in enumeration Valve")),
 		))
-		Expect(stored(ctx, svc)).To(HaveLen(5))
+		Expect(stored(ctx, svc)).To(HaveLen(6))
 	})
 
 	It("Should delete nothing when one key names a built-in", func(ctx SpecContext) {

@@ -12,6 +12,9 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.group import member as group_member
+from synnax.ni.device import actions_gen
 from synnax.ni.device.actions_gen import Action
 from synnax.ni.device.types_gen import (
     Cursor,
@@ -119,8 +122,9 @@ class Client:
         """Retrieves NI devices. With no arguments, retrieves every device.
 
         Each filter field (``key``, ``name``, ``serial``, ``resource_name``, ``model``,
-        ``alias``, and ``rack``) takes a value, a list of values, or an operator, and a
-        device must match every field.
+        ``alias``, ``rack``, and ``chassis``) takes a value, a list of values, or an
+        operator, and a device must match every field. ``nested=True`` selects the
+        devices in a chassis, and ``nested=False`` the standalone devices.
 
         :param key: Retrieves the one device with this key.
         :param where: A filter tree that the devices must also match.
@@ -162,6 +166,17 @@ class Client:
         req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/ni/device/dispatch", req, Empty)
 
+    def rename(self, key: Key, name: str) -> None:
+        """Renames an NI device.
+
+        :param key: The key of the device.
+        :param name: The new name of the device.
+        :raises NotFoundError: If no device has the key.
+        :raises ValidationError: If the name is empty.
+        """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes NI devices.
 
@@ -169,3 +184,12 @@ class Client:
         """
         req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ni/device/delete", req, Empty)
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves NI devices into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the NI devices into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/ni/device/dispatch", keys, group)

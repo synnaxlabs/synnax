@@ -23,7 +23,6 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -70,6 +69,7 @@ type env struct {
 	certs    *certificate.Service
 	devices  *device.Service
 	channels *channel.Service
+	groups   *group.Service
 }
 
 func openEnv(ctx SpecContext) *env {
@@ -87,7 +87,7 @@ func openEnv(ctx SpecContext) *env {
 		HealthCheckInterval: telem.Hour,
 	}))
 	e.secrets = secrettestutil.OpenService(ctx, e.db)
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+	e.groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        e.db,
 		NameRules: channeltestutil.NameRules(),
 	}))
@@ -97,7 +97,7 @@ func openEnv(ctx SpecContext) *env {
 		DB:      e.db,
 		HostKey: node.Identity.HostKey,
 		Status:  e.statuses,
-		Group:   groups,
+		Group:   e.groups,
 		Framer:  node.Framer,
 	}))
 	e.certs = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
@@ -110,11 +110,6 @@ func openEnv(ctx SpecContext) *env {
 	e.devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     e.db,
 		Status: e.statuses,
-		Rack:   e.racks,
-		References: []gorp.Reference[device.Key, device.Device]{
-			opcua.PasswordReference(e.secrets),
-			opcua.CertificateReference(e.certs),
-		},
 	}))
 	return e
 }
@@ -137,7 +132,7 @@ func (e *env) write(
 		Properties: msgpack.EncodedJSON{"connection": conn},
 	}
 	return dev, e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.devices.NewWriter(tx).Create(ctx, &dev)
+		return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 	})
 }
 

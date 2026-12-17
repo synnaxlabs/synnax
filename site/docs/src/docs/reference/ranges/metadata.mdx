@@ -1,7 +1,6 @@
 ---
 title: "Metadata and labels"
 description: "Add metadata and labels to ranges in the Console or in code."
-clients: ["console", "python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -231,6 +230,19 @@ hotfire = client.ranges.create(
 )
 ```
 
+To edit a label, call `rename`, or send actions to `dispatch`. The Core applies the
+actions in order, in one transaction:
+
+```python
+client.labels.rename(label.key, "Hotfire test")
+
+green = {"type": "fixed", "value": "#00FF00"}
+client.labels.dispatch(
+    label.key,
+    sy.label.set(sy.label.SetPayload(path=["color"], value=green)),
+)
+```
+
   </Fragment>
 
   <Fragment slot="typescript">
@@ -239,29 +251,44 @@ hotfire = client.ranges.create(
 const myRange = await client.ranges.retrieve("My Range");
 
 // Create a label
-const label = await client.labels.create({
+const hotfireLabel = await client.labels.create({
   name: "Hotfire",
   color: { type: "fixed", value: "#FF0000" },
 });
 
 // Add the label to the range
-await myRange.addLabel(label.key);
+await myRange.addLabel(hotfireLabel.key);
 
 // List the labels on the range
 const labels = await myRange.retrieveLabels();
 
 // Remove the label from the range
-await myRange.removeLabel(label.key);
+await myRange.removeLabel(hotfireLabel.key);
 
 // Retrieve every range with the label
-const hotfires = await client.ranges.retrieve({ where: { labels: [label.key] } });
+const hotfires = await client.ranges.retrieve({
+  where: { labels: [hotfireLabel.key] },
+});
 
 // Create a range with the label
 const hotfire = await client.ranges.create({
   name: "Hotfire 2",
   timeRange: new TimeRange(start, end),
-  labels: [label.key],
+  labels: [hotfireLabel.key],
 });
+```
+
+To edit a label, send actions to `dispatch`. The Core applies the actions in order, in
+one transaction. The label must be in the cache of the client. A label that the client
+created is in the cache. Retrieve any other label first:
+
+```typescript
+import { label } from "@synnaxlabs/client";
+
+await client.labels.dispatch(hotfireLabel.key, [
+  label.set({ path: ["name"], value: "Hotfire test" }),
+  label.set({ path: ["color"], value: { type: "fixed", value: "#00FF00" } }),
+]);
 ```
 
   </Fragment>

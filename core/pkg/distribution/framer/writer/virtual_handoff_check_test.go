@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 )
@@ -79,7 +80,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 				cesium.WithLogFileSize(logFileSize),
 			)
 		}
-		db := MustOpen(cesium.Open(ctx, "", opts...))
+		db := MustOpenContext(cesium.Open(ctx, "", opts...))
 		DeferCleanup(StartRun(db.Run))
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      cesium.ChannelKey(stored),
@@ -123,7 +124,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 		for len(writes.Outlet()) > 0 {
 			var res relay.Response
 			Expect(writes.Outlet()).To(Receive(&res))
-			if bytes.Equal(res.Frame.SeriesAt(0).Data, low.Data) {
+			if bytes.Equal(SeriesAt(res.Frame, 0).Data, low.Data) {
 				order = append(order, "low")
 			} else {
 				order = append(order, "high")
@@ -166,7 +167,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 		writes.armed.Store(true)
 		MustSucceed(low.Write(frame.NewUnary(key, lowSample)))
 		var high opened
-		Eventually(highs).Should(Receive(&high))
+		Eventually(ctx, highs).Should(Receive(&high))
 		Expect(high.err).ToNot(HaveOccurred())
 		Expect(low.Close()).To(Succeed())
 		Expect(high.w.Close()).To(Succeed())

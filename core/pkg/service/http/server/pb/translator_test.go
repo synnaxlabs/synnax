@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -43,8 +44,8 @@ var _ = Describe("Translator", func() {
 			BasePath:              "/v1",
 			Timeout:               telem.Second,
 			MaxConcurrentRequests: 6,
-			Auth: server.Auth{
-				Variant: server.BearerAuth{Token: uuid.New()},
+			Auth: auth.Auth{
+				Variant: auth.BearerAuth{Token: uuid.New()},
 			},
 			HealthCheck: server.HealthCheck{
 				Method:      http.MethodGet,
@@ -76,25 +77,6 @@ var _ = Describe("Translator", func() {
 		encoded := MustSucceed(pb.ServerToPB(s))
 		Expect(pb.ServerFromPB(encoded)).To(Equal(s))
 	})
-
-	DescribeTable("Should round trip each auth variant",
-		func(auth server.Auth) {
-			translated := MustSucceed(pb.AuthToPB(auth))
-			Expect(pb.AuthFromPB(translated)).To(Equal(auth))
-		},
-		Entry("none", server.Auth{Variant: server.NoneAuth{}}),
-		Entry("basic", server.Auth{Variant: server.BasicAuth{
-			Username: "operator",
-			Password: uuid.New(),
-		}}),
-		Entry("API key header", server.Auth{Variant: server.APIKeyHeaderAuth{
-			Key:    uuid.New(),
-			Header: "X-API-Key",
-		}}),
-		Entry("API key query parameter", server.Auth{
-			Variant: server.APIKeyQueryParamAuth{Key: uuid.New(), Parameter: "key"},
-		}),
-	)
 
 	DescribeTable("Should round trip each response variant with its pointer",
 		func(res server.Response) {

@@ -157,7 +157,7 @@ public:
     ):
         BaseReader(channels),
         bit_type(bit_type),
-        blocks(block::plan(this->channels, MODBUS_MAX_READ_BITS, requests.max_gap)),
+        blocks(block::plan(this->channels, requests.max_read_bits, requests.max_gap)),
         buffer(max_count(this->blocks)) {}
 
     x::errors::Error read(
@@ -232,7 +232,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     ):
         BaseReadTaskConfig(cfg),
         device_key(cfg.field<std::string>("device")),
-        samples_per_chan(sample_rate / stream_rate) {
+        samples_per_chan(this->chan_samples_per_read()) {
         std::vector<channel::InputRegister> holding_registers;
         std::vector<channel::InputRegister> input_registers;
         std::vector<channel::InputDiscrete> coils;
@@ -333,6 +333,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
+        check_read_size(cfg, this->samples_per_chan, keys.size());
 
         auto [synnax_channels, err] = client->channels.retrieve(
             std::vector(keys.begin(), keys.end())

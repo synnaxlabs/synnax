@@ -249,12 +249,6 @@ var _ = Describe("Join", func() {
 			},
 			Entry("live with no Now", join.Config{Live: true}, "now"),
 			Entry("history with no Until", join.Config{}, "until"),
-			Entry("history that loads", join.Config{
-				Until: func() telem.TimeStamp { return 0 },
-				Load: func(context.Context, int) (telem.Series, telem.Series, error) {
-					return telem.Series{}, telem.Series{}, nil
-				},
-			}, "load"),
 		)
 
 		It("Should take a complete live or history config", func() {
@@ -336,6 +330,31 @@ var _ = Describe("Join", func() {
 			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
 			Expect(p.data(1)).To(MatchSeriesDataV(5.0, 5))
 		})
+
+		DescribeTable("Should pair a string input on another clock with the primary's "+
+			"stamps",
+			func(ctx SpecContext, cfg func() join.Config) {
+				inputs := []types.Type{types.F64(), types.String()}
+				p := compile(ctx, join.Symbol(inputs, []bool{false, false}, 0), inputs)
+				n := MustSucceed(p.create(MustSucceed(join.NewHost(cfg()))))
+				strs, strTime := telem.NewSeriesV("a", "bb"), stamps(0, 0, 0.5)
+				strs.Clock, strTime.Clock = clock+1, clock+1
+				p.push(1, strs, strTime)
+				p.push(0, values(0, 1, 2, 3), stamps(5, 0, 0.25, 0.5, 0.75))
+				ps := next(ctx, n)
+				Expect(ps.errs).To(BeEmpty())
+				Expect(ps.changed).To(Equal([]int{0, 1}))
+				_, wantTime := joined(5, []float64{0, 0.25, 0.5, 0.75}, 0, 1, 2, 3)
+				want := telem.NewSeriesV("a", "a", "bb", "bb")
+				want.Alignment, want.TimeRange = 5, wantTime.TimeRange
+				want.Clock = clock
+				data, dataTime := p.output(1)
+				Expect(data).To(MatchSeries(want))
+				Expect(dataTime).To(MatchSeries(wantTime))
+			},
+			Entry("live", live),
+			Entry("in history", history),
+		)
 
 		// gapped pushes samples that give a history join two runs, with a gap after 16
 		// s, passes the join once, and returns that pass.
@@ -588,6 +607,26 @@ var _ = Describe("Join", func() {
 					p.push(0, values(5), stamps(4, 21))
 					next(ctx, n)
 					Expect(loads).To(Equal([]int{1}))
+				},
+			)
+
+			It("Should hold a sample loaded before From in a history read",
+				func(ctx SpecContext) {
+					cfg := history()
+					cfg.From = secs(17)
+					cfg.Load = func(
+						_ context.Context,
+						i int,
+					) (telem.Series, telem.Series, error) {
+						loads = append(loads, i)
+						return values(15, 16), stamps(0, 15, 16), nil
+					}
+					p, n := build(ctx, cfg, []bool{false, false}, 0)
+					p.push(0, values(1, 2), stamps(0, 17, 18))
+					p.push(1, values(19), stamps(0, 19))
+					Expect(next(ctx, n).errs).To(BeEmpty())
+					Expect(loads).To(Equal([]int{1}))
+					Expect(p.data(1)).To(MatchSeriesDataV(16.0, 16))
 				},
 			)
 

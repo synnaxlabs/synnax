@@ -12,13 +12,15 @@
 import { caseconv, filter, type optional, record, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { device } from "@/device";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
 export type StatusDetailsZodObject<Data extends z.ZodType = z.ZodNever> = z.ZodObject<{
@@ -50,33 +52,39 @@ export type StatusDetails<Data extends z.ZodType = z.ZodNever> = {
   configHash: string;
   rack: rack.Key;
 } & ([Data] extends [z.ZodNever] ? {} : { data?: z.infer<Data> });
-
-/** KeyedConfig is the base for every stored task configuration record. */
-export const keyedConfigZ = z.object({
+const keyedConfigZSchema = z.object({
   /** key is the unique identifier for the stored configuration record. */
   key: z.uuid().default(uuid.create),
 });
+type KeyedConfigZSchema = typeof keyedConfigZSchema;
+export interface KeyedConfigZ extends KeyedConfigZSchema {}
+/** KeyedConfig is the base for every stored task configuration record. */
+export const keyedConfigZ: KeyedConfigZ = keyedConfigZSchema;
 export interface KeyedConfig extends z.infer<typeof keyedConfigZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of tasks. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** LinearScale maps raw values to engineering units with a slope and offset. */
-export const linearScaleZ = z.object({
+const linearScaleZSchema = z.object({
   type: z.literal("linear"),
   /** slope is the multiplier applied to the raw value. */
   slope: z.number().default(1),
   /** offset is the offset added after scaling. */
   offset: z.number().default(0),
 });
+type LinearScaleZSchema = typeof linearScaleZSchema;
+export interface LinearScaleZ extends LinearScaleZSchema {}
+/** LinearScale maps raw values to engineering units with a slope and offset. */
+export const linearScaleZ: LinearScaleZ = linearScaleZSchema;
 export interface LinearScale extends z.infer<typeof linearScaleZ> {}
 
-/** MapScale maps a raw range linearly onto a scaled range. */
-export const mapScaleZ = z.object({
+const mapScaleZSchema = z.object({
   type: z.literal("map"),
   /** preScaledMin is the lower bound of the raw input range. */
   preScaledMin: z.number().default(0),
@@ -87,10 +95,13 @@ export const mapScaleZ = z.object({
   /** scaledMax is the upper bound of the scaled output range. */
   scaledMax: z.number().default(1),
 });
+type MapScaleZSchema = typeof mapScaleZSchema;
+export interface MapScaleZ extends MapScaleZSchema {}
+/** MapScale maps a raw range linearly onto a scaled range. */
+export const mapScaleZ: MapScaleZ = mapScaleZSchema;
 export interface MapScale extends z.infer<typeof mapScaleZ> {}
 
-/** PolynomialScale maps raw values to engineering units with a polynomial. */
-export const polynomialScaleZ = z.object({
+const polynomialScaleZSchema = z.object({
   type: z.literal("polynomial"),
   /**
    * coeffs are the coefficients from the constant term up, so that index i holds the
@@ -101,14 +112,13 @@ export const polynomialScaleZ = z.object({
     .array()
     .default(() => []),
 });
+type PolynomialScaleZSchema = typeof polynomialScaleZSchema;
+export interface PolynomialScaleZ extends PolynomialScaleZSchema {}
+/** PolynomialScale maps raw values to engineering units with a polynomial. */
+export const polynomialScaleZ: PolynomialScaleZ = polynomialScaleZSchema;
 export interface PolynomialScale extends z.infer<typeof polynomialScaleZ> {}
 
-/**
- * TableScale maps raw values to engineering units by linear interpolation between the
- * breakpoints, and clips raw values outside the table to its first or last scaled
- * value.
- */
-export const tableScaleZ = z.object({
+const tableScaleZSchema = z.object({
   type: z.literal("table"),
   /** preScaledVals are the raw breakpoints, in increasing order. */
   preScaledVals: z
@@ -121,29 +131,46 @@ export const tableScaleZ = z.object({
     .array()
     .default(() => []),
 });
+type TableScaleZSchema = typeof tableScaleZSchema;
+export interface TableScaleZ extends TableScaleZSchema {}
+/**
+ * TableScale maps raw values to engineering units by linear interpolation between the
+ * breakpoints, and clips raw values outside the table to its first or last scaled
+ * value.
+ */
+export const tableScaleZ: TableScaleZ = tableScaleZSchema;
 export interface TableScale extends z.infer<typeof tableScaleZ> {}
 
-/** NoneScale applies no scaling; the raw value is used directly. */
-export const noneScaleZ = z.object({
+const noneScaleZSchema = z.object({
   type: z.literal("none"),
 });
+type NoneScaleZSchema = typeof noneScaleZSchema;
+export interface NoneScaleZ extends NoneScaleZSchema {}
+/** NoneScale applies no scaling; the raw value is used directly. */
+export const noneScaleZ: NoneScaleZ = noneScaleZSchema;
 export interface NoneScale extends z.infer<typeof noneScaleZ> {}
 
 export const SCALE_TYPES = ["linear", "map", "polynomial", "table", "none"] as const;
-export const scaleTypeZ = z.enum(SCALE_TYPES);
+const scaleTypeZSchema = z.enum(SCALE_TYPES);
+type ScaleTypeZSchema = typeof scaleTypeZSchema;
+export interface ScaleTypeZ extends ScaleTypeZSchema {}
+export const scaleTypeZ: ScaleTypeZ = scaleTypeZSchema;
 export type ScaleType = z.infer<typeof scaleTypeZ>;
 
-/**
- * Scale determines how the raw values of a hardware read channel are transformed to
- * engineering units.
- */
-export const scaleZ = z.discriminatedUnion("type", [
+const scaleZSchema = z.discriminatedUnion("type", [
   linearScaleZ,
   mapScaleZ,
   polynomialScaleZ,
   tableScaleZ,
   noneScaleZ,
 ]);
+type ScaleZSchema = typeof scaleZSchema;
+export interface ScaleZ extends ScaleZSchema {}
+/**
+ * Scale determines how the raw values of a hardware read channel are transformed to
+ * engineering units.
+ */
+export const scaleZ: ScaleZ = scaleZSchema;
 export type Scale = LinearScale | MapScale | PolynomialScale | TableScale | NoneScale;
 
 export const SCALE_SCHEMAS: {
@@ -162,15 +189,21 @@ export type Status<Data extends z.ZodType = z.ZodNever> = z.infer<
   ReturnType<typeof statusZ<Data>>
 >;
 
-export const startConfigZ = keyedConfigZ.extend({
+const startConfigZSchema = keyedConfigZ.extend({
   autoStart: z.boolean().default(false),
 });
+type StartConfigZSchema = typeof startConfigZSchema;
+export interface StartConfigZ extends StartConfigZSchema {}
+export const startConfigZ: StartConfigZ = startConfigZSchema;
 export interface StartConfig extends z.infer<typeof startConfigZ> {}
 
-export const scanConfigZ = keyedConfigZ.extend({
-  rate: z.number().gt(0).default(0.2),
+const scanConfigZSchema = keyedConfigZ.extend({
+  rate: z.number().gt(0).max(1000000000).default(0.2),
   disabled: z.boolean().default(false),
 });
+type ScanConfigZSchema = typeof scanConfigZSchema;
+export interface ScanConfigZ extends ScanConfigZSchema {}
+export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
 /** Where is a filter that selects tasks. */
@@ -205,9 +238,7 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/** Command is a command to execute on a task in the Driver system. */
-export const commandZ = z.object({
+const commandZSchema = z.object({
   /** task is the key of the target task. */
   task: keyZ,
   /** type is the command type (e.g., 'start', 'stop', 'configure'). */
@@ -228,15 +259,21 @@ export const commandZ = z.object({
    */
   pinned: z.boolean().default(false),
 });
+type CommandZSchema = typeof commandZSchema;
+export interface CommandZ extends CommandZSchema {}
+/** Command is a command to execute on a task in the Driver system. */
+export const commandZ: CommandZ = commandZSchema;
 export interface Command extends z.infer<typeof commandZ> {}
-
-/** Cursor is a position in an order of tasks: the sort value and the key of a task. */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the task at the position. */
   key: keyZ,
   /** name is the name of the task at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/** Cursor is a position in an order of tasks: the sort value and the key of a task. */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
 export interface PayloadSchemas<
@@ -279,13 +316,14 @@ export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   status?: Status<S["statusData"]>;
 }
 
-export const persistConfigZ = startConfigZ.extend({
+const persistConfigZSchema = startConfigZ.extend({
   dataSavingDisabled: z.boolean().default(false),
 });
+type PersistConfigZSchema = typeof persistConfigZSchema;
+export interface PersistConfigZ extends PersistConfigZSchema {}
+export const persistConfigZ: PersistConfigZ = persistConfigZSchema;
 export interface PersistConfig extends z.infer<typeof persistConfigZ> {}
-
-/** RetrieveRequest is a request to retrieve tasks. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the tasks that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the tasks. An absent order returns them in no set order. */
@@ -295,6 +333,10 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve tasks. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type New<S extends PayloadSchemas = PayloadSchemas> = optional.Optional<
   Omit<Payload<S>, "status">,
@@ -302,26 +344,26 @@ export type New<S extends PayloadSchemas = PayloadSchemas> = optional.Optional<
 > & {
   status?: status.New<ReturnType<typeof statusDetailsZ>>;
 };
-
-/** RetrieveResponse holds the tasks a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** tasks are the tasks the request selects. */
   tasks: payloadZ()
     .array()
     .default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the tasks a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
-export const readConfigZ = persistConfigZ.extend({
-  sampleRate: z.number().gt(0).default(10),
-  streamRate: z.number().min(0).default(5),
+const readConfigZSchema = persistConfigZ.extend({
+  sampleRate: z.number().gt(0).max(1000000000).default(10),
+  streamRate: z.number().min(0).max(1000000000).default(5),
 });
+type ReadConfigZSchema = typeof readConfigZSchema;
+export interface ReadConfigZ extends ReadConfigZSchema {}
+export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
-
-export const writeConfigZ = persistConfigZ.extend({
-  device: device.keyZ.default(""),
-});
-export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("task");
 export const TYPE_RESOURCE_ID = resourceID("");

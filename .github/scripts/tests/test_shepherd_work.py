@@ -20,8 +20,15 @@ SCRIPT = Path(__file__).resolve().parents[1] / "shepherd_work.sh"
 
 FINDINGS = "<!-- sedosaur_outside_diff -->\n\n- **Bug** `a.go:1`\n"
 COMMITTED = "2026-01-01T12:00:00Z"
+
+
+def review_lines(*ids: int) -> list[str]:
+    return [f"review {i} {COMMITTED} u{i}" for i in ids]
+
+
 QUEUE_BRANCH = "gh-readonly-queue/main/pr-7-base"
 URL = "https://github.com/synnaxlabs/synnax/security/code-scanning/"
+STREAM_ERROR = "stream error: stream ID 1; CANCEL; received from peer"
 
 
 def gate_alert(number: int) -> dict[str, object]:
@@ -54,8 +61,10 @@ class Harness:
             "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
             "GITHUB_REPOSITORY": "synnaxlabs/synnax",
             "SHEPHERD_RETRY_SECONDS": "0",
+            "GH_API_RETRY_DELAY": "0",
         }
         self.thread_count = 0
+        self.review_count = 0
         self.queue_events: list[dict[str, Any]] = []
         self.pull()
         self.ok()
@@ -123,6 +132,8 @@ class Harness:
         run = {"conclusion": conclusion}
         self.gh.serve("api *check_name=CodeQL%20gate", {"check_runs": [run]})
         self.gh.serve("api */code-scanning/analyses*", [{"commit_sha": "merge"}])
+        parents = {"parents": [{"sha": "base"}, {"sha": "head"}]}
+        self.gh.serve("api */git/commits/merge", parents)
         for ref, numbers in (("refs/pull/7/merge", pull), ("refs/heads/main", main)):
             alerts = [gate_alert(n) for n in numbers]
             self.gh.serve(f"api *ref={ref}*tool_name=CodeQL*", [alerts])
@@ -154,10 +165,27 @@ class Harness:
         pull = {
             "author": {"login": "agent"},
             "reviewThreads": {"nodes": [node] * self.thread_count},
+            "reviews": {
+                "nodes": [
+                    {
+                        "databaseId": i + 1,
+                        "state": "COMMENTED",
+                        "body": "A bug.",
+                        "url": f"u{i + 1}",
+                        "submittedAt": COMMITTED,
+                        "author": {"login": "someone", "__typename": "User"},
+                    }
+                    for i in range(self.review_count)
+                ]
+            },
             "commits": {"nodes": [{"commit": {"committedDate": COMMITTED}}]},
             "timelineItems": {"nodes": self.queue_events},
         }
         self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": pull}}})
+
+    def reviews(self, count: int = 0) -> None:
+        self.review_count = count
+        self.graphql()
 
     def comments(self, outside: bool = False) -> None:
         user = {"login": "sedosaur[bot]", "type": "Bot"}
@@ -183,6 +211,15 @@ class TestShepherdWork:
     def test_should_print_nothing_for_a_done_pull_request(self, gh: Harness) -> None:
         gh.runs("success")
         assert gh.run() == []
+
+    @pytest.mark.parametrize(
+        "pattern",
+        ["api */pulls/7", "api */actions/*", "api graphql", "api */comments*"],
+    )
+    def test_should_retry_a_reset_stream(self, gh: Harness, pattern: str) -> None:
+        gh.pull(state="dirty")
+        gh.gh.fail(pattern, STREAM_ERROR)
+        assert gh.run() == ["conflict"]
 
     def test_should_report_a_conflict(self, gh: Harness) -> None:
         gh.pull(state="dirty")
@@ -321,6 +358,10 @@ class TestShepherdWork:
         gh.threads(count=2)
         assert gh.run() == ["threads 2"]
 
+    def test_should_report_review_bodies_that_need_action(self, gh: Harness) -> None:
+        gh.reviews(count=2)
+        assert gh.run() == review_lines(1, 2)
+
     def test_should_report_findings_outside_the_diff(self, gh: Harness) -> None:
         gh.comments(outside=True)
         assert gh.run() == ["outside-diff"]
@@ -331,6 +372,7 @@ class TestShepherdWork:
         gh.codeql(3)
         gh.removed(at="2026-01-01T13:00:00Z")
         gh.threads(count=1)
+        gh.reviews(count=1)
         gh.comments(outside=True)
         assert gh.run() == [
             "conflict",
@@ -338,5 +380,6 @@ class TestShepherdWork:
             "codeql a.go:3 go/x Bad cast.",
             "queue 9",
             "threads 1",
+            f"review 1 {COMMITTED} u1",
             "outside-diff",
         ]

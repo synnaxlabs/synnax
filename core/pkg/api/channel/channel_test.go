@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json/v2"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -34,7 +36,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/filter"
@@ -94,18 +95,107 @@ var _ = Describe("Service", func() {
 		)
 	}
 	Describe("Create", func() {
-		var (
-			u              user.User
-			public, secret channel.Channel
-		)
-		calculate := func(input string) apichannel.Channel {
-			return apichannel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: fmt.Sprintf("return %s * 2", input),
+		Describe("With an idempotency key", func() {
+			var (
+				u   user.User
+				key string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = MustSucceed(rbactestutil.CreateUser(
+					ctx,
+					db,
+					rbacSvc,
+					userSvc,
+					user.User{Name: "keyed-" + uuid.New().String()},
+				))
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionCreate, access.ActionRetrieve},
+					resource.ID{Type: resource.TypeChannel},
+				)
+				key = uuid.New().String()
+			})
+			send := func(
+				ctx context.Context,
+				name string,
+			) (apichannel.CreateResponse, error) {
+				return createChannels(
+					KeyedCtx(AuthedCtx(ctx, u), key),
+					apichannel.CreateRequest{Channels: []apichannel.Channel{{
+						Name:     name,
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}}},
+				)
 			}
-		}
+
+			It("Should return the same channel for a retry", func(ctx SpecContext) {
+				name := UniqueChannelName()
+				first := MustSucceed(send(ctx, name))
+				second := MustSucceed(send(ctx, name))
+				Expect(second.Channels).To(Equal(first.Channels))
+			})
+
+			It(
+				"Should need only retrieve to replay a create that found a channel",
+				func(
+					ctx SpecContext,
+				) {
+					stored := createChannel(ctx, telem.Float32T)
+					reader := MustSucceed(rbactestutil.CreateUser(
+						ctx,
+						db,
+						rbacSvc,
+						userSvc,
+						user.User{Name: "reader-" + uuid.New().String()},
+					))
+					grantOn(
+						ctx,
+						reader.ResourceID(),
+						[]access.Action{access.ActionRetrieve},
+						channel.ResourceID(stored.Key()),
+					)
+					req := func() apichannel.CreateRequest {
+						return apichannel.CreateRequest{
+							Channels: []apichannel.Channel{{
+								Name:     stored.Name,
+								DataType: telem.Float32T,
+								Virtual:  true,
+							}},
+							RetrieveIfNameExists: true,
+						}
+					}
+					keyed := KeyedCtx(AuthedCtx(ctx, reader), key)
+					first := MustSucceed(createChannels(keyed, req()))
+					Expect(first.Channels[0].Key).To(Equal(stored.Key()))
+					Expect(createChannels(keyed, req())).To(Equal(first))
+				},
+			)
+
+			It("Should fail a replay of a channel that no longer exists", func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, telem.Float32T)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+				})).To(Succeed())
+				tx := DeferClose(db.OpenTx())
+				Expect(apiSvc.Replay().Retrieve(
+					AuthedCtx(ctx, u),
+					tx,
+					gorp.IdempotencyRecord[channel.Key]{Keys: []channel.Key{ch.Key()}},
+				)).Error().To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, UniqueChannelName()))
+				Expect(send(ctx, UniqueChannelName())).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+		})
+
+		var u user.User
 		create := func(
 			ctx SpecContext,
 			channels ...apichannel.Channel,
@@ -121,98 +211,15 @@ var _ = Describe("Service", func() {
 				db,
 				rbacSvc,
 				userSvc,
-				user.User{Name: "calculations-" + uuid.New().String()},
+				user.User{Name: "create-" + uuid.New().String()},
 			))
-			public = createChannel(ctx, telem.Float32T)
-			secret = createChannel(ctx, telem.Float32T)
 			grantOn(
 				ctx,
 				u.ResourceID(),
 				[]access.Action{access.ActionCreate},
 				resource.ID{Type: resource.TypeChannel},
 			)
-			grantOn(
-				ctx,
-				u.ResourceID(),
-				[]access.Action{access.ActionRetrieve},
-				framer.ResourceIDs(channel.Keys{public.Key()})...,
-			)
 		})
-		It(
-			"Should refuse a calculation that reads a channel the subject cannot read",
-			func(ctx SpecContext) {
-				Expect(create(ctx, calculate(secret.Name))).
-					Error().To(hidden(u.ResourceID()))
-			},
-		)
-		It(
-			"Should refuse a calculation reading an unreadable channel listed with it",
-			func(ctx SpecContext) {
-				listed := MustSucceed(create(ctx, calculate(public.Name))).Channels[0]
-				Expect(create(ctx, listed, calculate(listed.Name))).
-					Error().To(MatchError(access.ErrDenied))
-			},
-		)
-		It(
-			"Should refuse a calculation reading an unreadable channel through a decoy",
-			func(ctx SpecContext) {
-				decoy := apichannel.Channel{
-					Name:       secret.Name,
-					DataType:   telem.Float32T,
-					Virtual:    true,
-					Expression: "return 1",
-				}
-				Expect(createChannels(
-					AuthedCtx(ctx, u),
-					apichannel.CreateRequest{
-						Channels: []apichannel.Channel{
-							decoy,
-							calculate(secret.Name),
-						},
-						RetrieveIfNameExists: true,
-					},
-				)).Error().To(MatchError(access.ErrDenied))
-			},
-		)
-		It(
-			"Should refuse an edit that reads an unreadable channel through a stored one",
-			func(ctx SpecContext) {
-				creator := calctestutil.Creator{DB: db, Channel: channelSvc}
-				stored := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Expression: fmt.Sprintf("return %s * 2", secret.Name),
-				}))
-				grantOn(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionRetrieve},
-					framer.ResourceIDs(channel.Keys{stored.Key()})...,
-				)
-				calc := MustSucceed(create(ctx, calculate(public.Name))).Channels[0]
-				plain := apichannel.Channel{
-					Key:         stored.Key(),
-					Name:        stored.Name,
-					Leaseholder: stored.Leaseholder,
-					DataType:    telem.Float32T,
-					Virtual:     true,
-				}
-				calc.Expression = fmt.Sprintf("return %s * 2", stored.Name)
-				Expect(create(ctx, plain, calc)).Error().To(hidden(u.ResourceID()))
-				Expect(retrieveChannel(ctx, calc.Key).Expression).
-					To(Equal(fmt.Sprintf("return %s * 2", public.Name)))
-			},
-		)
-		It(
-			"Should refuse an edit that makes a calculation read an unreadable channel",
-			func(ctx SpecContext) {
-				calc := MustSucceed(create(ctx, calculate(public.Name))).Channels[0]
-				calc.Expression = fmt.Sprintf("return %s * 2", secret.Name)
-				Expect(create(ctx, calc)).Error().To(MatchError(access.ErrDenied))
-				Expect(retrieveChannel(ctx, calc.Key).Expression).
-					To(Equal(fmt.Sprintf("return %s * 2", public.Name)))
-			},
-		)
 		It("Should keep the concurrency of a created channel", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, apichannel.Channel{
 				Name:        UniqueChannelName(),
@@ -224,46 +231,6 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency).
 				To(Equal(control.ConcurrencyShared))
 		})
-		It(
-			"Should name a stored calculation that a create gives an index in a denial",
-			func(ctx SpecContext) {
-				creator := calctestutil.Creator{DB: db, Channel: channelSvc}
-				stored := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Expression: fmt.Sprintf("return %s * 2", public.Name),
-				}))
-				// The create adopts the old index and returns it unchanged, which needs
-				// retrieve, so the update of stored is the one that the subject lacks.
-				grantOn(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionRetrieve},
-					channel.ResourceID(stored.Index()),
-				)
-				stored.LocalIndex = 0
-				Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
-					Set(ctx, stored)).To(Succeed())
-				Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
-					Channels: []apichannel.Channel{{
-						Name:       stored.Name,
-						DataType:   telem.Float32T,
-						Virtual:    true,
-						Expression: stored.Expression,
-					}},
-					RetrieveIfNameExists: true,
-				})).Error().To(SatisfyAll(
-					MatchError(access.ErrDenied),
-					MatchError(ContainSubstring(
-						"%s cannot %s %s",
-						u.ResourceID(),
-						access.ActionUpdate,
-						stored.ResourceID(),
-					)),
-				))
-				Expect(retrieveChannel(ctx, stored.Key()).LocalIndex).To(BeZero())
-			},
-		)
 	})
 
 	Describe("Group", func() {
@@ -436,22 +403,23 @@ var _ = Describe("Service", func() {
 			"Should return the key of each channel that it deletes, the unused index of "+
 				"a calculated channel included",
 			func(ctx SpecContext) {
-				calc := channel.Channel{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float64T,
-					Expression: "return 1 + 1",
-					Virtual:    true,
+				creator := calctestutil.Creator{
+					DB:          db,
+					Channel:     channelSvc,
+					Calculation: layer.Calculation,
 				}
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					Expression: "return 1 + 1",
+				}))
 				named := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				created := []channel.Channel{calc, named}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).CreateMany(ctx, &created)
+					return channelSvc.NewWriter(tx).Create(ctx, &named)
 				})).To(Succeed())
-				calc, named = retrieveChannel(ctx, created[0].Key()), created[1]
 				Expect(calc.Index()).ToNot(BeZero())
 				deleter := MustSucceed(rbactestutil.CreateUser(
 					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
@@ -461,6 +429,7 @@ var _ = Describe("Service", func() {
 					deleter.ResourceID(),
 					[]access.Action{access.ActionRetrieve, access.ActionDelete},
 					resource.ID{Type: resource.TypeChannel},
+					resource.ID{Type: resource.TypeCalculation},
 				)
 				res := MustSucceed(deleteChannels(
 					AuthedCtx(ctx, deleter),
@@ -471,6 +440,40 @@ var _ = Describe("Service", func() {
 				))
 				Expect(res.Keys).To(ConsistOf(calc.Key(), calc.Index(), named.Key()))
 			},
+		)
+
+		DescribeTable("Should delete what is held and skip a key that holds no channel",
+			func(ctx SpecContext, missing bool) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				deleter := MustSucceed(rbactestutil.CreateUser(
+					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+				))
+				grantOn(
+					ctx,
+					deleter.ResourceID(),
+					[]access.Action{access.ActionRetrieve, access.ActionDelete},
+					resource.ID{Type: resource.TypeChannel},
+				)
+				req := apichannel.DeleteRequest{Keys: channel.Keys{ch.Key()}}
+				if missing {
+					req.Keys = append(req.Keys, channel.Key(1<<30))
+				} else {
+					req.Names = []string{ch.Name}
+				}
+				MustSucceed(deleteChannels(AuthedCtx(ctx, deleter), req))
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchKeys(ch.Key())).
+					Count(ctx, db)).To(BeZero())
+			},
+			Entry("a key that holds no channel", true),
+			Entry("a channel named by key and by path", false),
 		)
 
 		It(
@@ -534,7 +537,7 @@ var _ = Describe("Service", func() {
 				telem.NewSeriesSecondsTSV(10, 11, 12),
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			outsider = MustSucceed(rbactestutil.CreateUser(
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 			))
@@ -646,7 +649,7 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			// A v0.62 store can hold one name in two folders.
 			kept.Name = name
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, kept)).
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &kept)).
 				To(Succeed())
 			subject = MustSucceed(rbactestutil.CreateUser(
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
@@ -1238,68 +1241,6 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
-		Describe("IncludeStatus", func() {
-			BeforeEach(func(ctx SpecContext) {
-				grantOn(
-					ctx,
-					author.ResourceID(),
-					[]access.Action{access.ActionRetrieve},
-					resource.ID{Type: resource.TypeChannel},
-				)
-			})
-
-			setStatus := func(ctx SpecContext, ch channel.Channel) {
-				GinkgoHelper()
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return statusSvc.NewWriter(tx).Set(ctx, &apichannel.Status{
-						Owner:   new(channel.ResourceID(ch.Key())),
-						Name:    ch.Name,
-						Variant: status.VariantSuccess,
-						Message: "ok",
-						Time:    telem.Now(),
-					})
-				})).To(Succeed())
-			}
-
-			retrieve := func(ctx SpecContext, keys ...channel.Key) []apichannel.Channel {
-				GinkgoHelper()
-				return MustSucceed(retrieveChannels(
-					AuthedCtx(ctx, author),
-					apichannel.RetrieveRequest{
-						Where: &channel.Where{
-							Key: &filter.Set[channel.Key]{In: keys},
-						},
-						IncludeStatus: true,
-					},
-				)).Channels
-			}
-
-			It(
-				"Should attach the status of each channel that has one",
-				func(ctx SpecContext) {
-					ch := createChannel(ctx, telem.Float32T)
-					setStatus(ctx, ch)
-					res := retrieve(ctx, ch.Key())
-					Expect(res).To(HaveLen(1))
-					Expect(res[0].Status).ToNot(BeNil())
-					Expect(res[0].Status.Message).To(Equal("ok"))
-				},
-			)
-
-			It(
-				"Should leave the status empty for a channel that has none",
-				func(ctx SpecContext) {
-					withStatus := createChannel(ctx, telem.Float32T)
-					setStatus(ctx, withStatus)
-					withoutStatus := createChannel(ctx, telem.Int64T)
-					res := retrieve(ctx, withStatus.Key(), withoutStatus.Key())
-					Expect(res).To(HaveLen(2))
-					Expect(res[0].Status).ToNot(BeNil())
-					Expect(res[1].Status).To(BeNil())
-				},
-			)
-		})
-
 		It("Should treat a missing key as a non-match", func(ctx SpecContext) {
 			grantOn(
 				ctx,

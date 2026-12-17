@@ -295,12 +295,8 @@ describe("Command.create", () => {
       return screen.getByText("Connect").querySelector("svg")?.style.color;
     };
 
-    it("should draw a third-party logo in its brand color", async () => {
-      expect(await renderIcon(<Icon.Logo.NI />)).toEqual("rgb(3, 181, 133)");
-    });
-
-    it("should draw a Synnax icon in the text color", async () => {
-      expect(await renderIcon(<Icon.Device />)).toEqual("");
+    it("should draw a third-party logo in the text color", async () => {
+      expect(await renderIcon(<Icon.Logo.NI />)).toEqual("");
     });
   });
 });

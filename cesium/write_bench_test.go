@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"sync"
 	"testing"
 
@@ -50,7 +51,7 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 		lw := openBenchWriter(b, db, keys)
 		stop = retryWrites(b, lw, keys)
 		defer func() {
-			if err := lw.Close(); err != nil {
+			if err := lw.Close(b.Context()); err != nil {
 				b.Error(err)
 			}
 		}()
@@ -71,7 +72,7 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 	}
 	b.StopTimer()
 	stop()
-	if err := w.Close(); err != nil {
+	if err := w.Close(b.Context()); err != nil {
 		b.Error(err)
 	}
 }
@@ -96,7 +97,7 @@ func openBenchDB(b *testing.B, mem bool, extra ...cesium.Option) *cesium.DB {
 	}
 	stop := testutil.GoRun(b.Context(), db.Run)
 	b.Cleanup(func() {
-		if err := errors.Join(stop(), db.Close()); err != nil {
+		if err := errors.Join(stop(), db.Close(context.Background())); err != nil {
 			b.Error(err)
 		}
 	})
@@ -188,7 +189,17 @@ func retryWrites(b *testing.B, w *cesium.Writer, keys []cesium.ChannelKey) func(
 // BenchmarkCommitDataOnly writes and commits benchFrameSamples samples per iteration
 // through a writer of a data channel alone, after an index writer writes and commits
 // their stamps.
-func BenchmarkCommitDataOnly(b *testing.B) {
+func BenchmarkCommitDataOnly(b *testing.B) { benchCommitDataOnly(b, 0) }
+
+// BenchmarkCommitDataOnlyAhead is BenchmarkCommitDataOnly with the data writer one
+// sample ahead of the index at each commit, so each commit stores all but the last
+// sample, and the next commit stores that sample.
+func BenchmarkCommitDataOnlyAhead(b *testing.B) { benchCommitDataOnly(b, 1) }
+
+// benchCommitDataOnly runs BenchmarkCommitDataOnly with the data writer ahead samples
+// ahead of the index at each commit.
+func benchCommitDataOnly(b *testing.B, ahead int) {
+	b.Helper()
 	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
 	createBenchChannels(b, db, keys)
@@ -208,6 +219,15 @@ func BenchmarkCommitDataOnly(b *testing.B) {
 	values := telem.NewSeries(make([]float32, benchFrameSamples))
 	stamps := make([]telem.TimeStamp, benchFrameSamples)
 	start := telem.SecondTS
+	if ahead > 0 {
+		if _, _, err := data.Write(
+			b.Context(),
+			telem.UnaryFrame(keys[1], telem.NewSeries(make([]float32, ahead))),
+			nil,
+		); err != nil {
+			b.Fatal(err)
+		}
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		for i := range stamps {
@@ -233,7 +253,7 @@ func BenchmarkCommitDataOnly(b *testing.B) {
 		start += benchFrameSamples
 	}
 	b.StopTimer()
-	if err := errors.Join(data.Close(), idx.Close()); err != nil {
+	if err := errors.Join(data.Close(b.Context()), idx.Close(b.Context())); err != nil {
 		b.Error(err)
 	}
 }

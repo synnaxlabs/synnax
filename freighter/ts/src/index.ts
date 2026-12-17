@@ -20,21 +20,27 @@ export {
   viaTLSProxy,
 } from "@/connector";
 export {
+  type CertificateProblem,
   EOF,
   FreighterError,
+  HTTPStatusError,
   Interrupted,
+  KeyExchangeRefused,
   NoTLS,
   ReceiveOverflow,
+  RequestTooLarge,
+  RequiresTLS,
   StreamClosed,
   Timeout,
   Unreachable,
   UntrustedCertificate,
+  type UntrustedCertificateOptions,
 } from "@/errors";
 export type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
-export { HTTPClient, type HTTPClientConfig } from "@/http";
+export { HTTPClient, type HTTPClientConfig, REQUEST_SIZE_LIMIT } from "@/http";
 export type { Context, Middleware, Next } from "@/middleware";
 export type { Stream, StreamClient } from "@/stream";
-export { type UnaryClient, unaryWithBreaker } from "@/unary";
+export { lost, type Replayable, type UnaryClient, unaryWithBreaker } from "@/unary";
 export type { WebsocketMessage } from "@/websocket";
 export {
   type FlowControl,

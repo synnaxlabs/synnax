@@ -7,7 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { BUILTINS } from "@/schematic/node/builtins";
+export {
+  ALIASES,
+  BUILTINS,
+  changeBuiltin,
+  flangeFaced,
+  frameOf,
+  labelInside,
+  mounted,
+  placeLabel,
+} from "@/schematic/node/builtins";
 export * from "@/schematic/node/common/border";
 export * from "@/schematic/node/common/control";
 export * from "@/schematic/node/common/custom";
@@ -25,5 +34,14 @@ export * from "@/schematic/node/group";
 export * from "@/schematic/node/groupBox";
 export * from "@/schematic/node/registry";
 export * from "@/schematic/node/spec";
+export { DimensionFields } from "@/schematic/node/symbol/DimensionFields";
+export {
+  type Dimension,
+  type DimensionKey,
+  dimensionsOf,
+} from "@/schematic/node/symbol/dimensions";
 export * from "@/schematic/node/Thumbnail";
+export * from "@/schematic/node/valves";
 export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";
+export { Tank } from "@/schematic/node/vessels/tank";
+export { vesselBox } from "@/schematic/node/vessels/tank/shape";

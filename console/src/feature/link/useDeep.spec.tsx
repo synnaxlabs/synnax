@@ -15,7 +15,11 @@ import {
   schematic,
   type Synnax as Client,
 } from "@synnaxlabs/client";
-import { createTestClient, testCoreAddress } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  TEST_CREDENTIALS,
+  testCoreAddress,
+} from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
@@ -129,25 +133,25 @@ const createCoreState = (): Session.Core.SliceState => ({
       key: CORE_KEY,
       name: "Local",
       ...testCoreAddress(),
-      username: "synnax",
-      password: "seldon",
+      ...TEST_CREDENTIALS,
       insecure: true,
+      cnsa2: false,
     },
     [OTHER_CORE_KEY]: {
       key: OTHER_CORE_KEY,
       name: "Other",
       ...testCoreAddress(),
-      username: "synnax",
-      password: "seldon",
+      ...TEST_CREDENTIALS,
       insecure: true,
+      cnsa2: false,
     },
     [THIRD_CORE_KEY]: {
       key: THIRD_CORE_KEY,
       name: "Third",
       ...testCoreAddress(),
-      username: "synnax",
-      password: "seldon",
+      ...TEST_CREDENTIALS,
       insecure: true,
+      cnsa2: false,
     },
   },
   order: [CORE_KEY, OTHER_CORE_KEY, THIRD_CORE_KEY],

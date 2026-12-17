@@ -79,7 +79,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		b.Reads, b.Writes = nil, nil
 		a.SetBase(b)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 		})).To(Succeed())
 		Expect(lists(ctx, key)()).To(Equal([2][]channel.Key{nil, nil}))
 	}
@@ -93,7 +93,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		}
 		a.SetBase(b)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 		})).To(Succeed())
 	}
 	// startCore opens a second Arc service over the stored Arcs and fills their lists,
@@ -109,8 +109,10 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
 			ImEx:             imex.NewService(),
+			Calculation:      calculationSvc,
 			TaskSyncDebounce: debounce,
 		}))
+		StartRun(started.Run)
 		Expect(started.FillLists(ctx)).To(Succeed())
 	}
 	graphBase := func(name string, source, sink channel.Key) arc.Base {
@@ -310,7 +312,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		seq := newChannel(ctx, "kb_mseq")
 		m := newModule(textBase("kb_mod_seq", `
 export func f() {t u8} f64 { return kb_in }
-export sequence s { stage a { 1.0 -> kb_mseq } }
+export sequence s() { stage a { 1.0 -> kb_mseq } }
 `))
 		Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &m) })).
 			To(Succeed())
@@ -336,8 +338,8 @@ export sequence s { stage a { 1.0 -> kb_mseq } }
 import kb_mod_f
 
 kb_trig -> kb_mod_f.f() -> kb_fn
-kb_trig == 1 => s
-sequence s { stage a { 2.0 -> kb_seq_out } }
+kb_trig == 1 => s()
+sequence s() { stage a { 2.0 -> kb_seq_out } }
 `)).Base().Key
 		sorted := func(chs ...channel.Channel) []channel.Key {
 			keys := make([]channel.Key, len(chs))

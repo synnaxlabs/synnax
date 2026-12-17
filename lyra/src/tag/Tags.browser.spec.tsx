@@ -402,7 +402,17 @@ const renderGroup = (labels: string[], noun?: Tag.TagsProps["noun"]): ReactEleme
   </div>
 );
 
-// Two groups of one list: one with every label, one with the first three.
+// A step fits its groups in the frame after they first lay out, and again in the frame
+// after the fonts that layout asked for load. A runner can stall for seconds, so a spec
+// waits for these frames, not for a time.
+const fit = async (): Promise<void> => {
+  await scheduler.nextFrame();
+  await scheduler.nextFrame();
+  await document.fonts.ready;
+  await scheduler.nextFrame();
+};
+
+// Two groups of one list, fitted: one with every label, one with the first three.
 const renderStepped = async (width: number): Promise<HTMLElement[]> => {
   const { container } = await renderThemed(
     <div data-testid="list" style={{ width: `${width}px` }}>
@@ -412,6 +422,7 @@ const renderStepped = async (width: number): Promise<HTMLElement[]> => {
       </Tag.StepProvider>
     </div>,
   );
+  await fit();
   return Array.from(container.querySelectorAll<HTMLElement>("[data-testid=group]"));
 };
 
@@ -424,7 +435,7 @@ const box = (el: Element): string => {
 describe("Stepped tags", () => {
   it("should show every tag at full width when the list has room", async () => {
     const [all, three] = await renderStepped(1000);
-    await expect.poll(() => fitted(all)).toBe(true);
+    expect(fitted(all)).toBe(true);
     expect(stacked(all)).toBe(false);
     expect(named(all)).toEqual(LABELS);
     expect(named(three)).toEqual(LABELS.slice(0, 3));
@@ -433,7 +444,7 @@ describe("Stepped tags", () => {
 
   it("should show one step in every group, and count the rest", async () => {
     const [all, three] = await renderStepped(260);
-    await expect.poll(() => count(all)).not.toBeNull();
+    expect(count(all)).not.toBeNull();
     const step = named(all).length;
     expect(step).toBeGreaterThan(0);
     expect(count(all)).toBe(`+${LABELS.length - step}`);
@@ -442,21 +453,21 @@ describe("Stepped tags", () => {
 
   it("should show the first hidden tags as dots in the count", async () => {
     const [all] = await renderStepped(260);
-    await expect.poll(() => count(all)).not.toBeNull();
+    expect(count(all)).not.toBeNull();
     const step = named(all).length;
     expect(dots(all)).toEqual(LABELS.slice(step, step + 3));
   });
 
   it("should stack only the groups that do not fit at full width", async () => {
     const [all, three] = await renderStepped(330);
-    await expect.poll(() => stacked(all)).toBe(true);
+    expect(stacked(all)).toBe(true);
     expect(named(three)).toEqual(LABELS.slice(0, 3));
     expect(stacked(three)).toBe(false);
   });
 
   it("should lift a hovered stacked tag without moving the others", async () => {
     const [all] = await renderStepped(330);
-    await expect.poll(() => stacked(all)).toBe(true);
+    expect(stacked(all)).toBe(true);
     const [first, ...rest] = visible(all);
     const others = (): string[] =>
       [...rest, all.querySelector(`.${CSS.BE("tags", "more")}`)!].map(box);
@@ -477,7 +488,7 @@ describe("Stepped tags", () => {
 
   it("should show the first tags as dots and the total when no tag fits", async () => {
     const [all] = await renderStepped(150);
-    await expect.poll(() => count(all)).toBe(`${LABELS.length} labels`);
+    expect(count(all)).toBe(`${LABELS.length} labels`);
     expect(getComputedStyle(all.querySelector(`.${CSS.B("tags")}`)!).visibility).toBe(
       "visible",
     );
@@ -492,7 +503,8 @@ describe("Stepped tags", () => {
       </div>,
     );
     const all = container.querySelector<HTMLElement>("[data-testid=group]")!;
-    await expect.poll(() => count(all)).toBe(`+${LABELS.length}`);
+    await fit();
+    expect(count(all)).toBe(`+${LABELS.length}`);
     expect(dots(all)).toEqual(LABELS.slice(0, 3));
   });
 
@@ -511,9 +523,11 @@ describe("Stepped tags", () => {
       Array.from(container.querySelectorAll<HTMLElement>("[data-testid=group]")).at(
         -1,
       )!;
-    await expect.poll(() => count(last())).not.toBeNull();
+    await fit();
+    expect(count(last())).not.toBeNull();
     await rerender(list([["Pass"]]));
-    await expect.poll(() => named(last())).toEqual(["Pass"]);
+    await fit();
+    expect(named(last())).toEqual(["Pass"]);
     expect(count(last())).toBeNull();
   });
 
@@ -527,7 +541,8 @@ describe("Stepped tags", () => {
       </div>,
     );
     const all = container.querySelector<HTMLElement>("[data-testid=group]")!;
-    await expect.poll(() => stacked(all)).toBe(true);
+    await fit();
+    expect(stacked(all)).toBe(true);
     const [first] = visible(all);
     await userEvent.hover(first);
     await expect.poll(() => first.hasAttribute("data-lifted")).toBe(true);
@@ -539,7 +554,7 @@ describe("Stepped tags", () => {
 
   it("should show the first tags as dots and a count when the total does not fit", async () => {
     const [all] = await renderStepped(110);
-    await expect.poll(() => count(all)).toBe(`+${LABELS.length}`);
+    expect(count(all)).toBe(`+${LABELS.length}`);
     expect(named(all)).toEqual([]);
     expect(dots(all)).toEqual(LABELS.slice(0, 3));
     expect(overflows(all)).toBe(false);
@@ -549,7 +564,7 @@ describe("Stepped tags", () => {
     const [all] = await renderStepped(60);
     const tags = all.querySelector<HTMLElement>(`.${CSS.B("tags")}`)!;
     const more = all.querySelector<HTMLElement>(`.${CSS.BE("tags", "more")}`)!;
-    await expect.poll(() => getComputedStyle(more).visibility).toBe("hidden");
+    expect(getComputedStyle(more).visibility).toBe("hidden");
     expect(visible(all).every((t) => getComputedStyle(t).visibility === "hidden")).toBe(
       true,
     );
@@ -558,7 +573,7 @@ describe("Stepped tags", () => {
 
   it("should keep a pressed group on the shared step", async () => {
     const [all, three] = await renderStepped(150);
-    await expect.poll(() => count(all)).toBe(`${LABELS.length} labels`);
+    expect(count(all)).toBe(`${LABELS.length} labels`);
     // A press renders the group with a new class name, as a dialog trigger does.
     const tags = all.querySelector<HTMLElement>(`.${CSS.B("tags")}`)!;
     await userEvent.click(tags);

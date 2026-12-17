@@ -65,15 +65,15 @@ var _ = Describe("Check: the errors of a writer", func() {
 			_, _, err := w.Commit(ctx, nil)
 			return err
 		}),
-		Entry("Sync", func(_ context.Context, w *cesium.Writer) error {
-			return w.Sync()
+		Entry("Sync", func(ctx context.Context, w *cesium.Writer) error {
+			return w.Sync(ctx)
 		}),
 		Entry("EndDomain", func(ctx context.Context, w *cesium.Writer) error {
 			_, err := w.EndDomain(ctx, nil)
 			return err
 		}),
-		Entry("Close", func(_ context.Context, w *cesium.Writer) error {
-			return w.Close()
+		Entry("Close", func(ctx context.Context, w *cesium.Writer) error {
+			return w.Close(ctx)
 		}),
 	}
 	DescribeTable("Should return the error that broke the writer",
@@ -81,7 +81,7 @@ var _ = Describe("Check: the errors of a writer", func() {
 			w := open(ctx)
 			err := breakWriter(ctx, w)
 			Expect(call(ctx, w)).To(MatchError(err))
-			Expect(w.Close()).To(MatchError(err))
+			Expect(w.Close(ctx)).To(MatchError(err))
 		},
 		calls,
 	)
@@ -89,7 +89,7 @@ var _ = Describe("Check: the errors of a writer", func() {
 		func(ctx SpecContext, call func(context.Context, *cesium.Writer) error) {
 			w := open(ctx)
 			err := breakWriter(ctx, w)
-			Expect(w.Close()).To(MatchError(err))
+			Expect(w.Close(ctx)).To(MatchError(err))
 			Expect(call(ctx, w)).To(MatchError(err))
 		},
 		calls,

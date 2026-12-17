@@ -7,14 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Context } from "@synnaxlabs/freighter";
-import { url } from "@synnaxlabs/x";
+import { type Connector, type Context, defaultConnector } from "@synnaxlabs/freighter";
+import { id, url } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { auth } from "@/auth";
 import { MissingCredentialsError, SessionEndedError } from "@/index";
-import { TEST_CREDENTIALS, testClientParams } from "@/testutil";
+import {
+  createEmptyRole,
+  createTestAuthClient,
+  createTestClient,
+  createTestUser,
+  TEST_CREDENTIALS,
+  testClientParams,
+} from "@/testutil";
 import { Transport } from "@/transport";
+import { user } from "@/user";
 
 const DUMMY_CTX: Context = {
   target: "test",
@@ -23,14 +31,39 @@ const DUMMY_CTX: Context = {
   params: {},
 };
 
-const createTransport = () =>
+const createTransport = (connector?: Connector) =>
   new Transport({
     url: new url.URL({
       host: testClientParams().host,
       port: Number(testClientParams().port),
     }),
     insecure: true,
+    connector,
   });
+
+// Node's fetch keeps no cookies, so this jar keeps them as a browser does.
+const createCookieJar = () => {
+  const cookies = new Map<string, string>();
+  const connector: Connector = {
+    fetch: async (target, init) => {
+      const headers = { ...init.headers };
+      if (cookies.size > 0)
+        headers.Cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+      const res = await fetch(target, { ...init, headers });
+      for (const header of res.headers.getSetCookie()) {
+        const pair = header.split(";")[0];
+        const eq = pair.indexOf("=");
+        const name = pair.slice(0, eq);
+        const value = pair.slice(eq + 1);
+        if (value === "") cookies.delete(name);
+        else cookies.set(name, value);
+      }
+      return res;
+    },
+    dial: defaultConnector().dial,
+  };
+  return { cookies, connector };
+};
 
 const makeClient = () => {
   const transport = createTransport();
@@ -96,5 +129,57 @@ describe("auth cookie sessions", () => {
     expect(onFailure).toHaveBeenCalledOnce();
     expect(MissingCredentialsError.matches(onFailure.mock.calls[0][0])).toBe(true);
     await owner.logOut();
+  });
+
+  it("should end the session of a password change that answers late", async () => {
+    const admin = createTestClient();
+    const { key: role } = await createEmptyRole(admin);
+    const createUser = async () =>
+      await createTestUser(admin, {
+        role,
+        username: `cookie-password-${id.create()}`,
+        password: "old",
+      });
+    const first = await createUser();
+    const second = await createUser();
+    const { cookies, connector } = createCookieJar();
+    const transport = createTransport(connector);
+    const client = new auth.Client(transport.unary, {
+      credentials: { username: first.username, password: "old" },
+      cookie: true,
+    });
+    transport.use(client.middleware());
+    const responded = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    transport.use(async (ctx, next) => {
+      if (!ctx.target.endsWith("/auth/password/set")) return await next(ctx);
+      try {
+        return await next(ctx);
+      } finally {
+        responded.resolve();
+        await released.promise;
+      }
+    });
+    await client.sessions.retrieve();
+    const before = [...cookies.values()];
+    expect(before).toHaveLength(1);
+    const change = client.passwords.set({ password: "new", currentPassword: "old" });
+    await responded.promise;
+    // the late answer already replaced the cookie, as a browser would
+    expect([...cookies.values()]).toHaveLength(1);
+    expect([...cookies.values()]).not.toEqual(before);
+    client.setCredentials({ username: second.username, password: "old" });
+    released.resolve();
+    await change;
+    expect(cookies.size).toBe(0);
+    const observer = createTestAuthClient({
+      credentials: { username: first.username, password: "new" },
+    });
+    const sessions = await observer.sessions.retrieve();
+    expect(sessions.map((s) => s.key)).toEqual([observer.session?.key]);
+    await client.sessions.retrieve();
+    expect(client.subject?.key).toEqual(user.resourceID(second.user.key).key);
+    await client.logOut();
+    await observer.logOut();
   });
 });

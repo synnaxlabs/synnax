@@ -11,8 +11,6 @@ package bus_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -36,53 +34,27 @@ var _ = Describe("Signals", Ordered, func() {
 
 	newBus := func() bus.Bus {
 		return bus.Bus{
-			Rack:      env.Rack.EmbeddedKey,
-			Name:      "Engine bus",
-			Backend:   bus.BackendSocketcan,
-			Interface: "can0",
-			Bitrate:   500000,
+			Rack:    env.Rack.EmbeddedKey,
+			Name:    "Engine bus",
+			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
+			Bitrate: 500000,
 		}
 	}
 
-	It("Should publish bus sets and deletes", func(ctx SpecContext) {
-		sets := env.OpenStreamer(ctx, "sy_can_bus_set")
-		deletes := env.OpenStreamer(ctx, "sy_can_bus_delete")
-		d := newBus()
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(d.Key))
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, d.Key)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
-			To(ContainElement(d.Key))
-	})
-
-	It("Should publish create and dispatched actions with their dispatch key", func(
-		ctx SpecContext,
-	) {
-		d := newBus()
-		acts := env.OpenStreamer(ctx, "sy_can_bus_action_set")
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, d.Key)
-			})).To(Succeed())
-		})
-		svctestutil.ExpectDispatchedActions(acts, d.Key, func(name string) error {
-			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
-					ctx,
-					d.Key,
-					bus.NewSetAction(bus.SetPayload{
-						Path:  []string{"name"},
-						Value: name,
-					}),
-				)
-			})
-		})
-	})
+	svctestutil.ItPublishesEntries(
+		"bus",
+		func() svctestutil.Entries[bus.Bus, bus.Action, bus.Writer] {
+			return svctestutil.Entries[bus.Bus, bus.Action, bus.Writer]{
+				Signals:   env,
+				Channel:   "sy_can_bus",
+				NewWriter: svc.NewWriter,
+				New:       newBus,
+				SetName: func(name string) bus.Action {
+					return bus.NewSetAction(
+						bus.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
 })

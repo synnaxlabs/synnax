@@ -12,6 +12,7 @@ package channel
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"uuid"
@@ -61,7 +62,7 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	}
 	if err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		if err := s.pendingDrops.NewDelete().
-			Where(gorp.MatchKeys[uuid.UUID, PendingDrop](d.Key)).
+			Where(gorp.MatchKeys[uuid.UUID, *PendingDrop](d.Key)).
 			Exec(ctx, tx); err != nil {
 			return err
 		}
@@ -72,13 +73,13 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 }
 
 // checkStorage drops the storage of each pending drop left, then raises the key
-// counters above each key that storage holds, so no new channel takes one. It raises a
-// warning status that names the data with no channel record, or clears it. It runs
-// before any writer opens or create runs.
-func (s *Service) checkStorage(ctx context.Context) error {
+// counters above each key that storage holds and each key in recorded, the keys of the
+// channel table, so no new channel or clock takes one. It raises a warning status that
+// names the data with no channel record, or clears it. It runs before any writer opens
+// or create runs.
+func (s *Service) checkStorage(ctx context.Context, recorded Keys) error {
 	var pending []PendingDrop
-	if err := s.pendingDrops.NewRetrieve().
-		Entries(&pending).
+	if err := gorp.BindValues(s.pendingDrops.NewRetrieve(), &pending).
 		Exec(ctx, s.db); err != nil {
 		return err
 	}
@@ -89,9 +90,9 @@ func (s *Service) checkStorage(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	keys := make(Keys, len(stored))
-	for i, k := range stored {
-		keys[i] = Key(k.Key)
+	keys := slices.Grow(recorded, len(stored))
+	for _, k := range stored {
+		keys = append(keys, Key(k.Key))
 	}
 	if err = s.cfg.Channel.Reserve(ctx, keys); err != nil {
 		return err

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apischematic "github.com/synnaxlabs/synnax/pkg/api/schematic"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -31,7 +32,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -60,6 +60,58 @@ func createSchematic(ctx context.Context, name string) schematic.Schematic {
 
 var _ = Describe("Service", func() {
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var (
+				u   user.User
+				key string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = author
+				schematics := resource.ID{Type: resource.TypeSchematic}
+				grantOn(ctx, u.ResourceID(), access.ActionCreate, schematics)
+				grantOn(ctx, u.ResourceID(), access.ActionRetrieve, schematics)
+				grantUpdateOn(ctx, u.ResourceID(), project.ResourceID(proj.Key))
+				key = uuid.New().String()
+			})
+			send := func(ctx context.Context, name string) (apischematic.CreateResponse, error) {
+				return create(
+					KeyedCtx(AuthedCtx(ctx, u), key),
+					apischematic.CreateRequest{
+						Schematics: []schematic.Schematic{
+							{Name: name, Project: &proj.Key},
+						},
+					},
+				)
+			}
+
+			It("Should return the same schematic for a retry", func(ctx SpecContext) {
+				first := MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.Schematics).To(HaveLen(1))
+				Expect(second.Schematics[0].Key).To(Equal(first.Schematics[0].Key))
+				Expect(second.Schematics[0].Name).To(Equal(key))
+			})
+
+			It("Should return a not found error for a deleted schematic", func(
+				ctx SpecContext,
+			) {
+				first := MustSucceed(send(ctx, key))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return schematicSvc.NewWriter(tx).
+						Delete(ctx, first.Schematics[0].Key)
+				})).To(Succeed())
+				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(
+					send(ctx, "other"),
+				).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+		})
+
 		It("Should stamp the dispatch key onto the create broadcast", func(
 			ctx SpecContext,
 		) {
@@ -262,12 +314,9 @@ var _ = Describe("Service", func() {
 											},
 											Config: schematic.EdgeConfig{
 												Variant: schematic.PipeEdgeConfig{
-													SegmentedEdgeConfig: schematic.SegmentedEdgeConfig{
-														StrokeWidth: 2,
-														Label: schematic.EdgeLabel{
-															Level: text.LevelSmall,
-														},
-													},
+													SegmentedEdgeConfig: defaults.Fill(
+														schematic.SegmentedEdgeConfig{},
+													),
 												},
 											},
 										}},

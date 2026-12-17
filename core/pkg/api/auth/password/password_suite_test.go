@@ -13,7 +13,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -123,14 +122,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	})
 })
 
+// configuredRoot is the root username of the test Core, which no user holds.
+const configuredRoot = "configured-root"
+
 func newService(svc *auth.Service) *apipassword.Service {
 	GinkgoHelper()
 	return MustSucceed(apipassword.NewService(apipassword.ServiceConfig{
-		DB:       db,
-		Auth:     svc,
-		Password: passwordSvc,
-		User:     userSvc,
-		RBAC:     rbacSvc,
+		DB:           db,
+		Auth:         svc,
+		Password:     passwordSvc,
+		User:         userSvc,
+		RBAC:         rbacSvc,
+		RootUsername: configuredRoot,
 	}))
 }
 
@@ -148,7 +151,7 @@ func authed(ctx context.Context, token string) freighter.Context {
 	GinkgoHelper()
 	fctx := requestCtx(ctx)
 	fctx.Variant = freighter.VariantUnary
-	fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
+	fctx.Set("Authorization", "Bearer "+token)
 	var seen freighter.Context
 	MustSucceed(apiauth.Middleware(authSvc).Exec(fctx, freighter.FinalizerFunc(
 		func(c freighter.Context) (freighter.Context, error) {

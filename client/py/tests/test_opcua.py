@@ -32,105 +32,6 @@ def opc_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.opcua.server.
 
 
 @pytest.mark.opcua
-class TestOPCDevice:
-    def test_certificate_properties(self) -> None:
-        """Should write the keys of the certificates that the Driver reads."""
-        client_key = uuid4()
-        server_key = uuid4()
-        dev = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-            security_mode="SignAndEncrypt",
-            security_policy="Basic256Sha256",
-            client_certificate=client_key,
-            server_certificate=server_key,
-            certificate_validation_disabled=True,
-        )
-        assert dev.properties["version"] == "2.0.0"
-        assert dev.properties["connection"] == {
-            "endpoint": "opc.tcp://localhost:4840",
-            "security_mode": "SignAndEncrypt",
-            "security_policy": "Basic256Sha256",
-            "certificate_validation_disabled": True,
-            "client_timeout_ms": 5_000,
-            "secure_channel_lifetime_ms": 600_000,
-            "session_timeout_ms": 1_200_000,
-            "client_certificate": str(client_key),
-            "server_certificate": str(server_key),
-        }
-
-    def test_timeout_properties(self) -> None:
-        """Should write the timeouts that the Driver reads."""
-        dev = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-            client_timeout_ms=2_000,
-            secure_channel_lifetime_ms=60_000,
-            session_timeout_ms=120_000,
-        )
-        connection = dev.properties["connection"]
-        assert isinstance(connection, dict)
-        assert connection["client_timeout_ms"] == 2_000
-        assert connection["secure_channel_lifetime_ms"] == 60_000
-        assert connection["session_timeout_ms"] == 120_000
-
-    def test_password_properties(self) -> None:
-        """Should write the key of the password secret, and no password when none."""
-        key = uuid4()
-        dev = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-            username="operator",
-            password=key,
-        )
-        connection = dev.properties["connection"]
-        assert isinstance(connection, dict)
-        assert connection["username"] == "operator"
-        assert connection["password"] == str(key)
-        anonymous = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-        )
-        connection = anonymous.properties["connection"]
-        assert isinstance(connection, dict)
-        assert "password" not in connection
-
-    def test_plain_text_password(self) -> None:
-        """Should refuse a password that is not the key of a secret."""
-        plain: Any = "hunter2"
-        with pytest.raises(TypeError, match="password must be the key of a secret"):
-            sy.opcua.Device(
-                name="Test Device",
-                location="Test Location",
-                rack=1,
-                endpoint="opc.tcp://localhost:4840",
-                password=plain,
-            )
-
-    def test_certificate_path(self) -> None:
-        """Should refuse a certificate that is not the key of a certificate."""
-        path: Any = "/pki/own/certs/client.der"
-        with pytest.raises(
-            TypeError, match="client_certificate must be the key of a certificate"
-        ):
-            sy.opcua.Device(
-                name="Test Device",
-                location="Test Location",
-                rack=1,
-                endpoint="opc.tcp://localhost:4840",
-                client_certificate=path,
-            )
-
-
-@pytest.mark.opcua
 class TestOPCReadTask:
     @pytest.mark.parametrize(
         "test_data",
@@ -245,6 +146,27 @@ class TestOPCReadTask:
         with pytest.raises(ValidationError, match="sample_rate"):
             sy.opcua.ReadConfig(device=uuid4(), sample_rate=sy.Rate(0))
 
+    def test_read_config_bounds_samples_per_read(self) -> None:
+        """Should refuse a read that holds more than 100,000,000 samples, except
+        while the stream rate is 0."""
+
+        def config(stream_rate: float) -> sy.opcua.ReadConfig:
+            return sy.opcua.ReadConfig.model_validate(
+                {
+                    "sample_rate": 1e9,
+                    "stream_rate": stream_rate,
+                    "channels": [
+                        {"key": "a", "node_id": "ns=2;i=1"},
+                        {"key": "b", "node_id": "ns=2;i=2", "disabled": True},
+                    ],
+                }
+            )
+
+        with pytest.raises(ValidationError, match="sample_rate: must be at most"):
+            config(9.9)
+        assert config(10).stream_rate == sy.Rate(10)
+        assert config(0).stream_rate == sy.Rate(0)
+
     def test_array_sampling_rejects_zero_size(self) -> None:
         """Should reject an array size of 0."""
         with pytest.raises(ValidationError):
@@ -352,6 +274,34 @@ class TestOPCReadTask:
         server = client.opcua.servers.retrieve(key=opc_server)
         assert [r.channel for r in server.reads] == [replaced.key]
         assert [u.channel for u in server.unresolved] == [double.key]
+
+    def test_configure_rebinds_a_channel_from_a_stale_server(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should move the binding of a channel to the node of a configure that read
+        the server before another configure bound the channel."""
+        _, ch = create_indexed(client, sy.DataType.FLOAT32)
+        stale = client.opcua.servers.retrieve(key=opc_server)
+
+        def read_task(node: str) -> sy.opcua.ReadTask:
+            return sy.opcua.ReadTask(
+                name="test-task",
+                device=opc_server,
+                channels=[sy.opcua.ReadChannel(node_id=node, channel=ch.key)],
+            )
+
+        client.tasks.configure(read_task("ns=2;s=A"))
+        monkeypatch.setattr(sy.opcua.server.Client, "retrieve", lambda *_, **__: stale)
+        client.tasks.configure(read_task("nsu=urn:test;s=B"))
+        monkeypatch.undo()
+        server = client.opcua.servers.retrieve(key=opc_server)
+        assert [(r.channel, r.node) for r in server.reads] == [
+            (ch.key, "nsu=urn:test;s=B")
+        ]
+        assert server.unresolved == []
 
     def test_configure_rebinds_a_changed_field(
         self,
@@ -508,7 +458,6 @@ class TestOPCWriteTask:
                 ),
             ],
         )
-        # Both channels should be in the config (enabled and disabled)
         assert len(task.config.channels) == 2
         assert task.config.channels[0].disabled is False
         assert task.config.channels[1].disabled is True
@@ -561,7 +510,6 @@ class TestOPCWriteTask:
             ],
         )
 
-        # Create task in database
         task_targets.attach(original_task.config)
         created_task = client.tasks.create(
             rack=task_targets.rack,
@@ -570,7 +518,6 @@ class TestOPCWriteTask:
             config=original_task.config,
         )
 
-        # Deserialize from database
         retrieved_task = sy.opcua.WriteTask(created_task)
 
         assert retrieved_task.config.device == original_task.config.device

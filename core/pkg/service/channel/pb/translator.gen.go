@@ -20,81 +20,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// OperationToPB converts Operation to Operation.
-func OperationToPB(r channel.Operation) (*Operation, error) {
-	typeVal, err := OperationTypeToPB(r.Type)
-	if err != nil {
-		return nil, err
-	}
-	pb := &Operation{
-		ResetChannel: uint32(r.ResetChannel),
-		Duration:     int64(r.Duration),
-		Type:         typeVal,
-	}
-	return pb, nil
-}
-
-// OperationFromPB converts Operation to Operation.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func OperationFromPB(pb *Operation) (channel.Operation, error) {
-	var r channel.Operation
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	r.Type, err = OperationTypeFromPB(pb.Type)
-	if err != nil {
-		return channel.Operation{}, err
-	}
-	r.ResetChannel = channel.Key(pb.ResetChannel)
-	r.Duration = telem.TimeSpan(pb.Duration)
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// OperationsToPB converts a slice of Operation to Operation.
-func OperationsToPB(rs []channel.Operation) ([]*Operation, error) {
-	result := make([]*Operation, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = OperationToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// OperationsFromPB converts a slice of Operation to Operation.
-func OperationsFromPB(pbs []*Operation) ([]channel.Operation, error) {
-	result := make([]channel.Operation, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = OperationFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
 // ChannelToPB converts Channel to Channel.
 func ChannelToPB(r channel.Channel) (*Channel, error) {
 	concurrencyVal, err := controlpb.ConcurrencyToPB(r.Concurrency)
-	if err != nil {
-		return nil, err
-	}
-	operationsVal, err := OperationsToPB(r.Operations)
 	if err != nil {
 		return nil, err
 	}
@@ -105,11 +39,9 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		LocalKey:    uint32(r.LocalKey),
 		LocalIndex:  uint32(r.LocalIndex),
 		Virtual:     r.Virtual,
-		Expression:  r.Expression,
 		Description: r.Description,
 		Leaseholder: uint32(r.Leaseholder),
 		Concurrency: concurrencyVal,
-		Operations:  operationsVal,
 	}
 	if r.Group != nil {
 		v := r.Group.String()
@@ -137,17 +69,12 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	if err != nil {
 		return channel.Channel{}, err
 	}
-	r.Operations, err = OperationsFromPB(pb.Operations)
-	if err != nil {
-		return channel.Channel{}, err
-	}
 	r.Name = pb.Name
 	r.DataType = telem.DataType(pb.DataType)
 	r.IsIndex = pb.IsIndex
 	r.LocalKey = channel.LocalKey(pb.LocalKey)
 	r.LocalIndex = channel.LocalKey(pb.LocalIndex)
 	r.Virtual = pb.Virtual
-	r.Expression = pb.Expression
 	r.Description = pb.Description
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
@@ -551,8 +478,21 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	if r.Groups != nil {
 		pb.Groups = &GroupKeyList{Values: lo.Map(r.Groups, func(u group.Key, _ int) string { return uuid.UUID(u).String() })}
 	}
+	if r.Within != nil {
+		pb.Within = &GroupKeyList{Values: lo.Map(r.Within, func(u group.Key, _ int) string { return uuid.UUID(u).String() })}
+	}
 	if r.Grouped != nil {
 		pb.Grouped = r.Grouped
+	}
+	if r.Calculated != nil {
+		pb.Calculated = r.Calculated
+	}
+	if r.Used != nil {
+		var err error
+		pb.Used, err = filterpb.BoolToPB(*r.Used)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return pb, nil
 }
@@ -653,8 +593,35 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 		}
 		r.Groups = xpb.ListValues(vals)
 	}
+	if pb.Within != nil {
+		vals, err := func() ([]group.Key, error) {
+			result := make([]group.Key, len(pb.Within.Values))
+			for i, s := range pb.Within.Values {
+				parsed, err := uuid.Parse(s)
+				if err != nil {
+					return nil, err
+				}
+				result[i] = group.Key(parsed)
+			}
+			return result, nil
+		}()
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Within = xpb.ListValues(vals)
+	}
 	if pb.Grouped != nil {
 		r.Grouped = pb.Grouped
+	}
+	if pb.Calculated != nil {
+		r.Calculated = pb.Calculated
+	}
+	if pb.Used != nil {
+		val, err := filterpb.BoolFromPB(pb.Used)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Used = &val
 	}
 	return r, nil
 }
@@ -683,40 +650,4 @@ func WheresFromPB(pbs []*Where) ([]channel.Where, error) {
 		}
 	}
 	return result, nil
-}
-
-// OperationTypeToPB converts channel.OperationType to OperationType.
-func OperationTypeToPB(v channel.OperationType) (OperationType, error) {
-	switch v {
-	case channel.OperationTypeMin:
-		return OperationType_OPERATION_TYPE_MIN, nil
-	case channel.OperationTypeMax:
-		return OperationType_OPERATION_TYPE_MAX, nil
-	case channel.OperationTypeAvg:
-		return OperationType_OPERATION_TYPE_AVG, nil
-	case channel.OperationTypeNone:
-		return OperationType_OPERATION_TYPE_NONE, nil
-	case channel.OperationTypeDerivative:
-		return OperationType_OPERATION_TYPE_DERIVATIVE, nil
-	default:
-		return 0, errors.Newf("unrecognized channel.OperationType value: %v", v)
-	}
-}
-
-// OperationTypeFromPB converts OperationType to channel.OperationType.
-func OperationTypeFromPB(v OperationType) (channel.OperationType, error) {
-	switch v {
-	case OperationType_OPERATION_TYPE_MIN:
-		return channel.OperationTypeMin, nil
-	case OperationType_OPERATION_TYPE_MAX:
-		return channel.OperationTypeMax, nil
-	case OperationType_OPERATION_TYPE_AVG:
-		return channel.OperationTypeAvg, nil
-	case OperationType_OPERATION_TYPE_NONE:
-		return channel.OperationTypeNone, nil
-	case OperationType_OPERATION_TYPE_DERIVATIVE:
-		return channel.OperationTypeDerivative, nil
-	default:
-		return channel.OperationType(""), errors.Newf("unrecognized OperationType value: %v", v)
-	}
 }

@@ -207,18 +207,31 @@ var _ = Describe("Literal Parser", func() {
 
 	Describe("Unit literals", func() {
 		Context("With no target type", func() {
-			DescribeTable("Should keep the number as written",
-				func(text string, expected any, kind types.Kind) {
+			DescribeTable(
+				"Should keep the number as written",
+				func(text string, expected any, kind types.Kind, unit string) {
 					parsed := MustSucceed(literal.Parse(getLiteral(text), types.Type{}))
 					Expect(parsed.Value).To(Equal(expected))
 					Expect(parsed.Type.Kind).To(Equal(kind))
-					Expect(parsed.Type.Unit).ToNot(BeNil())
+					Expect(parsed.Type.Unit).To(HaveValue(HaveField("Name", unit)))
 				},
-				Entry("an integer duration", "10s", telem.TimeSpan(10), types.KindI64),
-				Entry("an integer mass", "100kg", int64(100), types.KindI64),
-				Entry("an integer pressure", "100psi", int64(100), types.KindI64),
-				Entry("a float length", "5.0km", 5.0, types.KindF64),
-				Entry("a float mass", "100.5kg", 100.5, types.KindF64),
+				Entry(
+					"an integer duration",
+					"10s",
+					telem.TimeSpan(10),
+					types.KindI64,
+					"s",
+				),
+				Entry("an integer mass", "100kg", int64(100), types.KindI64, "kg"),
+				Entry(
+					"an integer pressure",
+					"100psi",
+					int64(100),
+					types.KindI64,
+					"psi",
+				),
+				Entry("a float length", "5.0km", 5.0, types.KindF64, "km"),
+				Entry("a float mass", "100.5kg", 100.5, types.KindF64, "kg"),
 			)
 		})
 
@@ -245,6 +258,40 @@ var _ = Describe("Literal Parser", func() {
 				// 1us = 1 * (1e-6 / 1e-9) = 1000 ns
 				Expect(parsed.Value).To(Equal(telem.Microsecond))
 				Expect(parsed.Type.Kind).To(Equal(types.KindI64))
+			})
+
+			DescribeTable("Should keep each digit of an integer above 2^53",
+				func(text string, target types.Type, expected any) {
+					parsed := MustSucceed(literal.Parse(getLiteral(text), target))
+					Expect(parsed.Value).To(Equal(expected))
+				},
+				Entry("a duration in the same unit",
+					"1765432100123456789ns",
+					types.TimeSpan(),
+					telem.TimeSpan(1765432100123456789),
+				),
+				Entry("a duration that a whole factor scales",
+					"9007199254740993us",
+					types.TimeSpan(),
+					telem.TimeSpan(9007199254740993000),
+				),
+				Entry("a duration with no target",
+					"1765432100123456789ns",
+					types.Type{},
+					telem.TimeSpan(1765432100123456789),
+				),
+				Entry("an unsigned integer",
+					"9007199254740993khz",
+					types.U64(),
+					uint64(9007199254740993),
+				),
+			)
+
+			It("Should keep each digit of a negated integer above 2^53", func() {
+				expr := MustSucceed(parser.ParseExpression("-1765432100123456789ns"))
+				Expect(
+					MustSucceed(literal.ParseConst(expr, types.TimeSpan())).Value,
+				).To(Equal(telem.TimeSpan(-1765432100123456789)))
 			})
 		})
 
@@ -933,6 +980,7 @@ var _ = Describe("Literal Parser", func() {
 var _ = Describe("Convert", func() {
 	var (
 		ns  = &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
+		us  = &types.Unit{Dimensions: types.DimTime, Scale: 1e3, Name: "us"}
 		ms  = &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
 		s   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 		hz  = &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
@@ -1047,18 +1095,59 @@ var _ = Describe("Convert", func() {
 	)
 
 	It("Should reject a time above i64 as an i64", func() {
-		Expect(literal.Convert(math.MaxUint64, ns, in(types.I64(), ns))).Error().
+		Expect(
+			literal.Convert(float64(math.MaxUint64), ns, in(types.I64(), ns)),
+		).Error().
 			To(MatchError(ContainSubstring("out of range for i64")))
 	})
 
 	It("Should reject a unit of another dimension", func() {
-		Expect(literal.Convert(1, s, in(types.I64(), pa))).Error().
+		Expect(literal.Convert(1.0, s, in(types.I64(), pa))).Error().
 			To(MatchError(units.ErrIncompatibleDimensions))
 	})
 
 	It("Should reject a time span that goes to a rate", func() {
-		Expect(literal.Convert(1, s, in(types.I64(), hz))).Error().
+		Expect(literal.Convert(1.0, s, in(types.I64(), hz))).Error().
 			To(MatchError(units.ErrIncompatibleDimensions))
+	})
+
+	DescribeTable("Should keep each digit of an integer above 2^53",
+		func(value any, from *types.Unit, target types.Type, want any) {
+			parsed := MustSucceed(literal.Convert(value, from, target))
+			Expect(parsed.Value).To(Equal(want))
+		},
+		Entry("a time span",
+			telem.TimeSpan(9007199254740993), us, in(types.I64(), ns),
+			telem.TimeSpan(9007199254740993000),
+		),
+		Entry("an int64",
+			int64(-90071992547413), bar, in(types.I64(), pa),
+			int64(-9007199254741300000),
+		),
+		Entry("a uint64",
+			uint64(9007199254740993), khz, in(types.U64(), hz),
+			uint64(9007199254740993000),
+		),
+	)
+
+	DescribeTable("Should convert an integer as it converts a float",
+		func(value any, from *types.Unit, target types.Type, want any, trunc bool) {
+			parsed := MustSucceed(literal.Convert(value, from, target))
+			Expect(parsed.Value).To(Equal(want))
+			Expect(parsed.Truncated).To(Equal(trunc))
+		},
+		Entry("an integer with a remainder",
+			int64(1500), ms, in(types.I64(), s), telem.TimeSpan(1), true),
+		Entry("a rate to its period",
+			int64(10), hz, in(types.I64(), ns), telem.TimeSpan(100000000), false),
+		Entry("an integer to a float", int64(1500), ms, in(types.F64(), s), 1.5, false),
+		Entry("a float", 2.5, s, in(types.I64(), ms), telem.TimeSpan(2500), false),
+	)
+
+	It("Should reject a product above i64", func() {
+		Expect(
+			literal.Convert(int64(math.MaxInt64/2), s, in(types.I64(), ns)),
+		).Error().To(MatchError(ContainSubstring("out of range for i64")))
 	})
 })
 

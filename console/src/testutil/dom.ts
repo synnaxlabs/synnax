@@ -10,7 +10,7 @@
 import type { xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished } from "vitest";
 
 /**
  * Adds the #root element index.html carries and the notification feed portals into,
@@ -23,6 +23,19 @@ export const installPortalRoot = (): void => {
     document.body.appendChild(root);
   });
   afterEach(() => document.getElementById("root")?.remove());
+};
+
+/**
+ * Waits until the page lists count options. A list of other tests' records renders many
+ * options while a search runs, and the accessible role query reads the computed style
+ * of each one on every DOM change, which can use most of the wait. So the wait counts
+ * by role alone, and the accessible query runs once on the result.
+ */
+export const awaitOptionCount = async (count: number): Promise<void> => {
+  await waitFor(() =>
+    expect(screen.getAllByRole("option", { hidden: true })).toHaveLength(count),
+  );
+  expect(screen.getAllByRole("option")).toHaveLength(count);
 };
 
 /**
@@ -291,4 +304,16 @@ export const installMissingGPU = (): void => {
   afterEach(() => {
     Reflect.deleteProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen");
   });
+};
+
+/**
+ * Sizes the page until the spec ends. The default page is narrower than a dialog, so a
+ * dialog there is always as wide as the page. Call it only in a browser spec.
+ */
+export const resizePage = async (width: number, height: number): Promise<void> => {
+  // jsdom specs import this file too, and vitest/browser loads only in a browser.
+  const { page, server } = await import("vitest/browser");
+  const initial = server.config.browser.viewport;
+  onTestFinished(async () => await page.viewport(initial.width, initial.height));
+  await page.viewport(width, height);
 };

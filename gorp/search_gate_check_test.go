@@ -24,8 +24,8 @@ import (
 var _ = Describe("Check: the full-match gate of a search filter", func() {
 	var (
 		db    *gorp.DB
-		idx   *gorp.SearchIndex[int32, indexedEntry]
-		table *gorp.Table[int32, indexedEntry]
+		idx   *gorp.SearchIndex[int32, *indexedEntry]
+		table *gorp.Table[int32, *indexedEntry]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(OpenGorpMsgpackDB())
@@ -34,7 +34,7 @@ var _ = Describe("Check: the full-match gate of a search filter", func() {
 		idx = newTextIndex()
 		table = DeferClose(openIndexedTable(ctx, db, idx))
 	})
-	refuse := func(ids ...int32) gorp.Filter[int32, indexedEntry] {
+	refuse := func(ids ...int32) gorp.Filter[int32, *indexedEntry] {
 		return gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
 			return !slices.Contains(ids, e.ID), nil
 		})
@@ -50,7 +50,7 @@ var _ = Describe("Check: the full-match gate of a search filter", func() {
 				go func() {
 					defer GinkgoRecover()
 					defer close(committed)
-					createIndexed(ctx, db, indexedEntry{
+					createIndexed(ctx, db, &indexedEntry{
 						ID:       4,
 						Name:     "pressure sensor gauge",
 						Category: "analog",
