@@ -44,33 +44,24 @@ sha256() {
     fi
 }
 
-WORK=$(mktemp -d)
-LINK=$WORK/goroot
-# rm -r can follow a Windows junction, so the junction goes first.
-cleanup() {
-    if [ -L "$LINK" ] || [ -d "$LINK" ]; then
-        if command -v cygpath > /dev/null; then
-            MSYS_NO_PATHCONV=1 cmd /c rmdir "$(cygpath -w "$LINK")"
-        else
-            rm "$LINK"
-        fi
-    fi
-    rm -rf "$WORK"
-}
-trap cleanup EXIT
-
 GO_ROOT=$(native "$(go env GOROOT)")
-MODCACHE=$(go env GOMODCACHE)
+MODCACHE=$(native "$(go env GOMODCACHE)")
 GO=go
-# Go refuses an overlay beneath GOMODCACHE, which holds a toolchain that Go downloads
-# for go.mod. A link from outside GOMODCACHE gives that toolchain another path.
-case $(posix "$GO_ROOT")/ in
-    "$(posix "$MODCACHE")"/*)
-        if command -v cygpath > /dev/null; then
-            MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$LINK")" \
-                "$(cygpath -w "$GO_ROOT")" > /dev/null
-        else
-            ln -s "$GO_ROOT" "$LINK"
+# Go refuses an overlay beneath GOMODCACHE, which holds the toolchain that Go downloads
+# when the installed one is older than go.mod. A link from outside GOMODCACHE gives that
+# toolchain another path. The path stays the same for each toolchain, so the build cache
+# keeps its links.
+case $GO_ROOT/ in
+    "$MODCACHE"/*)
+        LINK=$(posix "$(dirname "$MODCACHE")")/goroot/$(basename "$GO_ROOT")
+        if [ ! -e "$LINK" ]; then
+            mkdir -p "$(dirname "$LINK")"
+            if command -v cygpath > /dev/null; then
+                MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$LINK")" \
+                    "$(cygpath -w "$GO_ROOT")" > /dev/null || [ -e "$LINK" ]
+            else
+                ln -s "$GO_ROOT" "$LINK" || [ -e "$LINK" ]
+            fi
         fi
         GO_ROOT=$(native "$LINK")
         export GOROOT=$GO_ROOT GOTOOLCHAIN=local
@@ -89,6 +80,8 @@ if [ "$GOT" != "$WANT" ]; then
     exit 1
 fi
 
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
 cat "$ORIGINAL" "$OVERLAY/$NAME.in" > "$WORK/$NAME"
 printf '{"Replace":{"%s":"%s"}}\n' "$GOROOT_SRC" "$(native "$WORK/$NAME")" \
     > "$WORK/overlay.json"
