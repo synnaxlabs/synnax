@@ -145,9 +145,6 @@ func New(replica uint32) *Text {
 	}
 }
 
-// Replica returns the id of the replica that owns this document.
-func (t *Text) Replica() uint32 { return t.replica }
-
 // findRun returns the run containing id and the character's offset within it.
 func (t *Text) findRun(id ID) (*element, int, bool) {
 	runs := t.index[id.Replica]
