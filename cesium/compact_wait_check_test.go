@@ -108,10 +108,10 @@ func (w *waitDB) open(ctx context.Context) {
 	w.stop = StartRun(w.db.Run)
 }
 
-func (w *waitDB) close() {
+func (w *waitDB) close(ctx context.Context) {
 	GinkgoHelper()
 	w.stop()
-	Expect(w.db.Close()).To(Succeed())
+	Expect(w.db.Close(ctx)).To(Succeed())
 }
 
 func (w *waitDB) errors() []error {
@@ -141,7 +141,7 @@ func (w *waitDB) write(ctx context.Context, commits ...int) {
 		}), nil))
 		MustSucceed2(wr.Commit(ctx, nil))
 	}
-	Expect(wr.Close()).To(Succeed())
+	Expect(wr.Close(ctx)).To(Succeed())
 }
 
 func (w *waitDB) read(ctx context.Context) []float64 {
@@ -170,7 +170,7 @@ func (w *waitDB) nudge(ctx context.Context) {
 		[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
 	), nil))
 	MustSucceed2(wr.Commit(ctx, nil))
-	Expect(wr.Close()).To(Succeed())
+	Expect(wr.Close(ctx)).To(Succeed())
 }
 
 // switchHead moves the clock past the switch interval after a nudge, and waits for a
@@ -324,13 +324,13 @@ var _ = Describe("Check: a delete, a Drop, and a close while a rewrite waits on 
 		files := w.files()
 		Expect(waitSegments(files)).To(Equal(3))
 		Expect(files).ToNot(Equal(before))
-		w.close()
+		w.close(ctx)
 		w.open(ctx)
 		Expect(w.read(ctx)).To(Equal(want))
 		w.drain(ctx)
 		Expect(waitKept(w.files())).To(Equal(waitKept(files)))
 		Expect(w.errors()).To(BeEmpty())
-		w.close()
+		w.close(ctx)
 	})
 
 	It("Should keep the directory of a dropped channel while a rewrite of its segment "+
@@ -355,12 +355,12 @@ var _ = Describe("Check: a delete, a Drop, and a close while a rewrite waits on 
 		w.write(ctx, 3)
 		Expect(w.read(ctx)).To(Equal(waitValues([]int{3})))
 		Expect(w.errors()).To(BeEmpty())
-		w.close()
+		w.close(ctx)
 	})
 
 	It("Should remove the copy of a rewrite that a close stops, and rewrite the "+
 		"segment after the reopen", func(ctx SpecContext) {
-		w.close()
+		w.close(ctx)
 		Expect(w.files()).To(Equal(before))
 		w.open(ctx)
 		want := waitValues(all, waitCut1)
@@ -371,6 +371,6 @@ var _ = Describe("Check: a delete, a Drop, and a close while a rewrite waits on 
 		Expect(waitSegments(files)).To(Equal(3))
 		Expect(files).ToNot(Equal(before))
 		Expect(w.errors()).To(BeEmpty())
-		w.close()
+		w.close(ctx)
 	})
 })
