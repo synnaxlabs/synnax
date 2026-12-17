@@ -242,6 +242,16 @@ const selectListItem = async (name: string): Promise<void> => {
   fireEvent.click(await waitFor(() => getListItem(name)));
 };
 
+// focusClick clicks item in the page and focuses the list or tree that holds it, as the
+// press of a pointer does. A Playwright click waits for WebKit to draw a frame, which
+// it can hold for longer than the spec timeout.
+const focusClick = (item: HTMLElement): void => {
+  const holder = item.closest<HTMLElement>("[tabindex]");
+  assertDefined(holder, "the item is in no focusable list or tree");
+  holder.focus();
+  fireEvent.click(item);
+};
+
 // getChoice returns the button of name in the buttons labeled group.
 const getChoice = (group: string, name: string): HTMLElement =>
   within(screen.getByLabelText(group)).getByRole("button", { name });
@@ -2024,14 +2034,14 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         commands: [GO, { ...GO, key: "stop", name: "Stop" }],
       });
       showTab("Data");
-      await userEvent.click(getListItem("Go"));
+      focusClick(getListItem("Go"));
       await expectHeading("Go");
-      await userEvent.keyboard("{ArrowDown}");
+      pressKey("ArrowDown", "ArrowDown");
       expect(await expectHeading("Stop")).toBeDefined();
       showTab("Drawing");
-      await userEvent.click(await waitFor(() => getTreeItem("Body")));
+      focusClick(await waitFor(() => getTreeItem("Body")));
       await expectPart("Body");
-      await userEvent.keyboard("{ArrowUp}");
+      pressKey("ArrowUp", "ArrowUp");
       await expectWhole();
     });
 
