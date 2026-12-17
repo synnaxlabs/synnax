@@ -1426,8 +1426,7 @@ this RFC, so the issues of these phases take their blockers from this table too.
 
 Other RFCs wait on this one: RFC 0119 Phases 3 and 25 and RFC 0121 Phase 5 on Phase 1,
 which carries code moves that they need; RFC 0121 Phase 8 on Phases 2 to 4, 8, 9, 14,
-19, 24, and 25 (RFC 0121 §12); RFC 0119 Phase 39, which documents the new model, on
-Phases 20 to 28 and 52; and RFC 0113 Phases 10 and 11 on Phase 55 (§4.9).
+19, 24, and 25 (RFC 0121 §12); and RFC 0113 Phases 10 and 11 on Phase 55 (§4.9).
 
 Compatibility: Phase 8 changes the wire once, with the handshake of §4.2. Phase 13 adds
 `WriterResponse.clocks`. Phase 28 adds the writer config fields and keeps field 9
