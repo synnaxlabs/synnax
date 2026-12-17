@@ -249,7 +249,7 @@ class TestTaskClient:
     def test_create_single(self, client: sy.Synnax) -> None:
         task = client.tasks.create(name="test", type="pagerduty_alert")
         assert isinstance(task.key, UUID)
-        assert task.rack != 0
+        assert task.rack is not None
 
     def test_create_multiple(self, client: sy.Synnax) -> None:
         t1 = sy.Task(name="test1", type="pagerduty_alert")
@@ -1036,7 +1036,7 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         res = client.tasks.retrieve(key=tsk.key)
         assert res.key == tsk.key
-        assert res.rack != 0
+        assert res.rack is not None
         assert res.config["routing_key"] == routing_key
 
     def test_task_configure_updates_config(
@@ -1209,6 +1209,24 @@ class TestTaskClient:
             config={"device": str(server.key)},
         )
         tsk = client.tasks.retrieve(key=created.key)
+        client.tasks.configure(tsk)
+        assert client.tasks.retrieve(key=tsk.key).rack == rack.key
+
+    def test_configure_removes_rack_of_stored_task_with_device(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should configure a stored task whose object holds no rack onto the rack of
+        its device."""
+        rack = client.racks.create(name=str(uuid4()))
+        server = _tcp_server(client, rack.key)
+        created = client.tasks.create(
+            name="test",
+            type="tcp_read",
+            rack=client.racks.create(name=str(uuid4())).key,
+            config={"device": str(server.key)},
+        )
+        tsk = client.tasks.retrieve(key=created.key)
+        tsk.rack = None
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
 

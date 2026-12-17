@@ -224,7 +224,6 @@ export const createTaskStatus = (
       running: false,
       cmd: "",
       configHash: "",
-      rack: 0,
       ...details,
     },
   };
@@ -239,7 +238,6 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
   key: undefined,
   name: "Test Task",
   type: "test",
-  rack: 0,
   configHash: "",
   status: createTaskStatus({
     variant: "disabled",

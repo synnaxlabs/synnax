@@ -102,7 +102,7 @@ var _ = Describe("Pre-v0.54 task key normalization", func() {
 				Entry(&migrated).
 				Exec(ctx, db)).To(Succeed())
 			Expect(migrated.Key).ToNot(Equal(uuid.Nil()))
-			Expect(migrated.Rack).To(Equal(testRack.Key))
+			Expect(migrated.Rack).To(HaveValue(Equal(testRack.Key)))
 			rawKey, ok := migrated.Config["routing_key"].(string)
 			Expect(ok).To(BeTrue())
 			routingKey := uuid.MustParse(rawKey)

@@ -1012,7 +1012,7 @@ var _ = Describe("BindTo", func() {
 		rk := svc.Rack.EmbeddedKey
 		t := task.Task{
 			Type:   sift.ScanTaskType,
-			Rack:   rk,
+			Rack:   new(rk),
 			Name:   "Scanner",
 			Config: msgpack.EncodedJSON{"rate": 1},
 		}

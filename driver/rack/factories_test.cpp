@@ -75,6 +75,7 @@ TEST(RackFactoriesTest, BuildsFactoriesForBuiltIntegrations) {
             *factory,
             ctx,
             synnax::task::Task{
+                .rack = 1,
                 .name = type,
                 .type = type,
                 .config = {{"rate", "fast"}}
@@ -109,6 +110,7 @@ TEST(RackFactoriesTest, DisabledScannerAtBootNeverShowsAsStarting) {
             *factory,
             ctx,
             synnax::task::Task{
+                .rack = 1,
                 .name = type,
                 .type = type,
                 .config = {{"disabled", true}}

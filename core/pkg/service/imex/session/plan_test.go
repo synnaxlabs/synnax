@@ -353,7 +353,7 @@ var _ = Describe("Import plans", func() {
 					}
 				}
 				t := task.Task{
-					Rack: dev.Rack,
+					Rack: new(dev.Rack),
 					Name: "Read",
 					Type: "labjack_read",
 					Config: msgpack.EncodedJSON{

@@ -95,7 +95,7 @@ var _ = Describe("UpdateTask", func() {
 					UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(testRack.Key)}),
 			)
 			Expect(tsk).ToNot(BeNil())
-			Expect(tsk.Rack).To(Equal(testRack.Key))
+			Expect(tsk.Rack).To(HaveValue(Equal(testRack.Key)))
 			Expect(tsk.Type).To(Equal(arc.TaskType))
 			Expect(tsk.Name).To(Equal(a.Base().Name))
 			Expect(tsk.Config).To(HaveKeyWithValue("arc_key", a.Base().Key.String()))
@@ -131,7 +131,7 @@ var _ = Describe("UpdateTask", func() {
 			w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(other.Key)}),
 		)
 		Expect(moved.Key).To(Equal(first.Key))
-		Expect(retrieveTask(ctx, first.Key).Rack).To(Equal(other.Key))
+		Expect(retrieveTask(ctx, first.Key).Rack).To(HaveValue(Equal(other.Key)))
 	})
 
 	It(
@@ -260,7 +260,7 @@ var _ = Describe("UpdateTask", func() {
 				Performance: new(arctask.PerformanceLow),
 			}))
 			Expect(second.Key).To(Equal(first.Key))
-			Expect(second.Rack).To(Equal(testRack.Key))
+			Expect(second.Rack).To(HaveValue(Equal(testRack.Key)))
 			stored := retrieveTask(ctx, first.Key)
 			Expect(stored.Config["performance"]).To(Equal("low"))
 			Expect(stored.ConfigHash).ToNot(Equal(firstHash))
@@ -644,7 +644,7 @@ var _ = Describe("Task sync", func() {
 			return err
 		})).To(Succeed())
 		Expect(moved.Key).To(Equal(tsk.Key))
-		Expect(moved.Rack).To(Equal(other.Key))
+		Expect(moved.Rack).To(HaveValue(Equal(other.Key)))
 		frames := lo.Filter(rec.Snapshot(), func(
 			f actions.Scoped[task.Key, task.Action],
 			_ int,

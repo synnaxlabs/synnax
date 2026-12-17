@@ -126,7 +126,7 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
             std::make_unique<Resources>(
                 std::make_unique<ChassisStore>(ctx->client),
                 std::make_unique<DeviceStore>(ctx->client),
-                task.rack
+                task.rack.value()
             )
         );
     });

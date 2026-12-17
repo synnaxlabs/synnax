@@ -24,7 +24,7 @@ import {
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Payload, Where, "arcs" | "icds">;
+export type Lines = filter.Lines<Payload, Where, "onRack" | "arcs" | "icds">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Payload,
@@ -62,6 +62,8 @@ const inputsShape = {
   type: filter.stringInputZ.exactOptional(),
   /** rack selects by rack. */
   rack: filter.setInputZ(rack.keyZ).exactOptional(),
+  /** onRack matches the tasks on a rack, or the drafts on no rack when false. */
+  onRack: z.boolean().exactOptional(),
   /** internal selects by internal. */
   internal: filter.boolInputZ.exactOptional(),
   /** arcs matches the tasks that run any of the Arcs with the given keys. */
@@ -108,6 +110,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "name",
         "type",
         "rack",
+        "onRack",
         "internal",
         "arcs",
         "icds",

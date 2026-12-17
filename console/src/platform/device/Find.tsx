@@ -315,23 +315,23 @@ const View = ({
   const handleError = Status.useErrorHandler();
   const [scanning, setScanning] = useState(false);
   const [scanned, setScanned] = useState<rack.Key[]>([]);
-  const targets = (scanners ?? []).filter(
-    (s) =>
-      !isScanDisabled(s) &&
-      racks?.some((r) => r.key === s.rack && Rack.isReady(r)) === true,
-  );
+  const targets = (scanners ?? []).flatMap((scanner) => {
+    const r = racks?.find((r) => r.key === scanner.rack);
+    if (isScanDisabled(scanner) || r == null || !Rack.isReady(r)) return [];
+    return [{ scanner, rack: r.key }];
+  });
   const scan = async () => {
     setScanning(true);
     setScanned([]);
     try {
       const replies = await Promise.all(
-        targets.map((s) =>
-          s.executeCommandSync({ type: SCAN_COMMAND, timeout: SCAN_TIMEOUT }),
+        targets.map(({ scanner }) =>
+          scanner.executeCommandSync({ type: SCAN_COMMAND, timeout: SCAN_TIMEOUT }),
         ),
       );
       // The scanner state shows a scan that failed.
       setScanned(
-        targets.filter((_, i) => replies[i].variant === "success").map((s) => s.rack),
+        targets.filter((_, i) => replies[i].variant === "success").map((t) => t.rack),
       );
     } catch (e) {
       handleError(e, `Failed to scan for ${name} hardware`);
