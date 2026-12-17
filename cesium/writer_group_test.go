@@ -148,10 +148,6 @@ var _ = Describe("Writer groups", func() {
 			},
 			"groups: cannot set clock or channels with groups",
 		),
-		Entry("with no index",
-			func(cfg *cesium.WriterConfig) { cfg.Groups[0].Index = 0 },
-			"groups.0.index: must be set",
-		),
 		Entry("with no keys",
 			func(cfg *cesium.WriterConfig) { cfg.Groups[0].Keys = nil },
 			"groups.0.keys: must be non-empty",
@@ -169,6 +165,19 @@ var _ = Describe("Writer groups", func() {
 			"groups.1.keys: must be non-empty",
 		),
 	)
+
+	It("Should refuse a key in two groups", func(ctx SpecContext) {
+		cfg := group(index, data)
+		cfg.Groups = append(
+			cfg.Groups,
+			cesium.Group{Keys: []cesium.ChannelKey{data}},
+		)
+		Expect(db.OpenWriter(ctx, cfg)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("groups.1.keys")),
+			MatchError(ContainSubstring("is also in group 0")),
+		))
+	})
 
 	It("Should refuse two groups of one index", func(ctx SpecContext) {
 		cfg := group(index)

@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -43,6 +44,19 @@ var _ = Describe("Load", func() {
 		s.Load([]uint32{6, 9}, chs)
 		Expect(chs[0].Key).To(Equal(uint32(6)))
 		Expect(chs[1]).To(BeNil())
+	})
+})
+
+var _ = Describe("Keys", func() {
+	It("Should return each key that the state holds, and leave out one that a Drop "+
+		"took out", func() {
+		s := MustSucceed(state.Open(config(&appended{}), sample()))
+		run(s)
+		Expect(s.Settle()).To(Succeed())
+		Expect(slices.Collect(s.Keys())).To(ConsistOf(uint32(5), uint32(6)))
+		Expect(s.Durable(10, []log.Record{&log.Drop{Key: 6}})).To(Succeed())
+		Expect(s.Settle()).To(Succeed())
+		Expect(slices.Collect(s.Keys())).To(ConsistOf(uint32(5)))
 	})
 })
 

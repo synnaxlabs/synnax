@@ -39,7 +39,8 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 	asked := lo.Uniq(keys)
 	keys = lo.Filter(asked, func(key ChannelKey, _ int) bool {
 		_, ok := db.mu.channels[key]
-		return ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key)
+		return ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key) ||
+			db.hiddenClock(key)
 	})
 	if len(keys) == 0 {
 		if slices.ContainsFunc(asked, db.mu.deleting.Contains) {

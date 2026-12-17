@@ -71,8 +71,10 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // keeps the undone files, and loads the key as torn otherwise. A failed removal goes to
 // the error handler, and the key loads as torn. A failed sync of the removals goes to
 // the error handler, and the next Open removes a directory whose removal did not last.
-// On a key with segments, loadChannels skips the directory, keeps its files, and sends
-// an error that wraps ErrMetaInvalid to the error handler.
+// A key with no channel file whose newest segment holds its own stamps, and that no
+// channel names as its index, is a clock that has no channel, and loads as no channel.
+// On any other key with segments, loadChannels skips the directory, keeps its files,
+// and sends an error that wraps ErrMetaInvalid to the error handler.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
@@ -82,6 +84,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	db.mu.torn = set.New[ChannelKey]()
 	db.mu.deleting = set.New(snapshot.Intents...)
 	removed := false
+	clocks := set.New[ChannelKey]()
 	for _, info := range infos {
 		key, err := dirNameToKey(info.Name())
 		if err != nil || !info.IsDir() || db.mu.deleting.Contains(key) {
@@ -94,11 +97,15 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 		case ok:
 			db.mu.channels[ch.Key] = db.newLogChannel(ch)
 		case db.engine.stored.Contains(key):
-			db.mu.skippedDirs.Add(key)
-			db.errorHandler(channel.Wrap(key, errors.Wrap(
-				ErrMetaInvalid,
-				"skipped a channel whose channel file fails its check",
-			)))
+			clock, err := db.clockDir(key)
+			if err != nil {
+				return err
+			}
+			if clock {
+				clocks.Add(key)
+			} else {
+				db.skipChannel(key)
+			}
 		default:
 			cut, err := db.removeCutShort(key)
 			if err != nil {
@@ -110,6 +117,12 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 			removed = removed || cut
 		}
 	}
+	for _, ch := range db.mu.channels {
+		if clocks.Contains(ch.Index) {
+			clocks.Remove(ch.Index)
+			db.skipChannel(ch.Index)
+		}
+	}
 	if removed {
 		if err = db.fs.SyncDir(""); err != nil {
 			db.errorHandler(errors.Mark(errors.Wrap(
@@ -119,6 +132,22 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 		}
 	}
 	return nil
+}
+
+// skipChannel skips the directory of key, whose channel it cannot load, and reports it.
+func (db *DB) skipChannel(key ChannelKey) {
+	db.mu.skippedDirs.Add(key)
+	db.errorHandler(channel.Wrap(key, errors.Wrap(
+		ErrMetaInvalid,
+		"skipped a channel whose channel file is missing or fails its check",
+	)))
+}
+
+// clockDir reports whether the directory of key holds no channel file and the newest
+// segment of key holds its own stamps.
+func (db *DB) clockDir(key ChannelKey) (bool, error) {
+	exists, err := db.fs.Exists(path.Join(keyToDirName(key), channelFile))
+	return err == nil && !exists && db.engine.storesOwnStamps(key), err
 }
 
 // removeCutShort removes the directory of key as removeLogDir does, when key has no

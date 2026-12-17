@@ -122,6 +122,21 @@ func addClock(clocks []uint32, clock uint32) []uint32 {
 	return slices.Concat(clocks[:i], []uint32{clock}, clocks[i:])
 }
 
+// NewestClock returns the clock of the last visible sample. Without samples, it uses
+// the newest open segment, if any.
+func (c *Channel) NewestClock() (uint32, bool) {
+	if c == nil {
+		return 0, false
+	}
+	if n := len(c.order); n > 0 {
+		return c.segment(c.order[n-1].seg).Clock, true
+	}
+	if n := len(c.open); n > 0 {
+		return c.open[n-1].Clock, true
+	}
+	return 0, false
+}
+
 // Clocks returns the clocks that the segments of c name, in rising order. The caller
 // must not change them.
 func (c *Channel) Clocks() []uint32 { return c.clocks }

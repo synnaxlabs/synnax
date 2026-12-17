@@ -242,6 +242,21 @@ var _ = Describe("Storage", func() {
 			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
 		})
 
+		It("Should raise no warning for a clock with no channel, and lease no key up "+
+			"to it", func(ctx SpecContext) {
+			clock := distchannel.NewKey(7, 9)
+			node = openNodeWithClock(ctx, clock)
+			openService(ctx, node)
+			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
+			lease := MustSucceed(distchannel.NewClockLease(
+				distchannel.ClockLeaseConfig{
+					ErrorHandler: func(err error) { Fail(err.Error()) },
+				},
+			))
+			lease.Bind(node.Channel)
+			Expect(lease.Take(ctx, 1)).To(Equal(distchannel.Keys{clock + 1}))
+		})
+
 		It("Should raise no warning for an empty channel directory with no channel "+
 			"record", func(ctx SpecContext) {
 			key := distchannel.NewKey(1, 950)

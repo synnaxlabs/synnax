@@ -51,6 +51,20 @@ type Writer struct {
 // ErrWriterClosed is returned by a call to a Writer that is closed.
 var ErrWriterClosed = resource.NewClosedError("cesium.writer")
 
+// Clocks returns the clock of each group of the writer, in the order of its config, or
+// the one clock of a writer with no groups. A clock that the open picked has no
+// channel.
+func (w *Writer) Clocks() []ChannelKey {
+	if len(w.groups) == 0 {
+		return []ChannelKey{w.idx.idx.ch.Key}
+	}
+	clocks := make([]ChannelKey, len(w.groups))
+	for i, g := range w.groups {
+		clocks[i] = g.clock
+	}
+	return clocks
+}
+
 // check returns the error that a call to the writer must return before it runs.
 func (w *Writer) check() error {
 	if w.err != nil {
