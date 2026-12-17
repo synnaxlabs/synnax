@@ -61,11 +61,11 @@ var _ = Describe("ConvertGraph", func() {
 		dst := createIn(ctx, "", channeltestutil.UniqueChannelName())
 		a := heldGraph(graph.Graph{
 			Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
-			Edges: graph.Edges{{Edge: ir.Edge{
+			Edges: graph.Edges{{
 				Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
 				Target: ir.Handle{Node: "b", Param: ir.DefaultInputParam},
 				Kind:   ir.EdgeKindContinuous,
-			}}},
+			}},
 			Inputs: map[string]msgpack.EncodedJSON{
 				"a": {"type": "on", "channel": float64(src.Key())},
 				"b": {"type": "write", "channel": float64(dst.Key())},
@@ -79,11 +79,11 @@ var _ = Describe("ConvertGraph", func() {
 		func(ctx SpecContext) {
 			a := heldGraph(graph.Graph{
 				Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
-				Edges: graph.Edges{{Edge: ir.Edge{
+				Edges: graph.Edges{{
 					Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
 					Target: ir.Handle{Node: "b", Param: ir.DefaultInputParam},
 					Kind:   ir.EdgeKindContinuous,
-				}}},
+				}},
 				Inputs: map[string]msgpack.EncodedJSON{
 					"a": {"type": "on", "channel": float64(1 << 30)},
 					"b": {"type": "write", "channel": float64(1<<30 + 1)},
