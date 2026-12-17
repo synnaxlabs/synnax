@@ -419,8 +419,11 @@ jobs:
 
   # The builds run many npm, Cargo, and Bazel build scripts, so they never get the
   # updater key. Only the sign jobs read it, from the release-signing environment, and
-  # they build nothing. Each signs the files of one release. A bundle signature carries
-  # the app version, which the updater compares with the manifest.
+  # they build nothing but the Go signing tool of the checkout. Each signs the files of
+  # one release. A bundle signature carries the app version, which the updater compares
+  # with the manifest. The Console and Desktop sign jobs also sign the Ed25519
+  # statement of each bundle, so they hold the two Ed25519 keys and never the ML-DSA
+  # key.
   sign-console:
     name: Sign Console bundles
     needs: [resolve, build-console]
@@ -456,10 +459,49 @@ jobs:
           if [ -n "${APP_VERSION:-}" ]; then ARGS=(--app-version "$APP_VERSION"); fi
           for FILE in files/*; do
             # A rerun downloads the signatures of the first run too, and the Core and
-            # Driver releases hold the ML-DSA signatures of sign-ml-dsa.
-            case "$FILE" in *.sig | *.mldsa) continue ;; esac
+            # Driver releases hold the statements of sign-statements.
+            case "$FILE" in *.sig | *.mldsa | *.ed25519) continue ;; esac
             npx --yes @tauri-apps/cli@2.12.6 signer sign "${ARGS[@]}" "$FILE"
           done
+
+      - &checkout
+        name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: source
+          persist-credentials: false
+
+      - &setup_go
+        name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: source/core/go.mod
+          cache: false
+
+      - &build_signing_tool
+        name: Build the signing tool
+        working-directory: source/core
+        run: go build -o "$RUNNER_TEMP/sign" ./cmd/release/sign
+
+      # The statement signs the asset name and the app version, as the ML-DSA statement
+      # of the manifest does.
+      - &sign_ed25519
+        name: Sign Ed25519 statements
+        env:
+          RELEASE_ED25519_KEY: ${{ secrets.RELEASE_ED25519_KEY }}
+        run: |
+          if [ -z "$RELEASE_ED25519_KEY" ]; then
+            echo "::error::release-signing has no RELEASE_ED25519_KEY"
+            exit 1
+          fi
+          for FILE in files/*; do
+            case "$FILE" in *.sig | *.ed25519) continue ;; esac
+            "$RUNNER_TEMP/sign" -alg Ed25519 -kid 1 -version "$APP_VERSION" "$FILE" \
+              > "$FILE.ed25519"
+          done
+
+      - name: Upload Ed25519 statements
+        run: gh release upload --clobber "$TAG" files/*.ed25519
 
       - &upload_signatures
         name: Upload signatures
@@ -1229,6 +1271,7 @@ jobs:
     environment: release-signing
     permissions:
       actions: read
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -1253,12 +1296,18 @@ jobs:
           done
 
       - *sign_files
+      - *checkout
+      - *setup_go
+      - *build_signing_tool
+      - *sign_ed25519
 
       - name: Upload signatures as artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: synnax-desktop-signatures
-          path: files/*.sig
+          path: |
+            files/*.sig
+            files/*.ed25519
           retention-days: 7
           if-no-files-found: error
           overwrite: true
