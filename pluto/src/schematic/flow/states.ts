@@ -9,9 +9,9 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { createFamilyState } from "@/schematic/node/common/custom/builtin";
+import { Custom } from "@/schematic/node/common/custom";
 
-export const ACTIVE = createFamilyState("contact");
+export const ACTIVE = Custom.createFamilyState("contact");
 export const CONTENTS: schematic.symbol.EnumerationState = {
   type: "enumeration",
   key: "contents",

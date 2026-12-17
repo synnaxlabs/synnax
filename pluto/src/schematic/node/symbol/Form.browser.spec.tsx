@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type enumeration, schematic } from "@synnaxlabs/client";
+import { DataType, type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { color, deep, id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -83,6 +83,45 @@ describe("Symbol form", () => {
       ]),
     );
     visible(await screen.findByLabelText("Value", { selector: "input" }));
+  });
+
+  it("keeps both long channel names in view and restores their bindings after Local", async () => {
+    const [active, rate, command] = await client.channels.create(
+      ["state", "rate", "command"].map((name) => ({
+        name: `pump_${name}_with_a_long_channel_name_${id.create()}`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      })),
+    );
+    const states = [
+      schematic.stateBindingZ.parse({
+        key: "active",
+        source: { type: "channel", key: active.key, command: command.key },
+      }),
+      schematic.stateBindingZ.parse({
+        key: "rate",
+        source: { type: "channel", key: rate.key },
+        bounds: { lower: 0, upper: 50 },
+      }),
+    ];
+    const { container, value } = await render(
+      "telemetry",
+      { type: "builtin", name: "pump" },
+      states,
+    );
+    const strip = container.querySelector<HTMLElement>(".lyra-form-sections")!;
+    strip.style.width = "61rem";
+    for (const { name } of [active, rate]) {
+      const label = await screen.findByText(name);
+      expect(label.clientWidth).toBeGreaterThan(0);
+      expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
+        strip.getBoundingClientRect().right,
+      );
+    }
+    for (const local of screen.getAllByText("Local")) fireEvent.click(local);
+    await screen.findByLabelText("Value", { selector: "input" });
+    for (const channel of screen.getAllByText("Channel")) fireEvent.click(channel);
+    await waitFor(() => expect(value(path.states)).toEqual(states));
   });
 
   it.each([

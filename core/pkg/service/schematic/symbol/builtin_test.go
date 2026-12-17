@@ -44,6 +44,20 @@ func commandNames(b symbol.Builtin) []string {
 	return lo.Map(b.Commands, func(c symbol.Command, _ int) string { return c.Name })
 }
 
+var _ = Describe("BuiltinActive", func() {
+	It("Should use the given enumeration and match values around one", func() {
+		Expect(symbol.BuiltinActive(enumeration.SwitchKey)).To(Equal(symbol.State{
+			Variant: symbol.EnumerationState{
+				BaseState:   symbol.BaseState{Key: "active", Name: "State"},
+				Enumeration: &enumeration.SwitchKey,
+				Match: symbol.Matcher{Variant: symbol.WithinMatcher{
+					Bounds: spatial.Bounds{Lower: 0.9, Upper: 1.1},
+				}},
+			},
+		}))
+	})
+})
+
 var _ = Describe("BuiltinNumber", func() {
 	It("Should keep the key and name and default the bounds to 0 and 100", func() {
 		Expect(symbol.BuiltinNumber("speed", "Rotor speed")).To(Equal(symbol.State{

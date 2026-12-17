@@ -566,7 +566,7 @@ describe("Symbol node", () => {
     await vi.waitFor(() => {
       const rotor = container.querySelectorAll<SVGElement>(".pluto-pump__rotor path");
       expect(rotor.length).toBeGreaterThan(0);
-      rotor.forEach((el) => expect(el.style.stroke).not.toBe("rgb(0, 0, 0)"));
+      rotor.forEach((el) => expect(el.style.stroke).toBe(STROKED));
     });
   });
 

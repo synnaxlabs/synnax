@@ -180,6 +180,25 @@ describe("Live lines", () => {
     const { marks } = await draw([e]);
     expect(marks).toBeNull();
   });
+  it.each([0, 100])(
+    "should honor nominal %i with State on and an empty Rate picker",
+    async (upper) => {
+      const pipe = edge("pipe");
+      pipe.config.states = [
+        schematic.stateBindingZ.parse({
+          key: "active",
+          source: { type: "local", value: 1 },
+        }),
+        schematic.stateBindingZ.parse({
+          key: "rate",
+          source: { type: "channel" },
+          bounds: { lower: -1, upper },
+        }),
+      ];
+      const { marks } = await draw([pipe]);
+      expect(marks.getAttribute("opacity")).toBe(upper === 0 ? "0" : "1");
+    },
+  );
   it.each([
     "power",
     "electric",
