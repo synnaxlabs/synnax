@@ -557,6 +557,19 @@ describe("Symbol node", () => {
     },
   );
 
+  it("should keep a pump at rest when only Rate is bound", async () => {
+    const { container } = renderNode({
+      spec: { type: "builtin", name: "pump" },
+      color: COLOR,
+      states: [{ key: "rate", source: { type: "local", value: 100 } }],
+    });
+    await vi.waitFor(() => {
+      const rotor = container.querySelectorAll<SVGElement>(".pluto-pump__rotor path");
+      expect(rotor.length).toBeGreaterThan(0);
+      rotor.forEach((el) => expect(el.style.stroke).toBe(STROKED));
+    });
+  });
+
   it("should draw the rotor of a running pump in the theme's ink, not its node color", async () => {
     const { container } = renderNode({
       spec: { type: "builtin", name: "pump" },

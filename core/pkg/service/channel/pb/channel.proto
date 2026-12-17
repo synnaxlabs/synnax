@@ -145,4 +145,7 @@ message Where {
   // calculated matches the channels that calculations write, or every other channel
   // when false. It counts every calculation, also one that the subject cannot retrieve.
   optional bool calculated = 15;
+  // used matches channels that a record reads or writes through a stored link, or
+  // channels with no such link when false. Records the caller cannot retrieve count.
+  optional .x.filter.pb.Bool used = 16;
 }

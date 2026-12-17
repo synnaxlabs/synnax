@@ -65,18 +65,34 @@ Edge struct extends v13.Edge {
 
 Segment = v9.Segment
 
-SegmentedEdgeConfig struct extends v13.SegmentedEdgeConfig {
-    stroke_color color.Ref?   {
+Glow enum {
+    off      = "off" {
+        @doc value "keeps the line unlit."
+    }
+    flowing  = "flowing" {
+        @doc value "lights the line while the medium flows."
+    }
+    changing = "changing" {
+        @doc value "lights the line when its state changes."
+    }
+
+    @doc value "sets when a line lights up."
+}
+
+SegmentedEdgeConfig struct extends StalenessConfig {
+    stroke_color color.Ref?     {
         @doc value "is the stroke color of the edge, a named color or a fixed color."
     }
-    segments     Segment[]    {
+    segments     Segment[]      {
         @doc value """
             is a path dragged before bends existed, as orthogonal runs from the source
             handle to the target handle. It draws only when bends is empty.
         """
     }
-    stroke_width
-    bends        spatial.XY[] {
+    stroke_width uint8 = 2 {
+        @doc value "is the stroke width of the edge in pixels."
+    }
+    bends        spatial.XY[]   {
         @doc value """
             are the corners of a path a person drew, in order, in schematic space. The
             legs from each handle to its nearest corner are routed. Empty means the edge
@@ -87,6 +103,15 @@ SegmentedEdgeConfig struct extends v13.SegmentedEdgeConfig {
     label        EdgeLabel = {} {
         @doc value "is the text written along the edge."
     }
+    states       StateBinding[] = [] {
+        @doc value "binds the states of the line to channels."
+    }
+    glow         Glow = GlowChanging {
+        @doc value "sets when the line lights up."
+    }
+
+    @doc value  "is the configuration shared by every segmented edge variant."
+    @go marshal
 }
 
 EdgeLabel struct {
@@ -145,6 +170,12 @@ EdgeConfig union on variant extends v13.EdgeConfig {
             is the configuration for capillary edges, the filled tubes that join a
             remote seal or thermal bulb to its instrument.
         """
+    }
+    vacuum     SegmentedEdgeConfig {
+        @doc value "is the configuration for vacuum lines."
+    }
+    power      SegmentedEdgeConfig {
+        @doc value "is the configuration for power lines."
     }
 }
 
@@ -212,7 +243,7 @@ FormatConfig struct {
 
 StateBinding struct extends FormatConfig {
     key         string                {
-        @doc value "is the key of the state of the symbol that the binding sets."
+        @doc value "is the key of the state that the binding sets."
     }
     source      Source?               {
         @doc value "is where the state reads its value, or nowhere."
@@ -230,7 +261,7 @@ StateBinding struct extends FormatConfig {
         @doc value "replaces the default of the state."
     }
 
-    @doc value  "is how one node reads one state of its symbol."
+    @doc value  "is how a node or line reads one state."
     @go marshal
 }
 

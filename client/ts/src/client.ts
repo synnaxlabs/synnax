@@ -55,6 +55,8 @@ import { http } from "@/http";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
 import { impact } from "@/impact";
+import { inspector } from "@/inspector";
+import { binding } from "@/inspector/binding";
 import { kafka } from "@/kafka";
 import { label } from "@/label";
 import { labjack } from "@/labjack";
@@ -406,6 +408,7 @@ export default class Synnax extends framer.Client {
   readonly access: access.Client;
   readonly connection: connection.Handle;
   readonly resources: resource.Client;
+  readonly forPluto: inspector.Tools;
   readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
@@ -687,6 +690,14 @@ export default class Synnax extends framer.Client {
       batch: this.batch,
       groups: this.groups,
     });
+    this.forPluto = inspector.createTools({
+      cache,
+      cacheEnabled: parsedParams.cache,
+      closing: this.closing.signal,
+      bind: (key, changed) => this.channels[binding.selection](key, changed),
+      resources: this.resources[binding.resources],
+      ...inspector.lookups(unary),
+    });
     this.calculations = new calculation.Client({
       unary,
       cache,
@@ -736,7 +747,12 @@ export default class Synnax extends framer.Client {
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
-    this.sift = new sift.Client({ unary, cache, statuses: this.statuses });
+    this.sift = new sift.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      tasks: this.tasks,
+    });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });

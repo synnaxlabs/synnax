@@ -55,18 +55,14 @@ type gobHTTPCodec struct{ encoding.Codec }
 
 func (gobHTTPCodec) ContentType() string { return "application/x-gob" }
 
-// failingEncoder is a unary-server response encoder whose Encode/EncodeStream methods
-// always return an error. It is used to drive the encodeAndWrite error path in
-// unary_server.go without modifying production codecs.
+// failingEncoder is a unary-server response encoder whose EncodeStream always returns
+// an error. It is used to drive the encodeAndWrite error path in unary_server.go
+// without modifying production codecs.
 type failingEncoder struct{}
 
 func (failingEncoder) ContentType() string { return "application/x-fail" }
 
-func (failingEncoder) Encode(any) ([]byte, error) {
-	return nil, errFailingEncoderEncodeFail
-}
-
-func (failingEncoder) EncodeStream(io.Writer, any) error {
+func (failingEncoder) EncodeStream(context.Context, io.Writer, any) error {
 	return errFailingEncoderEncodeFail
 }
 
@@ -77,15 +73,7 @@ type repeatingEncoder struct{}
 
 func (repeatingEncoder) ContentType() string { return "application/x-repeat" }
 
-func (e repeatingEncoder) Encode(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (repeatingEncoder) EncodeStream(w io.Writer, v any) error {
+func (repeatingEncoder) EncodeStream(_ context.Context, w io.Writer, v any) error {
 	res, ok := v.(testutil.Response)
 	if !ok {
 		return errors.Newf("repeating encoder cannot encode %T", v)
@@ -104,16 +92,8 @@ type truncatingEncoder struct{}
 
 func (truncatingEncoder) ContentType() string { return "application/x-truncate" }
 
-func (e truncatingEncoder) Encode(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (truncatingEncoder) EncodeStream(w io.Writer, v any) error {
-	if err := (repeatingEncoder{}).EncodeStream(w, v); err != nil {
+func (truncatingEncoder) EncodeStream(ctx context.Context, w io.Writer, v any) error {
+	if err := (repeatingEncoder{}).EncodeStream(ctx, w, v); err != nil {
 		return err
 	}
 	return errTruncatingEncoderFail
@@ -126,21 +106,28 @@ type echoingEncoder struct{}
 
 func (echoingEncoder) ContentType() string { return "application/x-echo" }
 
-func (e echoingEncoder) Encode(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (echoingEncoder) EncodeStream(w io.Writer, v any) error {
+func (echoingEncoder) EncodeStream(_ context.Context, w io.Writer, v any) error {
 	res, ok := v.(testutil.Response)
 	if !ok {
 		return errors.Newf("echoing encoder cannot encode %T", v)
 	}
 	_, err := w.Write([]byte(res.Message))
 	return err
+}
+
+// encodeContexts receives the context that waitingEncoder gets.
+var encodeContexts = make(chan context.Context, 1)
+
+// waitingEncoder is a unary-server response encoder that sends its context on
+// encodeContexts, then writes nothing until the context ends.
+type waitingEncoder struct{}
+
+func (waitingEncoder) ContentType() string { return "application/x-wait" }
+
+func (waitingEncoder) EncodeStream(ctx context.Context, _ io.Writer, _ any) error {
+	encodeContexts <- ctx
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 // failAfterHandlerHeader asks the closing route to fail after its handler returns.
@@ -163,15 +150,7 @@ type closingEncoder struct{}
 
 func (closingEncoder) ContentType() string { return "application/x-closing" }
 
-func (e closingEncoder) Encode(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (closingEncoder) EncodeStream(w io.Writer, v any) error {
+func (closingEncoder) EncodeStream(_ context.Context, w io.Writer, v any) error {
 	if _, ok := v.(*closingResponse); !ok {
 		return errors.Newf("closing encoder cannot encode %T", v)
 	}
@@ -183,23 +162,26 @@ var _ = BeforeSuite(func() {
 	ShouldNotLeakGoroutines()
 	mux := http.NewServeMux()
 	router := MustSucceed(
-		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errorCodec()}),
+		fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}),
 	)
 	mux.Handle("/", router)
 	unaryServer = router.NewUnaryServer[testutil.Request, testutil.Response]("/")
 	unaryServerJSONOnly = router.NewUnaryServer[testutil.Request, testutil.Response](
 		"/json-only",
 		fhttp.WithRequestDecoders(json.Codec),
-		fhttp.WithResponseEncoders(json.Codec),
+		fhttp.WithResponseEncoders(fhttp.NewEncoder(json.Codec)),
 	)
 	unaryServerGobOnly = router.NewUnaryServer[testutil.Request, testutil.Response](
 		"/gob-only",
 		fhttp.WithRequestDecoders(gobCodec),
-		fhttp.WithResponseEncoders(gobCodec),
+		fhttp.WithResponseEncoders(fhttp.NewEncoder(gobCodec)),
 	)
 	unaryServerTwoEncoders = router.NewUnaryServer[testutil.Request, testutil.Response](
 		"/two-encoders",
-		fhttp.WithResponseEncoders(gobCodec, json.Codec),
+		fhttp.WithResponseEncoders(
+			fhttp.NewEncoder(gobCodec),
+			fhttp.NewEncoder(json.Codec),
+		),
 	)
 	unaryServerFailingEncoder = router.NewUnaryServer[testutil.Request, testutil.Response](
 		"/encode-failure",
@@ -213,6 +195,7 @@ var _ = BeforeSuite(func() {
 			repeatingEncoder{},
 			echoingEncoder{},
 			truncatingEncoder{},
+			waitingEncoder{},
 		),
 		fhttp.WithStreamingResponse(repeatingEncoder{}, truncatingEncoder{}),
 	)
@@ -942,6 +925,31 @@ var _ = Describe("Unary", func() {
 			Entry("after it buffers part of a gzipped body", 3, "gzip"),
 		)
 
+		It("should end the context of the encoder when the request ends", func(
+			ctx context.Context,
+		) {
+			reqCtx, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				httpReq := MustSucceed(http.NewRequestWithContext(
+					reqCtx, http.MethodPost, "http://"+unaryAddr.String()+"/streaming",
+					bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
+				))
+				httpReq.Header.Set("Content-Type", "application/json")
+				httpReq.Header.Set("Accept", "application/x-wait")
+				Expect(http.DefaultClient.Do(httpReq)).Error().
+					To(MatchError(context.Canceled))
+			}()
+			var encodeCtx context.Context
+			Eventually(encodeContexts).Should(Receive(&encodeCtx))
+			Expect(encodeCtx.Err()).To(Succeed())
+			cancel()
+			Eventually(encodeCtx.Done()).Should(BeClosed())
+			Eventually(done).Should(BeClosed())
+		})
+
 		It("should cut the body short when the encoder fails after part of it leaves",
 			func(ctx context.Context) {
 				res := streamingPost(
@@ -1006,13 +1014,12 @@ var _ = Describe("Unary", func() {
 		// release to fire, then returns context.Canceled. It sends on entered when the
 		// handler starts.
 		serveCancelling := func(
-			ctx context.Context,
 			entered chan<- struct{},
 			release <-chan struct{},
 		) (*http.Server, address.Address) {
 			GinkgoHelper()
 			router := MustSucceed(
-				fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
+				fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}),
 			)
 			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/")
 			server.BindHandler(
@@ -1054,7 +1061,7 @@ var _ = Describe("Unary", func() {
 		It("should encode a request that shutdown cancels as interrupted",
 			func(ctx context.Context) {
 				entered := make(chan struct{}, 1)
-				srv, addr := serveCancelling(ctx, entered, nil)
+				srv, addr := serveCancelling(entered, nil)
 				res := post(ctx, addr)
 				Eventually(entered).Should(Receive())
 				Expect(srv.Shutdown(ctx)).To(Succeed())
@@ -1070,7 +1077,7 @@ var _ = Describe("Unary", func() {
 			func(ctx context.Context) {
 				entered := make(chan struct{}, 1)
 				release := make(chan struct{})
-				_, addr := serveCancelling(ctx, entered, release)
+				_, addr := serveCancelling(entered, release)
 				res := post(ctx, addr)
 				Eventually(entered).Should(Receive())
 				close(release)
@@ -1085,7 +1092,7 @@ var _ = Describe("Unary", func() {
 			func(ctx context.Context) {
 				entered := make(chan struct{}, 1)
 				release := make(chan struct{})
-				_, addr := serveCancelling(ctx, entered, release)
+				_, addr := serveCancelling(entered, release)
 				DeferCleanup(func() { close(release) })
 				reqCtx, cancel := context.WithCancel(ctx)
 				go func() {

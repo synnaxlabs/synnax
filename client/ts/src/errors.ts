@@ -119,6 +119,34 @@ export class PlanChangedError
   }
 }
 
+/**
+ * Raised when the Sift scan task of a rack refuses an upload. Its message holds the
+ * heading and the reason of the reply, as the Python client's error does.
+ */
+export class UploadRejectedError
+  extends /* @__PURE__ */ SynnaxError.sub("sift.upload_rejected")
+{
+  /** heading is the message of the reply, such as "Failed to upload to Sift". */
+  readonly heading: string;
+  /** description says why the scan task refused the upload. */
+  readonly description: string;
+  static readonly encodedSchema = z.object({
+    message: z.string(),
+    description: z.string(),
+  });
+
+  constructor(heading: string, description: string = "") {
+    super(description === "" ? heading : `${heading}: ${description}`);
+    this.heading = heading;
+    this.description = description;
+  }
+
+  /** @returns the heading and the reason of the reply as separate fields. */
+  toStatus(): { message: string; description: string } {
+    return { message: this.heading, description: this.description };
+  }
+}
+
 /** Raised by a keyed create while an earlier create with the same key still runs. */
 export class InProgressError extends SynnaxError.sub("idempotency.in_progress") {}
 
@@ -436,6 +464,12 @@ const decode = (payload: errors.Payload): Error | null => {
   }
 
   if (payload.type === PlanChangedError.TYPE) return new PlanChangedError(payload.data);
+  if (payload.type === UploadRejectedError.TYPE) {
+    const { message, description } = UploadRejectedError.encodedSchema.parse(
+      JSON.parse(payload.data),
+    );
+    return new UploadRejectedError(message, description);
+  }
   if (payload.type === InProgressError.TYPE) return new InProgressError(payload.data);
   if (payload.type.startsWith(NotCachedError.TYPE))
     return new NotCachedError(payload.data);
@@ -471,6 +505,8 @@ const encode: errors.Encoder = (error) => {
   }
   if (error instanceof PlanChangedError)
     return { type: PlanChangedError.TYPE, data: error.plan };
+  if (error instanceof UploadRejectedError)
+    return { type: UploadRejectedError.TYPE, data: JSON.stringify(error.toStatus()) };
   return { type: error.type, data: error.message };
 };
 

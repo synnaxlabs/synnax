@@ -34,7 +34,7 @@ beforeAll(async () => {
 
 describe("policy", () => {
   describe("retrieve", () => {
-    it("should retrieve the policies of a subject's roles", async () => {
+    it("should retrieve the policies of a subject's role", async () => {
       const r = await client.access.roles.create({ name: "holder", description: "" });
       const [held, other] = await client.access.policies.create([
         { role: r.key, name: "held", objects: [], actions: ["retrieve"] },

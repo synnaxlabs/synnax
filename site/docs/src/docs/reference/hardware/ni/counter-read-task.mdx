@@ -193,7 +193,7 @@ Measures the frequency of a digital signal.
 | `units`       | `"Hz"`         | `Hz`, `Ticks`.                                                                |
 | `terminal`    | `""`           | A PFI terminal of the device. Empty uses the default terminal of the counter. |
 | `meas_method` | `"DynamicAvg"` | `LowFreq1Ctr`, `HighFreq2Ctr`, `LargeRng2Ctr`, `DynamicAvg`.                  |
-| `meas_time`   | `6µs`          | A duration, such as `500ms`. Nanoseconds in code. Shows for `HighFreq2Ctr`.   |
+| `meas_time`   | `6µs`          | A duration, such as `500ms`. A `TimeSpan` in code. Shows for `HighFreq2Ctr`.  |
 | `divisor`     | `4`            | Shows for `LargeRng2Ctr`.                                                     |
 
 </Channel.Type>
@@ -236,7 +236,7 @@ Measures the period of a digital signal.
 | `units`         | `"Seconds"`         | `Seconds`, `Ticks`.                                                           |
 | `terminal`      | `""`                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
 | `meas_method`   | `"DynamicAvg"`      | `LowFreq1Ctr`, `HighFreq2Ctr`, `LargeRng2Ctr`, `DynamicAvg`.                  |
-| `meas_time`     | `1ms`               | A duration, such as `500ms`. Nanoseconds in code. Shows for `HighFreq2Ctr`.   |
+| `meas_time`     | `1ms`               | A duration, such as `500ms`. A `TimeSpan` in code. Shows for `HighFreq2Ctr`.  |
 | `divisor`       | `4`                 | Shows for `LargeRng2Ctr`.                                                     |
 
 </Channel.Type>

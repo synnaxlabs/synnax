@@ -327,7 +327,7 @@ var _ = Describe("RetrieveBuiltins", func() {
 	) {
 		res := MustSucceed(apiSvc.RetrieveBuiltins(ctx, struct{}{}))
 		Expect(res.Enumerations).To(Equal(enumeration.Builtins()))
-		Expect(res.Enumerations).To(HaveLen(5))
+		Expect(res.Enumerations).To(HaveLen(6))
 	})
 })
 
