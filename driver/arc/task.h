@@ -542,12 +542,28 @@ class Task final : public task::Task {
             }
         }
 
+        /// @returns an error if the channel key, which the running Arc reads, was
+        /// deleted. The Core compiles the Arc before its calculations, so a delete
+        /// between the two, or a new channel with the same name, can leave the
+        /// calculation out of a program that still compiles.
+        [[nodiscard]] x::errors::Error
+        check_read(const ::arc::types::ChannelKey key) const {
+            const auto err = this->client->channels.retrieve(key).second;
+            if (err.matches(x::errors::NOT_FOUND))
+                return x::errors::Error(
+                    x::errors::VALIDATION,
+                    "The Arc reads a deleted channel. Deploy the Arc again."
+                );
+            return err;
+        }
+
         /// @returns an error if the Arc, or a calculation in next, still needs a
         /// calculation that the Core left out, as the Core keeps computing its last
         /// good version. A calculation whose channel, or a channel it reads, was
-        /// deleted can go.
+        /// deleted can go, unless the Arc reads its deleted channel.
         [[nodiscard]] x::errors::Error check_dropped(const Calculator &next) const {
             const auto &arc_reads = this->task.runtime->read_channels;
+            const std::set arc_reads_set(arc_reads.begin(), arc_reads.end());
             std::set needed(arc_reads.begin(), arc_reads.end());
             std::set<::arc::types::ChannelKey> kept;
             for (const auto &[key, reads]: next.dependencies()) {
@@ -567,6 +583,9 @@ class Task final : public task::Task {
                 keys.push_back(key);
                 const auto [channels, err] = this->client->channels.retrieve(keys);
                 if (err.matches(x::errors::NOT_FOUND)) {
+                    if (arc_reads_set.contains(key))
+                        if (const auto read_err = this->check_read(key))
+                            return read_err;
                     gone.insert(key);
                     continue;
                 }
