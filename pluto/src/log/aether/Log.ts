@@ -183,7 +183,7 @@ export class Log
   private seeking: bigint | null = null;
   // The source and its streamed line count when the log paused. Null while live.
   private pausedAt: { source: LogSource; streamed: number } | null = null;
-  private readonly wideRows: Lines["wideRows"] = new WeakMap();
+  private readonly wrapRows: Lines["wrapRows"] = new WeakMap();
   // Whether a press drags the end of the selection.
   private dragging = false;
   // The entry of each row the last draw showed. Entries that streamed in after the draw
@@ -217,7 +217,7 @@ export class Log
       channelDataTypes: s.channelDataTypes,
       displayNames: i.displayNames,
       namePadding: i.namePadding,
-      wideRows: this.wideRows,
+      wrapRows: this.wrapRows,
     };
   }
 
