@@ -117,7 +117,7 @@ class TestRender:
             render(load(tmp_path), "0.63")
 
     def test_should_refuse_a_patch_version(self, tmp_path: Path) -> None:
-        with pytest.raises(ValueError, match="published page of 0.63"):
+        with pytest.raises(ValueError, match=r"published page of 0\.63"):
             render(load(tmp_path), "0.63.1")
 
     def test_should_sort_topics_without_case(self, tmp_path: Path) -> None:
