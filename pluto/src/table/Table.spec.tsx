@@ -492,6 +492,45 @@ describe("Table", () => {
         fireEvent.click(c.getByText("right"), { ctrlKey: true });
         expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
       });
+
+      it("should leave the selection alone on a Control click of an indicator on macOS", async () => {
+        const { c, onSelectionChange, text } = await renderLeftRight(
+          "mac_ctrl_indicator",
+          "macOS",
+        );
+        fireEvent.click(text);
+        onSelectionChange.mockClear();
+        fireEvent.click(c.getByText("B"), { ctrlKey: true });
+        fireEvent.click(c.getByText("1"), { ctrlKey: true });
+        expect(onSelectionChange).not.toHaveBeenCalled();
+      });
+
+      it("should select a row as a right click does on a Control click on macOS", async () => {
+        const { c, onSelectionChange, text } = await renderLeftRight(
+          "mac_menu_row",
+          "macOS",
+        );
+        fireEvent.click(text);
+        fireEvent.contextMenu(c.getByText("1"), { ctrlKey: true });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
+      });
+
+      it("should add a column on a Command click on macOS", async () => {
+        const { c, onSelectionChange, text } = await renderLeftRight(
+          "mac_cmd_col",
+          "macOS",
+        );
+        fireEvent.click(text);
+        fireEvent.click(c.getByText("B"), { metaKey: true });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
+      });
+
+      it("should add a column on a Control click off macOS", async () => {
+        const { c, onSelectionChange, text } = await renderLeftRight("linux_ctrl_col");
+        fireEvent.click(text);
+        fireEvent.click(c.getByText("B"), { ctrlKey: true });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
+      });
     });
 
     it("should leave arrow keys to the text of a cell under edit", async () => {

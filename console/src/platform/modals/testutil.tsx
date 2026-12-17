@@ -11,7 +11,7 @@ import type { connection, Synnax as Client } from "@synnaxlabs/client";
 import { type Clock, ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { aether } from "@synnaxlabs/pluto/ether";
-import { deep, TimeStamp } from "@synnaxlabs/x";
+import { deep, type runtime, TimeStamp } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -169,6 +169,8 @@ export interface RenderModalOpenerOptions extends Pick<RenderOptions, "onCaughtE
   createWrapper?: typeof createConsoleWrapper;
   /** The keys of the commands the modal provides, for its Shortcut.Provider. */
   bindings?: Record<string, string[]>;
+  /** The platform of the Shortcut.Provider. */
+  os?: runtime.OS;
   /** The clock that the hook and the modals read; the real clock by default. */
   clock?: Clock;
 }
@@ -205,6 +207,7 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     provider: HookProvider,
     createWrapper = createConsoleWrapper,
     bindings,
+    os,
     clock = () => TimeStamp.now(),
   } = options;
   const { wrapper: Console, store: resolvedStore } = await createWrapper({
@@ -213,6 +216,7 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     store,
     additionalRegistry,
     bindings,
+    os,
   });
   // The Console draws its modals under the tree provider of its root, which the change
   // dialog reads.

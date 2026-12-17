@@ -13,7 +13,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
-import { color, uuid } from "@synnaxlabs/x";
+import { color, type runtime, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type PropsWithChildren, type ReactElement } from "react";
@@ -693,6 +693,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       symbolKey: schematic.symbol.Key,
       grp: group.Key,
       extra?: ReactElement,
+      os?: runtime.OS,
     ) => {
       const handle = await renderModalOpener(
         Schematic.Symbol.Edit.useModal,
@@ -702,6 +703,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           additionalRegistry: theming.REGISTRY,
           extra,
           bindings: BINDINGS,
+          os,
         },
       );
       return handle;
@@ -713,8 +715,9 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       symbolKey: schematic.symbol.Key,
       grp: group.Key,
       extra?: ReactElement,
+      os?: runtime.OS,
     ) => {
-      const handle = await openEditor(symbolKey, grp, extra);
+      const handle = await openEditor(symbolKey, grp, extra, os);
       await screen.findByText(
         /^(No schematic uses this symbol yet|Used on \d+ schematics?)$/,
       );
@@ -1106,6 +1109,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     const openPainted = async (
       data: Partial<schematic.symbol.Spec>,
       extra?: ReactElement,
+      os?: runtime.OS,
     ) => {
       const grp = await createParentGroup();
       const payload = createSymbolPayload(uniqueName("painted"));
@@ -1114,7 +1118,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         group: grp.key,
         data: { ...payload.data, parts: [BODY], ...data },
       });
-      await renderEditor(symbol.key, grp.key, extra);
+      await renderEditor(symbol.key, grp.key, extra, os);
       await selectTreeItem("Body");
       await expectPart("Body");
       return symbol;
@@ -2852,6 +2856,19 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(within(getInspector()).getByText("Body, no part")).toBeDefined();
       await clickShape("#b", { metaKey: true });
       await expectPart("Body");
+    });
+
+    it("leaves the selection alone on a Control click on macOS", async () => {
+      await openPainted(
+        { drawing: { type: "svg", markup: TWO_RECTS } },
+        undefined,
+        "macOS",
+      );
+      await clickShape("#a");
+      await expectPart("Body");
+      await clickShape("#b", { ctrlKey: true });
+      await clickShape("#b", { metaKey: true });
+      expect(await expectHeading("2 shapes")).toBeDefined();
     });
 
     it("selects the shape inside the group of a part on a double click", async () => {
