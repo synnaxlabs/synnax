@@ -42,7 +42,7 @@ describe("theming.Provider", () => {
     const hasFamily = (): boolean =>
       Array.from(document.fonts).some((f) => f.family.includes(family));
     const loads = recordFontLoads();
-    const { unmount } = renderAether(aetherTest.Leaf, {
+    const h = renderAether(aetherTest.Leaf, {
       state: {},
       theming: {
         theme: theme.SYNNAX_LIGHT,
@@ -52,7 +52,7 @@ describe("theming.Provider", () => {
     await expect.poll(() => loads.length).toBe(1);
     await Promise.allSettled(loads);
     await expect.poll(hasFamily).toBe(true);
-    unmount();
+    h.unmount();
     expect(hasFamily()).toBe(false);
   });
 });
