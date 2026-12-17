@@ -92,9 +92,12 @@ describe("Line on two clocks", () => {
       });
     });
 
-    it("should find a y sample on a second clock where x covers its time", () => {
-      // y moves from clock 2 to clock 1, the clock of x, and x covers both spans.
-      const s = (t: number) => Number(TimeStamp.seconds(t).valueOf());
+    // Returns a source of y with values at the seconds on clock 2, then values at the
+    // seconds on clock 1 that start at alignment 20.
+    const moved = (
+      [values2, seconds2]: [number[], number[]],
+      [values1, seconds1]: [number[], number[]],
+    ) => {
       const at20 = (series: Series): Series =>
         new Series({
           data: series.data,
@@ -103,17 +106,76 @@ describe("Line on two clocks", () => {
           clock: series.clock,
           alignment: 20n,
         });
-      const y = telemTest.source<Data>([
-        { lower: 20, upper: 105 },
-        new MultiSeries([values([100, 101, 102], 2), at20(values([20, 21], 1))]),
-      ]);
-      y.time = new MultiSeries([stamps([0, 1, 2], 2), at20(stamps([20, 21], 1))]);
-      const x = index(
-        Array.from({ length: 31 }, (_, i) => i),
-        1,
+      const v = new MultiSeries([values(values2, 2), at20(values(values1, 1))]);
+      const y = telemTest.source<Data>([v.bounds, v]);
+      y.time = new MultiSeries([stamps(seconds2, 2), at20(stamps(seconds1, 1))]);
+      return y;
+    };
+    const s = (t: number) => Number(TimeStamp.seconds(t).valueOf());
+    const steps = (count: number, step: number) =>
+      Array.from({ length: count }, (_, i) => i * step);
+
+    it("should find a y sample on a second clock where x covers its time", () => {
+      // y moves from clock 2 to clock 1, the clock of x, and x covers both spans.
+      const y = moved(
+        [
+          [100, 101, 102],
+          [0, 1, 2],
+        ],
+        [
+          [20, 21],
+          [20, 21],
+        ],
       );
+      const x = index(steps(31, 1), 1);
       expect(findIn(x, y, s(1))).toEqual({ x: s(1), y: 101 });
       expect(findIn(x, y, s(21))).toEqual({ x: s(21), y: 21 });
+    });
+
+    it("should find a y sample on a second clock past a nearer x sample", () => {
+      // x at 0.5 s holds no y of clock 1, so the held y at 1 s wins.
+      const y = moved(
+        [
+          [100, 101, 102],
+          [0, 1, 2],
+        ],
+        [
+          [10, 10.5],
+          [10, 10.5],
+        ],
+      );
+      const x = index(steps(61, 0.5), 1);
+      expect(findIn(x, y, s(0.3))).toEqual({ x: s(1), y: 101 });
+    });
+
+    it("should find a sparse y sample on a second clock", () => {
+      const y = moved(
+        [
+          [100, 110],
+          [0, 10],
+        ],
+        [
+          [20, 21],
+          [20, 21],
+        ],
+      );
+      const x = index(steps(31, 1), 1);
+      expect(findIn(x, y, s(5))).toEqual({ x: s(10), y: 110 });
+    });
+
+    it("should find the last y sample when x runs past y", () => {
+      const y = moved(
+        [
+          [100, 101, 102],
+          [0, 1, 2],
+        ],
+        [
+          [20, 21],
+          [20, 21],
+        ],
+      );
+      const x = index(steps(31, 1), 1);
+      expect(findIn(x, y, s(25))).toEqual({ x: s(21), y: 21 });
     });
 
     it("should find the same points on one clock", () => {

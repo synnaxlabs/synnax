@@ -827,35 +827,36 @@ interface Picked {
   alignment: bigint;
 }
 
-// Returns the x sample whose y value a line shows at target: the first finite sample at
-// or above target, or the last finite sample when target is past every sample. Series
-// of xs on two clocks can cover one span in any order, so the x value picks the sample,
-// not the order of xs. Of the samples at that x value, the first that a series of ys
-// pairs with wins. Returns null when none pairs.
+// Returns the x sample whose y value a line shows at target: of the samples that a
+// series of ys pairs with, the first finite one at or above target, or the last finite
+// one when target is past every one. Series of xs on two clocks can cover one span in
+// any order, so the x value picks the sample, not the order of xs. Returns null when
+// none pairs.
 const pick = (xs: Series[], ys: Series[], target: number): Picked | null => {
-  let indices = xs.map((x) => pair.search(x, target));
-  const past = indices.every((i, s) => i >= xs[s].length);
-  if (past) indices = xs.map((x) => pair.finiteBefore(x, x.length));
-  const valueAt = (s: number): number =>
-    indices[s] < 0 || indices[s] >= xs[s].length
-      ? NaN
-      : Number(xs[s].at(indices[s], true));
-  let best = past ? -Infinity : Infinity;
-  for (let s = 0; s < xs.length; s++) {
-    const v = valueAt(s);
-    if (past ? v > best : v < best) best = v;
-  }
-  for (let s = 0; s < xs.length; s++) {
-    if (valueAt(s) !== best) continue;
-    const x = xs[s];
-    const alignment = x.alignment + BigInt(indices[s]) * x.alignmentMultiple;
-    let ySeries: Series | undefined;
-    pair.forEach([x], ys, DEFAULT_OVERLAP_THRESHOLD, (_, y, start, end) => {
-      if (alignment >= start && alignment < end) ySeries ??= y;
-    });
-    if (ySeries != null) return { x: best, ySeries, alignment };
-  }
-  return null;
+  let above: Picked | null = null;
+  let below: Picked | null = null;
+  const at = (x: Series, y: Series, i: number): Picked => ({
+    x: Number(x.at(i, true)),
+    ySeries: y,
+    alignment: x.alignment + BigInt(i) * x.alignmentMultiple,
+  });
+  pair.forEach(xs, ys, DEFAULT_OVERLAP_THRESHOLD, (x, y, start, end) => {
+    const m = x.alignmentMultiple;
+    const lo = Number((start - x.alignment + m - 1n) / m);
+    const hi = Number((end - x.alignment + m - 1n) / m);
+    const gaps = x.nonFiniteRanges;
+    const i = Math.max(pair.search(x, target, gaps), pair.finiteFrom(x, lo, gaps));
+    if (i < hi) {
+      const p = at(x, y, i);
+      if (above == null || p.x < above.x) above = p;
+      return;
+    }
+    const j = pair.finiteBefore(x, hi, gaps);
+    if (j < lo) return;
+    const p = at(x, y, j);
+    if (below == null || p.x > below.x) below = p;
+  });
+  return above ?? below;
 };
 
 /**
