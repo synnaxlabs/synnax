@@ -37,5 +37,5 @@ fi
 mkdir -p "$BINARIES_DIR"
 OUT="$BINARIES_DIR/synnax-core-$TRIPLE$EXT"
 echo "Building the Core sidecar..."
-(cd "$CORE_DIR" && GOFIPS140=v1.26.0 go build -tags "$TAGS" -o "$OUT" .)
+(cd "$CORE_DIR" && GOFIPS140=$(cat fips140.version) go build -tags "$TAGS" -o "$OUT" .)
 echo "✓ Core sidecar installed to $OUT"

@@ -107,9 +107,7 @@ jobs:
       - name: Build Core
         if: steps.download.outcome == 'failure'
         working-directory: core
-        env:
-          GOFIPS140: v1.26.0
-        run: go build -o "$CORE" .
+        run: GOFIPS140=$(cat fips140.version) go build -o "$CORE" .
 
       # An artifact does not keep the file mode.
       - name: Make the Core executable

@@ -107,11 +107,10 @@ jobs:
           EXE: ${{ matrix.goos == 'windows' && '.exe' || '' }}
           FREIGHTER: ${{ inputs.freighter }}
           GOARCH: ${{ matrix.goos == 'darwin' && 'arm64' || 'amd64' }}
-          GOFIPS140: v1.26.0
           GOOS: ${{ matrix.goos }}
           OUT: ${{ runner.temp }}/core
         run: |
-          go build -o "$OUT/synnax$EXE" .
+          GOFIPS140=$(cat fips140.version) go build -o "$OUT/synnax$EXE" .
           if [ "$FREIGHTER" = true ]; then
             go -C ../freighter/integration build -o "$OUT/freighter$EXE" .
           fi
