@@ -105,7 +105,7 @@ func newPublishedTag(
 		)
 	}
 	command := readTag{
-		tagID:    tagID{tagScope: tagScope{node: node}, name: cfg.Name},
+		node: node, name: cfg.Name,
 		channel:  cmdKey,
 		index:    cmd.Index(),
 		dataType: cmd.DataType,
