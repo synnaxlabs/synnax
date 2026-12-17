@@ -285,7 +285,7 @@ func (x *Index) ids() set.Set[uint64] {
 }
 
 // dead reports whether the record at index i of p is dead.
-func (p part) dead(i int) bool { return marked(p.Dead, i) }
+func (p *part) dead(i int) bool { return marked(p.Dead, i) }
 
 func (p *indexed) kill(i int) {
 	if len(p.Dead) == 0 {

@@ -163,6 +163,18 @@ var _ = Describe("storage", func() {
 		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
 			Key: 1, IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
+		// A log switches only when it holds an entry.
+		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{1},
+			Clock:    1,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+			cesium.ChannelKey(1),
+			telem.NewSeriesSecondsTSV(10),
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(func() chan error {
 			clock.Advance(25 * time.Hour)
 			return cleared

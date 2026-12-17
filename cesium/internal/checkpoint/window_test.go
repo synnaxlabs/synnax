@@ -235,8 +235,9 @@ var _ = Describe("Window", func() {
 				switchTo(g, s)
 			}
 			// Later kills reach a read before a head takes them.
-			kills = nil
-			for range r.IntN(5) {
+			later := r.IntN(5)
+			kills = make([]state.Kill, 0, later)
+			for range later {
 				id := uint64(1 + r.IntN(held))
 				kills = append(kills, state.Kill{Key: 5, Segment: id, Generation: 5})
 				gone = append(gone, id)
