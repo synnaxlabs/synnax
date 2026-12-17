@@ -162,12 +162,12 @@ Settings, Console, Keyboard shortcuts lists every command with its keys. A perso
 searches by name or by pressing keys, clicks a command and presses new keys, and resets
 a command to its default. A key that another command in an overlapping area uses names
 that command and asks before it takes the key. F1 to F12, alone or with Shift, are
-refused, so they stay free for control keys (§4.5). A switch turns off each binding
-whose first chord types a character with no modifier but Shift, Space included
-(`console/src/platform/command/command.tsx`, `isSingleKey`). So it covers Shift+A and
-the sequence G then G, as WCAG 2.1.4 asks. Escape, Enter, Delete, and the arrows stay
-on. Only changes are saved, in a global-scope session slice beside the theme
-(`console/src/session/shortcut/slice.ts`), because a keyboard layout belongs to a
+refused, so they stay free for control keys (§4.5). F2 alone, which renames, is not. A
+switch turns off each binding whose first chord types a character with no modifier but
+Shift, Space included (`console/src/platform/command/command.tsx`, `isSingleKey`). So it
+covers Shift+A and the sequence G then G, as WCAG 2.1.4 asks. Escape, Enter, Delete, and
+the arrows stay on. Only changes are saved, in a global-scope session slice beside the
+theme (`console/src/session/shortcut/slice.ts`), because a keyboard layout belongs to a
 computer.
 
 ### 4.5 Control keys

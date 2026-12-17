@@ -54,8 +54,8 @@ const RenameTab = (): null => {
   return null;
 };
 
-// The focused tab, which renames its name on Mod+E and F2 as its tab commands do. Its area
-// sits deeper than the tree's, so only the focus lets the tree win.
+// The focused tab, which renames its name on Mod+E and F2 as its tab commands do. Its
+// area sits deeper than the tree's, so only the focus lets the tree win.
 const Shell = (): ReactElement => (
   <Shortcut.Area active>
     <Shortcut.Area active>
