@@ -15,7 +15,7 @@ import { aether } from "@/aether/aether";
 import { synnax } from "@/synnax/aether";
 import type { telem } from "@/telem/aether";
 
-const CONTEXT_KEY = "pluto-vis-staleness";
+const CONTEXT_KEY = aether.createContextKey<Provider>("pluto-vis-staleness");
 
 /** Nanoseconds without a sample before a source is considered stale. */
 export const DEFAULT_TIMEOUT = TimeSpan.seconds(5).nanoseconds;
@@ -181,7 +181,7 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   }
 }
 
-const use = (ctx: aether.Context): Provider => ctx.get<Provider>(CONTEXT_KEY);
+const use = (ctx: aether.Context): Provider => ctx.get(CONTEXT_KEY);
 
 /**
  * Registers `source` with the nearest {@link Provider}, reusing `prev` when it already
