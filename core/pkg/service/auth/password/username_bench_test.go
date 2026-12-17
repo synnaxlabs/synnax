@@ -49,6 +49,7 @@ func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
 	}
 	closeOnCleanup(b, users)
 	svc, err := password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     aead,
 		DB:         db,
 		WeakHashes: new(true),
 	})

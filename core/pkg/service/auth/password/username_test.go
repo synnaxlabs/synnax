@@ -32,6 +32,7 @@ var _ = Describe("Username", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     aead,
 			DB:         db,
 			WeakHashes: new(true),
 		}))
