@@ -130,8 +130,6 @@ func createExclusive(path, data string) (err error) {
 	return syncDir(dir)
 }
 
-const secretDataKeyKey = "sy_secret_data_key"
-
 // OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
 // under k. The first call for a dataKeyKey creates its data key. It returns an error
 // when k cannot decrypt the stored data key.

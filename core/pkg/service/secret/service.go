@@ -127,7 +127,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx,
 		s.cfg.DB,
 		s.cfg.EncryptionKey,
-		secretDataKeyKey,
+		"sy_secret_data_key",
 	); !ok(err, nil) {
 		return nil, err
 	}
