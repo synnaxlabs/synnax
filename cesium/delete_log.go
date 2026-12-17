@@ -105,7 +105,7 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			if len(users[key]) > 0 || claimed.Contains(key) || db.namedAsIndex(key) {
 				continue
 			}
-			used, err := db.engine.usedInParts(key, kills)
+			used, err := db.usedInParts(key, kills)
 			if err != nil {
 				pending.Remove(key)
 				db.errorHandler(removeFailedError(key, err))
@@ -155,6 +155,24 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 		db.errorHandler(removeFailedError(key, err))
 	}
 	return dropped
+}
+
+// usedInParts reports whether a part holds a live record of another key on the deleted
+// key. It reads no part when the channel file of key names a data channel: an index
+// keeps its files while a part holds a record on it, so no record names a later data
+// channel of the same key.
+func (db *DB) usedInParts(
+	key ChannelKey,
+	kills map[ChannelKey][]state.Kill,
+) (bool, error) {
+	ch, ok, err := db.readChannel(key)
+	if err != nil {
+		return false, err
+	}
+	if ok && !ch.IsIndex {
+		return false, nil
+	}
+	return db.engine.usedInParts(key, kills)
 }
 
 // usedInParts reports whether a part holds a live record of another key on clock. kills
