@@ -1,0 +1,220 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type channel, DataType } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Arc, Code } from "@synnaxlabs/pluto";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { PropsWithChildren, ReactElement } from "react";
+import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import { Channel } from "@/platform/channel";
+import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  createConsoleWrapper,
+  findDialogTriggerByText,
+  getInputItem,
+  MONACO_TIMEOUT,
+  pickOption,
+} from "@/testutil";
+
+const client = createTestClient();
+
+const LANGUAGES = [Arc.LANGUAGE];
+
+// The primary input picker lists the channels that the language server finds in the
+// expression. The Console's test stack registers no language, and Monaco registers
+// languages only when it first starts on a page, so this spec keeps a file of its own.
+const createArcConsoleWrapper: typeof createConsoleWrapper = async (params) => {
+  const { wrapper: Console, store } = await createConsoleWrapper(params);
+  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+    <Console>
+      <Code.Provider languages={LANGUAGES}>{children}</Code.Provider>
+    </Console>
+  );
+  return { wrapper: Wrapper, store };
+};
+
+const openModal = async (channelKey?: channel.Key): Promise<void> => {
+  await renderModalOpener(Channel.useCalculatedModal, [{ channelKey }], {
+    client,
+    createWrapper: createArcConsoleWrapper,
+  });
+};
+
+const createInputs = async (): Promise<[channel.Channel, channel.Channel]> => {
+  const [first, second] = await Promise.all(
+    [uniqueName("first"), uniqueName("second")].map(
+      async (name) =>
+        await client.channels.create({
+          name,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        }),
+    ),
+  );
+  return [first, second];
+};
+
+const findEditor = async (): Promise<HTMLElement> =>
+  await waitFor(
+    () => {
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      return editor;
+    },
+    { timeout: MONACO_TIMEOUT },
+  );
+
+/** Replaces from the end of the expression back over from with to. */
+const replaceAtEnd = async (from: string, to: string): Promise<void> => {
+  await userEvent.click(await findEditor());
+  await userEvent.keyboard("{End}");
+  for (const _ of from) await userEvent.keyboard("{Backspace}");
+  await userEvent.keyboard(to);
+};
+
+// The picker suspends while it reads a new query, so each event runs in an awaited act.
+const fire = async (event: () => void): Promise<void> => {
+  await act(async () => event());
+};
+
+// Opens the picker, checks that it offers shown and not hidden, and closes it.
+const expectPrimaryOptions = async (
+  trigger: string,
+  shown: channel.Channel,
+  hidden: channel.Channel,
+): Promise<void> => {
+  const triggerEl = await findDialogTriggerByText(trigger);
+  await fire(() => fireEvent.click(triggerEl));
+  const search = await screen.findByPlaceholderText("Search channels...");
+  await fire(() => fireEvent.change(search, { target: { value: shown.name } }));
+  await screen.findByRole(
+    "option",
+    { name: new RegExp(shown.name) },
+    { timeout: MONACO_TIMEOUT },
+  );
+  await fire(() => fireEvent.change(search, { target: { value: hidden.name } }));
+  await expect
+    .poll(() => screen.queryByRole("option", { name: new RegExp(hidden.name) }))
+    .toBeNull();
+  await fire(() => fireEvent.keyDown(search, { key: "Escape" }));
+  await waitFor(() =>
+    expect(screen.queryByPlaceholderText("Search channels...")).toBeNull(),
+  );
+};
+
+describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
+  describe("primary input", () => {
+    it("should list only the channels that the expression reads as the user types", async () => {
+      const [first, second] = await createInputs();
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${first.name}`,
+      });
+      await openModal(calc.output);
+      await expectPrimaryOptions(first.name, first, second);
+      await replaceAtEnd(first.name, second.name);
+      await expectPrimaryOptions(first.name, second, first);
+    });
+
+    it("should list only the channel at a path that the expression reads", async () => {
+      const leaf = uniqueName("pt");
+      // Two channels share the name, and only one is in the folder.
+      const create = async () =>
+        await client.channels.create({
+          name: leaf,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        });
+      const folder = await client.groups.create({
+        name: uniqueName("stand"),
+        scope: "channel",
+      });
+      const inFolder = await create();
+      await client.batch.send(
+        client.channels.setGroupRequest(inFolder.key, folder.key),
+      );
+      await create();
+      await openModal();
+      await userEvent.click(await findEditor());
+      await userEvent.keyboard(`return ${folder.name}.${leaf}`);
+      const auto = await findDialogTriggerByText("Auto");
+      await fire(() => fireEvent.click(auto));
+      await screen.findByPlaceholderText("Search channels...");
+      // Each option carries the key of its channel as its id, and the query of the
+      // picker answers in one read.
+      const options = await screen.findAllByRole(
+        "option",
+        { name: new RegExp(leaf) },
+        { timeout: MONACO_TIMEOUT },
+      );
+      expect(options.map(({ id }) => id)).toEqual([String(inFolder.key)]);
+    });
+
+    it("should list only the top-level channel for a bare name that the expression reads", async () => {
+      const leaf = uniqueName("pt");
+      // Two channels share the name, and only one is at the top level.
+      const create = async () =>
+        await client.channels.create({
+          name: leaf,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        });
+      const folder = await client.groups.create({
+        name: uniqueName("stand"),
+        scope: "channel",
+      });
+      const inFolder = await create();
+      await client.batch.send(
+        client.channels.setGroupRequest(inFolder.key, folder.key),
+      );
+      const top = await create();
+      await openModal();
+      await userEvent.click(await findEditor());
+      await userEvent.keyboard(`return ${leaf}`);
+      const auto = await findDialogTriggerByText("Auto");
+      await fire(() => fireEvent.click(auto));
+      await screen.findByPlaceholderText("Search channels...");
+      const options = await screen.findAllByRole(
+        "option",
+        { name: new RegExp(leaf) },
+        { timeout: MONACO_TIMEOUT },
+      );
+      expect(options.map(({ id }) => id)).toEqual([String(top.key)]);
+    });
+
+    it("should show the Core refusal of a primary input under the field on create", async () => {
+      const [first, second] = await createInputs();
+      const name = uniqueName("calc");
+      await openModal();
+      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
+        target: { value: name },
+      });
+      await userEvent.click(await findEditor());
+      await userEvent.keyboard(`return ${second.name}`);
+      fireEvent.click(await findDialogTriggerByText("Auto"));
+      await pickOption(second.name, "Search channels...");
+      await findDialogTriggerByText(second.name);
+      // The picked channel stays picked after the expression stops reading it.
+      await replaceAtEnd(second.name, first.name);
+      await act(async () => {
+        fireEvent.click(findButton("Create"));
+      });
+      await within(getInputItem("Primary input")).findByText(
+        /is not a channel that the expression reads/,
+        undefined,
+        { timeout: MONACO_TIMEOUT },
+      );
+      await expect(client.channels.retrieve(name)).rejects.toThrow();
+    });
+  });
+});

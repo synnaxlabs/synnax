@@ -411,10 +411,17 @@ calculated channel whose expression compiles. Others get one at their next save.
 
 ### Name the primary input
 
-Pass the channel key as `primary` when you create the calculation. To change the primary
-input later, dispatch a `set` action to the calculation.
+In code, pass the channel key as `primary` when you create the calculation. To change
+the primary input later, dispatch a `set` action to the calculation.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+When you create or edit a calculated channel, select a channel in **Primary input**.
+Select **Auto** to let Synnax pick one.
+
+  </Fragment>
 
   <Fragment slot="python">
 

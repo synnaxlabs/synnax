@@ -62,17 +62,71 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 
+const AUTO_BADGE_CLASS = CSS.BE("calculated", "auto-badge");
+
+// Key 0 has the Core pick the primary input.
+const AUTO_OPTION = (
+  <Flex.Box className={CSS.BE("calculated", "auto")} full="x">
+    <Select.Item<channel.Key>
+      itemKey={0}
+      textValue="Auto"
+      label={
+        <>
+          Auto
+          <Input.AutoBadge className={AUTO_BADGE_CLASS} />
+        </>
+      }
+    >
+      <Icon.Auto />
+      <Text.Text>
+        Auto
+        <Input.AutoBadge className={AUTO_BADGE_CLASS} />
+      </Text.Text>
+      <Select.ItemDescription>
+        Uses the input with the highest sample rate. Best for most needs.
+      </Select.ItemDescription>
+    </Select.Item>
+  </Flex.Box>
+);
+
 interface ExpressionEditorProps
   extends Input.Control<string>, Pick<Code.EditorProps, "resource"> {
   /** stored is true when the form edits a calculation that the Core stores. */
   stored: boolean;
+  /** Called with the names of the channels that the expression reads as typed. */
+  onReadsChange: (names: string[]) => void;
 }
+
+/**
+ * @returns the channels that the expression reads, as bare names or as paths. The
+ * language server marks each name of a path such as `stand.pt_01` as its own token.
+ */
+const readsOf = (tokens: Code.SemanticToken[], text: string): string[] => {
+  const reads: string[] = [];
+  let end = -1;
+  for (const { type, text: name, offset } of tokens) {
+    if (type !== "channel") continue;
+    if (reads.length > 0 && offset === end + 1 && text[end] === ".")
+      reads[reads.length - 1] += `.${name}`;
+    else reads.push(name);
+    end = offset + name.length;
+  }
+  return [...new Set(reads)];
+};
+
+/**
+ * @returns the query of the channels that reads names, or null for no channels. The
+ * Core reads a bare name as the channel of that name at the top level, as a path.
+ */
+const readsQuery = (reads: string[]): Channel.ListQuery | null =>
+  reads.length === 0 ? null : { where: { path: { in: reads } } };
 
 const ExpressionEditor = ({
   value,
   onChange,
   stored,
   resource,
+  onReadsChange,
 }: ExpressionEditorProps) => {
   const editor = useRef<Code.EditorHandle>(null);
   // The editor reads its value only on mount, so it takes each value the form sets,
@@ -90,6 +144,7 @@ const ExpressionEditor = ({
         // that text here, so the language server must not edit it too.
         stored={stored}
         onValueChange={onChange}
+        onSemanticTokensChange={(tokens, text) => onReadsChange(readsOf(tokens, text))}
         extraMenuItems={EXTRA_MENU_ITEMS}
         isBlock
         resource={resource}
@@ -143,6 +198,14 @@ const Calculated = ({
     ctx: form,
   });
   const name = Form.useFieldValue(path.name, { ctx: form });
+  const storedReads = Form.useFieldValue(path.reads, { ctx: form });
+  // The language server names the channels that the expression reads as the user
+  // types. Until its first answer, the picker lists the reads of the stored expression.
+  const [typedReads, setTypedReads] = useState<string[] | null>(null);
+  let primaryQuery: Channel.ListQuery | null = null;
+  if (typedReads != null) primaryQuery = readsQuery(typedReads);
+  else if (storedReads.length > 0)
+    primaryQuery = { where: { key: { in: storedReads } } };
   // A rename edits the text that names the channel, so it plans first. On Rename, the
   // other edits save before the rename, so an edit that the Core refuses renames
   // nothing.
@@ -192,6 +255,7 @@ const Calculated = ({
                 onChange={onChange}
                 stored={isEdit}
                 resource={resource}
+                onReadsChange={setTypedReads}
               />
             )}
           </Form.Field>
@@ -244,6 +308,19 @@ const Calculated = ({
               </>
             )}
           </Flex.Box>
+          <Form.Field path={path.primary} label="Primary input">
+            {({ value, onChange }) => (
+              <Channel.SelectSingle
+                value={value}
+                query={primaryQuery}
+                onChange={(v: channel.Key | null) => onChange(v ?? 0)}
+                allowNone
+                full="x"
+                icon={<Icon.Auto />}
+                footer={AUTO_OPTION}
+              />
+            )}
+          </Form.Field>
           <DescriptionField />
         </Form.Form>
       </Modal.Body>
