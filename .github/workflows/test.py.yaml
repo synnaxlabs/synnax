@@ -236,10 +236,13 @@ jobs:
           cache-dependency-glob: |
             uv.lock
             ${{ inputs.directory }}/uv.lock
-          # The key names the Python version but not its free-threaded build, and each
-          # package shares the root lock. Without the suffix, one row saves the cache
-          # and its twins restore it without the wheels that they build from source.
-          cache-suffix: ${{ inputs.directory }}-${{ matrix.python }}
+          # The key names the runner's Python, not the matrix Python, and each package
+          # shares the root lock. A lowest or newest run relocks after setup-uv hashes
+          # the lock. Without the suffix, one row saves the cache and the other rows
+          # restore it without the wheels that they build from source.
+          cache-suffix:
+            ${{ inputs.directory }}-${{ matrix.python }}${{ inputs.lowest && '-lowest'
+            || inputs.newest && '-newest' || '' }}
 
       # A locked run fails on a stale uv.lock instead of rewriting it. A lowest-direct
       # resolution does not match uv.lock, so it relocks instead, and skips releases
