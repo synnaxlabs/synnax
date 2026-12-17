@@ -125,6 +125,9 @@ var legacyDiscarded = map[string]set.Set[string]{
 	// The channels of a write move into the messages of a new ICD, and each channel
 	// gets a target that carries the topic and the record key.
 	"kafka_write": set.New("channels", "record", "record_key", "topic"),
+	// These write tasks write no state channels, so data saving never applied.
+	"modbus_write": set.New("data_saving"),
+	"opc_write":    set.New("data_saving"),
 }
 
 // legacySecrets maps each task type whose import moves a plain value into a new secret
@@ -615,7 +618,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		}))
 		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
 		// The Arcs the Arc fixtures run.
-		Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entries(&[]arc.Arc{
+		Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entries(&[]*arc.Arc{
 			{Variant: arc.AutomationArc{Base: arc.Base{
 				Key:    uuid.MustParse("3f5b0f65-40f5-4b2e-9c3a-8f4de1c07a42"),
 				Name:   "arc",

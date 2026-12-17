@@ -11,14 +11,22 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
+import { Part } from "@/schematic/node/common/part";
+import { Primitive } from "@/schematic/node/common/primitive";
+import { Region } from "@/schematic/node/common/region";
 import type { Sketch } from "@/schematic/node/common/sketch";
 import {
   type Behavior,
+  differential,
   drawFixed,
   drawOnLine,
   type FixedKindName,
   type LineKindName,
+  MOUNT,
+  PROBE_TIP,
 } from "@/schematic/node/sensors/drawing";
+import { Tube } from "@/schematic/tube";
 
 const INLINE: readonly Sketch.Port[] = [
   ["1", "left"],
@@ -29,7 +37,6 @@ const INLINE: readonly Sketch.Port[] = [
  * its handles, and what it shows. Each draws for the width of its pipe. */
 const ON_LINE = {
   pressure_transmitter: ["pressure", INLINE, "reading"],
-  differential_pressure_transmitter: ["differential", INLINE, "reading"],
   temperature_transmitter: ["temperature", INLINE, "reading"],
   humidity_transmitter: ["humidity", INLINE, "reading"],
   process_switch: ["process", INLINE, "contact"],
@@ -64,24 +71,139 @@ const FIXED = {
  * it for a pipe of a given outer width. */
 export const PARTS: Record<
   keyof typeof ON_LINE,
-  (tube: number) => schematic.symbol.Spec
+  (tube: number, scale?: number) => schematic.symbol.Spec
 > = record.map(
   ON_LINE,
   ([kind, ports, behavior]) =>
-    (tube: number) =>
-      drawOnLine(kind, ports, behavior, tube),
+    (tube: number, scale?: number) =>
+      drawOnLine(kind, ports, behavior, tube, scale),
 );
+
+export const SIZED = { differential_pressure_transmitter: differential(INLINE) };
 
 /** BUILTINS maps the name of each built-in sensor to its spec, a sensor on a line
  * drawn for a pipe of the default width. */
 export const BUILTINS: Record<
-  keyof typeof ON_LINE | keyof typeof FIXED,
+  keyof typeof ON_LINE | keyof typeof FIXED | keyof typeof SIZED,
   schematic.symbol.Spec
 > = {
   ...record.map(ON_LINE, ([kind, ports, behavior]) =>
     drawOnLine(kind, ports, behavior),
   ),
+  ...record.map(SIZED, (s) => s.draw()),
   ...record.map(FIXED, ([kind, behavior]) => drawFixed(kind, behavior)),
+};
+
+type Mountable = "pressure_transmitter" | "process_switch" | "level_transmitter";
+
+export const isMountable = (name: string): name is Mountable =>
+  name === "pressure_transmitter" ||
+  name === "process_switch" ||
+  name === "level_transmitter";
+
+const mountSize = (name: Mountable, config: schematic.SymbolNodeConfig) => {
+  const min = MOUNT[ON_LINE[name][0]];
+  return { min, value: Math.max(min, config.mountingHeight ?? min) };
+};
+
+/** The head rises from the near pipe wall or the seam of the level flange. */
+export const mountingDimension = (
+  name: Mountable,
+  base: schematic.symbol.Spec,
+  config: schematic.SymbolNodeConfig,
+  tube?: number,
+): Custom.Dimension => {
+  const box = Region.measure(base.drawing.markup)!;
+  const { value, min } = mountSize(name, config);
+  const width =
+    tube == null ? Tube.DEFAULT_WIDTH : tube / Primitive.resolveScale(config.scale);
+  const mount = name === "level_transmitter" ? 0 : width / 2;
+  return {
+    key: "mountingHeight",
+    label: "Mounting height",
+    value,
+    min,
+    max: 10000,
+    at: { x: box.width / 2, y: box.height / 2 - mount - value },
+    axis: "y",
+    multiplier: -1,
+  };
+};
+
+export const drawMounted = (
+  name: Mountable,
+  config: schematic.SymbolNodeConfig,
+  tube?: number,
+  scale = config.scale,
+): schematic.symbol.Spec => {
+  const [kind, ports, behavior] = ON_LINE[name];
+  return drawOnLine(
+    kind,
+    ports,
+    behavior,
+    tube,
+    tube == null ? 1 : scale,
+    mountSize(name, config).value,
+  );
+};
+
+type Probe = "temperature_transmitter" | "humidity_transmitter" | "thermowell";
+
+export const isProbe = (name: string): name is Probe =>
+  name === "temperature_transmitter" ||
+  name === "humidity_transmitter" ||
+  name === "thermowell";
+
+const probeSize = (
+  name: Probe,
+  config: schematic.SymbolNodeConfig,
+  tube?: number,
+  scale = config.scale,
+) => {
+  const width =
+    tube == null ? Tube.DEFAULT_WIDTH : tube / Primitive.resolveScale(scale);
+  const max = tube == null ? 10000 : Math.max(0.1, Math.min(10000, width));
+  const min = Math.min(max, 1);
+  // A saved drawing without a depth keeps its tip even on a narrow pipe.
+  const value =
+    config.probeDepth == null
+      ? width / 2 +
+        (name === "thermowell" ? Part.WELL_TIP : PROBE_TIP[ON_LINE[name][0]])
+      : Math.min(max, Math.max(min, config.probeDepth));
+  return { width, value, min, max };
+};
+
+/** A probe measures from the near wall. On a pipe it stops at the far wall. */
+export const probeDimension = (
+  name: Probe,
+  base: schematic.symbol.Spec,
+  config: schematic.SymbolNodeConfig,
+  tube?: number,
+): Custom.Dimension => {
+  const box = Region.measure(base.drawing.markup)!;
+  const { width, value, min, max } = probeSize(name, config, tube);
+  return {
+    key: "probeDepth",
+    label: "Probe depth",
+    value,
+    min,
+    max,
+    at: { x: box.width / 2, y: (box.height - width) / 2 + value },
+    axis: "y",
+    multiplier: 1,
+  };
+};
+
+export const drawProbe = (
+  name: Probe,
+  config: schematic.SymbolNodeConfig,
+  tube?: number,
+  scale = config.scale,
+): schematic.symbol.Spec => {
+  const { width, value: depth } = probeSize(name, config, tube, scale);
+  if (name === "thermowell") return Part.drawWell(width / 2, depth);
+  const [kind, ports, behavior] = ON_LINE[name];
+  return drawOnLine(kind, ports, behavior, tube, tube == null ? 1 : scale, depth);
 };
 
 /** LABELED_INSIDE holds the name of each sensor whose node's label sits on its face. */

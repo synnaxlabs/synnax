@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+from scripts_common import write_stubs
 
 from agent_progress import (
     STOPS,
@@ -508,7 +509,8 @@ class TestSummary:
         ]
         text = summary(self.SAVED, self.DONE, prs, [], "https://run")
         assert text.split("\n")[1:] == [
-            "Label - Classify can still raise a tier and request a review.",
+            "Label - Classify can still raise a tier. A review/human PR asks for a"
+            " review once it is ready.",
             "",
             "*Needs your review*",
             "• <https://pr/1|#1> Fix &lt;a&gt; &amp; b",
@@ -844,10 +846,7 @@ echo '{"done": ["x"]}' > "$dir/progress.json"
 
     @pytest.fixture
     def gh(self, tmp_path: Path) -> dict[str, str]:
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "gh").write_text(self.GH)
-        (bin_dir / "gh").chmod(0o755)
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": self.GH})
         return {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "LOG": str(tmp_path / "log"),

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { NotFoundError, schematic } from "@synnaxlabs/client";
+import { record, type xy } from "@synnaxlabs/x";
 
 import { Agitators } from "@/schematic/node/agitators";
 import type { Custom } from "@/schematic/node/common/custom";
@@ -61,34 +62,37 @@ export const ALIASES: ReadonlyMap<string, string> = new Map(
 
 /**
  * PARTS maps the name of each line part to the function that draws it for a pipe of a
- * given outer width. A line part sits on a pipe, sizes itself to it, and takes the pipe
- * to its center. BUILTINS holds each part at the default width.
+ * given outer width. A line part takes each pipe to its center. BUILTINS holds each
+ * part with no pipes.
  */
-export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec> =
-  new Map(
-    Object.entries({
-      ...Cryogenics.PARTS,
-      ...Fittings.PARTS,
-      ...Process.PARTS,
-      ...Safety.PARTS,
-      ...Sensors.PARTS,
-      ...Stands.PARTS,
-    }),
-  );
+export const PARTS: ReadonlyMap<
+  string,
+  (tube: number, scale?: number, tubes?: Custom.Tubes) => schematic.symbol.Spec
+> = new Map(
+  Object.entries({
+    ...Cryogenics.PARTS,
+    ...Fittings.PARTS,
+    ...Process.PARTS,
+    ...Safety.PARTS,
+    ...Sensors.PARTS,
+    ...Stands.PARTS,
+  }),
+);
 
 /**
  * FRAMED maps the name of each built-in that draws inside a box of a fixed size to how
- * it draws: each valve, pump, flowmeter, and agitator, which draws for the width of its
- * pipe, and the thruster, the heat exchangers, and the light, whose redrawn drawings
- * differ from the boxes they had.
+ * it draws. Some fit the width of a pipe on each handle. Others keep the frame of an
+ * earlier drawing.
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
   Object.entries({
     ...Agitators.SIZED,
     ...Controls.SIZED,
+    ...Cryogenics.SIZED,
     ...Exchangers.SIZED,
     ...Flowmeters.SIZED,
     ...Pumps.SIZED,
+    ...Sensors.SIZED,
     ...Stands.SIZED,
     ...Valves.SIZED,
   }),
@@ -103,15 +107,15 @@ export const frameOf = (name: string): Custom.Frame | undefined =>
   FRAMED.get(name)?.frame;
 
 /**
- * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
- * its ends: a line part draws its own, an agitator draws the flange it stands on, an
- * olet or block tee draws a body in their place, and a plate exchanger flanges its
- * own ports.
+ * fixedEnds returns whether the drawing sets the ends at the given port. Without a
+ * port it returns whether the drawing sets the ends at every pipe connection.
  */
-export const fixedEnds = (name: string): boolean =>
+export const fixedEnds = (name: string, port?: string): boolean =>
   PARTS.has(name) ||
+  Object.hasOwn(Sensors.SIZED, name) ||
   Agitators.MOUNTED.has(name) ||
   Vessels.TEE_BODIES.has(name) ||
+  Cryogenics.fixedEnds(name, port) ||
   Exchangers.FIXED_ENDS.has(name);
 
 /**
@@ -119,6 +123,13 @@ export const fixedEnds = (name: string): boolean =>
  * nozzle, as an agitator does. Its one handle joins the nozzle through a short pipe.
  */
 export const mounted = (name: string): boolean => Agitators.MOUNTED.has(name);
+
+/** The mount point of an agitator in its unturned frame at unit scale. */
+export const mountOf = (name: string): xy.XY | undefined => {
+  if (!mounted(name)) return undefined;
+  const { dimensions, anchor } = frameOf(name)!;
+  return { x: dimensions.width * anchor!.x, y: dimensions.height * anchor!.y };
+};
 
 /**
  * flangeFaced returns whether the ends of the built-in symbol with the given name are
@@ -197,6 +208,51 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
   }),
 );
 
+const PIPE_SIZED: ReadonlySet<string> = new Set([
+  "vent",
+  "cap",
+  "blind_flange",
+  "drain",
+  "flange",
+  "instrument_tap",
+  "union",
+]);
+
+/** The pipe sets the size of a fitting. A tank sets the size of its fitted coil. */
+export const scalable = (
+  { spec }: schematic.SymbolNodeConfig,
+  fitted = false,
+): boolean =>
+  spec.type !== "builtin" ||
+  (!fitted && !Vessels.JUNCTIONS.has(spec.name) && !PIPE_SIZED.has(spec.name));
+
+const agitator = (name: string): boolean => Agitators.MOUNTED.has(name);
+const coil = (name: string): boolean => name === "immersion_coil";
+
+export const DIMENSIONS = {
+  shaftLength: agitator,
+  impellerDiameter: agitator,
+  impellerHeight: (name: string) => Agitators.HAS_BLADE_HEIGHT.has(name),
+  mountingHeight: (name: string) =>
+    Sensors.isMountable(name) || name === "differential_pressure_transmitter",
+  portSpacing: (name: string) => name === "differential_pressure_transmitter",
+  stackHeight: (name: string) => name === "vent_stack" || name === "flare_stack",
+  coilDepth: coil,
+  coilSpan: coil,
+  impellerSpacing: (name: string) => name === "two_impeller_agitator",
+  probeDepth: Sensors.isProbe,
+  turns: coil,
+  tubeSize: coil,
+};
+export const DIMENSION_KEYS = record.keys(DIMENSIONS);
+
+export const dropUnusedDimensions = (config: schematic.SymbolNodeConfig): void => {
+  const { spec } = config;
+  if (!scalable(config)) config.scale = 1;
+  for (const key of DIMENSION_KEYS)
+    if (spec.type !== "builtin" || !DIMENSIONS[key](spec.name)) delete config[key];
+};
+
 /**
  * changeBuiltin returns the config of a symbol node changed to draw the built-in with
  * the name. The node keeps each binding whose state or command the new symbol has, and
@@ -217,6 +273,7 @@ export const changeBuiltin = (
     next.states,
     next.commands,
   );
+  dropUnusedDimensions(changed);
   const old = spec.type === "builtin" ? NAMES.get(spec.name)?.label : undefined;
   const reads = old != null && config.label.label === old;
   const inside = labelInside(name);

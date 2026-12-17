@@ -13,13 +13,11 @@ import type { dimensions, location } from "@synnaxlabs/x";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = Sketch.Point;
 
-/** WALL is the width of a pipe's wall, and of the walls of a meter's body. */
-const WALL = 1.5;
-/** PIPE is the outer width of the pipe a meter draws for when no pipe holds it. */
-const PIPE = 10;
+const { WALL } = Tube;
 /** BODY is the spool that most kinds swell into: its half length and half height. */
 const BODY = { x: 18, y: 9.5 };
 /** BORE is how strongly the medium tints a meter's bore: as strongly as it tints the
@@ -35,14 +33,6 @@ const LAP = 1;
 /** KEPT is how many drawings each meter keeps. */
 const KEPT = 32;
 
-const GROUND = "var(--pluto-gray-l0)";
-const COLOR = "var(--pluto-symbol-display)";
-/** REST is the ink of a part that moves in the real meter. */
-const REST = "var(--pluto-gray-l9)";
-
-/** SOLID marks the fills in the node's color: the medium, and the solid parts that
- * stand in it. */
-const SOLID = "pluto--solid";
 /** WALL_CLASS marks the walls that hold the medium, and the other strokes in the node's
  * color. */
 const WALL_CLASS = "pluto-meter__wall";
@@ -52,18 +42,7 @@ const READING = "pluto-meter__reading";
  * cone of a variable area meter. */
 const MOVER = "pluto-meter__mover";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-
-const polyline = (pts: Point[]): string =>
-  pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${n(x)} ${n(y)}`).join("");
-
-/** dot is a circle of radius r at (x, y). */
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
-
-/** F paints shapes in the steel in front. */
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
+const { round: n, dot, polyline, part, front: F } = Sketch;
 
 /** walls strokes d in the node's color, w wide. extra holds more attributes, each with
  * a leading space. */
@@ -72,29 +51,27 @@ const walls = (
   w: number = WALL,
   cap: "round" | "butt" = "round",
   extra: string = "",
-): string => Sketch.stroke(d, COLOR, w, { cap, className: WALL_CLASS, extra });
+): string => Sketch.stroke(d, Sketch.COLOR, w, { cap, className: WALL_CLASS, extra });
 
 /** solid fills d in the node's color. */
-const solid = (d: string): string => Sketch.fill(d, COLOR, SOLID);
+const solid = (d: string): string => Sketch.fill(d, Sketch.COLOR, Custom.SOLID);
 
 /** tint fills d with the medium, as it tints a pipe's bore. */
 const tint = (d: string): string =>
-  Sketch.fill(d, COLOR, SOLID, ` fill-opacity="${BORE}"`);
+  Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${BORE}"`);
 
 /** casing paints the inside of a body that its pipe opens with the ground, then the
  * medium, and strokes its walls. */
 const casing = ({ walls: w, outline }: Sketch.Opened): string =>
-  Sketch.fill(outline, GROUND) + tint(outline) + walls(w);
+  Sketch.fill(outline, Sketch.GROUND) + tint(outline) + walls(w);
 
-/**
- * Pipe is the pipe a meter draws for: its walls sit s from its axis, and they run lap
- * past each port, both in the units of the drawing. tube is its outer width in pixels,
- * and each unit of the drawing takes px pixels on the screen.
- */
+/** The inlet then outlet diameters in pixels, and the distance to the center of
+ * each wall in drawing units. */
 interface Pipe {
-  s: number;
+  widths: [number, number];
+  half: [number, number];
+  room: number;
   lap: number;
-  tube: number;
   px: number;
 }
 
@@ -113,14 +90,21 @@ type Through = "x" | "y";
  */
 const through = (
   pts: Point[],
-  { s, lap }: Pipe,
+  { half, room, lap }: Pipe,
   along: Through = "x",
 ): Sketch.Opened => {
-  const size = 2 * s + WALL;
   const sides: location.Outer[] = along === "x" ? ["left", "right"] : ["bottom", "top"];
   const opened = Sketch.open(
     pts,
-    sides.map((side) => ({ side, at: 0, size, reach: Sketch.FILLET + lap })),
+    sides.map((side, i) => {
+      const portSize = 2 * half[i] + WALL;
+      const size = 2 * Math.min(half[i], room) + WALL;
+      const opening = { side, at: 0, size, reach: Sketch.FILLET + lap };
+      // Shorten the fillet to leave space for a wider pipe to taper at its port.
+      return portSize > size
+        ? { ...opening, portSize, fillet: Sketch.FILLET / 2 }
+        : opening;
+    }),
   );
   return { ...opened, ports: opened.ports.map((p) => inset(p, lap)) };
 };
@@ -152,7 +136,7 @@ interface Meter extends Sketch.Box {
 /** Kind draws a kind of meter for its pipe. */
 interface Kind {
   draw: (pipe: Pipe) => Meter;
-  /** room is the most s that the body holds. */
+  /** room is the widest half opening the body holds. */
   room: number;
 }
 
@@ -202,26 +186,46 @@ const CORIOLIS = 26;
  * it, and narrows to them on a node scaled down past that, so it never folds over a
  * bend or leaves its housing.
  */
-const coriolis: Kind["draw"] = ({ lap, tube, px }) => {
+const coriolis: Kind["draw"] = ({ lap, widths, px }) => {
   const [x, top, r] = [12, -25, 6];
-  const width = n(Math.min(tube, 2 * r * px));
+  const width = n(Math.min(Math.max(...widths), 2 * r * px));
+  const bore = Math.max(width / 2, width - 2 * WALL);
   const end = n(CORIOLIS + lap);
+  // A transition fits on the straight leg between the port and the first bend.
+  const join = x + r + 2;
+  const [left, right] = widths.map((w) => (w === width ? end : join));
+  const tapers = (inner: boolean): string =>
+    widths
+      .map((w, i) => {
+        if (w === width) return "";
+        const sign = i === 0 ? -1 : 1;
+        const a = n((inner ? bore : width) / (2 * px));
+        const b = n((w / 2 - (inner ? WALL : 0)) / px);
+        const start = n(sign * (join - Math.min(1, lap) * (inner ? 2 : 1)));
+        return (
+          `M${sign * end} ${-b}H${sign * CORIOLIS}L${sign * join} ${-a}H${start}` +
+          `V${a}H${sign * join}L${sign * CORIOLIS} ${b}H${sign * end}Z`
+        );
+      })
+      .join("");
+  const outer = tapers(false);
+  const inner = tapers(true);
   const d =
-    `M${-end} 0H${-x - r}Q${-x} 0 ${-x} ${-r}V${top + r}` +
+    `M${-left} 0H${-x - r}Q${-x} 0 ${-x} ${-r}V${top + r}` +
     `Q${-x} ${top} ${-x + r} ${top}H${x - r}Q${x} ${top} ${x} ${top + r}V${-r}` +
-    `Q${x} 0 ${x + r} 0H${end}`;
+    `Q${x} 0 ${x + r} 0H${right}`;
   const housing = {
     ...Sketch.plate(-19, top - 7, 38, 13 - top, 8),
     lit: "M-11 -31.4H11",
   };
-  const bore = width - 2 * WALL;
   const head = headTop(top - 7);
   return {
     shapes:
       F(housing) +
       walls(d, width, "butt") +
-      Sketch.stroke(d, GROUND, bore, { cap: "butt" }) +
+      Sketch.stroke(d, Sketch.GROUND, bore, { cap: "butt" }) +
       walls(d, bore, "butt", ` stroke-opacity="${BORE}"`) +
+      (outer && solid(outer) + Sketch.fill(inner, Sketch.GROUND) + tint(inner)) +
       F(Sketch.plate(-3.5, top - 4.5, 7, 3, 0.75)) +
       Sketch.head(0, top - 7, READING),
     x0: -end,
@@ -280,8 +284,8 @@ const turbine: Kind["draw"] = (pipe) =>
     pipe,
     walls(`M-13 ${-BLADE}V${BLADE}M13 ${-BLADE}V${BLADE}`, 1.4, "butt") +
       solid(Sketch.rounded(0, 0, 24, 3, 1.5)) +
-      Sketch.stroke(blades(), REST, 1.4) +
-      Sketch.fill(Sketch.rounded(0, 0, 9, 5, 1.6), REST),
+      Sketch.stroke(blades(), Sketch.REST, 1.4) +
+      Sketch.fill(Sketch.rounded(0, 0, 9, 5, 1.6), Sketch.REST),
   );
 
 /** vortex draws a bluff bar across the bore, which sheds vortices by turns above and
@@ -346,9 +350,9 @@ const thermal: Kind["draw"] = (pipe) => {
       casing(o) +
       walls(element, 1, "butt") +
       walls(tube, 4) +
-      Sketch.stroke(tube, GROUND, 1.6) +
+      Sketch.stroke(tube, Sketch.GROUND, 1.6) +
       walls(tube, 1.6, "round", ` stroke-opacity="${BORE}"`) +
-      Sketch.stroke(coils, REST, 1.2) +
+      Sketch.stroke(coils, Sketch.REST, 1.2) +
       Sketch.head(0, y - 2.5, READING),
     x0: o.ports[0][0] - pipe.lap - WALL / 2,
     x1: o.ports[1][0] + pipe.lap + WALL / 2,
@@ -385,9 +389,13 @@ const oval: Kind["draw"] = (pipe) => {
   return {
     shapes:
       casing(o) +
-      Sketch.stroke(ellipse(0, -g, rx, ry) + ellipse(0, g, ry, rx), REST, 1.6) +
-      Sketch.stroke(`M${-arm} ${-g}H${arm}M0 ${n(g - arm)}V${n(g + arm)}`, REST, 1) +
-      Sketch.fill(dot(0, -g, 1.4) + dot(0, g, 1.4), REST) +
+      Sketch.stroke(ellipse(0, -g, rx, ry) + ellipse(0, g, ry, rx), Sketch.REST, 1.6) +
+      Sketch.stroke(
+        `M${-arm} ${-g}H${arm}M0 ${n(g - arm)}V${n(g + arm)}`,
+        Sketch.REST,
+        1,
+      ) +
+      Sketch.fill(dot(0, -g, 1.4) + dot(0, g, 1.4), Sketch.REST) +
       Sketch.head(0, -g - r, READING),
     x0: o.ports[0][0] - pipe.lap - WALL / 2,
     x1: o.ports[1][0] + pipe.lap + WALL / 2,
@@ -412,7 +420,7 @@ const piston: Kind["draw"] = (pipe) => {
       casing(o) +
       walls(`M0 ${-R + 1}V-3`, 1.6, "butt") +
       walls(dot(0, 0, 3), 1.4) +
-      Sketch.stroke(`M${gx} ${-gy}A${r} ${r} 0 1 1 ${-gx} ${-gy}`, REST, 2) +
+      Sketch.stroke(`M${gx} ${-gy}A${r} ${r} 0 1 1 ${-gx} ${-gy}`, Sketch.REST, 2) +
       Sketch.head(0, -R, READING),
     x0: o.ports[0][0] - pipe.lap - WALL / 2,
     x1: o.ports[1][0] + pipe.lap + WALL / 2,
@@ -444,11 +452,11 @@ const rotameter: Kind["draw"] = (pipe) => {
   return {
     shapes:
       casing(o) +
-      Sketch.fill(glass, GROUND) +
+      Sketch.fill(glass, Sketch.GROUND) +
       tint(glass) +
-      Sketch.fill("M0 18L-2.3 12.8V11.2H2.3V12.8Z", REST, MOVER) +
+      Sketch.fill("M0 18L-2.3 12.8V11.2H2.3V12.8Z", Sketch.REST, MOVER) +
       walls(glass, 1) +
-      Sketch.stroke(ticks, REST, 1, { cap: "butt" }) +
+      Sketch.stroke(ticks, Sketch.REST, 1, { cap: "butt" }) +
       F(
         Sketch.plate(-BODY.y, -23.5, 2 * BODY.y, 7, 1.5),
         Sketch.plate(-BODY.y, 16.5, 2 * BODY.y, 7, 1.5),
@@ -481,9 +489,9 @@ const variable: Kind["draw"] = (pipe) => {
   const meter = onSpool(
     pipe,
     walls(`M-3 ${-BODY.y + 1}V-4.6M-3 ${BODY.y - 1}V4.6`, 2, "butt") +
-      Sketch.stroke(polyline(spring), REST, 1) +
+      Sketch.stroke(polyline(spring), Sketch.REST, 1) +
       walls(`M14 ${-BODY.y + 1}V${BODY.y - 1}`, 1.4, "butt") +
-      Sketch.fill("M-10 0L-3 -4.2V4.2Z", REST, MOVER),
+      Sketch.fill("M-10 0L-3 -4.2V4.2Z", Sketch.REST, MOVER),
   );
   return { ...meter, mover: { name: "Cone", travel: [CONE, 0] } };
 };
@@ -491,15 +499,24 @@ const variable: Kind["draw"] = (pipe) => {
 /** dp draws the two impulse lines from taps at xs, on walls at the heights ys, up to a
  * differential pressure transmitter: a capsule block and the head above it. It
  * returns the shapes and the top of the head. */
-const dp = ([xa, xb]: Point, [ya, yb]: Point): { shapes: string; top: Point } => {
+const dp = (
+  [xa, xb]: Point,
+  [ya, yb]: Point,
+  px: number,
+): { shapes: string; top: Point } => {
+  const shoulder = 3;
+  const { outer, inner } = Tube.impulse(2 * shoulder * px);
   const y = -BODY.y - 9;
   const cx = (xa + xb) / 2;
-  const tube = (x: number, y0: number): string => `M${n(x)} ${n(y0)}V${y + 2}`;
+  const tube = (x: number, y0: number): string => `M${n(x)} ${n(y0)}V${y}`;
+  const inset = WALL / (2 * px);
   return {
     shapes:
-      walls(tube(xa, ya) + tube(xb, yb), 3.4) +
-      Sketch.stroke(tube(xa, ya + 1) + tube(xb, yb + 1), GROUND, 1.2) +
-      F(Sketch.plate(xa - 3, y - 3.5, xb - xa + 6, 5, 1)) +
+      walls(tube(xa, ya) + tube(xb, yb), outer, "butt") +
+      Sketch.stroke(tube(xa, ya + inset) + tube(xb, yb + inset), Sketch.GROUND, inner, {
+        cap: "butt",
+      }) +
+      F(Sketch.plate(xa - shoulder, y - 3.5, xb - xa + 2 * shoulder, 5, 1)) +
       Sketch.head(cx, y - 3.5, READING),
     top: [cx, headTop(y - 3.5)],
   };
@@ -509,7 +526,7 @@ const dp = ([xa, xb]: Point, [ya, yb]: Point): { shapes: string; top: Point } =>
  * differential pressure transmitter on taps at xs. */
 const onDP = (pipe: Pipe, inside: string, xs: Point): Meter => {
   const o = spool(pipe);
-  const t = dp(xs, [-BODY.y, -BODY.y]);
+  const t = dp(xs, [-BODY.y, -BODY.y], pipe.px);
   return {
     shapes: casing(o) + inside + t.shapes,
     x0: o.ports[0][0] - pipe.lap - WALL / 2,
@@ -546,10 +563,15 @@ const VENTURI = 24;
  * venturi draws the pipe itself narrowing in a short cone to a throat and widening
  * back in a long one, with taps at the inlet and at the throat.
  */
-const venturi: Kind["draw"] = ({ s, lap }) => {
-  const t = s * 0.55;
+const venturi: Kind["draw"] = ({ half, lap, room, px }) => {
+  const [a, b] = half.map((h) => Math.min(h, room));
+  const t = Math.min(a, b) * 0.55;
   const h = (x: number): number =>
-    s - (s - t) * ease(-16, -7, x) + (s - t) * ease(-2, 18, x);
+    a +
+    (half[0] - a) * ease(-19, -VENTURI, x) -
+    (a - t) * ease(-16, -7, x) +
+    (b - t) * ease(-2, 18, x) +
+    (half[1] - b) * ease(18, VENTURI, x);
   const reach = VENTURI + lap;
   const count = 2 * Math.ceil(reach);
   const xs = Array.from(
@@ -567,14 +589,14 @@ const venturi: Kind["draw"] = ({ s, lap }) => {
     ],
     points: [],
   };
-  const tap = dp([-19, -4.5], [-s, -t]);
+  const tap = dp([-19, -4.5], [-a, -t], px);
   const low = h(0) + WALL / 2;
   return {
     shapes: casing(o) + tap.shapes,
     x0: -reach - WALL / 2,
     x1: reach + WALL / 2,
     y0: tap.top[1],
-    y1: s + WALL / 2,
+    y1: Math.max(...half) + WALL / 2,
     handles: inline(o, tap.top, low),
   };
 };
@@ -607,14 +629,6 @@ const STATES: schematic.symbol.State[] = [
   { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
 ];
 
-const NODE: schematic.symbol.Paint = { type: "node" };
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
-});
-
 /**
  * looksOf returns the parts and looks of a meter whose drawing is shapes, in a box of
  * dims. The medium and the walls take the node's color, the head's display fills from
@@ -628,18 +642,18 @@ const looksOf = (
 ): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const parts: schematic.symbol.Part[] = [];
   const looks: schematic.symbol.Look[] = [];
-  if (shapes.includes(SOLID)) {
-    parts.push(part("solid", "Medium", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (shapes.includes(Custom.SOLID)) {
+    parts.push(part("solid", "Medium", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   parts.push(part("wall", "Walls", WALL_CLASS));
-  looks.push({ key: "wall", part: "wall", stroke: NODE });
+  looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
   if (shapes.includes(READING)) {
     parts.push(part("reading", "Reading", READING));
     looks.push({
       key: "reading",
       part: "reading",
-      stroke: NODE,
+      stroke: Custom.NODE,
       motion: { type: "level", state: VALUE, side: "left" },
     });
   }
@@ -693,6 +707,7 @@ const layout = (meter: Meter, k: number): schematic.symbol.Spec => {
           travel: [k * meter.mover.travel[0], k * meter.mover.travel[1]],
         };
   return Sketch.createBuiltin(laid, {
+    padding: Sketch.paddingOf(meter, k),
     states: STATES,
     interactions: [],
     ...looksOf(meter.shapes, dims, mover),
@@ -714,15 +729,35 @@ export const sized = (
   return {
     frame: { dimensions },
     draw: (tubes, scale = 1) => {
-      const tube = Custom.widest(tubes) ?? PIPE;
-      const k = Math.max(1, tube / PIPE);
+      const upright = name === "rotameter";
+      const inlet = tubes?.get("1") ?? (upright ? tubes?.get("4") : undefined);
+      const outlet = tubes?.get("2") ?? (upright ? tubes?.get("3") : undefined);
+      const widths: Pipe["widths"] = [
+        inlet ?? outlet ?? Tube.DEFAULT_WIDTH,
+        outlet ?? inlet ?? Tube.DEFAULT_WIDTH,
+      ];
+      const k = Math.max(1, Math.max(...widths) / Tube.DEFAULT_WIDTH);
       const px = k * Primitive.resolveScale(scale);
-      const s = n(Math.min(kind.room, (tube / 2 - WALL / 2) / px));
-      const lap = n(LAP / px);
-      const key = `${tube} ${s} ${lap} ${n(px)}`;
+      const key = `${widths[0]} ${widths[1]} ${px}`;
       let spec = drawn.get(key);
       if (spec == null) {
-        spec = layout(kind.draw({ s, lap, tube, px }), k);
+        const half = (w: number): number => n((w - WALL) / (2 * px));
+        const meter = kind.draw({
+          widths,
+          half: [half(widths[0]), half(widths[1])],
+          room: kind.room,
+          px,
+          lap: n(LAP / px),
+        });
+        const reach = Math.max(...widths) / (2 * px);
+        if (upright) {
+          meter.x0 = Math.min(meter.x0, -reach);
+          meter.x1 = Math.max(meter.x1, reach);
+        } else {
+          meter.y0 = Math.min(meter.y0, -reach);
+          meter.y1 = Math.max(meter.y1, reach);
+        }
+        spec = layout(meter, k);
         // A resize draws at each scale it passes, so the oldest drawings give way.
         for (const old of drawn.keys()) {
           if (drawn.size < KEPT) break;

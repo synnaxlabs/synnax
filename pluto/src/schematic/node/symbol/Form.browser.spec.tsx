@@ -56,6 +56,42 @@ describe("Symbol form", () => {
       wrapper,
     );
 
+  it.each([
+    ["agitator", "Shaft length", path.shaftLength, 120],
+    ["two_impeller_agitator", "Impeller diameter", path.impellerDiameter, 80],
+    ["temperature_transmitter", "Probe depth", path.probeDepth, 42],
+    ["immersion_coil", "Turns", path.turns, 6],
+    ["immersion_coil", "Tube size", path.tubeSize, 2],
+  ] as const)(
+    "edits %s %s independently of scale",
+    async (name, label, field, length) => {
+      const { value } = await render("style", { type: "builtin", name });
+      const input = await screen.findByLabelText(label);
+      fireEvent.change(input, { target: { value: String(length) } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(value(field)).toBe(length));
+      expect(value(path.scale)).toBe(1);
+    },
+  );
+
+  it("limits coil size to the available pitch and explains how to gain room", async () => {
+    const { value } = await render("style", {
+      type: "builtin",
+      name: "immersion_coil",
+    });
+    const size = await screen.findByLabelText("Tube size");
+    fireEvent.change(size, { target: { value: "4" } });
+    fireEvent.blur(size);
+    await waitFor(() => expect(value(path.tubeSize)).toBe(2));
+    expect(await screen.findByText(/Maximum 2.*Reduce turns/)).toBeDefined();
+    const turns = screen.getByLabelText("Turns");
+    fireEvent.change(turns, { target: { value: "1" } });
+    fireEvent.blur(turns);
+    fireEvent.change(size, { target: { value: "4" } });
+    fireEvent.blur(size);
+    await waitFor(() => expect(value(path.tubeSize)).toBe(4));
+  });
+
   it("should store a custom color as the node color", async () => {
     const { container, value } = await render("style");
     const swatch = container.querySelector<HTMLElement>(".lyra-color-swatch");

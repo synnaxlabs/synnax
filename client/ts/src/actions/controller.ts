@@ -1718,12 +1718,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * holds is in the doc already: it removes its pending entry, and marks the targets of
    * another writer at the time the read reached the doc. A frame for an uncached doc
    * applies only when a create heads it. Otherwise the doc is fetched when the frame
-   * changes a field that a list reads. A frame whose dispatch key matches a pending
-   * entry is that entry's echo: it moves into the base, and the doc changes only if
-   * other frames came first. An echo that comes after its entry settled drops. Any
-   * other frame applies to the base, under the pending entries, and marks its targets
-   * as remote-touched. A frame that fails to apply reports the error and fetches the
-   * doc again.
+   * changes a field that a list reads, or again when a fetch of it in flight predates
+   * the frame. A frame whose dispatch key matches a pending entry is that entry's echo:
+   * it moves into the base, and the doc changes only if other frames came first. An
+   * echo that comes after its entry settled drops. Any other frame applies to the base,
+   * under the pending entries, and marks its targets as remote-touched. A frame that
+   * fails to apply reports the error and fetches the doc again.
    */
   applyRemote(key: Key, seq: number, dispatchKey: string, actions: Action[]): void {
     this.markFetch(key);
@@ -1824,6 +1824,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         this.docs.mirrorSet(key, next, seq);
         return;
       }
+      // A fetch of the doc in flight can predate the frame.
+      this.docs.stampWrite(key, seq);
       if (actions.some((action) => this.params.listed(action))) void this.fetch(key);
       return;
     }

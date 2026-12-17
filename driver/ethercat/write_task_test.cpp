@@ -168,10 +168,7 @@ TEST_F(EtherCATWriteTest, ParseConfigRejectsTwoChannelsOnOneEntry) {
         create_output_channel_config(ch2.key, 0x7000, 1, "int16")
     );
 
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<WriteTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.index");
     EXPECT_EQ(
@@ -194,10 +191,7 @@ TEST_F(EtherCATWriteTest, ParseConfigReportsEachChannelWithNoEntry) {
         create_unresolved_output_channel_config(ch2.key, "Missing")
     );
 
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<WriteTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 2);
     EXPECT_EQ(errors[0]["path"], "channels.0.pdo");
     EXPECT_EQ(errors[1]["path"], "channels.1.pdo");
@@ -274,10 +268,7 @@ TEST_F(EtherCATWriteTest, InvalidSlaveDevice) {
     second["sub_index"] = 2;
     cfg["channels"].push_back(second);
 
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<WriteTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 2);
     EXPECT_EQ(errors[0]["path"], "channels.0.device");
     EXPECT_EQ(errors[1]["path"], "channels.1.device");
@@ -394,10 +385,7 @@ TEST_F(EtherCATWriteTest, ParseConfigRejectsATaskWithNoEnabledChannel) {
     cfg["channels"].push_back(
         create_output_channel_config(ch.key, 0x7000, 1, "int16", 0, true)
     );
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<WriteTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels");
     EXPECT_EQ(errors[0]["message"], "task must have at least one enabled channel");
@@ -469,7 +457,7 @@ TEST_F(EtherCATWriteTest, SinkHoldsAWarningForSkippedStartupSettings) {
         {{"mode", {{"shared", true}, {"shared_with", "DewesoftX"}}}}
     );
     engine::Config engine_cfg;
-    engine_cfg.slave_configs = [this] {
+    engine_cfg.slave_configs = [] {
         return std::pair{
             std::vector{engine::SavedSlave{
                 .identity =

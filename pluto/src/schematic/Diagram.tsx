@@ -11,9 +11,8 @@ import { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, xy } from "@synnaxlabs/x";
+import { box, primitive, xy } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, useNodesStore, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type PropsWithChildren,
@@ -30,6 +29,7 @@ import { DragScope } from "@/schematic/DragScope";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import { useOccupiedPorts } from "@/schematic/held";
 import {
   createHighlightStore,
   HighlightContext,
@@ -127,27 +127,7 @@ const NodeRenderer = ({
   const highlighted = useHighlighted(nodeKey);
   const lock = useLock();
   const handleLockChange = (next: boolean) => lock.set([nodeKey], next);
-  // React Flow re-measures handles only on a resize, and a symbol change, a turn, or a
-  // flip may not resize. Its own hook waits a frame, so the lines would draw one frame
-  // to the old handles. This measures before paint.
-  const { optionsStore } = useReactFlowStoreApi();
-  const handlesKey = handlesKeyOf(config);
-  const prevHandlesKey = useRef(handlesKey);
-  useLayoutEffect(() => {
-    if (prevHandlesKey.current === handlesKey) return;
-    prevHandlesKey.current = handlesKey;
-    const { domNode, updateNodeInternals } = optionsStore.getState();
-    const nodeElement = domNode?.querySelector<HTMLDivElement>(
-      `.react-flow__node[data-id="${nodeKey}"]`,
-    );
-    if (nodeElement == null) return;
-    updateNodeInternals(
-      new Map([[nodeKey, { id: nodeKey, nodeElement, force: true }]]),
-      {
-        triggerFitView: false,
-      },
-    );
-  }, [handlesKey, nodeKey, optionsStore]);
+  Node.Handle.useRefresh(nodeKey, handlesKeyOf(config));
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
   let content: ReactElement;
@@ -319,23 +299,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const config = configs.get(e.key) as Edge.Config | undefined;
     return config == null ? [] : [{ ...e, config }];
   });
-  // Every symbol reads what its ports hold. Bends change on each frame of a drag, so
-  // the held lines keep their identity until an end or a tube changes.
-  const held = useMemoDeepEqual(
-    edges.map(({ key, source, target }): Node.Handle.HeldLine => {
-      const config = configs.get(key) as Edge.Config | undefined;
-      if (config == null) return { key, source, target };
-      const spec = Edge.resolveSpec(config.variant);
-      if (!Edge.tubular(spec.draw)) return { key, source, target };
-      const width = spec.renderedWidth(config.strokeWidth);
-      const wall = Edge.Lines.joints.WALL;
-      if (spec.draw !== "jacketed")
-        return { key, source, target, tube: { width, wall } };
-      const inner = Edge.Lines.tubeWidth(config.strokeWidth);
-      return { key, source, target, tube: { width, wall, inner } };
-    }),
-  );
-  const occupied = Node.Handle.occupiedOf(held);
+  const occupied = useOccupiedPorts(edges);
   const fullRef = useSyncedRef(full);
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
   const snapRef = useSyncedRef(useSnapContext());
@@ -347,18 +311,34 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const reported = keepouts.get();
     const traced = traces.get();
     const started = starts.get();
+    const draft = lines.draft();
     const bodies = new Map<string, Edge.Lines.Body>();
     for (const node of nodeLookup.values()) {
       const config = nodeConfigs.get(node.id) as Node.Config | undefined;
       if (config == null) continue;
       const at = node.internals.positionAbsolute;
       const nodeBox = Base.internalNodeBox(node);
+      const junction = Node.isJunction(config);
+      // Automatic tees and line ends are crosses with unused ports.
+      const cross =
+        junction &&
+        config.spec.type === "builtin" &&
+        config.spec.name === "cross_junction";
       bodies.set(node.id, {
         key: node.id,
         box: nodeBox,
         routing: Node.routingOf(config),
-        keepouts: (reported.get(node.id) ?? []).map((k) => box.translate(k, at)),
-        fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
+        keepouts: (reported.get(node.id) ?? []).map((k) => ({
+          box: box.translate(k.box, at),
+          drawing: k.drawing,
+        })),
+        fitting: junction ? Node.teeLookOf(config, ends) : undefined,
+        arms:
+          junction &&
+          draft?.heals !== node.id &&
+          (occupied.get(node.id)?.size ?? 0) < (cross ? 1 : 3)
+            ? Base.portsOf(node.internals).map((p) => p.orientation)
+            : undefined,
         wall: wallOf(config, nodeBox, traced.get(node.id)),
       });
     }
@@ -383,27 +363,29 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       node: string,
       port: string,
       draw: Edge.Draw,
-    ): Pick<Edge.Lines.End, "fitting" | "start" | "face"> => {
+    ): Pick<Edge.Lines.End, "fitting" | "start" | "face" | "overlap"> => {
       const config = nodeConfigs.get(node) as Node.Config | undefined;
       if (config?.variant === "tank") {
         const start = started.get(node)?.get(port);
         const at = nodeLookup.get(node)?.internals.positionAbsolute;
         if (start == null || at == null) return {};
         const point = xy.translate(at, start);
-        const face = draw === "jacketed" ? {} : { face: point };
+        // A live level reaches the nozzle face. Only overlap enough to seal the seam.
+        const live = primitive.isNonZero(config.channel) && !config.levelHidden;
+        const face =
+          draw === "jacketed" ? {} : { face: point, overlap: live ? 0.5 : undefined };
         const look = config.nozzles?.[port]?.ends ?? config.ends ?? ends;
         if (look == null || look === "plain" || look === "flanged") return face;
         return { ...face, fitting: look, start: point };
       }
       if (config?.variant !== "symbol" || bodies.get(node)?.routing !== "around")
         return {};
-      if (!Node.takesEnds(config)) return {};
+      if (!Node.takesEnds(config, port)) return {};
       const look = config.ends ?? ends;
       const { spec } = config;
       const faced = spec.type === "builtin" && Node.flangeFaced(spec.name);
       return { fitting: look === "flanged" && faced ? "mate" : look };
     };
-    const draft = lines.draft();
     const pipes: Edge.Lines.Pipe[] = [];
     for (const edge of full) {
       const { config } = edge;
@@ -586,7 +568,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
           <Node.Handle.OccupiedProvider value={occupied}>
             <Node.Handle.EndsProvider value={ends}>
               <Node.Handle.StartsProvider value={starts}>
-                <Edge.Lines.Layer drawOf={drawOf} />
+                <Edge.Lines.Layer drawOf={drawOf} edges={full} />
                 <FormingTees />
                 {children}
               </Node.Handle.StartsProvider>

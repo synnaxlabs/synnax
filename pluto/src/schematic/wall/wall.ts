@@ -121,19 +121,22 @@ export const nearest = ({
   if (found == null) return null;
   const { node, ...wall } = found;
   const stored = wall.config.nozzles ?? {};
+  const defaults = Object.keys(stored).length === 0;
   let best: { port: Base.Port; free: boolean; d: number } | null = null;
   const ports = Base.portsOf(node.internals);
   for (const p of ports) {
     const handle = { node: node.id, param: p.param };
-    const free = port.free(edges, source, handle, ports, pulled?.pipe);
+    const ends = port.endsAt(edges, handle, ports);
+    const free = port.unoccupied(ends, pulled?.pipe);
     const left = pulled?.handle.node === node.id && pulled.handle.param === p.param;
-    const goes =
-      free &&
-      (Object.keys(stored).length === 0 || (left && stored[p.param]?.blind !== true));
-    // A new nozzle keeps clear of the fillets of the widest pipe at the handle's port.
-    const holders = port.endsAt(edges, handle, ports).map(({ pipe }) => halfOf(pipe));
-    const held = holders.length === 0 ? half : Math.max(...holders);
-    const radius = goes ? pull : Node.Tank.clearance(half, held);
+    const goes = free && (defaults || (left && stored[p.param]?.blind !== true));
+    let radius = pull;
+    if (!goes) {
+      // A new nozzle keeps clear of the fillets of the widest pipe at the port.
+      const held =
+        ends.length === 0 ? half : Math.max(...ends.map(({ pipe }) => halfOf(pipe)));
+      radius = Node.Tank.clearance(half, held);
+    }
     const d = xy.distance(p.position, wall.at);
     if (d <= radius && (best == null || d < best.d)) best = { port: p, free, d };
   }

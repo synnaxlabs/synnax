@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color } from "@synnaxlabs/x";
 
+import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
-type Point = [x: number, y: number];
+type Point = Sketch.Point;
 
 /** WIRE is the width of a line with no tube. A conductor in a device draws at it, so a
  * wire meets the device with no step. */
@@ -22,29 +22,12 @@ const TINT = 0.22;
 /** CHARGE is how strongly a battery's charge fills it, as a liquid tints a vessel. */
 const CHARGE = 0.3;
 
-const GROUND = "var(--pluto-gray-l0)";
-const COLOR = "var(--pluto-symbol-display)";
-/** KEY is the brightest ink of the theme, which an energized coil fills in. */
-const KEY = "var(--pluto-gray-l11)";
-/** REST is the ink of a mark that reads but is not lit. */
-const REST = "var(--pluto-gray-l9)";
-/** QUIET is the ink of a mark in a window while its device is off. */
-const QUIET = "var(--pluto-gray-l7)";
-/** DEAD is the gray of a conductor with no power on it. */
-const DEAD = "var(--pluto-gray-l6)";
 /** EDGE is the edge of a window cut into the steel. */
 const EDGE = "var(--pluto-gray-l4)";
-/** WHITE is the shine along a bus bar, white in both themes, as light is. */
-const WHITE = "var(--pluto-white)";
-const SANS = "var(--pluto-font-family)";
-const MONO = "var(--pluto-code-font-family)";
 
 /** CONDUCTOR marks the strokes in the node's color: a conductor, a winding, and a mark
  * that always carries power. */
 const CONDUCTOR = "pluto-power__conductor";
-/** SOLID marks the fills in the node's color: a conductor, a charge, and a winding's
- * medium. */
-const SOLID = "pluto--solid";
 /** LIT marks the strokes that are quiet while their device is off, and take the color
  * of its state while on: the marks in a window, and a conductor that only carries
  * power while the device is on. */
@@ -63,17 +46,7 @@ const CHARGED = "pluto-power__charge";
 /** FRONT marks the line along the front of a battery's charge, which moves with it. */
 const FRONT = "pluto-power__front";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
-
-/** polyline is a path through pts. */
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
-
-/** dot is a circle of radius r at (x, y). */
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
+const { round: n, dot, polyline, xy, part, front: F } = Sketch;
 
 /** path draws d filled in c and edged in e, w wide, with its ends round when round is
  * set. */
@@ -90,7 +63,7 @@ const path = (
 
 /** ink strokes d, w wide, in the node's color. */
 const ink = (d: string, w: number, options: Sketch.StrokeOptions = {}): string =>
-  Sketch.stroke(d, COLOR, w, {
+  Sketch.stroke(d, Sketch.COLOR, w, {
     ...options,
     className: [CONDUCTOR, options.className].filter(Boolean).join(" "),
   });
@@ -104,14 +77,12 @@ const conductor = (d: string): string => ink(d, WIRE, { cap: "butt" });
 const lit = (
   d: string,
   w: number,
-  { c = QUIET, cap = "round" }: { c?: string; cap?: "round" | "butt" } = {},
+  { c = Sketch.QUIET, cap = "round" }: { c?: string; cap?: "round" | "butt" } = {},
 ): string => Sketch.stroke(d, c, w, { cap, className: LIT });
 
 /** show wraps body in a group of the class, which shows only in one state. */
 const show = (className: string, body: string): string =>
   Sketch.group(` class="${className}"`, body);
-
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /** box is a steel case w by h centered on (x, y), with corners of radius r. */
 const box = (x: number, y: number, w: number, h: number, r: number = 3): Sketch.Shape =>
@@ -119,7 +90,7 @@ const box = (x: number, y: number, w: number, h: number, r: number = 3): Sketch.
 
 /** pane is a dark window w by h centered on (x, y), cut into a case. */
 const pane = (x: number, y: number, w: number, h: number, r: number = 2): string =>
-  path(Sketch.rounded(x, y, w, h, r), GROUND, EDGE, 1);
+  path(Sketch.rounded(x, y, w, h, r), Sketch.GROUND, EDGE, 1);
 
 interface WordOptions {
   size: number;
@@ -139,11 +110,9 @@ const word = (
   { size, weight, family }: WordOptions,
 ): string =>
   `<text x="${n(x)}" y="${n(y)}" stroke="none" text-anchor="middle" ` +
-  `dominant-baseline="middle" style="fill: ${QUIET}; font-size: ${size}px; ` +
+  `dominant-baseline="middle" style="fill: ${Sketch.QUIET}; font-size: ${size}px; ` +
   `font-weight: ${weight}; line-height: 1; font-family: ${family}">` +
   `<tspan class="${GLOW}">${s}</tspan></text>`;
-
-// ---- IEC 60617 marks
 
 /** Mark is a mark drawn in strokes: those that end round, and those that end square. */
 interface Mark {
@@ -217,11 +186,15 @@ const split = (
       GLOW,
       ` fill-opacity="${TINT}"`,
     ) +
-    Sketch.stroke(`M${n(x0 + 1)} ${n(y1 - 1)}L${n(x1 - 1)} ${n(y0 + 1)}`, REST, 1) +
+    Sketch.stroke(
+      `M${n(x0 + 1)} ${n(y1 - 1)}L${n(x1 - 1)} ${n(y0 + 1)}`,
+      Sketch.REST,
+      1,
+    ) +
     strokeMarks(
       [input(x - w * 0.22, y - h * 0.22, s), output(x + w * 0.22, y + h * 0.22, s)],
       s,
-      QUIET,
+      Sketch.QUIET,
       true,
     )
   );
@@ -241,8 +214,8 @@ const fan = (x: number, y: number, r: number): string => {
     return `M${xy(at(r0, a))}Q${xy(at(rm, a + 0.55))} ${xy(at(r1, a + 0.9))}`;
   }).join("");
   return (
-    path(dot(x, y, r), GROUND, EDGE, 1) +
-    path(`${blades}${dot(x, y, r * 0.24)}`, GROUND, REST, 1.3, {
+    path(dot(x, y, r), Sketch.GROUND, EDGE, 1) +
+    path(`${blades}${dot(x, y, r * 0.24)}`, Sketch.GROUND, Sketch.REST, 1.3, {
       className: FAN,
       round: true,
     })
@@ -272,8 +245,6 @@ const across = (reach: number, y: number = 0): Sketch.Handle[] => [
   ["2", "right", [reach, y]],
 ];
 
-// ---- Battery and test electronics
-
 const BATTERY = { w: 46, h: 24, cells: 4 };
 
 /**
@@ -290,12 +261,17 @@ const battery = (): Sketch.Sketch => {
     (_, i) => `M${n(-w / 2 + ((i + 1) * w) / cells)} ${-h / 2}V${h / 2}`,
   ).join("");
   const shapes =
-    Sketch.fill(d, GROUND) +
-    Sketch.fill(d, COLOR, `${SOLID} ${CHARGED}`, ` fill-opacity="${CHARGE}"`) +
+    Sketch.fill(d, Sketch.GROUND) +
+    Sketch.fill(
+      d,
+      Sketch.COLOR,
+      `${Custom.SOLID} ${CHARGED}`,
+      ` fill-opacity="${CHARGE}"`,
+    ) +
     ink(`M${-w / 2} ${-h / 2}V${h / 2}`, 1.2, { cap: "butt", className: FRONT }) +
     ink(seams, 1, { cap: "butt", extra: ' opacity="0.5"' }) +
     ink(d, 1.5) +
-    Sketch.fill(Sketch.rounded(w / 2 + 2.5, 0, 5, 10, 1.2), COLOR, SOLID);
+    Sketch.fill(Sketch.rounded(w / 2 + 2.5, 0, 5, 10, 1.2), Sketch.COLOR, Custom.SOLID);
   return sketch(
     shapes,
     [-w / 2 - 0.75, -h / 2 - 0.75, w / 2 + 5, h / 2 + 0.75],
@@ -324,7 +300,7 @@ const bms = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h)) +
     pane(0, 0, pw, ph) +
-    Sketch.stroke(`M${-pw / 2 + 3} ${base + 2}H${pw / 2 - 3}`, QUIET, 1) +
+    Sketch.stroke(`M${-pw / 2 + 3} ${base + 2}H${pw / 2 - 3}`, Sketch.QUIET, 1) +
     lit(bars, 1.8);
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2));
 };
@@ -382,11 +358,11 @@ const cycler = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h)) +
     pane(0, 0, 50, 22) +
-    Sketch.stroke("M-23 0H23", QUIET, 0.8, {
+    Sketch.stroke("M-23 0H23", Sketch.QUIET, 0.8, {
       cap: "butt",
       extra: ' stroke-dasharray="1 2"',
     }) +
-    Sketch.stroke(others, REST, 1.1) +
+    Sketch.stroke(others, Sketch.REST, 1.1) +
     lit(polyline(STEPS[NOW]), 1.8) +
     conductor(`M${-w / 2} 0H-25M25 ${-POLES}H${w / 2}M25 ${POLES}H${w / 2}`);
   return sketch(
@@ -417,7 +393,7 @@ const knobs = (x: number, at: Array<[y: number, deg: number]>): string => {
       Sketch.STEEL.lit,
       Sketch.STEEL.edge,
       1,
-    ) + Sketch.stroke(pointers, GROUND, 1.1)
+    ) + Sketch.stroke(pointers, Sketch.GROUND, 1.1)
   );
 };
 
@@ -428,7 +404,7 @@ const supply = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h)) +
     pane(-7, 0, 30, 18) +
-    strokeMarks([dc(-7, 0, 1.25)], 1.25, QUIET, true) +
+    strokeMarks([dc(-7, 0, 1.25)], 1.25, Sketch.QUIET, true) +
     knobs(15, [
       [-5.5, -50],
       [5.5, -130],
@@ -445,7 +421,7 @@ const eload = (): Sketch.Sketch => {
     F(box(0, 0, w, h)) +
     pane(-10, 0, 28, 20) +
     lit(`${Sketch.rounded(-10, 0, 14, 5.5, 0.8)}M-18.5 6.5L-2.8 -5.2`, 1.3) +
-    Sketch.fill("M-1.2 -6.4l-1.2 4.6l-3 -3.4Z", QUIET, GLOW) +
+    Sketch.fill("M-1.2 -6.4l-1.2 4.6l-3 -3.4Z", Sketch.QUIET, GLOW) +
     fan(15, 0, 10) +
     conductor(`M${-w / 2} 0H-24`);
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], [["1", "left", [-w / 2, 0]]]);
@@ -495,14 +471,12 @@ const bank = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h)) +
     pane(-11, 0, 30, 30) +
-    lit(steps, 1.3, { c: DEAD }) +
-    lit(`M${x0} -11.5V11.5M${x1} -11.5V11.5`, WIRE, { c: DEAD, cap: "butt" }) +
+    lit(steps, 1.3, { c: Sketch.DEAD }) +
+    lit(`M${x0} -11.5V11.5M${x1} -11.5V11.5`, WIRE, { c: Sketch.DEAD, cap: "butt" }) +
     fan(17, 0, 10) +
     conductor(`M${-w / 2} 0H${x0 - 1}`);
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], [["1", "left", [-w / 2, 0]]]);
 };
-
-// ---- Switching and protection
 
 /**
  * SWITCH is the case of a switch: its size, its window, where its blade hinges and
@@ -548,9 +522,9 @@ const contact = (qualifier: keyof typeof QUALIFIERS, reach: number): string => {
     show(
       OFF,
       ink(`M${hinge} 0L${xy(tip)}`, WIRE) +
-        Sketch.stroke(`M${jaw} 0H${reach}`, DEAD, WIRE, { cap: "butt" }),
+        Sketch.stroke(`M${jaw} 0H${reach}`, Sketch.DEAD, WIRE, { cap: "butt" }),
     ) +
-    lit(q.d(jaw), q.w, { c: REST })
+    lit(q.d(jaw), q.w, { c: Sketch.REST })
   );
 };
 
@@ -571,15 +545,15 @@ const contactor = (): Sketch.Sketch => {
   const coil = Sketch.rounded(0, cy, COIL.w, COIL.h, 1.5);
   const shapes =
     contact("contactor", reach) +
-    Sketch.stroke(`M0 ${TOP}V${TOP - COIL.stem}`, REST, 1.2, {
+    Sketch.stroke(`M0 ${TOP}V${TOP - COIL.stem}`, Sketch.REST, 1.2, {
       cap: "butt",
       extra: ' stroke-dasharray="2 1.6"',
     }) +
-    path(coil, GROUND, REST, 1.4) +
+    path(coil, Sketch.GROUND, Sketch.REST, 1.4) +
     show(
       ON,
-      `<path d="${coil}" fill="${KEY}" fill-opacity="0.85" stroke="${KEY}" ` +
-        `stroke-width="1.4" stroke-linejoin="round" />`,
+      `<path d="${coil}" fill="${Sketch.KEY}" fill-opacity="0.85" ` +
+        `stroke="${Sketch.KEY}" stroke-width="1.4" stroke-linejoin="round" />`,
     );
   const top = cy - COIL.h / 2;
   return sketch(
@@ -615,7 +589,7 @@ const disconnect = (): Sketch.Sketch => {
   const reach = SWITCH.w / 2;
   const shapes =
     contact("disconnector", reach) +
-    Sketch.stroke(`M0 ${TOP}V${TOP - 10}M-7 ${TOP - 10}H7`, REST, 1.6);
+    Sketch.stroke(`M0 ${TOP}V${TOP - 10}M-7 ${TOP - 10}H7`, Sketch.REST, 1.6);
   return sketch(shapes, [-reach, TOP - 10.8, reach, -TOP], across(reach));
 };
 
@@ -647,16 +621,16 @@ const fuse = (): Sketch.Sketch => {
   const parted = (s: number, x: number, jag: Point[]): string =>
     `${polyline([[s * e, -t], [s * x, -t], ...jag, [s * x, t], [s * e, t]])}Z`;
   const shapes =
-    path(Sketch.rounded(0, 0, 2 * e + 2, 2 * r, 2.5), GROUND, QUIET, 1) +
-    Sketch.fill(half(-1) + half(1), COLOR, `${SOLID} ${OFF}`) +
+    path(Sketch.rounded(0, 0, 2 * e + 2, 2 * r, 2.5), Sketch.GROUND, Sketch.QUIET, 1) +
+    Sketch.fill(half(-1) + half(1), Sketch.COLOR, `${Custom.SOLID} ${OFF}`) +
     Sketch.fill(
       parted(-1, 3.6, [
         [-2.6, -0.55 * t],
         [-2.9, 0.2 * t],
         [-2.4, 0.65 * t],
       ]),
-      COLOR,
-      `${SOLID} ${ON}`,
+      Sketch.COLOR,
+      `${Custom.SOLID} ${ON}`,
     ) +
     Sketch.fill(
       parted(1, 3.8, [
@@ -664,7 +638,7 @@ const fuse = (): Sketch.Sketch => {
         [3.2, 0.35 * t],
         [2.7, 0.75 * t],
       ]),
-      DEAD,
+      Sketch.DEAD,
       ON,
     ) +
     F(
@@ -673,8 +647,6 @@ const fuse = (): Sketch.Sketch => {
     );
   return sketch(shapes, [-l, -r - 1, l, r + 1], across(l));
 };
-
-// ---- Sources and distribution
 
 /**
  * transformer draws the IEC two winding transformer: two overlapping circles, each
@@ -690,9 +662,9 @@ const transformer = (): Sketch.Sketch => {
     `M${n(x)} 0V-4.4M${n(x)} 0L${n(x + 3.8)} 2.6M${n(x)} 0L${n(x - 3.8)} 2.6`;
   const tint = ` fill-opacity="${TINT}"`;
   const shapes =
-    Sketch.fill(disc(-d) + disc(d), GROUND) +
-    Sketch.fill(disc(-d), COLOR, SOLID, tint) +
-    Sketch.fill(disc(d), COLOR, SOLID, tint) +
+    Sketch.fill(disc(-d) + disc(d), Sketch.GROUND) +
+    Sketch.fill(disc(-d), Sketch.COLOR, Custom.SOLID, tint) +
+    Sketch.fill(disc(d), Sketch.COLOR, Custom.SOLID, tint) +
     ink(disc(-d) + disc(d), 2) +
     ink(delta(-d - 5) + wye(d + 5), 1.3);
   const reach = d + r;
@@ -708,8 +680,8 @@ const BUS = { len: 270, h: 7, feed: -70, taps: [-105, -35, 35, 105] };
 const bus = (): Sketch.Sketch => {
   const { len, h, feed, taps } = BUS;
   const shapes =
-    Sketch.fill(Sketch.rounded(0, 0, len, h, 2), COLOR, SOLID) +
-    Sketch.stroke(`M${-len / 2 + 2} ${-h / 2 + 1.2}H${len / 2 - 2}`, WHITE, 1, {
+    Sketch.fill(Sketch.rounded(0, 0, len, h, 2), Sketch.COLOR, Custom.SOLID) +
+    Sketch.stroke(`M${-len / 2 + 2} ${-h / 2 + 1.2}H${len / 2 - 2}`, Sketch.WHITE, 1, {
       extra: ' stroke-opacity="0.3"',
     });
   return sketch(
@@ -726,7 +698,7 @@ const bus = (): Sketch.Sketch => {
  * of the wire that comes down to it. */
 const ground = (): Sketch.Sketch =>
   sketch(
-    Sketch.stroke("M-11 0H11M-7 5H7M-3 10H3", REST, 2.2),
+    Sketch.stroke("M-11 0H11M-7 5H7M-3 10H3", Sketch.REST, 2.2),
     [-12.1, -1.1, 12.1, 11.1],
     [["1", "top", [0, 0]]],
   );
@@ -756,7 +728,10 @@ const utility = (): Sketch.Sketch => {
     F(Sketch.member(-4, -8, 0, -22, 2.2)) +
     F(Sketch.member(4, -8, 0, -22, 2.2)) +
     F(Sketch.plate(-19, -9.5, 38, 2.8, 1), Sketch.plate(-17, base, 34, 2.6, 1)) +
-    Sketch.fill(`${Sketch.rounded(17, -6.15, 1, 1.1, 0)}${insulator.join("")}`, REST) +
+    Sketch.fill(
+      `${Sketch.rounded(17, -6.15, 1, 1.1, 0)}${insulator.join("")}`,
+      Sketch.REST,
+    ) +
     conductor(`M17 1V${UTILITY[1]}`);
   return sketch(shapes, [-19, -23.2, 20, base + 2.6], [["1", "bottom", UTILITY]]);
 };
@@ -784,8 +759,8 @@ const meter = (): Sketch.Sketch => {
       Sketch.STEEL.lit,
       1,
     ) +
-    Sketch.fill(dot(0, cy, 9.2), GROUND) +
-    word(0, cy + 0.6, "kW", { size: 8.5, weight: 500, family: MONO });
+    Sketch.fill(dot(0, cy, 9.2), Sketch.GROUND) +
+    word(0, cy + 0.6, "kW", { size: 8.5, weight: 500, family: Sketch.MONO });
   return sketch(shapes, [-r - 0.5, cy - r - 0.5, r + 0.5, 9.5], across(reach));
 };
 
@@ -809,23 +784,23 @@ const ups = (): Sketch.Sketch => {
     F(box(0, 0, w, h)) +
     pane(0, 0, 56, 44) +
     conductor(`M${-w / 2} ${y}H-28M28 ${y}H${w / 2}`) +
-    lit(`M-28 ${y}H-21`, WIRE, { c: DEAD, cap: "butt" }) +
+    lit(`M-28 ${y}H-21`, WIRE, { c: Sketch.DEAD, cap: "butt" }) +
     ink(`M-9 ${y}H9M21 ${y}H28`, WIRE, { cap: "butt" }) +
     ink(`M0 ${y}V${y + 7}M-6 ${y + 7}H6`, 1.5) +
     ink(`M-3 ${y + 10.5}H3`, 2.8, { cap: "butt" }) +
     ink(`M-24 ${y}V${by}H-6M6 ${by}H24V${y}M-6 ${by}l9 -4.5`, 1.2) +
     path(
       conv.map((x) => Sketch.rounded(x, y, 12, 12, 1.5)).join(""),
-      GROUND,
-      REST,
+      Sketch.GROUND,
+      Sketch.REST,
       1.2,
     ) +
     Sketch.stroke(
       conv.map((x) => `M${x - 5} ${y + 5}L${x + 5} ${y - 5}`).join(""),
-      REST,
+      Sketch.REST,
       0.9,
     ) +
-    strokeMarks(marks, small, REST, false);
+    strokeMarks(marks, small, Sketch.REST, false);
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2, y));
 };
 
@@ -860,9 +835,9 @@ const imd = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h, 2.5)) +
     F(Sketch.plate(-w / 2 + 2, -11, w - 4, 22, 2)) +
-    path(screws, GROUND, Sketch.STEEL.edge, 0.8) +
+    path(screws, Sketch.GROUND, Sketch.STEEL.edge, 0.8) +
     pane(0, -3, 16, 11, 1.5) +
-    word(0, -2.4, "Ω", { size: 9, weight: 600, family: SANS }) +
+    word(0, -2.4, "Ω", { size: 9, weight: 600, family: Sketch.SANS }) +
     lit("M-5 6.5H5", 1.6);
   return sketch(
     shapes,
@@ -873,8 +848,6 @@ const imd = (): Sketch.Sketch => {
     ],
   );
 };
-
-// ---- Specs
 
 /**
  * Behavior names what a device shows: a state of the switch enumeration that it
@@ -931,26 +904,10 @@ const CHARGE_STATES: schematic.symbol.State[] = [
   { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
 ];
 
-const NODE: schematic.symbol.Paint = { type: "node" };
-const ENTRY: schematic.symbol.Paint = { type: "entry", state: ACTIVE };
-/** BRIGHT is the brightest ink of the theme, which a running fan's blades draw in. The
- * theme shows white as its brightest mark: white on a dark theme, black on a light
- * one. */
-const BRIGHT: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
-
 const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: ACTIVE,
   values: [value],
-});
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
 });
 
 /**
@@ -970,23 +927,23 @@ const looksOf = (
   const has = (className: string): boolean => shapes.includes(className);
   if (has(CONDUCTOR)) {
     parts.push(part("conductor", "Conductor", CONDUCTOR));
-    looks.push({ key: "conductor", part: "conductor", stroke: NODE });
+    looks.push({ key: "conductor", part: "conductor", stroke: Custom.NODE });
   }
-  if (has(SOLID)) {
-    parts.push(part("solid", "Solid", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (has(Custom.SOLID)) {
+    parts.push(part("solid", "Solid", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   if (has(LIT)) {
     parts.push(part("lit", "Lit", LIT));
-    looks.push({ key: "lit", part: "lit", when: when(1), stroke: ENTRY });
+    looks.push({ key: "lit", part: "lit", when: when(1), stroke: Custom.ENTRY });
   }
   if (has(GLOW)) {
     parts.push(part("glow", "Glow", GLOW));
-    looks.push({ key: "glow", part: "glow", when: when(1), fill: ENTRY });
+    looks.push({ key: "glow", part: "glow", when: when(1), fill: Custom.ENTRY });
   }
   if (has(FAN)) {
     parts.push(part("fan", "Fan", FAN));
-    looks.push({ key: "fan", part: "fan", when: when(1), stroke: BRIGHT });
+    looks.push({ key: "fan", part: "fan", when: when(1), stroke: Custom.LIT });
   }
   if (has(ON)) {
     parts.push(part("on", on, ON));

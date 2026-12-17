@@ -376,6 +376,49 @@ describe("tee", () => {
       ]);
     });
 
+    const flowing = (e: schematic.Edge, key = 9): schematic.Edge => ({
+      ...e,
+      config: {
+        ...e.config,
+        states: [
+          schematic.stateBindingZ.parse({
+            key: "rate",
+            source: { type: "channel", key },
+          }),
+        ],
+      },
+    });
+
+    it("joins a continuous bound line without losing or reversing its rate", () => {
+      const a = flowing(head);
+      const pipes = [flowing(rest), a, branch];
+      expect(tee.vanishes(pipes, "j", "r")).toBe(true);
+      expect(tee.heal(current(pipes), [remove]).at(-1)).toEqual(
+        schematic.addEdge({ edge: { ...a, target: rest.target } }),
+      );
+    });
+
+    it.each([
+      ["another channel", flowing(rest, 10)],
+      ["no channel", rest],
+      [
+        "a reversed rate",
+        flowing({ ...rest, source: rest.target, target: rest.source }),
+      ],
+      [
+        "a different timeout",
+        flowing({ ...rest, config: { ...rest.config, stalenessTimeout: 7e9 } }),
+      ],
+      [
+        "a different glow",
+        flowing({ ...rest, config: { ...rest.config, glow: "off" } }),
+      ],
+    ] as const)("retains the junction when the next pipe has %s", (_, other) => {
+      const pipes = [flowing(head), other, branch];
+      expect(tee.vanishes(pipes, "j", "r")).toBe(false);
+      expect(tee.heal(current(pipes), [remove])).toEqual([remove]);
+    });
+
     it("should run a joined drawn pipe through the center of the junction", () => {
       const drawn = { ...rest, config: { ...rest.config, bends: [at(160, 0)] } };
       const flipped = edge("p", { node: "j", param: "1" }, { node: "a", param: "2" }, [
@@ -555,6 +598,18 @@ describe("tee", () => {
       it("should keep pipes of two kinds apart", () => {
         const wire = { ...out, config: Edge.REGISTRY.electric.defaultConfig() };
         expect(tee.heal(doc([into, wire]), [removeV])).toEqual([removeV]);
+      });
+
+      it("should join only pipes with the same reading and direction", () => {
+        const a = flowing(into);
+        const b = flowing(out);
+        expect(tee.heal(doc([a, b]), [removeV])).toEqual([
+          removeV,
+          schematic.addEdge({ edge: { ...a, target: b.target } }),
+        ]);
+        const reversed = { ...b, source: b.target, target: b.source };
+        expect(tee.heal(doc([a, reversed]), [removeV])).toEqual([removeV]);
+        expect(tee.heal(doc([a, flowing(out, 10)]), [removeV])).toEqual([removeV]);
       });
 
       it("should leave out of the join a pipe that the batch removes", () => {

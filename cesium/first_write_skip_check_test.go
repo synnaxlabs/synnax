@@ -107,11 +107,11 @@ var _ = Describe("Check: the domain of a data channel that the first writes of a
 						))
 						Expect(didSkip).To(BeTrue())
 						if holder != nil && int(v) == skippedWrites-1 {
-							Expect(holder.Close()).To(Succeed())
+							Expect(holder.Close(ctx)).To(Succeed())
 						}
 					}
 					Expect(mustCommit(ctx, w)).To(Equal(12*telem.SecondTS + 1))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					bySecond := func(key cesium.ChannelKey) [][]int64 {
 						GinkgoHelper()
 						out := make([][]int64, 0, 3)

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	ws "github.com/fasthttp/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -277,5 +278,35 @@ var _ = Describe("HTTP", func() {
 		var pld errors.Payload
 		Expect(json.UnmarshalRead(got.Body, &pld)).To(Succeed())
 		Expect(pld.Type).To(Equal("freighter.interrupted"))
+	})
+
+	It("Should end an open stream on Stop while the router runs", func(
+		ctx SpecContext,
+	) {
+		branch := serve(ctx, nil, false)
+		var (
+			entered = make(chan struct{})
+			ended   = make(chan error, 1)
+		)
+		router.NewStreamServer[int, int]("/api/stream").BindHandler(func(
+			ctx context.Context,
+			_ freighter.ServerStream[int, int],
+		) error {
+			close(entered)
+			<-ctx.Done()
+			ended <- context.Cause(ctx)
+			return nil
+		})
+		StartRun(router.Run)
+		conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
+			ctx,
+			"ws"+strings.TrimPrefix(base, "http")+"/api/stream",
+			jsonHeader(),
+		))
+		Expect(res.Body.Close()).To(Succeed())
+		DeferCleanup(conn.Close)
+		Eventually(entered).Should(BeClosed())
+		branch.Stop()
+		Eventually(ended).Should(Receive(MatchError(context.Canceled)))
 	})
 })

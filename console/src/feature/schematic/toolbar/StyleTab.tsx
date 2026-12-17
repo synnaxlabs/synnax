@@ -26,8 +26,6 @@ import { MultiEdit } from "@/platform/multiedit";
 
 type Config = Schematic.ElementConfig;
 
-const SCALE_BOUNDS = { lower: 5, upper: 1000 };
-
 const SECONDARY_COLORS: Array<[Schematic.MainColorField, string]> = [
   ["strokeColor", "Stroke"],
   ["fillColor", "Fill"],
@@ -149,22 +147,38 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const mainValues = mainColors
     .flatMap(({ field, of }) => of().colors(field, (c) => fallbackOf(field, c)))
     .map((v, _, all) => ({ ...v, fallback: all[0].fallback }));
+  const colorConfigs = filter(configs, (c) => c.variant !== "vacuum");
   const secondary = SECONDARY_COLORS.map(([field, label]) => ({
     field,
     label,
-    sel: over((c) => Category.mainColorOf(c) !== field),
+    sel: over((c) => c.variant !== "vacuum" && Category.mainColorOf(c) !== field),
   })).filter(({ field, sel }) => sel.has(field));
-  const refs = colorRefsOf(configs);
+  const refs = colorRefsOf(colorConfigs);
   const hasColors = mainColors.length > 0 || secondary.length > 0 || refs.length > 0;
-  const colored = [...configs.values()].filter(colorsOf).length;
+  const colored = [...colorConfigs.values()].filter(colorsOf).length;
 
   const joined = over(
     (c) =>
       (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),
   );
   const ends = joined.values("ends");
-  const scales = selection.values("scale").map((s) => s ?? 1);
-  const scale = MultiEdit.common(scales);
+  const fitted = Schematic.useFittedCoils();
+  const scalable = [...configs].flatMap(([key, base]) =>
+    "scale" in base && Schematic.takesStyle(base, "scale", fitted.has(key))
+      ? [{ key, base }]
+      : [],
+  );
+  const scale = MultiEdit.common(scalable.map(({ base }) => base.scale));
+  const handleScale = (percent: number): void => {
+    const value = parseFloat((percent / 100).toFixed(2));
+    handleChange(
+      scalable.map(({ key, base }) => ({
+        key,
+        base,
+        next: { ...base, scale: Schematic.Node.Form.clampScale(base, value) },
+      })),
+    );
+  };
   const lines = linesOf(configs);
   const valves = gridValvesOf(configs);
   const parentOf = Schematic.useParentOf();
@@ -195,6 +209,11 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
           />
         </Form.Section>
       )}
+      <Schematic.Node.DimensionFields
+        configs={configs}
+        onChange={handleChange}
+        reach={(count) => <Reach count={count} total={total} />}
+      />
       {valves.length > 0 && (
         <Form.Section
           title="Valve"
@@ -226,18 +245,18 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
           <MultiEdit.SelectionColors refs={refs} onChange={selection.setColors} />
         </MultiEdit.ColorsSection>
       )}
-      {scales.length > 0 && (
+      {scalable.length > 0 && (
         <Form.Section
           title="Symbol size"
-          actions={<Reach count={scales.length} total={total} />}
+          actions={<Reach count={scalable.length} total={total} />}
         >
           <Input.Item label="Scale" align="start" padHelpText={false}>
             <Input.Numeric
-              bounds={SCALE_BOUNDS}
+              bounds={Schematic.Node.Form.scaleBounds(scalable.map(({ base }) => base))}
               endContent="%"
               value={scale == null ? undefined : Math.round(scale * 100)}
               placeholder="Mixed"
-              onChange={(v) => selection.set("scale", parseFloat((v / 100).toFixed(2)))}
+              onChange={handleScale}
             />
           </Input.Item>
         </Form.Section>

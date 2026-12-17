@@ -38,7 +38,7 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 		idx = channel.NewKey(1, 1)
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db := MustOpen(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
+		db := MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{

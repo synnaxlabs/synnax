@@ -276,6 +276,8 @@ class ScanTask final : public task::Task, public pipeline::Base {
     /// scan started, since a scan that started earlier can report stale data.
     void report_scan(const ScanResult &res, const bool replaced) {
         const auto &[err, data] = res;
+        // The stop of the Driver cut the scan, and the status of the stop follows.
+        if (err.matches(x::errors::CANCELLED)) return;
         std::lock_guard lock(this->status_mu);
         if (err) {
             if (!replaced && this->status.variant == synnax::status::VARIANT_WARNING &&
@@ -355,7 +357,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
             }
         } while (true);
         std::lock_guard lock(this->mu);
-        if (auto err = this->signal_streamer->close())
+        if (const auto err = this->signal_streamer->close().skip(x::errors::CANCELLED))
             LOG(ERROR) << this->log_prefix
                        << "failed to close signal streamer: " << err;
         this->signal_streamer = nullptr;

@@ -17,8 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
-	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
-	apichannelpb "github.com/synnaxlabs/synnax/pkg/api/channel/pb"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -28,28 +26,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	xjson "github.com/synnaxlabs/x/encoding/json"
-	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"google.golang.org/protobuf/proto"
 )
 
-// v062Operation is an operation as a core/v0.62.0 client sends and reads it.
-type v062Operation struct {
-	Type         string         `json:"type"          msgpack:"type"`
-	ResetChannel uint32         `json:"reset_channel" msgpack:"reset_channel"`
-	Duration     telem.TimeSpan `json:"duration"      msgpack:"duration"`
-}
-
-// v062Channel is the part of a channel that a core/v0.62.0 client reads back.
-type v062Channel struct {
-	Key        uint32          `json:"key"        msgpack:"key"`
-	Expression string          `json:"expression" msgpack:"expression"`
-	Operations []v062Operation `json:"operations" msgpack:"operations"`
+// clientOperation is an operation as a client sends and reads it in JSON, the only
+// codec that the Core decodes requests with.
+type clientOperation struct {
+	Type     string         `json:"type"`
+	Reset    uint32         `json:"reset,omitzero"`
+	Duration telem.TimeSpan `json:"duration,omitzero"`
 }
 
 var _ = Describe("Old API breaker a4", func() {
@@ -72,161 +61,97 @@ var _ = Describe("Old API breaker a4", func() {
 			resource.ID{Type: resource.TypeGroup},
 		)
 	})
-	calculated := func(input channel.Channel) apichannel.Channel {
-		return apichannel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float32T,
-			Virtual:    true,
-			Expression: fmt.Sprintf("return %s * 2", input.Name),
-		}
-	}
-	retrieveOne := func(ctx SpecContext, key channel.Key) apichannel.Channel {
-		GinkgoHelper()
-		res := MustSucceed(retrieveChannels(
-			AuthedCtx(ctx, u),
-			apichannel.RetrieveRequest{
-				Where: &channel.Where{Key: &filter.Set[channel.Key]{Eq: &key}},
+	// calculated returns a calculation of input that makes its own output.
+	calculated := func(input channel.Channel) apicalculation.Input {
+		return apicalculation.Input{
+			Name: UniqueChannelName(),
+			Calculation: calculation.Calculation{
+				Expression: fmt.Sprintf("return %s * 2", input.Name),
 			},
-		))
-		Expect(res.Channels).To(HaveLen(1))
-		return res.Channels[0]
+		}
 	}
 
 	Describe("Wire round trip", func() {
-		// roundTrip sends a create of a calculated channel with ops as a v0.62 client
-		// encodes it through codec, then reads the channel back through codec as a
-		// v0.62 client decodes it. v0.62 stored the operations as sent and returned
-		// them as stored.
-		roundTrip := func(
-			ctx SpecContext,
-			codec http.Codec,
-			ops []v062Operation,
-		) []v062Operation {
+		// roundTrip sends a create of a calculation with ops as a client encodes it,
+		// then reads the calculation back as a client decodes it.
+		roundTrip := func(ctx SpecContext, ops []clientOperation) []clientOperation {
 			GinkgoHelper()
 			input := createChannel(ctx, telem.Float32T)
+			codec := xjson.Codec
 			body := MustSucceed(codec.Encode(map[string]any{
-				"channels": []any{map[string]any{
-					"name":       UniqueChannelName(),
-					"data_type":  "float32",
-					"virtual":    true,
-					"expression": fmt.Sprintf("return %s * 2", input.Name),
-					"operations": ops,
+				"calculations": []any{map[string]any{
+					"name": UniqueChannelName(),
+					"calculation": map[string]any{
+						"expression": fmt.Sprintf("return %s * 2", input.Name),
+						"operations": ops,
+					},
 				}},
 			}))
-			var req apichannel.CreateRequest
+			var req apicalculation.CreateRequest
 			Expect(codec.Decode(body, &req)).To(Succeed())
-			created := MustSucceed(createChannels(AuthedCtx(ctx, u), req)).Channels[0]
-			res := MustSucceed(retrieveChannels(
+			created := MustSucceed(createCalculations(AuthedCtx(ctx, u), req))
+			Expect(created.Calculations).To(HaveLen(1))
+			res := MustSucceed(retrieveCalculations(
 				AuthedCtx(ctx, u),
-				apichannel.RetrieveRequest{
-					Where: &channel.Where{
-						Key: &filter.Set[channel.Key]{Eq: &created.Key},
-					},
-				},
+				apicalculation.RetrieveRequest{Where: &calculation.Where{
+					Key: &filter.Set[calculation.Key]{Eq: &created.Calculations[0].Key},
+				}},
 			))
 			var read struct {
-				Channels []v062Channel `json:"channels" msgpack:"channels"`
+				Calculations []struct {
+					Operations []clientOperation `json:"operations"`
+				} `json:"calculations"`
 			}
 			Expect(codec.Decode(MustSucceed(codec.Encode(res)), &read)).To(Succeed())
-			Expect(read.Channels).To(HaveLen(1))
-			return read.Channels[0].Operations
+			Expect(read.Calculations).To(HaveLen(1))
+			return read.Calculations[0].Operations
 		}
-		codecs := map[string]http.Codec{
-			"JSON":    xjson.Codec,
-			"msgpack": xmsgpack.Codec,
-		}
-		type opsOf func(reset channel.Key) []v062Operation
+		type opsOf func(reset channel.Key) []clientOperation
 		cases := map[string]opsOf{
-			"min with a duration": func(channel.Key) []v062Operation {
-				return []v062Operation{{Type: "min", Duration: 5 * telem.Second}}
+			"min with a duration": func(channel.Key) []clientOperation {
+				return []clientOperation{{Type: "min", Duration: 5 * telem.Second}}
 			},
-			"max with a reset": func(reset channel.Key) []v062Operation {
-				return []v062Operation{{Type: "max", ResetChannel: uint32(reset)}}
+			"max with a reset": func(reset channel.Key) []clientOperation {
+				return []clientOperation{{Type: "max", Reset: uint32(reset)}}
 			},
-			"avg with a duration and a reset": func(reset channel.Key) []v062Operation {
-				return []v062Operation{{
-					Type:         "avg",
-					ResetChannel: uint32(reset),
-					Duration:     telem.Second,
+			"avg with a duration and a reset": func(reset channel.Key) []clientOperation {
+				return []clientOperation{{
+					Type:     "avg",
+					Reset:    uint32(reset),
+					Duration: telem.Second,
 				}}
 			},
-			"derivative": func(channel.Key) []v062Operation {
-				return []v062Operation{{Type: "derivative"}}
+			"derivative": func(channel.Key) []clientOperation {
+				return []clientOperation{{Type: "derivative"}}
 			},
 		}
 		for name, ops := range cases {
-			for codecName, codec := range codecs {
-				It(
-					fmt.Sprintf(
-						"Should read back %s as v0.62 did in %s",
-						name,
-						codecName,
-					),
-					func(ctx SpecContext) {
-						reset := createChannel(ctx, telem.BooleanT)
-						sent := ops(reset.Key())
-						Expect(roundTrip(ctx, codec, sent)).To(Equal(sent))
-					},
-				)
-			}
+			It(fmt.Sprintf("Should read back %s as sent", name), func(ctx SpecContext) {
+				reset := createChannel(ctx, telem.BooleanT)
+				sent := ops(reset.Key())
+				Expect(roundTrip(ctx, sent)).To(Equal(sent))
+			})
 		}
-
-		It("Should translate each operation type through proto and back", func(
-			ctx SpecContext,
-		) {
-			input := createChannel(ctx, telem.Float32T)
-			reset := createChannel(ctx, telem.BooleanT)
-			for _, ops := range [][]channel.Operation{
-				{{Type: channel.OperationTypeMin, Duration: telem.Second}},
-				{{Type: channel.OperationTypeMax, ResetChannel: reset.Key()}},
-				{{
-					Type:         channel.OperationTypeAvg,
-					ResetChannel: reset.Key(),
-					Duration:     telem.Second,
-				}},
-				{{Type: channel.OperationTypeDerivative}},
-			} {
-				req := calculated(input)
-				req.Operations = ops
-				created := MustSucceed(createChannels(
-					AuthedCtx(ctx, u),
-					apichannel.CreateRequest{Channels: []apichannel.Channel{req}},
-				)).Channels[0]
-				read := retrieveOne(ctx, created.Key)
-				pb := MustSucceed(apichannelpb.ChannelToPB(read))
-				var decoded apichannelpb.Channel
-				Expect(proto.Unmarshal(MustSucceed(proto.Marshal(pb)), &decoded)).
-					To(Succeed())
-				back := MustSucceed(apichannelpb.ChannelFromPB(&decoded))
-				Expect(back.Operations).To(Equal(ops))
-			}
-		})
 	})
 
 	Describe("Dispatch", func() {
-		// recordOf returns the calculation that writes the channel with key.
-		recordOf := func(ctx SpecContext, key channel.Key) calculation.Calculation {
+		createOne := func(ctx SpecContext, input channel.Channel) calculation.Calculation {
 			GinkgoHelper()
-			var c calculation.Calculation
-			Expect(layer.Calculation.NewRetrieve().
-				Where(calculation.MatchOutputs(key)).
-				Entry(&c).
-				Exec(ctx, db)).To(Succeed())
-			return c
+			return MustSucceed(createCalculations(
+				AuthedCtx(ctx, u),
+				apicalculation.CreateRequest{
+					Calculations: []apicalculation.Input{calculated(input)},
+				},
+			)).Calculations[0]
 		}
 
-		It("Should set operations that a msgpack client sends as plain maps", func(
+		It("Should set operations that a client sends as plain maps", func(
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
-			created := MustSucceed(createChannels(
-				AuthedCtx(ctx, u),
-				apichannel.CreateRequest{
-					Channels: []apichannel.Channel{calculated(input)},
-				},
-			)).Channels[0]
-			body := MustSucceed(xmsgpack.Codec.Encode(map[string]any{
-				"key": recordOf(ctx, created.Key).Key.String(),
+			c := createOne(ctx, input)
+			body := MustSucceed(xjson.Codec.Encode(map[string]any{
+				"key": c.Key.String(),
 				"actions": []any{map[string]any{
 					"type": "set",
 					"set": map[string]any{
@@ -239,13 +164,12 @@ var _ = Describe("Old API breaker a4", func() {
 				}},
 			}))
 			var req apicalculation.DispatchRequest
-			Expect(xmsgpack.Codec.Decode(body, &req)).To(Succeed())
+			Expect(xjson.Codec.Decode(body, &req)).To(Succeed())
 			MustSucceed(dispatchCalculation(AuthedCtx(ctx, u), req))
-			Expect(retrieveOne(ctx, created.Key).Operations).To(Equal(
-				[]channel.Operation{{
-					Type:     channel.OperationTypeAvg,
-					Duration: telem.Second,
-				}},
+			Expect(calculationOf(ctx, c.Output).Operations).To(Equal(
+				[]calculation.Operation{{Variant: calculation.AvgOperation{
+					Window: calculation.Window{Duration: telem.Second},
+				}}},
 			))
 		})
 
@@ -253,123 +177,96 @@ var _ = Describe("Old API breaker a4", func() {
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
-			created := MustSucceed(createChannels(
-				AuthedCtx(ctx, u),
-				apichannel.CreateRequest{
-					Channels: []apichannel.Channel{calculated(input)},
-				},
-			)).Channels[0]
+			c := createOne(ctx, input)
 			expression := fmt.Sprintf("return %s * 5", input.Name)
+			ops := []calculation.Operation{{Variant: calculation.MinOperation{
+				Window: calculation.Window{Duration: telem.Second},
+			}}}
 			MustSucceed(dispatchCalculation(
 				AuthedCtx(ctx, u),
 				apicalculation.DispatchRequest{
-					Key: recordOf(ctx, created.Key).Key,
+					Key: c.Key,
 					Actions: []calculation.Action{
 						calculation.NewSetExpressionAction(
 							calculation.SetExpressionPayload{Expression: expression},
 						),
 						calculation.NewSetAction(calculation.SetPayload{
-							Path: []string{"operations"},
-							Value: []calculation.Operation{{
-								Variant: calculation.MinOperation{
-									Window: calculation.Window{Duration: telem.Second},
-								},
-							}},
+							Path:  []string{"operations"},
+							Value: ops,
 						}),
 					},
 				},
 			))
-			read := retrieveOne(ctx, created.Key)
-			Expect(read.Expression).To(Equal(expression))
-			Expect(read.Operations).To(Equal([]channel.Operation{
-				{Type: channel.OperationTypeMin, Duration: telem.Second},
-			}))
+			stored := calculationOf(ctx, c.Output)
+			Expect(stored.Expression).To(Equal(expression))
+			Expect(stored.Operations).To(Equal(ops))
 		})
 	})
 
 	Describe("Batch positions", func() {
-		// pathOf returns the path of the error of a create of channels.
-		pathOf := func(ctx SpecContext, channels []apichannel.Channel) []string {
+		// pathOf returns the path of the error of a create of inputs.
+		pathOf := func(ctx SpecContext, inputs []apicalculation.Input) []string {
 			GinkgoHelper()
-			_, err := createChannels(
+			_, err := createCalculations(
 				AuthedCtx(ctx, u),
-				apichannel.CreateRequest{Channels: channels},
+				apicalculation.CreateRequest{Calculations: inputs},
 			)
 			pathErr, ok := errors.AsType[validate.PathError](err)
 			Expect(ok).To(BeTrue(), "%v is a path error", err)
 			return pathErr.Path
 		}
-		// batch returns four channels, where bit i of calcMask makes channel i
-		// calculated.
-		batch := func(input channel.Channel, calcMask int) []apichannel.Channel {
-			out := make([]apichannel.Channel, 4)
+		batch := func(input channel.Channel) []apicalculation.Input {
+			out := make([]apicalculation.Input, 4)
 			for i := range out {
-				if calcMask&(1<<i) != 0 {
-					out[i] = calculated(input)
-					continue
-				}
-				out[i] = apichannel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float32T,
-					Virtual:  true,
-				}
+				out[i] = calculated(input)
 			}
 			return out
 		}
 
-		It("Should give a bad name at each position of each mixed batch its position",
-			func(ctx SpecContext) {
-				input := createChannel(ctx, telem.Float32T)
-				taken := createChannel(ctx, telem.Float32T)
-				for calcMask := range 16 {
-					for at := range 4 {
-						for _, name := range []string{"", "bad name", taken.Name} {
-							channels := batch(input, calcMask)
-							channels[at].Name = name
-							Expect(pathOf(ctx, channels)).To(
-								Equal([]string{strconv.Itoa(at), "name"}),
-								"mask %04b, position %d, name %q",
-								calcMask,
-								at,
-								name,
-							)
-						}
-					}
-				}
-			},
-		)
-
-		It("Should give a failed index of a calculated channel its channel's position",
-			func(ctx SpecContext) {
-				input := createChannel(ctx, telem.Float32T)
-				for calcAt := range 4 {
-					channels := batch(input, 1<<calcAt)
-					createNamedChannel(
-						ctx,
-						channels[calcAt].Name+"_time",
-						telem.Float32T,
+		It("Should give a bad name at each position of a batch its position", func(
+			ctx SpecContext,
+		) {
+			input := createChannel(ctx, telem.Float32T)
+			taken := createChannel(ctx, telem.Float32T)
+			for at := range 4 {
+				for _, name := range []string{"", "bad name", taken.Name} {
+					inputs := batch(input)
+					inputs[at].Name = name
+					Expect(pathOf(ctx, inputs)).To(
+						Equal([]string{"calculations", strconv.Itoa(at), "name"}),
+						"position %d, name %q",
+						at,
+						name,
 					)
-					Expect(pathOf(ctx, channels)[0]).To(Equal(strconv.Itoa(calcAt)))
 				}
-			},
-		)
+			}
+		})
+
+		It("Should give a failed index of an output its calculation's position", func(
+			ctx SpecContext,
+		) {
+			input := createChannel(ctx, telem.Float32T)
+			for at := range 4 {
+				inputs := batch(input)
+				createNamedChannel(ctx, inputs[at].Name+"_time", telem.Float32T)
+				Expect(pathOf(ctx, inputs)[:2]).
+					To(Equal([]string{"calculations", strconv.Itoa(at)}))
+			}
+		})
 
 		It("Should give a group error at each position its position", func(
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
 			missing := uuid.New()
-			for calcMask := range 16 {
-				for at := range 4 {
-					channels := batch(input, calcMask)
-					channels[at].Group = &missing
-					Expect(pathOf(ctx, channels)).To(
-						Equal([]string{strconv.Itoa(at), "group"}),
-						"mask %04b, position %d",
-						calcMask,
-						at,
-					)
-				}
+			for at := range 4 {
+				inputs := batch(input)
+				inputs[at].Group = &missing
+				Expect(pathOf(ctx, inputs)).To(
+					Equal([]string{"calculations", strconv.Itoa(at), "group"}),
+					"position %d",
+					at,
+				)
 			}
 		})
 	})

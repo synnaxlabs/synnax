@@ -44,6 +44,17 @@ func commandNames(b symbol.Builtin) []string {
 	return lo.Map(b.Commands, func(c symbol.Command, _ int) string { return c.Name })
 }
 
+var _ = Describe("BuiltinNumber", func() {
+	It("Should keep the key and name and default the bounds to 0 and 100", func() {
+		Expect(symbol.BuiltinNumber("speed", "Rotor speed")).To(Equal(symbol.State{
+			Variant: symbol.NumberState{
+				BaseState: symbol.BaseState{Key: "speed", Name: "Rotor speed"},
+				Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+			},
+		}))
+	})
+})
+
 var _ = Describe("Builtins", func() {
 	everyBuiltin := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) TableEntry {
 		return Entry(b.Name, b)
@@ -53,7 +64,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(369))
+		Expect(names).To(HaveLen(370))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -144,6 +155,7 @@ var _ = Describe("Builtins", func() {
 		Entry("plate fin", "heat_exchanger_plate_fin"),
 		Entry("spiral", "heat_exchanger_spiral"),
 		Entry("coil in a bath", "heat_exchanger_coil"),
+		Entry("immersion coil", "immersion_coil"),
 		Entry("jacketed vessel", "heat_exchanger_jacketed"),
 		Entry("pipe in pipe", "heat_exchanger_pipe_in_pipe"),
 		Entry("ambient vaporizer", "heat_exchanger_ambient_vaporizer"),
@@ -274,6 +286,20 @@ var _ = Describe("Builtins", func() {
 		Expect(b.Commands).To(BeEmpty())
 	})
 
+	DescribeTable("Should report both state and rate on pumps", func(name string) {
+		b := builtin(name)
+		Expect(b.States).To(HaveLen(2))
+		Expect(enumerationOf(b.States[0])).To(HaveValue(Equal(enumeration.PumpKey)))
+		Expect(b.States[1]).To(Equal(symbol.BuiltinNumber("rate", "Rate")))
+		Expect(commandNames(b)).To(Equal([]string{"Stop", "Start"}))
+		for i, c := range b.Commands {
+			Expect(c.State).To(HaveValue(Equal("active")))
+			Expect(
+				c.Value.Variant,
+			).To(Equal(symbol.FixedCommandValue{Value: float64(i)}))
+		}
+	}, Entry("pump", "pump"), Entry("compressor", "turbo_compressor"))
+
 	DescribeTable(
 		"Should name the commands of each family",
 		func(name string, want shipped) {
@@ -297,11 +323,6 @@ var _ = Describe("Builtins", func() {
 			"normally open valve",
 			"normally_open_solenoid_valve",
 			shipped{enumeration.NormallyOpenValveKey, "Open", "Close"},
-		),
-		Entry(
-			"pump",
-			"turbo_compressor",
-			shipped{enumeration.PumpKey, "Stop", "Start"},
 		),
 		Entry(
 			"agitator",

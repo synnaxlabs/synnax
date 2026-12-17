@@ -13,9 +13,11 @@ import {
   createTestClient,
   newVirtualChannel,
 } from "@synnaxlabs/client/testutil";
+import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { DataType, id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
@@ -151,6 +153,18 @@ const renderRow = async (
 };
 
 describe("channel/search layout", () => {
+  it("should emphasize the folder and keep the channel facts muted on hover", async () => {
+    const folder = await createChannelGroup(client);
+    const ch = await newVirtualChannel(client, folder);
+    const { item, folder: shown } = await renderRow(ch, folder.name, 600);
+    const idle = resolve("var(--pluto-gray-l9)");
+    expect(computed(shown, "color")).toBe(idle);
+    await userEvent.hover(item);
+    expect(computed(shown, "color")).toBe(resolve("var(--pluto-gray-l10)"));
+    expect(computed(screen.getByText("Virtual"), "color")).toBe(idle);
+    expect(computed(screen.getByText(ch.dataType.toString()), "color")).toBe(idle);
+  });
+
   it("should show the folder right after the name in a wide list", async () => {
     const folder = await createChannelGroup(client);
     const ch = await newVirtualChannel(client, folder);

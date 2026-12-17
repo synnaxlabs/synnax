@@ -12,13 +12,17 @@ import type { dimensions, location, xy } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 /** L is the half length of a valve body, from its center to a line port. */
 const L = 41.5;
 /** REACH is a valve's half length over the outer width of its pipe. */
 const REACH = 1.75;
+/** SLOPE is the rise of an arm's edge per unit of length. */
+const SLOPE = 0.506;
 /** H is half the height of an arm's base. */
-const H = L * 0.506;
+const H = L * SLOPE;
 /** STEM is the height of an actuator's stem above the body's center. */
 const STEM = 33;
 /** COIL is the width and height of a solenoid's coil. */
@@ -46,10 +50,7 @@ const SENSE = 14 * S;
  * scale of 1. A valve sizes to its pipe, so it is one share of L at every width. */
 const PIPE = L / (2 * REACH);
 
-const COLOR = "var(--pluto-symbol-display)";
-const GROUND = "var(--pluto-gray-l0)";
-
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n } = Sketch;
 
 interface Box {
   x0: number;
@@ -82,7 +83,7 @@ const rounded = (cx: number, cy: number, w: number, h: number, r: number): strin
 /** arm is one triangle of the bowtie: its tip at the center, its base l along angle a,
  * in degrees. */
 const arm = (l: number, a: number): string => {
-  const [h, t, k] = [l * 0.506, l * 0.118, 0.45];
+  const [h, t, k] = [l * SLOPE, l * 0.118, 0.45];
   const len = Math.hypot(l, h);
   const [c, s] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
   const p = (x: number, y: number): string => `${n(x * c - y * s)} ${n(x * s + y * c)}`;
@@ -97,8 +98,7 @@ const arm = (l: number, a: number): string => {
 };
 
 /** armBox is the box around an arm of half length l along angle a. */
-const armBox = (l: number, a: number): Box => {
-  const h = l * 0.506;
+const armBox = (l: number, a: number, h: number): Box => {
   switch (a) {
     case 0:
       return { x0: 0, x1: l, y0: -h, y1: h };
@@ -113,7 +113,6 @@ const armBox = (l: number, a: number): Box => {
 
 const BODY = "pluto-valve__body";
 const ACTUATOR = "pluto-valve__actuator";
-const SOLID = "pluto--solid";
 /** OPEN_CLASS and SHUT_CLASS mark the parts of an actuator that show only while its
  * valve is open, or only while it is shut, such as a piston at each end of its
  * stroke. */
@@ -125,21 +124,26 @@ const SHUT_CLASS = "pluto-valve__shut";
 const OPEN = 0.4;
 
 /** Markup builds the shapes of a valve by their role. */
-const body = (d: string): string =>
-  `<path class="${BODY}" d="${d}" fill-opacity="${OPEN}" />`;
+const body = (d: string, seated = false): string =>
+  `<path class="${BODY}" d="${d}" fill-opacity="${OPEN}"${
+    seated ? ' stroke-linejoin="round" />' : " />"
+  }`;
 const actuated = (d: string): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
 const ink = (d: string, className?: string): string =>
-  `<path class="${className == null ? SOLID : `${SOLID} ${className}`}" d="${d}" ` +
-  `fill="${COLOR}" stroke="none" />`;
-const inset = (d: string): string => `<path d="${d}" fill="${GROUND}" />`;
+  Sketch.fill(
+    d,
+    Sketch.COLOR,
+    className == null ? Custom.SOLID : `${Custom.SOLID} ${className}`,
+  );
+const inset = (d: string): string => `<path d="${d}" fill="${Sketch.GROUND}" />`;
 /** tint fills d while the actuator is driven, at opacity, with no stroke. */
 const tint = (d: string, opacity: number): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${opacity}" stroke="none" />`;
 /** track fills d faintly in the valve's color at all times, with no stroke. */
 const track = (d: string): string =>
-  `<path class="${SOLID}" d="${d}" fill="${COLOR}" fill-opacity="0.18" ` +
+  `<path class="${Custom.SOLID}" d="${d}" fill="${Sketch.COLOR}" fill-opacity="0.18" ` +
   `stroke="none" />`;
 
 /** Mark is what sits at a valve body's center and names its type. */
@@ -191,6 +195,7 @@ const BODIES = {
         markup: inset(
           `M0 ${n(-h)}Q${n(L * 0.24)} 0 0 ${n(h)}Q${n(-L * 0.24)} 0 0 ${n(-h)}Z`,
         ),
+        box: { x0: -L * 0.12, x1: L * 0.12, y0: -h, y1: h },
       };
     },
   },
@@ -211,6 +216,7 @@ const BODIES = {
     ports: TWO,
     mark: () => ({
       markup: ink(`M${n(-L * 0.3)} ${n(-L * 0.47)}H${n(L * 0.3)}L0 ${n(-L * 0.05)}Z`),
+      box: { x0: -L * 0.3, x1: L * 0.3, y0: -L * 0.47, y1: -L * 0.05 },
     }),
   },
   check: { ports: [[180, "1"]], seat: "2" },
@@ -282,6 +288,8 @@ interface Drive {
   /** marks are strokes and ink drawn over the shape. */
   marks?: string;
   box: Box;
+  /** top is the top of a mark whose box extends above it. */
+  top?: number;
   /** handles are where signal lines meet the actuator. */
   handles: Partial<Record<ActuatorHandle, Point>>;
 }
@@ -432,6 +440,7 @@ const ACTUATORS = {
     return {
       ...drive,
       marks: line(`M${n(p0[0])} ${n(p0[1])}L${n(p1[0])} ${n(p1[1])}`) + ink(head),
+      top: Math.min(tip[1], p1[1] - ny * w),
       box: union(drive.box, {
         x0: p0[0],
         x1: tip[0] + w,
@@ -570,7 +579,7 @@ const ACTUATOR_PART: schematic.symbol.Part = {
 const SOLID_PART: schematic.symbol.Part = {
   key: "solid",
   name: "Solid",
-  selectors: [`.${SOLID}`],
+  selectors: [`.${Custom.SOLID}`],
 };
 
 const OPEN_PART: schematic.symbol.Part = {
@@ -612,7 +621,7 @@ const looksOf = (
   markup: string,
 ): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const actuator = markup.includes(ACTUATOR);
-  const solid = markup.includes(SOLID);
+  const solid = markup.includes(Custom.SOLID);
   const travel = markup.includes(OPEN_CLASS);
   const parts = [
     BODY_PART,
@@ -625,9 +634,7 @@ const looksOf = (
       parts,
       looks: [
         Custom.NODE_STROKE_LOOK,
-        ...(solid
-          ? [{ key: "solid", part: SOLID_PART.key, fill: { type: "node" } } as const]
-          : []),
+        ...(solid ? [{ key: "solid", part: SOLID_PART.key, fill: Custom.NODE }] : []),
         ...(travel ? [{ key: OPEN_PART.key, part: OPEN_PART.key, hidden: true }] : []),
       ],
     };
@@ -643,8 +650,8 @@ const looksOf = (
             {
               key: "solid",
               part: SOLID_PART.key,
-              fill: { type: "entry", state: ACTIVE },
-            } as const,
+              fill: Custom.ENTRY,
+            },
           ]
         : []),
       ...(travel
@@ -681,25 +688,34 @@ const layout = (
   const b: Body = BODIES[kind];
   const l = L * (b.scale ?? 1);
   const angles = [...b.ports.map(([a]) => a), ...(b.arms ?? [])];
-  let box = angles.map((a) => armBox(l, a)).reduce(union);
-  let shapes = angles.map((a) => body(arm(l, a))).join("");
+  // The frame follows the sharp corners. The cubic in arm reaches 0.464 of its length
+  // at each rounded corner. A check valve's seat spans the full height, and a round
+  // join keeps the tip from poking through the seat.
+  const arms = (h: number) => angles.map((a) => armBox(l, a, h)).reduce(union);
+  let box = arms(l * SLOPE);
+  let visible = b.seat == null ? arms(l * 0.464) : box;
+  const include = (part: Box, outline = part) => {
+    box = union(box, part);
+    visible = union(visible, outline);
+  };
+  let shapes = angles.map((a) => body(arm(l, a), b.seat != null)).join("");
   if (b.seat != null) shapes += line(`M0 ${n(-H)}V${n(H)}`);
   if (b.housing === true) {
     const h = H + 2.5;
     shapes = body(rounded(0, 0, 2 * L, 2 * h, 3)) + shapes;
-    box = union(box, { x0: -L, x1: L, y0: -h, y1: h });
+    include({ x0: -L, x1: L, y0: -h, y1: h });
   }
   const drive = ACTUATORS[actuator](b.stem ?? 0, pipe);
   if (drive != null) {
     shapes += line(drive.lines);
     if (drive.shape != null) shapes += actuated(drive.shape);
     shapes += drive.marks ?? "";
-    box = union(box, drive.box);
+    include(drive.box, { ...drive.box, y0: drive.top ?? drive.box.y0 });
   }
   const mark = b.mark?.();
   if (mark != null) {
     shapes += mark.markup;
-    if (mark.box != null) box = union(box, mark.box);
+    if (mark.box != null) include(mark.box);
   }
   // The drawing's box is its box at size 1, grown or shrunk about the body's center
   // just enough to hold the shapes and half their stroke. The body's center then sits
@@ -760,15 +776,19 @@ const layout = (
       svg,
       handles,
       family,
+      padding: {
+        left: n(visible.x0 * k - MARGIN - x0),
+        right: n(x1 - visible.x1 * k - MARGIN),
+        top: n(visible.y0 * k - MARGIN - y0),
+        bottom: n(y1 - visible.y1 * k - MARGIN),
+        keepFrame: true,
+      },
       ...looksOf(family, shapes),
     }),
     dimensions: { width: n(w), height: n(h) },
     anchor: at(0, 0),
   };
 };
-
-/** PIPE_WIDTH is the outer width of the pipe a valve draws for when none holds it. */
-const PIPE_WIDTH = 10;
 
 /**
  * LEAST is the least half length of a valve in pixels, so that it reads and takes a
@@ -795,7 +815,7 @@ export const sized = (valve: Valve): Custom.Sized => {
   return {
     frame: { dimensions: full.dimensions, anchor: full.anchor },
     draw: (tubes, scale = 1) => {
-      const tube = Custom.widest(tubes) ?? PIPE_WIDTH;
+      const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
       const k = scaleFor(tube, least);
       // A sense line drops to the wall of the pipe, which keeps its width at any scale.
       const px = k * Primitive.BASE_SCALE * Primitive.resolveScale(scale);

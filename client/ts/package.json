@@ -35,9 +35,11 @@
     "fix": "eslint --fix",
     "install-browsers": "playwright install chromium firefox webkit",
     "smoke": "smoke/run.sh",
+    "smoke:alpine": "smoke/alpine.sh",
     "smoke:electron": "smoke/electron.sh",
     "smoke:install": "smoke/install.sh",
     "smoke:next": "smoke/next.sh",
+    "smoke:oldest": "smoke/oldest.sh",
     "size": "node smoke/size.mjs"
   },
   "dependencies": {

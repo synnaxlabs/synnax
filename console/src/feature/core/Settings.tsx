@@ -13,6 +13,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
+import { url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Connection } from "@/platform/connection";
@@ -28,7 +29,7 @@ export const Settings = (): ReactElement | null => {
   const { variant, details } = status;
   const core = Session.Core.useSelectSelected();
   if (core == null) return null;
-  const address = `${core.host}:${core.port}`;
+  const address = url.formatAddress(core.host, core.port);
   return (
     <Page.Card title="Core">
       <PlatformSettings.Entry label="Address">

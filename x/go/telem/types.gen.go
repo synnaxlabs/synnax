@@ -312,7 +312,7 @@ func (l *LimitReduction) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LimitReduction) Validate() error {
-	v := validate.New("LimitReduction")
+	v := validate.New()
 	v.Ternaryf("aggregation", !l.Aggregation.IsValid(), "invalid aggregation: %v", l.Aggregation)
 	v.GreaterThanEq("point_limit", l.PointLimit, 1)
 	return v.Error()
@@ -395,7 +395,7 @@ func (u *Reduction) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Reduction) Validate() error {
-	v := validate.New("Reduction")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case LimitReduction:

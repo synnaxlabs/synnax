@@ -72,6 +72,12 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Now func() telem.TimeStamp
+	// After closes once the owner may stop. After the context of Run is done, the
+	// owner runs the requests that come until After closes, then stops. A nil After
+	// stops the owner as soon as the context is done.
+	//
+	// [OPTIONAL]
+	After <-chan struct{}
 }
 
 // openPointers is the default of Config.OpenPointers.
@@ -190,6 +196,11 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	if cfg.Now == nil {
 		cfg.Now = telem.Now
 	}
+	if cfg.After == nil {
+		after := make(chan struct{})
+		close(after)
+		cfg.After = after
+	}
 	s := &State{
 		cfg:     cfg,
 		core:    newCore(cfg.Versions),
@@ -218,6 +229,10 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 	return s.core.apply(sequence, records)
 }
 
+// Replayed returns the snapshot of the state that Replay built. Call it only before
+// Run.
+func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
+
 // Unsealed returns the segments that Replay left created and unsealed, with the key of
 // each, in rising order of segment ID. Each segment has its durable length and tail
 // checksum, and no pointers. Call it only before Run.
@@ -241,10 +256,10 @@ func (s *State) endReplay() {
 }
 
 // Run ends replay mode unless EndReplay did, publishes the visible state of every key,
-// and runs one step of the owner on the executor each time requests are queued, until
-// Close, until ctx is done, or until a step fails the state. It returns the error of
-// ctx, the error that failed the state, or nil at Close. A request that Run leaves
-// queued gets the error.
+// and runs one step of the owner on the executor each time requests are queued. Once
+// ctx is done, it goes on until After closes, then refuses new requests, runs the
+// queued ones, and returns nil. A step that fails the state stops Run at once: Run
+// returns the error, and each request that it leaves queued gets it.
 func (s *State) Run(ctx context.Context) error {
 	defer close(s.exit)
 	if !s.replayed {
@@ -252,12 +267,17 @@ func (s *State) Run(ctx context.Context) error {
 	}
 	s.nextID = max(s.core.limits.Segments, 1)
 	s.nextAlign = max(s.core.limits.Alignments, 1)
+	var after <-chan struct{}
+	done := ctx.Done()
 	for {
 		select {
-		case <-ctx.Done():
-			s.fail(ctx.Err())
-			s.drain()
-			return ctx.Err()
+		case <-done:
+			done, after = nil, s.cfg.After
+			continue
+		case <-after:
+			s.mu.Lock()
+			s.mu.closed = true
+			s.mu.Unlock()
 		case <-s.wake:
 		}
 		s.cfg.Executor(s.step)
@@ -271,6 +291,9 @@ func (s *State) Run(ctx context.Context) error {
 		}
 	}
 }
+
+// Done returns a channel that closes once Run returns.
+func (s *State) Done() <-chan struct{} { return s.exit }
 
 // drain fails the queued and the parked requests with the error of the failed state,
 // which refuses new ones.
@@ -360,20 +383,6 @@ func (s *State) Err() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.mu.err
-}
-
-// Close stops the owner after the queued requests, and waits for Run to return. Call it
-// while Run runs or after Run returns: it blocks when Run never runs.
-func (s *State) Close() error {
-	s.mu.Lock()
-	s.mu.closed = true
-	s.mu.Unlock()
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
-	<-s.exit
-	return s.Err()
 }
 
 // storeKeysIfChanged publishes the map of keys when a key joined or left. Only the

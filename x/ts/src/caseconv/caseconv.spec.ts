@@ -370,6 +370,13 @@ describe("caseconv", () => {
       expect(caseconv.snakeToCamel(value, { schema })).toEqual(value);
     });
 
+    it("Should encode a marked value inside zod.nullToUndefined", () => {
+      const clearableZ = z.object({ clearablePair: zod.nullToUndefined(pairZ) });
+      expect(
+        caseconv.camelToSnake({ clearablePair: [1, 2] }, { schema: clearableZ }),
+      ).toEqual({ clearable_pair: "1:2" });
+    });
+
     it("Should encode a marked value at the end of a path", () => {
       const { path, convert } = caseconv.camelToSnakePath(["nested", "innerPair"], {
         schema,

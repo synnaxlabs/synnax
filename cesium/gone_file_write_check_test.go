@@ -72,7 +72,7 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 			for _, from := range []int64{10, 20, 30} {
 				Expect(store(ctx, db, from)).To(Succeed())
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 
 			key := value
 			if c.ofClock {
@@ -153,10 +153,10 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 			}
 			want := slices.Concat(kept, []int64{40, 41, 42, 50, 51, 52})
 			Expect(read(db, 28, 60)).To(Equal(want))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db, _ = openReporting(ctx, disk, opt)
 			Expect(read(db, 28, 60)).To(Equal(want))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 		Entry("after an append", change{start: 20}),
 		Entry("after a delete", change{start: 20, deleted: (30 * sec).Range(31 * sec)}),
@@ -191,7 +191,7 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 					},
 				))).To(Succeed())
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			index := path.Join(channelKeyToPath(text), "index.domain")
 			b := MustSucceed(xfs.ReadFile(disk, index))
 			Expect(b).To(HaveLen(3 * pointerSize))
@@ -206,12 +206,12 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 			if !whole {
 				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{text}, tr)).
 					To(MatchError(fs.ErrNotExist))
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				Expect(xfs.ReadFile(disk, index)).To(Equal(b))
 				return
 			}
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{text}, tr)).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(errs).ToNot(Receive())
 			db, errs = openReporting(ctx, disk, opt)
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, text))
@@ -219,7 +219,7 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 			for _, series := range fr.Get(text).Series {
 				Expect(series).To(MatchSeriesDataV("a", "bb", "ccc"))
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(errs).ToNot(Receive())
 		},
 		Entry("from its start to its end", 20, 23, true),

@@ -46,7 +46,7 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
-from freighter.exceptions import NoTLS, Timeout, Unreachable
+from freighter.exceptions import NoTLS, StreamClosed, Timeout, Unreachable
 from synnax import (
     bus,
     calculation,
@@ -95,6 +95,7 @@ from synnax.control import Controller
 from synnax.exceptions import (
     AccessDenied,
     AuthError,
+    Busy,
     ConfigurationError,
     ControlError,
     ExpiredLicense,
@@ -113,6 +114,7 @@ from synnax.exceptions import (
     QueryError,
     RouteError,
     SessionEnded,
+    TooLargeError,
     UnauthorizedError,
     UnexpectedError,
     ValidationError,
@@ -194,6 +196,7 @@ __all__ = [
     "AuthError",
     "Authority",
     "Bounds",
+    "Busy",
     "Channel",
     "Color",
     "CommitResult",
@@ -259,6 +262,7 @@ __all__ = [
     "SessionEnded",
     "Size",
     "Status",
+    "StreamClosed",
     "Streamer",
     "StrideReduction",
     "Synnax",
@@ -272,6 +276,7 @@ __all__ = [
     "Timeout",
     "Timer",
     "Timestamp",
+    "TooLargeError",
     "UnauthorizedError",
     "UnexpectedError",
     "Unreachable",

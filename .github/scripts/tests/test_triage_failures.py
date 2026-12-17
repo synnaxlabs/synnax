@@ -22,6 +22,9 @@ from failure_log import FailedTest
 from triage_failures import (
     HOLD_TTL,
     MAX_TESTS,
+    MAX_TRIES,
+    MAX_WINDOW,
+    NIGHTLY_CREATED,
     RATE,
     Result,
     Sweep,
@@ -1213,6 +1216,106 @@ class TestRepeats:
             }
         )
         assert posted(fake, REPO) == kept
+
+
+class TestStuckNightly:
+    """A scheduled Nightly that only infra faults stopped."""
+
+    HEADER = "*CI failures since 15:00 UTC*\n"
+
+    def fake(self, failed: dict[str, Any], jobs: int = 1, newest: int = 1) -> Api:
+        """Returns a sweep of the run failed, where jobs jobs filled the disk."""
+        source = (
+            r"workflows/nightly\.yaml/runs\?event=schedule"
+            if failed["event"] == "schedule"
+            else r"actions/runs\?event=push"
+        )
+        return api(
+            [],
+            [job(i, f"core / Test {i}") for i in range(1, jobs + 1)],
+            fixture("disk_full"),
+            **{
+                source: lines(failed),
+                r"actions/runs/1$": lines(failed),
+                r"workflows/7/runs\?branch=main": f"{newest}\n",
+            },
+        )
+
+    def test_should_not_post_while_the_rerun_can_fix_it(self) -> None:
+        _, result = run_sweep(self.fake(nightly(name="Nightly")))
+        assert result.reruns == {1: "rerun"}
+        assert slack(result) is None
+
+    def test_should_post_one_line_after_the_rerun(self) -> None:
+        fake = self.fake(nightly(name="Nightly", run_attempt=2), jobs=5)
+        _, result = run_sweep(fake)
+        assert fake.posted("rerun") == []
+        assert slack(result) == (
+            f"{self.HEADER}• `Nightly` still has only infrastructure faults after its "
+            "rerun: core / Test 1, core / Test 2, core / Test 3, and 2 more, "
+            f"<{URL}/actions/runs/1|run>"
+        )
+
+    def test_should_post_a_nightly_that_cannot_rerun(self) -> None:
+        _, result = run_sweep(self.fake(nightly(name="Nightly"), newest=99))
+        assert slack(result) == (
+            f"{self.HEADER}• `Nightly` has only infrastructure faults and got no rerun:"
+            f" core / Test 1, <{URL}/actions/runs/1|run>"
+        )
+
+    @pytest.mark.parametrize("tries", range(MAX_TRIES))
+    def test_should_post_a_refused_rerun_only_on_the_last_try(self, tries: int) -> None:
+        fake = self.fake(nightly(name="Nightly"))
+        fake.routes = {**fake.routes, r"rerun-failed-jobs$": MISSING}
+        sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
+        result = sweep(sweeper, SINCE, UNTIL, {1: tries})
+        last = tries == MAX_TRIES - 1
+        assert (slack(result) is not None) == last
+        assert result.unread == ({} if last else {1: tries + 1})
+
+    def test_should_post_one_time(self, tmp_path: Path) -> None:
+        fake = self.fake(nightly(name="Nightly", run_attempt=2), jobs=2)
+        report(tmp_path, run_sweep(fake)[1], {}, SINCE, UNTIL, URL)
+        notice = (tmp_path / "posts.sent.txt").read_text()
+        posts = json.loads(notice.split("::", 2)[2])
+        # The latest sweep that can read the run again.
+        later = UNTIL + NIGHTLY_CREATED + MAX_WINDOW - timedelta(minutes=1)
+        result = run_sweep(fake)[1]
+        repeats(result, posts, later)
+        assert digest(result, SINCE, URL) is None
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            pytest.param({"conclusion": "cancelled"}, id="cancelled"),
+            pytest.param({"status": "in_progress", "conclusion": None}, id="running"),
+        ],
+    )
+    @pytest.mark.parametrize("tries", [{}, {1: 1}], ids=["window", "unread"])
+    def test_should_not_post_a_run_that_did_not_fail(
+        self, fields: dict[str, Any], tries: dict[int, int]
+    ) -> None:
+        fake = self.fake({**nightly(run_attempt=2), **fields})
+        sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
+        assert slack(sweep(sweeper, SINCE, UNTIL, tries)) is None
+
+    def test_should_not_post_a_push_to_main(self) -> None:
+        _, result = run_sweep(self.fake(push(run_attempt=2)))
+        assert [f.category for f in result.failures] == ["infra"]
+        assert slack(result) is None
+
+    def test_should_look_further_back_only_for_the_nightly(self) -> None:
+        fake = api([], [], "")
+        run_sweep(fake)
+        created = {
+            source: next(c[0] for c in fake.calls if source in c[0]).split(">=")[1]
+            for source in ("event=merge_group", "event=schedule", "event=push")
+        }
+        assert created == {
+            "event=merge_group": "2026-12-09T09:00:00Z&per_page=100",
+            "event=schedule": "2026-12-07T15:00:00Z&per_page=100",
+            "event=push": "2026-12-09T09:00:00Z&per_page=100",
+        }
 
 
 class TestFixPr:

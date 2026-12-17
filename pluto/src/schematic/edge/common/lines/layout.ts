@@ -18,11 +18,10 @@ import { walls } from "@/schematic/edge/common/lines/walls";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
 import { connector } from "@/schematic/edge/common/segmented/connector";
+import type { Keepout } from "@/schematic/keepout";
 import type { Node } from "@/schematic/node";
+import { Tube } from "@/schematic/tube";
 import type { diagram } from "@/vis/diagram/aether";
-
-/** BORES holds the outer width of the tube for stroke widths 1 to 4. */
-const BORES = [6, 10, 14, 20];
 
 /**
  * tubeWidth maps a line's stroke width to the outer width of its tube. Stroke widths 1
@@ -30,14 +29,14 @@ const BORES = [6, 10, 14, 20];
  * stroke width past 4 adds 4 to the width, from 22.
  */
 export const tubeWidth = (strokeWidth: number): number =>
-  BORES[strokeWidth - 1] ?? 2 + 4 * strokeWidth;
+  Tube.WIDTHS[strokeWidth - 1] ?? 2 + 4 * strokeWidth;
 
 /** JACKET_GAP is the clear space between a tube's wall and its jacket. */
 const JACKET_GAP = 3;
 
 /** jacketWidth maps a jacketed line's stroke width to the outer width of its jacket. */
 export const jacketWidth = (strokeWidth: number): number =>
-  tubeWidth(strokeWidth) + 2 * (JACKET_GAP + joints.WALL);
+  tubeWidth(strokeWidth) + 2 * (JACKET_GAP + Tube.WALL);
 
 /** cornerRadius is the radius of a line's corners, measured on its center, so a wider
  * line bends wider. */
@@ -52,10 +51,12 @@ export interface Body {
    * any side, such as the end of a line a person still draws. */
   routing: Node.Routing | "free";
   /** keepouts are the parts drawn outside the body, such as the name. */
-  keepouts: box.Box[];
+  keepouts: Keepout.Part[];
   /** fitting is the look of a tee that lines meet at the center of: its ends look, or
    * its olet or block body. */
   fitting?: Exclude<fittings.Look, "mate">;
+  /** arms are the sides to keep visible while a tee is being connected. */
+  arms?: location.Outer[];
   /** wall is the wall of a container, which marks where a line passes through it. */
   wall?: walls.Wall;
 }
@@ -73,6 +74,7 @@ export interface End {
    * face of a tank's nozzle. The pipe draws from TUCK under it, so it shows only past
    * the face. Absent, the pipe draws from its handle. */
   face?: xy.XY;
+  overlap?: number;
 }
 
 /** Pipe is one edge and the settings that shape how it draws. */
@@ -114,6 +116,8 @@ export interface Pipe {
 /** Line is a pipe laid out for drawing. */
 export interface Line {
   key: string;
+  /** An open arm draws with its tee but is not an edge. */
+  openArm?: boolean;
   /** points is the path of the line from handle to handle. A tee, a grip, or a label
    * that goes on the line goes on these points. */
   points: xy.XY[];
@@ -226,7 +230,12 @@ const under = (at: xy.XY, end: End, body: Body, tubular: boolean): xy.XY => {
  * the curve of the corner past it, so no corner changes. A line with no corner leaves
  * half of its run to its other end.
  */
-const faced = (path: xy.XY[], first: boolean, { face }: End, radius: number): xy.XY => {
+const faced = (
+  path: xy.XY[],
+  first: boolean,
+  { face, overlap = Route.TUCK }: End,
+  radius: number,
+): xy.XY => {
   const n = path.length;
   const at = first ? path[0] : path[n - 1];
   if (face == null || n < 2) return at;
@@ -239,7 +248,7 @@ const faced = (path: xy.XY[], first: boolean, { face }: End, radius: number): xy
     // A corner rounds by at most half of each run beside it.
     room = run - 2 * Math.min(radius, run / 2, xy.distance(next, after) / 2);
   }
-  const by = Math.min(xy.distance(at, face) - Route.TUCK, room);
+  const by = Math.min(xy.distance(at, face) - overlap, room);
   if (by <= 0) return at;
   return xy.translate(at, xy.scale(xy.sub(next, at), by / run));
 };
@@ -503,6 +512,55 @@ const teeFittings = (
   }
 };
 
+// Open arms take part in the joint and its fittings only. Use the actual directions
+// and meeting point after routing, since a drawn pipe can turn away from its port.
+const openArms = (
+  bodies: Body[],
+  junctions: Map<string, Route.Junction>,
+  paths: ReadonlyMap<string, xy.XY[]>,
+  pipes: ReadonlyMap<string, Pipe>,
+): Line[] => {
+  const out: Line[] = [];
+  for (const { key, box: bounds, arms } of bodies) {
+    if (arms == null || arms.length === 0) continue;
+    const j = junctions.get(key) ?? { key, at: box.center(bounds), ends: [] };
+    if (j.ends.length >= 3 || j.ends.some((e) => !pipes.get(e.line)?.tubular)) continue;
+    const sides = new Set(arms);
+    let at = j.at;
+    let source: Pipe | undefined;
+    for (const { line, first } of j.ends) {
+      const path = paths.get(line);
+      if (path == null) continue;
+      at = first ? path[0] : path[path.length - 1];
+      const u = directionOf(path, first);
+      if (u != null) sides.delete(sidesOf(xy.ZERO, u)[0]);
+      source ??= pipes.get(line);
+    }
+    if (sides.size + j.ends.length !== arms.length) continue;
+    const width = source?.width ?? Tube.DEFAULT_WIDTH;
+    const length = Math.max(box.width(bounds) / 2, width / 2 + 6);
+    for (const side of sides) {
+      const line = `${key}:arm:${side}`;
+      j.ends.push({ line, first: true });
+      out.push({
+        key: line,
+        openArm: true,
+        points: [at, xy.translate(at, xy.scale(Route.OUTWARD[side], length))],
+        variant: source?.variant ?? "pipe",
+        strokeWidth: source?.strokeWidth ?? 2,
+        width,
+        color: source?.color,
+        tubular: true,
+        bridges: [],
+        gaps: [],
+        labels: [],
+      });
+    }
+    junctions.set(key, j);
+  }
+  return out;
+};
+
 /**
  * layout turns pipes into drawn lines. A pipe with drawn corners keeps them, and the
  * router draws the leg from each handle to its nearest corner. A pipe with a dragged
@@ -516,11 +574,19 @@ const teeFittings = (
  */
 export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] => {
   const obstacles: Route.Obstacle[] = [];
+  const incomplete: Body[] = [];
   for (const b of bodies.values()) {
+    if (b.arms != null) incomplete.push(b);
     if (b.routing === "through") continue;
     if ((b.routing === "around" || b.routing === "under") && box.area(b.box) > 0)
       obstacles.push({ key: b.key, box: b.box });
-    b.keepouts.forEach((k, i) => obstacles.push({ key: `${b.key}:${i}`, box: k }));
+    b.keepouts.forEach((k, i) =>
+      obstacles.push({
+        key: `${b.key}:${i}`,
+        box: k.box,
+        body: k.drawing ? b.box : null,
+      }),
+    );
   }
   const resolved = face(
     pipes.flatMap((pipe): Resolved[] => {
@@ -620,8 +686,10 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       });
       junctions.set(end.node, j);
     }
-  // A center with one line has no tee to straighten.
-  const tees = [...junctions.values()].filter((j) => j.ends.length > 1);
+  // A placed tee's first pipe can already have a short step to straighten.
+  const tees = [...junctions.values()].filter(
+    (j) => j.ends.length > 1 || (bodies.get(j.key)?.arms != null && !j.ends[0].passive),
+  );
   // Signal lines follow a tube through a tee. A tee of signal lines alone joins as one.
   const drawing = new Set(
     resolved.filter(({ pipe }) => pipe.unfinished === true).map(({ pipe }) => pipe.key),
@@ -672,8 +740,11 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       ],
     });
   }
+  const pipeOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe]));
+  const arms = openArms(incomplete, junctions, joined, pipeOf);
+  const drawnLines = arms.length === 0 ? lines : [...lines, ...arms];
   const met = joints.meet(
-    lines
+    drawnLines
       .filter((ln) => ln.tubular)
       .map((ln) => ({
         key: ln.key,
@@ -683,11 +754,11 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
         radius: cornerRadius(ln.width),
       })),
   );
-  for (const line of lines) {
+  for (const line of drawnLines) {
     const joint = met.get(line.key);
     if (joint != null) line.joint = joint;
   }
-  teeFittings(bodies, junctions.values(), lines);
+  teeFittings(bodies, junctions.values(), drawnLines);
   const crossings = Crossings.cross(lines);
   for (const line of lines) {
     line.bridges = crossings.bridges.get(line.key) ?? [];
@@ -714,9 +785,8 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
   const blocks: box.Box[] = [];
   for (const b of bodies.values()) {
     if (b.routing !== "through" && box.area(b.box) > 0) blocks.push(b.box);
-    blocks.push(...b.keepouts);
+    for (const k of b.keepouts) blocks.push(k.box);
   }
-  const pipeOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe]));
   const placed = Labels.place(
     lines.map((ln) => {
       const { source, target, label } = pipeOf.get(ln.key)!;
@@ -734,5 +804,5 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
     const group = placed.groups.get(line.key);
     if (group != null) line.labelGroup = group;
   }
-  return lines;
+  return drawnLines;
 };

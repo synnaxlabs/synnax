@@ -127,9 +127,7 @@ func (s *Service) Create(
 	return CreateResponse{Views: req.Views}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single view. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single view.
 type DispatchRequest = actions.DispatchRequest[view.Key, view.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

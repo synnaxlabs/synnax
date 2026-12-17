@@ -61,7 +61,7 @@ type Node struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n Node) Validate() error {
-	v := validate.New("Node")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(n.Config.Validate(), "config") })
 	return v.Error()
 }
@@ -89,7 +89,7 @@ type Edge struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Edge) Validate() error {
-	v := validate.New("Edge")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(e.Config.Validate(), "config") })
 	return v.Error()
 }
@@ -97,8 +97,32 @@ func (e Edge) Validate() error {
 // Segment is a single orthogonal run in an edge's connector path.
 type Segment = v13.Segment
 
+// Glow sets when a line lights up.
+type Glow string
+
+const (
+	// GlowOff keeps the line unlit.
+	GlowOff Glow = "off"
+	// GlowFlowing lights the line while the medium flows.
+	GlowFlowing Glow = "flowing"
+	// GlowChanging lights the line when its state changes.
+	GlowChanging Glow = "changing"
+)
+
+// IsValid reports whether g is one of the defined Glow
+// values.
+func (g Glow) IsValid() bool {
+	switch g {
+	case GlowOff, GlowFlowing, GlowChanging:
+		return true
+	default:
+		return false
+	}
+}
+
 // SegmentedEdgeConfig is the configuration shared by every segmented edge variant.
 type SegmentedEdgeConfig struct {
+	StalenessConfig
 	// StrokeColor is the stroke color of the edge, a named color or a fixed color.
 	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// Segments is a path dragged before bends existed, as orthogonal runs from the
@@ -112,20 +136,28 @@ type SegmentedEdgeConfig struct {
 	Bends []spatial.XY `json:"bends" msgpack:"bends"`
 	// Label is the text written along the edge.
 	Label EdgeLabel `json:"label" msgpack:"label"`
+	// States binds the states of the line to channels.
+	States []StateBinding `json:"states" msgpack:"states"`
+	// Glow sets when the line lights up.
+	Glow Glow `json:"glow" msgpack:"glow"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SegmentedEdgeConfig) SetDefaults() {
+	s.StalenessConfig.SetDefaults()
 	s.Label.SetDefaults()
 	s.StrokeWidth = 2
+	s.Glow = GlowChanging
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SegmentedEdgeConfig) Validate() error {
-	v := validate.New("SegmentedEdgeConfig")
+	v := validate.New()
+	v.Ternaryf("glow", !s.Glow.IsValid(), "invalid glow: %v", s.Glow)
 	v.GreaterThanEq("stroke_width", s.StrokeWidth, 1)
 	v.LessThanEq("stroke_width", s.StrokeWidth, 20)
+	v.Exec(s.StalenessConfig.Validate)
 	if s.StrokeColor != nil {
 		v.Exec(func() error { return validate.PathedError(s.StrokeColor.Validate(), "stroke_color") })
 	}
@@ -133,6 +165,9 @@ func (s SegmentedEdgeConfig) Validate() error {
 		v.Exec(func() error { return validate.PathedError(s.Segments[i].Validate(), "segments", strconv.Itoa(i)) })
 	}
 	v.Exec(func() error { return validate.PathedError(s.Label.Validate(), "label") })
+	for i := range s.States {
+		v.Exec(func() error { return validate.PathedError(s.States[i].Validate(), "states", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
 
@@ -174,7 +209,7 @@ func (e *EdgeLabel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EdgeLabel) Validate() error {
-	v := validate.New("EdgeLabel")
+	v := validate.New()
 	v.Ternaryf("level", !e.Level.IsValid(), "invalid level: %v", e.Level)
 	for i := range e.Positions {
 		v.Exec(func() error { return validate.PathedError(e.Positions[i].Validate(), "positions", strconv.Itoa(i)) })
@@ -195,7 +230,7 @@ type EdgeLabelPosition struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EdgeLabelPosition) Validate() error {
-	v := validate.New("EdgeLabelPosition")
+	v := validate.New()
 	v.GreaterThanEq("along", e.Along, 0)
 	v.LessThanEq("along", e.Along, 1)
 	return v.Error()
@@ -226,6 +261,10 @@ const (
 	// CapillaryEdgeConfigType is the configuration for capillary edges, the filled
 	// tubes that join a remote seal or thermal bulb to its instrument.
 	CapillaryEdgeConfigType EdgeConfigType = "capillary"
+	// VacuumEdgeConfigType is the configuration for vacuum lines.
+	VacuumEdgeConfigType EdgeConfigType = "vacuum"
+	// PowerEdgeConfigType is the configuration for power lines.
+	PowerEdgeConfigType EdgeConfigType = "power"
 )
 
 // EdgeConfigVariant is implemented by every EdgeConfig variant.
@@ -248,7 +287,7 @@ func (p *PipeEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PipeEdgeConfig) Validate() error {
-	v := validate.New("PipeEdgeConfig")
+	v := validate.New()
 	v.Exec(p.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -268,7 +307,7 @@ func (e *ElectricEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e ElectricEdgeConfig) Validate() error {
-	v := validate.New("ElectricEdgeConfig")
+	v := validate.New()
 	v.Exec(e.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -288,7 +327,7 @@ func (j *JacketedEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (j JacketedEdgeConfig) Validate() error {
-	v := validate.New("JacketedEdgeConfig")
+	v := validate.New()
 	v.Exec(j.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -308,7 +347,7 @@ func (h *HydraulicEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HydraulicEdgeConfig) Validate() error {
-	v := validate.New("HydraulicEdgeConfig")
+	v := validate.New()
 	v.Exec(h.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -328,7 +367,7 @@ func (p *PneumaticEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PneumaticEdgeConfig) Validate() error {
-	v := validate.New("PneumaticEdgeConfig")
+	v := validate.New()
 	v.Exec(p.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -348,7 +387,7 @@ func (d *DataEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DataEdgeConfig) Validate() error {
-	v := validate.New("DataEdgeConfig")
+	v := validate.New()
 	v.Exec(d.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -369,7 +408,7 @@ func (c *ConnectionEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c ConnectionEdgeConfig) Validate() error {
-	v := validate.New("ConnectionEdgeConfig")
+	v := validate.New()
 	v.Exec(c.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -389,7 +428,7 @@ func (h *HoseEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HoseEdgeConfig) Validate() error {
-	v := validate.New("HoseEdgeConfig")
+	v := validate.New()
 	v.Exec(h.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -410,8 +449,48 @@ func (c *CapillaryEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CapillaryEdgeConfig) Validate() error {
-	v := validate.New("CapillaryEdgeConfig")
+	v := validate.New()
 	v.Exec(c.SegmentedEdgeConfig.Validate)
+	return v.Error()
+}
+
+// VacuumEdgeConfig is the configuration for vacuum lines.
+type VacuumEdgeConfig struct {
+	SegmentedEdgeConfig
+}
+
+func (VacuumEdgeConfig) isEdgeConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (va *VacuumEdgeConfig) SetDefaults() {
+	va.SegmentedEdgeConfig.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (va VacuumEdgeConfig) Validate() error {
+	v := validate.New()
+	v.Exec(va.SegmentedEdgeConfig.Validate)
+	return v.Error()
+}
+
+// PowerEdgeConfig is the configuration for power lines.
+type PowerEdgeConfig struct {
+	SegmentedEdgeConfig
+}
+
+func (PowerEdgeConfig) isEdgeConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (p *PowerEdgeConfig) SetDefaults() {
+	p.SegmentedEdgeConfig.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PowerEdgeConfig) Validate() error {
+	v := validate.New()
+	v.Exec(p.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
 
@@ -471,6 +550,16 @@ func (u EdgeConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type EdgeConfigType `json:"variant"`
 			CapillaryEdgeConfig
 		}{Type: CapillaryEdgeConfigType, CapillaryEdgeConfig: v})
+	case VacuumEdgeConfig:
+		return json.MarshalEncode(enc, struct {
+			Type EdgeConfigType `json:"variant"`
+			VacuumEdgeConfig
+		}{Type: VacuumEdgeConfigType, VacuumEdgeConfig: v})
+	case PowerEdgeConfig:
+		return json.MarshalEncode(enc, struct {
+			Type EdgeConfigType `json:"variant"`
+			PowerEdgeConfig
+		}{Type: PowerEdgeConfigType, PowerEdgeConfig: v})
 	default:
 		return errors.Newf("EdgeConfig: unknown variant %T", v)
 	}
@@ -586,6 +675,26 @@ func (u *EdgeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CapillaryEdgeConfig
+	case VacuumEdgeConfigType:
+		var v struct {
+			Type EdgeConfigType `json:"variant"`
+			VacuumEdgeConfig
+		}
+		v.VacuumEdgeConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.VacuumEdgeConfig
+	case PowerEdgeConfigType:
+		var v struct {
+			Type EdgeConfigType `json:"variant"`
+			PowerEdgeConfig
+		}
+		v.PowerEdgeConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.PowerEdgeConfig
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -599,7 +708,7 @@ func (u *EdgeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u EdgeConfig) Validate() error {
-	v := validate.New("EdgeConfig")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PipeEdgeConfig:
@@ -619,6 +728,10 @@ func (u EdgeConfig) Validate() error {
 	case HoseEdgeConfig:
 		v.Exec(variant.Validate)
 	case CapillaryEdgeConfig:
+		v.Exec(variant.Validate)
+	case VacuumEdgeConfig:
+		v.Exec(variant.Validate)
+	case PowerEdgeConfig:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()
@@ -691,7 +804,7 @@ func (s *StalenessConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StalenessConfig) Validate() error {
-	v := validate.New("StalenessConfig")
+	v := validate.New()
 	v.GreaterThanEq("staleness_timeout", s.StalenessTimeout, 1000000000)
 	v.LessThanEq("staleness_timeout", s.StalenessTimeout, 9007199254740991)
 	return v.Error()
@@ -748,7 +861,7 @@ func (s *ScaleIndicatorConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScaleIndicatorConfig) Validate() error {
-	v := validate.New("ScaleIndicatorConfig")
+	v := validate.New()
 	v.Ternaryf("side", !s.Side.IsValid(), "invalid side: %v", s.Side)
 	v.Ternaryf("caret_side", !s.CaretSide.IsValid(), "invalid caret_side: %v", s.CaretSide)
 	v.Ternaryf("level", !s.Level.IsValid(), "invalid level: %v", s.Level)
@@ -796,7 +909,7 @@ type FormatConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FormatConfig) Validate() error {
-	v := validate.New("FormatConfig")
+	v := validate.New()
 	if f.Notation != nil {
 		v.Ternaryf("notation", !f.Notation.IsValid(), "invalid notation: %v", *f.Notation)
 	}
@@ -806,10 +919,10 @@ func (f FormatConfig) Validate() error {
 	return v.Error()
 }
 
-// StateBinding is how one node reads one state of its symbol.
+// StateBinding is how a node or line reads one state.
 type StateBinding struct {
 	FormatConfig
-	// Key is the key of the state of the symbol that the binding sets.
+	// Key is the key of the state that the binding sets.
 	Key string `json:"key" msgpack:"key"`
 	// Source is where the state reads its value, or nowhere.
 	Source *Source `json:"source,omitzero" msgpack:"source,omitempty"`
@@ -826,7 +939,7 @@ type StateBinding struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StateBinding) Validate() error {
-	v := validate.New("StateBinding")
+	v := validate.New()
 	v.Exec(s.FormatConfig.Validate)
 	if s.Source != nil {
 		v.Exec(func() error { return validate.PathedError(s.Source.Validate(), "source") })
@@ -960,7 +1073,7 @@ func (u Source) Type() SourceType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Source) Validate() error {
-	v := validate.New("Source")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -1052,7 +1165,7 @@ func (b *BoxNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BoxNodeConfig) Validate() error {
-	v := validate.New("BoxNodeConfig")
+	v := validate.New()
 	if b.StrokeWidth != nil {
 		v.LessThanEq("stroke_width", *b.StrokeWidth, 20)
 	}
@@ -1098,7 +1211,7 @@ func (b *ButtonNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButtonNodeConfig) Validate() error {
-	v := validate.New("ButtonNodeConfig")
+	v := validate.New()
 	v.Ternaryf("size", !b.Size.IsValid(), "invalid size: %v", b.Size)
 	v.Ternaryf("mode", !b.Mode.IsValid(), "invalid mode: %v", b.Mode)
 	v.GreaterThanEq("on_click_delay", b.OnClickDelay, 0)
@@ -1135,7 +1248,7 @@ func (c *CircleNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CircleNodeConfig) Validate() error {
-	v := validate.New("CircleNodeConfig")
+	v := validate.New()
 	v.GreaterThanEq("radius", c.Radius, 1)
 	if c.StrokeWidth != nil {
 		v.LessThanEq("stroke_width", *c.StrokeWidth, 20)
@@ -1188,7 +1301,7 @@ func (g *GaugeNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GaugeNodeConfig) Validate() error {
-	v := validate.New("GaugeNodeConfig")
+	v := validate.New()
 	v.Ternaryf("level", !g.Level.IsValid(), "invalid level: %v", g.Level)
 	v.GreaterThanEq("bar_width", g.BarWidth, 1)
 	v.Exec(g.LabeledConfig.Validate)
@@ -1243,7 +1356,7 @@ func (i *InputNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputNodeConfig) Validate() error {
-	v := validate.New("InputNodeConfig")
+	v := validate.New()
 	v.Ternaryf("size", !i.Size.IsValid(), "invalid size: %v", i.Size)
 	v.GreaterThanEq("inline_size", i.InlineSize, 1)
 	v.GreaterThanEq("on_click_delay", i.OnClickDelay, 0)
@@ -1280,7 +1393,7 @@ func (l *LineNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LineNodeConfig) Validate() error {
-	v := validate.New("LineNodeConfig")
+	v := validate.New()
 	v.GreaterThanEq("stroke_width", l.StrokeWidth, 1)
 	v.LessThanEq("stroke_width", l.StrokeWidth, 20)
 	if l.StrokeColor != nil {
@@ -1314,7 +1427,7 @@ func (o *OffPageReferenceNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OffPageReferenceNodeConfig) Validate() error {
-	v := validate.New("OffPageReferenceNodeConfig")
+	v := validate.New()
 	v.Ternaryf("orientation", !o.Orientation.IsValid(), "invalid orientation: %v", o.Orientation)
 	v.Exec(o.LabeledConfig.Validate)
 	if o.FillColor != nil {
@@ -1355,7 +1468,7 @@ func (p *PolygonNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PolygonNodeConfig) Validate() error {
-	v := validate.New("PolygonNodeConfig")
+	v := validate.New()
 	v.GreaterThanEq("num_sides", p.NumSides, 3)
 	v.GreaterThanEq("side_length", p.SideLength, 1)
 	if p.StrokeWidth != nil {
@@ -1412,7 +1525,7 @@ func (s *SelectNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SelectNodeConfig) Validate() error {
-	v := validate.New("SelectNodeConfig")
+	v := validate.New()
 	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
 	v.GreaterThanEq("inline_size", s.InlineSize, 1)
 	v.GreaterThanEq("on_click_delay", s.OnClickDelay, 0)
@@ -1451,7 +1564,7 @@ func (s *ScaleNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScaleNodeConfig) Validate() error {
-	v := validate.New("ScaleNodeConfig")
+	v := validate.New()
 	v.Ternaryf("orientation", !s.Orientation.IsValid(), "invalid orientation: %v", s.Orientation)
 	v.Exec(s.LabeledConfig.Validate)
 	v.Exec(s.ScaleIndicatorConfig.Validate)
@@ -1502,7 +1615,7 @@ func (s *SetpointNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SetpointNodeConfig) Validate() error {
-	v := validate.New("SetpointNodeConfig")
+	v := validate.New()
 	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
 	v.GreaterThanEq("inline_size", s.InlineSize, 1)
 	v.GreaterThanEq("on_click_delay", s.OnClickDelay, 0)
@@ -1546,7 +1659,7 @@ func (s *StateIndicatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StateIndicatorNodeConfig) Validate() error {
-	v := validate.New("StateIndicatorNodeConfig")
+	v := validate.New()
 	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
 	v.GreaterThanEq("inline_size", s.InlineSize, 1)
 	v.Exec(s.LabeledConfig.Validate)
@@ -1589,7 +1702,7 @@ func (s *StringDisplayNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StringDisplayNodeConfig) Validate() error {
-	v := validate.New("StringDisplayNodeConfig")
+	v := validate.New()
 	v.Ternaryf("level", !s.Level.IsValid(), "invalid level: %v", s.Level)
 	v.GreaterThanEq("inline_size", s.InlineSize, 1)
 	v.Exec(s.LabeledConfig.Validate)
@@ -1633,7 +1746,7 @@ func (t *TextBoxNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TextBoxNodeConfig) Validate() error {
-	v := validate.New("TextBoxNodeConfig")
+	v := validate.New()
 	v.Ternaryf("align", !t.Align.IsValid(), "invalid align: %v", t.Align)
 	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
 	v.GreaterThanEq("inline_size", t.InlineSize, 1)
@@ -1689,7 +1802,7 @@ func (va *ValueNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValueNodeConfig) Validate() error {
-	v := validate.New("ValueNodeConfig")
+	v := validate.New()
 	v.Ternaryf("level", !va.Level.IsValid(), "invalid level: %v", va.Level)
 	v.GreaterThanEq("inline_size", va.InlineSize, 1)
 	v.Exec(va.LabeledConfig.Validate)
@@ -1735,7 +1848,7 @@ func (c *CylinderNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CylinderNodeConfig) Validate() error {
-	v := validate.New("CylinderNodeConfig")
+	v := validate.New()
 	v.Exec(c.LabeledConfig.Validate)
 	v.Exec(c.ScaledConfig.Validate)
 	if c.StrokeColor != nil {
@@ -1805,6 +1918,8 @@ type TankNodeConfig struct {
 	ScaleVisible bool `json:"scale_visible" msgpack:"scale_visible"`
 	// Side is the edge the axis is drawn along.
 	Side spatial.OuterLocation `json:"side" msgpack:"side"`
+	// JacketCoverage is the percent of the vessel height that this jacket covers.
+	JacketCoverage *float64 `json:"jacket_coverage,omitzero" msgpack:"jacket_coverage,omitempty"`
 	// Ends is how pipes join the tank's nozzles. Absent takes the schematic's ends.
 	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 }
@@ -1828,7 +1943,7 @@ func (t *TankNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TankNodeConfig) Validate() error {
-	v := validate.New("TankNodeConfig")
+	v := validate.New()
 	v.Ternaryf("notation", !t.Notation.IsValid(), "invalid notation: %v", t.Notation)
 	v.Ternaryf("caret_side", !t.CaretSide.IsValid(), "invalid caret_side: %v", t.CaretSide)
 	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
@@ -1851,6 +1966,10 @@ func (t TankNodeConfig) Validate() error {
 	}
 	v.GreaterThanEq("staleness_timeout", t.StalenessTimeout, 1000000000)
 	v.LessThanEq("staleness_timeout", t.StalenessTimeout, 9007199254740991)
+	if t.JacketCoverage != nil {
+		v.GreaterThanEq("jacket_coverage", *t.JacketCoverage, 10)
+		v.LessThanEq("jacket_coverage", *t.JacketCoverage, 100)
+	}
 	v.Exec(t.LabeledConfig.Validate)
 	if t.LevelColor != nil {
 		v.Exec(func() error { return validate.PathedError(t.LevelColor.Validate(), "level_color") })
@@ -1876,6 +1995,8 @@ func (t TankNodeConfig) Validate() error {
 // GroupBoxNodeConfig is the configuration for a group box, the symbol that bounds a set
 // of grouped symbols. Groups nest: a member may itself be a group.
 type GroupBoxNodeConfig struct {
+	// Assembly is true for a tank grouped with its accessories.
+	Assembly *bool `json:"assembly,omitzero" msgpack:"assembly,omitempty"`
 	// Name is the name of the group. Empty shows the default name.
 	Name string `json:"name" msgpack:"name"`
 	// Wall is the wall that makes the group a container of a fixed size. Absent, the
@@ -1888,7 +2009,7 @@ func (GroupBoxNodeConfig) isNodeConfigVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GroupBoxNodeConfig) Validate() error {
-	v := validate.New("GroupBoxNodeConfig")
+	v := validate.New()
 	if g.Wall != nil {
 		v.Exec(func() error { return validate.PathedError(g.Wall.Validate(), "wall") })
 	}
@@ -1900,6 +2021,32 @@ type SymbolNodeConfig struct {
 	LabeledConfig
 	ScaledConfig
 	StalenessConfig
+	// ShaftLength is the reach from the mount to the last impeller at unit scale.
+	ShaftLength *float64 `json:"shaft_length,omitzero" msgpack:"shaft_length,omitempty"`
+	// ImpellerDiameter is the impeller diameter in pixels at unit scale.
+	ImpellerDiameter *float64 `json:"impeller_diameter,omitzero" msgpack:"impeller_diameter,omitempty"`
+	// ImpellerSpacing is the distance between impeller centers at unit scale.
+	ImpellerSpacing *float64 `json:"impeller_spacing,omitzero" msgpack:"impeller_spacing,omitempty"`
+	// ProbeDepth is the probe insertion depth in pixels at unit scale.
+	ProbeDepth *float64 `json:"probe_depth,omitzero" msgpack:"probe_depth,omitempty"`
+	// ImpellerHeight is the blade height in pixels at unit scale.
+	ImpellerHeight *float64 `json:"impeller_height,omitzero" msgpack:"impeller_height,omitempty"`
+	// StackHeight is the stack height above its inlet in pixels at unit scale.
+	StackHeight *float64 `json:"stack_height,omitzero" msgpack:"stack_height,omitempty"`
+	// PortSpacing is the distance between the two pressure ports in pixels at unit
+	// scale.
+	PortSpacing *float64 `json:"port_spacing,omitzero" msgpack:"port_spacing,omitempty"`
+	// MountingHeight is the height from the mount to the sensor head in pixels at unit
+	// scale.
+	MountingHeight *float64 `json:"mounting_height,omitzero" msgpack:"mounting_height,omitempty"`
+	// CoilDepth is the depth of the coil winding in pixels at unit scale.
+	CoilDepth *float64 `json:"coil_depth,omitzero" msgpack:"coil_depth,omitempty"`
+	// CoilSpan is the width of the coil winding in pixels at unit scale.
+	CoilSpan *float64 `json:"coil_span,omitzero" msgpack:"coil_span,omitempty"`
+	// Turns is the number of turns of an immersion coil.
+	Turns *uint8 `json:"turns,omitzero" msgpack:"turns,omitempty"`
+	// TubeSize is the pipe size of an immersion coil.
+	TubeSize *uint8 `json:"tube_size,omitzero" msgpack:"tube_size,omitempty"`
 	// Spec is the symbol that the node draws.
 	Spec symbol.Ref `json:"spec" msgpack:"spec"`
 	// Ends is how pipes join the symbol's handles. Absent takes the schematic's ends.
@@ -1935,9 +2082,57 @@ func (s *SymbolNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SymbolNodeConfig) Validate() error {
-	v := validate.New("SymbolNodeConfig")
+	v := validate.New()
 	if s.Ends != nil {
 		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
+	}
+	if s.ShaftLength != nil {
+		v.GreaterThanEq("shaft_length", *s.ShaftLength, 0.1)
+		v.LessThanEq("shaft_length", *s.ShaftLength, 10000)
+	}
+	if s.ImpellerDiameter != nil {
+		v.GreaterThanEq("impeller_diameter", *s.ImpellerDiameter, 0.1)
+		v.LessThanEq("impeller_diameter", *s.ImpellerDiameter, 10000)
+	}
+	if s.ImpellerSpacing != nil {
+		v.GreaterThanEq("impeller_spacing", *s.ImpellerSpacing, 0.1)
+		v.LessThanEq("impeller_spacing", *s.ImpellerSpacing, 10000)
+	}
+	if s.ProbeDepth != nil {
+		v.GreaterThanEq("probe_depth", *s.ProbeDepth, 0.1)
+		v.LessThanEq("probe_depth", *s.ProbeDepth, 10000)
+	}
+	if s.ImpellerHeight != nil {
+		v.GreaterThanEq("impeller_height", *s.ImpellerHeight, 0.1)
+		v.LessThanEq("impeller_height", *s.ImpellerHeight, 10000)
+	}
+	if s.StackHeight != nil {
+		v.GreaterThanEq("stack_height", *s.StackHeight, 0.1)
+		v.LessThanEq("stack_height", *s.StackHeight, 10000)
+	}
+	if s.PortSpacing != nil {
+		v.GreaterThanEq("port_spacing", *s.PortSpacing, 0.1)
+		v.LessThanEq("port_spacing", *s.PortSpacing, 10000)
+	}
+	if s.MountingHeight != nil {
+		v.GreaterThanEq("mounting_height", *s.MountingHeight, 0.1)
+		v.LessThanEq("mounting_height", *s.MountingHeight, 10000)
+	}
+	if s.CoilDepth != nil {
+		v.GreaterThanEq("coil_depth", *s.CoilDepth, 0.1)
+		v.LessThanEq("coil_depth", *s.CoilDepth, 10000)
+	}
+	if s.CoilSpan != nil {
+		v.GreaterThanEq("coil_span", *s.CoilSpan, 0.1)
+		v.LessThanEq("coil_span", *s.CoilSpan, 10000)
+	}
+	if s.Turns != nil {
+		v.GreaterThanEq("turns", *s.Turns, 1)
+		v.LessThanEq("turns", *s.Turns, 12)
+	}
+	if s.TubeSize != nil {
+		v.GreaterThanEq("tube_size", *s.TubeSize, 1)
+		v.LessThanEq("tube_size", *s.TubeSize, 4)
 	}
 	v.GreaterThanEq("on_click_delay", s.OnClickDelay, 0)
 	v.LessThanEq("on_click_delay", s.OnClickDelay, 2147483647000000)
@@ -2290,7 +2485,7 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u NodeConfig) Validate() error {
-	v := validate.New("NodeConfig")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case BoxNodeConfig:
@@ -2383,7 +2578,7 @@ type Nozzle struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n Nozzle) Validate() error {
-	v := validate.New("Nozzle")
+	v := validate.New()
 	v.Ternaryf("edge", !n.Edge.IsValid(), "invalid edge: %v", n.Edge)
 	if n.Ends != nil {
 		v.Ternaryf("ends", !n.Ends.IsValid(), "invalid ends: %v", *n.Ends)
@@ -2406,7 +2601,7 @@ type Wall struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w Wall) Validate() error {
-	v := validate.New("Wall")
+	v := validate.New()
 	v.Ternaryf("kind", !w.Kind.IsValid(), "invalid kind: %v", w.Kind)
 	v.Exec(func() error { return validate.PathedError(w.Outline.Validate(), "outline") })
 	return v.Error()
@@ -2542,7 +2737,7 @@ type Schematic struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Schematic) Validate() error {
-	v := validate.New("Schematic")
+	v := validate.New()
 	if s.Ends != nil {
 		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
 	}

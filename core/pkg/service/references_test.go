@@ -121,7 +121,9 @@ var _ = Describe("References", Ordered, func() {
 		It("Should keep and log a channel with no data type that a task config names",
 			func(ctx SpecContext) {
 				ch.DataType = ""
-				Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, ch)).
+				Expect(
+					gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch),
+				).
 					To(Succeed())
 				core, logs := observer.New(zapcore.WarnLevel)
 				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -375,7 +377,7 @@ var _ = Describe("References", Ordered, func() {
 					Name:      "Bus",
 					Interface: "eth0",
 				}
-				if err := gorp.NewCreate[master.Key, master.Master]().
+				if err := gorp.NewCreate[master.Key, *master.Master]().
 					Entry(&bus).
 					Exec(ctx, tx); err != nil {
 					return "", err
@@ -397,7 +399,7 @@ var _ = Describe("References", Ordered, func() {
 						{Index: 0x7000, SubIndex: 1, Command: b.cmd},
 					},
 				}
-				err := gorp.NewCreate[slave.Key, slave.Slave]().
+				err := gorp.NewCreate[slave.Key, *slave.Slave]().
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
@@ -433,7 +435,7 @@ var _ = Describe("References", Ordered, func() {
 					},
 					Channel: b.cmd,
 				}}
-				err := gorp.NewCreate[httpserver.Key, httpserver.Server]().
+				err := gorp.NewCreate[httpserver.Key, *httpserver.Server]().
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
@@ -457,7 +459,7 @@ var _ = Describe("References", Ordered, func() {
 						Channel: b.state,
 					}},
 				}
-				err := gorp.NewCreate[cluster.Key, cluster.Cluster]().
+				err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
 					Entry(&c).
 					Exec(ctx, tx)
 				return gorp.FormatKey(c.Key), err
@@ -486,7 +488,7 @@ var _ = Describe("References", Ordered, func() {
 						DigitalOutput: outputs,
 					}},
 				}
-				err := gorp.NewCreate[labjack.Key, labjack.Device]().
+				err := gorp.NewCreate[labjack.Key, *labjack.Device]().
 					Entry(&d).
 					Exec(ctx, tx)
 				return gorp.FormatKey(d.Key), err
@@ -525,7 +527,7 @@ var _ = Describe("References", Ordered, func() {
 						Channel: b.cmd,
 					}},
 				}
-				err := gorp.NewCreate[modbus.Key, modbus.Server]().
+				err := gorp.NewCreate[modbus.Key, *modbus.Server]().
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
@@ -561,7 +563,7 @@ var _ = Describe("References", Ordered, func() {
 					Tag:      "Setpoint",
 					Channel:  b.state,
 				}}
-				err := gorp.NewCreate[broker.Key, broker.Broker]().
+				err := gorp.NewCreate[broker.Key, *broker.Broker]().
 					Entry(&br).
 					Exec(ctx, tx)
 				return gorp.FormatKey(br.Key), err

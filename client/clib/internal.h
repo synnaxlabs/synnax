@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstring>
+#include <exception>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -23,9 +24,10 @@
 
 namespace synnax::clib {
 
-inline constexpr int32_t CODE_OK = 0;
-inline constexpr int32_t CODE_ERROR = 1; // failure reported by the client
-inline constexpr int32_t CODE_INTERNAL = 2; // bad argument or caught C++ exception
+inline constexpr int32_t CODE_OK = SYNNAX_CODE_OK;
+inline constexpr int32_t CODE_ERROR = SYNNAX_CODE_ERROR;
+inline constexpr int32_t CODE_INTERNAL = SYNNAX_CODE_INTERNAL;
+inline constexpr int32_t CODE_VALIDATION = SYNNAX_CODE_VALIDATION;
 
 /// @brief copies src into the fixed dst buffer, always null-terminating.
 inline void copy_str(char *dst, const size_t dst_size, const std::string &src) {
@@ -48,12 +50,36 @@ inline void set_err(
     copy_str(err->message, sizeof(err->message), message);
 }
 
+/// @brief fills err (when non-NULL) with a validation error that holds message.
+/// @returns CODE_VALIDATION.
+inline int32_t validation_err(SynnaxError *err, const std::string &message) {
+    set_err(err, CODE_VALIDATION, "sy.validation", message);
+    return CODE_VALIDATION;
+}
+
 /// @brief resets err (when non-NULL) to the success state.
 inline void clear_err(SynnaxError *err) {
     if (err == nullptr) return;
     err->code = CODE_OK;
     err->type[0] = '\0';
     err->message[0] = '\0';
+}
+
+/// @brief runs set on options, and turns a NULL options or a thrown exception into an
+/// error on err.
+template<typename Options, typename F>
+int32_t set_option(Options *options, SynnaxError *err, const F &set) {
+    clear_err(err);
+    if (options == nullptr) return validation_err(err, "null options");
+    try {
+        return set(*options);
+    } catch (const std::exception &e) {
+        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
+        return CODE_INTERNAL;
+    } catch (...) {
+        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
+        return CODE_INTERNAL;
+    }
 }
 
 /// @brief returns s as a std::string, or fallback when s is NULL.

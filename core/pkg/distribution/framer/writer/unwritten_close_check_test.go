@@ -29,20 +29,7 @@ var _ = Describe(
 						"commit, and return no error, when the holder closes in control",
 					func(ctx SpecContext, neverFirst bool) {
 						db := mustOpenDBOnFS(ctx, openFS())
-						idx, data := GenerateChannelKey(), GenerateChannelKey()
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-							cesium.Channel{
-								Key:      data,
-								DataType: telem.Int64T,
-								Index:    idx,
-							},
-						)).To(Succeed())
+						idx, data := db.createIndexed(ctx, telem.Int64T)
 						keys := []cesium.ChannelKey{idx, data}
 						open := func(name string, auth xcontrol.Authority) *storageWriter {
 							GinkgoHelper()

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -103,6 +104,12 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to moving no link.
 	Retargets func(gorp.ReferenceID) bool
+	// Outputs returns the keys of the channels that calculations write, as snap holds
+	// them, whether or not a subject can retrieve the calculations. MatchCalculated
+	// matches these channels.
+	//
+	// [OPTIONAL] - Defaults to none. A query with MatchCalculated then fails.
+	Outputs func(ctx context.Context, snap gorp.Snapshot) (Keys, error)
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -137,6 +144,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.AnnounceLinked = override.Nil(c.AnnounceLinked, other.AnnounceLinked)
 	c.Computes = override.Nil(c.Computes, other.Computes)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
+	c.Outputs = override.Nil(c.Outputs, other.Outputs)
 	return c
 }
 
@@ -149,11 +157,13 @@ type Service struct {
 	db     *gorp.DB
 	closer io.MultiCloser
 	drops  *drops
-	table  *gorp.Table[Key, Channel]
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	table *gorp.Table[Key, *Channel]
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
-	pendingDrops *gorp.Table[uuid.UUID, PendingDrop]
+	pendingDrops *gorp.Table[uuid.UUID, *PendingDrop]
 	indexes      indexes
-	index        *gorp.KeyReference[Key, Channel, Key]
+	index        *gorp.KeyReference[Key, *Channel, Key]
 	state        *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
@@ -161,6 +171,8 @@ type Service struct {
 	builtins atomic.Pointer[builtinSet]
 	// builtinFilters holds the filters of MatchBuiltin.
 	builtinFilters builtinFilters
+	// calculatedFilters holds the filters of MatchCalculated.
+	calculatedFilters calculatedFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
@@ -198,6 +210,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	s.builtins.Store(&builtinSet{})
 	s.builtinFilters = newBuiltinFilters(&s.builtins)
+	s.calculatedFilters = newCalculatedFilters(cfg.Outputs)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
@@ -205,7 +218,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.pendingDrops, err = gorp.OpenTable(
 		ctx,
-		gorp.TableConfig[uuid.UUID, PendingDrop]{
+		gorp.TableConfig[uuid.UUID, *PendingDrop]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 		},
@@ -216,7 +229,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	// key counters above each key. Declare takes the built-ins out after the scan. This
 	// is the only walk of the table: no index holds Virtual.
 	var channels []Channel
-	if err = s.table.NewRetrieve().Entries(&channels).Exec(ctx, cfg.DB); !ok(err, nil) {
+	if err = gorp.BindValues(s.table.NewRetrieve(), &channels).
+		Exec(ctx, cfg.DB); !ok(
+		err,
+		nil,
+	) {
 		return nil, err
 	}
 	keys := KeysFromChannels(channels)
@@ -230,7 +247,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
-	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
+	s.drops = newDrops(s.deleteStorage)
 	ok(nil, s.drops)
 	if s.tombstones, err = openTombstones(
 		ctx,
@@ -244,8 +261,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 }
 
 // openTable opens the channel table with its migrations, indexes, and references.
-func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], error) {
-	return gorp.OpenTable(ctx, gorp.TableConfig[Key, Channel]{
+func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[Key, *Channel]{
 		DB:   s.cfg.DB,
 		Name: tableName,
 		Migrations: append(
@@ -268,21 +285,22 @@ func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idem
 // NewRetrieve opens a retrieve query for channels.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
-		gorp:    s.table.NewRetrieve(),
-		indexes: s.indexes,
-		folders: &folderAccess{},
-		builtin: &s.builtinFilters,
-		groups:  s.cfg.Group,
+		gorp:       s.table.NewRetrieve(),
+		indexes:    s.indexes,
+		folders:    &folderAccess{},
+		builtin:    &s.builtinFilters,
+		calculated: &s.calculatedFilters,
+		groups:     s.cfg.Group,
 	}
 }
 
 // Observe returns an observable that notifies callers of changes to channels.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Channel]] {
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Channel]] {
 	return s.table.Observe()
 }
 
 // Changes returns the changes that c made to channels.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Channel] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Channel] {
 	return s.table.Changes(c)
 }
 
@@ -294,8 +312,26 @@ func (s *Service) CountLimited() uint32 {
 	return uint32(s.mu.externalNonVirtualSet.Size())
 }
 
-// Close releases the resources held by the Service.
-func (s *Service) Close() error { return s.closer.Close() }
+// Run runs the storage deletes of committed channel deletes until ctx ends. A delete
+// that does not run before then runs at the next start. A second Run, or a Run after
+// Close, returns an error.
+func (s *Service) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	s.drops.run(ctx)
+	return nil
+}
+
+// Close releases the resources of the Service. Call it after Run returns: while Run
+// runs, Close returns an error and closes nothing.
+func (s *Service) Close() error {
+	if first, err := s.guard.Close(); !first || err != nil {
+		return err
+	}
+	return s.closer.Close()
+}
 
 // distributionResolver adapts the Service to the distribution channel.Resolver
 // interface without exposing resolution on the Service itself.

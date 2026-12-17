@@ -49,8 +49,6 @@ import {
   type Key,
   keyZ,
   type Name,
-  type Operation,
-  operationZ,
   type Payload,
   payloadZ,
   resourceID,
@@ -82,10 +80,6 @@ export const SET_CHANNEL_NAME = "sy_channel_set";
 export const ACTION_CHANNEL_NAME = "sy_channel_action_set";
 export const DELETE_CHANNEL_NAME = "sy_channel_delete";
 
-// A compiled Zod schema generates code on its first parse, so the constructor shares
-// one schema instead of building one for each channel.
-const operationsZ = operationZ.array();
-
 interface CreateOptions {
   retrieveIfNameExists?: boolean;
 }
@@ -99,6 +93,7 @@ interface CreateOptions {
  */
 export class Channel {
   private readonly frameClient: framer.Client | null;
+  private readonly channelClient: Client | null;
   /**
    * A unique key identifying the channel in the Synnax database. This key is
    * automatically assigned by Synnax.
@@ -131,12 +126,6 @@ export class Channel {
    */
   readonly virtual: boolean;
   /**
-   * Only used for calculated channels. Specifies the Arc expression used to evaluate
-   * the calculated value
-   */
-  readonly expression: string;
-  readonly operations: Operation[];
-  /**
    * Whether a calculation writes the channel, even one the caller cannot retrieve.
    */
   readonly calculated: boolean;
@@ -163,7 +152,9 @@ export class Channel {
   /** Free text that says what the channel holds. */
   readonly description: string;
 
-  constructor(args: New & { frameClient?: framer.Client; uses?: Use[] });
+  constructor(
+    args: New & { frameClient?: framer.Client; channelClient?: Client; uses?: Use[] },
+  );
 
   // Only the Core sets builtin, so New leaves it out. A payload from the Core holds it.
   constructor({
@@ -176,8 +167,7 @@ export class Channel {
     builtin = false,
     virtual = false,
     frameClient,
-    expression = "",
-    operations = [],
+    channelClient,
     calculated = false,
     calculation,
     concurrency = control.Concurrency.exclusive,
@@ -185,7 +175,12 @@ export class Channel {
     uses,
     path,
     description = "",
-  }: New & { frameClient?: framer.Client; uses?: Use[]; builtin?: boolean }) {
+  }: New & {
+    frameClient?: framer.Client;
+    channelClient?: Client;
+    uses?: Use[];
+    builtin?: boolean;
+  }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
     this.dataType = new DataType(dataType);
@@ -194,10 +189,6 @@ export class Channel {
     this.isIndex = isIndex;
     this.builtin = builtin;
     this.virtual = virtual;
-    this.expression = expression;
-    this.operations = zod.parse(operationsZ, operations, {
-      label: "channel operations",
-    });
     this.calculated = calculated;
     this.calculationKey = calculation;
     this.concurrency = concurrency;
@@ -206,6 +197,7 @@ export class Channel {
     this.path = path;
     this.description = description;
     this.frameClient = frameClient ?? null;
+    this.channelClient = channelClient ?? null;
   }
 
   private get framer(): framer.Client {
@@ -231,8 +223,6 @@ export class Channel {
         isIndex: this.isIndex,
         builtin: this.builtin,
         virtual: this.virtual,
-        expression: this.expression,
-        operations: this.operations,
         calculated: this.calculated,
         calculation: this.calculationKey,
         concurrency: this.concurrency,
@@ -264,6 +254,17 @@ export class Channel {
   async write(start: CrudeTimeStamp, data: TypedArray): Promise<void> {
     return await this.framer.write(start, this.key, data);
   }
+
+  /**
+   * Renames the channel. This object keeps its old name: retrieve the channel again to
+   * read the new one.
+   * @throws {ValidationError} if the channel has not been created.
+   */
+  async rename(name: string): Promise<void> {
+    if (this.channelClient == null)
+      throw new ValidationError("cannot rename a channel that has not been created");
+    await this.channelClient.rename(this.key, name);
+  }
 }
 
 /** Selects the channels to retrieve. */
@@ -278,6 +279,9 @@ const retrieveResZ = retrieveResponseZ.extend({
   channels: payloadZ.array().default(() => []),
 });
 
+// Oracle cannot infer which fields a typed filter reads.
+const LIST_ACTION_FIELDS = [...LIST_FIELDS, "calculated"];
+
 /** The window in which the path reads of single queries share one request. */
 const PATH_READ_WINDOW = TimeSpan.milliseconds(10);
 
@@ -289,16 +293,8 @@ type OneParams = query.OneInput<typeof retrieveParamsZ>;
 const isOneParams = (params: object): params is RetrieveSingleParams | OneParams =>
   query.addressesOne(params);
 
-/**
- * Uses and paths are composed on read. A calculation's status belongs to the
- * calculation, so a channel never holds one.
- */
-const stripComposed = ({
-  status: _status,
-  uses: _uses,
-  path: _path,
-  ...rest
-}: Payload): Payload => rest;
+/** Uses and paths are composed on read. */
+const stripComposed = ({ uses: _uses, path: _path, ...rest }: Payload): Payload => rest;
 
 const singleParamsZ = z.union([
   z.strictObject({ key: z.uint32(), includePath: z.boolean().optional() }),
@@ -375,6 +371,8 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Channel, Action>;
   /** Builds requests that move channels between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
   private readonly uses: query.Uses<Key, Channel, RetrieveRequest>;
   private readonly paths: Paths;
   /** Reads the paths of the single queries of one window in one request. */
@@ -404,7 +402,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Channel, Action>({
       store,
       listed: (action) =>
-        action.type === "rename" || actions.changesField(action, LIST_FIELDS),
+        action.type === "rename" || actions.changesField(action, LIST_ACTION_FIELDS),
       ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/channel/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (ch, acts) => {
@@ -503,6 +501,7 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/channel/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
     this.uses = uses;
     this.paths = paths;
   }
@@ -812,8 +811,10 @@ export class Client extends query.Retriever<
   sugar(payloads: Payload | Payload[]): Channel | Channel[] {
     const { framer: frameClient } = this.cfg;
     if (Array.isArray(payloads))
-      return payloads.map((p) => new Channel({ ...p, frameClient }));
-    return new Channel({ ...payloads, frameClient });
+      return payloads.map(
+        (p) => new Channel({ ...p, frameClient, channelClient: this }),
+      );
+    return new Channel({ ...payloads, frameClient, channelClient: this });
   }
 
   /** Rebuilds a cached channel with the fields that the request asks for. */

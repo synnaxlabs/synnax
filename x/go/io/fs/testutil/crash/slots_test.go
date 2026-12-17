@@ -235,7 +235,7 @@ func (l *slotLog) Recovered(context.Context) ([]crash.Record, error) {
 	return l.records, nil
 }
 
-func (l *slotLog) Close() error { return l.f.Close() }
+func (l *slotLog) Close(context.Context) error { return l.f.Close() }
 
 var _ = Describe("A log that writes in place in a file of zeros", func() {
 	// broken returns the rules that the log breaks over 32 run keys.
