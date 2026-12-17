@@ -363,6 +363,7 @@ describe("channel inspector", () => {
             fireEvent.click(screen.getByRole("button", { name: "Switch client" }));
           });
           await screen.findByRole("listitem", { name: input.name });
+          await screen.findByLabelText("Channel inspector");
           if (pane().queryByText("Select a channel to see what uses it.") != null)
             await select(input.name);
           break;
