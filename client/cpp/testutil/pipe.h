@@ -27,6 +27,7 @@
 #include <csignal>
 
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -35,7 +36,8 @@
 /// @brief forwards local TCP connections to the Core. cut drops every open
 /// connection, as a short Core outage does. Later connections still go through. reset
 /// resets every open gRPC stream, as a Core or proxy fault does. The connections stay
-/// up. hold keeps new connections open and silent, as a hung Core does.
+/// up. hold keeps new connections open and silent, as a hung Core does. stall also
+/// keeps the open ones silent, as a lost network does.
 class CorePipe {
 #ifdef _WIN32
     using Socket = SOCKET;
@@ -151,7 +153,9 @@ class CorePipe {
     std::atomic<bool> open{true};
     std::atomic<bool> paused{false};
     std::atomic<bool> holding{false};
+    std::atomic<bool> stalled{false};
     std::atomic<size_t> held_count{0};
+    std::atomic<size_t> lost_count{0};
     std::mutex mu;
     std::vector<Socket> sockets;
     std::vector<std::shared_ptr<Connection>> connections;
@@ -166,11 +170,15 @@ class CorePipe {
         return addr;
     }
 
-    static void pump(const Socket from, const Socket to) {
+    void pump(const Socket from, const Socket to) {
         std::array<char, BUFFER_SIZE> buf{};
         while (true) {
             const auto n = recv(from, buf.data(), BUFFER_SIZE, 0);
             if (n <= 0) break;
+            if (this->stalled) {
+                this->lost_count++;
+                continue;
+            }
             if (send(to, buf.data(), n, 0) != n) break;
         }
         shutdown(to, SHUT_BOTH);
@@ -178,14 +186,14 @@ class CorePipe {
 
     /// @brief forwards the frames from the Core to the client one whole frame at a
     /// time, so a reset never lands inside a frame.
-    static void
-    pump_frames(const Socket from, const std::shared_ptr<Connection> &conn) {
+    void pump_frames(const Socket from, const std::shared_ptr<Connection> &conn) {
         std::array<uint8_t, BUFFER_SIZE> buf{};
         std::vector<uint8_t> pending;
         while (true) {
             const auto
                 n = recv(from, reinterpret_cast<char *>(buf.data()), BUFFER_SIZE, 0);
             if (n <= 0) break;
+            if (this->stalled) continue;
             pending.insert(pending.end(), buf.begin(), buf.begin() + n);
             size_t off = 0;
             bool sent = true;
@@ -201,6 +209,18 @@ class CorePipe {
             pending.erase(pending.begin(), pending.begin() + off);
         }
         shutdown(conn->client, SHUT_BOTH);
+    }
+
+    /// @brief turns off Nagle, so a small frame does not wait on a delayed ACK.
+    static void set_no_delay(const Socket s) {
+        const int on = 1;
+        setsockopt(
+            s,
+            IPPROTO_TCP,
+            TCP_NODELAY,
+            reinterpret_cast<const char *>(&on),
+            sizeof(on)
+        );
     }
 
     /// @brief waits up to 50 ms for a connection on the listener.
@@ -245,11 +265,17 @@ class CorePipe {
                 close_socket(upstream);
                 continue;
             }
+            set_no_delay(client);
+            set_no_delay(upstream);
             this->sockets.insert(this->sockets.end(), {client, upstream});
             auto conn = std::make_shared<Connection>(client);
             this->connections.push_back(conn);
-            this->pumps.emplace_back(pump, client, upstream);
-            this->pumps.emplace_back(pump_frames, upstream, conn);
+            this->pumps.emplace_back([this, client, upstream] {
+                this->pump(client, upstream);
+            });
+            this->pumps.emplace_back([this, upstream, conn] {
+                this->pump_frames(upstream, conn);
+            });
         }
     }
 
@@ -289,6 +315,7 @@ public:
         this->paused = true;
         this->holding = false;
         this->cut_locked();
+        this->stalled = false;
     }
 
     void resume() { this->paused = false; }
@@ -302,7 +329,20 @@ public:
         this->cut_locked();
     }
 
-    /// @returns the number of connections held since hold.
+    /// @brief drops all that the open connections carry, and holds new ones as hold
+    /// does, until pause. Neither side sees an error.
+    void stall() {
+        std::lock_guard lock{this->mu};
+        this->held_count = 0;
+        this->lost_count = 0;
+        this->holding = true;
+        this->stalled = true;
+    }
+
+    /// @returns the number of reads from clients that a stall dropped.
+    [[nodiscard]] size_t lost() const { return this->lost_count; }
+
+    /// @returns the number of connections held since hold or stall.
     [[nodiscard]] size_t held() const { return this->held_count; }
 
     ~CorePipe() {

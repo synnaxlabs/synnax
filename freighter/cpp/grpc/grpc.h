@@ -146,6 +146,11 @@ ssl_credentials(const std::string &ca_cert) {
 /// @brief the default Pool::unary_timeout.
 const std::chrono::milliseconds UNARY_TIMEOUT = std::chrono::seconds(60);
 
+/// @brief the longest wait of a channel between two tries to connect, give or take 20%.
+/// A call in that wait fails at once, so it must be shorter than the time between the
+/// tries of a caller. The gRPC default grows to two minutes over a long outage.
+const std::chrono::milliseconds MAX_RECONNECT_BACKOFF = std::chrono::seconds(1);
+
 class Pool {
     std::mutex mu;
     /// @brief A map of channels to targets.
@@ -160,15 +165,21 @@ public:
     /// @brief how long a unary call waits for its response when its context sets no
     /// deadline. Each attempt of a retried call gets the full time.
     const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT;
+    /// @brief ends each request that has no canceler of its own. Null ends none.
+    const std::shared_ptr<Canceler> canceler;
 
     /// @brief instantiates a gRPC pool that connects with the provided credentials.
     explicit Pool(
         const std::shared_ptr<::grpc::ChannelCredentials> &credentials =
             ::grpc::InsecureChannelCredentials(),
         const Keepalive keepalive = {},
-        const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT
+        const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT,
+        std::shared_ptr<Canceler> canceler = nullptr
     ):
-        credentials(credentials), keepalive(keepalive), unary_timeout(unary_timeout) {}
+        credentials(credentials),
+        keepalive(keepalive),
+        unary_timeout(unary_timeout),
+        canceler(std::move(canceler)) {}
 
     /// @brief instantiates a gRPC pool that fails every call with err. Use it when
     /// building the credentials fails.
@@ -214,6 +225,10 @@ public:
         // A stream that only receives sends no data, so its keepalive pings must not
         // wait for a budget of pings without data.
         args.SetInt(GRPC_ARG_HTTP2_MAX_PINGS_WITHOUT_DATA, 0);
+        args.SetInt(
+            GRPC_ARG_MAX_RECONNECT_BACKOFF_MS,
+            static_cast<int>(MAX_RECONNECT_BACKOFF.count())
+        );
         auto channel = CreateCustomChannel(host_addr, this->credentials, args);
         this->channels[host_addr] = channel;
         return {channel, x::errors::NIL};
@@ -253,7 +268,7 @@ public:
     ) override {
         Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
         ctx.deadline = opts.deadline;
-        ctx.canceler = opts.canceler;
+        ctx.canceler = opts.canceler != nullptr ? opts.canceler : this->pool->canceler;
         for (const auto &[k, v]: opts.params)
             ctx.set(k, v);
         return mw.exec(ctx, this, request);
@@ -323,6 +338,8 @@ class Stream final
     x::errors::Error close_err = x::errors::NIL;
     /// @brief set to true on the first call to close_send.
     bool writes_done_called = false;
+    /// @brief set to true once Read returns false.
+    bool read_done = false;
 
     [[nodiscard]] bool cancelled() const {
         return this->canceler != nullptr && this->canceler->is_cancelled();
@@ -366,11 +383,17 @@ public:
     /// @brief implements Stream::receive.
     std::pair<RS, x::errors::Error> receive() override {
         RS res;
-        if (this->stream->Read(&res)) return {std::move(res), x::errors::NIL};
+        if (this->read(res)) return {std::move(res), x::errors::NIL};
         const auto ctx = Context(priv::PROTOCOL, x::url::URL(), STREAM);
         auto v = nullptr;
         const auto err = this->mw.exec(ctx, this, v).second;
         return {std::move(res), err};
+    }
+
+    /// @brief implements Stream::read.
+    bool read(RS &res) override {
+        if (!this->read_done) this->read_done = !this->stream->Read(&res);
+        return !this->read_done;
     }
 
     /// @brief implements Stream::close_send.
@@ -382,6 +405,9 @@ public:
             return;
         this->stream->WritesDone();
     }
+
+    /// @brief implements Stream::cancel.
+    void cancel() override { this->grpc_ctx.TryCancel(); }
 
     FinalizerReturn<std::unique_ptr<freighter::Stream<RQ, RS>>>
     operator()(Context outbound, std::nullptr_t &_) override {
@@ -445,7 +471,7 @@ public:
         const std::shared_ptr<Canceler> &canceler
     ) override {
         auto ctx = Context(priv::PROTOCOL, this->base_target.child(target), STREAM);
-        ctx.canceler = canceler;
+        ctx.canceler = canceler != nullptr ? canceler : this->pool->canceler;
         auto v = nullptr;
         auto [stream, err] = this->mw.exec(ctx, this, v);
         return {std::move(stream), err};

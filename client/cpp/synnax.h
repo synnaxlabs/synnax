@@ -15,16 +15,17 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "absl/log/log.h"
 
 #include "client/cpp/arc/arc.h"
+#include "client/cpp/auth/session/session.h"
 #include "client/cpp/can/client.h"
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/control/control.h"
-#include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/ethercat/client.h"
 #include "client/cpp/framer/framer.h"
@@ -44,6 +45,7 @@
 #include "client/cpp/udp/client.h"
 #include "client/cpp/version/version.h"
 #include "client/cpp/websocket/client.h"
+#include "freighter/cpp/freighter.h"
 #include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
@@ -108,7 +110,8 @@ struct Config {
     /// certificate. When both it and secure are unset, the Synnax constructor reads
     /// SYNNAX_CLIENT_CA_CERT. See tls.
     std::string ca_cert;
-    /// @brief sets the clock skew threshold at which a warning will be logged.
+    /// @brief sets the clock skew threshold at which a warning will be logged. A slow
+    /// connection raises it by half the round trip.
     x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND * 1;
     /// @brief sets the maximum number of login retries before giving up.
     std::uint32_t max_retries = 5;
@@ -117,6 +120,11 @@ struct Config {
     std::string api_key;
     /// @brief how the client finds a Core that stops answering while calls run.
     freighter::grpc::Keepalive keepalive;
+    /// @brief ends the calls and streams of the client from another thread, except
+    /// those given a canceler of their own. This includes the login, the logout, and
+    /// the connectivity check. They then return x::errors::CANCELLED. Null means that
+    /// nothing ends them.
+    std::shared_ptr<freighter::Canceler> canceler;
 
     /// @brief overrides each field that parser sets. secure and ca_cert are a pair: a
     /// parser that sets either one replaces both.
@@ -231,6 +239,8 @@ class Synnax {
     details::Transport t;
     /// @brief the routes that the Core can safely replay, by its last answered check.
     std::shared_ptr<connection::Replayable> replayable;
+    /// @brief true when auth belongs to another client, which ends the session.
+    bool shares_login;
 
 public:
     /// @brief Client for creating and retrieving channels from the Core.
@@ -238,6 +248,8 @@ public:
     std::shared_ptr<auth::Middleware> auth;
     /// @brief Client for creating, listing, and deleting API keys.
     auth::apikey::Client api_keys;
+    /// @brief Client for ending sessions.
+    auth::session::Client sessions;
     /// @brief Connectivity checker that polls the Core for health and clock skew.
     std::shared_ptr<connection::Checker> connectivity;
     /// @brief Client for creating, retrieving, and performing operations on ranges from
@@ -248,8 +260,6 @@ public:
     framer::Client telem;
     /// @brief Client for managing racks.
     rack::Client racks;
-    /// @brief Client for managing devices.
-    device::Client devices;
     /// @brief Clients for managing LabJack devices.
     ::synnax::labjack::Client labjack;
     /// @brief Clients for managing NI devices and chassis.
@@ -290,7 +300,16 @@ public:
     /// @brief constructs the Synnax client from the provided configuration. When cfg
     /// sets neither secure nor ca_cert, the client reads the CA certificate from
     /// SYNNAX_CLIENT_CA_CERT.
-    explicit Synnax(const Config &cfg):
+    /// @param middleware runs, in order, before authentication on each call except
+    /// login, logout, API key rotation, and the connectivity check.
+    /// @param login the auth of another client to the same Core, whose session and
+    /// credentials this client shares. This client then ignores the credentials in cfg
+    /// and leaves the session open when it closes. Null logs in with cfg.
+    explicit Synnax(
+        const Config &cfg,
+        const std::vector<std::shared_ptr<freighter::Middleware>> &middleware = {},
+        const std::shared_ptr<auth::Middleware> &login = nullptr
+    ):
         versions(std::make_shared<connection::Versions>(synnax::version::get())),
         t(cfg.port, cfg.host, details::new_pool(cfg), this->versions),
         replayable([&] {
@@ -308,13 +327,21 @@ public:
             );
             return r;
         }()),
+        shares_login(login != nullptr),
         channels(this->t.chan_retrieve, this->t.chan_create),
         auth([&]() -> std::shared_ptr<auth::Middleware> {
+            for (const auto &m: middleware)
+                this->t.use(m);
+            if (login != nullptr) {
+                this->t.use(login);
+                return login;
+            }
             auto mw = std::make_shared<auth::Middleware>(
                 std::move(this->t.auth_session_create),
                 std::move(this->t.auth_session_delete),
                 cfg.api_key.empty() ? auth::password_proof(cfg.username, cfg.password)
-                                    : auth::api_key_proof(cfg.api_key)
+                                    : auth::api_key_proof(cfg.api_key),
+                std::move(this->t.auth_api_key_rotate)
             );
             this->t.use(mw);
             return mw;
@@ -324,6 +351,7 @@ public:
             std::move(this->t.auth_api_key_retrieve),
             std::move(this->t.auth_api_key_delete)
         ),
+        sessions(std::move(this->t.auth_sessions_delete)),
         connectivity(
             std::make_shared<connection::Checker>(
                 std::move(this->t.connectivity_check),
@@ -348,6 +376,7 @@ public:
         telem(
             std::move(this->t.frame_stream),
             std::move(this->t.frame_write),
+            std::move(this->t.frame_iterate),
             channel::Client(this->t.chan_retrieve, this->t.chan_create),
             this->versions
         ),
@@ -357,12 +386,6 @@ public:
             std::move(this->t.rack_delete),
             std::move(this->t.rack_dispatch),
             this->tasks
-        ),
-        devices(
-            std::move(this->t.device_create),
-            std::move(this->t.device_retrieve),
-            std::move(this->t.device_delete),
-            std::move(this->t.device_dispatch)
         ),
         labjack{
             .devices = ::synnax::labjack::device::Client(
@@ -478,7 +501,7 @@ public:
         if (this->connectivity) this->connectivity->stop();
         // The destructor is the client's close, so the session ends here. It cannot
         // report a failure, and a session it cannot reach idles out on its own.
-        if (this->auth) this->auth->log_out();
+        if (this->auth && !this->shares_login) this->auth->log_out();
     }
 };
 }

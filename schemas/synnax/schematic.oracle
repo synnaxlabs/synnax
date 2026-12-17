@@ -818,37 +818,60 @@ NodeConfig union on variant {
     tank extends LabeledConfig, ScaleIndicatorConfig {
         -caret_hidden
         -scale_hidden
-        position      spatial.XY = { x = 0, y = 0 } {
+        position        spatial.XY = { x = 0, y = 0 } {
             @doc value "is the offset of the tank contents within the symbol."
         }
-        stroke_color  color.Ref?            {
+        stroke_color    color.Ref?            {
             @doc value """
                 is the color of the tank's wall, a named color or a fixed color.
             """
         }
-        fill_color    color.Ref?            {
+        fill_color      color.Ref?            {
             @doc value """
                 is the fill color of the tank body, a named color or a fixed color.
             """
         }
-        dimensions    spatial.Dimensions = { width = 125, height = 200 } {
+        dimensions      spatial.Dimensions = { width = 125, height = 200 } {
             @doc value "is the rendered size of the tank in pixels."
         }
-        border_radius border.Radius?        {
+        border_radius   border.Radius?        {
             @doc value """
-                is the corner radius of the tank. Absent draws 50 by 10 percent.
+                is the corner radius of the tank, drawn while it has no heads. Absent
+                draws 50 by 10 percent.
             """
         }
-        caret_visible bool = false {
+        shape           VesselShape?          {
+            @doc value "is how the tank stands. Absent stands it up."
+        }
+        heads           VesselHeads?          {
+            @doc value """
+                is how the ends of the tank close. Absent draws its corners from its
+                border radius.
+            """
+        }
+        supports        VesselSupports?       {
+            @doc value "is what the tank stands or hangs on. Absent draws none."
+        }
+        nozzles         map<string, Nozzle> = {} {
+            @doc value        """
+                are the places on the tank's wall where pipes connect, by handle key.
+                Empty places the eight default points, keyed "1" to "8".
+            """
+            @ts preserve_keys
+        }
+        caret_visible   bool = false {
             @doc value "shows the caret marking the current level."
         }
-        scale_visible bool = false {
+        scale_visible   bool = false {
             @doc value "shows the axis and its tick labels."
         }
-        side          spatial.OuterLocation = spatial.OuterLocationLeft {
+        side            spatial.OuterLocation = spatial.OuterLocationLeft {
             @doc value "is the edge the axis is drawn along."
         }
-        ends          Ends?                 {
+        jacket_coverage float64?              {
+            @doc value "is the percent of the vessel height that this jacket covers."
+        }
+        ends            Ends?                 {
             @doc value """
                 is how pipes join the tank's nozzles. Absent takes the schematic's ends.
             """
@@ -857,8 +880,17 @@ NodeConfig union on variant {
         @doc value "is the configuration for tank vessel symbols."
     }
     group_box {
-        name string = "" {
+        assembly bool?  {
+            @doc value "is true for a tank grouped with its accessories."
+        }
+        name     string = "" {
             @doc value "is the name of the group. Empty shows the default name."
+        }
+        wall     Wall?  {
+            @doc value """
+                is the wall that makes the group a container of a fixed size. Absent,
+                the box fits its members.
+            """
         }
 
         @doc value """
@@ -867,38 +899,78 @@ NodeConfig union on variant {
         """
     }
     symbol extends LabeledConfig, ScaledConfig, StalenessConfig {
-        spec            symbol.Ref          {
+        shaft_length      float64?            {
+            @doc value "is the reach from the mount to the last impeller at unit scale."
+        }
+        impeller_diameter float64?            {
+            @doc value "is the impeller diameter in pixels at unit scale."
+        }
+        impeller_spacing  float64?            {
+            @doc value "is the distance between impeller centers at unit scale."
+        }
+        probe_depth       float64?            {
+            @doc value "is the probe insertion depth in pixels at unit scale."
+        }
+        impeller_height   float64?            {
+            @doc value "is the blade height in pixels at unit scale."
+        }
+        stack_height      float64?            {
+            @doc value "is the stack height above its inlet in pixels at unit scale."
+        }
+        port_spacing      float64?            {
+            @doc value """
+                is the distance between the two pressure ports in pixels at unit scale.
+            """
+        }
+        mounting_height   float64?            {
+            @doc value """
+                is the height from the mount to the sensor head in pixels at unit scale.
+            """
+        }
+        coil_depth        float64?            {
+            @doc value "is the depth of the coil winding in pixels at unit scale."
+        }
+        coil_span         float64?            {
+            @doc value "is the width of the coil winding in pixels at unit scale."
+        }
+        turns             uint8?              {
+            @doc value "is the number of turns of an immersion coil."
+        }
+        tube_size         uint8?              {
+            @doc value "is the pipe size of an immersion coil."
+        }
+        spec              symbol.Ref          {
             @doc value "is the symbol that the node draws."
         }
-        ends            Ends?               {
+        ends              Ends?               {
             @doc value """
                 is how pipes join the symbol's handles. Absent takes the schematic's
                 ends.
             """
         }
-        color           color.Ref?          {
+        color             color.Ref?          {
             @doc value "is the color that node paint reads."
         }
-        disabled        bool = false {
+        disabled          bool = false {
             @doc value "is true when the node takes no clicks."
         }
-        motion_disabled bool = false {
+        motion_disabled   bool = false {
             @doc value "is true when the node draws no motion."
         }
-        on_click_delay  telem.TimeSpan = 0s {
+        on_click_delay    telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
-        states          StateBinding[] = [] {
+        states            StateBinding[] = [] {
             @doc value "are how the node reads the states of its symbol."
         }
-        commands        CommandBinding[] = [] {
+        commands          CommandBinding[] = [] {
             @doc value "are the channels of the commands that have no state."
         }
-        control         ControlStateConfig? {
+        control           ControlStateConfig? {
             @doc value "is the control state display configuration."
         }
-        mirrored        bool = false {
+        mirrored          bool = false {
             @doc value """
                 is true when the symbol draws flipped across its vertical axis, before
                 its orientation turns it.
@@ -1338,4 +1410,130 @@ Ends enum {
     }
 
     @doc value "is how a pipe joins a part, as drawn where they meet."
+}
+
+VesselShape enum {
+    vertical   = "vertical" {
+        @doc value "stands the vessel up, with its heads at the top and bottom."
+    }
+    horizontal = "horizontal" {
+        @doc value "lays the vessel down, with its heads at the left and right."
+    }
+    sphere     = "sphere" {
+        @doc value "draws the vessel as a sphere, which has no heads."
+    }
+
+    @doc value "is how a vessel stands."
+}
+
+VesselHeads enum {
+    flat   = "flat" {
+        @doc value "closes the vessel with flat plates."
+    }
+    dished = "dished" {
+        @doc value "closes the vessel with 2:1 elliptical heads."
+    }
+    round  = "round" {
+        @doc value "closes the vessel with hemispherical heads."
+    }
+    cone   = "cone" {
+        @doc value """
+            closes a vertical vessel with a cone at the bottom and a dished head at the
+            top. A horizontal vessel draws it as dished heads.
+        """
+    }
+
+    @doc value "is how the ends of a vessel close."
+}
+
+VesselSupports enum {
+    legs    = "legs" {
+        @doc value """
+            stands the vessel on braced legs. A horizontal vessel draws them as saddles.
+        """
+    }
+    skirt   = "skirt" {
+        @doc value """
+            stands the vessel on a skirt under its bottom head. A horizontal vessel
+            draws it as saddles.
+        """
+    }
+    saddles = "saddles" {
+        @doc value """
+            rests a horizontal vessel on two saddles. A vertical vessel or a sphere
+            draws them as legs.
+        """
+    }
+    lugs    = "lugs" {
+        @doc value """
+            hangs a vertical vessel from lugs on its sides. A sphere draws them as legs,
+            and a horizontal vessel as saddles.
+        """
+    }
+
+    @doc value "is what a vessel stands or hangs on."
+}
+
+Nozzle struct {
+    edge  spatial.OuterLocation {
+        @doc value "is the side of the tank that the nozzle leaves from."
+    }
+    at    float64               {
+        @doc value """
+            is where the nozzle sits along its edge, as a share of the tank's width on
+            the top or bottom, or of its height on the left or right, from the top left.
+        """
+    }
+    blind bool = false {
+        @doc value """
+            is true when a blind flange closes the nozzle, so it stays when no pipe
+            holds it.
+        """
+    }
+    ends  Ends?                 {
+        @doc value "is how a pipe joins the nozzle. Absent takes the tank's ends."
+    }
+
+    @doc value  "is a short pipe in the wall of a tank, where a pipe connects."
+    @go marshal
+}
+
+Wall struct {
+    kind       WallKind           {
+        @doc value "is what the wall is, which sets the mark where a line crosses it."
+    }
+    outline    symbol.Ref         {
+        @doc value "is the symbol that draws the wall around the container."
+    }
+    dimensions spatial.Dimensions {
+        @doc value "is the size of the container in pixels."
+    }
+
+    @doc value  "is the wall of a container: a group box that holds parts inside it."
+    @go marshal
+}
+
+WallKind enum {
+    sealed    = "sealed" {
+        @doc value """
+            is a vacuum or pressure wall. A pipe crosses it at a port, and wires at a
+            feedthrough.
+        """
+    }
+    shield    = "shield" {
+        @doc value """
+            is a thin wall, such as a thermal shield, that lines cross unmarked.
+        """
+    }
+    enclosure = "enclosure" {
+        @doc value "is a cabinet wall. Cables cross it at a gland."
+    }
+    scope     = "scope" {
+        @doc value """
+            is the limit of a skid, package, or room, with no wall. A line that crosses
+            it gets a flag that names the next system.
+        """
+    }
+
+    @doc value "is what the wall of a container is."
 }

@@ -68,7 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.rack")
+	v := validate.New()
 	v.NotNil("rack", c.Rack)
 	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)

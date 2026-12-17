@@ -310,7 +310,7 @@ func (db *DB) readRangeDelete(
 	for _, k := range lo.Uniq(keys) {
 		ch, ok := db.mu.channels[k]
 		if !ok || ch.Virtual {
-			return nil, 0, nil, channel.Wrap(k, channel.ErrNotFound)
+			return nil, 0, nil, db.noChannelError(k)
 		}
 		if ch.IsIndex {
 			indexes = append(indexes, ch.Channel)
@@ -425,7 +425,7 @@ func (e *engine) cutPointer(
 	left bool,
 ) (*log.Cut, error) {
 	p := edge.Pointer
-	c := e.openStamps(rd, ch.Clock(), edge)
+	c := e.openStamps(rd, edge.Segment.Clock, edge)
 	k, stamp, err := c.search(at, left)
 	if err = errors.Join(err, c.close()); err != nil {
 		return nil, err

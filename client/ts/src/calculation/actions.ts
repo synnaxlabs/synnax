@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
+import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
@@ -27,7 +27,7 @@ import { channel } from "@/channel";
 const documentZ = z.object({
   expression: z.string(),
   operations: operationZ.array(),
-  primary: channel.keyZ.optional(),
+  primary: zod.nullToUndefined(channel.keyZ),
   reads: channel.keyZ.array(),
 });
 
@@ -47,8 +47,7 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to a calculation in order. Path actions edit the expression, the
- * operations, the primary, and the reads. A set of the expression ignores its base,
- * which only the Core checks.
+ * operations, the primary, and the reads.
  * @throws {Error} if the calculation cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

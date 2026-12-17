@@ -25,6 +25,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/rack/rack.h"
 #include "driver/rack/status/status.h"
@@ -120,6 +121,15 @@ TEST_F(RackConfigTest, Default) {
     ASSERT_NE(cfg.rack.name, "");
 }
 
+/// @brief it should renew the key that it enrolled, since it saved the key itself.
+TEST_F(RackConfigTest, RenewsEnrolledKey) {
+    const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
+    ASSERT_TRUE(cfg.api_key_persisted);
+    const auto reloaded = ASSERT_NIL_P(Config::load(args, brk));
+    ASSERT_EQ(reloaded.connection.api_key, cfg.connection.api_key);
+    ASSERT_TRUE(reloaded.api_key_persisted);
+}
+
 /// @brief it should write the version of this Driver to its rack and find a Core of the
 /// same train compatible.
 TEST_F(RackConfigTest, WritesDriverVersionToRack) {
@@ -139,9 +149,14 @@ Config started_config() {
     return cfg;
 }
 
+/// @brief returns a check of the Core version that always gives the result.
+Compatible compatible(const bool result) {
+    return [result](const std::string &) { return result; };
+}
+
 /// @brief it should find no change when the Driver reaches the Core it started with.
 TEST_F(RackConfigTest, CheckCoreFindsTheSameCore) {
-    ASSERT_NIL(started_config().check_core());
+    ASSERT_NIL(started_config().check_core(new_test_client(), compatible(true)));
 }
 
 /// @brief it should stop the Driver when the Core is now another cluster.
@@ -149,7 +164,7 @@ TEST_F(RackConfigTest, CheckCoreFindsAnotherCluster) {
     auto cfg = started_config();
     const auto core_key = cfg.remote_info.cluster_key;
     cfg.remote_info.cluster_key = x::uuid::create();
-    const auto err = cfg.check_core();
+    const auto err = cfg.check_core(new_test_client(), compatible(true));
     ASSERT_OCCURRED_AS(err, CORE_CHANGED);
     EXPECT_EQ(
         err.data(),
@@ -165,13 +180,34 @@ TEST_F(RackConfigTest, CheckCoreFindsAnotherVersion) {
     auto cfg = started_config();
     cfg.incompatible_core_version = "99.1.0";
     const auto version = new_test_client().connectivity->check().node_version;
-    const auto err = cfg.check_core();
+    const auto err = cfg.check_core(new_test_client(), compatible(true));
     ASSERT_OCCURRED_AS(err, CORE_CHANGED);
     EXPECT_EQ(
         err.data(),
         "the Core now runs version " + version +
             ". The Driver stops so that it can start again for this version"
     );
+}
+
+/// @brief it should find that the Driver needs an update when the Core moved to
+/// another minor after the Driver started against a compatible one.
+TEST_F(RackConfigTest, CheckCoreFindsANewMinor) {
+    const auto version = new_test_client().connectivity->check().node_version;
+    const auto err = started_config().check_core(new_test_client(), compatible(false));
+    ASSERT_OCCURRED_AS(err, NEEDS_UPDATE);
+    EXPECT_EQ(
+        err.data(),
+        "Core " + version + " runs another minor than Driver " +
+            std::string(driver::version::get()) + "."
+    );
+}
+
+/// @brief it should find no change when the Driver started against an incompatible
+/// Core and the Core is still incompatible.
+TEST_F(RackConfigTest, CheckCoreKeepsAnIncompatibleCore) {
+    auto cfg = started_config();
+    cfg.incompatible_core_version = "99.1.0";
+    ASSERT_NIL(cfg.check_core(new_test_client(), compatible(false)));
 }
 
 /// @brief it should start only the rack status when the Core runs another minor, and
@@ -313,6 +349,21 @@ TEST_F(RackConfigTest, EnrollSavedRack) {
     ASSERT_EQ(state["conn_params"]["api_key"], cfg.connection.api_key);
 }
 
+/// @brief it should enroll a new rack when the saved one was deleted.
+TEST_F(RackConfigTest, EnrollReplacesADeletedRack) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("deleted rack"));
+    const auto cluster_key = ASSERT_NIL_P(
+        x::uuid::UUID::parse(client.connectivity->check().cluster_key)
+    );
+    ASSERT_NIL(client.racks.del(rack.key));
+    save_unenrolled_remote_info(rack.key, cluster_key.to_string());
+    const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
+    ASSERT_NE(cfg.rack.key, 0);
+    ASSERT_NE(cfg.rack.key, rack.key);
+    ASSERT_NIL_P(client.racks.retrieve(cfg.rack.key));
+}
+
 /// @brief it should log in as the saved rack that needs enrollment, so the Driver keeps
 /// the rack after an upgrade.
 TEST_F(RackConfigTest, LoginKeepsSavedRack) {
@@ -450,6 +501,21 @@ TEST_F(RackConfigTest, EnrollKeepsSavedRackWhenKeyDenied) {
     ASSERT_NIL_P(client.racks.retrieve(saved.key));
 }
 
+/// @brief it should create the rack of an enrollment with the canceler that a stop
+/// cancels last, so the cancel of the other calls does not cut it.
+TEST_F(RackConfigTest, EnrollCreatesWithTheClosingCanceler) {
+    Config cfg;
+    cfg.cancelers = {
+        .calls = std::make_shared<freighter::Canceler>(),
+        .closing = std::make_shared<freighter::Canceler>(),
+    };
+    cfg.connection = test_client_config();
+    cfg.connection.canceler = cfg.cancelers.calls;
+    cfg.cancelers.closing->cancel();
+    ASSERT_OCCURRED_AS(cfg.enroll(), x::errors::CANCELLED);
+    ASSERT_EQ(cfg.rack.key, 0);
+}
+
 /// @brief it should keep a saved rack key until the rack is enrolled.
 TEST_F(RackConfigTest, RemoteInfoKeepsUnenrolledRackKey) {
     const RemoteInfo info{.rack_key = 12};
@@ -486,6 +552,21 @@ TEST_F(RackConfigTest, APIKeyKeepsEnrollmentAddress) {
     ASSERT_EQ(cfg.connection.host, "fish");
     ASSERT_EQ(cfg.connection.port, 451);
     ASSERT_EQ(cfg.connection.api_key, "syk_saved");
+}
+
+/// @brief it should renew only a key that came from the persisted state.
+TEST_F(RackConfigTest, RenewsOnlyPersistedKey) {
+    ASSERT_NIL(Config::save_api_key(args, key_conn("syk_saved")));
+    const auto saved = ASSERT_NIL_P(Config::resolve(args, brk));
+    EXPECT_EQ(saved.connection.api_key, "syk_saved");
+    EXPECT_TRUE(saved.api_key_persisted);
+    auto flagged = x::args::Parser(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--api-key", "syk_flag"}
+    );
+    const auto from_flag = ASSERT_NIL_P(Config::resolve(flagged, brk));
+    EXPECT_EQ(from_flag.connection.api_key, "syk_flag");
+    EXPECT_FALSE(from_flag.api_key_persisted);
 }
 
 /// @brief it should run as the rack its API key logs in as.
@@ -645,6 +726,56 @@ TEST_F(RackConfigTest, LoadArcConfigFromFile) {
     ASSERT_EQ(cfg.arc.calculation_reload_delay, 500 * x::telem::MILLISECOND);
 }
 
+/// @brief it should fail on a value in the config file that is no integration.
+TEST_F(RackConfigTest, RejectUnknownIntegrationInConfigFile) {
+    const std::string config_path = DIR + "/integrations-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"integrations": ["http", "nope"]})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    auto config_args = core_args({"--config", config_path});
+    const auto err = Config::load(config_args, brk).second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("nope"), std::string::npos);
+    EXPECT_NE(err.data().find("is not an integration"), std::string::npos);
+}
+
+/// @brief it should ignore an integration in the config file that this build does not
+/// run.
+TEST_F(RackConfigTest, IgnoreUnbuiltIntegrationInConfigFile) {
+    const std::string config_path = DIR + "/unbuilt-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"integrations": ["http", "kafka"]})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    auto config_args = core_args({"--config", config_path});
+    driver::common::WarningSink warnings;
+    const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
+    EXPECT_EQ(cfg.integrations, std::vector<std::string>{"http"});
+    EXPECT_EQ(warnings.count("ignoring the kafka integration"), 1);
+}
+
+/// @brief it should not warn again about an ignored integration when it reloads the
+/// config file on a startup retry.
+TEST_F(RackConfigTest, IgnoreUnbuiltIntegrationWarnsOnce) {
+    const std::string config_path = DIR + "/unbuilt-retry-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"integrations": ["http", "kafka"]})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    auto config_args = core_args({"--config", config_path});
+    x::breaker::Breaker retried(
+        x::breaker::Config{.base_interval = x::telem::TimeSpan(0)}
+    );
+    retried.start();
+    x::defer::defer stop([&] { retried.stop(); });
+    ASSERT_TRUE(retried.wait());
+    driver::common::WarningSink warnings;
+    const auto cfg = ASSERT_NIL_P(Config::load(config_args, retried));
+    EXPECT_EQ(cfg.integrations, std::vector<std::string>{"http"});
+    EXPECT_EQ(warnings.count("ignoring the kafka integration"), 0);
+}
+
 /// @brief it should load task manager configuration from config file.
 TEST_F(RackConfigTest, LoadManagerConfigFromFile) {
     const std::string config_path = DIR + "/manager-config.json";
@@ -705,6 +836,93 @@ TEST_F(RackConfigTest, OutboxConfigDefaults) {
     ASSERT_EQ(cfg.outbox.retry.max_interval, def.retry.max_interval);
     ASSERT_EQ(cfg.outbox.sync_interval, def.sync_interval);
     ASSERT_EQ(cfg.outbox.stuck_after, def.stuck_after);
+}
+
+/// @brief it should load the spool settings from the outage section of the config
+/// file.
+TEST_F(RackConfigTest, LoadSpoolConfigFromFile) {
+    const std::string config_path = DIR + "/spool-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"outage": {
+        "spool_size": "2GB",
+        "spool_min_free": "500MB",
+        "spool_segment_size": "100MB",
+        "spool_sync_size": "8MB",
+        "spool_sync_interval": "500ms",
+        "spool_commit_size": "1MB"
+    }})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.spool.cap, 2ULL * 1000 * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.min_free, 500ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.segment_bytes, 100ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_bytes, 8ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_interval, 500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.spool_commit_size, 1000ULL * 1000);
+}
+
+/// @brief it should load the spool settings from environment variables.
+TEST_F(RackConfigTest, LoadSpoolConfigFromEnvironmentVariables) {
+    const std::vector<std::pair<std::string, std::string>> vars{
+        {"SYNNAX_DRIVER_SPOOL_SIZE", "2GB"},
+        {"SYNNAX_DRIVER_SPOOL_MIN_FREE", "500MB"},
+        {"SYNNAX_DRIVER_SPOOL_SEGMENT_SIZE", "100MB"},
+        {"SYNNAX_DRIVER_SPOOL_SYNC_SIZE", "8MB"},
+        {"SYNNAX_DRIVER_SPOOL_SYNC_INTERVAL", "500ms"},
+        {"SYNNAX_DRIVER_SPOOL_COMMIT_SIZE", "1MB"},
+    };
+    for (const auto &[name, value]: vars)
+        x::env::set(name, value);
+    x::defer::defer unset_env([&] {
+        for (const auto &[name, _]: vars)
+            x::env::unset(name);
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.spool.cap, 2ULL * 1000 * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.min_free, 500ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.segment_bytes, 100ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_bytes, 8ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_interval, 500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.spool_commit_size, 1000ULL * 1000);
+}
+
+/// @brief it should report the frames the drainer lost and the segments the spool set
+/// aside.
+TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
+    const auto health = spool_lost(
+        "/data/spool",
+        {.frames = 3, .segments = 1, .deleted_samples = 5},
+        {{.path = "/data/spool/4.seg.bad",
+          .cause = x::errors::Error(spool::CORRUPT, "frame is not valid")}},
+        0
+    );
+    EXPECT_EQ(health.message, "Set aside 1 spool segments");
+    EXPECT_EQ(
+        health.description,
+        "The Core refused 3 spooled frames, most often because it had stored data at "
+        "their times. The Driver deleted 1 spool segments of another cluster. The "
+        "Driver dropped 5 spooled samples of channels that were deleted from the Core. "
+        "The Driver kept the segments that failed their checks in /data/spool: "
+        "4.seg.bad: frame is not valid."
+    );
+}
+
+/// @brief it should keep the bytes that the spool cut from damaged segments in the
+/// warning of a later loss, which replaces the warning of the cut.
+TEST(SpoolLostTest, KeepsTheCutBytes) {
+    const auto health = spool_lost("/data/spool", {.frames = 2}, {}, 40);
+    EXPECT_EQ(health.message, "Dropped spooled frames");
+    EXPECT_EQ(
+        health.description,
+        "The Core refused 2 spooled frames, most often because it had stored data at "
+        "their times. " +
+            spool_cut("/data/spool", 40).description
+    );
 }
 
 /// @brief it should load the outbox settings from the outage section of the config
@@ -880,6 +1098,145 @@ TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
     x::defer::defer unset_env([] {
         x::env::unset("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL");
     });
+    ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+}
+
+/// @brief it should load the API key renewal settings from the config file.
+TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
+    const std::string config_path = DIR + "/renewal-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"api_key": {
+        "renew_lead": 0.5,
+        "renew_retry_base_interval": "3s",
+        "renew_retry_max_interval": "30s"
+    }})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
+    ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
+    ASSERT_EQ(cfg.key_renewal.retry_max_interval, 30 * x::telem::SECOND);
+}
+
+/// @brief it should load the API key renewal settings from environment variables.
+TEST_F(RackConfigTest, LoadKeyRenewalFromEnvironmentVariables) {
+    x::env::set("SYNNAX_DRIVER_RENEW_LEAD", "0.5");
+    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL", "3s");
+    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL", "30s");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_RENEW_LEAD");
+        x::env::unset("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL");
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
+    ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
+    ASSERT_EQ(cfg.key_renewal.retry_max_interval, 30 * x::telem::SECOND);
+}
+
+/// @brief it should reject a renewal lead that is not a fraction from the environment.
+TEST_F(RackConfigTest, RejectsNaNKeyRenewalLeadFromEnvironment) {
+    x::env::set("SYNNAX_DRIVER_RENEW_LEAD", "nan");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_RENEW_LEAD"); });
+    const auto [cfg, err] = Config::resolve(args, brk);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("renew_lead"), std::string::npos);
+}
+
+/// @brief it should use the default outage config when no source sets it.
+TEST_F(RackConfigTest, OutageConfigDefaults) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.outage.queue_size, size_t{256} * 1024 * 1024);
+    ASSERT_EQ(cfg.outage.drain_timeout, 5 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.drop_report_interval, 5 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.reopen_interval, x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.max_reopen_interval, x::telem::MINUTE);
+    ASSERT_EQ(cfg.outage.spill_size, size_t{64} * 1024 * 1024);
+}
+
+/// @brief it should load the outage config from the config file.
+TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
+    const std::string config_path = DIR + "/outage-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"outage": {
+        "queue_size": 1048576,
+        "drain_timeout": 2.5,
+        "drop_report_interval": 3,
+        "reopen_interval": 0.5,
+        "max_reopen_interval": 30,
+        "spill_size": 1048576
+    }})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.outage.queue_size, 1048576);
+    ASSERT_EQ(cfg.outage.drain_timeout, 2500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.outage.drop_report_interval, 3 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.reopen_interval, 500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.outage.max_reopen_interval, 30 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.spill_size, 1048576);
+}
+
+/// @brief it should reject an outage interval of 0, which would spin the forwarders.
+TEST_F(RackConfigTest, RejectsAZeroOutageInterval) {
+    const std::string config_path = DIR + "/outage-zero.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"outage": {"reopen_interval": 0}})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto [cfg, err] = Config::resolve(config_args, brk);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("reopen_interval"), std::string::npos);
+    EXPECT_EQ(cfg.outage.reopen_interval, x::telem::SECOND);
+}
+
+/// @brief it should load the outage config from environment variables.
+TEST_F(RackConfigTest, LoadOutageConfigFromEnvironmentVariables) {
+    x::env::set("SYNNAX_DRIVER_QUEUE_SIZE", "2097152");
+    x::env::set("SYNNAX_DRIVER_DRAIN_TIMEOUT", "10");
+    x::env::set("SYNNAX_DRIVER_DROP_REPORT_INTERVAL", "2");
+    x::env::set("SYNNAX_DRIVER_REOPEN_INTERVAL", "4");
+    x::env::set("SYNNAX_DRIVER_MAX_REOPEN_INTERVAL", "120");
+    x::env::set("SYNNAX_DRIVER_SPILL_SIZE", "8192");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_QUEUE_SIZE");
+        x::env::unset("SYNNAX_DRIVER_DRAIN_TIMEOUT");
+        x::env::unset("SYNNAX_DRIVER_DROP_REPORT_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_REOPEN_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_MAX_REOPEN_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_SPILL_SIZE");
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.outage.queue_size, 2097152);
+    ASSERT_EQ(cfg.outage.drain_timeout, 10 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.drop_report_interval, 2 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.reopen_interval, 4 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.max_reopen_interval, 2 * x::telem::MINUTE);
+    ASSERT_EQ(cfg.outage.spill_size, 8192);
+}
+
+/// @brief it should read an outage interval as text and reject one out of range.
+TEST_F(RackConfigTest, OutageIntervalsAsTextOrOutOfRange) {
+    x::env::set("SYNNAX_DRIVER_REOPEN_INTERVAL", "500ms");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_REOPEN_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_DRAIN_TIMEOUT");
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.outage.reopen_interval, 500 * x::telem::MILLISECOND);
+    x::env::set("SYNNAX_DRIVER_DRAIN_TIMEOUT", "inf");
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
 }
 
@@ -1114,11 +1471,11 @@ TEST_F(RackConfigTest, EnvironmentSecureIgnoresSavedValue) {
     ASSERT_EQ(cfg.connection.ca_cert, "");
 }
 
-/// @brief it should fail on a SYNNAX_DRIVER_SECURE value that is not true, false, 1, or
-/// 0.
+/// @brief it should fail on a SYNNAX_DRIVER_SECURE value that is not true, false, yes,
+/// no, 1, or 0.
 TEST_F(RackConfigTest, EnvironmentSecureRejectsInvalidValue) {
     ASSERT_NIL(Config::save_conn_params(args, {.secure = true}));
-    x::env::set("SYNNAX_DRIVER_SECURE", "yes");
+    x::env::set("SYNNAX_DRIVER_SECURE", "on");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
 }

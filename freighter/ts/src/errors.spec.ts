@@ -13,8 +13,13 @@ import { beforeAll, describe, expect, test } from "vitest";
 import {
   EOF,
   HTTPClient,
+  HTTPStatusError,
   Interrupted,
+  KeyExchangeRefused,
   NoTLS,
+  ReceiveOverflow,
+  RequestTooLarge,
+  RequiresTLS,
   StreamClosed,
   Timeout,
   Unreachable,
@@ -42,23 +47,47 @@ describe("errors", () => {
     expect(new Unreachable({ delivered: false }).delivered).toBe(false);
   });
 
-  test("encoding and decoding freighter errors", () => {
-    [
-      new EOF(),
-      new StreamClosed(),
-      new Unreachable(),
-      new Timeout("no response"),
-      new UntrustedCertificate("not trusted"),
-      new NoTLS("no TLS"),
-      new Interrupted("stopped"),
-    ].forEach((error) => {
-      const encoded = errors.encode(error);
-      expect(encoded.type.startsWith("freighter")).toBeTruthy();
-      expect(encoded.data).toEqual(error.message);
-      const decoded = errors.decode(encoded);
-      expect(error.matches(decoded)).toBeTruthy();
-      expect(decoded?.message).toEqual(error.message);
-    });
+  test.each([
+    [new EOF(), "freighter.eof"],
+    [new StreamClosed(), "freighter.stream_closed"],
+    [new Unreachable(), "freighter.unreachable"],
+    [new ReceiveOverflow("full"), "freighter.receive_overflow"],
+    [new Timeout("no response"), "freighter.timeout"],
+    [new UntrustedCertificate("not trusted"), "freighter.untrusted_certificate"],
+    [new NoTLS("no TLS"), "freighter.no_tls"],
+    [new KeyExchangeRefused("refused"), "freighter.key_exchange_refused"],
+    [new RequiresTLS("uses TLS"), "freighter.requires_tls"],
+    [new Interrupted("stopped"), "freighter.interrupted"],
+  ])("encoding and decoding %s", (error, type) => {
+    const encoded = errors.encode(error);
+    expect(encoded).toMatchObject({ type, data: error.message });
+    const decoded = errors.decode(encoded);
+    expect(decoded).toBeInstanceOf(error.constructor);
+    expect(decoded?.message).toEqual(error.message);
+  });
+
+  test.each([
+    ["a client refusal", { size: 4_194_305, limit: 4_194_304 }],
+    ["an HTTP 413", {}],
+  ])(
+    "encoding and decoding a request that is too large keeps %s",
+    (_, sizes: { size?: number; limit?: number }) => {
+      const error = new RequestTooLarge("[freighter] too large", sizes);
+      const decoded = errors.decode(errors.encode(error));
+      expect(decoded).toBeInstanceOf(RequestTooLarge);
+      expect(decoded).toMatchObject({
+        message: error.message,
+        size: sizes.size,
+        limit: sizes.limit,
+      });
+    },
+  );
+
+  test("encoding and decoding an HTTP status keeps the status and the message", () => {
+    const error = new HTTPStatusError("[freighter] HTTP 502 from /x: Bad Gateway", 502);
+    const decoded = errors.decode(errors.encode(error));
+    expect(decoded).toBeInstanceOf(HTTPStatusError);
+    expect(decoded).toMatchObject({ status: 502, message: error.message });
   });
 
   test("an Unreachable message ends with its hint", () => {

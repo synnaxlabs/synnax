@@ -37,6 +37,14 @@ var _ = Describe("TimeStamp", func() {
 		})
 	})
 
+	Describe("IsMax", func() {
+		It("Should return true only for TimeStampMax", func() {
+			Expect(v0.TimeStampMax.IsMax()).To(BeTrue())
+			Expect((v0.TimeStampMax - 1).IsMax()).To(BeFalse())
+			Expect(v0.TimeStampMin.IsMax()).To(BeFalse())
+		})
+	})
+
 	Describe("Before", func() {
 		It("Should return true if the timestamp is after the provided one", func() {
 			Expect(v0.TimeStampMin.After(v0.TimeStampMax)).To(BeFalse())

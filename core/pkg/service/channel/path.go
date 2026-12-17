@@ -44,17 +44,40 @@ func MatchPaths(paths ...string) Filter {
 			named = append(named, p)
 		}
 	}
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
-		byPath := r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
+	byPath := matchNamedPaths(nil, named...)
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
+		if len(keys) == 0 {
+			return byPath(r)
+		}
+		byKey := gorp.MatchKeysFunc[Key, *Channel](func(gorp.Context) ([]Key, error) {
+			return keys, nil
+		})
+		if len(named) == 0 {
+			return byKey
+		}
+		return gorp.Or(byKey, byPath(r))
+	}
+}
+
+// matchNamedPaths returns a filter for the channels at paths, as MatchPaths matches a
+// path that is not a key. It reads every path as names, also one of digits only. When
+// known is not nil, it holds the key of each folder found on a path, by the path of the
+// folder, so the paths of one folder read the folder once. A folder in known skips its
+// read and its access check, so one map serves only one snapshot and one
+// Retrieve.AllowFolders.
+func matchNamedPaths(known map[string]group.Key, paths ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
+		return r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
 			[]group.Sibling,
 			error,
 		) {
-			siblings := make([]group.Sibling, 0, len(named))
-			for _, p := range named {
+			siblings := make([]group.Sibling, 0, len(paths))
+			for _, p := range paths {
 				s, found, err := r.siblingAt(
 					ctx,
 					ctx.Snapshot,
 					normalizeName(p),
+					known,
 				)
 				if err != nil {
 					return nil, err
@@ -65,16 +88,6 @@ func MatchPaths(paths ...string) Filter {
 			}
 			return siblings, nil
 		})
-		if len(keys) == 0 {
-			return byPath
-		}
-		byKey := gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
-			return keys, nil
-		})
-		if len(named) == 0 {
-			return byKey
-		}
-		return gorp.Or(byKey, byPath)
 	}
 }
 
@@ -85,8 +98,21 @@ func MatchSiblings(places ...group.Sibling) Filter {
 	for i, p := range places {
 		normal[i] = group.Sibling{Parent: p.Parent, Name: normalizeName(p.Name)}
 	}
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.sibling.Filter(normal...)
+	}
+}
+
+// MatchWithin returns a filter for the channels in any of the groups with keys or in
+// any group under them. A key with no group matches nothing. A group that
+// Retrieve.AllowFolders refuses matches nothing, and the walk does not go below it. The
+// filter reads the groups when the query runs, through the snapshot it reads, and then
+// matches as MatchGroups does.
+func MatchWithin(keys ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
+		return r.indexes.group.FilterFunc(func(ctx gorp.Context) ([]group.Key, error) {
+			return r.groups.Within(ctx, ctx.Snapshot, r.folders.allowed, keys...)
+		})
 	}
 }
 
@@ -98,19 +124,29 @@ func pathKey(path string) (Key, bool) {
 
 // siblingAt returns the folder of the last segment of path and that segment, as seen by
 // snap. It returns false when a folder on the path does not exist or r does not allow
-// it.
-func (r Retrieve) siblingAt(ctx context.Context, snap gorp.Snapshot, path string) (
-	group.Sibling,
-	bool,
-	error,
-) {
-	var parent group.Key
+// it. When known is not nil, siblingAt reads a folder from it before snap, and adds
+// each folder that it finds and that r allows.
+func (r Retrieve) siblingAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	path string,
+	known map[string]group.Key,
+) (group.Sibling, bool, error) {
+	var (
+		parent group.Key
+		start  int
+	)
 	for {
-		i := strings.IndexByte(path, PathSeparator)
+		i := strings.IndexByte(path[start:], PathSeparator)
 		if i < 0 {
-			return group.Sibling{Parent: parent, Name: path}, true, nil
+			return group.Sibling{Parent: parent, Name: path[start:]}, true, nil
 		}
-		folder := group.Sibling{Parent: parent, Name: path[:i]}
+		end := start + i
+		if key, ok := known[path[:end]]; ok {
+			parent, start = key, end+1
+			continue
+		}
+		folder := group.Sibling{Parent: parent, Name: path[start:end]}
 		holder, found, err := r.indexes.sibling.Holder(ctx, snap, folder)
 		if err != nil || !found {
 			return group.Sibling{}, false, err
@@ -133,7 +169,10 @@ func (r Retrieve) siblingAt(ctx context.Context, snap gorp.Snapshot, path string
 				holder.Key,
 			)
 		}
-		path = path[i+1:]
+		if known != nil {
+			known[path[:end]] = parent
+		}
+		start = end + 1
 	}
 }
 

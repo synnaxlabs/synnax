@@ -68,7 +68,7 @@ export type Radii = number | DOMPointInit | Array<number | DOMPointInit>;
  * Radii for `roundRect` in the order the canvas and CSS use: top-left, top-right,
  * bottom-right, bottom-left.
  */
-export const domRadii = (radius: border.CrudeRadius): Radii => {
+const domRadii = (radius: border.CrudeRadius): Radii => {
   const { topLeft, topRight, bottomRight, bottomLeft } = border.constructRadius(radius);
   return [topLeft, topRight, bottomRight, bottomLeft];
 };
@@ -519,6 +519,18 @@ export class Canvas {
     else p.roundRect(x, y, width, height, domRadii(radius));
     this.save();
     this.ctx.clip(p);
+    return () => this.restore();
+  }
+
+  /**
+   * Draws only inside the SVG path data d, with the origin of its coordinates at
+   * origin, until the returned destructor runs.
+   */
+  clipPath(d: string, origin: xy.XY = xy.ZERO): destructor.Destructor {
+    this.save();
+    this.ctx.translate(origin.x, origin.y);
+    this.ctx.clip(new Path2D(d));
+    this.ctx.translate(-origin.x, -origin.y);
     return () => this.restore();
   }
 

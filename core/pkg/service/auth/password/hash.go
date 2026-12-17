@@ -11,9 +11,11 @@ package password
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
@@ -168,27 +170,46 @@ func (a argon2id) weaker(hash []byte) bool {
 		(memory < a.memory || (memory == a.memory && time < a.time))
 }
 
-// pbkdf2SHA256 is the one password hash NIST approves. It makes hashes with its
-// iteration count, and a check reads the count from the hash.
-type pbkdf2SHA256 struct{ iterations int }
+// pbkdf2Hasher makes PBKDF2 hashes, the one password hash NIST approves, with its HMAC
+// hash and iteration count. A check reads the count from the hash. It stays comparable,
+// so a check can tell the current hasher from the others.
+type pbkdf2Hasher struct {
+	tag        string
+	hmac       crypto.Hash
+	keyLen     int
+	iterations int
+}
 
-const pbkdf2Tag = "$pbkdf2-sha256$"
+// owaspPBKDF2SHA512 uses the iteration count OWASP recommends for HMAC-SHA-512, and an
+// output of one SHA-512 block.
+var owaspPBKDF2SHA512 = pbkdf2Hasher{
+	tag:        "$pbkdf2-sha512$",
+	hmac:       crypto.SHA512,
+	keyLen:     sha512.Size,
+	iterations: 210_000,
+}
 
-// owaspPBKDF2 uses the iteration count OWASP recommends.
-var owaspPBKDF2 = pbkdf2SHA256{iterations: 600_000}
+// owaspPBKDF2SHA256 only checks hashes that a Core with FIPS stored before
+// HMAC-SHA-512.
+var owaspPBKDF2SHA256 = pbkdf2Hasher{
+	tag:        "$pbkdf2-sha256$",
+	hmac:       crypto.SHA256,
+	keyLen:     sha256.Size,
+	iterations: 600_000,
+}
 
-func (p pbkdf2SHA256) hash(plaintext string) ([]byte, error) {
+func (p pbkdf2Hasher) hash(plaintext string) ([]byte, error) {
 	s, err := salt()
 	if err != nil {
 		return nil, err
 	}
-	key, err := pbkdf2.Key(sha256.New, plaintext, s, p.iterations, keyLen)
+	key, err := pbkdf2.Key(p.hmac.New, plaintext, s, p.iterations, p.keyLen)
 	if err != nil {
 		return nil, err
 	}
 	return fmt.Appendf(nil,
 		"%si=%d$%s$%s",
-		pbkdf2Tag,
+		p.tag,
 		p.iterations,
 		b64.EncodeToString(s),
 		b64.EncodeToString(key),
@@ -203,7 +224,7 @@ func pbkdf2Iterations(params string) (iterations int, err error) {
 	return iterations, err
 }
 
-func (pbkdf2SHA256) verify(hash []byte, plaintext string) error {
+func (p pbkdf2Hasher) verify(hash []byte, plaintext string) error {
 	params, s, key, err := phc(hash)
 	if err != nil {
 		return err
@@ -212,18 +233,18 @@ func (pbkdf2SHA256) verify(hash []byte, plaintext string) error {
 	if err != nil {
 		return err
 	}
-	computed, err := pbkdf2.Key(sha256.New, plaintext, s, iterations, len(key))
+	computed, err := pbkdf2.Key(p.hmac.New, plaintext, s, iterations, len(key))
 	if err != nil {
 		return errors.Combine(errMalformedHash, err)
 	}
 	return compare(key, computed)
 }
 
-func (pbkdf2SHA256) made(hash []byte) bool {
-	return bytes.HasPrefix(hash, []byte(pbkdf2Tag))
+func (p pbkdf2Hasher) made(hash []byte) bool {
+	return bytes.HasPrefix(hash, []byte(p.tag))
 }
 
-func (p pbkdf2SHA256) weaker(hash []byte) bool {
+func (p pbkdf2Hasher) weaker(hash []byte) bool {
 	params, _, _, err := phc(hash)
 	if err != nil {
 		return false
@@ -250,16 +271,17 @@ func (bcryptVerifier) made(hash []byte) bool {
 	return bytes.HasPrefix(hash, []byte("$2"))
 }
 
-// hashers allows only PBKDF2 in either role when fips is on. With weak on, new hashes
-// take the least work each algorithm allows.
+// hashers allows only PBKDF2 in either role when fips is on, and makes new PBKDF2
+// hashes with HMAC-SHA-512. With weak on, new hashes take the least work each
+// algorithm allows.
 func hashers(fips, weak bool) (current hasher, accepted []verifier) {
-	a, p := owaspArgon2id, owaspPBKDF2
+	a, p := owaspArgon2id, owaspPBKDF2SHA512
 	if weak {
 		a = argon2id{memory: 8 * argon2idThreads, time: 1}
-		p = pbkdf2SHA256{iterations: 1}
+		p.iterations = 1
 	}
 	if fips {
-		return p, []verifier{p}
+		return p, []verifier{p, owaspPBKDF2SHA256}
 	}
-	return a, []verifier{a, bcryptVerifier{}, p}
+	return a, []verifier{a, bcryptVerifier{}, p, owaspPBKDF2SHA256}
 }

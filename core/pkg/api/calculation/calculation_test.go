@@ -249,37 +249,38 @@ var _ = Describe("Calculation", func() {
 			})
 		})
 
-		It("Should refuse an input that names its output and sets a name", func(
-			ctx SpecContext,
-		) {
-			out := createVirtual(ctx)
-			Expect(createInput(ctx, apicalculation.Input{
-				Calculation: calculation.Calculation{
-					Output:     out.Key(),
-					Expression: "return 2",
-				},
-				Name: "made",
-			})).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("calculations.0.name")),
-			))
+		It("Should give a made output its description", func(ctx SpecContext) {
+			res := MustSucceed(createInput(ctx, apicalculation.Input{
+				Calculation: calculation.Calculation{Expression: "return 2"},
+				Name:        "made_" + uuid.New().String()[:8],
+				Description: "Twice one",
+			}))
+			output := retrieveChannel(ctx, res.Calculations[0].Output)
+			Expect(output.Description).To(Equal("Twice one"))
 		})
 
-		It("Should refuse an input that names its output and sets a group", func(
-			ctx SpecContext,
-		) {
-			out := createVirtual(ctx)
-			Expect(createInput(ctx, apicalculation.Input{
-				Calculation: calculation.Calculation{
+		DescribeTable(
+			"Should refuse an input that names its output and sets a field of "+
+				"one to make",
+			func(ctx SpecContext, field string, in apicalculation.Input) {
+				out := createVirtual(ctx)
+				in.Calculation = calculation.Calculation{
 					Output:     out.Key(),
 					Expression: "return 2",
-				},
-				Group: new(uuid.New()),
-			})).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("calculations.0.group")),
-			))
-		})
+				}
+				Expect(createInput(ctx, in)).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("calculations.0."+field)),
+				))
+			},
+			Entry("name", "name", apicalculation.Input{Name: "made"}),
+			Entry("group", "group", apicalculation.Input{Group: new(uuid.New())}),
+			Entry(
+				"description",
+				"description",
+				apicalculation.Input{Description: "Twice one"},
+			),
+		)
 
 		It("Should refuse an input that names no output and no name", func(
 			ctx SpecContext,
@@ -289,6 +290,25 @@ var _ = Describe("Calculation", func() {
 			})).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("calculations.0.name")),
+			))
+		})
+
+		It("Should refuse a made output in a folder that does not exist at its "+
+			"position", func(ctx SpecContext) {
+			missing := uuid.New()
+			made := func(folder *group.Key) apicalculation.Input {
+				return apicalculation.Input{
+					Calculation: calculation.Calculation{Expression: "return 2"},
+					Name:        "made_" + uuid.New().String()[:8],
+					Group:       folder,
+				}
+			}
+			Expect(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+				Calculations: []apicalculation.Input{made(nil), made(&missing)},
+			})).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError("calculations.1.group: group "+missing.String()+
+					" does not exist: validation error"),
 			))
 		})
 	})
@@ -646,49 +666,6 @@ var _ = Describe("Calculation", func() {
 		}))
 		got := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(c)))
 		Expect(got.Calculations[0].Expression).To(Equal(expression))
-	})
-
-	It("Should refuse a dispatch whose base differs from the expression, with the "+
-		"expression", func(ctx SpecContext) {
-		u := createUser(ctx)
-		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
-		c := createCalculation(ctx, createVirtual(ctx))
-		Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
-			Key: c.Key,
-			Actions: []calculation.Action{calculation.NewSetExpressionAction(
-				calculation.SetExpressionPayload{
-					Expression: "return 4",
-					Base:       new("return 1"),
-				},
-			)},
-		})).Error().To(MatchError(
-			calculation.ExpressionChangedError{Key: c.Key, Expression: "return 2"},
-		))
-		got := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(c)))
-		Expect(got.Calculations[0].Expression).To(Equal("return 2"))
-	})
-
-	Describe("ErrorProvider", func() {
-		codec := errors.NewCodec(apicalculation.ErrorProvider())
-
-		It("Should send a changed expression with its key and expression", func() {
-			changed := calculation.ExpressionChangedError{
-				Key:        uuid.New(),
-				Expression: "return 2",
-			}
-			pld := codec.Encode(changed, false)
-			Expect(pld.Type).To(Equal("sy.calculation.expression_changed"))
-			Expect(codec.Decode(pld)).To(MatchError(changed))
-		})
-
-		It("Should return an error for a changed expression that does not decode",
-			func() {
-				Expect(codec.Decode(errors.Payload{
-					Type: "sy.calculation.expression_changed",
-					Data: "{",
-				})).To(MatchError(ContainSubstring("decode a changed expression")))
-			},
-		)
 	})
 
 	It("Should delete a calculation", func(ctx SpecContext) {

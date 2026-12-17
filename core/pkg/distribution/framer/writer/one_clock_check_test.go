@@ -81,7 +81,7 @@ var _ = Describe("One clock check", func() {
 		})
 		Expect(w.Write(frame.NewFromStorage(fr(secs(10, 11, 12, 13), 1, 2, 3, 4)))).
 			To(BeTrue())
-		<-db.writes.Outlet()
+		Eventually(db.writes.Outlet()).Should(Receive())
 		end, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(end).To(Equal(13*telem.SecondTS + 1))
@@ -262,18 +262,18 @@ var _ = Describe("One clock check", func() {
 			Frame:   frame.NewFromStorage(fr(secs(12, 11), 1, 2)),
 		}
 		var r writer.Response
-		Eventually(res.Outlet()).Should(Receive(&r))
+		Eventually(ctx, res.Outlet()).Should(Receive(&r))
 		Expect(r.Err).To(MatchError(ContainSubstring("index out of order")))
 		// The first error sticks, so the set authority does not run.
 		req.Inlet() <- writer.Request{
 			Command: writer.CommandSetAuthority,
 			Config:  writer.Config{Authorities: []control.Authority{0}},
 		}
-		Eventually(res.Outlet()).Should(Receive(&r))
+		Eventually(ctx, res.Outlet()).Should(Receive(&r))
 		Expect(r.Command).To(Equal(writer.CommandSetAuthority))
 		Expect(r.Err).To(MatchError(ContainSubstring("index out of order")))
 		req.Close()
-		Eventually(res.Outlet()).Should(BeClosed())
+		Eventually(ctx, res.Outlet()).Should(BeClosed())
 		written := MustSucceed(waiting.Write(ctx, fr(secs(20, 21), 1, 2)))
 		Expect(written.Get(data).Len()).To(Equal(int64(2)))
 	})

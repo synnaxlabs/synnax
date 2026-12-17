@@ -30,8 +30,7 @@ describe("rack children", () => {
     const bus = await client.can.buses.create({
       rack: r.key,
       name: uniqueName("can_bus"),
-      backend: "socketcan",
-      interface: "can0",
+      adapter: { backend: "socketcan", interface: "can0" },
       bitrate: 500000,
       listenOnly: false,
     });

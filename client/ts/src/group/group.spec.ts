@@ -15,7 +15,12 @@ import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import type { resource } from "@/resource";
-import { createTestClient, expectLive, newVirtualChannel } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  newVirtualChannel,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -195,6 +200,7 @@ describe("Group", () => {
       const handler = vi.fn();
       const stop = list.onChange(handler);
       expect((await list.retrieve()).records).toEqual([]);
+      await waitForStreamLive(client.connection);
       const child = await client.groups.create({
         name: "child",
         parent: group.resourceID(parent.key),
@@ -409,6 +415,11 @@ describe("Group", () => {
       expect(() =>
         client.groups.moveRequests([{ type: "label", key: id.create() }]),
       ).toThrow("a label cannot sit in a group");
+    });
+    it("should throw for a device of the legacy type", () => {
+      expect(() =>
+        client.groups.moveRequests([{ type: "device", key: id.create() }]),
+      ).toThrow("a device cannot sit in a group");
     });
   });
   describe("delete", () => {

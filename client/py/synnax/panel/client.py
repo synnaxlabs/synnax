@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_, user as user_
+from synnax.group import member as group_member
 from synnax.panel import actions_gen
 from synnax.panel.types_gen import (
     Cursor,
@@ -38,7 +39,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, renaming, and deleting panels on a Synnax
+    """Client for creating, retrieving, editing, and deleting panels on a Synnax
     Core. A panel is a tree of visualization tabs owned by a project.
     """
 
@@ -90,14 +91,38 @@ class Client:
             "/panel/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves panels into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the panels into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/panel/dispatch", keys, group)
+
     def rename(self, key: Key, name: str) -> None:
         """Rename a panel.
 
         :param key: The key of the panel to rename.
         :param name: The new name for the panel.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a panel, in order, in one transaction.
+
+        :param key: The key of the panel.
+        :param actions: The actions to apply, such as ``panel.insert_tabs`` and
+            ``panel.split_tab``.
+        :raises NotFoundError: If no panel has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/panel/dispatch", req, Empty)
 
     @overload

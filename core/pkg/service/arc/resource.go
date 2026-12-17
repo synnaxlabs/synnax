@@ -16,8 +16,8 @@ import (
 )
 
 // Resources returns the resource.Provider of Arcs.
-func (s *Service) Resources() *resource.TableProvider[Key, Arc] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Arc]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Arc] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Arc]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
@@ -29,7 +29,7 @@ func (s *Service) Resources() *resource.TableProvider[Key, Arc] {
 // DirectoryResources returns the resource.Provider of Arc directories.
 func (s *Service) DirectoryResources() *resource.TableProvider[
 	directory.Key,
-	directory.Directory,
+	*directory.Directory,
 ] {
 	return s.directories.Resources()
 }

@@ -123,7 +123,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		}
 		// A failed assertion skips the rest of a cleanup, so the streamer is stopped
 		// in its own cleanup. A leaked streamer blocks the relay from closing.
-		sCtx, cancel := signal.Isolated()
+		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 		DeferCleanup(cancel)
 		w := MustSucceed(dist.Framer.OpenWriter(
 			ctx,
@@ -1150,7 +1150,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				GinkgoHelper()
 				rm := c.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:          1 * telem.SecondTS,
@@ -1279,7 +1279,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1314,7 +1314,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1379,7 +1379,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1398,6 +1398,76 @@ var _ = Describe("Calculation", Ordered, func() {
 				Eventually(outlet.Outlet()).Should(Receive(&res))
 				Expect(
 					res.Frame.Get(calc.Key()).Series[0],
+				).To(MatchSeriesDataV[int64](2, 4))
+			},
+		)
+
+		It(
+			"Should keep a calculation that another request holds when a request "+
+				"that failed to start closes",
+			func(ctx SpecContext) {
+				healthyBase := createVirtual(ctx, telem.Int64T)
+				brokenBase := createVirtual(ctx, telem.Int64T)
+				healthy := createDouble(ctx, healthyBase)
+				broken := createDouble(ctx, brokenBase)
+				svc := MustSucceed(calculation.OpenService(
+					ctx,
+					calculation.ServiceConfig{
+						DB:           dist.DB,
+						Framer:       dist.Framer,
+						Writer:       writerSvc,
+						Channel:      channelSvc,
+						Calculation:  calcSvc,
+						ChannelGraph: channelGraph,
+						Compile: func(
+							compileCtx context.Context,
+							db *gorp.DB,
+							cfgs ...compiler.Config,
+						) (compiler.Module, error) {
+							mod, err := compiler.Compile(compileCtx, db, cfgs...)
+							if err == nil && cfgs[0].Channel.Key() == broken.Key() {
+								mod.WASM = []byte{1, 2, 3}
+							}
+							return mod, err
+						},
+					},
+				))
+				defer func() { Expect(svc.Close()).To(Succeed()) }()
+				stop := StartRun(svc.Run)
+				defer stop()
+				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:          telem.Now(),
+					Keys:           channel.Keys{healthyBase.Key()},
+					ControlSubject: testSubject,
+				}))
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        channel.Keys{healthy.Key()},
+					SendOpenAck: new(true),
+				}))
+				sCtx, cancel := signal.WithCancel(ctx)
+				defer cancel()
+				_, outlet := confluencetestutil.Attach(s, 1)
+				s.Flow(sCtx)
+				Eventually(outlet.Outlet()).Should(Receive())
+				held := svc.OpenRequestManager()
+				Expect(held.Set(ctx, channel.Keys{healthy.Key()})).To(Succeed())
+				defer func() { Expect(held.Close()).To(Succeed()) }()
+				moved := svc.OpenRequestManager()
+				Expect(moved.Set(ctx, channel.Keys{healthy.Key()})).To(Succeed())
+				Expect(moved.Set(ctx, channel.Keys{broken.Key()})).
+					To(MatchError(ContainSubstring("failed to open calculator")))
+				Expect(moved.Close()).To(Succeed())
+				Expect(
+					w.Write(frame.NewUnary(
+						healthyBase.Key(),
+						telem.NewSeriesV[int64](1, 2),
+					)),
+				).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(outlet.Outlet()).Should(Receive(&res))
+				Expect(
+					res.Frame.Get(healthy.Key()).Series[0],
 				).To(MatchSeriesDataV[int64](2, 4))
 			},
 		)
@@ -1820,7 +1890,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{held.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1896,7 +1966,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{held.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -2186,7 +2256,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				owner := statusOwner(ctx, calc)
 				DeferCleanup(statusSvc.Observe().OnChange(func(
 					_ context.Context,
-					r gorp.TxReader[status.Key, status.Status[any]],
+					r gorp.TxReader[status.Key, *status.Status[any]],
 				) {
 					mu.Lock()
 					defer mu.Unlock()
@@ -2559,7 +2629,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				ControlSubject: testSubject,
 			}))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
 				Keys:        keys,
@@ -2764,7 +2834,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					ControlSubject: testSubject,
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 				DeferCleanup(cancel)
 				streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
 					Keys:        channel.Keys{calc.Key()},

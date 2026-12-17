@@ -271,11 +271,12 @@ interface Space {
   rest: Map<Element, DOMMatrix>;
 }
 
-// toDrawing maps the coordinates of the parent of el to the coordinates of drawing.
+// toDrawing maps the coordinates of the parent of el to the coordinates of the parent
+// of drawing, in which the box starts at zero.
 const toDrawing = (el: Element, { drawing, rest }: Space): DOMMatrix => {
   const m = new DOMMatrix();
-  if (el === drawing) return m;
-  for (let a: Element | null = el.parentElement; a != null && a !== drawing;) {
+  const top = drawing.parentElement;
+  for (let a: Element | null = el.parentElement; a != null && a !== top;) {
     const t = rest.get(a);
     if (t != null) m.preMultiplySelf(t);
     a = a.parentElement;
@@ -631,7 +632,7 @@ export class Motion {
     box: dimensions.Dimensions,
   ) {
     const rest = new Map<Element, DOMMatrix>();
-    for (const el of drawing.querySelectorAll("[transform]"))
+    for (const el of [drawing, ...drawing.querySelectorAll("[transform]")])
       rest.set(el, transformOf(el));
     this.space = { drawing, box, rest };
   }

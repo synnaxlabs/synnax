@@ -31,19 +31,18 @@ export {
 export { color } from "@/color";
 export * from "@/connection";
 export { control } from "@/control";
-export { device } from "@/device";
 export { enumeration } from "@/enumeration";
 export {
   AccessDeniedError,
   AccountLinkedError,
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   ContiguityError,
   ControlError,
   DisconnectedError,
   ExpiredLicenseError,
   ExpiredTokenError,
-  ExpressionChangedError,
   InProgressError,
   InternalError,
   InvalidCredentialsError,
@@ -58,12 +57,15 @@ export {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordExistsError,
   PathError,
   PlanChangedError,
   ProviderLinkedError,
   QueryError,
+  RepeatedUsernameError,
   RouteError,
   SessionEndedError,
+  TooLargeError,
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,
@@ -108,6 +110,15 @@ export { udp } from "@/udp";
 export { user } from "@/user";
 export { view } from "@/view";
 export { websocket } from "@/websocket";
+export {
+  type CertificateProblem,
+  KeyExchangeRefused,
+  NoTLS,
+  RequiresTLS,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@synnaxlabs/freighter";
 export {
   type CrudeDataType,
   type CrudeDensity,

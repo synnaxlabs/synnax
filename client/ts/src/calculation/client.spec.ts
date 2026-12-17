@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, deep, id, TimeSpan, uuid } from "@synnaxlabs/x";
+import { DataType, id, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { calculation } from "@/calculation";
 import type { channel } from "@/channel";
-import { ExpressionChangedError, NotFoundError, PathError } from "@/index";
+import { NotFoundError, PathError, type Synnax } from "@/index";
 import { query } from "@/query";
 import {
   createChannelGroup,
@@ -21,6 +21,7 @@ import {
   failRequests,
   holdChanges,
   holdResponses,
+  isRetrieveOf,
   newVirtualChannel,
   requestsTo,
   spyOnSend,
@@ -60,6 +61,25 @@ const createReading = async (): Promise<{
   return { calc, source };
 };
 
+/**
+ * @returns a client that holds output and fails each read of it with "read failed". A
+ * fetch of a channel that another spec file changes can share the failed read, so the
+ * client drops the internal error that the fetch reports.
+ */
+const createFailingReader = async (output: channel.Key): Promise<Synnax> => {
+  const failed = new Error("read failed");
+  const reader = createTestClient({
+    onInternalError: (err) => {
+      if (err.cause !== failed) console.error(err);
+    },
+  });
+  await reader.connect();
+  await waitForCacheCurrent(reader);
+  await reader.channels.retrieve(output);
+  failRequests(reader, (target, req) => isRetrieveOf(target, req, [output]), failed);
+  return reader;
+};
+
 describe("calculation", () => {
   describe("create", () => {
     it("should create a calculation that writes a virtual channel", async () => {
@@ -96,6 +116,17 @@ describe("calculation", () => {
         includePath: true,
       });
       expect(output.path).toEqual(`${folder.name}.${name}`);
+    });
+
+    it("should give the output it makes a description", async () => {
+      const c = await client.calculations.create({
+        name: id.create(),
+        description: "Twice one",
+        expression: "return 2",
+      });
+      expect((await client.channels.retrieve(c.output)).description).toEqual(
+        "Twice one",
+      );
     });
 
     it("should create several calculations in one request", async () => {
@@ -180,7 +211,7 @@ describe("calculation", () => {
   });
 
   describe("dispatch", () => {
-    it("should set the expression with no base", async () => {
+    it("should set the expression", async () => {
       const c = await createCalculation();
       await client.calculations.dispatch(
         c.key,
@@ -218,43 +249,11 @@ describe("calculation", () => {
       await sent;
     });
 
-    it("should set the expression from the stored expression", async () => {
+    it("should keep the expression of the last set", async () => {
       const c = await createCalculation();
-      await client.calculations.dispatch(
-        c.key,
-        calculation.setExpression({ expression: "return 2", base: "return 1" }),
-      );
-      expect((await storedOf(c)).expression).toEqual("return 2");
-    });
-
-    it("should refuse a base that differs from the stored expression, with the stored expression", async () => {
-      const c = await createCalculation();
-      await client.calculations.dispatch(
-        c.key,
-        calculation.setExpression({ expression: "return 2" }),
-      );
-      const err = await client.calculations
-        .dispatch(
-          c.key,
-          calculation.setExpression({ expression: "return 3", base: "return 1" }),
-        )
-        .catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(ExpressionChangedError);
-      expect(err).toMatchObject({ key: c.key, expression: "return 2" });
-      expect((await storedOf(c)).expression).toEqual("return 2");
-      await expect
-        .poll(() => client.calculations.watch({ key: c.key }).getCached())
-        .toMatchObject({ expression: "return 2" });
-    });
-
-    it("should set the expression from a base with setExpression", async () => {
-      const c = await createCalculation();
-      await client.calculations.setExpression(c.key, "return 2", "return 1");
-      expect((await storedOf(c)).expression).toEqual("return 2");
-      await expect(
-        client.calculations.setExpression(c.key, "return 3", "return 1"),
-      ).rejects.toThrow(ExpressionChangedError);
-      expect((await storedOf(c)).expression).toEqual("return 2");
+      await client.calculations.setExpression(c.key, "return 2");
+      await createTestClient().calculations.setExpression(c.key, "return 3");
+      expect((await storedOf(c)).expression).toEqual("return 3");
     });
 
     it("should set the operations", async () => {
@@ -289,6 +288,39 @@ describe("calculation", () => {
       await expect.poll(() => live.getCached()).toEqual(stored);
     });
 
+    it.each([undefined, null])(
+      "should show the primary that the Core picks in both sessions after a set to %s",
+      async (value) => {
+        const first = await newVirtualChannel(client);
+        const second = await newVirtualChannel(client);
+        const c = await client.calculations.create({
+          name: id.create(),
+          expression: `return ${first.name} + ${second.name}`,
+        });
+        const watcher = createTestClient();
+        await watcher.connect();
+        await waitForStreamLive(watcher.connection);
+        await watcher.calculations.retrieve({ key: c.key });
+        const local = client.calculations.watch({ key: c.key });
+        const remote = watcher.calculations.watch({ key: c.key });
+        const setPrimary = async (
+          primary: channel.Key | null | undefined,
+          expected: channel.Key,
+        ): Promise<void> => {
+          await client.calculations.dispatch(
+            c.key,
+            calculation.set({ path: ["primary"], value: primary }),
+          );
+          expect(expectLive(local.getCached()).primary).toBe(expected);
+          await expect
+            .poll(() => expectLive(remote.getCached()).primary)
+            .toBe(expected);
+        };
+        await setPrimary(second.key, second.key);
+        await setPrimary(value, first.key);
+      },
+    );
+
     it("should apply the reads that the Core sets on the stream after an expression edit", async () => {
       const { calc, source } = await createReading();
       const next = await newVirtualChannel(client);
@@ -322,7 +354,7 @@ describe("calculation", () => {
   });
 
   describe("cached output", () => {
-    it("should cache the new expression and data type of the output before the echo", async () => {
+    it("should cache the new data type of the output before the echo", async () => {
       const streamed = createTestClient();
       const changes = holdChanges(streamed);
       await streamed.connect();
@@ -332,7 +364,6 @@ describe("calculation", () => {
       changes.engage();
       await streamed.calculations.setExpression(c.key, "return 1.5");
       const cached = await streamed.channels.retrieve(c.output);
-      expect(cached.expression).toEqual("return 1.5");
       expect(cached.dataType).toEqual(DataType.FLOAT64);
     });
 
@@ -341,25 +372,17 @@ describe("calculation", () => {
       const c = await createCalculation();
       const send = spyOnSend(fresh);
       await fresh.calculations.setExpression(c.key, "return 2");
-      expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(
-        expect.objectContaining(query.keysRequest([c.output])),
-      );
+      expect(
+        send.mock.calls.filter(([target, req]) =>
+          isRetrieveOf(target, req, [c.output]),
+        ),
+      ).toEqual([]);
       expect((await storedOf(c)).expression).toEqual("return 2");
     });
 
     it("should throw the error of the read of the output after the Core sets the expression", async () => {
-      const reader = createTestClient();
       const c = await createCalculation();
-      await reader.connect();
-      await waitForCacheCurrent(reader);
-      await reader.channels.retrieve(c.output);
-      failRequests(
-        reader,
-        (target, req) =>
-          target === "/channel/retrieve" &&
-          deep.equal(req, query.keysRequest([c.output])),
-        new Error("read failed"),
-      );
+      const reader = await createFailingReader(c.output);
       await expect(
         reader.calculations.setExpression(c.key, "return 2"),
       ).rejects.toThrow("read failed");
@@ -392,24 +415,16 @@ describe("calculation", () => {
       const output = await newVirtualChannel(client);
       const send = spyOnSend(fresh);
       await fresh.calculations.create({ output: output.key, expression: "return 1" });
-      expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(
-        expect.objectContaining(query.keysRequest([output.key])),
-      );
+      expect(
+        send.mock.calls.filter(([target, req]) =>
+          isRetrieveOf(target, req, [output.key]),
+        ),
+      ).toEqual([]);
     });
 
     it("should throw the error of the read of the output after the Core creates the calculation", async () => {
-      const reader = createTestClient();
       const output = await newVirtualChannel(client);
-      await reader.connect();
-      await waitForCacheCurrent(reader);
-      await reader.channels.retrieve(output.key);
-      failRequests(
-        reader,
-        (target, req) =>
-          target === "/channel/retrieve" &&
-          deep.equal(req, query.keysRequest([output.key])),
-        new Error("read failed"),
-      );
+      const reader = await createFailingReader(output.key);
       const input = { output: output.key, expression: "return 1" };
       await expect(reader.calculations.create(input)).rejects.toThrow("read failed");
       expect(
@@ -438,18 +453,8 @@ describe("calculation", () => {
     });
 
     it("should throw the error of the read of the output after the Core deletes the calculation", async () => {
-      const reader = createTestClient();
       const c = await createCalculation();
-      await reader.connect();
-      await waitForCacheCurrent(reader);
-      await reader.channels.retrieve(c.output);
-      failRequests(
-        reader,
-        (target, req) =>
-          target === "/channel/retrieve" &&
-          deep.equal(req, query.keysRequest([c.output])),
-        new Error("read failed"),
-      );
+      const reader = await createFailingReader(c.output);
       await expect(reader.calculations.delete(c.key)).rejects.toThrow("read failed");
       expect(
         await createTestClient().calculations.retrieve({ output: c.output }),

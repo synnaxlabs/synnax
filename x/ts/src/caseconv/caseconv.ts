@@ -83,7 +83,8 @@ export const preserveKeys = <T extends z.ZodType>(schema: T): T => {
  * Marks a Zod schema so camelToSnake writes each array value it parses through encode,
  * as a color tuple is written as a hex string. snakeToCamel and snakeToCamelPath parse
  * the encoded value back through the schema, which must accept the encoded form. The
- * mark carries through optional, nullable, and default wrappers.
+ * mark carries through optional, nullable, and default wrappers, and through the input
+ * of a pipe, such as the one that zod.nullToUndefined builds.
  */
 export const encodeWith = <T extends z.ZodType>(
   schema: T,
@@ -100,16 +101,17 @@ const getEncoder = (
   const s = schema as ZodSchema;
   const encode = s[ENCODE_SYMBOL];
   if (encode != null) return encode as (value: unknown) => unknown;
-  const inner = s._zod?.def?.innerType;
-  return inner == null ? undefined : getEncoder(inner);
+  const def = s._zod?.def;
+  if (def?.innerType != null) return getEncoder(def.innerType);
+  return def?.type === "pipe" ? getEncoder(def.in) : undefined;
 };
 
 const hasPreserveKeysMarker = (schema: unknown): boolean =>
   schema != null && typeof schema === "object" && PRESERVE_KEYS_SYMBOL in schema;
 
 /**
- * Extracts the value schema from a Zod record schema, traversing wrappers
- * (optional, nullable, default, pipe) and unions to find the inner record.
+ * Extracts the value schema from a Zod record schema, traversing wrappers (optional,
+ * nullable, default, pipe) and unions to find the inner record.
  */
 const getRecordValueSchema = (
   schema: z.ZodType | z.core.SomeType | undefined,
@@ -280,8 +282,7 @@ const createConverter = (
         if (!isPreservedType(v)) return converter(v, elemOpt);
       } else if (Array.isArray(v)) {
         if (encode != null) return encode(v);
-        const temp: record.Unknown = converter({ key: v }, elemOpt);
-        return temp.key;
+        return mapArray(v, { schema: getArrayElementSchema(elemOpt.schema) });
       }
       return v;
     });
@@ -314,12 +315,10 @@ const createConverter = (
         } else if (Array.isArray(value)) {
           const encode = encoderOf(valueSchema);
           if (encode != null) value = encode(value);
-          else {
-            const elemOpt: Options = { schema: getArrayElementSchema(valueSchema) };
-            value = (value as unknown[]).map((v) =>
-              isValidObject(v) && !isPreservedType(v) ? converter(v, elemOpt) : v,
-            );
-          }
+          else
+            value = mapArray(value as unknown[], {
+              schema: getArrayElementSchema(valueSchema),
+            });
         }
         res[key] = value;
       }

@@ -7,14 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, ni, type Synnax } from "@synnaxlabs/client";
+import { ni, type Synnax } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { id, uuid } from "@synnaxlabs/x";
+import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { waitFor } from "@testing-library/react";
 import type { FC } from "react";
 
-import { Device } from "@/feature/ni/device";
 import type { Task } from "@/platform/task";
 import {
   awaitEditableForm,
@@ -23,59 +21,24 @@ import {
   type RenderTaskFormTabResult,
 } from "@/platform/task/testutil";
 
-type New = device.New<typeof Device.SCHEMAS.properties, typeof Device.SCHEMAS.make>;
-
-export interface CreateNIDeviceOptions extends Partial<Omit<New, "properties">> {
-  properties?: Partial<Device.Properties>;
-}
-
 /**
  * Creates a configured NI device on the live Core, on a new rack unless the options
  * name one. The device gets a unique identifier so channels created from it never
- * collide across runs.
+ * collide across runs. It has no hardware unless the options give it.
  */
 export const createNIDevice = async (
   client: Synnax,
-  { properties, rack, ...overrides }: CreateNIDeviceOptions = {},
-): Promise<Device.Device> => {
-  const rackKey =
-    rack ?? (await client.racks.create({ name: uniqueName("ni_rack") })).key;
-  const dev = await client.devices.create(
-    {
-      key: uuid.create(),
-      name: uniqueName("ni_dev"),
-      rack: rackKey,
-      location: "Dev1",
-      make: Device.MAKE,
-      model: "TEST-MODEL",
-      configured: true,
-      properties: { ...Device.ZERO_PROPERTIES, identifier: id.create(), ...properties },
-      ...overrides,
-    },
-    Device.SCHEMAS,
+  { rack, hardware, ...overrides }: Partial<ni.device.New> = {},
+): Promise<ni.device.Device> =>
+  await createTypedNIDevice(
+    client,
+    rack ?? (await client.racks.create({ name: uniqueName("ni_rack") })).key,
+    { hardware, ...overrides },
   );
-  // Task forms read the typed NI device, so one with the same key must exist.
-  await client.ni.devices.create({
-    key: dev.key,
-    rack: dev.rack,
-    name: dev.name,
-    resourceName: id.create(),
-    model: dev.model,
-    alias: dev.location,
-    identifier: dev.properties.identifier,
-    hardware: dev.properties.hardware,
-  });
-  // Core metadata is eventually consistent; wait until the device is retrievable so
-  // task configuration flows see it.
-  await waitFor(async () => {
-    await client.devices.retrieve({ key: dev.key, schemas: Device.SCHEMAS });
-  });
-  return dev;
-};
 
 /**
- * Creates a typed NI device with no legacy row, as the NI scan does. It is configured
- * unless the overrides clear its identifier.
+ * Creates an NI device with hardware, as the NI scan does. It is configured unless the
+ * overrides clear its identifier.
  */
 export const createTypedNIDevice = async (
   client: Synnax,

@@ -65,9 +65,10 @@ run when it found one. The removal cancels the run, so it can show as cancelled.
    rerun, never a dequeue. Once the queue removed it, for a flake or an outage, put the
    line `<!-- agent:rerun -->` in your last message. Never rerun the merge group run of
    a removed pull request: it cannot put the pull request back, and a rerun of an old
-   head can cancel a newer run. The workflow then turns auto-merge on again for a
-   `review/bot` pull request that is not a draft, not `review/human`, not labeled
-   `hold`, and not in a stack, and GitHub queues it when the checks of its head pass.
+   head can cancel a newer run. The workflow then turns auto-merge on again for a pull
+   request that is not a draft, not labeled `hold`, and not in a stack, when it is
+   `review/bot` and not `review/human`, or when the bot opened it as `review/human` and
+   a maintainer approved its head. GitHub queues it when the checks of its head pass.
    For any other pull request, also name the flake in your last message so a person can
    queue it again. Never remove a `hold` label: a person put it there, and only a person
    removes it. For a break on the base branch, follow the base branch case of section 2.

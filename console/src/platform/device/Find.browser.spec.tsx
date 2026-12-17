@@ -11,13 +11,13 @@ import type { rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/platform/device";
 import {
+  ADAPTER,
   createRunningRack,
   createTestDevice,
   createWarningScanner,
@@ -42,7 +42,7 @@ const createFound = (
 });
 
 const createHardware = (found: Device.Found[] = []): Device.Hardware => ({
-  key: uniqueName("integration"),
+  key: "ethercat",
   name: "Test",
   title: "Test hardware",
   description: "",
@@ -51,15 +51,7 @@ const createHardware = (found: Device.Found[] = []): Device.Hardware => ({
   scanType: uniqueName("scan"),
   location: { shape: "plain" },
   checks: [],
-  Configure: Device.createConfigure({
-    icon: <Icon.Device />,
-    adapter: Device.createLegacyAdapter({
-      make: "acme",
-      zeroProperties: {},
-      schemas: { properties: record.unknownZ() },
-      suggestIdentifiers: () => [],
-    }),
-  }),
+  Configure: Device.createConfigure({ icon: <Icon.Device />, adapter: ADAPTER }),
   ListFound: ({ children }) => children(found),
 });
 
@@ -68,15 +60,15 @@ describe("Device.useFindModal", () => {
     const found: Device.Found[] = [];
     const hardware = createHardware(found);
     const rack = await createRunningRack(client, hardware.key);
-    const dev = await createTestDevice(client, {
-      make: hardware.make,
-      configured: false,
-      rack: rack.key,
-    });
+    const dev = await createTestDevice(client, { configured: false, rack: rack.key });
     found.push(createFound(rack.key, { key: dev.key, name: dev.name }));
-    const { result } = await renderModalOpener(Device.useFindModal, [{ hardware }], {
-      client,
-    });
+    const { result } = await renderModalOpener(
+      Device.useFindModal,
+      [{ hardware, rack: rack.key }],
+      {
+        client,
+      },
+    );
     await screen.findByText(dev.name);
     fireEvent.click(findButton("Configure"));
     expect(await screen.findByLabelText("Identifier *")).toHaveProperty(
@@ -93,8 +85,10 @@ describe("Device.useFindModal", () => {
   it("should show a warning from the scanner", async () => {
     // The Core creates only the task types it knows.
     const hardware = { ...createHardware(), scanType: "ethercat_scan" };
-    await createWarningScanner(client, hardware);
-    await renderModalOpener(Device.useFindModal, [{ hardware }], { client });
+    const scanner = await createWarningScanner(client, hardware);
+    await renderModalOpener(Device.useFindModal, [{ hardware, rack: scanner.rack }], {
+      client,
+    });
     expect(await screen.findByText("Failed to scan for devices")).toBeTruthy();
     expect(screen.getByText("Cannot open en1 for raw Ethernet access.")).toBeTruthy();
   });
@@ -106,7 +100,9 @@ describe("Device.useFindModal", () => {
       ScanAction: ({ scanner }) => <span>{`Fix ${scanner.name}`}</span>,
     };
     const scanner = await createWarningScanner(client, hardware);
-    await renderModalOpener(Device.useFindModal, [{ hardware }], { client });
+    await renderModalOpener(Device.useFindModal, [{ hardware, rack: scanner.rack }], {
+      client,
+    });
     expect(await screen.findByText(`Fix ${scanner.name}`)).toBeTruthy();
   });
 
@@ -118,7 +114,9 @@ describe("Device.useFindModal", () => {
     };
     const rack = await createRunningRack(client, hardware.key);
     found.push(createFound(rack.key, { model: "raw_model" }));
-    await renderModalOpener(Device.useFindModal, [{ hardware }], { client });
+    await renderModalOpener(Device.useFindModal, [{ hardware, rack: rack.key }], {
+      client,
+    });
     expect(await screen.findByText("Module")).toBeTruthy();
     expect(screen.queryByText("raw_model")).toBeNull();
   });
@@ -133,7 +131,7 @@ describe("Device.useFindModal", () => {
       internal: true,
     });
     // A client that did not create the scanner caches it only through the modal.
-    await renderModalOpener(Device.useFindModal, [{ hardware }], {
+    await renderModalOpener(Device.useFindModal, [{ hardware, rack: rack.key }], {
       client: createTestClient(),
     });
     await screen.findByText("Scanning is off on this Driver");
@@ -161,7 +159,9 @@ describe("Device.useFindModal", () => {
         ),
         ...Array.from({ length: disconnected }, () => createFound(rack.key)),
       );
-      await renderModalOpener(Device.useFindModal, [{ hardware }], { client });
+      await renderModalOpener(Device.useFindModal, [{ hardware, rack: rack.key }], {
+        client,
+      });
       await screen.findByText(devices[0].name);
       await scan(scanner);
       return scanner;
@@ -197,6 +197,17 @@ describe("Device.useFindModal", () => {
       expect(screen.getByText("No Test devices connected.")).toBeTruthy();
     });
 
+    it("should show code in the description of a failed scan as code", async () => {
+      const scanner = await renderScan(1, 0);
+      await screen.findByText("Scan complete");
+      await scan(scanner, {
+        variant: "error",
+        message: "Failed to scan",
+        description: "Run `nmcli` to check the network.",
+      });
+      expect((await screen.findByText("nmcli")).tagName).toBe("CODE");
+    });
+
     it("should clear the result of a scan when a later scan fails", async () => {
       const scanner = await renderScan(1, 0);
       await screen.findByText("Scan complete");
@@ -222,7 +233,9 @@ describe("Device.useFindModal", () => {
     const tenth = create("eth0.Slot 10", false);
     const first = create("eth0.Slot 1", true);
     const second = create("eth0.Slot 2", false);
-    await renderModalOpener(Device.useFindModal, [{ hardware }], { client });
+    await renderModalOpener(Device.useFindModal, [{ hardware, rack: rack.key }], {
+      client,
+    });
     await screen.findByText(tenth.name);
     const names = [first, second, tenth].map(({ name }) => name);
     const shown = screen
@@ -237,16 +250,20 @@ describe("Device.useFindModal", () => {
     const rack = await createRunningRack(client, hardware.key);
     const dev = createFound(rack.key, { location: "Ethernet 5, slot 3" });
     found.push(dev);
-    await renderModalOpener(Device.useFindModal, [{ hardware }], { client });
+    await renderModalOpener(Device.useFindModal, [{ hardware, rack: rack.key }], {
+      client,
+    });
     await screen.findByText(dev.name);
     expect(treatment(screen.getByText("Ethernet 5, slot 3"))).toBe("prose");
   });
 
-  it("should say the integration is off when a running Driver does not have it", async () => {
+  it("should say that the rack does not have the integration", async () => {
     const hardware = createHardware();
-    await createRunningRack(client, uniqueName("integration"));
-    await renderModalOpener(Device.useFindModal, [{ hardware }], { client });
-    await screen.findByText("Your Driver is running, but Test is off");
+    const rack = await createRunningRack(client, "opc");
+    await renderModalOpener(Device.useFindModal, [{ hardware, rack: rack.key }], {
+      client,
+    });
+    await screen.findByText(`${rack.name} does not have Test enabled`);
   });
 });
 

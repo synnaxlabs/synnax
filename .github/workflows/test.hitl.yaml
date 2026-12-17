@@ -299,8 +299,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      checks: read
+      contents: read
     timeout-minutes: 10
     steps:
+      # The post goes out without the job names when this fails, and goes out even when
+      # the check for an earlier post fails.
+      - name: Check out the scripts
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
       - name: Check for a post earlier today
         id: posted
         env:
@@ -312,7 +323,8 @@ jobs:
             --created ">=$(date -u +%F)" --json databaseId --jq '.[].databaseId')
           for id in $ids; do
             if [ "$id" = "$GITHUB_RUN_ID" ]; then continue; fi
-            step=$(gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs" \
+            step=$(.github/scripts/gh_api.sh --paginate \
+              "repos/$GH_REPO/actions/runs/$id/jobs" \
               --jq '.jobs[] | select(.name == "Notify Slack") | .steps[] |
                 select(.name == "Post the failure to Slack" and
                 .conclusion == "success")')
@@ -320,15 +332,17 @@ jobs:
           done
           echo "posted=$posted" >> "$GITHUB_OUTPUT"
       - name: Post the failure to Slack
-        if: steps.posted.outputs.posted != 'true'
+        if: ${{ !cancelled() && steps.posted.outputs.posted != 'true' }}
         env:
+          GH_TOKEN: ${{ github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
           HOLDERS: ${{ needs.test.outputs.holders }}
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
         run: |
-          text="HITL tests failed: $RUN_URL"
+          jobs=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || true
+          text="HITL tests failed: $RUN_URL"$'\n'"$jobs"
           if [ -n "$HOLDERS" ]; then
             text="HITL tests did not run. The hardware is in use by: $HOLDERS. $RUN_URL"
           fi

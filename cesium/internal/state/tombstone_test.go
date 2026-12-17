@@ -344,9 +344,9 @@ var _ = Describe("Tombstone", func() {
 	})
 
 	It("Should release a delete that claims no key once the state stops", func() {
-		run(s)
+		stop := run(s)
 		d := MustSucceed(s.BeginDelete([]uint32{7}, s.Drops(), 0, 100))
-		Expect(s.Close()).To(Succeed())
+		stop()
 		Expect(d.Release()).To(Succeed())
 	})
 
@@ -456,7 +456,7 @@ var _ = Describe("Tombstone", func() {
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			// The writer writes against the stamp of clock 5 at 40.
 			backfill := commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))
-			Expect(w.Commit(backfill)).To(SatisfyAll(
+			Expect(w.Commit(nil, backfill)).Error().To(SatisfyAll(
 				held(
 					6,
 					telem.TimeRange{Start: 35, End: 45},
@@ -466,7 +466,7 @@ var _ = Describe("Tombstone", func() {
 				MatchError(ContainSubstring("reaches the claim of a delete from 35")),
 			))
 			Expect(d.Release()).To(Succeed())
-			Expect(w.Commit(backfill)).To(Succeed())
+			Expect(w.Commit(nil, backfill)).Error().To(Succeed())
 		},
 	)
 
@@ -481,7 +481,9 @@ var _ = Describe("Tombstone", func() {
 		}))
 		seg, ok := MustSucceed2(w.Held(6))
 		Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
-		Expect(w.Commit(commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4)))).
+		Expect(
+			w.Commit(nil, commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))),
+		).Error().
 			To(Succeed())
 		Expect(d.Release()).To(Succeed())
 	})
@@ -491,9 +493,12 @@ var _ = Describe("Tombstone", func() {
 			W   *state.Writer
 			Err error
 		}
-		var d *state.Delete
+		var (
+			d    *state.Delete
+			stop func()
+		)
 		BeforeEach(func() {
-			run(s)
+			stop = run(s)
 			d = MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 100, 200))
 		})
 
@@ -566,7 +571,7 @@ var _ = Describe("Tombstone", func() {
 		It("Should end the wait when the state closes", func() {
 			ch := open(context.Background(), 150, true)
 			Consistently(ch, 50*time.Millisecond).ShouldNot(Receive())
-			Expect(s.Close()).To(Succeed())
+			stop()
 			Eventually(ch).Should(Receive(HaveField(
 				"Err",
 				MatchError(ContainSubstring("state is closed")),
@@ -577,7 +582,10 @@ var _ = Describe("Tombstone", func() {
 	Describe("A delete of a key with another delete in flight", func() {
 		// seq is the sequence of the last entry that the spec made durable. The log of
 		// the spec keeps each entry until the spec applies it.
-		var seq uint64
+		var (
+			seq  uint64
+			stop func()
+		)
 		// clockCut returns a cut of segment 2 of clock 5 in sample() at sample index i,
 		// whose stamps are 10, 20, and 30 at offsets 0, 8, and 16, with stamp.
 		clockCut := func(i uint32, stamp int64) *log.Cut {
@@ -622,7 +630,7 @@ var _ = Describe("Tombstone", func() {
 		}
 		BeforeEach(func() {
 			seq = sample().Sequence
-			run(s)
+			stop = run(s)
 		})
 
 		It("Should begin once the other delete ends, from the durable view that it "+
@@ -760,7 +768,7 @@ var _ = Describe("Tombstone", func() {
 				Consistently(begun).
 					WithTimeout(200 * time.Millisecond).
 					ShouldNot(BeClosed())
-				Expect(s.Close()).To(Succeed())
+				stop()
 				Eventually(begun).Should(BeClosed())
 			})
 	})
@@ -780,7 +788,7 @@ var _ = Describe("Tombstone", func() {
 			seg, ok := MustSucceed2(w.Held(6))
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			c := commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))
-			Expect(w.Commit(c)).To(Succeed())
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
 			seal := MustSucceed(w.Seal(6))
 			Expect(a.durable([]log.Record{
 				&log.Tombstone{Key: 6, Start: 0, End: 35},
@@ -876,6 +884,15 @@ var _ = Describe("Tombstone", func() {
 			Expect(a.seals()).To(HaveExactElements(seal))
 		})
 
+		It("Should not go to the log at a switch while its key has a live delete "+
+			"intent", func() {
+			sealRefused()
+			Expect(s.Durable(10, []log.Record{&log.Intent{Key: 6}})).To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(BeEmpty())
+		})
+
 		It("Should go to the log at once when a delete emptied its segment while a "+
 			"writer held it, and wait for the next log when the log refuses it again",
 			func() {
@@ -903,6 +920,24 @@ var _ = Describe("Tombstone", func() {
 				Eventually(a.switched).Should(HaveLen(1))
 				Expect(a.seals()).To(HaveExactElements(seal, seal))
 			})
+
+		It("Should not go back to the log at once, nor at a switch, when a Tombstone "+
+			"emptied its segment and its key now has a live delete intent", func() {
+			a = &appended{}
+			s = MustSucceed(state.Open(config(a), sample()))
+			run(s)
+			Expect(s.Durable(10, []log.Record{
+				&log.Tombstone{Key: 6, Start: 0, End: 100},
+			})).To(Succeed())
+			seal := log.Seal{Segment: 3, Length: 12, TailCRC: 3}
+			Eventually(a.seals).Should(Equal([]log.Seal{seal}))
+			Expect(s.Durable(11, []log.Record{&log.Intent{Key: 6}})).To(Succeed())
+			Expect(s.Refused([]log.Record{&seal}, errors.New("log file is full"))).
+				To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(HaveExactElements(seal))
+		})
 
 		It("Should go to the log once, in the first entry of the next log", func() {
 			seal := sealRefused()
@@ -959,7 +994,9 @@ var _ = Describe("Tombstone", func() {
 		Expect(a.durable([]log.Record{
 			&log.Tombstone{Key: 6, Start: 0, End: 35},
 		})).To(Succeed())
-		Expect(w.Commit(commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4)))).
+		Expect(
+			w.Commit(nil, commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))),
+		).Error().
 			To(Succeed())
 		Expect(w.SealEmpty()).To(BeEmpty())
 		_, held = MustSucceed2(w.Held(6))

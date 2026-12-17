@@ -12,14 +12,17 @@ package testutil
 import (
 	"context"
 	"maps"
+	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -61,21 +64,6 @@ func BindCreate[RQ freighter.Payload, RS interface {
 	return s.handler
 }
 
-// BindCreateRetrievable binds apply and replay with bind.CreateRetrievable and returns
-// the bound handler.
-func BindCreateRetrievable[RQ freighter.Payload, RS interface {
-	freighter.Payload
-	bind.Returns
-}, K gorp.Key](
-	binder *bind.Service,
-	apply func(context.Context, gorp.Tx, bind.Retrievable, RQ) (RS, error),
-	replay bind.Replay[RS, K],
-) freighter.UnaryHandler[RQ, RS] {
-	s := &handlerServer[RQ, RS]{}
-	bind.CreateRetrievable(binder, s, apply, replay)
-	return s.handler
-}
-
 // KeyedCtx returns ctx with key as the idempotency key of the request, quoted as
 // clients send it.
 func KeyedCtx(ctx freighter.Context, key string) freighter.Context {
@@ -84,4 +72,27 @@ func KeyedCtx(ctx freighter.Context, key string) freighter.Context {
 	params[idempotency.Header] = `"` + key + `"`
 	ctx.Params = params
 	return ctx
+}
+
+// ItFailsMissingReplay adds the spec that a replay of a record whose entries no longer
+// exist fails with query.ErrNotFound. It reads db and svc in the spec, so the suite
+// setup can assign them later.
+func ItFailsMissingReplay[
+	RS freighter.Payload,
+	S interface {
+		Replay() bind.Replay[RS, uuid.UUID]
+	},
+](db **gorp.DB, svc *S) {
+	ginkgo.GinkgoHelper()
+	ginkgo.It(
+		"Should fail a replay of a record that no longer exists",
+		func(ctx ginkgo.SpecContext) {
+			tx := testutil.DeferClose((*db).OpenTx())
+			gomega.Expect((*svc).Replay().Retrieve(
+				ctx,
+				tx,
+				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
+			)).Error().To(gomega.MatchError(query.ErrNotFound))
+		},
+	)
 }

@@ -115,7 +115,7 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 	)
 	BeforeEach(func(ctx SpecContext) {
 		p = newPark(idxA)
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"db",
 			cesium.WithFS(parkFS{FS: xfs.NewMem(), park: p}),
@@ -188,14 +188,14 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 				}),
 			}
 			var failed writer.Response
-			Eventually(responses.Outlet()).Should(Receive(&failed))
+			Eventually(ctx, responses.Outlet()).Should(Receive(&failed))
 			Expect(failed.Err).To(MatchError(validate.ErrValidation))
 			requests.Inlet() <- writer.Request{
 				Command: writer.CommandSetAuthority,
 				Config:  writer.Config{Authorities: []control.Authority{200}},
 			}
 			var set writer.Response
-			Eventually(responses.Outlet()).Should(Receive(&set))
+			Eventually(ctx, responses.Outlet()).Should(Receive(&set))
 			Expect(set.Command).To(Equal(writer.CommandSetAuthority))
 			Expect(set.Err).To(MatchError(failed.Err))
 		})
@@ -245,7 +245,7 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 		}()
 		// The ender ends the domain of idxA before the domain of idxB, and waits in the
 		// file system as it finishes the domain of idxA.
-		Eventually(p.entered).Should(Receive())
+		Eventually(ctx, p.entered).Should(Receive())
 		Expect(taker.SetAuthority(writer.Config{
 			Authorities: []control.Authority{255},
 		})).To(Succeed())
@@ -254,7 +254,7 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			telem.NewSeriesSecondsTSV(13, 14, 15),
 		))).To(BeTrue())
 		p.release()
-		Eventually(ended).Should(Receive(BeFalse()))
+		Expect(receive(ctx, ended)).To(BeFalse())
 		_, authorized := MustSucceed2(taker.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(taker.Close()).To(Succeed())

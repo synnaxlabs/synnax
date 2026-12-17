@@ -61,6 +61,7 @@ var _ = Describe("Routes", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
+		StartRun(layer.Arc.Run)
 		var svc *apiimpact.Service
 		svc, binder = openRoutes(db, layer)
 		plan = planOf(svc.PlanHandler(binder))
@@ -230,6 +231,7 @@ var _ = Describe("Routes", Ordered, func() {
 			Tree:     tr,
 			Channel:  layer.Channel,
 			Resource: layer.Resource,
+			ImEx:     layer.ImEx,
 		}))
 		planned := make(chan error, 1)
 		armed.Store(true)

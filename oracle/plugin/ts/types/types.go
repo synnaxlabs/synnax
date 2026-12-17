@@ -80,6 +80,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	patched := collectPatched(req.Resolutions)
 
 	if err = c.structs.ForEach(
 		func(outputPath string, structs []resolution.Type) error {
@@ -88,7 +89,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 				enums:    fileEnums(structs, outputPath, c.enums, req),
 				typeDefs: take(c.typeDefs, outputPath),
 				unions:   take(c.unions, outputPath),
-			}, req)
+			}, patched, req)
 		},
 	); err != nil {
 		return nil, err
@@ -99,7 +100,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			enums:    fileEnums(unions, outputPath, c.enums, req),
 			typeDefs: take(c.typeDefs, outputPath),
 			unions:   unions,
-		}, req)
+		}, patched, req)
 	}); err != nil {
 		return nil, err
 	}
@@ -108,7 +109,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		return p.appendFile(resp, outputPath, enums[0], fileTypes{
 			enums:    enums,
 			typeDefs: take(c.typeDefs, outputPath),
-		}, req)
+		}, patched, req)
 	}); err != nil {
 		return nil, err
 	}
@@ -119,7 +120,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return p.appendFile(resp, outputPath, typeDefs[0], fileTypes{
 				enums:    enums,
 				typeDefs: typeDefs,
-			}, req)
+			}, patched, req)
 		},
 	); err != nil {
 		return nil, err
@@ -208,6 +209,7 @@ func (p *Plugin) appendFile(
 	outputPath string,
 	first resolution.Type,
 	types fileTypes,
+	patched patched,
 	req *plugin.Request,
 ) error {
 	content, err := p.generateFile(
@@ -217,6 +219,7 @@ func (p *Plugin) appendFile(
 		types.enums,
 		types.typeDefs,
 		types.unions,
+		patched,
 		req,
 	)
 	if err != nil {
@@ -239,7 +242,6 @@ func hasNonPrimitiveDependency(typ resolution.Type) bool {
 		if ref.Name == "" || ref.IsTypeParam() {
 			return false
 		}
-		// Primitives have no schema dependencies
 		if isPrimitive(ref.Name) {
 			return false
 		}
@@ -269,17 +271,18 @@ func (p *Plugin) generateFile(
 	enums []resolution.Type,
 	typeDefs []resolution.Type,
 	unions []resolution.Type,
+	patched patched,
 	req *plugin.Request,
 ) ([]byte, error) {
 	content, conflicts, err := p.renderFile(
-		namespace, outputPath, structs, enums, typeDefs, unions, req, nil,
+		namespace, outputPath, structs, enums, typeDefs, unions, patched, req, nil,
 	)
 	if err != nil || len(conflicts) == 0 {
 		return content, err
 	}
 	aliases := imports.Aliases(conflicts)
 	content, conflicts, err = p.renderFile(
-		namespace, outputPath, structs, enums, typeDefs, unions, req, aliases,
+		namespace, outputPath, structs, enums, typeDefs, unions, patched, req, aliases,
 	)
 	if err != nil {
 		return nil, err
@@ -301,10 +304,12 @@ func (p *Plugin) renderFile(
 	enums []resolution.Type,
 	typeDefs []resolution.Type,
 	unions []resolution.Type,
+	patched patched,
 	req *plugin.Request,
 	aliases map[imports.Key]string,
 ) ([]byte, map[string][]string, error) {
 	data := &templateData{
+		patched:         patched,
 		Namespace:       namespace,
 		OutputPath:      outputPath,
 		Request:         req,
@@ -1804,7 +1809,6 @@ func isForwardReference(
 		}
 		resolved, ok := table.Get(ref.Name)
 		if !ok {
-			// Try namespace-qualified lookup
 			resolved, ok = table.Lookup(data.Namespace, ref.Name)
 		}
 		if !ok {
@@ -2011,13 +2015,21 @@ func (p *Plugin) wrapArray(
 		}
 	}
 	array := b.String()
+	arraySchema := fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
+	if _, drops := resolution.DropUnknownElem(field.Type, table); drops {
+		// dropUnknown builds the array itself, so only the checks after .array() stay.
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		fd.ZodType = fmt.Sprintf("zod.dropUnknown(%s)", fd.ZodType)
+		arraySchema = fmt.Sprintf("zod.DropUnknown<%s>", fd.ZodSchemaType)
+		array = strings.TrimPrefix(array, ".array()")
+	}
 	switch {
 	case field.Optional:
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		fd.ZodType = fmt.Sprintf("zod.nullToUndefined(%s%s)", fd.ZodType, array)
 		fd.ZodSchemaType = fmt.Sprintf(
-			"ReturnType<typeof zod.nullToUndefined<z.ZodArray<%s>>>",
-			fd.ZodSchemaType,
+			"ReturnType<typeof zod.nullToUndefined<%s>>",
+			arraySchema,
 		)
 	case validation.NonEmpty(field):
 		// The analyzer refuses a default here, so a missing list fails too.
@@ -2028,21 +2040,23 @@ func (p *Plugin) wrapArray(
 				tsStringLiteral(label+" is required"),
 			)
 		}
-		fd.ZodSchemaType = fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
+		fd.ZodSchemaType = arraySchema
 	default:
 		// The server omits a nil ("not loaded") array, so a missing array defaults to
 		// []; an allocated empty array still arrives as [].
 		arrayZod := fd.ZodType + array
-		fd.ZodSchemaType = fmt.Sprintf(
-			"z.ZodDefault<z.ZodArray<%s>>",
-			fd.ZodSchemaType,
-		)
+		fd.ZodSchemaType = fmt.Sprintf("z.ZodDefault<%s>", arraySchema)
 		if field.Default != nil &&
 			field.Default.Kind == resolution.ValueKindArray &&
 			len(field.Default.Elements) > 0 {
+			method := arrayDefaultMethod(*field.Default)
+			if method == "prefault" {
+				fd.ZodSchemaType = fmt.Sprintf("z.ZodPrefault<%s>", arraySchema)
+			}
 			fd.ZodType = fmt.Sprintf(
-				"%s.default(%s)",
+				"%s.%s(%s)",
 				arrayZod,
+				method,
 				p.tsDefaultLiteral(
 					field.Type,
 					*field.Default,
@@ -2116,17 +2130,19 @@ func nullToUndefined(fd *fieldData, data *templateData) {
 	)
 }
 
-// wrapOptional makes the schemas of the optional field optional.
+// wrapOptional makes the schemas of the optional field optional. clears reports that a
+// path action can clear field.
 func wrapOptional(
 	fd *fieldData,
 	field resolution.Field,
+	clears bool,
 	table *resolution.Table,
 	data *templateData,
 ) {
 	switch {
-	case isUnionField(field, table):
-		// Optional union-typed fields tolerate null: the Go side marshals a nil-variant
-		// union as null.
+	case isUnionField(field, table), clears && !field.Type.IsTypeParam():
+		// The Go side marshals a nil-variant union as null, and the Core sends a field
+		// that a path action clears as null.
 		nullToUndefined(fd, data)
 	case !field.Type.IsTypeParam():
 		fd.ZodType += ".optional()"
@@ -2185,11 +2201,12 @@ func (p *Plugin) processField(
 	}
 	// A type-param field takes its case markers on the fallback alone, before an
 	// optional wrap covers the caller's schema too.
+	clears := data.patched.clears(field, parentType)
 	if field.Type.IsTypeParam() {
 		wrapCase(&fd, field, data)
-		p.wrapCollection(&fd, field, table, data)
+		p.wrapCollection(&fd, field, clears, table, data)
 	} else {
-		p.wrapCollection(&fd, field, table, data)
+		p.wrapCollection(&fd, field, clears, table, data)
 		wrapCase(&fd, field, data)
 	}
 	return fd
@@ -2223,10 +2240,12 @@ func splitTypeParam(schema string) (param, fallback string) {
 }
 
 // wrapCollection applies the array, map, or record handling that the type of field
-// needs, or makes fd optional when field is optional.
+// needs, or makes fd optional when field is optional. clears reports that a path action
+// can clear field.
 func (p *Plugin) wrapCollection(
 	fd *fieldData,
 	field resolution.Field,
+	clears bool,
 	table *resolution.Table,
 	data *templateData,
 ) {
@@ -2242,7 +2261,7 @@ func (p *Plugin) wrapCollection(
 		if empty, ok := aliasedCollectionEmpty(field.Type, typeOverride, table); ok {
 			wrapAliasedCollection(fd, field, empty, data)
 		} else if field.Optional {
-			wrapOptional(fd, field, table, data)
+			wrapOptional(fd, field, clears, table, data)
 		}
 	}
 }
@@ -3000,8 +3019,8 @@ func (p *Plugin) applyValidation(
 	if isString {
 		zodType = applyStringRules(zodType, rules, fieldName, data)
 	}
-	if effectiveType == "uuid" && refusesZero {
-		zodType = refuseNilUUID(zodType, rules, fieldName)
+	if effectiveType == "uuid" {
+		zodType = refuseNilUUID(zodType, rules, fieldName, refusesZero)
 	}
 	if effectiveType == "bytes" {
 		zodType = applyBytesRules(zodType, rules, fieldName, data)
@@ -3012,6 +3031,7 @@ func (p *Plugin) applyValidation(
 			rules,
 			fieldName,
 			isBigInt(typeRef, table, tsTypeOverride),
+			tsTypeOverride == "" && reachesToNumber(typeRef, table),
 		)
 	}
 	// A hand-written number schema such as telem.numericTimeSpanZ, used directly or
@@ -3169,18 +3189,25 @@ func refusesZero(field resolution.Field) bool {
 // nilUUID is the UUID with every bit zero, which a required UUID refuses.
 const nilUUID = "00000000-0000-0000-0000-000000000000"
 
-// refuseNilUUID refuses the nil UUID for a required UUID. The string rules refuse an
-// empty one first, so a form that starts the field at "" reports it as required.
-func refuseNilUUID(zodType string, rules *validation.Rules, fieldName string) string {
-	if !rules.Required {
+// refuseNilUUID refuses the nil UUID for a required UUID that refusesZero allows, and
+// for a UUID with a non_nil rule, which an optional UUID checks when present. The
+// string rules refuse an empty one first, so a form that starts the field at "" reports
+// it as required.
+func refuseNilUUID(
+	zodType string,
+	rules *validation.Rules,
+	fieldName string,
+	refusesZero bool,
+) string {
+	message := casing.Label(fieldName) + " is required"
+	switch {
+	case rules.Required && refusesZero:
+	case rules.NonNil:
+		message = casing.Label(fieldName) + " must not be the nil UUID"
+	default:
 		return zodType
 	}
-	return fmt.Sprintf(
-		"%s.refine((v) => v !== %q, %q)",
-		zodType,
-		nilUUID,
-		casing.Label(fieldName)+" is required",
-	)
+	return fmt.Sprintf("%s.refine((v) => v !== %q, %q)", zodType, nilUUID, message)
 }
 
 func applyStringRules(
@@ -3280,11 +3307,24 @@ func regexLiteral(pattern string) string {
 	return b.String()
 }
 
+// reachesToNumber reports whether typeRef reaches a type that carries the to_number ts
+// expression. Its schema is a union that also parses a string, so it has no .min.
+func reachesToNumber(typeRef resolution.TypeRef, table *resolution.Table) bool {
+	return slices.ContainsFunc(
+		validation.TypeChain(typeRef, table),
+		func(t resolution.Type) bool {
+			toNumber, _ := typeDefConversions(t)
+			return toNumber
+		},
+	)
+}
+
 func applyNumberRules(
 	zodType string,
 	rules *validation.Rules,
 	fieldName string,
 	bigInt bool,
+	union bool,
 ) string {
 	suffix := ""
 	if bigInt {
@@ -3297,6 +3337,9 @@ func applyNumberRules(
 			suffix,
 			casing.Label(fieldName),
 		)
+	}
+	if union {
+		return applyUnionBoundChecks(zodType, rules, suffix)
 	}
 	if rules.Min != nil {
 		zodType = numberBoundCall(zodType, "min", *rules.Min, suffix)
@@ -3311,6 +3354,33 @@ func applyNumberRules(
 		zodType = numberBoundCall(zodType, "multipleOf", *rules.MultipleOf, suffix)
 	}
 	return zodType
+}
+
+// applyUnionBoundChecks appends the numeric bounds of rules as zod checks, for a
+// schema that is a union and so has no number methods. suffix follows each bound, such
+// as "n" for a bigint.
+func applyUnionBoundChecks(
+	zodType string,
+	rules *validation.Rules,
+	suffix string,
+) string {
+	var checks []string
+	add := func(check string, n *validation.Number) {
+		if n != nil {
+			checks = append(
+				checks,
+				fmt.Sprintf("z.%s(%s%s)", check, boundLiteral(*n), suffix),
+			)
+		}
+	}
+	add("gte", rules.Min)
+	add("gt", rules.GT)
+	add("lte", rules.Max)
+	add("multipleOf", rules.MultipleOf)
+	if len(checks) == 0 {
+		return zodType
+	}
+	return fmt.Sprintf("%s.check(%s)", zodType, strings.Join(checks, ", "))
 }
 
 // numberBoundCall appends a call to the zod number method with the bound n. suffix
@@ -3422,11 +3492,13 @@ func (p *Plugin) applyDefault(
 			isString,
 		)
 	case resolution.ValueKindArray:
+		method := arrayDefaultMethod(defaultVal)
 		return fmt.Sprintf(
-			"%s.default(%s)",
+			"%s.%s(%s)",
 			zodType,
+			method,
 			p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride),
-		), false
+		), method == "prefault"
 	case resolution.ValueKindStruct:
 		// .prefault re-parses the literal, so a partial value a caller supplies is
 		// merged with each field's own default rather than rejected.
@@ -3648,7 +3720,7 @@ func (p *Plugin) tsDefaultLiteral(
 		}
 		return val.IdentValue
 	case resolution.ValueKindArray:
-		elem := arrayElementType(typeRef)
+		elem := arrayElementType(typeRef, table)
 		parts := make([]string, 0, len(val.Elements))
 		for _, el := range val.Elements {
 			parts = append(
@@ -3662,6 +3734,24 @@ func (p *Plugin) tsDefaultLiteral(
 	default:
 		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
+}
+
+// arrayDefaultMethod returns the zod method that applies the array default v. An object
+// element takes the defaults of its fields only when .prefault parses the literal.
+func arrayDefaultMethod(v resolution.ExpressionValue) string {
+	if hasObjectElement(v) {
+		return "prefault"
+	}
+	return "default"
+}
+
+// hasObjectElement reports whether the array literal v holds an object literal, in
+// itself or in a nested array literal.
+func hasObjectElement(v resolution.ExpressionValue) bool {
+	return slices.ContainsFunc(v.Elements, func(e resolution.ExpressionValue) bool {
+		return e.Kind == resolution.ValueKindStruct ||
+			(e.Kind == resolution.ValueKindArray && hasObjectElement(e))
+	})
 }
 
 // tsStructLiteral renders a struct default as a TypeScript object literal, resolving
@@ -3696,9 +3786,12 @@ func (p *Plugin) tsStructLiteral(
 
 // arrayElementType returns the element type of an array type reference, or the
 // reference itself when it is not an array.
-func arrayElementType(typeRef resolution.TypeRef) resolution.TypeRef {
-	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
-		return typeRef.TypeArgs[0]
+func arrayElementType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	if elem, ok := resolution.ArrayElement(typeRef, table); ok {
+		return elem
 	}
 	return typeRef
 }
@@ -3733,6 +3826,11 @@ func (p *Plugin) enumVariantToTS(ev validation.EnumVariant, data *templateData) 
 	if !data.declares(ev.Type) {
 		ns := qualifier(ev.Type, data.Request.Resolutions, data)
 		variantRef = ns + "." + variantRef
+	} else if data.importsDeclared {
+		data.AddImport(
+			paths.CalculateImport(data.OutputPath, data.OutputPath)+"/types.gen",
+			enumName,
+		)
 	}
 	return variantRef
 }
@@ -3756,6 +3854,11 @@ type templateData struct {
 	sharedWhere bool
 	// aliases holds the alias of each imported name that two modules export.
 	aliases map[imports.Key]string
+	// importsDeclared is true when the file imports the types of its output from
+	// types.gen instead of declaring them.
+	importsDeclared bool
+	// patched holds the types whose optional fields a path action can clear.
+	patched patched
 }
 
 // declares reports whether the file declares typ, which holds when typ has the file's
@@ -3935,6 +4038,8 @@ var templateFuncs = template.FuncMap{
 		return s + "S"
 	},
 	"formatDoc": doc.FormatTS,
+	"named":     namedSchema,
+	"hasGetter": hasGetter,
 }
 
 var fileTemplate = template.Must(
@@ -3969,7 +4074,8 @@ export enum {{ .Name }} {
 export const {{ camelCase .Name }}Z = z.enum({{ .Name }});
 {{- else }}
 export const {{ pluralUpper .Name }} = [{{ range $i, $v := .Values }}{{ if $i }}, {{ end }}"{{ $v.Value }}"{{ end }}] as const;
-export const {{ camelCase .Name }}Z = z.enum({{ pluralUpper .Name }});
+const {{ camelCase .Name }}ZSchema = z.enum({{ pluralUpper .Name }});
+{{ named .Name (printf "%sZ" (camelCase .Name)) "" }}
 {{- if .GenerateLiterals }}
 {{- $enumName := .Name }}
 {{- range $i, $v := .Values }}
@@ -4241,8 +4347,9 @@ export type {{ .TSName }}<{{ range $i, $p := .TypeParams }}{{ if $i }}, {{ end }
 {{- end }}
 {{- else if .HasExtends }}
 {{- if not .TypeOnly }}
+{{- $named := not (hasGetter .ExtendFields) }}
 
-export const {{ camelCase .TSName }}Z = {{ range $i, $p := .ExtendsParents }}{{ if $i }}.extend({{ end }}{{ $p.Schema }}{{ if $i }}.shape){{ end }}{{ end }}
+{{ if $named }}const {{ camelCase .TSName }}ZSchema{{ else }}export const {{ camelCase .TSName }}Z{{ end }} = {{ range $i, $p := .ExtendsParents }}{{ if $i }}.extend({{ end }}{{ $p.Schema }}{{ if $i }}.shape){{ end }}{{ end }}
 {{- if .OmittedFields }}
   .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
@@ -4262,6 +4369,9 @@ export const {{ camelCase .TSName }}Z = {{ range $i, $p := .ExtendsParents }}{{ 
 {{- end }}
   })
 {{- end }}{{ .Refines }};
+{{- if $named }}
+{{ named .TSName (printf "%sZ" (camelCase .TSName)) "" }}
+{{- end }}
 {{- end }}
 {{- if $.GenerateTypes }}
 {{- if .TypeOnly }}
@@ -4275,7 +4385,8 @@ export interface {{ .TSName }} extends z.{{ if .UseInput }}input{{ else }}infer{
 {{- end }}
 {{- end }}
 {{- else }}
-{{- if .Doc }}
+{{- $named := not (or (and .IsRecursive $.GenerateTypes) (hasGetter .Fields)) }}
+{{- if and .Doc (not $named) }}
 
 {{ formatDoc .TSName .Doc }}
 {{- end }}
@@ -4315,9 +4426,9 @@ export const {{ camelCase .TSName }}Z: z.ZodType<{{ .TSName }}> = z.{{ if .Stric
 {{- end }}
 {{- else }}
 {{- if eq .Shared "orderZ" }}
-export const {{ camelCase .TSName }}Z = /* @__PURE__ */ filter.orderZ({{ .SharedArg }});
+{{ if $named }}const {{ camelCase .TSName }}ZSchema{{ else }}export const {{ camelCase .TSName }}Z{{ end }} = /* @__PURE__ */ filter.orderZ({{ .SharedArg }});
 {{- else if .Shared }}
-export const {{ camelCase .TSName }}Z = /* @__PURE__ */ filter.{{ .Shared }}({{ with .SharedArg }}{{ . }}, {{ end }}{
+{{ if $named }}const {{ camelCase .TSName }}ZSchema{{ else }}export const {{ camelCase .TSName }}Z{{ end }} = /* @__PURE__ */ filter.{{ .Shared }}({{ with .SharedArg }}{{ . }}, {{ end }}{
 {{- range .SharedFields }}
 {{- if .Doc }}
   {{ formatDoc .TSName .Doc 2 }}
@@ -4326,7 +4437,7 @@ export const {{ camelCase .TSName }}Z = /* @__PURE__ */ filter.{{ .Shared }}({{ 
 {{- end }}
 });
 {{- else }}
-export const {{ camelCase .TSName }}Z = z.{{ if .Strict }}strictObject{{ else }}object{{ end }}({
+{{ if $named }}const {{ camelCase .TSName }}ZSchema{{ else }}export const {{ camelCase .TSName }}Z{{ end }} = z.{{ if .Strict }}strictObject{{ else }}object{{ end }}({
 {{- range .Fields }}
 {{- if .Doc }}
   {{ formatDoc .TSName .Doc 2 }}
@@ -4340,6 +4451,9 @@ export const {{ camelCase .TSName }}Z = z.{{ if .Strict }}strictObject{{ else }}
 {{- end }}
 {{- end }}
 }){{ .Refines }};
+{{- end }}
+{{- if $named }}
+{{ named .TSName (printf "%sZ" (camelCase .TSName)) .Doc }}
 {{- end }}
 {{- if $.GenerateTypes }}
 {{- if .Request }}
@@ -4356,11 +4470,12 @@ export interface {{ .TSName }} extends z.{{ if .UseInput }}input{{ else }}infer{
 {{- with .Union }}
 {{- $disc := .Discriminator }}
 {{- range .Variants }}
+{{- $named := not (hasGetter .Fields) }}
 
-{{ if .Doc -}}
+{{ if and .Doc (not $named) -}}
 {{ formatDoc .TypeName .Doc }}
 {{ end -}}
-export const {{ .SchemaName }} = {{ if .ParentSchemas }}{{ range $i, $p := .ParentSchemas }}{{ if $i }}.extend({{ end }}{{ $p }}{{ if $i }}.shape){{ end }}{{ end }}.extend({{ else }}z.object({{ end }}{
+{{ if $named }}const {{ .SchemaName }}Schema{{ else }}export const {{ .SchemaName }}{{ end }} = {{ if .ParentSchemas }}{{ range $i, $p := .ParentSchemas }}{{ if $i }}.extend({{ end }}{{ $p }}{{ if $i }}.shape){{ end }}{{ end }}.extend({{ else }}z.object({{ end }}{
   {{ $disc }}: z.literal("{{ .Value }}"),
 {{- range .Fields }}
 {{- if .Doc }}
@@ -4375,6 +4490,9 @@ export const {{ .SchemaName }} = {{ if .ParentSchemas }}{{ range $i, $p := .Pare
 {{- end }}
 {{- end }}
 });
+{{- if $named }}
+{{ named .TypeName .SchemaName .Doc }}
+{{- end }}
 {{- if $.GenerateTypes }}
 export interface {{ .TypeName }} extends z.infer<typeof {{ .SchemaName }}> {}
 {{- end }}
@@ -4382,16 +4500,14 @@ export interface {{ .TypeName }} extends z.infer<typeof {{ .SchemaName }}> {}
 {{- if not .BorrowsEnum }}
 
 export const {{ .TypesConst }} = [{{ range $i, $v := .Variants }}{{ if $i }}, {{ end }}"{{ $v.Value }}"{{ end }}] as const;
-export const {{ .TypeSchemaName }} = z.enum({{ .TypesConst }});
+const {{ .TypeSchemaName }}Schema = z.enum({{ .TypesConst }});
+{{ named .TypeName .TypeSchemaName "" }}
 {{- if $.GenerateTypes }}
 export type {{ .TypeName }} = z.infer<typeof {{ .TypeSchemaName }}>;
 {{- end }}
 {{- end }}
 
-{{ if .Doc -}}
-{{ formatDoc .TSName .Doc }}
-{{ end -}}
-export const {{ .SchemaName }} = z.discriminatedUnion("{{ .Discriminator }}", [
+const {{ .SchemaName }}Schema = z.discriminatedUnion("{{ .Discriminator }}", [
 {{- $lazy := .LazyVariants }}
 {{- range .Variants }}
 {{- if $lazy }}
@@ -4401,6 +4517,7 @@ export const {{ .SchemaName }} = z.discriminatedUnion("{{ .Discriminator }}", [
 {{- end }}
 {{- end }}
 ]);
+{{ named .TSName .SchemaName .Doc }}
 {{- if $.GenerateTypes }}
 export type {{ .TSName }} = {{ range $i, $v := .Variants }}{{ if $i }} | {{ end }}{{ $v.TypeName }}{{ end }};
 {{- end }}

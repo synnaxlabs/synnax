@@ -10,8 +10,6 @@
 package socket_test
 
 import (
-	"bytes"
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -36,11 +34,6 @@ import (
 var (
 	socketType = resource.ID{Type: resource.TypeUDPSocket}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -64,7 +57,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any UDP socket, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, socketType, statusType)
+		grant(ctx, u, testutil.Writes(), socketType, statusType)
 		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
@@ -129,16 +122,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should fail a replay of a record that no longer exists", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			Expect(apiSvc.Replay().Retrieve(
-				ctx,
-				tx,
-				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
-			)).Error().To(MatchError(query.ErrNotFound))
-		})
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
 			"Should replay a create that carries an idempotency key",
@@ -331,117 +315,48 @@ var _ = Describe("Service", func() {
 			Expect(res.Sockets).To(BeEmpty())
 		})
 
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []socket.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				named := func(name string) socket.Key {
-					GinkgoHelper()
-					s := newSocket(func(s *socket.Socket) { s.Name = prefix + name })
+		testutil.DescribeNameOrder(func() testutil.NameOrder[socket.Key] {
+			return testutil.NameOrder[socket.Key]{
+				Create: func(ctx SpecContext, name string) socket.Key {
+					s := newSocket(func(s *socket.Socket) { s.Name = name })
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.UDP.Sockets.NewWriter(tx).Create(ctx, &s)
 					})).To(Succeed())
 					DeferCleanup(func(ctx SpecContext) { deleteSocket(ctx, s.Key) })
 					return s.Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []socket.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b socket.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
-				})
-				byName = []socket.Key{tie[0], tie[1], beta, gamma}
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apisocket.Order) []socket.Key {
-				GinkgoHelper()
-				var (
-					keys  []socket.Key
-					after *apisocket.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apisocket.RetrieveRequest{
-							Where: &socket.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Sockets) == 0 {
-						return keys
-					}
-					last := res.Sockets[len(res.Sockets)-1]
-					keys = append(keys, last.Key)
-					after = &apisocket.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apisocket.Order{Field: apisocket.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apisocket.Order{
-					Field:      apisocket.OrderFieldName,
-					Descending: true,
-				}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apisocket.RetrieveRequest, message string) {
-					Expect(
-						retrieve(testutil.AuthedCtx(ctx, u), req),
-					).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
 				},
-				Entry(
-					"that resumes an order without the order's value",
-					apisocket.RetrieveRequest{
-						Order: &apisocket.Order{Field: apisocket.OrderFieldName},
-						After: &apisocket.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apisocket.RetrieveRequest{
-						SearchTerm: "Plant",
-						Order:      &apisocket.Order{Field: apisocket.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apisocket.RetrieveRequest{
-						Order: &apisocket.Order{Field: "color"},
-					},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[socket.Key],
+				) ([]testutil.Named[socket.Key], error) {
+					req := apisocket.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &socket.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apisocket.Order{
+							Field:      apisocket.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apisocket.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[socket.Key], len(res.Sockets))
+					for i, e := range res.Sockets {
+						named[i] = testutil.Named[socket.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 	})
 

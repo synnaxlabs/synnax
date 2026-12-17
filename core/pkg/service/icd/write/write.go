@@ -98,12 +98,8 @@ func newEncoder(
 
 // check checks w, a write of a message of ic, as newEncoder builds its encoder, with
 // dataTypes and enumerations as in newEncoder. It passes each error to keep, when not
-// nil, at the path of the value that the user changes to fix it. An error that depends
-// on the binding of a field is at that binding, or at the key of the field under the
-// bindings when no binding names it. An error of the ICD alone, or of the bindings as a
-// whole, such as one that puts no field on a channel, is at the message key. The error
-// of a message that ic lacks names w. check returns the first error that keep does not
-// go on past.
+// nil, at the path that Resolver.Check describes, and returns the first error that keep
+// does not go on past.
 func check(
 	w Write,
 	ic icd.ICD,

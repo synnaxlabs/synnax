@@ -41,6 +41,7 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      resizeValue={dimensions}
       onResize={(dimensions) => onConfigChange({ dimensions })}
     >
       <Label.Label config={label} onChange={onConfigChange} />
@@ -59,7 +60,10 @@ export const Symbol = ({
   );
 };
 
-/** Renders the box in the symbol list, with its colors resolved for the theme. */
+/**
+ * Renders the box in the symbol list and in a thumbnail, with its colors resolved for
+ * the theme.
+ */
 export const Preview = ({
   strokeColor,
   fillColor,
@@ -68,6 +72,11 @@ export const Preview = ({
 }: schematic.BoxNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
   return (
-    <Box {...rest} strokeColor={resolve(strokeColor)} fillColor={resolve(fillColor)} />
+    <Box
+      {...rest}
+      preview
+      strokeColor={resolve(strokeColor)}
+      fillColor={resolve(fillColor)}
+    />
   );
 };

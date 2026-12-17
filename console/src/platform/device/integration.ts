@@ -20,7 +20,7 @@ import type {
 
 export interface Integration {
   /** The name a rack lists in its integrations when its Driver runs this one. */
-  key: string;
+  key: rack.Integration;
   /** The display name, such as "OPC UA". */
   name: string;
   /** What the user connects, such as "OPC UA server". */

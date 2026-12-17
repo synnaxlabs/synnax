@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
@@ -55,9 +56,9 @@ func CarryStatus[D any](
 	key Key,
 	owner resource.ID,
 ) error {
-	var prev Status
-	if err := statuses.NewRetrieve[StatusDetails]().
-		Where(status.MatchOwners[StatusDetails](ResourceID(key))).
+	var prev v2.Status
+	if err := statuses.NewRetrieve[v2.StatusDetails]().
+		Where(status.MatchOwners[v2.StatusDetails](Device{Key: key}.ResourceID())).
 		Entry(&prev).
 		Exec(ctx, tx); err != nil {
 		return errors.Skip(err, query.ErrNotFound)

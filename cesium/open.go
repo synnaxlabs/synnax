@@ -30,6 +30,31 @@ import (
 	"go.uber.org/zap"
 )
 
+// CheckOldLayout returns the error with which Open, without WithPointerLog, refuses the
+// database in root when it is on the pointer log layout, and nil for any other root.
+// The error matches errors.ErrUnsupported. CheckOldLayout changes nothing in root.
+func CheckOldLayout(root fs.FS) error {
+	info, err := root.List("")
+	if err != nil {
+		return err
+	}
+	return checkOldLayout(info)
+}
+
+func checkOldLayout(info []fs.FileInfo) error {
+	for _, i := range info {
+		_, head := generationOf(i.Name(), ".head")
+		_, log := generationOf(i.Name(), ".log")
+		if !i.IsDir() && (head || log) {
+			return errors.Mark(errors.New(
+				"a newer version of Synnax wrote this data, and this version cannot "+
+					"read it, so start the newer version",
+			), errors.ErrUnsupported)
+		}
+	}
+	return nil
+}
+
 // Open opens a Cesium database on the specified directory. If the directory is not
 // empty, Open attempts to parse its subdirectories into Cesium channels. Open skips a
 // channel directory whose metadata is missing or invalid, reports it to the error
@@ -48,22 +73,15 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 
 	o.L.Debug("opening cesium time series engine", o.Report().ZapFields()...)
 	if o.pointerLog {
-		return openLog(o)
+		return openLog(ctx, o)
 	}
 
 	info, err := o.fs.List("")
 	if err != nil {
 		return nil, err
 	}
-	for _, i := range info {
-		_, head := generationOf(i.Name(), ".head")
-		_, log := generationOf(i.Name(), ".log")
-		if !i.IsDir() && (head || log) {
-			return nil, errors.Wrap(
-				errors.ErrUnsupported,
-				"the old layout cannot open a root of the pointer log",
-			)
-		}
+	if err = checkOldLayout(info); err != nil {
+		return nil, err
 	}
 	in, corrupt, err := openIntents(o.fs)
 	if err != nil {
@@ -90,13 +108,13 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
-		return nil, errors.Join(err, db.Close())
+		return nil, errors.Join(err, db.Close(ctx))
 	}
 	return db, nil
 }
 
 // openLog opens the database of o on its pointer log layout.
-func openLog(o *options) (*DB, error) {
+func openLog(ctx context.Context, o *options) (*DB, error) {
 	e, recovered, err := openEngine(o)
 	if err != nil {
 		return nil, err
@@ -110,7 +128,7 @@ func openLog(o *options) (*DB, error) {
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.loadChannels(recovered); err != nil {
-		return nil, errors.Join(err, db.Close())
+		return nil, errors.Join(err, db.Close(ctx))
 	}
 	if len(db.mu.deleting) > 0 {
 		e.askDelete()
@@ -137,6 +155,9 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 		}
 		if strings.Contains(i.Name(), deletedDirInfix) {
 			detached = append(detached, i.Name())
+			continue
+		}
+		if isOrphansDir(i.Name()) {
 			continue
 		}
 		key, err := dirNameToKey(i.Name())
@@ -194,7 +215,7 @@ func (db *DB) retainSkippedIndexes(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		idx, err := namedIndex(ctx, dir, db.metaCodec)
+		idx, err := namedIndex(dir, db.metaCodec)
 		if err != nil {
 			return err
 		}
@@ -221,16 +242,12 @@ func (db *DB) retainSkippedIndexes(ctx context.Context) error {
 // namedIndex returns the index that the metadata file in dir names, or zero when the
 // file is missing, does not decode, or names no index. It reads the file as stored, so
 // it finds the index of a channel whose metadata does not validate.
-func namedIndex(
-	ctx context.Context,
-	dir fs.FS,
-	codec encoding.Codec,
-) (ChannelKey, error) {
+func namedIndex(dir fs.FS, codec encoding.Codec) (ChannelKey, error) {
 	exists, err := dir.Exists(meta.File)
 	if err != nil || !exists {
 		return 0, err
 	}
-	ch, err := meta.Read(ctx, dir, codec)
+	ch, err := meta.Read(dir, codec)
 	if errors.Is(err, meta.ErrInvalid) {
 		return 0, nil
 	}
@@ -280,6 +297,17 @@ func (db *DB) openUnary(
 			err = errors.Combine(err, u.Close())
 		}
 	}()
+	// A failed place or truncation does not stop the DB from opening. The channel opens
+	// untruncated, as a crash leaves it, or changed in memory when only the save
+	// failed.
+	report := func(err, mark error) {
+		if err != nil {
+			db.errorHandler(errors.Mark(errors.Wrap(err, mark.Error()), mark))
+		}
+	}
+	if u.Channel().IsIndex {
+		report(u.Place(ctx), ErrPlaceFailed)
+	}
 	// For non-index channels, resolve the index DB. The index DB is always a
 	// fixed-density unary DB (index channels are TimestampT with IsIndex=true).
 	if u.Channel().Index != 0 && !u.Channel().IsIndex {
@@ -288,18 +316,11 @@ func (db *DB) openUnary(
 			return err
 		}
 		u.SetIndex(idxDB.Index())
-		// A failed truncation does not stop the DB from opening. The channel opens
-		// untruncated, as a crash leaves it, or cut in memory when only the save of
-		// the cut failed.
-		if truncErr := u.TruncateToIndex(ctx); truncErr != nil {
-			db.errorHandler(errors.Mark(
-				errors.Wrap(
-					truncErr,
-					"failed to truncate a channel to the samples its index has stamps "+
-						"for",
-				),
-				ErrTruncateFailed,
-			))
+		report(u.Place(ctx), ErrPlaceFailed)
+		// The timestamps of an unplaced domain of the index can fit the samples that a
+		// truncation would cut.
+		if !idxDB.HasUnplaced() {
+			report(u.TruncateToIndex(ctx), ErrTruncateFailed)
 		}
 		var release func()
 		if release, err = idxDB.Retain(); err != nil {
@@ -359,9 +380,9 @@ func (db *DB) loadChannel(ctx context.Context, key ChannelKey, asIndex bool) err
 	if err != nil {
 		return err
 	}
-	ch, err := meta.Load(ctx, fs, key, db.metaCodec)
+	ch, err := meta.Load(fs, key, db.metaCodec)
 	if errors.Is(err, meta.ErrInvalid) {
-		ch, err = meta.Load(ctx, fs, key, db.metaCodec)
+		ch, err = meta.Load(fs, key, db.metaCodec)
 	}
 	if err != nil {
 		return errors.Skip(err, meta.ErrIgnoreChannel)

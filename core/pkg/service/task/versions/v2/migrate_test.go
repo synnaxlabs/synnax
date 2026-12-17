@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -53,8 +54,8 @@ import (
 )
 
 func resourceExists(ctx context.Context, db *gorp.DB, id resource.ID) (bool, error) {
-	return gorp.NewRetrieve[string, ontology.Resource]().
-		Where(gorp.MatchKeys[string, ontology.Resource](id.String())).
+	return gorp.NewRetrieve[string, *ontology.Resource]().
+		Where(gorp.MatchKeys[string, *ontology.Resource](id.String())).
 		Exists(ctx, db)
 }
 
@@ -94,7 +95,7 @@ var _ = Describe("Migrations", func() {
 				Type:   pagerduty.AlertTaskType,
 				Config: msgpack.EncodedJSON{"data_saving": false},
 			}
-			Expect(gorp.NewCreate[v1.Key, v1.Task]().
+			Expect(gorp.NewCreate[v1.Key, *v1.Task]().
 				Entry(&legacyTask).
 				Exec(ctx, db)).To(Succeed())
 			legacyID := resource.ID{
@@ -121,7 +122,7 @@ var _ = Describe("Migrations", func() {
 				},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return stat.NewMigrationWriter(tx).Set(ctx, legacyStatus)
+				return stat.NewMigrationWriter(tx).Set(ctx, &legacyStatus)
 			})).To(Succeed())
 
 			pd := MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
@@ -200,7 +201,6 @@ var _ = Describe("Migrations", func() {
 			devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 				DB:     db,
 				Status: stat,
-				Rack:   rackSvc,
 			}))
 			targets := tasktestutil.NewTargets(tasktestutil.TargetsConfig{
 				DB:     db,
@@ -236,7 +236,7 @@ var _ = Describe("Migrations", func() {
 					},
 				},
 			}
-			Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entry(&arcModule).Exec(ctx, db)).
+			Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entry(&arcModule).Exec(ctx, db)).
 				To(Succeed())
 			arcModuleKey := arcModule.Base().Key.String()
 			pdTask := v1.Task{
@@ -348,13 +348,13 @@ var _ = Describe("Migrations", func() {
 					}},
 				},
 			}
-			Expect(gorp.NewCreate[v1.Key, v1.Task]().
-				Entries(&[]v1.Task{
-					pdTask, arcTask, bogusTask, ljTask, ljScanTask, niTask,
+			Expect(gorp.NewCreate[v1.Key, *v1.Task]().
+				Entries(&[]*v1.Task{
+					&pdTask, &arcTask, &bogusTask, &ljTask, &ljScanTask, &niTask,
 				}).
 				Exec(ctx, stageDB)).To(Succeed())
-			Expect(gorp.NewCreate[v1.Key, v1.Task]().
-				Entries(&retiredTasks).
+			Expect(gorp.NewCreate[v1.Key, *v1.Task]().
+				Entries(new(lo.ToSlicePtr(retiredTasks))).
 				Exec(ctx, stageDB)).To(Succeed())
 
 			secrets := secrettestutil.OpenService(ctx, db)
@@ -529,7 +529,7 @@ var _ = Describe("NameMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&in).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v2.Key, *v2.Task]().Entry(&in).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -537,9 +537,9 @@ var _ = Describe("NameMigration", func() {
 			Migrations: []gorp.Migration{v2.NameMigration},
 		})).To(Succeed())
 		var out v2.Task
-		Expect(gorp.NewRetrieve[v2.Key, v2.Task]().
-			Where(gorp.MatchKeys[v2.Key, v2.Task](in.Key)).
-			Entry(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Task]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Task](in.Key)),
+			&out).Exec(ctx, db)).To(Succeed())
 		return out
 	}
 	key := uuid.MustParse("1a2b3c4d-0000-0000-0000-000000000000")

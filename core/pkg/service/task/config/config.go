@@ -74,6 +74,10 @@ type Store interface {
 		snap gorp.Snapshot,
 		key uuid.UUID,
 	) (msgpack.EncodedJSON, error)
+	// Export returns the record stored under key as the body of an exported file, or
+	// an error wrapping query.ErrNotFound when no record exists. The body keeps the
+	// Go types of the record, so the encoder options of an export apply to its fields.
+	Export(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) (any, error)
 	// Hash returns the hash of the record stored under key, as Record.Hash does, and of
 	// the referenced records that ServiceConfig.HashReferences reads through snap. It
 	// returns an error wrapping query.ErrNotFound when no record exists.
@@ -88,14 +92,16 @@ type Store interface {
 	Detach(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
 	// Delete removes the records stored under keys. Delete is idempotent.
 	Delete(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error
-	// Decode converts a config blob at the given version to the current stored shape
-	// with defaults applied. It reads no stored data. A version that predates the
-	// type's ladder runs the type's legacy rewrite first. It returns a validation error
-	// when data does not decode at version or version is newer than the store's.
+	// Decode converts a config blob at the given version, decoded with opts, to the
+	// current stored shape with defaults applied. It reads no stored data. A version
+	// that predates the type's ladder runs the type's legacy rewrite first. It returns
+	// a validation error when data does not decode at version or version is newer than
+	// the store's.
 	Decode(
 		ctx context.Context,
 		version imex.Version,
 		data msgpack.EncodedJSON,
+		opts ...json.Options,
 	) (Decoded, error)
 	// Version returns the current version of the store's config type, stamped on
 	// exported envelopes.
@@ -147,9 +153,15 @@ func (r Record) Hash() string { return r.hash }
 // has the key.
 func (r Record) Write(ctx context.Context, tx gorp.Tx) error { return r.write(ctx, tx) }
 
-// ServiceConfig is the configuration for opening a Service. E is the record type
-// the service stores.
-type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
+// entry is the constraint on the entry type of a Service: a pointer to its record type.
+type entry[T any] interface {
+	*T
+	gorp.Entry[uuid.UUID]
+}
+
+// ServiceConfig is the configuration for opening a Service. T is the record type the
+// service stores, and E is *T.
+type ServiceConfig[T any, E entry[T]] struct {
 	// DB is the database config records are stored in.
 	//
 	// [REQUIRED]
@@ -161,15 +173,15 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	// SetEntryKey stamps key onto an entry before it is stored.
 	//
 	// [REQUIRED]
-	SetEntryKey func(e *E, key uuid.UUID)
+	SetEntryKey func(e E, key uuid.UUID)
 	// PatchEntry applies the path action at c, which is not done, to an entry.
 	//
 	// [REQUIRED]
-	PatchEntry func(e *E, c patch.Cursor) error
+	PatchEntry func(e E, c patch.Cursor) error
 	// HashEntry writes the content of an entry to h.
 	//
 	// [REQUIRED]
-	HashEntry func(e *E, h *content.Hash)
+	HashEntry func(e E, h *content.Hash)
 	// HashReferences writes to h the content of the records that e references and that
 	// change what its task runs, read through snap.
 	//
@@ -177,7 +189,7 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	HashReferences func(
 		ctx context.Context,
 		snap gorp.Snapshot,
-		e *E,
+		e E,
 		h *content.Hash,
 	) error
 	// HashedTables names the tables of the records that HashReferences reads.
@@ -190,14 +202,14 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	// names what it is about.
 	//
 	// [OPTIONAL] - nil when e fits any record that it references.
-	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e *E) error
+	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e E) error
 	// DetachReferences removes from e each part that references a part of a record of
 	// HashedTables that no longer exists, read through snap. It reports whether it
 	// changed e. Edit runs it before ResolveEntry, so it must keep a reference to a
 	// record that ResolveEntry creates.
 	//
 	// [OPTIONAL] - nil when e references no part of a record.
-	DetachReferences func(ctx context.Context, snap gorp.Snapshot, e *E) (bool, error)
+	DetachReferences func(ctx context.Context, snap gorp.Snapshot, e E) (bool, error)
 	// Migrations is the stored-shape migration chain for the record type. Empty for a
 	// type whose stored shape has never changed.
 	Migrations []gorp.Migration
@@ -210,7 +222,7 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	// migrates them to the current shape. Its Latest is stamped on exports.
 	//
 	// [REQUIRED]
-	Ladder imex.Ladder[E]
+	Ladder imex.Ladder[T]
 	// LegacyVersion is the newest version released Cores stamped on a shape that needs
 	// Legacy. Blobs at or below it, or below Ladder's First version, decode through
 	// Legacy and enter Ladder at First.
@@ -230,7 +242,7 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 		ctx context.Context,
 		snap gorp.Snapshot,
 		name string,
-		stored, e *E,
+		stored, e E,
 	) (func(context.Context, gorp.Tx) error, error)
 	// ReconcileEntry changes a normalized entry, such as to agree with other resources
 	// read through tx, so that a config from an older version or another Core passes
@@ -238,16 +250,16 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	// Edit do not.
 	//
 	// [OPTIONAL] - nil when every such config passes as it is.
-	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e *E) error
+	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e E) error
 	// ValidateEntry checks a decoded entry before it is stored.
 	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
-	ValidateEntry func(*E) error
+	ValidateEntry func(E) error
 	alamos.Instrumentation
 }
 
 // Override implements xconfig.Config.
-func (c ServiceConfig[E]) Override(other ServiceConfig[E]) ServiceConfig[E] {
+func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T, E] {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Type = override.String(c.Type, other.Type)
 	c.SetEntryKey = override.Nil(c.SetEntryKey, other.SetEntryKey)
@@ -270,8 +282,8 @@ func (c ServiceConfig[E]) Override(other ServiceConfig[E]) ServiceConfig[E] {
 }
 
 // Validate implements xconfig.Config.
-func (c ServiceConfig[E]) Validate() error {
-	v := validate.New("task.config")
+func (c ServiceConfig[T, E]) Validate() error {
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotEmptyString("type", c.Type)
 	v.NotNil("set_entry_key", c.SetEntryKey)
@@ -296,10 +308,10 @@ func (c ServiceConfig[E]) Validate() error {
 	return v.Error()
 }
 
-// Service stores the configuration records of the task type it is opened with. E is
-// the record type, e.g. Service[ReadConfig].
-type Service[E gorp.Entry[uuid.UUID]] struct {
-	cfg   ServiceConfig[E]
+// Service stores the configuration records of the task type it is opened with. T is the
+// record type and E is *T, e.g. Service[ReadConfig, *ReadConfig].
+type Service[T any, E entry[T]] struct {
+	cfg   ServiceConfig[T, E]
 	table *gorp.Table[uuid.UUID, E]
 	// onRewrite is nil until OnRewrite sets it.
 	onRewrite func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
@@ -309,15 +321,15 @@ type Service[E gorp.Entry[uuid.UUID]] struct {
 
 // OpenService opens a Service for one task type. The service must be closed by
 // calling Close.
-func OpenService[E gorp.Entry[uuid.UUID]](
+func OpenService[T any, E entry[T]](
 	ctx context.Context,
-	cfgs ...ServiceConfig[E],
-) (*Service[E], error) {
-	cfg, err := xconfig.New(ServiceConfig[E]{}, cfgs...)
+	cfgs ...ServiceConfig[T, E],
+) (*Service[T, E], error) {
+	cfg, err := xconfig.New(ServiceConfig[T, E]{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	s := &Service[E]{cfg: cfg}
+	s := &Service[T, E]{cfg: cfg}
 	onTargetSet := make(
 		map[string]func(context.Context, gorp.Tx, E) error,
 		len(cfg.HashedTables),
@@ -389,19 +401,19 @@ func newTaskReference[E gorp.Entry[uuid.UUID]]() *gorp.KeyReference[uuid.UUID, E
 		Table:    string(resource.TypeTask),
 		OnDelete: gorp.Cascade,
 		Kind:     gorp.Place,
-		Targets:  func(e *E) []uuid.UUID { return []uuid.UUID{(*e).GorpKey()} },
+		Targets:  func(e E) []uuid.UUID { return []uuid.UUID{e.GorpKey()} },
 	})
 }
 
 // Type implements Store.
-func (s *Service[E]) Type() string { return s.cfg.Type }
+func (s *Service[T, E]) Type() string { return s.cfg.Type }
 
 // Close closes the service and releases the resources it holds. Close is not safe
 // to call concurrently with any other service methods.
-func (s *Service[E]) Close() error { return s.table.Close() }
+func (s *Service[T, E]) Close() error { return s.table.Close() }
 
 // Prepare implements Store.
-func (s *Service[E]) Prepare(
+func (s *Service[T, E]) Prepare(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
@@ -414,17 +426,17 @@ func (s *Service[E]) Prepare(
 			validate.ErrValidation, "encoding %s config: %s", s.cfg.Type, err,
 		)
 	}
-	var e E
-	if err := json.Unmarshal(b, &e); err != nil {
+	e := E(new(T))
+	if err := json.Unmarshal(b, e); err != nil {
 		return Record{}, errors.Wrapf(
 			validate.ErrValidation, "decoding %s config: %s", s.cfg.Type, err,
 		)
 	}
-	return s.prepare(ctx, snap, key, name, nil, &e)
+	return s.prepare(ctx, snap, key, name, nil, e)
 }
 
 // Edit implements Store.
-func (s *Service[E]) Edit(
+func (s *Service[T, E]) Edit(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
@@ -442,19 +454,20 @@ func (s *Service[E]) Edit(
 	var filled bool
 	for _, c := range cursors {
 		if c = c.Partial(&filled); c.Done() {
-			err = patch.Value(&e, c)
+			err = patch.Value((*T)(e), c)
 		} else {
-			err = s.cfg.PatchEntry(&e, c)
+			err = s.cfg.PatchEntry(e, c)
 		}
 		if err != nil {
 			return Record{}, false, err
 		}
 	}
-	edited, keyed := s.hash(&e), e.GorpKey() == key
-	if e, err = redecode(e); err != nil {
+	edited, keyed := s.hash(e), e.GorpKey() == key
+	redecoded, err := redecode((*T)(e))
+	if err != nil {
 		return Record{}, false, err
 	}
-	rec, err := s.prepare(ctx, snap, key, name, &stored, &e)
+	rec, err := s.prepare(ctx, snap, key, name, stored, redecoded)
 	if err != nil {
 		return Record{}, false, err
 	}
@@ -463,15 +476,14 @@ func (s *Service[E]) Edit(
 
 // redecode returns e as a decode of its JSON form gives it, which fills each default
 // group whose members are all zero.
-func redecode[E any](e E) (E, error) {
-	var out E
+func redecode[T any](e *T) (*T, error) {
 	b, err := json.Marshal(e)
 	if err != nil {
-		return out, errors.Wrapf(validate.ErrValidation, "encoding config: %s", err)
+		return nil, errors.Wrapf(validate.ErrValidation, "encoding config: %s", err)
 	}
-	if err = json.Unmarshal(b, &out); err != nil {
-		var zero E
-		return zero, errors.Wrapf(validate.ErrValidation, "decoding config: %s", err)
+	out := new(T)
+	if err = json.Unmarshal(b, out); err != nil {
+		return nil, errors.Wrapf(validate.ErrValidation, "decoding config: %s", err)
 	}
 	return out, nil
 }
@@ -480,16 +492,16 @@ func redecode[E any](e E) (E, error) {
 // replaces, or nil for a new entry. For a replacement, prepare first removes from
 // stored and e each part that references a part of a record that no longer exists, so
 // such a part is not a break that stored already had.
-func (s *Service[E]) prepare(
+func (s *Service[T, E]) prepare(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
 	name string,
-	stored, e *E,
+	stored, e E,
 ) (Record, error) {
 	s.cfg.SetEntryKey(e, key)
 	if stored != nil && s.cfg.DetachReferences != nil {
-		for _, c := range []*E{stored, e} {
+		for _, c := range []E{stored, e} {
 			if _, err := s.cfg.DetachReferences(ctx, snap, c); err != nil {
 				return Record{}, err
 			}
@@ -509,7 +521,7 @@ func (s *Service[E]) prepare(
 	}
 	return Record{
 		hash: s.hash(e),
-		data: func() (msgpack.EncodedJSON, error) { return encode(*e) },
+		data: func() (msgpack.EncodedJSON, error) { return encode(e) },
 		write: func(ctx context.Context, tx gorp.Tx) error {
 			if resolved != nil {
 				if err := resolved(ctx, tx); err != nil {
@@ -521,18 +533,18 @@ func (s *Service[E]) prepare(
 	}, nil
 }
 
-func (s *Service[E]) hash(e *E) string {
+func (s *Service[T, E]) hash(e E) string {
 	h := content.NewHash()
 	s.cfg.HashEntry(e, &h)
 	return h.Sum()
 }
 
-func (s *Service[E]) create(ctx context.Context, tx gorp.Tx, e *E) error {
+func (s *Service[T, E]) create(ctx context.Context, tx gorp.Tx, e E) error {
 	return s.table.NewCreate().Entry(e).Exec(ctx, tx)
 }
 
 // Read implements Store.
-func (s *Service[E]) Read(
+func (s *Service[T, E]) Read(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
@@ -544,8 +556,21 @@ func (s *Service[E]) Read(
 	return encode(e)
 }
 
+// Export implements Store.
+func (s *Service[T, E]) Export(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+) (any, error) {
+	e, err := s.retrieve(ctx, snap, key)
+	if err != nil {
+		return nil, err
+	}
+	return *e, nil
+}
+
 // Hash implements Store.
-func (s *Service[E]) Hash(
+func (s *Service[T, E]) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
@@ -555,9 +580,9 @@ func (s *Service[E]) Hash(
 		return "", err
 	}
 	h := content.NewHash()
-	s.cfg.HashEntry(&e, &h)
+	s.cfg.HashEntry(e, &h)
 	if s.cfg.HashReferences != nil {
-		if err = s.cfg.HashReferences(ctx, snap, &e, &h); err != nil {
+		if err = s.cfg.HashReferences(ctx, snap, e, &h); err != nil {
 			return "", err
 		}
 	}
@@ -565,7 +590,7 @@ func (s *Service[E]) Hash(
 }
 
 // Check implements Store.
-func (s *Service[E]) Check(
+func (s *Service[T, E]) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
@@ -574,11 +599,11 @@ func (s *Service[E]) Check(
 	if err != nil || s.cfg.CheckReferences == nil {
 		return err
 	}
-	return s.cfg.CheckReferences(ctx, snap, &e)
+	return s.cfg.CheckReferences(ctx, snap, e)
 }
 
 // Detach implements Store.
-func (s *Service[E]) Detach(
+func (s *Service[T, E]) Detach(
 	ctx context.Context,
 	tx gorp.Tx,
 	key uuid.UUID,
@@ -587,11 +612,11 @@ func (s *Service[E]) Detach(
 	if err != nil || s.cfg.DetachReferences == nil {
 		return false, err
 	}
-	changed, err := s.cfg.DetachReferences(ctx, tx, &e)
+	changed, err := s.cfg.DetachReferences(ctx, tx, e)
 	if err != nil || !changed {
 		return false, err
 	}
-	return true, s.create(ctx, tx, &e)
+	return true, s.create(ctx, tx, e)
 }
 
 func encode[E any](e E) (msgpack.EncodedJSON, error) {
@@ -607,7 +632,7 @@ func encode[E any](e E) (msgpack.EncodedJSON, error) {
 }
 
 // Delete implements Store.
-func (s *Service[E]) Delete(
+func (s *Service[T, E]) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	keys ...uuid.UUID,
@@ -623,7 +648,7 @@ func (s *Service[E]) Delete(
 
 // rewriteLegacy validates data, a legacy config, and rewrites it to the first version
 // of the ladder.
-func (s *Service[E]) rewriteLegacy(
+func (s *Service[T, E]) rewriteLegacy(
 	data msgpack.EncodedJSON,
 ) (msgpack.EncodedJSON, error) {
 	rewrite := legacy.Rewrite{}
@@ -641,10 +666,11 @@ func (s *Service[E]) rewriteLegacy(
 }
 
 // Decode implements Store.
-func (s *Service[E]) Decode(
+func (s *Service[T, E]) Decode(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (Decoded, error) {
 	ladder := s.cfg.Ladder
 	// A legacy rewrite or a migration gives a field that its source lacks the zero
@@ -661,24 +687,25 @@ func (s *Service[E]) Decode(
 			s.cfg.Type, version, ladder.Latest,
 		)
 	}
-	e, err := ladder.Decode(ctx, version, data)
+	t, err := ladder.Decode(ctx, version, data, opts...)
 	if err != nil {
 		return Decoded{}, errors.Wrapf(
 			validate.ErrValidation, "decoding %s config: %s", s.cfg.Type, err,
 		)
 	}
 	if older {
-		e = defaults.Fill(e)
+		t = defaults.Fill(t)
 	}
+	e := E(&t)
 	return Decoded{normalize: func(
 		ctx context.Context,
 		tx gorp.Tx,
 	) (msgpack.EncodedJSON, error) {
-		if _, err := s.table.DropDangling(ctx, tx, &e); err != nil {
+		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
 			return nil, err
 		}
 		if s.cfg.ReconcileEntry != nil {
-			if err := s.cfg.ReconcileEntry(ctx, tx, &e); err != nil {
+			if err := s.cfg.ReconcileEntry(ctx, tx, e); err != nil {
 				return nil, err
 			}
 		}
@@ -687,30 +714,30 @@ func (s *Service[E]) Decode(
 }
 
 // Version implements Store.
-func (s *Service[E]) Version() imex.Version { return s.cfg.Ladder.Latest }
+func (s *Service[T, E]) Version() imex.Version { return s.cfg.Ladder.Latest }
 
 // OnRewrite implements Store.
-func (s *Service[E]) OnRewrite(
+func (s *Service[T, E]) OnRewrite(
 	hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error,
 ) {
 	s.onRewrite = hook
 }
 
 // OnTargetSet implements Store.
-func (s *Service[E]) OnTargetSet(
+func (s *Service[T, E]) OnTargetSet(
 	hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error,
 ) {
 	s.onTargetSet = hook
 }
 
-func (s *Service[E]) targetSet(ctx context.Context, tx gorp.Tx, e E) error {
+func (s *Service[T, E]) targetSet(ctx context.Context, tx gorp.Tx, e E) error {
 	if s.onTargetSet == nil {
 		return nil
 	}
 	return s.onTargetSet(ctx, tx, e.GorpKey())
 }
 
-func (s *Service[E]) retrieve(
+func (s *Service[T, E]) retrieve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,

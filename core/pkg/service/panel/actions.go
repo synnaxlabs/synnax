@@ -272,9 +272,9 @@ func (p RemoveTabPayload) Handle(state Panel) (Panel, error) {
 // own leaf is a no-op (the result would be the tab beside an empty pane). A
 // center Location places the tab directly in the target leaf, equivalent to
 // absent. Index counts the moved tab as still present, so a same-leaf move
-// decrements it past the tab's own slot to stay valid after the remove. Errors
-// when no tab matches the key, when the target path is bad, when the adjusted
-// index is out of range, or when Location cannot produce a split.
+// decrements it past the tab's own slot to stay valid after the remove. An index
+// outside the leaf appends the tab. Errors when no tab matches the key, when the
+// target path is bad, or when Location cannot produce a split.
 func (p MoveTabPayload) Handle(state Panel) (Panel, error) {
 	srcLeaf, srcIdx, ok := findTab(state.Root, p.Key)
 	if !ok {
@@ -312,8 +312,10 @@ func (p MoveTabPayload) Handle(state Panel) (Panel, error) {
 					idx--
 				}
 			}
+			// An index past the leaf's end is a drop position invalidated between the
+			// gesture and the dispatch. It clamps to the end.
 			if idx < 0 || idx > len(leaf.Tabs) {
-				return LeafNode{}, errIndexOutOfRange
+				idx = len(leaf.Tabs)
 			}
 			tabs := make([]Tab, 0, len(leaf.Tabs)+1)
 			tabs = append(tabs, leaf.Tabs[:idx]...)

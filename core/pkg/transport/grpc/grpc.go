@@ -67,7 +67,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/channel"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/control"
-	"github.com/synnaxlabs/synnax/pkg/transport/grpc/device"
 	grpcenumeration "github.com/synnaxlabs/synnax/pkg/transport/grpc/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/slave"
@@ -109,7 +108,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		ranger.New(&t, errs),
 		rack.New(&t, errs),
 		task.New(&t, errs),
-		device.New(&t, errs),
 		status.New(&t, errs),
 		arc.New(&t, errs),
 		control.New(&t, errs),
@@ -161,6 +159,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apioidc.RedeemInviteRequest,
 		apisession.CreateResponse,
 	]{}
+	t.AuthOIDCInviteRedeemWithPassword = noop.UnaryServer[
+		apioidc.RedeemInviteWithPasswordRequest,
+		apisession.CreateResponse,
+	]{}
 	t.AuthPasswordCreate = noop.UnaryServer[apipassword.CreateRequest, struct{}]{}
 	t.AuthPasswordRetrieve = noop.UnaryServer[
 		apipassword.RetrieveRequest,
@@ -183,6 +185,8 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// IMPACT
 	t.ImpactPlan = noop.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]{}
 	t.ImpactApply = noop.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]{}
+	t.ImpactImportPlan = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
+	t.ImpactImportApply = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
 
 	// CHANNEL
 	t.ChannelCountLimited = noop.UnaryServer[
@@ -197,10 +201,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// FRAME
 	t.FrameRead = noop.UnaryServer[apiframer.ReadRequest, apiframer.ReadResponse]{}
-	t.FrameIterator = noop.StreamServer[
-		apiframer.IteratorRequest,
-		apiframer.IteratorResponse,
-	]{}
 	t.FrameDelete = noop.UnaryServer[apiframer.DeleteRequest, struct{}]{}
 
 	// USER

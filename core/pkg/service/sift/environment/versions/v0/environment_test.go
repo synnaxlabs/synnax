@@ -35,7 +35,7 @@ var _ = Describe("Environment", func() {
 			Transport: v0.Transport{Variant: v0.TLSTransport{TLS: tls.TLS{
 				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
 			}}},
-			APIKey: apiKey,
+			APIKey: &apiKey,
 		}
 	}
 
@@ -116,10 +116,11 @@ var _ = Describe("Environment", func() {
 			func(e *v0.Environment) { e.Transport = v0.Transport{} },
 			"type",
 		),
-		Entry(
-			"no API key",
-			func(e *v0.Environment) { e.APIKey = uuid.Nil() },
-			"api_key",
-		),
 	)
+
+	It("Should accept an environment with no API key", func() {
+		e := environment()
+		e.APIKey = nil
+		Expect(e.Validate()).To(Succeed())
+	})
 })

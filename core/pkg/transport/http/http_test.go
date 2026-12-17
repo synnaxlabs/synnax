@@ -171,6 +171,11 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/auth/oidc/invite/redeem",
 			),
+			Entry(
+				"unary invite redeem with password",
+				http.MethodPost,
+				"/api/v1/auth/oidc/invite/redeem-password",
+			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
 			Entry(
 				"unary channel count limited",
@@ -181,7 +186,6 @@ var _ = Describe("HTTP", func() {
 			Entry("unary frame read", http.MethodPost, "/api/v1/frame/read"),
 			Entry("stream frame writer", http.MethodGet, "/api/v1/frame/write"),
 			Entry("unary task dispatch", http.MethodPost, "/api/v1/task/dispatch"),
-			Entry("unary device dispatch", http.MethodPost, "/api/v1/device/dispatch"),
 			Entry("unary rack dispatch", http.MethodPost, "/api/v1/rack/dispatch"),
 			Entry(
 				"unary NI device create",
@@ -546,6 +550,10 @@ var _ = Describe("HTTP", func() {
 			Entry("schematic symbol set group", "/schematic/symbol/set-group"),
 			Entry("rack rename", "/rack/rename"),
 			Entry("rack set group", "/rack/set-group"),
+			Entry("device create", "/device/create"),
+			Entry("device retrieve", "/device/retrieve"),
+			Entry("device delete", "/device/delete"),
+			Entry("device dispatch", "/device/dispatch"),
 			Entry("device rename", "/device/rename"),
 			Entry("device set group", "/device/set-group"),
 			Entry("task rename", "/task/rename"),
@@ -666,6 +674,17 @@ var _ = Describe("HTTP", func() {
 			)
 			Expect(status).To(Equal(http.StatusBadRequest), string(body))
 			Expect(string(body)).To(ContainSubstring("method oidc is not accepted"))
+		})
+		It("Should reach the invite password route without a session", func() {
+			_, body := post(
+				"/api/v1/auth/oidc/invite/redeem-password",
+				"",
+				apioidc.RedeemInviteWithPasswordRequest{
+					Token:       "syi_wrong",
+					Credentials: auth.Credentials{Username: "u", Password: "p"},
+				},
+			)
+			Expect(string(body)).To(ContainSubstring("invalid credentials"))
 		})
 		It("Should require a session to create an invite", func() {
 			_, body := post(
@@ -895,6 +914,7 @@ var _ = Describe("HTTP", func() {
 		Describe("Stream", func() {
 			var host string
 			BeforeEach(func() {
+				StartRun(app.Run)
 				srv := httptest.NewServer(app)
 				DeferCleanup(srv.Close)
 				host = srv.Listener.Addr().String()

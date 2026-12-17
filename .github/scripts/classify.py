@@ -12,16 +12,14 @@
     python3 classify.py <results-dir>
 
 A pull request needs review/human when a surface report differs between its base and
-head, a report is missing, or a trust check fails. A surface the head predates reports
-skipped, which does not raise the tier. Otherwise the author picks the tier, so the
-script adds no label. It lowers review/human only when nothing flags the pull request
-now and the label is still the one it added, which restores the tier from before. It
-reads the pull request number from PR, or else <results-dir>/pr/number, and refuses it
-unless the pull request's head is HEAD_SHA. When a pull request that a bot opened needs
-review/human, it requests a review from REVIEWER, if set, since no author will. It asks
-only while nobody was ever asked to review the pull request or reviewed it.
-It reads only its own comment: one that the App named APP posted.
-Environment: APP, GH_TOKEN, GITHUB_REPOSITORY, HEAD_SHA, and optionally PR and REVIEWER.
+head, a report is missing, or a trust check fails, such as for an agent that worked from
+a public issue. A surface the head predates reports skipped, which does not raise the
+tier. Otherwise the author picks the tier, so the script adds no label. It lowers
+review/human only when nothing flags the pull request now and the label is still the one
+it added, which restores the tier from before. It reads the pull request number from PR,
+or else <results-dir>/pr/number, and refuses it unless the pull request's head is
+HEAD_SHA. It reads only its own comment: one that the App named APP posted.
+Environment: APP, GH_TOKEN, GITHUB_REPOSITORY, HEAD_SHA, and optionally PR.
 """
 
 import json
@@ -42,6 +40,7 @@ HUMAN_TIERS = {HUMAN, "review/light", "review/thorough"}
 # its own result, so it always gets a human.
 CLASSIFIER_PATHS = (
     ".github/scripts/classify.py",
+    ".github/scripts/pick_surfaces.py",
     ".github/scripts/surface.sh",
     ".github/workflows/check.classify.yaml",
     ".github/workflows/label.classify.yaml",
@@ -58,6 +57,8 @@ CLASSIFIER_PATHS = (
     "scripts/surface_py_state.py",
 )
 MARKER = "<!-- review-classifier -->"
+# issue_deliver.py opens the pull requests of Agent - Issue from these branches.
+ISSUE_BRANCH = "agent/issue-"
 NO_TIER = "none"
 SURFACES = {
     "oracle": "Oracle schemas",
@@ -138,6 +139,8 @@ def read_surfaces(root: Path) -> list[Surface]:
 
 def trust_reasons(pull: dict[str, Any], *, files: list[dict[str, Any]]) -> list[str]:
     reasons = []
+    if pull["head"]["ref"].startswith(ISSUE_BRANCH):
+        reasons.append("An agent wrote it from the text of a public issue.")
     if pull["head"]["repo"]["full_name"] != pull["base"]["repo"]["full_name"]:
         reasons.append("The pull request comes from a fork.")
     changed = sorted(
@@ -291,22 +294,13 @@ def timeline(repo: str, *, number: int) -> list[dict[str, Any]]:
         "--paginate",
         f"repos/{repo}/issues/{number}/timeline?per_page=100",
         "--jq",
-        '.[] | {event, label: .label.name, bot: (.user.type == "Bot")}',
+        ".[] | {event, label: .label.name}",
     )
 
 
 def count_human_adds(events: list[dict[str, Any]]) -> int:
     """Returns how many times review/human was added to the pull request."""
     return sum(e["event"] == "labeled" and e["label"] == HUMAN for e in events)
-
-
-def reviewers_engaged(events: list[dict[str, Any]]) -> bool:
-    """Returns whether anyone was ever asked to review the pull request, or a person
-    reviewed it. A bot's review, such as Sedosaur's, does not count."""
-    return any(
-        e["event"] == "review_requested" or (e["event"] == "reviewed" and not e["bot"])
-        for e in events
-    )
 
 
 def set_labels(repo: str, *, number: int, add: list[str], remove: list[str]) -> None:
@@ -371,18 +365,6 @@ def main() -> None:
     set_labels(repo, number=number, add=add, remove=remove)
     if HUMAN not in add:
         write_comment(repo, number=number, comment=comment, body=body)
-    reviewer = os.environ.get("REVIEWER", "").strip()
-    human = HUMAN in add or HUMAN in current
-    bot = pull.get("user", {}).get("type") == "Bot"
-    if human and reviewer and bot and not reviewers_engaged(events):
-        gh(
-            "api",
-            "-X",
-            "POST",
-            f"repos/{repo}/pulls/{number}/requested_reviewers",
-            "-f",
-            f"reviewers[]={reviewer}",
-        )
     print(f"#{number}: add {add}, remove {remove}")
 
 

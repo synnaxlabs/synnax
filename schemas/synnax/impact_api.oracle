@@ -90,7 +90,10 @@ Change union on type {
         @doc value "moves channel folders into a channel folder, or to the top."
     }
 
-    @doc value "is a change that a plan covers."
+    @doc value """
+        is a change that a plan covers. The import of a file has upload routes of its
+        own, which carry the file as the body (ImportPlanParams).
+    """
 }
 
 Response union on type {
@@ -143,6 +146,13 @@ Response union on type {
 
         @doc value "answers a move of channel folders."
     }
+    import {
+        plan impact.Plan {
+            @doc value "is the plan of the import."
+        }
+
+        @doc value "answers an import of a file."
+    }
 
     @doc value "is the plan of a change, under the type of the change."
 }
@@ -178,4 +188,43 @@ ApplyRequest struct {
     }
 
     @doc value "carries out a change with the caller's picks."
+}
+
+ImportPlanParams struct {
+    filename string                     {
+        @doc value """
+            is the name of the file, which names the imported record when the file holds
+            no name.
+        """
+    }
+    parent   resource.ID?               {
+        @doc value "is the record to create the imported record under."
+    }
+    group    group.Key?                 {
+        @doc value "is the group to put the imported record in."
+    }
+    picks    map<string, impact.Effect> {
+        @doc value        """
+            maps the text form of the record of an entry to the pick for it.
+        """
+        @ts preserve_keys
+    }
+
+    @doc value """
+        are the params of the plan of an import, whose body is the file, as the import
+        route takes it.
+    """
+}
+
+ImportApplyParams struct extends ImportPlanParams {
+    token string = "" {
+        @doc value """
+            is the token of the plan that the caller saw. Empty skips the check.
+        """
+    }
+
+    @doc value """
+        are the params of the apply of an import, whose body is the file, as the import
+        route takes it.
+    """
 }

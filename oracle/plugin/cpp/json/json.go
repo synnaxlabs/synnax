@@ -1130,6 +1130,9 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 	if !ok {
 		return f.vector(innerType)
 	}
+	if enum, drops := resolution.DropUnknownElem(f.field.Type, f.data.table); drops {
+		return f.dropUnknown(enum, f.vector(innerType))
+	}
 	if structForm, isStruct := elemResolved.Form.(resolution.StructForm); isStruct {
 		structType := f.data.qualifiedName(elemResolved) +
 			f.typeArgsToCpp(structForm.TypeParams, elemType.TypeArgs, f.data)
@@ -1161,6 +1164,26 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 		)
 	}
 	return f.vector(innerType)
+}
+
+// dropUnknown wraps the parse expression of a list of the enum with @unknown drop, and
+// drops each parsed value that no member of the enum has.
+func (f fieldParser) dropUnknown(enum resolution.Type, parse string) string {
+	is := cppnaming.EnumIs(enum.Name)
+	if outputPath := f.data.foreignOutputPath(enum); outputPath != "" {
+		f.data.AddInternal(foreignInclude(enum, outputPath, f.data))
+		is = qualify(outputPath, is)
+	}
+	target := "values"
+	guard := ""
+	if f.field.Optional {
+		target, guard = "*values", "if (values) "
+	}
+	return fmt.Sprintf(`[&] {
+        auto values = %s;
+        %sstd::erase_if(%s, [](const std::string &v) { return !%s(v); });
+        return values;
+    }()`, parse, guard, target, is)
 }
 
 // nonEmptyBefore returns the statement that counts the parser's errors before a

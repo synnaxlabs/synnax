@@ -24,6 +24,7 @@ import {
   set,
 } from "@/rack/actions.gen";
 import {
+  type Integration,
   type Key,
   keyZ,
   type New,
@@ -153,11 +154,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Omit<Payload, "status">, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/rack/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -358,7 +355,7 @@ export class Rack {
   key: Key;
   name: string;
   status?: Status;
-  integrations: string[];
+  integrations: Integration[];
   embedded: boolean;
   version?: string;
   group?: group.Key;
@@ -371,7 +368,7 @@ export class Rack {
     role: role.Key,
     taskClient: task.Client,
     status?: Status,
-    integrations: string[] = [],
+    integrations: Integration[] = [],
     embedded: boolean = false,
     version?: string,
     groupKey?: group.Key,

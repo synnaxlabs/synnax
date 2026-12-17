@@ -15,7 +15,13 @@ import { NotFoundError, ValidationError } from "@/index";
 import { opcua } from "@/opcua";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  describeNameOrder,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -208,43 +214,13 @@ describe("OPC UA server", async () => {
     });
   });
 
-  describe("order", () => {
-    const createNamed = async (
-      r: number,
-      names: string[],
-    ): Promise<opcua.server.Server[]> =>
-      await client.opcua.servers.create(
-        names.map((name) => ({
-          rack: r,
-          name,
-          connection: { endpoint: ENDPOINT },
-        })),
-      );
-
-    it("should retrieve servers by name, ignoring case", async () => {
-      const r = await client.racks.create({ name: "opcua-order" });
-      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
-      const servers = await client.opcua.servers.retrieve({
-        rack: r.key,
-        order: { field: "name" },
-      });
-      expect(servers.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
-    });
-
-    it("should place a created server in a watched list by name", async () => {
-      const r = await client.racks.create({ name: "opcua-order-watch" });
-      await createNamed(r.key, ["alpha", "Gamma"]);
-      const list = client.opcua.servers.watch({
-        rack: r.key,
-        order: { field: "name", descending: true },
-      });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await createNamed(r.key, ["Beta"]);
-      await expect
-        .poll(() => list.getCached()?.records.map(({ name }) => name))
-        .toEqual(["Gamma", "Beta", "alpha"]);
-    });
+  describeNameOrder(client, client.opcua.servers, {
+    prefix: "opcua",
+    createNew: (rack, name): opcua.server.New => ({
+      rack,
+      name,
+      connection: { endpoint: ENDPOINT },
+    }),
   });
 
   describe("dispatch", () => {
@@ -397,9 +373,7 @@ describe("OPC UA server", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["opcua_server" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await rename(s, `${token} renamed`);
       const key = resource.idToString(opcua.server.resourceID(s.key));
       await expect

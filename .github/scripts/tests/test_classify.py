@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 import classify
 from classify import (
@@ -44,7 +43,7 @@ ALL_SAME = [same(n) for n in ("oracle", "client-ts", "client-py", "core", "drive
 
 def pull(head_repo: str = "synnaxlabs/synnax") -> dict[str, Any]:
     return {
-        "head": {"repo": {"full_name": head_repo}},
+        "head": {"repo": {"full_name": head_repo}, "ref": "fix"},
         "base": {"repo": {"full_name": "synnaxlabs/synnax"}},
     }
 
@@ -289,6 +288,7 @@ class FakeGH:
         self.files = ["core/main.go"]
         self.labels: list[str] = []
         self.author = "User"
+        self.ref = "fix"
         self.comments: list[dict[str, Any]] = []
         self.timeline: list[dict[str, Any]] = []
         self.writes: list[tuple[tuple[str, ...], str | None]] = []
@@ -299,11 +299,16 @@ class FakeGH:
             self.reads.append(args[2])
         if args == ("api", f"repos/{REPO}/pulls/5"):
             same = {"repo": {"full_name": REPO}}
-            head = {**same, "sha": self.heads.pop(0)}
+            head = {**same, "sha": self.heads.pop(0), "ref": self.ref}
             labels = [{"name": n} for n in self.labels]
             user = {"type": self.author}
             return json.dumps(
-                {"head": head, "base": same, "labels": labels, "user": user}
+                {
+                    "head": head,
+                    "base": same,
+                    "labels": labels,
+                    "user": user,
+                }
             )
         if args[:3] == ("api", "--paginate", f"{TIMELINE}?per_page=100"):
             jq = args[args.index("--jq") + 1]
@@ -354,6 +359,13 @@ class TestMain:
         monkeypatch.setenv("PR", "5")
         return fake
 
+    def test_raises_the_pull_request_of_an_issue_agent(self, gh: FakeGH) -> None:
+        gh.author, gh.labels, gh.ref = "Bot", [BOT], "agent/issue-1630-7-1"
+        classify.main()
+        assert ("api", "-X", "POST", LABELS, "-f", f"labels[]={HUMAN}") in [
+            args for args, _ in gh.writes
+        ]
+
     def test_keeps_the_tier_of_a_branch_older_than_a_report(
         self, gh: FakeGH, tmp_path: Path
     ) -> None:
@@ -397,98 +409,23 @@ class TestMain:
             ("api", "-X", "DELETE", f"{LABELS}/review%2Fbot"),
         ]
 
-    def test_requests_the_reviewer_when_it_raises_a_bot_pull_request(
+    def test_requests_no_reviewer_when_it_raises_a_bot_pull_request(
         self, gh: FakeGH, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """Should leave the request to Check - Review, which waits until the pull
+        request is ready."""
         gh.author = "Bot"
         monkeypatch.setenv("REVIEWER", "someone")
         (tmp_path / "surface-core" / "status").unlink()
         classify.main()
-        reviewers = f"repos/{REPO}/pulls/5/requested_reviewers"
-        assert [args for args, _ in gh.writes if reviewers in args] == [
-            ("api", "-X", "POST", reviewers, "-f", "reviewers[]=someone")
-        ]
-
-    def test_requests_the_reviewer_for_a_bot_pull_request_already_human(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should ask for a review of a Dependabot pull request, which arrives
-        labeled review/human."""
-        gh.author = "Bot"
-        gh.labels = [HUMAN]
-        monkeypatch.setenv("REVIEWER", "someone")
-        classify.main()
-        reviewers = f"repos/{REPO}/pulls/5/requested_reviewers"
-        assert [args for args, _ in gh.writes if reviewers in args] == [
-            ("api", "-X", "POST", reviewers, "-f", "reviewers[]=someone")
-        ]
-
-    @pytest.mark.parametrize(
-        "event",
-        [
-            {"event": "review_requested", "actor": {"type": "Bot"}},
-            {"event": "reviewed", "user": {"type": "User"}},
-        ],
-    )
-    def test_asks_no_reviewer_once_anyone_was_asked_or_reviewed(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch, event: dict[str, Any]
-    ) -> None:
-        """Should leave a pull request alone after a request, even one a person
-        removed or handed to someone else."""
-        gh.author = "Bot"
-        gh.labels = [HUMAN]
-        gh.timeline = [event]
-        monkeypatch.setenv("REVIEWER", "someone")
-        classify.main()
+        assert any(LABELS in args for args, _ in gh.writes)
         assert not any("requested_reviewers" in str(args) for args, _ in gh.writes)
-
-    def test_requests_the_reviewer_after_a_bot_review(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should not count a review that Sedosaur posted."""
-        gh.author = "Bot"
-        gh.labels = [HUMAN]
-        gh.timeline = [
-            {"event": "commented"},
-            {"event": "reviewed", "user": {"type": "Bot"}},
-        ]
-        monkeypatch.setenv("REVIEWER", "someone")
-        classify.main()
-        assert any("requested_reviewers" in str(args) for args, _ in gh.writes)
-
-    def test_reads_the_timeline_once_when_it_asks_for_a_reviewer(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        gh.author = "Bot"
-        gh.labels = [HUMAN]
-        gh.timeline = [HUMAN_ADDED]
-        monkeypatch.setenv("REVIEWER", "someone")
-        classify.main()
-        assert gh.reads.count(f"{TIMELINE}?per_page=100") == 1
-        assert any("requested_reviewers" in str(args) for args, _ in gh.writes)
 
     def test_reads_each_list_in_pages_of_100(self, gh: FakeGH) -> None:
         classify.main()
         assert sorted(gh.reads) == sorted(
             f"{path}?per_page=100" for path in (FILES, COMMENTS, TIMELINE)
         )
-
-    def test_requests_no_reviewer_for_a_bot_tier(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        gh.author = "Bot"
-        gh.labels = [BOT]
-        monkeypatch.setenv("REVIEWER", "someone")
-        classify.main()
-        assert not any("requested_reviewers" in str(args) for args, _ in gh.writes)
-
-    def test_requests_no_reviewer_when_it_raises_a_person_pull_request(
-        self, gh: FakeGH, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("REVIEWER", "someone")
-        (tmp_path / "surface-core" / "status").unlink()
-        classify.main()
-        assert not any("requested_reviewers" in str(args) for args, _ in gh.writes)
 
     def test_adds_no_label_when_only_the_ui_changed(self, gh: FakeGH) -> None:
         gh.files = ["console/a.tsx"]
@@ -600,39 +537,3 @@ class TestMain:
         gh.timeline = [HUMAN_ADDED]
         classify.main()
         assert [args[3] for args, _ in gh.writes] == [COMMENTS]
-
-
-def test_should_title_each_compare_job_as_its_surface() -> None:
-    """The classifier finds a compare job by its title, so the two lists must agree."""
-    root = Path(__file__).resolve().parents[3]
-    workflow = yaml.safe_load(
-        (root / ".github/workflows/check.classify.yaml").read_text()
-    )
-    matrix = workflow["jobs"]["surface"]["strategy"]["matrix"]["include"]
-    assert {e["surface"]: e["title"] for e in matrix} == classify.SURFACES
-
-
-def test_should_watch_every_local_module_a_compared_module_builds() -> None:
-    """A compare that watches a whole Go module also watches each module it replaces."""
-    root = Path(__file__).resolve().parents[3]
-    workflow = yaml.safe_load(
-        (root / ".github/workflows/check.classify.yaml").read_text()
-    )
-    for entry in workflow["jobs"]["surface"]["strategy"]["matrix"]["include"]:
-        if "go" not in entry:
-            continue
-        module = Path(entry["go"]).parent
-        paths = set(entry["paths"].split())
-        if str(module) not in paths:
-            continue
-        mod = (root / entry["go"]).read_text()
-        local = {
-            str(
-                ((root / module) / line.split("=>")[1].strip())
-                .resolve()
-                .relative_to(root)
-            )
-            for line in mod.splitlines()
-            if "=> ../" in line
-        }
-        assert local <= paths, f"{entry['surface']}: {sorted(local - paths)}"

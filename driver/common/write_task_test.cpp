@@ -1561,35 +1561,6 @@ TEST(TestCommonWriteTask, StoppedSinkGivesNoHeldWarning) {
     ASSERT_TRUE(w.task->stop("stop", true));
 }
 
-/// @brief it should parse a device key from the config.
-TEST(BaseWriteTaskConfigTest, testParse) {
-    const x::json::json j{{"device", "abc123"}, {"auto_start", true}};
-
-    auto p = x::json::Parser(j);
-    const auto cfg = BaseWriteTaskConfig(p);
-    ASSERT_NIL(p.error());
-    EXPECT_EQ(cfg.device, "abc123");
-    EXPECT_TRUE(cfg.auto_start);
-}
-
-/// @brief it should return a validation error when device is missing.
-TEST(BaseWriteTaskConfigTest, testMissingDevice) {
-    const x::json::json j = x::json::json::object();
-
-    auto p = x::json::Parser(j);
-    [[maybe_unused]] auto _ = BaseWriteTaskConfig(p);
-    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
-}
-
-/// @brief it should return a validation error when device is empty.
-TEST(BaseWriteTaskConfigTest, testEmptyDevice) {
-    const x::json::json j{{"device", ""}};
-
-    auto p = x::json::Parser(j);
-    [[maybe_unused]] auto _ = BaseWriteTaskConfig(p);
-    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
-}
-
 /// @brief it should show a license warning while its state writer waits for a license,
 /// and clear it once the writer has stayed open for the warning delay.
 TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {

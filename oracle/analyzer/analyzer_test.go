@@ -232,6 +232,48 @@ var _ = Describe("Analyzer", func() {
 			))
 		})
 
+		It("Should merge different expressions on two lines of an enum member", func() {
+			source := `
+				State enum {
+					pending = 0 {
+						@doc description "Waiting"
+						@doc example "queued"
+					}
+				}
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.State").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			Expect(form.Values[0].Domains["doc"].Expressions).To(HaveExactElements(
+				HaveField("Name", "description"),
+				HaveField("Name", "example"),
+			))
+		})
+
+		It("Should merge different expressions on two lines of a variant", func() {
+			source := `
+				Valve struct {
+					open bool
+				}
+				Node union on variant {
+					valve Valve {
+						@go output "a"
+						@go name "B"
+					}
+				}
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.Node").Form.(resolution.UnionForm)
+			Expect(ok).To(BeTrue())
+			valve := MustBeOk(form.Variant("valve"))
+			Expect(valve.Domains["go"].Expressions).To(HaveExactElements(
+				HaveField("Name", "output"),
+				HaveField("Name", "name"),
+			))
+		})
+
 		DescribeTable("Should keep a unique rule for each key",
 			func(items string) {
 				source := `
@@ -718,6 +760,37 @@ Node union on variant {
 			Expect(diag.Ok()).To(BeFalse())
 			Expect(diag.String()).To(ContainSubstring("malformed @go imex"))
 		})
+
+		It("Should accept @go migrate decodes", func() {
+			source := `
+				@go output "out"
+				Entry struct {
+					value int32
+					@go migrate decodes
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable("Should error when @go migrate carries other arguments",
+			func(marker string) {
+				source := `
+					@go output "out"
+					Entry struct {
+						value int32
+						@go migrate ` + marker + `
+					}
+				`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"malformed @go migrate; the marker takes no argument or decodes",
+				))
+			},
+			Entry("an unknown argument", "decode"),
+			Entry("a second argument", "decodes 2"),
+		)
 
 		It("Should error when @go imex is declared file-level", func() {
 			source := `
@@ -1419,6 +1492,39 @@ Node union on variant {
 		)
 
 		DescribeTable(
+			"Should reject a misplaced non_nil or required rule on a UUID",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("non_nil on a string field", `
+				Entry struct {
+					value string { @validate non_nil }
+				}
+			`, "test.Entry.value has a non_nil rule, but its type is not a UUID"),
+			Entry("non_nil on a UUID type", `
+				Key uuid { @validate non_nil }
+			`, "test.Key has a non_nil rule, which only a field can have"),
+			Entry("required on an optional UUID field", `
+				Entry struct {
+					owner uuid? { @validate required }
+				}
+			`, "test.Entry.owner is an optional UUID with a required rule"),
+		)
+
+		It("Should accept a non_nil rule on a UUID field", func() {
+			_, diag := Analyze(`
+				Key uuid
+				Entry struct {
+					owner uuid? { @validate non_nil }
+					key   Key? { @validate non_nil }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable(
 			"Should reject a max_bytes rule on a type that is not a string",
 			func(source, want string) {
 				_, diag := Analyze(source, "test", loader)
@@ -1525,6 +1631,18 @@ Node union on variant {
 			Entry("with braces in a class", `^[{}a-z]+$`),
 			Entry("with an escaped brace", `^\\{[a-z]+\\}$`),
 		)
+
+		It("Should accept a portable pattern on an action payload field", func() {
+			_, diag := Analyze(`
+				Device struct {
+					key uint32
+					action Rename {
+						host string { @validate pattern "^[a-z0-9-]+$" }
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
 
 		It("Should accept a unique rule on a scalar field of the items", func() {
 			_, diag := Analyze(`
@@ -1713,6 +1831,37 @@ Node union on variant {
 					name string { @validate pattern "^é+$" }
 				}
 			`, "test.Device.name has a pattern rule with é, which Go, JavaScript"),
+			Entry("with a portable pattern with a negated class in an action", `
+				Device struct {
+					key uint32
+					action Rename {
+						name string { @validate pattern "^[^/]+$" }
+					}
+				}
+			`, "test.Device.Rename.name has a pattern rule with [^, which Go"),
+			Entry(
+				"with a portable pattern with a Unicode class in an action with a base",
+				`
+				Named struct {
+					name string
+				}
+				Device struct {
+					key uint32
+					action Rename extends Named {
+						label string { @validate pattern "^\\p{L}+$" }
+					}
+				}
+			`,
+				"test.Device.Rename.label has a pattern rule with \\p, which Go",
+			),
+			Entry("with a portable pattern with non-ASCII text in a union action", `
+				Shape union on kind {
+					a {}
+					action Rename {
+						name string { @validate pattern "^é+$" }
+					}
+				}
+			`, "test.Shape.Rename.name has a pattern rule with é, which Go"),
 			Entry("with a portable pattern with a POSIX class", `
 				Device struct {
 					name string { @validate pattern "^[[:alpha:]]+$" }
@@ -2384,6 +2533,115 @@ Node union on variant {
 				}
 			`),
 		)
+	})
+
+	Describe("Action payload rules", func() {
+		DescribeTable(
+			"Should reject a rule on an action payload field that cannot apply",
+			func(fields, want string) {
+				_, diag := Analyze(`
+					Item struct { name string }
+					Decimal = float64 { @validate max 1 }
+					Device struct {
+						key uint32
+						action Set {
+							`+fields+`
+						}
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("a length rule on a number", `value int32 { @validate max_length 4 }`,
+				"test.Device.Set.value has a length rule, but its type is not"),
+			Entry("a required rule on a fixed-size array",
+				`values uint8[4] { @validate required }`,
+				"test.Device.Set.values has a required rule, but only a T[] field"),
+			Entry("a finite rule on an integer", `value int32 { @validate finite }`,
+				"test.Device.Set.value has a finite rule, but its type is not a float"),
+			Entry("a max_bytes rule on an integer",
+				`value int32 { @validate max_bytes 4 }`,
+				"test.Device.Set.value has a max_bytes rule, but its type is not"),
+			Entry("a unique rule on a field that is not a list",
+				`item Item { @validate unique name }`,
+				"test.Device.Set.item has a unique rule, but only a T[] field"),
+			Entry("an increasing rule on a field that is not a list",
+				`value float64 { @validate increasing }`,
+				"test.Device.Set.value has an increasing rule, but only a T[] field"),
+			Entry("a multiple_of rule on a float",
+				`value float64 { @validate multiple_of 2 }`,
+				"test.Device.Set.value has a multiple_of rule, but its type is a"),
+			Entry("a duration on an integer", `value int64 { @validate min 1s }`,
+				"test.Device.Set.value has a min rule of 1s, but its type is not"),
+			Entry("a pattern rule on a number",
+				`value float64 { @validate pattern "^a$" }`,
+				"test.Device.Set.value has a pattern rule, but only a string can"),
+			Entry("an lt rule naming no field", `min float64 { @go validate lt max }`,
+				"test.Device.Set.min is less than max, but test.Device.Set has no"),
+			Entry("a min above the max of its type",
+				`value Decimal { @validate min 2 }`,
+				"test.Device.Set.value has rules that no value can satisfy"),
+		)
+
+		It("Should reject an action field that loosens a rule of its base", func() {
+			_, diag := Analyze(`
+				Base struct { value int32 { @validate max 4 } }
+				Device struct {
+					key uint32
+					action Set extends Base {
+						value int32 { @validate max 8 }
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring(
+				"test.Device.Set.value restates the max rule of its parent",
+			))
+		})
+
+		It("Should report a problem of a base field only on the base", func() {
+			_, diag := Analyze(`
+				Named struct { name string { @validate pattern "^[^/]+$" } }
+				Device struct {
+					key uint32
+					action Rename extends Named {}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("test.Named.name has a pattern"))
+			Expect(diag.String()).ToNot(ContainSubstring("test.Device.Rename"))
+		})
+
+		It("Should report a type-level rule only on the type", func() {
+			_, diag := Analyze(`
+				Device struct {
+					key uint32
+					@go validate lt key
+					action Rename { name string }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("test.Device has a @go validate"))
+			Expect(diag.String()).ToNot(ContainSubstring("test.Device.Rename"))
+		})
+
+		It("Should accept rules that apply to the action payload fields", func() {
+			_, diag := Analyze(`
+				Item struct { name string }
+				Device struct {
+					key uint32
+					action Set {
+						name string { @validate min_length 1 max_bytes 64 }
+						items Item[] { @validate required unique name }
+						rate float64 { @validate finite }
+						count int32 { @validate multiple_of 2 }
+						min float64 { @go validate lt max }
+						max float64
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
 	})
 
 	Describe("Number literals", func() {
@@ -4175,7 +4433,7 @@ Node union on variant {
 				}
 
 				Child struct extends Parent {
-					key uuid? @validate required
+					key uuid? @validate non_nil
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
@@ -6914,6 +7172,116 @@ Mode enum {
 		)
 
 		It(
+			"Should error when a named variant declares a field of a base struct",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				A struct {
+					port string
+				}
+
+				Bad union on type extends Base {
+					a A
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.Error()).To(ContainSubstring(
+					`variant "a" (test.A) declares field "port", which a base of the ` +
+						`union also declares`,
+				))
+			},
+		)
+
+		It(
+			"Should allow a named variant that extends a base struct of the union",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				A struct extends Base {
+					extra string
+				}
+
+				Good union on type extends Base {
+					a A
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String)
+			},
+		)
+
+		It(
+			"Should error when an inline variant inherits a base field from a mixin",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				Mixin struct {
+					port string
+				}
+
+				Bad union on type extends Base {
+					a extends Mixin {
+						extra string
+					}
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.Error()).To(ContainSubstring(
+					`declares field "port", which a base of the union also declares`,
+				))
+			},
+		)
+
+		It(
+			"Should allow an inline variant to override a base field that a mixin also declares",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				Mixin struct {
+					port string
+				}
+
+				Good union on type extends Base {
+					a extends Mixin {
+						port int32 = 8080
+					}
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String)
+			},
+		)
+
+		It(
+			"Should allow an inline variant to override a field of a base struct",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+
+				Good union on type extends Base {
+					a {
+						port int32 = 8080
+					}
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String)
+			},
+		)
+
+		It(
 			"Should error when a variant references a non-struct type",
 			func() {
 				source := `
@@ -7664,5 +8032,139 @@ Doc struct {
 }`).Error()).To(ContainSubstring(
 			"Mode has @removed, but only an enum can remove a member",
 		))
+	})
+})
+
+var _ = Describe("Enums that drop unknown values", func() {
+	var loader *MockFileLoader
+	BeforeEach(func() { loader = NewMockFileLoader() })
+	analyze := func(source string) *diagnostics.Files {
+		GinkgoHelper()
+		_, diag := Analyze(source, "test", loader)
+		return diag
+	}
+	const tag = `Tag enum {
+    a = "a"
+
+    @unknown drop
+}
+`
+
+	It("Should accept a list of the enum", func() {
+		diag := analyze(tag + `
+Doc struct {
+    tags Tag[] = []
+}`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
+
+	DescribeTable("Should refuse a field that holds the enum outside a list",
+		func(fieldType string) {
+			Expect(analyze(tag + "\nDoc struct {\n    tag " + fieldType + "\n}").
+				Error()).To(ContainSubstring(
+				"field tag of Doc holds enum Tag, which has @unknown drop",
+			))
+		},
+		Entry("a single value", "Tag"),
+		Entry("an optional value", "Tag?"),
+		Entry("a map key", "map<Tag, string>"),
+		Entry("a fixed-size list", "Tag[2]"),
+	)
+
+	It("Should accept the enum in a filter operator", func() {
+		AddFilterSchema(loader)
+		diag := analyze(`import "schemas/x/filter"
+
+` + tag + `
+Doc struct {
+    key  uuid { @key }
+    tags Tag[]
+}
+
+Where filter Doc {
+    tags
+}`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
+
+	DescribeTable("Should refuse the enum in a nested single-value position",
+		func(decls, fieldType string) {
+			Expect(analyze(tag + decls + "\nDoc struct {\n    tag " + fieldType +
+				"\n}").Error()).To(ContainSubstring(
+				"field tag of Doc holds enum Tag, which has @unknown drop",
+			))
+		},
+		Entry("a generic argument", "\nBox struct<T> {\n    v T\n}\n", "Box<Tag>"),
+		Entry("a generic argument that the struct holds in a list",
+			"\nBag struct<T> {\n    items T[]?\n}\n", "Bag<Tag>"),
+		Entry("a nested map", "", "map<string, Tag[2]>"),
+		Entry("an alias of a fixed-size list", "\nPair = Tag[2]\n", "Pair"),
+		Entry("an alias of a list", "\nTags = Tag[]\n", "Tags"),
+		Entry("a distinct type", "\nLabel Tag\n", "Label"),
+	)
+
+	DescribeTable(
+		"Should refuse a type that takes its shape from a type over the enum",
+		func(decl, name string) {
+			Expect(analyze(tag + `
+Box struct<T> {
+    v T
+}
+
+` + decl).Error()).To(ContainSubstring(
+				name + " takes its shape from a type that holds enum Tag",
+			))
+		},
+		Entry(
+			"a struct base",
+			"Doc struct extends Box<Tag> {\n    name string\n}",
+			"Doc",
+		),
+		Entry("a union base", `A struct {
+    x string
+}
+
+U union on kind extends Box<Tag> {
+    a A
+}`, "U"),
+		Entry("a union variant", "U union on kind {\n    a Box<Tag>\n}", "U"),
+	)
+
+	DescribeTable("Should refuse a malformed @unknown domain",
+		func(source, message string) {
+			Expect(analyze(source).Error()).To(ContainSubstring(message))
+		},
+		Entry("an int enum", "Tag enum {\n    a = 1\n\n    @unknown drop\n}",
+			"only a string enum can drop unknown values"),
+		Entry("another expression", "Tag enum {\n    a = \"a\"\n\n    @unknown keep\n}",
+			"whose one form is @unknown drop"),
+		Entry("a value", "Tag enum {\n    a = \"a\"\n\n    @unknown drop 1\n}",
+			"whose one form is @unknown drop"),
+	)
+
+	DescribeTable("Should refuse a @validate rule on a list of the enum",
+		func(rule string) {
+			Expect(
+				analyze(tag + "\nDoc struct {\n    tags Tag[] {\n        @validate " +
+					rule + "\n    }\n}").Error(),
+			).To(ContainSubstring(
+				"field tags of Doc is a list of enum Tag, which has @unknown drop; " +
+					"it cannot have @validate rules",
+			))
+		},
+		Entry("required", "required"),
+		Entry("min_length", "min_length 1"),
+		Entry("max_length", "max_length 2"),
+	)
+
+	It("Should refuse a union that borrows the enum", func() {
+		Expect(analyze(tag + `
+A struct {
+    x string
+}
+
+U union on tag Tag {
+    a A
+}`).Error()).To(ContainSubstring("union U borrows enum Tag, which has @unknown drop"))
 	})
 })

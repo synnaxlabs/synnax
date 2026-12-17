@@ -20,7 +20,7 @@ Bus new_bus() {
     b.key = x::uuid::create();
     b.rack = 1;
     b.name = "Engine bus";
-    b.interface = "can0";
+    b.adapter = SocketcanAdapter{.interface = "can0"};
     return b;
 }
 }
@@ -39,17 +39,10 @@ TEST(Bus, RoundTripsFDProto) {
     x::testutil::expect_proto_round_trip(b);
 }
 
-/// @brief it should reject a backend that has no protobuf enum.
-TEST(Bus, RejectsUnknownBackendProto) {
-    auto b = new_bus();
-    b.backend = "pcan";
-    ASSERT_EQ(b.to_proto().second.type(), "unrecognized Backend value: pcan");
-}
-
-/// @brief it should reject a protobuf bus with an unspecified backend.
-TEST(Bus, RejectsUnspecifiedBackendProto) {
+/// @brief it should reject a protobuf bus whose adapter has no variant.
+TEST(Bus, RejectsAdapterWithNoVariantProto) {
     auto pb = ASSERT_NIL_P(new_bus().to_proto());
-    pb.set_backend(::service::can_bus::pb::BACKEND_UNSPECIFIED);
+    pb.mutable_adapter()->clear_variant();
     ASSERT_OCCURRED_AS_P(Bus::from_proto(pb), x::errors::DECODE);
 }
 

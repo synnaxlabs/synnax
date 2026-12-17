@@ -517,11 +517,9 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   succeeds. Arc text is a replicated log of edits
   (`core/pkg/service/arc/actions.go:103-113`), so a rename edits it through that log,
   and an open editor merges the edit as it merges another editor's keystrokes. A
-  calculation's text is one string, so its save carries the stored text that it edits,
-  and the Core refuses a save on a stale base: a calculation editor opened before a
-  rename never writes the old path back. The editor shows the stored text after a
-  refusal. Phase 29's text edits can merge first, and the refusal merges before any
-  release that contains them.
+  calculation's text is one string, and the last save wins. An editor opened before a
+  rename and saved after it sends the old path, so its compile fails and the save fails,
+  unless another channel took that path.
 - **Start order**: Migrations, `Declare`, the heals of what `Declare` changed, the first
   compiles, then the API.
 - **The flip**: Phase 31 ships one migration step with a durable done marker. Before the
@@ -951,8 +949,9 @@ to every lookup.
 - **Phase 22: Uses.** The inspector builds on the shared used-by list
   (`console/src/platform/settings/UsedBy.tsx`), which learns to group uses by direction,
   with no copy.
-- **Phase 21: A view version.** The `channel` view type mints view v4 from v3, which
-  `core/v0.62.0` shipped.
+- **Phase 21: A view variant.** The `channel` view type adds a variant to view v3 in
+  place, with no new version and no migration, because no stored view changes its bytes.
+  The shipped check lets a union gain members.
 - **Phase 27: Used by nothing.** The explorer's "used by nothing" filter reads Phase
   20's Core filter. It lands with the explorer, after Phase 26 fills the Arc's lists,
   since before that a channel that only an Arc reads looks unused.

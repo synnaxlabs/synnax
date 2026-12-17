@@ -93,6 +93,13 @@ const TreeItem = Tree.createItem({
   useRename: useRenameChassis,
   icon: <Icon.Logo.NI />,
   typeName: "NI chassis",
+  children: ({ client, id }) => [
+    Tree.createSource(
+      client.ni.devices,
+      { where: { chassis: { eq: id.key } } },
+      Tree.toResource("ni_device"),
+    ),
+  ],
   Content,
   ContextMenu: TreeContextMenu,
 });

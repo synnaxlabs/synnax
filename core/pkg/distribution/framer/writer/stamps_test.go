@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -167,6 +168,118 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(read(ctx, ownData)).To(ConsistOf(MatchSeriesDataV[int64](3, 4)))
 	})
 
+	Describe("With a session that only streams in control of a channel", func() {
+		var (
+			held   cesium.ChannelKey
+			keys   channel.Keys
+			d      *writer.Writer
+			viewer *writer.Writer
+		)
+		// write writes v to both channels of d, which lacks control of held once viewer
+		// is open.
+		write := func(v ...int64) {
+			GinkgoHelper()
+			MustSucceed(d.Write(frame.NewMulti(
+				keys,
+				[]telem.Series{telem.NewSeriesV(v...), telem.NewSeriesV(v...)},
+			)))
+		}
+		view := func(ctx context.Context) {
+			GinkgoHelper()
+			viewer = openMode(
+				ctx,
+				"viewer",
+				writer.ModeStreamOnly,
+				[]cesium.ChannelKey{held},
+				10*telem.SecondTS,
+				false,
+			)
+		}
+		backfill := func() writer.Config {
+			return writer.Config{
+				ControlSubject: control.Subject{Key: "backfill", Name: "backfill"},
+				Keys:           channel.Keys{channel.Key(held)},
+				Start:          10 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+				Sync:           new(true),
+			}
+		}
+		BeforeEach(func(ctx SpecContext) {
+			held = GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			for _, seconds := range [][]telem.TimeStamp{{10, 11}, {20, 21}} {
+				clock := open(
+					ctx,
+					"clock",
+					[]cesium.ChannelKey{idx},
+					seconds[0]*telem.SecondTS,
+					true,
+				)
+				Expect(clock.Write(frame.NewUnary(
+					channel.Key(idx),
+					telem.NewSeriesSecondsTSV(seconds...),
+				))).To(BeTrue())
+				Expect(clock.Close()).To(Succeed())
+			}
+			keys = channel.Keys{channel.Key(data), channel.Key(held)}
+			d = MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject:   control.Subject{Key: "data", Name: "data"},
+				Keys:             keys,
+				Start:            10 * telem.SecondTS,
+				Mode:             writer.ModePersistStream,
+				Authorities:      []control.Authority{1},
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			}))
+		})
+
+		It("Should keep the time of a sample that waits for its commit from a session "+
+			"that only persists", func(ctx SpecContext) {
+			write(1)
+			view(ctx)
+			MustSucceed2(d.Commit())
+			write(2, 3)
+			MustSucceed2(d.Commit())
+			Expect(db.svc.Open(ctx, backfill())).Error().To(SatisfyAll(
+				MatchError(control.ErrUnauthorized),
+				MatchError(ContainSubstring("because writer [data]<data> holds it")),
+			))
+			Expect(viewer.Close()).To(Succeed())
+			MustSucceed2(d.Commit())
+			Expect(d.Close()).To(Succeed())
+			Expect(read(ctx, data)).To(ConsistOf(
+				MatchSeriesDataV[int64](1, 2),
+				MatchSeriesDataV[int64](3),
+			))
+			Expect(read(ctx, held)).To(ConsistOf(MatchSeriesDataV[int64](1)))
+		})
+
+		It("Should leave the time before the last commit free for a session that only "+
+			"persists when no sample of the channel waits", func(ctx SpecContext) {
+			view(ctx)
+			write(1, 2, 3)
+			MustSucceed2(d.Commit())
+			b := MustSucceed(db.svc.Open(ctx, backfill()))
+			MustSucceed(b.Write(frame.NewUnary(
+				channel.Key(held),
+				telem.NewSeriesV[int64](7, 8),
+			)))
+			MustSucceed2(b.Commit())
+			Expect(b.Close()).To(Succeed())
+			Expect(viewer.Close()).To(Succeed())
+			MustSucceed2(d.Commit())
+			Expect(d.Close()).To(Succeed())
+			Expect(read(ctx, data)).To(ConsistOf(
+				MatchSeriesDataV[int64](1, 2),
+				MatchSeriesDataV[int64](3),
+			))
+			Expect(read(ctx, held)).To(ConsistOf(MatchSeriesDataV[int64](7, 8)))
+		})
+	})
+
 	DescribeTable("Should sync a writer of data and return while an idle session "+
 		"that only persists takes part", func(
 		ctx SpecContext,
@@ -212,7 +325,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			closed := make(chan error, 1)
 			go func() { closed <- clock.Close() }()
 			Expect(d.Close()).To(Succeed())
-			Eventually(closed).Should(Receive(BeNil()))
+			Expect(receive(ctx, closed)).To(Succeed())
 			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 		}
 	})
@@ -748,6 +861,44 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				To(BeZero())
 		})
 
+		It("Should end the domain of a session that only streams and joined the "+
+			"clock with no sync of the writers of the clock", func(ctx SpecContext) {
+			tsFS := WrapFaultyFS(fs.NewMem())
+			db = mustOpenLogDBOnFS(ctx, tsFS)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			clock := idleClockIn(ctx, writer.ModePersistOnly)
+			leader := openAt(
+				ctx,
+				"leader",
+				writer.ModeStreamOnly,
+				[]cesium.ChannelKey{idx},
+				10*telem.SecondTS,
+				200,
+				false,
+			)
+			d := openAt(
+				ctx,
+				"data",
+				writer.ModeStreamOnly,
+				[]cesium.ChannelKey{data},
+				11*telem.SecondTS,
+				100,
+				false,
+			)
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 1))).To(BeFalse())
+			Expect(leader.Close()).To(Succeed())
+			tsFS.SetOptions(WithFailSync())
+			Expect(MustSucceed(d.EndDomain(channel.Keys{channel.Key(idx)}))).
+				To(BeTrue())
+			tsFS.SetOptions()
+			Expect(d.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+		})
+
 		It("Should sync a switched session that only persists for a writer of data "+
 			"against its stamps", func(ctx SpecContext) {
 			clock := openClock(ctx, 100)
@@ -789,6 +940,76 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(
 				stored(ctx, data),
 			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+		})
+
+		Describe("At the file size cap", func() {
+			var text cesium.ChannelKey
+			BeforeEach(func(ctx SpecContext) {
+				db = openTestDB(
+					ctx,
+					fs.NewMem(),
+					true,
+					alamos.Instrumentation{},
+					cesium.WithFileSizeCap(32),
+				)
+				idx, text = GenerateChannelKey(), GenerateChannelKey()
+				Expect(db.CreateChannel(
+					ctx,
+					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+					cesium.Channel{Key: text, Index: idx, DataType: telem.StringT},
+				)).To(Succeed())
+			})
+
+			It("Should end the domain of a session that joined the clock and seals "+
+				"its segment against stamps of an idle session that no sync made "+
+				"durable",
+				func(ctx SpecContext) {
+					clock := idleClockIn(ctx, writer.ModePersistOnly)
+					leader := openAt(
+						ctx,
+						"leader",
+						writer.ModeStreamOnly,
+						[]cesium.ChannelKey{idx},
+						10*telem.SecondTS,
+						200,
+						false,
+					)
+					d := openAt(
+						ctx,
+						"data",
+						writer.ModePersistStream,
+						[]cesium.ChannelKey{text},
+						11*telem.SecondTS,
+						100,
+						false,
+					)
+					samples := telem.NewSeriesV(
+						"a sample past the file size cap",
+						"a second sample past the cap",
+					)
+					Expect(d.Write(frame.NewUnary(channel.Key(text), samples))).
+						To(BeTrue())
+					Expect(d.Write(frame.NewMulti(
+						[]channel.Key{channel.Key(idx), channel.Key(text)},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(20),
+							telem.NewSeriesV("a refused sample"),
+						},
+					))).To(BeFalse())
+					Expect(leader.Close()).To(Succeed())
+					ended := make(chan bool, 1)
+					go func() {
+						defer GinkgoRecover()
+						ended <- MustSucceed(
+							d.EndDomain(channel.Keys{channel.Key(idx)}),
+						)
+					}()
+					Eventually(ended).WithTimeout(5 * time.Second).
+						Should(Receive(BeTrue()))
+					Expect(d.Close()).To(Succeed())
+					Expect(clock.Close()).To(Succeed())
+					Expect(stored(ctx, text)).To(Equal(samples.Data))
+				})
 		})
 	})
 })

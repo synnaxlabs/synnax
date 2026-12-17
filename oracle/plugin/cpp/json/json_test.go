@@ -85,6 +85,31 @@ var _ = Describe("C++ JSON Plugin", func() {
 			},
 		)
 
+		It("Should drop unknown values from a list of an enum", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Tag enum {
+					alpha = "alpha"
+					beta  = "beta"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					tags Tag[]
+					more Tag[]?
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				"std::erase_if(values, [](const std::string &v) { "+
+					"return !is_tag(v); });",
+				"if (values) std::erase_if(*values, [](const std::string &v) { "+
+					"return !is_tag(v); });",
+			)
+		})
+
 		It("Should refuse a value that breaks an lt rule on parse", func() {
 			source := `
 				@cpp output "x/cpp/thing"

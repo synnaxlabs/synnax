@@ -22,11 +22,12 @@ import { status } from "@/status";
 import { tls } from "@/tls";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** Credentials carries the user name and password of a SASL mechanism. */
-export const credentialsZ = z.object({
+const credentialsZSchema = z.object({
   /** username is the user name to authenticate with. */
   username: z.string().min(1, "Username is required"),
   /** password is the secret that holds the password. */
@@ -37,10 +38,12 @@ export const credentialsZ = z.object({
       "Password is required",
     ),
 });
+type CredentialsZSchema = typeof credentialsZSchema;
+export interface CredentialsZ extends CredentialsZSchema {}
+/** Credentials carries the user name and password of a SASL mechanism. */
+export const credentialsZ: CredentialsZ = credentialsZSchema;
 export interface Credentials extends z.infer<typeof credentialsZ> {}
-
-/** Read binds a value in the records of a topic to a channel. */
-export const readZ = z.object({
+const readZSchema = z.object({
   /** topic is the topic to consume. */
   topic: z.string().min(1, "Topic is required"),
   /**
@@ -48,7 +51,7 @@ export const readZ = z.object({
    * record of the topic whose key no other read of the topic names, keyless records
    * included.
    */
-  recordKey: z.string().min(1, "Record key is required").optional(),
+  recordKey: zod.nullToUndefined(z.string().min(1, "Record key is required")),
   /** message is the ICD message that the values of the records hold. */
   message: icd.messageKeyZ
     .min(1, "Message is required")
@@ -60,38 +63,56 @@ export const readZ = z.object({
   /** channel is the channel that holds the samples of the value. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
+type ReadZSchema = typeof readZSchema;
+export interface ReadZ extends ReadZSchema {}
+/** Read binds a value in the records of a topic to a channel. */
+export const readZ: ReadZ = readZSchema;
 export interface Read extends z.infer<typeof readZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of clusters. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** PlaintextTransport connects over plain TCP. */
-export const plaintextTransportZ = z.object({
+const plaintextTransportZSchema = z.object({
   type: z.literal("plaintext"),
 });
+type PlaintextTransportZSchema = typeof plaintextTransportZSchema;
+export interface PlaintextTransportZ extends PlaintextTransportZSchema {}
+/** PlaintextTransport connects over plain TCP. */
+export const plaintextTransportZ: PlaintextTransportZ = plaintextTransportZSchema;
 export interface PlaintextTransport extends z.infer<typeof plaintextTransportZ> {}
 
-/** TLSTransport connects over TLS. */
-export const tlsTransportZ = tls.tlsZ.extend({
+const tlsTransportZSchema = tls.tlsZ.extend({
   type: z.literal("tls"),
 });
+type TLSTransportZSchema = typeof tlsTransportZSchema;
+export interface TLSTransportZ extends TLSTransportZSchema {}
+/** TLSTransport connects over TLS. */
+export const tlsTransportZ: TLSTransportZ = tlsTransportZSchema;
 export interface TLSTransport extends z.infer<typeof tlsTransportZ> {}
 
 export const TRANSPORT_TYPES = ["plaintext", "tls"] as const;
-export const transportTypeZ = z.enum(TRANSPORT_TYPES);
+const transportTypeZSchema = z.enum(TRANSPORT_TYPES);
+type TransportTypeZSchema = typeof transportTypeZSchema;
+export interface TransportTypeZ extends TransportTypeZSchema {}
+export const transportTypeZ: TransportTypeZ = transportTypeZSchema;
 export type TransportType = z.infer<typeof transportTypeZ>;
 
-/**
- * Transport is the transport that the Core connects to the brokers of a cluster over.
- */
-export const transportZ = z.discriminatedUnion("type", [
+const transportZSchema = z.discriminatedUnion("type", [
   plaintextTransportZ,
   tlsTransportZ,
 ]);
+type TransportZSchema = typeof transportZSchema;
+export interface TransportZ extends TransportZSchema {}
+/**
+ * Transport is the transport that the Core connects to the brokers of a cluster over.
+ */
+export const transportZ: TransportZ = transportZSchema;
 export type Transport = PlaintextTransport | TLSTransport;
 
 export const TRANSPORT_SCHEMAS: {
@@ -101,41 +122,59 @@ export const TRANSPORT_SCHEMAS: {
   tls: tlsTransportZ,
 };
 
-/** NoneAuth authenticates with no credentials. */
-export const noneAuthZ = z.object({
+const noneAuthZSchema = z.object({
   mechanism: z.literal("none"),
 });
+type NoneAuthZSchema = typeof noneAuthZSchema;
+export interface NoneAuthZ extends NoneAuthZSchema {}
+/** NoneAuth authenticates with no credentials. */
+export const noneAuthZ: NoneAuthZ = noneAuthZSchema;
 export interface NoneAuth extends z.infer<typeof noneAuthZ> {}
 
-/** PlainAuth authenticates with the SASL PLAIN mechanism. */
-export const plainAuthZ = credentialsZ.extend({
+const plainAuthZSchema = credentialsZ.extend({
   mechanism: z.literal("plain"),
 });
+type PlainAuthZSchema = typeof plainAuthZSchema;
+export interface PlainAuthZ extends PlainAuthZSchema {}
+/** PlainAuth authenticates with the SASL PLAIN mechanism. */
+export const plainAuthZ: PlainAuthZ = plainAuthZSchema;
 export interface PlainAuth extends z.infer<typeof plainAuthZ> {}
 
-/** ScramSha256Auth authenticates with the SASL SCRAM-SHA-256 mechanism. */
-export const scramSha256AuthZ = credentialsZ.extend({
+const scramSha256AuthZSchema = credentialsZ.extend({
   mechanism: z.literal("scram_sha_256"),
 });
+type ScramSha256AuthZSchema = typeof scramSha256AuthZSchema;
+export interface ScramSha256AuthZ extends ScramSha256AuthZSchema {}
+/** ScramSha256Auth authenticates with the SASL SCRAM-SHA-256 mechanism. */
+export const scramSha256AuthZ: ScramSha256AuthZ = scramSha256AuthZSchema;
 export interface ScramSha256Auth extends z.infer<typeof scramSha256AuthZ> {}
 
-/** ScramSha512Auth authenticates with the SASL SCRAM-SHA-512 mechanism. */
-export const scramSha512AuthZ = credentialsZ.extend({
+const scramSha512AuthZSchema = credentialsZ.extend({
   mechanism: z.literal("scram_sha_512"),
 });
+type ScramSha512AuthZSchema = typeof scramSha512AuthZSchema;
+export interface ScramSha512AuthZ extends ScramSha512AuthZSchema {}
+/** ScramSha512Auth authenticates with the SASL SCRAM-SHA-512 mechanism. */
+export const scramSha512AuthZ: ScramSha512AuthZ = scramSha512AuthZSchema;
 export interface ScramSha512Auth extends z.infer<typeof scramSha512AuthZ> {}
 
 export const AUTH_TYPES = ["none", "plain", "scram_sha_256", "scram_sha_512"] as const;
-export const authTypeZ = z.enum(AUTH_TYPES);
+const authTypeZSchema = z.enum(AUTH_TYPES);
+type AuthTypeZSchema = typeof authTypeZSchema;
+export interface AuthTypeZ extends AuthTypeZSchema {}
+export const authTypeZ: AuthTypeZ = authTypeZSchema;
 export type AuthType = z.infer<typeof authTypeZ>;
 
-/** Auth selects the SASL mechanism and the credentials it carries. */
-export const authZ = z.discriminatedUnion("mechanism", [
+const authZSchema = z.discriminatedUnion("mechanism", [
   noneAuthZ,
   plainAuthZ,
   scramSha256AuthZ,
   scramSha512AuthZ,
 ]);
+type AuthZSchema = typeof authZSchema;
+export interface AuthZ extends AuthZSchema {}
+/** Auth selects the SASL mechanism and the credentials it carries. */
+export const authZ: AuthZ = authZSchema;
 export type Auth = NoneAuth | PlainAuth | ScramSha256Auth | ScramSha512Auth;
 
 export const AUTH_SCHEMAS: {
@@ -146,9 +185,7 @@ export const AUTH_SCHEMAS: {
   scram_sha_256: scramSha256AuthZ,
   scram_sha_512: scramSha512AuthZ,
 };
-
-/** StatusDetails identifies the cluster and rack that a status pertains to. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the cluster belongs to. */
   rack: rack.keyZ,
   /** cluster is the key of the cluster. */
@@ -156,6 +193,10 @@ export const statusDetailsZ = z.object({
   /** connected is true when the Core is connected to the cluster. */
   connected: z.boolean().default(false),
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails identifies the cluster and rack that a status pertains to. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
 /** Where is a filter that selects Kafka clusters. */
@@ -184,24 +225,24 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of clusters: the sort value and the key of a
- * cluster.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the cluster at the position. */
   key: keyZ,
   /** name is the name of the cluster at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of clusters: the sort value and the key of a
+ * cluster.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve clusters. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the clusters that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the clusters. An absent order returns them in no set order. */
@@ -211,10 +252,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve clusters. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** Cluster is a Kafka cluster that a rack connects to. */
-export const clusterZ = z.object({
+const clusterZSchema = z.object({
   /** key uniquely identifies the cluster. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack that connects to the cluster. */
@@ -235,16 +278,22 @@ export const clusterZ = z.object({
   /** status is the current connection status of the cluster. */
   status: statusZ.optional(),
   /** group is the group the cluster sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
+type ClusterZSchema = typeof clusterZSchema;
+export interface ClusterZ extends ClusterZSchema {}
+/** Cluster is a Kafka cluster that a rack connects to. */
+export const clusterZ: ClusterZ = clusterZSchema;
 export interface Cluster extends z.infer<typeof clusterZ> {}
 export interface New extends z.input<typeof clusterZ> {}
-
-/** RetrieveResponse holds the clusters a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** clusters are the clusters the request selects. */
   clusters: clusterZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the clusters a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("kafka_cluster");

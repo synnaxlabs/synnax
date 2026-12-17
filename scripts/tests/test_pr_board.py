@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, write_stubs
 
 from agent import pr_board
 from agent.pr_board import Cache, RateLimited, Transient
@@ -163,6 +163,21 @@ class TestSummarize:
         s = pr_board.summarize(pr)
         assert s["screenshots"] is False
         assert s["blockers"] == ["screenshots"]
+
+    @pytest.mark.parametrize(
+        ("path", "ui"),
+        [
+            ("pluto/src/telem/aether/remote.bench.ts", False),
+            ("console/src/schematic/Schematic.spec.tsx", False),
+            ("lyra/src/testutil/render.tsx", False),
+            ("console/src/app/settings/testutil.tsx", False),
+            ("pluto/src/button/Button.tsx", True),
+        ],
+    )
+    def test_only_a_file_that_ships_to_a_user_is_ui(self, path: str, ui: bool) -> None:
+        pr = raw()[4335]
+        pr["files"]["nodes"] = [{"path": path}]
+        assert pr_board.summarize(pr)["ui"] is ui
 
     def test_a_score_of_an_older_commit_is_not_on_the_head(self) -> None:
         pr = raw()[10758]
@@ -613,15 +628,12 @@ class TestGhQuery:
     def test_a_hint_on_stderr_of_a_passed_call_is_ignored(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        bin_dir = tmp_path / "hint"
-        bin_dir.mkdir()
-        gh = bin_dir / "gh"
-        gh.write_text(
+        gh = (
             "#!/bin/sh\n"
             "echo 'hint: rate limit? use gh event listen; HTTP 502 too' >&2\n"
             'echo \'{"data": {"ok": true}}\'\n'
         )
-        gh.chmod(0o755)
+        bin_dir = write_stubs(tmp_path / "hint", {"gh": gh})
         monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
         assert pr_board.gh_query("{}") == {"ok": True}
 

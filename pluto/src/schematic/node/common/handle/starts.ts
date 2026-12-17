@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { xy } from "@synnaxlabs/x";
+import { observe, xy } from "@synnaxlabs/x";
 import { createContext, type RefObject, use, useLayoutEffect } from "react";
 
 /**
  * Starts holds, for each node that reports them, the point on the pipe at each of its
  * ports where the pipe's ends look starts, from the top left of the node's box, in
- * diagram units. A tank reports where the flange of each nozzle stands, so a pipe draws
- * its look there, clear of the nozzle's fillets.
+ * diagram units. A tank reports the face of each nozzle's neck, clear of the nozzle's
+ * fillets, where the pipe and its look begin.
  */
 export interface Starts {
   subscribe: (onChange: () => void) => () => void;
@@ -34,16 +34,13 @@ const same = (a: ReadonlyMap<string, xy.XY>, b: ReadonlyMap<string, xy.XY>): boo
  * change. */
 export const createStarts = (): Starts => {
   let current = new Map<string, ReadonlyMap<string, xy.XY>>();
-  const listeners = new Set<() => void>();
+  const listeners = new observe.Observer<void>();
   const publish = (next: Map<string, ReadonlyMap<string, xy.XY>>): void => {
     current = next;
-    listeners.forEach((l) => l());
+    listeners.notify();
   };
   return {
-    subscribe: (onChange) => {
-      listeners.add(onChange);
-      return () => listeners.delete(onChange);
-    },
+    subscribe: (onChange) => listeners.onChange(onChange),
     get: () => current,
     set: (node, starts) => {
       const prev = current.get(node) ?? new Map<string, xy.XY>();

@@ -19,11 +19,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -42,10 +40,7 @@ var _ = Describe("Access", func() {
 			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
 		)
 		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groups := channeltestutil.OpenGroups(ctx, node.DB)
 		channels = MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -154,94 +149,6 @@ var _ = Describe("Access", func() {
 		})
 	})
 
-	Describe("WithAllowed", func() {
-		// setFrom sets the expression of c to expression from base, as a subject with
-		// allowed.
-		setFrom := func(
-			ctx SpecContext,
-			c calculation.Calculation,
-			expression string,
-			base *string,
-			allowed func(resource.ID) bool,
-		) error {
-			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.NewWriter(tx).WithAllowed(allowed).Apply(
-					ctx,
-					c.Key,
-					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
-						Expression: expression,
-						Base:       base,
-					}),
-				)
-				return err
-			})
-		}
-		stored := func(ctx SpecContext, c calculation.Calculation) string {
-			GinkgoHelper()
-			var got calculation.Calculation
-			Expect(svc.NewRetrieve().
-				Where(calculation.MatchKeys(c.Key)).
-				Entry(&got).
-				Exec(ctx, node.DB)).To(Succeed())
-			return got.Expression
-		}
-
-		DescribeTable("Should deny a set from a base to a subject that cannot "+
-			"retrieve an input, whether or not the base matches", func(
-			ctx SpecContext,
-			name string,
-			base func(calculation.Calculation) string,
-			expression func(calculation.Calculation) string,
-		) {
-			input := virtual(ctx, name)
-			c := calculate(ctx, input)
-			b := base(c)
-			denied := except(channel.ResourceID(input.Key()))
-			Expect(setFrom(ctx, c, expression(c), &b, denied)).
-				To(SatisfyAll(
-					MatchError(access.ErrDenied),
-					Not(MatchError(ContainSubstring(name))),
-				))
-			Expect(stored(ctx, c)).To(Equal(c.Expression))
-		},
-			Entry("a base that matches", "matching_base_input",
-				func(c calculation.Calculation) string { return c.Expression },
-				func(calculation.Calculation) string { return "return 4" },
-			),
-			Entry("a stale base", "stale_base_input",
-				func(calculation.Calculation) string { return "return 1" },
-				func(calculation.Calculation) string { return "return 4" },
-			),
-			Entry("a stale base with the stored expression", "same_text_input",
-				func(calculation.Calculation) string { return "return 1" },
-				func(c calculation.Calculation) string { return c.Expression },
-			),
-		)
-
-		It("Should set the expression with no base for a subject that cannot "+
-			"retrieve an input", func(ctx SpecContext) {
-			input := virtual(ctx, "unbased_input")
-			c := calculate(ctx, input)
-			denied := except(channel.ResourceID(input.Key()))
-			Expect(setFrom(ctx, c, "return 4", nil, denied)).To(Succeed())
-			Expect(stored(ctx, c)).To(Equal("return 4"))
-		})
-
-		It("Should refuse a stale base with the expression to a subject that can "+
-			"retrieve each resource", func(ctx SpecContext) {
-			c := calculate(ctx, virtual(ctx, "readable_input"))
-			Expect(
-				setFrom(ctx, c, "return 4", new("return 1"), except()),
-			).To(MatchError(
-				calculation.ExpressionChangedError{
-					Key:        c.Key,
-					Expression: c.Expression,
-				},
-			))
-			Expect(stored(ctx, c)).To(Equal(c.Expression))
-		})
-	})
-
 	Describe("Readable", func() {
 		It("Should admit only a subject that reads every channel", func(
 			ctx SpecContext,
@@ -344,40 +251,6 @@ var _ = Describe("Access", func() {
 				Expect(check(except(channel.ResourceID(secret.Key())))).To(BeTrue())
 			})
 
-		It("Should send no base of a set of the expression", func(ctx SpecContext) {
-			open, secret := virtual(ctx, "base_open"), virtual(ctx, "base_secret")
-			c := calculate(ctx, secret)
-			expression := fmt.Sprintf("return %s * 3", open.Name)
-			commit := commitOf(ctx, func(tx gorp.Tx) error {
-				_, err := svc.NewWriter(tx).Apply(
-					ctx,
-					c.Key,
-					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
-						Expression: expression,
-						Base:       &c.Expression,
-					}),
-				)
-				return err
-			})
-			batches := svc.Actions().Of(commit)
-			Expect(batches).To(HaveLen(1))
-			Expect(batches[0].Actions).To(Equal([]calculation.Action{
-				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
-					Expression: expression,
-				}),
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"reads"},
-					Value: []channel.Key{open.Key()},
-				}),
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"primary"},
-					Value: open.Key(),
-				}),
-			}))
-			check := MustBeOk(svc.BatchChecks(commit)(c.Key, batches[0].ID))
-			Expect(check(except(channel.ResourceID(secret.Key())))).To(BeTrue())
-		})
-
 		DescribeTable(
 			"Should send a batch that turns the old record into the stored one",
 			func(
@@ -454,21 +327,6 @@ var _ = Describe("Access", func() {
 							Path:  []string{"primary"},
 							Value: input.Key(),
 						}),
-					}
-				},
-			),
-			Entry("a set of the expression with a base", "net_base",
-				func(
-					input channel.Channel,
-					c calculation.Calculation,
-				) []calculation.Action {
-					return []calculation.Action{
-						calculation.NewSetExpressionAction(
-							calculation.SetExpressionPayload{
-								Expression: fmt.Sprintf("return %s * 5", input.Name),
-								Base:       &c.Expression,
-							},
-						),
 					}
 				},
 			),

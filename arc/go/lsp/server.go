@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
+	"github.com/synnaxlabs/x/lifetime"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
@@ -41,11 +42,10 @@ import (
 	"go.uber.org/zap"
 )
 
-// OnRename is invoked by the LSP after it computes the source-text edits of a rename,
-// when there is at least one. It lets the caller propagate the rename to the resource
-// the symbol refers to (e.g., the underlying Synnax channel).
-// Returning an error aborts the rename and surfaces the error to the client. Callbacks
-// should return nil for symbols they do not handle.
+// OnRename renames the resource that a symbol refers to, such as a Synnax channel. The
+// LSP calls it after it computes the text edits of a rename. Returning an error aborts
+// the rename and surfaces the error to the client. Callbacks should return nil for
+// symbols they do not handle.
 type OnRename func(_ context.Context, _ *symbol.Symbol, oldName, newName string) error
 
 // Check checks an analysis of a document that has no errors. It runs after the analysis
@@ -76,9 +76,8 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	AllowDashedNames bool
-	// OnRename is invoked after the text edits of each rename, so the caller can rename
-	// the resource that the symbol refers to (e.g., a channel). When nil, a rename
-	// changes only the source text.
+	// OnRename is called on each channel rename, and on each other rename that has text
+	// edits. When nil, a rename changes only the source text.
 	//
 	// [OPTIONAL]
 	OnRename OnRename
@@ -144,7 +143,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("arc.lsp")
+	v := validate.New()
 	v.NotNil("new_root", c.NewRoot)
 	return v.Error()
 }
@@ -190,6 +189,11 @@ type Server struct {
 	// semanticTokensRefreshable is whether the client declared in initialize that it
 	// takes a semantic tokens refresh request.
 	semanticTokensRefreshable atomic.Bool
+	// analyses runs the debounced analysis of each changed document.
+	analyses *debounce.Keyed[uri.URI]
+	// refreshes holds a value while an analysis waits for a semantic tokens refresh.
+	refreshes chan struct{}
+	guard     lifetime.Guard
 }
 
 var _ protocol.Server = (*Server)(nil)
@@ -200,9 +204,10 @@ func New(cfgs ...Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{
+	s := &Server{
 		cfg:       cfg,
 		documents: make(map[uri.URI]*document),
+		refreshes: make(chan struct{}, 1),
 		capabilities: protocol.ServerCapabilities{
 			TextDocumentSync: &protocol.TextDocumentSyncOptions{
 				OpenClose: new(true),
@@ -235,7 +240,53 @@ func New(cfgs ...Config) (*Server, error) {
 				Full: protocol.Boolean(true),
 			},
 		},
-	}, nil
+	}
+	if s.analyses, err = debounce.NewKeyed(debounce.KeyedConfig[uri.URI]{
+		Delay:    cfg.DebounceDelay,
+		MaxDelay: cfg.MaxDebounceDelay,
+		Callback: s.analyzeChanged,
+	}); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Run analyzes changed documents until ctx ends. A change before Run starts is analyzed
+// when Run starts, and one after Run returns is not analyzed. A second Run returns an
+// error.
+func (s *Server) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { s.sendRefreshes(ctx) })
+	return s.analyses.Run(ctx)
+}
+
+// sendRefreshes sends the refreshes that analyses ask for until ctx ends. A refresh
+// waits for the reply of the client, so it runs apart from the analyses, and one covers
+// every analysis that asked before it.
+func (s *Server) sendRefreshes(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.refreshes:
+			s.refreshSemanticTokens(ctx)
+		}
+	}
+}
+
+// analyzeChanged analyzes the document at docURI, if it is still open.
+func (s *Server) analyzeChanged(ctx context.Context, docURI uri.URI) {
+	s.mu.RLock()
+	doc, ok := s.documents[docURI]
+	s.mu.RUnlock()
+	if ok {
+		s.runAnalysis(ctx, doc, docURI)
+	}
 }
 
 func (s *Server) parserConfig() parser.Config {
@@ -366,15 +417,6 @@ func (s *Server) Shutdown(context.Context) error {
 	}
 	s.republishMu.Unlock()
 	s.republishWG.Wait()
-	s.mu.RLock()
-	docs := make([]*document, 0, len(s.documents))
-	for _, doc := range s.documents {
-		docs = append(docs, doc)
-	}
-	s.mu.RUnlock()
-	for _, doc := range docs {
-		doc.debouncer.Stop()
-	}
 	return nil
 }
 
@@ -398,16 +440,6 @@ func (s *Server) DidOpen(
 		wordChars: s.wordChars,
 		tokens:    &tokenCache{cfg: s.parserConfig()},
 	}
-	// ctx ends when DidOpen returns, but analysis runs until the document closes.
-	deb, err := debounce.New(context.WithoutCancel(ctx), debounce.Config{
-		Delay:    s.cfg.DebounceDelay,
-		MaxDelay: s.cfg.MaxDebounceDelay,
-		Callback: func(ctx context.Context) { s.runAnalysis(ctx, doc, docURI) },
-	})
-	if err != nil {
-		return errors.Wrap(err, "create document debouncer")
-	}
-	doc.debouncer = deb
 	s.mu.Lock()
 	s.documents[docURI] = doc
 	s.mu.Unlock()
@@ -437,7 +469,10 @@ func (s *Server) DidChange(
 	doc.Version = params.TextDocument.Version
 	s.mu.Unlock()
 
-	doc.debouncer.Trigger()
+	if err := s.analyses.Trigger(docURI); err != nil {
+		// A notification handler error fails the jsonrpc2 v1 connection.
+		s.cfg.L.Debug("dropped the analysis of a change", zap.Error(err))
+	}
 	return nil
 }
 
@@ -455,9 +490,8 @@ func (s *Server) DidSave(
 	if !ok {
 		return nil
 	}
-	// A change after the read triggers the debouncer again, so its content gets an
-	// analysis.
-	doc.debouncer.Stop()
+	// A change after the read schedules a new analysis, so its content gets one.
+	s.analyses.Forget(docURI)
 	s.mu.RLock()
 	content := doc.Content
 	s.mu.RUnlock()
@@ -474,12 +508,12 @@ func (s *Server) DidClose(
 	s.cfg.L.Debug("Document closed", zap.String("uri", string(docURI)))
 
 	s.mu.Lock()
-	doc, ok := s.documents[docURI]
+	_, ok := s.documents[docURI]
 	delete(s.documents, docURI)
 	s.mu.Unlock()
 
 	if ok {
-		doc.debouncer.Stop()
+		s.analyses.Forget(docURI)
 	}
 
 	// A notification handler error fails the jsonrpc2 v1 connection; log it instead.
@@ -519,7 +553,10 @@ func (s *Server) runAnalysis(
 		return
 	}
 	s.sendDiagnostics(ctx, docURI, pDiagnostics)
-	s.refreshSemanticTokens(ctx, docURI)
+	select {
+	case s.refreshes <- struct{}{}:
+	default:
+	}
 }
 
 // storeAnalysis sets the analysis of content on doc, and returns false without a change
@@ -565,17 +602,13 @@ func (s *Server) sendDiagnostics(
 	}
 }
 
-func (s *Server) refreshSemanticTokens(ctx context.Context, docURI uri.URI) {
+func (s *Server) refreshSemanticTokens(ctx context.Context) {
 	if s.client == nil || !s.semanticTokensRefreshable.Load() {
 		return
 	}
 	if err := s.client.SemanticTokensRefresh(ctx); err != nil &&
 		!errors.IsAny(err, io.ErrClosedPipe, context.Canceled) {
-		s.cfg.L.Warn(
-			"failed to refresh semantic tokens",
-			zap.Error(err),
-			zap.String("uri", string(docURI)),
-		)
+		s.cfg.L.Warn("failed to refresh semantic tokens", zap.Error(err))
 	}
 }
 
@@ -654,7 +687,7 @@ func (s *Server) analyzeFunctionBlock(
 	t, parseDiag := parser.ParseBody(content, cfg)
 	if parseDiag != nil {
 		docDiag := *parser.UnwrapDiagnostics(parseDiag, content)
-		return translateDiagnostics(docDiag), ir.IR{}, nil
+		return translateDiagnostics(docDiag), ir.IR{}, docDiag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {
@@ -684,7 +717,7 @@ func (s *Server) analyzeProgram(
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, diag := text.Parse(text.Text{Raw: content}, cfg)
 	if diag != nil {
-		return translateDiagnostics(*diag), ir.IR{}, nil
+		return translateDiagnostics(*diag), ir.IR{}, *diag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {
@@ -779,5 +812,5 @@ func (s *Server) republishAllDiagnostics(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	s.refreshSemanticTokens(ctx, "")
+	s.refreshSemanticTokens(ctx)
 }

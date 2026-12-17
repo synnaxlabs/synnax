@@ -83,10 +83,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
 		DB:         db,
 		WeakHashes: new(true),
@@ -149,7 +146,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Symbol: schematicSvc.Symbol,
 	}))
 	dispatchSymbol = bind.Write(binder, symbolSvc.Dispatch)
-	imexAPI := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{ImEx: imexSvc}))
+	imexAPI := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
+		ImEx:    imexSvc,
+		Channel: channelSvc,
+	}))
 	importFile = bind.WriteRetrievable(binder, imexAPI.Import)
 	author = MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
 		Name: "test",

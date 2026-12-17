@@ -79,8 +79,9 @@ algorithm until an administrator sets them again.
 
 Sets the TLS key exchange groups that the Core accepts. `any` accepts the Go defaults.
 `hybrid` accepts only ML-KEM groups. `cnsa2` accepts only the ML-KEM-1024 groups,
-SecP384r1MLKEM1024 and MLKEM1024. Other clients fail the TLS handshake. `hybrid` and
-`cnsa2` are not valid with `--insecure`. See
+SecP384r1MLKEM1024 and MLKEM1024, and only the TLS_AES_256_GCM_SHA384 cipher suite.
+Other clients fail the TLS handshake. `hybrid` and `cnsa2` are not valid with
+`--insecure`. See
 [Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
 
 </Field.Item>
@@ -261,7 +262,10 @@ exist keep their expiry. A request for a new key asks for one of three expiries:
 - A lifetime: the Core refuses one longer than this limit.
 - A time: the Core refuses one later than this limit from now.
 
-Driver and rack keys expire at this limit, and you must then enroll the Driver again.
+A Driver renews a key that it saved in its state file before the key expires, and the
+embedded Driver does too. A Driver that reads its key from its configuration file,
+environment, or `--api-key` cannot renew it. See
+[API key renewal](/reference/enterprise/driver/configuration#api-key-renewal).
 
 </Field.Item>
 
@@ -311,16 +315,19 @@ a service, because a service has no standard input.
 
 The integrations of the embedded Driver to disable. All integrations are enabled by
 default. The options are `arc`, `can`, `ethercat`, `file`, `http`, `labjack`, `modbus`,
-`ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot use it with `--enable-integrations`.
+`ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. Only Linux has `can`, and macOS
+has no `ni`. The Core logs a warning for, and ignores, an integration that the embedded
+Driver does not have on your platform. The Core does not start when the list names a
+value that is not an integration. You cannot use it with `--enable-integrations`.
 
 </Field.Item>
 
 <Field.Item name="--enable-integrations" type="list" env="SYNNAX_ENABLE_INTEGRATIONS">
 
 The only integrations of the embedded Driver to enable, when you want only some of them.
-All integrations are enabled by default. The options are `arc`, `can`, `ethercat`,
-`file`, `http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot
-use it with `--disable-integrations`.
+All integrations are enabled by default. The options are the same as for
+`--disable-integrations`, with the same platform rule. You cannot use it with
+`--disable-integrations`.
 
 </Field.Item>
 
@@ -723,8 +730,8 @@ back. Without a name, when an earlier undo stopped before it finished, the comma
 finishes that undo instead, so it can put back an older backup and print an older Core
 version. Without a name, when the last update is already undone, the command only puts
 back the `.old` binary, and refuses when that binary is not the version before the
-update. For the Linux service, run it with `sudo`. The command gives the restored files
-to the owner of the data folder.
+update. For the Linux service, run it with `sudo`. The command restores the data as the
+owner of the data folder, so that user owns the restored files.
 
 ### update history
 
@@ -772,8 +779,8 @@ when a key is the index of a channel that keeps its data. Purge an index channel
 together with the channels that use it. A key with no data stays as it is, and the
 command names it.
 
-For the Linux service, run it with `sudo`. The command gives the files that it writes to
-the owner of the data folder.
+For the Linux service, run it with `sudo`. The command works as the owner of the data
+folder, so that user owns the files that it writes.
 
 - `--data` -> the folder where the Core keeps its data.
 

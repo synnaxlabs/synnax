@@ -39,7 +39,7 @@ type Writer struct {
 	tx  gorp.Tx
 	// dispatchKey is stamped onto the broadcasts of the channel edits the writer makes.
 	dispatchKey string
-	table       *gorp.Table[Key, Calculation]
+	table       *gorp.Table[Key, *Calculation]
 	indexes     indexes
 	channels    *channel.Service
 	dispatcher  actions.Dispatcher[Key, Action]
@@ -58,9 +58,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // WithAllowed returns a copy of the writer for a subject that can retrieve each record
 // that allowed admits. Its errors name no channel that allowed refuses: a cycle through
 // one fails with an error wrapping access.ErrDenied, and the hint of an expression that
-// does not compile suggests none. A set of the expression with a base fails with an
-// error wrapping access.ErrDenied when allowed refuses the calculation or a channel it
-// links, whether or not the base matches.
+// does not compile suggests none.
 func (w Writer) WithAllowed(allowed func(resource.ID) bool) Writer {
 	w.allowed = allowed
 	return w
@@ -233,12 +231,11 @@ func outputError(format string, ch channel.Channel) error {
 
 // Apply applies the actions to the calculation with the given key. The commit
 // broadcasts an action for each field that they changed, with its new value, in place
-// of the actions. When the expression or the operations change, the commit also sends
-// all the calculation fields of the output on the channel stream to each subject who
+// of the actions. When the channels that the calculation links change, the commit also
+// sends the calculation key of the output on the channel stream to each subject who
 // reads the calculation. It returns an error wrapping validate.ErrValidation when an
-// action is a create or the result is not valid, an error wrapping query.ErrNotFound
-// when no calculation has the key, and an ExpressionChangedError when the base of a
-// set of the expression differs from the expression. It fails as compile does, and sets
+// action is a create or the result is not valid, and an error wrapping
+// query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
 // adds to acts: a set of the reads that the new expression changed, and a set of the
 // primary that it picks when that is not the primary that acts leave, or a remove when
@@ -248,13 +245,9 @@ func outputError(format string, ch channel.Channel) error {
 // a read with one, and it attaches a Repick when the pick replaces a primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Calculation](key)).
-		Entry(&c).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Calculation](key)), &c).
 		Exec(ctx, w.tx); err != nil {
-		return nil, err
-	}
-	if err := w.checkBase(c, acts); err != nil {
 		return nil, err
 	}
 	next, err := Reduce(c, acts...)
@@ -279,8 +272,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, err
 	}
 	if err = w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Calculation](c.Key)).
-		Change(func(gorp.Context, Calculation) Calculation { return next }).
+		Where(gorp.MatchKeys[Key, *Calculation](c.Key)).
+		Change(func(gorp.Context, *Calculation) *Calculation { return &next }).
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
@@ -309,30 +302,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	sent := next
 	sent.Primary = reduced
 	w.attach(next, slices.Concat(changes(c, sent), computed)...)
-	if next.Expression != c.Expression || !sameOperations(next, c) {
-		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
+	if !slices.Equal(w.svc.Channels(next), w.svc.Channels(c)) {
+		w.svc.announceKey(w.tx, w.channelWriter(), next, true)
 	}
 	return computed, nil
-}
-
-// checkBase returns an error wrapping access.ErrDenied when an action of acts sets the
-// expression with a base and the allowed of the writer refuses c or a channel that c
-// links. The error comes before the compare, so it tells the subject nothing about the
-// expression.
-func (w Writer) checkBase(c Calculation, acts []Action) error {
-	if w.allowed == nil || !slices.ContainsFunc(acts, func(a Action) bool {
-		return a.SetExpression != nil && a.SetExpression.Base != nil
-	}) {
-		return nil
-	}
-	if _, refused := w.svc.Denied(c, w.allowed); refused {
-		return errors.Wrap(
-			access.ErrDenied,
-			"the subject cannot retrieve the calculation, so it cannot compare a base "+
-				"with its expression",
-		)
-	}
-	return nil
 }
 
 // changes returns an action for each editable field that differs between c and next,
@@ -364,13 +337,6 @@ func primaryAction(primary *channel.Key) Action {
 		return NewRemoveAction(RemovePayload{Key: "primary"})
 	}
 	return NewSetAction(SetPayload{Path: []string{"primary"}, Value: *primary})
-}
-
-func sameOperations(a, b Calculation) bool {
-	return slices.Equal(
-		ToChannelOperations(a.Operations),
-		ToChannelOperations(b.Operations),
-	)
 }
 
 // compile analyzes c as the calculation that writes output. It returns the analysis
@@ -460,7 +426,7 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	}
 	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
-	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
+	w.svc.announceKey(w.tx, w.channelWriter(), c, true)
 	return nil
 }
 
@@ -547,12 +513,12 @@ func (w Writer) checkCycle(
 			continue
 		}
 		visited.Add(s.key)
-		level, err := w.svc.pendingOf(ctx, w.tx, channel.Keys{s.key})
+		calcs, err := w.svc.Outputs(ctx, w.tx, s.key)
 		if err != nil {
 			return err
 		}
-		for _, p := range level {
-			reads, err := calculationReads(ctx, analyzer, p, true)
+		for _, c := range calcs {
+			reads, err := calculationReads(ctx, analyzer, c, true)
 			if err != nil {
 				return err
 			}
@@ -647,10 +613,10 @@ func (w Writer) SetReads(
 	reads = slices.Sorted(slices.Values(lo.Uniq(reads)))
 	var next Calculation
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Calculation](c.Key)).
-		Change(func(_ gorp.Context, stored Calculation) Calculation {
+		Where(gorp.MatchKeys[Key, *Calculation](c.Key)).
+		Change(func(_ gorp.Context, stored *Calculation) *Calculation {
 			stored.Reads = reads
-			next = stored
+			next = *stored
 			return stored
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -665,15 +631,14 @@ func (w Writer) SetReads(
 // broadcasts to every reader of the output a set of its calculated flag to false.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	var deleted []Calculation
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Calculation](keys...)).
-		SkipMissingKeys().
-		Entries(&deleted).
+	if err := gorp.BindValues(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Calculation](keys...)).
+		SkipMissingKeys(), &deleted).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Calculation](keys...)).
+		Where(gorp.MatchKeys[Key, *Calculation](keys...)).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}

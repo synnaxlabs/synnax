@@ -75,6 +75,17 @@ protected:
         };
     }
 
+    /// @brief points dev at the slave on port.
+    void serve(const std::uint16_t port) {
+        this->dev = ASSERT_NIL_P(
+            testutil::create_server(
+                *client,
+                task.rack,
+                device::ConnectionConfig{"127.0.0.1", port}
+            )
+        );
+    }
+
     /// @brief parses task_cfg as the config of the write task.
     void parse_config(const x::json::json &task_cfg) {
         auto p = x::json::Parser(task_cfg);
@@ -177,6 +188,7 @@ TEST_F(ModbusWriteTest, testBasicWrite) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
@@ -201,6 +213,7 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     auto int16_ch = ASSERT_NIL_P(client->channels.create(
@@ -330,6 +343,49 @@ TEST_F(ModbusWriteTest, testInvalidWriteConfiguration) {
     ASSERT_OCCURRED_AS(p4.error(), x::errors::VALIDATION);
 }
 
+/// @brief it should parse the device key and the start fields of a stored config.
+TEST_F(ModbusWriteTest, testParsesDeviceAndStartFields) {
+    this->setup_task_config();
+    const x::json::json task_cfg{
+        {"auto_start", true},
+        {"device", this->dev.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "coil"},
+               {"address", 0},
+               {"disabled", false},
+               {"channel", this->coil_ch.key}}}
+         )}
+    };
+    ASSERT_NO_FATAL_FAILURE(this->parse_config(task_cfg));
+    EXPECT_EQ(cfg->device_key, this->dev.key.to_string());
+    EXPECT_TRUE(cfg->auto_start);
+}
+
+/// @brief it should reject a config with no device or an empty device.
+TEST_F(ModbusWriteTest, testRequiresDevice) {
+    this->setup_task_config();
+    x::json::json task_cfg{
+        {"channels",
+         x::json::json::array(
+             {{{"type", "coil"},
+               {"address", 0},
+               {"disabled", false},
+               {"channel", this->coil_ch.key}}}
+         )}
+    };
+    auto missing = x::json::Parser(task_cfg);
+    cfg = std::make_unique<WriteTaskConfig>(client, missing);
+    ASSERT_OCCURRED_AS(missing.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(missing.field_has_err("device"));
+
+    task_cfg["device"] = "";
+    auto empty = x::json::Parser(task_cfg);
+    cfg = std::make_unique<WriteTaskConfig>(client, empty);
+    ASSERT_OCCURRED_AS(empty.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(empty.field_has_err("device"));
+}
+
 /// @brief it should configure when a disabled channel has no Synnax channel bound
 /// to it.
 TEST_F(ModbusWriteTest, testUnboundDisabledChannel) {
@@ -359,6 +415,7 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     auto coil1 = ASSERT_NIL_P(client->channels.create(
@@ -437,6 +494,7 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
@@ -481,6 +539,7 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
@@ -507,6 +566,7 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     // Create three UINT8 channels for sequential holding registers
@@ -572,9 +632,9 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
 TEST_F(ModbusWriteTest, testRetriesAfterDroppedConnection) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1502;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
@@ -625,6 +685,141 @@ TEST_F(ModbusWriteTest, testOverlappingRegistersRejected) {
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.address");
     EXPECT_EQ(errors[0]["message"], "overlaps the holding register at address 0");
+}
+
+/// @brief it should reject a holding register value wider than one write of the
+/// device.
+TEST_F(ModbusWriteTest, testValueWiderThanMaxWriteRegistersRejected) {
+    this->setup_task_config();
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            task.rack,
+            device::ConnectionConfig{"127.0.0.1", 1502},
+            {.max_write_registers = 1}
+        )
+    );
+    x::json::json task_cfg{
+        {"device", server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "holding_register"},
+               {"address", 0},
+               {"channel", reg_ch.key},
+               {"data_type", "float32"}}}
+         )}
+    };
+    auto p = x::json::Parser(task_cfg);
+    WriteTaskConfig write_cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errors = p.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "channels.0.data_type");
+    EXPECT_EQ(
+        errors[0]["message"],
+        "needs 2 registers, but the device writes at most 1 per request"
+    );
+}
+
+/// @brief it should split coil and register writes at the write limits of the server.
+TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
+    this->setup_task_config();
+    testutil::SlaveConfig slave_cfg;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            task.rack,
+            device::ConnectionConfig{"127.0.0.1", slave.port()},
+            {.max_write_registers = 1, .max_write_bits = 1}
+        )
+    );
+    auto coil2_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("coil"),
+        x::telem::UINT8_T,
+        true
+    ));
+    auto reg2_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("register"),
+        x::telem::UINT16_T,
+        true
+    ));
+    x::json::json task_cfg{
+        {"device", server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "coil"}, {"address", 0}, {"channel", coil_ch.key}},
+              {{"type", "coil"}, {"address", 1}, {"channel", coil2_ch.key}},
+              {{"type", "holding_register"},
+               {"address", 0},
+               {"channel", reg_ch.key},
+               {"data_type", "uint16"}},
+              {{"type", "holding_register"},
+               {"address", 1},
+               {"channel", reg2_ch.key},
+               {"data_type", "uint16"}}}
+         )}
+    };
+    ASSERT_NO_FATAL_FAILURE(this->parse_config(task_cfg));
+    WriteTaskSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+
+    x::telem::Frame fr(4);
+    fr.emplace(coil_ch.key, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(coil2_ch.key, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(reg_ch.key, x::telem::Series(static_cast<uint16_t>(10)));
+    fr.emplace(reg2_ch.key, x::telem::Series(static_cast<uint16_t>(20)));
+    ASSERT_NIL(sink.write(fr));
+    EXPECT_EQ(slave.get_coil(1), 1);
+    EXPECT_EQ(slave.get_holding_register(1), 20);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_COILS), 2);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 2);
+    ASSERT_NIL(sink.stop());
+}
+
+/// @brief it should accept a holding register value wider than max_write_registers
+/// when the server writes each register with its own request.
+TEST_F(ModbusWriteTest, testSingleWritesAcceptValueWiderThanMaxWriteRegisters) {
+    this->reg_ch.data_type = x::telem::FLOAT32_T;
+    this->setup_task_config();
+    testutil::SlaveConfig slave_cfg;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            task.rack,
+            device::ConnectionConfig{"127.0.0.1", slave.port()},
+            {.max_write_registers = 1,
+             .write_function = synnax::modbus::server::WRITE_FUNCTION_SINGLE}
+        )
+    );
+    x::json::json task_cfg{
+        {"device", server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "holding_register"},
+               {"address", 0},
+               {"channel", reg_ch.key},
+               {"data_type", "float32"}}}
+         )}
+    };
+    ASSERT_NO_FATAL_FAILURE(this->parse_config(task_cfg));
+    WriteTaskSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+
+    x::telem::Frame fr(1);
+    fr.emplace(reg_ch.key, x::telem::Series(3.5f));
+    ASSERT_NIL(sink.write(fr));
+    const uint32_t bits = (static_cast<uint32_t>(slave.get_holding_register(1)) << 16) |
+                          slave.get_holding_register(0);
+    EXPECT_EQ(std::bit_cast<float>(bits), 3.5f);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_SINGLE_REGISTER), 2);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 0);
+    ASSERT_NIL(sink.stop());
 }
 
 /// @brief it should reject a holding register data type the Driver cannot encode.
@@ -699,10 +894,10 @@ TEST_F(ModbusWriteTest, testRegisterBitOverlaps) {
 TEST_F(ModbusWriteTest, testRegisterBitWrite) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1502;
     slave_cfg.holding_registers[4] = static_cast<uint16_t>(0xFF00);
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
@@ -730,9 +925,9 @@ TEST_F(ModbusWriteTest, testRegisterBitWrite) {
 TEST_F(ModbusWriteTest, testSharedCommandChannel) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1502;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
@@ -768,9 +963,9 @@ TEST_F(ModbusWriteTest, testSharedCommandChannel) {
 TEST_F(ModbusWriteTest, testSharedCommandChannelRegisterTypes) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1502;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     const auto cmd_ch = ASSERT_NIL_P(client->channels.create(

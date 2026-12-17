@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -48,7 +49,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Tree *tree.Service
-	// Channel reads the tombstones of the entries of a plan.
+	// Channel reads the tombstones of the entries of a plan, and the channel links of
+	// an imported file.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -57,6 +59,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Resource *resource.Service
+	// ImEx decodes and writes an imported file.
+	//
+	// [REQUIRED]
+	ImEx *imex.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -68,17 +74,19 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Tree = override.Nil(c.Tree, other.Tree)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Resource = override.Nil(c.Resource, other.Resource)
+	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.impact")
+	v := validate.New()
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("tree", c.Tree)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("resource", c.Resource)
+	v.NotNil("imex", c.ImEx)
 	return v.Error()
 }
 
@@ -205,11 +213,48 @@ func deleted(c Change) ([]resource.ID, error) {
 	return d.Records, nil
 }
 
-// refuse returns a denial that names no record when p, the plan of c, holds an entry
-// whose record the subject of ctx cannot read by allowed (resource.Service.Refuse), or
-// a folder that it cannot retrieve on the path of a tombstone entry or, when c changes
-// the channel tree, on the current path of a record of p. Else it returns nil. It reads
-// the records, channels, tombstones, and folders from snap.
+// visible returns a check that accepts a record only when the subject of ctx can read
+// it by allowed, as resource.Service.Refuse checks it through snap.
+func (s *Service) visible(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	allowed bind.Retrievable,
+) func(resource.ID) (bool, error) {
+	return func(id resource.ID) (bool, error) {
+		err := s.cfg.Resource.Refuse(ctx, snap, allowed, []resource.ID{id})
+		if _, ok := errors.AsType[resource.DeniedError](err); ok {
+			return false, nil
+		}
+		return err == nil, err
+	}
+}
+
+// refuseEntries returns a denial that names no record when p holds an entry whose
+// record the subject of ctx cannot read by allowed (resource.Service.Refuse), also a
+// key of no live channel, so that a denial does not show which keys hold a channel.
+// Else it returns nil. It reads the records from snap.
+func (s *Service) refuseEntries(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p impact.Plan,
+	allowed bind.Retrievable,
+) error {
+	records := make([]resource.ID, len(p.Entries))
+	for i, e := range p.Entries {
+		records[i] = e.Record
+	}
+	err := s.cfg.Resource.Refuse(ctx, snap, allowed, records)
+	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
+		return deny(ctx, denied.Refused, allowed)
+	}
+	return err
+}
+
+// refuse returns the denial of refuseEntries, or a denial that names no record when p,
+// the plan of c, holds a folder that the subject cannot retrieve on the path of a
+// tombstone entry or, when c changes the channel tree, on the current path of a record
+// of p. Else it returns nil. It reads the records, channels, tombstones, and folders
+// from snap.
 func (s *Service) refuse(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -217,20 +262,14 @@ func (s *Service) refuse(
 	p impact.Plan,
 	allowed bind.Retrievable,
 ) error {
-	records := make([]resource.ID, len(p.Entries))
+	if err := s.refuseEntries(ctx, snap, p, allowed); err != nil {
+		return err
+	}
 	var dead []resource.ID
-	for i, e := range p.Entries {
-		records[i] = e.Record
+	for _, e := range p.Entries {
 		if e.Path != nil {
 			dead = append(dead, e.Record)
 		}
-	}
-	err := s.cfg.Resource.Refuse(ctx, snap, allowed, records)
-	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
-		return deny(ctx, denied.Refused, allowed)
-	}
-	if err != nil {
-		return err
 	}
 	groups, err := s.tombstoneFolders(ctx, snap, dead)
 	if err != nil {
@@ -430,13 +469,19 @@ func (s *Service) planOf(
 		if err := noPicks(req.Picks); err != nil {
 			return impact.Plan{}, err
 		}
-		return s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups, pass)
+		return s.cfg.Tree.PlanUngroup(
+			ctx,
+			snap,
+			v.Groups,
+			pass,
+			s.visible(ctx, snap, allowed),
+		)
 	}
 	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	opts := impact.PlanOptions{Picks: picks}
+	opts := impact.PlanOptions{Picks: picks, Allowed: s.visible(ctx, snap, allowed)}
 	switch v := req.Change.Variant.(type) {
 	case MoveChannelsChange:
 		return s.cfg.Tree.PlanMove(ctx, snap, v.Channels, v.Group, pass, opts)
@@ -554,13 +599,24 @@ func (s *Service) applyOf(
 		if err := noPicks(req.Picks); err != nil {
 			return impact.Plan{}, err
 		}
-		return s.cfg.Tree.ApplyUngroup(ctx, tx, v.Groups, pass, req.Token)
+		return s.cfg.Tree.ApplyUngroup(
+			ctx,
+			tx,
+			v.Groups,
+			pass,
+			s.visible(ctx, tx, allowed),
+			req.Token,
+		)
 	}
 	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	opts := impact.ApplyOptions{Token: req.Token, Picks: picks}
+	opts := impact.ApplyOptions{
+		Token:   req.Token,
+		Picks:   picks,
+		Allowed: s.visible(ctx, tx, allowed),
+	}
 	switch v := req.Change.Variant.(type) {
 	case MoveChannelsChange:
 		return s.cfg.Tree.ApplyMove(ctx, tx, v.Channels, v.Group, pass, opts)

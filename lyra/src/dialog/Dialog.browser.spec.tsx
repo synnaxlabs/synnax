@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { scheduler } from "@synnaxlabs/x";
 // The pure entry leaves the act environment of the browser specs alone.
 import { act, cleanup, fireEvent, render } from "@testing-library/react/pure";
 import {
@@ -995,31 +996,35 @@ describe("Dialog", () => {
     });
 
     describe("position", () => {
-      it("should place a modal that grows in the frame that it grows", async () => {
-        const { dialog } = await openModal(<GrowingBody />);
-        const surface = surfaceOf(dialog);
-        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
-        // This observer comes after the frame's, so it reads the class that the frame
-        // set for the same size, before the browser paints it.
-        const seen: boolean[] = [];
-        const observer = new ResizeObserver(() =>
-          seen.push(surface.classList.contains(shifted)),
-        );
-        observer.observe(surface);
-        onTestFinished(() => observer.disconnect());
-        await expect.poll(() => seen).toEqual([false]);
-        await userEvent.click(button("Grow"));
-        await expect.element(surface).toHaveClass(shifted);
-        expect(seen).toEqual([false, true]);
-      });
-
-      it("should not commit other updates as it moves a modal that grows", async () => {
+      /** @returns the ResizeObserver loop errors that the window reports. */
+      const watchLoops = (): string[] => {
         const loops: string[] = [];
         const handleError = ({ message }: ErrorEvent): void => {
           if (message.startsWith("ResizeObserver loop")) loops.push(message);
         };
         window.addEventListener("error", handleError);
         onTestFinished(() => window.removeEventListener("error", handleError));
+        return loops;
+      };
+
+      it("should not loop the observer when a move changes the size of a modal", async () => {
+        const loops = watchLoops();
+        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
+        // As WebKit does when a restyle lays out a scrollbar of the body again.
+        const grow = document.createElement("style");
+        grow.textContent = `.${shifted}::after { content: ""; height: 6px; }`;
+        document.head.appendChild(grow);
+        onTestFinished(() => grow.remove());
+        const { dialog } = await openModal(<GrowingBody />);
+        const surface = surfaceOf(dialog);
+        await userEvent.click(button("Grow"));
+        await expect.element(surface).toHaveClass(shifted);
+        await scheduler.nextFrame();
+        expect(loops).toEqual([]);
+      });
+
+      it("should not commit other updates as it moves a modal that grows", async () => {
+        const loops = watchLoops();
         const { dialog } = await openModal(<TwiceGrowingBody />);
         const surface = surfaceOf(dialog);
         await userEvent.click(button("Grow"));
@@ -1084,10 +1089,13 @@ describe("Dialog", () => {
         expect(onVisibleChange).toHaveBeenCalledWith(false);
       });
 
-      it("should close on a click on the page while pending", async () => {
-        const { onVisibleChange } = await openPending();
+      it("should stay open through a click on the page while pending", async () => {
+        const { dialog, settle, onVisibleChange } = await openPending();
         await userEvent.click(document.body, { force: true });
-        expect(onVisibleChange).toHaveBeenCalledWith(false);
+        expect(onVisibleChange).not.toHaveBeenCalled();
+        expect(dialog.matches(":modal")).toBe(true);
+        settle();
+        await expect.element(page.getByRole("dialog")).toBeVisible();
       });
     });
 

@@ -131,8 +131,6 @@ class Schematic(ConsolePage):
         """Replace the selection with `symbols` and show the Properties tab."""
         # A click on a node that is already selected keeps the rest of the selection,
         # so an empty spot of the canvas clears it first.
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         self.pane_locator.click(position={"x": self._empty_x(), "y": 10})
         for symbol in symbols:
             symbol.shift_click()
@@ -149,13 +147,20 @@ class Schematic(ConsolePage):
         locator.wait_for(state="visible", timeout=5000)
         click_past(locator)
 
+    def _open_toolbar_tab(self, name: str) -> None:
+        """Open a tab of the toolbar from the toolbar's own tab bar, because the symbols
+        tab draws its groups as tabs too, and the form of a symbol has a Control tab.
+
+        :param name: The name of the tab, such as "Control".
+        """
+        bar = self.page.locator(".console-schematic__toolbar-tab-selector")
+        click_past(bar.get_by_role("tab", name=name, exact=True))
+
     def _empty_x(self) -> float:
         """The x of an empty spot at the top of the canvas, relative to its pane. In
         edit mode the layers panel covers the left of the canvas, so the spot is right
         of the panel.
         """
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         layers = self.pane_locator.locator(
             "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
         ).locator(".console-schematic-layers")
@@ -168,16 +173,12 @@ class Schematic(ConsolePage):
     @property
     def _container(self) -> Locator:
         """The element of the diagram that holds the focus for its keys."""
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         return self.pane_locator.locator(
             "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
         )
 
     def empty_point(self) -> tuple[float, float]:
         """A point of empty canvas at the top of the pane, in page pixels."""
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         pane = self.pane_locator.bounding_box()
         if pane is None:
             raise RuntimeError("Could not get schematic pane bounding box")
@@ -288,8 +289,6 @@ class Schematic(ConsolePage):
         if onto is not None:
             x, y = onto.center
         else:
-            if self.pane_locator is None:
-                raise RuntimeError("Schematic pane locator not available")
             pane = self.pane_locator.bounding_box()
             if pane is None:
                 raise RuntimeError("Could not get schematic pane bounding box")
@@ -423,7 +422,6 @@ class Schematic(ConsolePage):
         alignment_button.wait_for(state="visible", timeout=2000)
         alignment_button.click()
 
-        # Deselect all symbols
         for symbol in symbols:
             symbol.shift_click()
 
@@ -495,7 +493,6 @@ class Schematic(ConsolePage):
         # Wait for rotation animation/processing
         self.page.wait_for_timeout(100)
 
-        # Deselect all symbols
         for symbol in symbols:
             symbol.shift_click()
 
@@ -649,7 +646,7 @@ class Schematic(ConsolePage):
             raise ValueError(
                 f"Control authority must be between 0 and 255, got {authority}"
             )
-        click_past(self.page.get_by_text("Control", exact=True).first)
+        self._open_toolbar_tab("Control")
         self.layout.fill_input_field("Control authority", str(authority))
 
     def set_properties(
@@ -658,7 +655,7 @@ class Schematic(ConsolePage):
         control_authority: int | None = None,
         show_control_legend: bool | None = None,
     ) -> None:
-        click_past(self.page.get_by_text("Control", exact=True).first)
+        self._open_toolbar_tab("Control")
 
         if control_authority is not None:
             if control_authority < 0 or control_authority > 255:
@@ -762,7 +759,7 @@ class Schematic(ConsolePage):
         :returns: Dict with control_authority and show_control_legend keys.
         """
         self.layout.show_visualization_toolbar()
-        click_past(self.page.get_by_text("Control", exact=True).first)
+        self._open_toolbar_tab("Control")
 
         control_authority = Authority(self.layout.get_input_field("Control authority"))
 

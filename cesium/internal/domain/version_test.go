@@ -200,9 +200,9 @@ var _ = Describe("Version", func() {
 						return tr
 					}
 					start := 60 * telem.SecondTS
-					gA.Publish()
+					gA.Publish(ctx)
 					Expect(last()).To(Equal(start.Range(61 * telem.SecondTS)))
-					gB.Publish()
+					gB.Publish(ctx)
 					Expect(last()).To(Equal(start.Range(62 * telem.SecondTS)))
 				})
 

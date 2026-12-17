@@ -32,19 +32,21 @@ return.
 <Field.Item label="Description" field="description" type="string" default='""'>
   Free text that says what the channel holds, at most 1,024 characters. A channel search
   also finds the channel by the words of its description, but a match in the name ranks
-  first. Set it when you create the channel with a client library.
+  first. You can set the description when you create the channel. For a calculated
+  channel, you can also edit it in the Console.
 </Field.Item>
 
 <Field.Item
   label="Data type"
   field={{ py: "data_type", ts: "dataType" }}
-  type="string"
+  type="DataType"
   required
   changeable={false}
 >
-  The type of each sample in the channel. See [data types](#data-types). An index
-  channel always has the `timestamp` data type. In Python, `is_index=True` sets
-  `timestamp` for you.
+  The type of each sample. In TypeScript, `Channel.dataType` is a `DataType`. You can
+  pass a [type name](#data-types) at creation. An index always has type `timestamp`. In
+  Python, `is_index=True` sets it for you. You cannot set the type of a calculated
+  channel directly. Synnax infers it from the expression. A derivative gives `float64`.
 </Field.Item>
 
 <Field.Item
@@ -54,14 +56,16 @@ return.
   default="false"
   changeable={false}
 >
-  `true` for an [index channel](/reference/channels#index-channels). An index channel
-  cannot be virtual.
+  `true` for an [index channel](/reference/channels#index-channels). A calculation can
+  use a virtual timestamp index for its output.
 </Field.Item>
 
 <Field.Item label="Index" field="index" type="number" changeable={false}>
   The key of the index channel that holds the timestamps of this channel. Each data
   channel needs an index, and the index must exist before you create the data channel.
-  Leave it unset for index, virtual, and calculated channels.
+  Leave it unset for index and virtual channels. For a new calculated output, Synnax
+  creates or reuses a compatible virtual index. A calculation that writes an existing
+  virtual channel does not create an index.
 </Field.Item>
 
 <Field.Item
@@ -102,16 +106,17 @@ the values of one calculated channel.
   label="Key"
   id="calculation-key"
   field="key"
-  type="string"
+  type="UUID"
   changeable={false}
 >
-  A UUID that identifies the calculation. Synnax sets the key when you create the
-  calculation.
+  Synnax sets the key when you create the calculation. It is a `uuid.UUID` in Python
+  and a string in TypeScript.
 </Field.Item>
 
 <Field.Item label="Output" field="output" type="number" changeable={false}>
-  The key of the channel that the calculation writes. A channel has at most one
-  calculation, and a delete of the channel also deletes its calculation.
+  The key of the channel that the calculation writes. If you pass `name` at creation,
+  Synnax creates a virtual channel and sets `output` to its key. A channel has at most
+  one calculation. Deleting the channel also deletes its calculation.
 </Field.Item>
 
 <Field.Item label="Expression" field="expression" type="string" required changeable>
@@ -141,7 +146,7 @@ the values of one calculated channel.
   with `include_status=True` in Python or `includeStatus: true` in TypeScript.
 </Field.Item>
 
-<Field.Item label="Primary input" field="primary" type="channel key">
+<Field.Item label="Primary input" field="primary" type="channel key" changeable>
   The primary input of the calculation. It must be a channel that the expression reads.
   By default, Synnax picks it when you save. See [primary
   input](/reference/channels/calculated#primary-input).
@@ -159,13 +164,15 @@ the values of one calculated channel.
 </Field.Item>
 
 <Field.Item label="Window" field="duration" type="TimeSpan" default="0">
-  The time after which `min`, `max`, or `avg` resets, in seconds in the Console. `0`
-  never resets.
+  The time after which `min`, `max`, or `avg` resets. The Console treats a number
+  without a unit as seconds. In TypeScript, use `TimeSpan.seconds(10)` for ten seconds.
+  A duration of zero (`TimeSpan.ZERO` in TypeScript) disables timed resets only.
 </Field.Item>
 
 <Field.Item label="Reset channel" field="reset" type="number">
-  The key of a `boolean` channel. `min`, `max`, or `avg` resets when this channel
-  receives `true`. Leave it unset for no reset channel.
+  The numeric key of a `boolean` channel. A `true` sample resets `min`, `max`, or `avg`
+  at the first primary sample at or after that time. Omit `reset` to use only the
+  window. A derivative takes neither `duration` nor `reset`.
 </Field.Item>
 
 </Field.List>
@@ -274,9 +281,16 @@ that differ only in their Unicode form are the same name.
   <Problem.Fix>Set its index, or make it virtual.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"virtual channel cannot be indexed"}>
-  <Problem.Cause>A virtual channel has an index, or is an index.</Problem.Cause>
-  <Problem.Fix>Remove the index setting.</Problem.Fix>
+<Problem.Item
+  message={["virtual channel cannot be indexed", "virtual channel cannot be an index"]}
+>
+  <Problem.Cause>
+    You set an index on a virtual channel or marked it as an index.
+  </Problem.Cause>
+  <Problem.Fix>
+    Leave the index unset and clear the index flag. Synnax manages the virtual indexes
+    of calculated channels.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"index: channel <key> does not exist"}>
@@ -305,16 +319,6 @@ that differ only in their Unicode form are the same name.
 <Problem.Item message={"<path> does not exist"}>
   <Problem.Cause>An expression uses a channel path that does not exist.</Problem.Cause>
   <Problem.Fix>Correct the path, or create the channel.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"the expression changed after the edit started"}>
-  <Problem.Cause>
-    A script set an expression with a `base`, and someone changed the expression to a
-    different value since. The error is an `ExpressionChangedError`.
-  </Problem.Cause>
-  <Problem.Fix>
-    Read the stored expression from the error, then set the expression again.
-  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

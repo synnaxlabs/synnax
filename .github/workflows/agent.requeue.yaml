@@ -14,8 +14,10 @@
 # before it took the job, and when its seat had no login. The fleet controller then
 # starts a seat for it, on a shared login with usage left for Claude. When no Claude
 # login or Codex seat has usage left, or the run was already tried three times, this
-# workflow fails instead, and posts to Slack when the relay cancelled the run. Release
-# runs are left to a person.
+# workflow fails instead. Release runs are left to a person. When it runs no job again,
+# it runs the job that held the run's report again, so the report posts and says what
+# stopped the run. When the relay cancelled the run and no report posts, or the report
+# failed to post, this workflow posts to Slack itself.
 
 name: Agent - Requeue
 run-name: Requeue run ${{ inputs.run }}
@@ -79,16 +81,18 @@ jobs:
           role-to-assume: ${{ vars.AGENT_RUNNER_ROLE_ARN }}
           aws-region: us-east-1
 
+      # The step that runs the report job again needs the scripts on every path.
       - name: Check out the scripts
-        if: steps.run.outputs.requeue == 'true'
+        if: always()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           persist-credentials: false
           sparse-checkout: .github/scripts
 
-      # Only one job of a run can run again at a time, so the first one goes.
-      - name: Run a job that a usage limit stopped again where usage is left
+      # One request runs every failed job again, so a job that failed for another cause
+      # would run again too. requeue_job.sh then prints one job, and only it goes.
+      - name: Run the jobs that a usage limit stopped again where usage is left
         id: requeue
         if: steps.run.outputs.requeue == 'true'
         env:
@@ -102,14 +106,18 @@ jobs:
             echo "reason=$*" >> "$GITHUB_OUTPUT"
             exit 1
           }
-          job=$(.github/scripts/requeue_job.sh "$RUN" "$CONCLUSION")
-          if [ -z "$job" ]; then exit 0; fi
-          IFS=$'\t' read -r found drained name <<< "$job"
+          stopped=$(.github/scripts/requeue_job.sh "$RUN" "$CONCLUSION")
+          if [ -z "$stopped" ]; then exit 0; fi
+          rerun="runs/$RUN/rerun-failed-jobs"
+          # The jobs of a run use one agent, so the first job stands for all.
+          IFS=$'\t' read -r found drained name <<< "$stopped"
+          if [ "$(wc -l <<< "$stopped")" -eq 1 ]; then rerun="jobs/$found/rerun"; fi
           echo "drained=$drained" >> "$GITHUB_OUTPUT"
           # Sedosaur runs only on Claude seats.
           agent=$(grep -oP 'Run \(\K[a-z]+(?=\)$)' <<< "$name" || echo claude)
+          # last_attempt.sh holds the same cap.
           if [ "$ATTEMPT" -ge 3 ]; then
-            stop "$name failed in $ATTEMPT attempts."
+            stop "The run was tried $ATTEMPT times, and $name did not finish."
           fi
           now=$(date +%s)
           resets=""
@@ -169,13 +177,15 @@ jobs:
             since=$(date -u -d '-1 day' +%FT%TZ)
             failed=0
             for status in failure cancelled; do
-              runs=$(gh api "$review/runs?created=>$since&status=$status&per_page=100" \
+              runs=$(.github/scripts/gh_api.sh \
+                "$review/runs?created=>$since&status=$status&per_page=100" \
                 --jq ".workflow_runs[]
                   | select(.display_title | IN(\"$pr\", \"$pr repeat\")) | .id")
               for id in $runs; do
                 jobs="repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest"
                 if [ "$status" = failure ] || grep -qx failure \
-                  <<< "$(gh api "$jobs" --jq '.jobs[].conclusion')"; then
+                  <<< "$(.github/scripts/gh_api.sh "$jobs" \
+                    --jq '.jobs[].conclusion')"; then
                   failed=$((failed + 1))
                 fi
               done
@@ -185,14 +195,43 @@ jobs:
             fi
             gh api -X POST --silent "$review/dispatches" \
               -f ref=main -f "inputs[pr]=$pr" -f "inputs[repeat]=$repeat"
+            echo "rerun=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/$found/rerun" --silent
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/$rerun" --silent
+          echo "rerun=true" >> "$GITHUB_OUTPUT"
+
+      # The report job of the run holds its report while a job can run again. When
+      # nothing runs again, the report job runs again alone, and then posts. A report
+      # job that held nothing posted in a step whose name starts with "Post the ".
+      - name: Run the job that held the report again
+        id: report
+        if: always() && steps.requeue.outputs.rerun != 'true'
+        run: |
+          hold="Hold the report for a later attempt"
+          job=$(.github/scripts/gh_api.sh --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?filter=latest" \
+            --jq ".jobs[] | select(any(.steps[]; .name == \"$hold\"))
+              | [.id, if any(.steps[]; .name == \"$hold\" and
+                  .conclusion == \"success\") then \"held\"
+                elif any(.steps[]; (.name | startswith(\"Post the \")) and
+                  .conclusion == \"success\") then \"posted\"
+                else .conclusion end] | @tsv")
+          IFS=$'\t' read -r id state <<< "${job%%$'\n'*}"
+          if [ "$state" = held ]; then
+            # The last value counts, so a rerun that fails leaves this one.
+            echo "state=failure" >> "$GITHUB_OUTPUT"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/$id/rerun" --silent
+            state=posted
+          fi
+          echo "state=$state" >> "$GITHUB_OUTPUT"
 
       # GitHub sends no email for a cancelled run, and none for this run, which the
-      # relay started.
+      # relay started. A run whose own report posts needs no second post.
       - name: Post to Slack that the run does not run again
-        if: failure() && inputs.cancelled
+        if: >-
+          failure() && steps.report.outputs.state != 'posted' && (inputs.cancelled ||
+          steps.report.outputs.state == 'failure')
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
           NAME: ${{ steps.run.outputs.name }}

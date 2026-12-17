@@ -93,8 +93,9 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Authorities []control.Authority
-	// Start marks the start of the writer's control region. When Start is zero, the
-	// region starts at the time the writer opens. If telemetry occupying a non-zero
+	// Start marks the start of the time range that the writer claims, which keeps late
+	// data and deletes of other callers out. When Start is zero, the writer claims no
+	// time until its first write, in every mode. If telemetry occupying a non-zero
 	// Start already exists for the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
@@ -184,7 +185,7 @@ func (c Config) controlled() Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("distribution.framer.writer")
+	v := validate.New()
 	v.NotEmptySlice("keys", c.Keys)
 	v.Exec(func() error {
 		return validate.PathedError(c.ControlSubject.Validate(), "control_subject")
@@ -272,7 +273,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("distribution.framer.writer")
+	v := validate.New()
 	v.NotNil("writes", cfg.Writes)
 	v.NotNil("relay_stopped", cfg.RelayStopped)
 	v.NotNil("ts", cfg.TS)
@@ -543,7 +544,7 @@ func (s *Service) resolve(
 ) {
 	var (
 		unresolved channel.Keys
-		notFound   map[channel.Key]error
+		unstored   map[channel.Key]error
 	)
 	stored = make([]cesium.Channel, 0, len(keys))
 	for _, k := range keys {
@@ -552,12 +553,15 @@ func (s *Service) resolve(
 			continue
 		}
 		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(k))
-		if errors.Is(err, cesium.ErrChannelNotFound) {
-			if notFound == nil {
-				notFound = make(map[channel.Key]error)
+		// Storage reads no channel from a directory that it skipped, so the record of
+		// the key decides, as it does for a key with no directory.
+		if errors.Is(err, cesium.ErrChannelNotFound) ||
+			errors.Is(err, cesium.ErrMetaInvalid) {
+			if unstored == nil {
+				unstored = make(map[channel.Key]error)
 			}
 			unresolved = append(unresolved, k)
-			notFound[k] = err
+			unstored[k] = err
 			continue
 		}
 		if err != nil {
@@ -584,7 +588,7 @@ func (s *Service) resolve(
 		}
 		r, ok := records[k]
 		if !ok || !r.LeasedVirtual() {
-			return nil, nil, nil, notFound[k]
+			return nil, nil, nil, unstored[k]
 		}
 		virtual = append(virtual, cesium.Channel{Key: uint32(k), Virtual: true})
 	}

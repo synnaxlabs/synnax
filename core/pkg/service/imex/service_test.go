@@ -111,13 +111,13 @@ func (e *testEntry) DecodeOrc(r *orc.Reader) error {
 // re-encode through Encode.
 type testService struct {
 	db    *gorp.DB
-	table *gorp.Table[string, testEntry]
+	table *gorp.Table[string, *testEntry]
 }
 
 func openTestService(ctx context.Context, db *gorp.DB) *testService {
 	GinkgoHelper()
 	table := MustSucceed(
-		gorp.OpenTable(ctx, gorp.TableConfig[string, testEntry]{DB: db}),
+		gorp.OpenTable(ctx, gorp.TableConfig[string, *testEntry]{DB: db}),
 	)
 	return &testService{db: db, table: table}
 }
@@ -156,15 +156,16 @@ func (s *testService) Decode(
 
 func (*testService) Match(map[string]any) bool { return false }
 
+func (*testService) RequiresLinks() bool { return false }
+
 func (s *testService) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	id resource.ID,
 ) (imex.Envelope, error) {
 	var e testEntry
-	if err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[string, testEntry](id.Key)).
-		Entry(&e).
+	if err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[string, *testEntry](id.Key)), &e).
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
@@ -182,11 +183,10 @@ func (s *testService) Export(
 
 func (s *testService) Retrieve(ctx context.Context, name string) (testEntry, error) {
 	var e testEntry
-	if err := s.table.NewRetrieve().
+	if err := gorp.BindValue(s.table.NewRetrieve().
 		Where(gorp.Match(func(_ gorp.Context, e *testEntry) (bool, error) {
 			return e.Name == name, nil
-		})).
-		Entry(&e).
+		})), &e).
 		Exec(ctx, s.db); err != nil {
 		return testEntry{}, err
 	}
@@ -201,6 +201,8 @@ func (errorService) Type() resource.Type { return resource.TypeDevice }
 
 func (errorService) Match(map[string]any) bool { return false }
 
+func (errorService) RequiresLinks() bool { return false }
+
 func (errorService) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return nil, errors.New("importer error: forced failure")
 }
@@ -213,9 +215,14 @@ func (errorService) Export(
 	return imex.Envelope{}, errors.New("exporter error: forced failure")
 }
 
-type noopImporter struct{ typ resource.Type }
+type noopImporter struct {
+	typ      resource.Type
+	required bool
+}
 
 func (noopImporter) Match(map[string]any) bool { return false }
+
+func (n noopImporter) RequiresLinks() bool { return n.required }
 
 func (n noopImporter) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return func(context.Context, gorp.Tx, imex.ImportOptions) (resource.ID, error) {
@@ -242,6 +249,16 @@ type matchImporter struct {
 func (m matchImporter) Match(body map[string]any) bool {
 	_, ok := body[m.marker]
 	return ok
+}
+
+// typeImporter is a matchImporter whose Write returns the type of the envelope that
+// Decode got as the key.
+type typeImporter struct{ matchImporter }
+
+func (typeImporter) Decode(_ context.Context, env imex.Envelope) (imex.Write, error) {
+	return func(context.Context, gorp.Tx, imex.ImportOptions) (resource.ID, error) {
+		return resource.ID{Type: resource.TypeLog, Key: env.Type}, nil
+	}, nil
 }
 
 type noopExporter struct{ typ resource.Type }
@@ -533,6 +550,59 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("RequiresLinks", func() {
+		var s *imex.Service
+		BeforeEach(func() {
+			s = imex.NewService()
+			Expect(s.RegisterImporter("requires", matchImporter{
+				noopImporter{typ: resource.TypeTask, required: true}, "config",
+			})).To(Succeed())
+			Expect(s.RegisterImporter("optional", matchImporter{
+				noopImporter{typ: resource.TypeLog}, "channels",
+			})).To(Succeed())
+		})
+
+		DescribeTable(
+			"Should answer for the importer of the envelope",
+			func(env string, required bool) {
+				var e imex.Envelope
+				Expect(json.Unmarshal([]byte(env), &e)).To(Succeed())
+				Expect(s.RequiresLinks(e)).To(Equal(required))
+			},
+			Entry(
+				"a typed envelope of an importer that requires links",
+				`{"type":"requires"}`,
+				true,
+			),
+			Entry(
+				"a typed envelope of an importer that does not",
+				`{"type":"optional"}`,
+				false,
+			),
+			Entry("a typeless envelope that a matcher claims", `{"config":{}}`, true),
+		)
+
+		It("Should reject an unregistered type", func() {
+			Expect(s.RequiresLinks(imex.Envelope{Type: "nonexistent"})).Error().To(
+				SatisfyAll(
+					MatchError(ContainSubstring("no importer registered")),
+					MatchError(validate.ErrValidation),
+				),
+			)
+		})
+
+		It("Should reject a typeless envelope that no matcher claims", func() {
+			var e imex.Envelope
+			Expect(json.Unmarshal([]byte(`{"foo":1}`), &e)).To(Succeed())
+			Expect(s.RequiresLinks(e)).Error().To(SatisfyAll(
+				MatchError(
+					ContainSubstring("does not match any known resource format"),
+				),
+				MatchError(validate.ErrValidation),
+			))
+		})
+	})
+
 	Describe("Decode", func() {
 		It(
 			"Should persist nothing until the returned Write runs",
@@ -583,6 +653,23 @@ var _ = Describe("Service", func() {
 				MatchError(validate.ErrValidation),
 			))
 		})
+
+		It(
+			"Should hand the importer the type that a matcher resolves",
+			func(ctx SpecContext) {
+				s := imex.NewService()
+				Expect(s.RegisterImporter("resolved", typeImporter{matchImporter{
+					noopImporter{typ: resource.TypeLog}, "channels",
+				}})).To(Succeed())
+				var env imex.Envelope
+				Expect(json.Unmarshal(
+					[]byte(`{"version":"1.0.0","channels":[]}`), &env,
+				)).To(Succeed())
+				write := MustSucceed(s.Decode(ctx, env, "Legacy.json"))
+				Expect(MustSucceed(write(ctx, db, imex.ImportOptions{})).Key).
+					To(Equal("resolved"))
+			},
+		)
 
 		It("Should wrap an error from the importer's Decode", func(ctx SpecContext) {
 			Expect(svc.Decode(

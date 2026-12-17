@@ -239,6 +239,15 @@ class TestSymbol:
         with pytest.raises(ValidationError):
             symbol.Spec(drawing=symbol.SVGDrawing(markup=""))
 
+    def test_motion_from_by_name(self) -> None:
+        """Should build a motion from the Python name of its from field."""
+        rotate = symbol.RotateMotion(state="active", from_=0, to=90)
+        move = symbol.MoveMotion(
+            state="active", from_=spatial.XY(x=0, y=0), to=spatial.XY(x=1, y=1)
+        )
+        assert rotate.model_dump(by_alias=True)["from"] == 0
+        assert move.from_ == spatial.XY(x=0, y=0)
+
     def test_resource_id(self) -> None:
         """Should build the resource ID of a symbol."""
         key = uuid4()
@@ -509,6 +518,39 @@ class TestClient:
         client.schematics.rename(s.key, "After Rename")
         assert client.schematics.retrieve(key=s.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should add nodes and an edge to a schematic, then move a node."""
+        s = client.schematics.create(name="Edit", project=project.key)
+        a = schematic.Node(
+            key="a",
+            position=spatial.XY(x=0, y=0),
+            config=schematic.TextBoxNodeConfig(value="Inlet"),
+        )
+        b = schematic.Node(
+            key="b", position=spatial.XY(x=100, y=0), config=schematic.TankNodeConfig()
+        )
+        edge = schematic.Edge(
+            key="e",
+            source=schematic.Handle(node="a", param="outlet"),
+            target=schematic.Handle(node="b", param="inlet"),
+            config=schematic.PipeEdgeConfig(),
+        )
+        moved = spatial.XY(x=200, y=50)
+        client.schematics.dispatch(
+            s.key,
+            [
+                schematic.set_node(schematic.SetNodePayload(node=a)),
+                schematic.set_node(schematic.SetNodePayload(node=b)),
+                schematic.add_edge(schematic.AddEdgePayload(edge=edge)),
+                schematic.set_node_position(
+                    schematic.SetNodePositionPayload(key="b", position=moved)
+                ),
+            ],
+        )
+        got = client.schematics.retrieve(key=s.key)
+        assert got.nodes == [a, b.model_copy(update={"position": moved})]
+        assert got.edges == [edge]
+
     def test_delete(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should delete a schematic."""
         s = client.schematics.create(name="To Delete", project=project.key)
@@ -681,6 +723,23 @@ class TestSymbolClient:
         client.schematics.symbols.rename(s.key, "After Rename")
         assert client.schematics.symbols.retrieve(key=s.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax, parent_group: group.Group) -> None:
+        """Should apply actions to a symbol."""
+        s = client.schematics.symbols.create(_symbol("Before", parent_group))
+        markup = "<svg><circle r='1'/></svg>"
+        client.schematics.symbols.dispatch(
+            s.key,
+            [
+                symbol.set(symbol.SetPayload(path=["name"], value="After")),
+                symbol.set(
+                    symbol.SetPayload(path=["data", "drawing", "markup"], value=markup)
+                ),
+            ],
+        )
+        got = client.schematics.symbols.retrieve(key=s.key)
+        assert got.name == "After"
+        assert got.data.drawing == symbol.SVGDrawing(markup=markup)
+
     def test_delete(self, client: sy.Synnax, parent_group: group.Group) -> None:
         """Should delete symbols."""
         s1, s2 = client.schematics.symbols.create(
@@ -698,3 +757,16 @@ class TestSymbolClient:
             client.schematics.symbols.retrieve(key=s.key)
         with pytest.raises(NotFoundError):
             client.groups.retrieve(parent_group.key)
+
+    def test_retrieve_builtins(self, client: sy.Synnax) -> None:
+        """Should retrieve the symbols that the Core ships."""
+        builtins = {b.name: b for b in client.schematics.symbols.retrieve_builtins()}
+        assert len(builtins) == 370
+        valve = builtins["valve"]
+        assert [s.key for s in valve.states] == ["active"]
+        assert [(c.key, c.name) for c in valve.commands] == [
+            ("deactivate", "Close"),
+            ("activate", "Open"),
+        ]
+        assert len(builtins["light"].states) == 1
+        assert builtins["light"].commands == []

@@ -9,12 +9,12 @@
 
 import {
   FreighterError,
+  HTTPStatusError,
   type Middleware,
-  Timeout,
-  Unreachable,
+  RequestTooLarge,
 } from "@synnaxlabs/freighter";
-import { errors, id, TimeSpan, url, uuid } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, test } from "vitest";
+import { errors, id, runtime, TimeSpan, url, uuid } from "@synnaxlabs/x";
+import { beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import {
   AccessDeniedError,
@@ -25,12 +25,12 @@ import {
   ControlError,
   DisconnectedError,
   ExpiredLicenseError,
-  ExpressionChangedError,
   InProgressError,
   InternalError,
   InvalidLicenseError,
   InvalidTokenError,
   isConnectionError,
+  KeyExchangeRefused,
   LicenseError,
   LicenseFingerprintError,
   LicenseLimitError,
@@ -38,13 +38,20 @@ import {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  NoTLS,
+  PasswordExistsError,
   PathError,
   ProviderLinkedError,
   QueryError,
+  RepeatedUsernameError,
+  RequiresTLS,
   RouteError,
+  Timeout,
   UnauthorizedError,
   UnexpectedError,
+  Unreachable,
   UnsupportedRuntimeError,
+  UntrustedCertificate,
   ValidationError,
 } from "@/index";
 import { status } from "@/status";
@@ -62,6 +69,8 @@ const NOT_SENT = new Set([
   ContiguityError.TYPE,
   DisconnectedError.TYPE,
   FreighterError.TYPE,
+  HTTPStatusError.TYPE,
+  RequestTooLarge.TYPE,
   UnsupportedRuntimeError.TYPE,
 ]);
 
@@ -75,21 +84,13 @@ const isTypedClass = (value: unknown): value is errors.TypedClass =>
   typeof value.TYPE === "string" &&
   "matchExact" in value;
 
-const PAYLOAD_DATA = new Map([
-  [
-    PathError.TYPE,
-    JSON.stringify({
-      path: ["a"],
-      error: errors.encode(new ValidationError("message")),
-    }),
-  ],
-  [
-    ExpressionChangedError.TYPE,
-    JSON.stringify({ key: uuid.create(), expression: "return 1" }),
-  ],
-]);
-
-const payloadData = (type: string): string => PAYLOAD_DATA.get(type) ?? "message";
+const payloadData = (type: string): string =>
+  type === PathError.TYPE
+    ? JSON.stringify({
+        path: ["a"],
+        error: errors.encode(new ValidationError("message")),
+      })
+    : "message";
 
 describe("decode", () => {
   test("decodes every error type the Core sends to its own class", async () => {
@@ -217,6 +218,18 @@ describe("error", () => {
       expect(decoded?.message).toEqual("gone");
     });
 
+    test("round trips a repeated username as an auth error", () => {
+      const decoded = errors.decode(errors.encode(new RepeatedUsernameError("taken")));
+      expect(RepeatedUsernameError.matches(decoded)).toBe(true);
+      expect(AuthError.matches(decoded)).toBe(true);
+    });
+
+    test("round trips an existing password as an auth error", () => {
+      const decoded = errors.decode(errors.encode(new PasswordExistsError("set")));
+      expect(PasswordExistsError.matches(decoded)).toBe(true);
+      expect(AuthError.matches(decoded)).toBe(true);
+    });
+
     test.each([
       ["provider linked", ProviderLinkedError],
       ["account linked", AccountLinkedError],
@@ -231,38 +244,6 @@ describe("error", () => {
       const decoded = errors.decode(errors.encode(original));
       expect(PathError.matches(decoded)).toBe(true);
       expect((decoded as PathError).path).toEqual(["field"]);
-    });
-
-    test("round trips a changed expression with its key and expression", () => {
-      const key = uuid.create();
-      const decoded = errors.decode(
-        errors.encode(new ExpressionChangedError(key, "return 2")),
-      );
-      expect(decoded).toBeInstanceOf(ExpressionChangedError);
-      expect(decoded).toMatchObject({
-        key,
-        expression: "return 2",
-        message: "the expression changed after the edit started",
-      });
-    });
-
-    test("decodes a changed expression as the Core sends it", () => {
-      const key = uuid.create();
-      const decoded = errors.decode({
-        type: "sy.calculation.expression_changed",
-        data: JSON.stringify({ key, expression: "" }),
-      });
-      expect(decoded).toBeInstanceOf(ExpressionChangedError);
-      expect(decoded).toMatchObject({ key, expression: "" });
-    });
-
-    test("refuses a changed expression with no expression", () => {
-      expect(() =>
-        errors.decode({
-          type: ExpressionChangedError.TYPE,
-          data: JSON.stringify({ key: uuid.create() }),
-        }),
-      ).toThrow(/expression/);
     });
 
     test("returns null for foreign typed errors so the registry falls through", () => {
@@ -301,6 +282,13 @@ describe("unreachable Core", () => {
     expect(err).toHaveProperty("message", "Cannot reach Core at core.example.com:9090");
   });
 
+  test("should put an IPv6 host in brackets", async () => {
+    const err = await failWith(
+      new Unreachable({ url: endpoint.replace({ host: "::1" }) }),
+    );
+    expect(err).toHaveProperty("message", "Cannot reach Core at [::1]:9090");
+  });
+
   test("should keep the hint of an Unreachable error", async () => {
     const err = await failWith(new Unreachable({ url: endpoint, hint: "Check TLS" }));
     expect(err).toHaveProperty(
@@ -310,9 +298,142 @@ describe("unreachable Core", () => {
   });
 });
 
+describe("TLS mismatch", () => {
+  const failWith = async (err: Error): Promise<unknown> => {
+    const mismatch: Middleware = async (ctx, next) => {
+      if (ctx.target.endsWith("/channel/retrieve")) throw err;
+      return await next(ctx);
+    };
+    const client = createTestClient({
+      cache: false,
+      middleware: [mismatch],
+      retry: { baseInterval: TimeSpan.milliseconds(5), scale: 1, maxRetries: 0 },
+    });
+    try {
+      return await client.channels
+        .retrieve(["no-such-channel"])
+        .catch((e: unknown) => e);
+    } finally {
+      await client.close();
+    }
+  };
+  const node = runtime.usesNodeNetwork();
+
+  test("should name a Core with TLS", async () => {
+    const cause = new RequiresTLS("http://core.example.com:9090/ uses TLS");
+    const err = await failWith(cause);
+    expect(RequiresTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringMatching(
+        node
+          ? / uses TLS\. Set insecure: false or SYNNAX_CLIENT_INSECURE=false\.$/
+          : / uses TLS\. Connect with TLS\.$/,
+      ),
+    );
+    expect(err).toHaveProperty("cause", cause);
+  });
+
+  test.runIf(runtime.RUNTIME === "node")(
+    "should give the browser text in a page that also reports Node",
+    async () => {
+      vi.stubGlobal("document", {});
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      const err = await failWith(new RequiresTLS("uses TLS"));
+      expect(err).toHaveProperty(
+        "message",
+        expect.stringMatching(/ Connect with TLS\.$/),
+      );
+    },
+  );
+
+  test("should name a Core with TLS and a certificate that is not trusted", async () => {
+    const untrusted = new UntrustedCertificate("not trusted");
+    const err = await failWith(new RequiresTLS("uses TLS", { cause: untrusted }));
+    expect(RequiresTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringContaining(
+        node
+          ? " uses TLS. Set insecure: false or SYNNAX_CLIENT_INSECURE=false. Set " +
+              "caCert or SYNNAX_CLIENT_CA_CERT to the CA certificate that signed it."
+          : " uses TLS, but this computer does not trust its certificate. Install " +
+              "the Core's CA certificate, then connect with TLS. See " +
+              "https://docs.synnaxlabs.com/reference/enterprise/certificates" +
+              "#install-the-certificate.",
+      ),
+    );
+  });
+
+  test("should name a certificate that is not trusted", async () => {
+    const err = await failWith(new UntrustedCertificate("not trusted"));
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringMatching(
+        node
+          ? /^The certificate of the Core at .+ is not trusted\. Set caCert/
+          : /^This computer does not trust the certificate of the Core at .+\. Install the Core's CA certificate\. See https:/,
+      ),
+    );
+  });
+
+  test.each([
+    ["expired", /^The certificate of the Core at .+ has expired\. Renew it/],
+    ["not_yet_valid", /^The certificate of the Core at .+ is not valid yet\. Correct/],
+    ["hostname", /^The certificate of the Core at .+ is not valid for .+\. Connect to/],
+  ] as const)("should name a certificate problem: %s", async (problem, message) => {
+    const cause = new UntrustedCertificate("bad certificate", { problem });
+    const err = await failWith(cause);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty("message", expect.stringMatching(message));
+    expect(err).toHaveProperty("message", expect.not.stringContaining("caCert"));
+    expect(err).toMatchObject({ problem, cause });
+  });
+
+  test.runIf(node)(
+    "should name an expired certificate of a Core with TLS for a client without it",
+    async () => {
+      const cause = new UntrustedCertificate("expired", { problem: "expired" });
+      const err = await failWith(new RequiresTLS("uses TLS", { cause }));
+      expect(RequiresTLS.matches(err)).toBe(true);
+      expect(err).toHaveProperty(
+        "message",
+        expect.stringMatching(
+          /SYNNAX_CLIENT_INSECURE=false\. Its certificate has expired\. Renew it/,
+        ),
+      );
+    },
+  );
+
+  test("should name a Core without TLS", async () => {
+    const err = await failWith(new NoTLS("no TLS"));
+    expect(NoTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringMatching(
+        node
+          ? / does not use TLS\. If it runs with --insecure, set insecure: true or /
+          : / does not use TLS\. Connect without TLS\.$/,
+      ),
+    );
+  });
+});
+
 describe("isConnectionError", () => {
   test("matches a send that timed out", () => {
     expect(isConnectionError(new Timeout("no response"))).toBe(true);
+  });
+
+  test.each([
+    new NoTLS("no TLS"),
+    new RequiresTLS("uses TLS"),
+    new UntrustedCertificate("not trusted"),
+    new KeyExchangeRefused("refused"),
+  ])("matches a TLS mismatch: %s", (err) => {
+    expect(isConnectionError(err)).toBe(true);
   });
 });
 

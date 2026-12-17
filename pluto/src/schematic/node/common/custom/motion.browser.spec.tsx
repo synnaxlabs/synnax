@@ -184,6 +184,50 @@ describe("Custom.Drawing motion", () => {
       expect(drawing?.getAttribute("transform")).toBe("rotate(90 5 5)");
     });
 
+    describe("view box that does not start at zero", () => {
+      const markup =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 10 10">' +
+        '<rect class="rotor" x="11" y="11" width="4" height="4"/></svg>';
+      const createShifted = (
+        look: schematic.symbol.Look,
+        parts: schematic.symbol.Part[] = PARTS,
+      ): schematic.symbol.Spec => ({
+        ...createSpec([look], parts),
+        drawing: { type: "svg", markup },
+      });
+
+      it("should turn a part around its pivot", async () => {
+        const parts = PARTS.map((p) =>
+          p.key === "rotor" ? { ...p, pivot: { x: 0.2, y: 0.4 } } : p,
+        );
+        const { frame, attr } = await setup({ spec: createShifted(SPIN, parts) });
+        frame(0);
+        frame(500);
+        expect(attr(".rotor", "transform")).toBe("rotate(90 12 14)");
+      });
+
+      it("should turn a part around the center of its own box", async () => {
+        const { frame, attr } = await setup({ spec: createShifted(SPIN) });
+        frame(0);
+        frame(500);
+        expect(attr(".rotor", "transform")).toBe("rotate(90 13 13)");
+      });
+
+      it("should turn the whole drawing around the center of its shapes", async () => {
+        const look: schematic.symbol.Look = {
+          key: "spin",
+          motion: { type: "spin", rate: 0.5 },
+        };
+        const { frame, container } = await setup({ spec: createShifted(look) });
+        frame(0);
+        frame(500);
+        const drawing = container.querySelector(".rotor")?.parentElement;
+        expect(drawing?.getAttribute("transform")).toBe(
+          "rotate(90 3 3) translate(-10 -10)",
+        );
+      });
+    });
+
     it("should turn a part in a turning group around its own center", async () => {
       const parts: schematic.symbol.Part[] = [
         { key: "arm", name: "Arm", selectors: [".arm"], pivot: { x: 0, y: 0 } },

@@ -70,6 +70,7 @@ const writes = (
   source: Config,
   target: Config,
   category: Key,
+  fitted = false,
 ): Array<[string, unknown]> => {
   const out: Array<[string, unknown]> = [];
   // The main colors pair up, so neither pastes by name onto a second color.
@@ -86,7 +87,27 @@ const writes = (
     )
       out.push([f, fieldOf(source, f)]);
   if (source.variant === target.variant)
-    for (const f of own) if (has(target, f)) out.push([f, fieldOf(source, f)]);
+    for (const f of own) {
+      if (
+        !has(target, f) ||
+        !Schematic.takesStyle(source, f) ||
+        !Schematic.takesStyle(target, f, fitted)
+      )
+        continue;
+      if (f === "scale" && source.variant === "symbol")
+        out.push([f, Schematic.Node.Form.clampScale(target, source.scale)]);
+      else out.push([f, fieldOf(source, f)]);
+    }
+  // A tank that takes another shape turns or squares its box, as the shape field does.
+  if (category === "style" && source.variant === "tank" && target.variant === "tank")
+    if (
+      out.some(([field]) => field === "shape") &&
+      (source.shape ?? "vertical") !== (target.shape ?? "vertical")
+    )
+      out.push([
+        "dimensions",
+        Schematic.Node.vesselBox(target.dimensions, target.shape, source.shape),
+      ]);
   if (category === "style") {
     if (main != null && from != null) out.push([main, fieldOf(source, from)]);
     if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target))
@@ -98,10 +119,15 @@ const writes = (
     if (from != null && to != null) {
       const lines = Schematic.Edge.isConfig(source) || Schematic.Edge.isConfig(target);
       const keys = lines ? LINE_LABEL : SYMBOL_LABEL;
-      out.push([
-        "label",
-        { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) },
-      ]);
+      const label = { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) };
+      // A label inside its node moves above a node that cannot hold it.
+      if (!Schematic.Edge.isConfig(target) && label.orientation === "center")
+        label.orientation = Schematic.Node.placeLabel(
+          "center",
+          false,
+          Schematic.Node.insideOf(target),
+        );
+      out.push(["label", label]);
     }
   }
   return out;
@@ -116,10 +142,15 @@ export const applies = (source: Config, target: Config, category: Key): boolean 
  * paste never sets channels, label text, a position, or a field that the target does
  * not have. A color pastes onto the main color of the target.
  */
-export const paste = (source: Config, target: Config, categories: Key[]): Config => {
+export const paste = (
+  source: Config,
+  target: Config,
+  categories: Key[],
+  fitted = false,
+): Config => {
   const next: Record<string, unknown> = { ...target };
   for (const c of categories)
-    for (const [field, value] of writes(source, target, c))
+    for (const [field, value] of writes(source, target, c, fitted))
       if (value === undefined) delete next[field];
       else next[field] = value;
   return schematic.elementConfigZ.parse(next);

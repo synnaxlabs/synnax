@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -66,10 +67,7 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        cdb,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groups = channeltestutil.OpenGroups(ctx, cdb)
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -82,7 +80,6 @@ var _ = Describe("Cutover", func() {
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
-			Rack:   racks,
 		}))
 	})
 
@@ -107,7 +104,7 @@ var _ = Describe("Cutover", func() {
 			Properties: props,
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -132,7 +129,7 @@ var _ = Describe("Cutover", func() {
 	dropped := func(ctx SpecContext, d device.Device) {
 		GinkgoHelper()
 		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys(d.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](d.Key)).
 			Exists(ctx, cdb)).To(BeFalse())
 	}
 
@@ -186,8 +183,9 @@ var _ = Describe("Cutover", func() {
 					return err
 				}
 				keys[i] = g.Key
-				if err := devices.NewWriter(tx).
-					SetGroup(ctx, &g.Key, d.Key); err != nil {
+				d.Group = &g.Key
+				if err := gorp.WrapWriter[device.Key, *device.Device](tx).
+					Set(ctx, &d); err != nil {
 					return err
 				}
 			}
@@ -205,9 +203,9 @@ var _ = Describe("Cutover", func() {
 			"position": 1,
 		})
 		g := setGroups(ctx, first)[0]
-		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).SetGroup(ctx, &g, second.Key)
-		})).To(Succeed())
+		second.Group = &g
+		Expect(gorp.WrapWriter[device.Key, *device.Device](cdb).Set(ctx, &second)).
+			To(Succeed())
 		svc := open(ctx)
 		Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", Equal(&g))))
 	})
@@ -432,7 +430,7 @@ var _ = Describe("Cutover", func() {
 
 	It("Should carry the status of a slave", func(ctx SpecContext) {
 		d := create(ctx, "ethercat", map[string]any{"network": "eth0"})
-		prev := device.Status{
+		prev := legacydevicev2.Status{
 			Owner:   new(d.ResourceID()),
 			Name:    d.Name,
 			Time:    telem.TimeStamp(42),
@@ -440,7 +438,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Connected",
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return statuses.NewWriter(tx).Set(ctx, &prev)
+			return statuses.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 		})).To(Succeed())
 		open(ctx)
 		var got slave.Status
@@ -499,7 +497,7 @@ var _ = Describe("Cutover", func() {
 		other := create(ctx, "NI", map[string]any{})
 		open(ctx)
 		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys(other.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](other.Key)).
 			Exists(ctx, cdb)).To(BeTrue())
 	})
 

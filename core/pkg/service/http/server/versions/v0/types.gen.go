@@ -53,7 +53,7 @@ type BaseResponse struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BaseResponse) Validate() error {
-	v := validate.New("BaseResponse")
+	v := validate.New()
 	v.Ternary("pointer", !validatePattern0.MatchString(string(b.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
@@ -89,7 +89,7 @@ func (StringResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StringResponse) Validate() error {
-	v := validate.New("StringResponse")
+	v := validate.New()
 	v.Exec(s.BaseResponse.Validate)
 	return v.Error()
 }
@@ -106,7 +106,7 @@ func (NumberResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n NumberResponse) Validate() error {
-	v := validate.New("NumberResponse")
+	v := validate.New()
 	v.Finite("expected_value", n.ExpectedValue)
 	v.Exec(n.BaseResponse.Validate)
 	return v.Error()
@@ -124,7 +124,7 @@ func (BooleanResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BooleanResponse) Validate() error {
-	v := validate.New("BooleanResponse")
+	v := validate.New()
 	v.Exec(b.BaseResponse.Validate)
 	return v.Error()
 }
@@ -139,7 +139,7 @@ func (NullResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n NullResponse) Validate() error {
-	v := validate.New("NullResponse")
+	v := validate.New()
 	v.Exec(n.BaseResponse.Validate)
 	return v.Error()
 }
@@ -264,7 +264,7 @@ func (u Response) ExpectedValueType() ResponseType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Response) Validate() error {
-	v := validate.New("Response")
+	v := validate.New()
 	v.Ternary("expected_value_type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case StringResponse:
@@ -358,7 +358,7 @@ func (h *HealthCheck) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HealthCheck) Validate() error {
-	v := validate.New("HealthCheck")
+	v := validate.New()
 	v.Ternaryf("method", !h.Method.IsValid(), "invalid method: %v", h.Method)
 	v.Ternary("path", !validatePattern1.MatchString(string(h.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range h.Headers {
@@ -412,7 +412,7 @@ func (r *Request) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Request) Validate() error {
-	v := validate.New("Request")
+	v := validate.New()
 	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
 	v.Ternary("path", !validatePattern1.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range r.Query {
@@ -458,7 +458,7 @@ func (r *ReadRequest) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadRequest) Validate() error {
-	v := validate.New("ReadRequest")
+	v := validate.New()
 	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
 	v.Ternary("path", !validatePattern1.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range r.Query {
@@ -508,7 +508,7 @@ func (r *Read) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Read) Validate() error {
-	v := validate.New("Read")
+	v := validate.New()
 	v.NotEmptyString("key", r.Key)
 	v.Ternary("pointer", !validatePattern0.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	v.NonZero("index", r.Index)
@@ -556,7 +556,7 @@ func (w *Write) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w Write) Validate() error {
-	v := validate.New("Write")
+	v := validate.New()
 	v.NotEmptyString("key", w.Key)
 	v.NonZero("channel", w.Channel)
 	v.Exec(func() error { return validate.PathedError(w.Request.Validate(), "request") })
@@ -644,7 +644,7 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Server) Validate() error {
-	v := validate.New("Server")
+	v := validate.New()
 	v.NotEmptyString("name", s.Name)
 	v.Ternary("base_path", !validatePattern2.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
 	v.GreaterThanEq("timeout", s.Timeout, 10000000)

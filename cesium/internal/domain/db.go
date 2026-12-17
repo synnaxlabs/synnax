@@ -79,7 +79,8 @@ type Config struct {
 	// [OPTIONAL] Default: 800 MB
 	FileSize telem.Size
 	// MaxDescriptors is the maximum number of file descriptors that the DB will use for
-	// domain files. An open waits for a descriptor when the DB is at this limit. A
+	// domain files, plus one that only a reader can open, so writers that hold every
+	// descriptor never block all reads. An open waits for a descriptor at its limit. A
 	// higher value allows more concurrent reads and writes.
 	//
 	// [OPTIONAL] Default: 100
@@ -96,7 +97,8 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
-	// ErrorHandler receives each error that Open survives and does not return.
+	// ErrorHandler receives each error that Open or a write of the index survives and
+	// does not return. It must not block or call the DB.
 	//
 	// [OPTIONAL] Default: logs the error as a warning.
 	ErrorHandler func(error)
@@ -111,7 +113,7 @@ var _ config.Config[Config] = Config{}
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("domain")
+	v := validate.New()
 	v.Positive("file_size", c.FileSize)
 	// FileSize holds 80% of the configured size, and file offsets are 32-bit.
 	v.Ternaryf(
@@ -157,12 +159,12 @@ func Open(configs ...Config) (*DB, error) {
 	}
 	if cfg.ErrorHandler == nil {
 		cfg.ErrorHandler = func(err error) {
-			cfg.L.Warn("domain open error", zap.Error(err))
+			cfg.L.Warn("domain storage error", zap.Error(err))
 		}
 	}
 	idx := &index{onHistoryChange: cfg.OnHistoryChange}
 	idx.mu.rewrites = make(map[uint16]uint64)
-	idxPst, err := openIndexPersist(idx, cfg.FS)
+	idxPst, err := openIndexPersist(idx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -171,12 +173,13 @@ func Open(configs ...Config) (*DB, error) {
 	if err != nil {
 		return nil, errors.Combine(err, idxPst.Close())
 	}
-	idx.mu.pointers = wholePointers(pointers)
+	idx.mu.pointers, idx.mu.unplaced = wholePointers(pointers)
 	// The file holds every kept pointer, so an append stays in place when Open dropped
 	// none. After a drop, inPlace still counts the pointers of the file, so a write
 	// replaces the file unless it rewrites only the file's last pointer.
 	idx.persistHead = len(idx.mu.pointers)
-	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
+	dropped := len(pointers) - len(idx.mu.pointers) - len(idx.mu.unplaced)
+	if dropped > 0 {
 		cfg.ErrorHandler(errors.Mark(errors.Newf(
 			"dropped %d of %d domain pointers, because no write left them whole",
 			dropped,
@@ -296,14 +299,17 @@ func (db *DB) unpin() {
 // releaseAndFree releases the files of a dropped db, then calls free. The files go
 // anyway, so a failed release only logs its error.
 func (db *DB) releaseAndFree(free func()) {
-	if err := db.Release(); err != nil {
+	if err := db.release(); err != nil {
 		db.cfg.L.Error("failed to release the files of a dropped DB", zap.Error(err))
 	}
 	free()
 }
 
-// Release frees the files of a DB that MarkClosed marked closed.
-func (db *DB) Release() error { return errors.Join(db.fc.close(), db.idx.close()) }
+// Release frees the files of a DB that MarkClosed marked closed. It first rewrites the
+// index file when a failed delete or garbage collection left it behind the data files.
+func (db *DB) Release() error { return errors.Join(db.idx.repair(), db.release()) }
+
+func (db *DB) release() error { return errors.Join(db.fc.close(), db.idx.close()) }
 
 // Persist writes the index of db to disk, so that a reopen sees every commit made
 // before the call. It needs no writer, and is safe to call concurrently with the

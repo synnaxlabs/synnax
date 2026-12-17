@@ -183,10 +183,14 @@ message Where {
   optional .x.filter.pb.String model = 9;
   // rack selects by rack.
   optional RackKeySet rack = 10;
+  // chassis selects by chassis.
+  optional UuidSet chassis = 11;
+  // nested matches the devices in a chassis, or standalone devices when false.
+  optional bool nested = 12;
   // groups matches the devices in any of the given groups.
-  GroupKeyList groups = 11;
+  GroupKeyList groups = 13;
   // grouped matches the devices in a group, or in no group when false.
-  optional bool grouped = 12;
+  optional bool grouped = 14;
 }
 
 // AnalogInputPorts holds the channels that a device reads analog input into.

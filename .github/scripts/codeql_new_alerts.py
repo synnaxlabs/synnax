@@ -21,7 +21,13 @@ until the newest analysis of <base> is of a commit that contains the merge base 
 and <base>, so a base that has not analyzed its own new alert yet does not fail <ref>.
 The first parent of <sha> is not on <base> when the pull request is in a stack. An empty
 analysis of a language that a pull request does not change opens no alert, so it cannot
-fail the check.
+fail the check. Only main and the release branches are analyzed, so the script compares
+with main when <base> is any other branch, such as the parent of a pull request.
+
+<sha> is a merge commit of <ref>. GitHub can build the merge commit again with the same
+parents and drop the first one from <ref>. The compare API then answers 404 for <sha>,
+also on a rerun, so the script compares the parents of <sha> instead. The merge base
+of <sha> and <base> is the newer of the merge bases of its parents.
 
 An alert that <base> fixed in a commit that <sha> does not contain is stale, not new:
 the fix landed after GitHub built <sha>. The script warns about it and does not fail.
@@ -69,6 +75,11 @@ class Alert:
         )
 
 
+def analyzed_base(base: str) -> str:
+    """Returns base, or main when pushes to base get no analysis."""
+    return base if base.startswith("refs/heads/release/") else "refs/heads/main"
+
+
 def _alert(raw: dict[str, Any]) -> Alert:
     rule = raw["rule"]
     instance = raw["most_recent_instance"]
@@ -96,6 +107,12 @@ def alerts(api: Api, repo: str, ref: str, query: str = "") -> dict[int, Alert]:
         )
     )
     return {a.number: a for a in (_alert(raw) for page in pages for raw in page)}
+
+
+def parents(api: Api, repo: str, sha: str) -> list[str]:
+    """Returns the parents of sha. The Git database API reads a merge commit that
+    GitHub dropped from its ref, which the compare API does not find."""
+    return api(f"repos/{repo}/git/commits/{sha}", "--jq", ".parents[].sha").split()
 
 
 def contains(api: Api, repo: str, sha: str, commit: str) -> bool:
@@ -185,19 +202,20 @@ def summary(ref: str, base: str, new: list[Alert], stale: list[Alert]) -> str:
 
 
 def compare(
-    api: Api, repo: str, ref: str, base: str, sha: str
+    api: Api, repo: str, ref: str, base: str, heads: list[str]
 ) -> tuple[list[Alert], list[Alert]]:
-    """Returns the new and the stale alerts on ref, whose analyses are of sha."""
+    """Returns the new and the stale alerts on ref, whose analyses are of the merge of
+    heads."""
     return new_alerts(
         alerts(api, repo, ref, "&state=open"),
         alerts(api, repo, base),
-        lambda commit: contains(api, repo, sha, commit),
+        lambda commit: any(contains(api, repo, h, commit) for h in heads),
     )
 
 
 def work(api: Api, repo: str, ref: str, base: str, sha: str) -> list[str]:
     """Returns a line of shepherd work for each new alert on ref."""
-    new, _ = compare(api, repo, ref, base, sha)
+    new, _ = compare(api, repo, ref, base, parents(api, repo, sha))
     return [
         f"codeql {a.path}:{a.line} {a.rule} new alert #{a.number} {a.url}" for a in new
     ]
@@ -224,16 +242,24 @@ def check(
             known[commit, head] = contains(api, repo, head, commit)
         return known[commit, head]
 
-    fork = api(
-        f"repos/{repo}/compare/{base}...{sha}", "--jq", ".merge_base_commit.sha"
-    ).strip()
+    heads = parents(api, repo, sha)
+    forks = [
+        api(
+            f"repos/{repo}/compare/{base}...{h}", "--jq", ".merge_base_commit.sha"
+        ).strip()
+        for h in heads
+    ]
+    fork = forks[0]
+    for f in forks[1:]:
+        if f != fork and contained(fork, f):
+            fork = f
     while True:
         analyzed = {
             a["category"] for a in analyses(api, repo, ref) if a["commit_sha"] == sha
         }
         waits = [f"{c} on {ref}" for c in sorted(categories - analyzed)]
         if not waits:
-            new, stale = compare(api, repo, ref, base, sha)
+            new, stale = compare(api, repo, ref, base, heads)
             lag = lagging(api, repo, base, fork, {a.category for a in new}, contained)
             waits = [f"{c} on {base}" for c in lag]
         if not waits:
@@ -258,11 +284,12 @@ def check(
 def main(argv: list[str]) -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     if argv[1] == "--work":
-        for line in work(gh.api, repo, *argv[2:5]):
+        ref, base, sha = argv[2:5]
+        for line in work(gh.api, repo, ref, analyzed_base(base), sha):
             print(line)
         return
     ref, base, sha, *categories = argv[1:]
-    status, text = check(gh.api, repo, ref, base, sha, set(categories))
+    status, text = check(gh.api, repo, ref, analyzed_base(base), sha, set(categories))
     if step_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(step_summary).open("a") as f:
             f.write(text)

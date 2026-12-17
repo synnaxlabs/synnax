@@ -90,6 +90,23 @@ class TestCalculationClient:
         )
         assert client.channels.retrieve(created.output).group == group.key
 
+    def test_create_with_name_and_description(self, client: sy.Synnax) -> None:
+        """Should give the output it makes the given description."""
+        created = client.calculations.create(
+            name=f"calc_{uuid4().hex[:8]}",
+            expression="return 2",
+            description="Twice one",
+        )
+        assert client.channels.retrieve(created.output).description == "Twice one"
+
+    def test_create_rejects_output_and_description(self, client: sy.Synnax) -> None:
+        """Should reject a keyword create that names an output and a description."""
+        out = _virtual(client)
+        with pytest.raises(sy.ValidationError, match="description"):
+            untyped(client.calculations.create)(
+                output=out.key, expression="return 2", description="Twice one"
+            )
+
     def test_create_rejects_output_and_name(self, client: sy.Synnax) -> None:
         """Should reject a keyword create that names an output and a name."""
         out = _virtual(client)
@@ -148,23 +165,13 @@ class TestCalculationClient:
         res = client.channels.retrieve(calc.output)
         assert res.data_type == sy.DataType.FLOAT64
 
-    def test_set_expression_from_base(self, client: sy.Synnax) -> None:
-        """Should set the expression when the base is the stored expression."""
+    def test_set_expression_last_wins(self, client: sy.Synnax) -> None:
+        """Should keep the expression of the last set."""
         out = _virtual(client)
         created = client.calculations.create(output=out.key, expression="return 2")
-        client.calculations.set_expression(created.key, "return 4", base="return 2")
-        assert client.calculations.retrieve(key=created.key).expression == "return 4"
-
-    def test_set_expression_stale_base(self, client: sy.Synnax) -> None:
-        """Should refuse a base that differs from the stored expression, with the
-        stored expression, and change nothing."""
-        out = _virtual(client)
-        created = client.calculations.create(output=out.key, expression="return 2")
-        with pytest.raises(calculation.ExpressionChangedError) as raised:
-            client.calculations.set_expression(created.key, "return 4", base="return 1")
-        assert raised.value.key == created.key
-        assert raised.value.expression == "return 2"
-        assert client.calculations.retrieve(key=created.key).expression == "return 2"
+        client.calculations.set_expression(created.key, "return 4")
+        client.calculations.set_expression(created.key, "return 5")
+        assert client.calculations.retrieve(key=created.key).expression == "return 5"
 
     def test_set_expression_through_dispatch(self, client: sy.Synnax) -> None:
         """Should set the expression with a set_expression action in a dispatch."""

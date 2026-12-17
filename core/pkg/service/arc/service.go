@@ -51,6 +51,7 @@ import (
 	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
@@ -60,6 +61,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.lsp.dev/uri"
+	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // ServiceConfig is the configuration for opening a Arc service.
@@ -181,7 +184,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("arc")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("table", c.Table)
 	v.NotNil("channel", c.Channel)
@@ -203,11 +206,14 @@ func (c ServiceConfig) Validate() error {
 
 // Service is the primary service for retrieving and modifying arcs from Synnax.
 type Service struct {
-	table   *gorp.Table[Key, Arc]
+	table   *gorp.Table[Key, *Arc]
 	indexes indexes
 	// drifts stores what changed in each deployed automation since its deploy.
-	drifts *gorp.Table[drift.Key, drift.Record]
+	drifts *gorp.Table[drift.Key, *drift.Record]
+	// params returns the channel params of each standard flow function.
+	params func() channelParams
 	closer xio.MultiCloser
+	guard  lifetime.Guard
 	cfg    ServiceConfig
 	// directories stores the directories below root.
 	directories *directory.Table
@@ -316,7 +322,7 @@ type LSPConfig struct {
 
 // Validate returns a validation error if Allowed or Rename is nil.
 func (c LSPConfig) Validate() error {
-	v := validate.New("arc.lsp")
+	v := validate.New()
 	v.NotNil("allowed", c.Allowed)
 	v.NotNil("rename", c.Rename)
 	return v.Error()
@@ -351,24 +357,24 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 			return cfg.Rename(ctx, channel.Key(sym.ID), newName)
 		},
 		OnExternalChange: observe.Merge[struct{}](
-			observe.Translator[gorp.TxReader[channel.Key, channel.Channel], struct{}]{
+			observe.Translator[gorp.TxReader[channel.Key, *channel.Channel], struct{}]{
 				Observable: s.cfg.Channel.Observe(),
 				Translate: func(
 					context.Context,
-					gorp.TxReader[channel.Key, channel.Channel],
+					gorp.TxReader[channel.Key, *channel.Channel],
 				) (struct{}, bool) {
 					return struct{}{}, true
 				},
 			},
-			observe.Translator[gorp.TxReader[Key, Arc], struct{}]{
+			observe.Translator[gorp.TxReader[Key, *Arc], struct{}]{
 				Observable: s.table.Observe(),
 				Translate:  moduleChanged,
 			},
-			observe.Translator[gorp.TxReader[directory.Key, directory.Directory], struct{}]{
+			observe.Translator[gorp.TxReader[directory.Key, *directory.Directory], struct{}]{
 				Observable: s.directories.Observe(),
 				Translate: func(
 					context.Context,
-					gorp.TxReader[directory.Key, directory.Directory],
+					gorp.TxReader[directory.Key, *directory.Directory],
 				) (struct{}, bool) {
 					return struct{}{}, true
 				},
@@ -397,7 +403,7 @@ func (s *Service) channelFolderUpdated(
 
 // moduleChanged reports whether any change in r touches a module, whose importers'
 // diagnostics may now differ.
-func moduleChanged(_ context.Context, r gorp.TxReader[Key, Arc]) (struct{}, bool) {
+func moduleChanged(_ context.Context, r gorp.TxReader[Key, *Arc]) (struct{}, bool) {
 	for c := range r {
 		if c.Kind == gorp.ChangeDelete || c.Value.Type() == TypeModule {
 			return struct{}{}, true
@@ -589,7 +595,29 @@ func (a *readAccess) allows(ctx context.Context, id resource.ID) (bool, error) {
 	return allowed(id), nil
 }
 
-func (s *Service) Close() error { return s.closer.Close() }
+// Run resyncs the Arcs that commits change until ctx ends. A resync scheduled before
+// Run starts runs when Run starts, and one scheduled after Run returns is dropped. A
+// second Run, or a Run after Close, returns an error.
+func (s *Service) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return s.taskSync.Run(ctx) })
+	g.Go(func() error { return s.importerSync.Run(ctx) })
+	g.Go(func() error { return s.pathSync.Run(ctx) })
+	return g.Wait()
+}
+
+// Close releases the resources of the Service. Call it after Run returns: while Run
+// runs, Close returns an error and closes nothing.
+func (s *Service) Close() error {
+	if first, err := s.guard.Close(); !first || err != nil {
+		return err
+	}
+	return s.closer.Close()
+}
 
 // NewDirectoryRetrieve opens a query for Arc directories.
 func (s *Service) NewDirectoryRetrieve() directory.Retrieve {
@@ -691,9 +719,8 @@ func (s *Service) recordDeploy(
 		return nil
 	}
 	var a Arc
-	if err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	if err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -989,9 +1016,8 @@ func (s *Service) retrieveHashed(
 	key Key,
 ) (Arc, string, error) {
 	var a Arc
-	if err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	if err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, snap); err != nil {
 		return Arc{}, "", err
 	}
@@ -1099,8 +1125,7 @@ func OpenService(
 	s = newService(cfg)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	// ctx can end before the service closes.
-	if err = s.openSyncs(context.WithoutCancel(ctx), ok); !ok(err, nil) {
+	if err = s.openSyncs(); !ok(err, nil) {
 		return nil, err
 	}
 	ok(nil, xio.NoFailCloserFunc(cfg.DB.Observe().OnChange(s.followCommit)))
@@ -1125,6 +1150,7 @@ func newService(cfg ServiceConfig) *Service {
 		directories:   cfg.Table.directories,
 		root:          cfg.Table.root,
 		drifts:        cfg.Table.drifts,
+		params:        cfg.Table.params,
 		resyncs:       cfg.Table.resyncs,
 		deletes:       gorp.NewAttachment[Key](),
 		editedModules: gorp.NewAttachment[Key](),
@@ -1143,27 +1169,30 @@ func newService(cfg ServiceConfig) *Service {
 // stop.
 type opener = func(err error, c io.Closer) bool
 
-// openSyncs opens the debouncers that resync Arcs. It returns nil when ok rejects a
-// resource only because the open context ended, so the caller must check ok again.
-func (s *Service) openSyncs(ctx context.Context, ok opener) (err error) {
+// openSyncs creates the debouncers that resync Arcs. Run runs them.
+func (s *Service) openSyncs() (err error) {
 	if s.taskSync, err = debounce.NewKeyed(
-		ctx,
 		syncConfig(s.cfg.TaskSyncDebounce, s.resync),
-	); !ok(err, s.taskSync) {
+	); err != nil {
 		return err
 	}
 	if s.importerSync, err = debounce.NewKeyed(
-		ctx,
 		syncConfig(s.cfg.TaskSyncDebounce, s.resyncImporters),
-	); !ok(err, s.importerSync) {
+	); err != nil {
 		return err
 	}
 	s.pathSync, err = debounce.NewKeyed(
-		ctx,
 		syncConfig(s.cfg.TaskSyncDebounce, s.resyncImporting),
 	)
-	ok(err, s.pathSync)
 	return err
+}
+
+// trigger schedules key on k. A trigger after Run returns is dropped with the rest of
+// the work of Run.
+func trigger[K comparable](l *alamos.Logger, k *debounce.Keyed[K], key K) {
+	if err := errors.Skip(k.Trigger(key), debounce.ErrStopped); err != nil {
+		l.Error("failed to schedule arc resync", zap.Error(err))
+	}
 }
 
 func syncConfig[K comparable](
@@ -1200,7 +1229,7 @@ func (s *Service) publishSignals(ctx context.Context, ok opener) error {
 	}); !ok(err, nil) {
 		return err
 	}
-	if err := s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Arc]{
+	if err := s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Arc]{
 		Changes:     s.table.Changes,
 		Resource:    ResourceID,
 		SetDisabled: new(true),
@@ -1209,7 +1238,7 @@ func (s *Service) publishSignals(ctx context.Context, ok opener) error {
 	}
 	if err := s.cfg.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[directory.Key, directory.Directory]{
+		signals.TableConfig[directory.Key, *directory.Directory]{
 			Changes:    s.directories.Changes,
 			Resource:   directory.ResourceID,
 			SetName:    directory.SetChannelName,

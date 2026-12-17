@@ -32,7 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
-	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
@@ -120,6 +119,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/auth/api-key/delete",
 		),
+		AuthAPIKeyRotate: unary[apikey.RotateRequest, apikey.CreateResponse](
+			router,
+			"/api/v1/auth/api-key/rotate",
+		),
 		AuthOIDCLink: unary[oidc.LinkRequest, oidc.LinkResponse](
 			router,
 			"/api/v1/auth/oidc/link",
@@ -148,6 +151,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/auth/oidc/invite/redeem",
 		),
+		AuthOIDCInviteRedeemWithPassword: unary[
+			oidc.RedeemInviteWithPasswordRequest,
+			session.CreateResponse,
+		](router, "/api/v1/auth/oidc/invite/redeem-password"),
 		AuthPasswordCreate: unary[password.CreateRequest, struct{}](
 			router,
 			"/api/v1/auth/password/create",
@@ -203,6 +210,16 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ImpactApply: unary[apiimpact.ApplyRequest, apiimpact.Response](
 			router,
 			"/api/v1/impact/apply",
+		),
+		ImpactImportPlan: unary[apiimpact.ImportFile, apiimpact.Response](
+			router,
+			"/api/v1/impact/import/plan",
+			http.WithRequestDecoders(apiimpact.FileDecoder),
+		),
+		ImpactImportApply: unary[apiimpact.ImportFile, apiimpact.Response](
+			router,
+			"/api/v1/impact/import/apply",
+			http.WithRequestDecoders(apiimpact.FileDecoder),
 		),
 		ChannelCountLimited: unary[
 			channel.CountLimitedRequest,
@@ -634,24 +651,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		TaskDispatch: unary[task.DispatchRequest, task.DispatchResponse](
 			router,
 			"/api/v1"+api.PathTaskDispatch,
-		),
-
-		// DEVICE
-		DeviceCreate: unary[device.CreateRequest, device.CreateResponse](
-			router,
-			"/api/v1/device/create",
-		),
-		DeviceRetrieve: unary[device.RetrieveRequest, device.RetrieveResponse](
-			router,
-			"/api/v1/device/retrieve",
-		),
-		DeviceDelete: unary[device.DeleteRequest, struct{}](
-			router,
-			"/api/v1/device/delete",
-		),
-		DeviceDispatch: unary[device.DispatchRequest, device.DispatchResponse](
-			router,
-			"/api/v1"+api.PathDeviceDispatch,
 		),
 
 		// NI DEVICE

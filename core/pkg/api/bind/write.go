@@ -631,8 +631,9 @@ func linksBefore(c gorp.Change) []gorp.Link {
 		return c.Links
 	case gorp.ChangeUpdate:
 		return append(subtract(c.Links, c.Added), c.Removed...)
+	default:
+		panic(errors.Newf("[bind] - unknown change kind %d", c.Kind))
 	}
-	panic(errors.Newf("[bind] - unknown change kind %d", c.Kind))
 }
 
 // linkChanges returns the links that c adds and the ones it removes, without tags.

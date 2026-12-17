@@ -27,7 +27,6 @@ type intRange[T integer] struct {
 	end T
 }
 
-// size returns how many integers intRange contains.
 func (r intRange[T]) size() T {
 	return r.end - r.start
 }
@@ -115,7 +114,6 @@ func (s Integer[T]) Contains(num T) bool {
 	return true
 }
 
-// delete removes the element s[i] from s.
 func (s *Integer[T]) delete(i int) {
 	*s = slices.Delete(*s, i, i+1)
 }

@@ -28,9 +28,8 @@ type Type struct {
 	Namespace     string
 	QualifiedName string
 	FilePath      string
-	// Synthetic marks analyzer-fabricated types (inline union variant
-	// payloads) that resolve like any other type but are excluded from
-	// standalone code generation.
+	// Synthetic marks analyzer-fabricated types (inline union variant payloads) that
+	// resolve like any other type but are excluded from standalone code generation.
 	Synthetic bool
 	// Filter is the filter definition the type was declared as, or nil. Form holds
 	// the struct the definition expands into.
@@ -72,6 +71,27 @@ func RemovedMembers(typ Type) map[string][]string {
 		removed[expr.Name] = keys
 	}
 	return removed
+}
+
+// DropsUnknown reports whether typ is an enum with `@unknown drop`. A reader of an
+// array of such an enum drops each value that no member has, so a newer writer can add
+// a member that an older reader does not know.
+func DropsUnknown(typ Type) bool {
+	_, ok := typ.Domains["unknown"].Expressions.Find("drop")
+	return ok
+}
+
+// DropUnknownElem returns the element enum of ref when ref is a list written as T[] and
+// the enum drops unknown values.
+func DropUnknownElem(ref TypeRef, table *Table) (Type, bool) {
+	if ref.Name != "Array" || ref.ArraySize != nil || len(ref.TypeArgs) != 1 {
+		return Type{}, false
+	}
+	elem, _, ok := Dealias(ref.TypeArgs[0], table)
+	if !ok || !DropsUnknown(elem) {
+		return Type{}, false
+	}
+	return elem, true
 }
 
 // RetrieveNoun returns the noun that a `@retrieve noun` expression declares on typ.
@@ -199,17 +219,17 @@ func (f StructForm) isFieldOmitted(name string) bool {
 }
 
 type EnumForm struct {
-	// Values are the enum's members, fully resolved. For an extending enum the
-	// analyzer expands this to the union of the parents' members plus any
-	// members declared in the enum's own body. For a narrowing enum it holds the
-	// superset's members that the body names, in body order, or for an exclusion the
-	// superset's members that the body does not name, in superset order.
+	// Values are the enum's members, fully resolved. For an extending enum the analyzer
+	// expands this to the union of the parents' members plus any members declared in
+	// the enum's own body. For a narrowing enum it holds the superset's members that
+	// the body names, in body order, or for an exclusion the superset's members that
+	// the body does not name, in superset order.
 	Values []EnumValue
 	// Declared holds the members the enum's own body declares, set only when the
 	// enum extends or narrows. Only a renderer writing the declaration back wants it.
 	Declared []EnumValue
-	// IsIntEnum reports whether members carry integer (vs string) values. An
-	// extending or narrowing enum matches the kind of the enums it derives from.
+	// IsIntEnum reports whether members carry integer (vs string) values. An extending
+	// or narrowing enum matches the kind of the enums it derives from.
 	IsIntEnum bool
 	// Extends names the enums this enum is the union of. Empty for a plain
 	// (non-extending) enum.
@@ -268,13 +288,13 @@ func (f EnumForm) ZeroMember() (EnumValue, bool) {
 }
 
 // UnionForm describes a discriminated union: a closed set of struct variants
-// distinguished by the string value of a single shared discriminator field.
-// All variants share an optional set of base fields contributed by Extends.
+// distinguished by the string value of a single shared discriminator field. All
+// variants share an optional set of base fields contributed by Extends.
 //
-// The discriminator field is owned by the union declaration and must not be
-// declared by any variant struct or by any base in Extends. Plugins read
-// Discriminator and the per-variant Name to emit the discriminator field in
-// their target language (Zod literal, Go tagged field, Pydantic Literal, etc.).
+// The discriminator field is owned by the union declaration and must not be declared by
+// any variant struct or by any base in Extends. Plugins read Discriminator and the
+// per-variant Name to emit the discriminator field in their target language (Zod
+// literal, Go tagged field, Pydantic Literal, etc.).
 type UnionForm struct {
 	// Discriminator is the JSON field name whose string value selects a variant.
 	Discriminator string
@@ -287,8 +307,8 @@ type UnionForm struct {
 	// Declared holds the variants the union's own body declares, set only when
 	// Included is non-empty. Only a renderer writing the declaration back wants it.
 	Declared []UnionVariant
-	// Extends names struct types whose fields are shared across all variants.
-	// Resolved later by the analyzer; struct-form is validated there.
+	// Extends names struct types whose fields are shared across all variants. Resolved
+	// later by the analyzer; struct-form is validated there.
 	Extends []TypeRef
 	// Included names the unions this union takes the variants of. The analyzer
 	// moves them out of Extends, which readers take as struct bases.
@@ -306,17 +326,17 @@ func (f UnionForm) Variant(name string) (UnionVariant, bool) {
 	return lo.Find(f.Variants, func(v UnionVariant) bool { return v.Name == name })
 }
 
-// UnionVariant is one concrete shape inside a UnionForm. Name is both the
-// variant's identifier in source and the string the discriminator field takes
-// in JSON. Type references the variant's payload struct.
+// UnionVariant is one concrete shape inside a UnionForm. Name is both the variant's
+// identifier in source and the string the discriminator field takes in JSON. Type
+// references the variant's payload struct.
 type UnionVariant struct {
 	AST     any
 	Domains map[string]Domain
 	Name    string
 	Type    TypeRef
-	// Inline reports that the payload was declared inline in the union body.
-	// Type then references a Synthetic struct whose fields generators flatten
-	// into the variant member instead of embedding a named payload type.
+	// Inline reports that the payload was declared inline in the union body. Type then
+	// references a Synthetic struct whose fields generators flatten into the variant
+	// member instead of embedding a named payload type.
 	Inline bool
 }
 
@@ -357,10 +377,12 @@ type Action struct {
 	Domains map[string]Domain
 	Name    string
 	Fields  []Field
-	// Extends names struct types whose fields are flattened into the action's
-	// payload. The analyzer resolves these and prepends the inherited fields to
-	// Fields, so by code-generation time Fields already holds the unified list.
+	// Extends names struct types whose fields are flattened into the action's payload.
+	// The analyzer resolves these and prepends the inherited fields to Fields, so by
+	// code-generation time Fields already holds the unified list.
 	Extends []TypeRef
+	// Inherited is the number of leading Fields that the analyzer copied from Extends.
+	Inherited int
 	// Alias names the struct that an `action Name = Struct` declaration uses as its
 	// payload. Fields is then empty, and the analyzer copies the struct's doc into
 	// Domains when the action declares no doc of its own. The zero TypeRef means the
@@ -390,10 +412,10 @@ type Field struct {
 	OmittedDomains []string
 }
 
-// HasType reports whether the field declares a type. It is false only for a
-// partial override in an extending struct: a field that names an inherited field
-// and omits its type to inherit the parent's type, optionality, and (unless the
-// override sets its own) default.
+// HasType reports whether the field declares a type. It is false only for a partial
+// override in an extending struct: a field that names an inherited field and omits its
+// type to inherit the parent's type, optionality, and (unless the override sets its
+// own) default.
 func (f Field) HasType() bool {
 	return f.Type.Name != "" || f.Type.TypeParam != nil
 }
@@ -468,16 +490,15 @@ func IsDistinct(ref TypeRef, table *Table) bool {
 	return isDistinct
 }
 
-// RefersTo reports whether ref directly or transitively references a type
-// identified by targetQualifiedName. The search follows type arguments, struct
-// field types and extends bases, union bases and variant payloads, alias
-// targets, and distinct bases, so mutual-recursion cycles (A → B → A) are
-// detected, not just direct self-reference (A → A). A visited set prevents
-// infinite loops on non-target cycles.
+// RefersTo reports whether ref directly or transitively references a type identified by
+// targetQualifiedName. The search follows type arguments, struct field types and
+// extends bases, union bases and variant payloads, alias targets, and distinct bases,
+// so mutual-recursion cycles (A → B → A) are detected, not just direct self-reference
+// (A → A). A visited set prevents infinite loops on non-target cycles.
 //
-// This is the shared primitive behind the analyzer's IsRecursive detection
-// and the C++ plugin's decision between std::optional<T> and
-// x::mem::indirect<T> for optional fields.
+// This is the shared primitive behind the analyzer's IsRecursive detection and the C++
+// plugin's decision between std::optional<T> and x::mem::indirect<T> for optional
+// fields.
 func RefersTo(ref TypeRef, targetQualifiedName string, table *Table) bool {
 	return refersTo(ref, targetQualifiedName, table, set.New[string]())
 }
@@ -647,14 +668,24 @@ func refSize(ref TypeRef, limit int) int {
 	return size
 }
 
-// CollectionKind reports the collection kind that ref ultimately resolves to:
-// "Array", "Map", or "record", as Collection resolves it. ok is false when ref does
-// not resolve to a collection. Generators use it to decide which fields are nilable
-// collections (for omitzero tagging and empty defaults) even when the field is typed
-// through an alias or a constrained type parameter.
+// CollectionKind reports the collection kind that ref ultimately resolves to: "Array",
+// "Map", or "record", as Collection resolves it. ok is false when ref does not resolve
+// to a collection. Generators use it to decide which fields are nilable collections
+// (for omitzero tagging and empty defaults) even when the field is typed through an
+// alias or a constrained type parameter.
 func CollectionKind(ref TypeRef, table *Table) (kind string, ok bool) {
 	collection, ok := Collection(ref, table)
 	return collection.Name, ok
+}
+
+// ArrayElement returns the element type of the array that ref ultimately resolves to,
+// as Collection resolves it. ok is false when ref is not an array.
+func ArrayElement(ref TypeRef, table *Table) (TypeRef, bool) {
+	collection, ok := Collection(ref, table)
+	if !ok || collection.Name != "Array" || len(collection.TypeArgs) == 0 {
+		return TypeRef{}, false
+	}
+	return collection.TypeArgs[0], true
 }
 
 // ArraySize returns the size of the fixed-size array that ref ultimately resolves to,
@@ -696,11 +727,11 @@ func TypeParams(form TypeForm) []TypeParam {
 	return nil
 }
 
-// NonDefaultedTypeParams returns the subset of type params that do NOT have a
-// default value, preserving input order. Languages that can't express literal
-// narrowing or advanced generics (Go, Python, C++, Proto) substitute defaulted
-// params with their default value at codegen time and therefore must exclude
-// them from emitted signatures and instantiations.
+// NonDefaultedTypeParams returns the subset of type params that do NOT have a default
+// value, preserving input order. Languages that can't express literal narrowing or
+// advanced generics (Go, Python, C++, Proto) substitute defaulted params with their
+// default value at codegen time and therefore must exclude them from emitted signatures
+// and instantiations.
 func NonDefaultedTypeParams(tps []TypeParam) []TypeParam {
 	out := make([]TypeParam, 0, len(tps))
 	for _, tp := range tps {
@@ -880,14 +911,13 @@ func InheritedFields(extends []TypeRef, table *Table) map[string]Field {
 // that declares it. Duplicate names are dropped after the first occurrence, matching
 // UnifiedFields' first-wins semantics for struct mixins.
 //
-// The discriminator field is NOT included in the returned list. Callers know
-// its name from UnionForm.Discriminator and its value from variant.Name, and
-// are responsible for emitting it in the form their target language requires
-// (a Zod literal, a Go tagged field, a Pydantic Literal, etc.).
+// The discriminator field is NOT included in the returned list. Callers know its name
+// from UnionForm.Discriminator and its value from variant.Name, and are responsible for
+// emitting it in the form their target language requires (a Zod literal, a Go tagged
+// field, a Pydantic Literal, etc.).
 //
-// If union is not a UnionForm, or the variant resolves to a non-struct type,
-// the result is the best effort possible: the bases that did resolve, and
-// nothing for the variant.
+// If union is not a UnionForm, or the variant resolves to a non-struct type, the result
+// is the best effort possible: the bases that did resolve, and nothing for the variant.
 func UnifiedVariantFields(union Type, variant UnionVariant, table *Table) []Field {
 	form, ok := union.Form.(UnionForm)
 	if !ok {
@@ -933,13 +963,13 @@ func UnifiedVariantFields(union Type, variant UnionVariant, table *Table) []Fiel
 	return result
 }
 
-// MergeOverrideField resolves a child field that overrides parent into a
-// complete field. When the child omits its type it inherits the parent's type,
-// optionality, and (unless the child declares its own) default; writing a type
-// fully (re)defines both, leaving the override to drop the parent's default by
-// omission, matching a from-scratch field declaration. Domains are always
-// merged (child expressions win per identity: the name, or the name and key of a
-// unique rule), after which any domains the child lists via `-@domain` are dropped.
+// MergeOverrideField resolves a child field that overrides parent into a complete
+// field. When the child omits its type it inherits the parent's type, optionality, and
+// (unless the child declares its own) default; writing a type fully (re)defines both,
+// leaving the override to drop the parent's default by omission, matching a
+// from-scratch field declaration. Domains are always merged (child expressions win per
+// identity: the name, or the name and key of a unique rule), after which any domains
+// the child lists via `-@domain` are dropped.
 func MergeOverrideField(parent, child Field) Field {
 	out := child
 	if !child.HasType() {

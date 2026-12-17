@@ -174,6 +174,9 @@ struct carries `@create`, `@retrieve`, `@go marshal`, `@go migrate`, and
 `@search`, and a `status` of its own `Status` type with `@go marshal omit`. A base
 struct would carry nothing else, so the three fields repeat.
 
+_(Amended by [RFC 0120](0120-channel-storage-and-time.md) §4.9: a device name follows
+the channel name rule of RFC 0119 and is unique across device types.)_
+
 Gorp names a table by its Go type, so each resource sets `CustomTypeName`. Otherwise
 `ni.Device` shares a table with the legacy `Device`.
 
@@ -224,18 +227,21 @@ because a binding does work that a delete would break. A loose reference is
 `@ref on_delete detach`, as for groups, labels, log channels (`log.oracle:44`), and the
 PagerDuty alert status (`pagerduty.oracle:26`).
 
+_(Amended by [RFC 0120](0120-channel-storage-and-time.md) §4.9: no typed device stores
+an index key, and a channel appears once across the port maps of a device.)_
+
 Field groups per make:
 
 - **LabJack**: identity `rack`, `serial`, `model`, `connection` (USB, Ethernet, Wi-Fi);
   configuration `name`, `identifier`, `read_index`, `write_state_index`, `ports`.
   `ports` is a union on `model` with its port maps; the T7's `AIN48`-`AIN127` need its
   `mux80_attached`. `model` never changes.
-- **EtherCAT master**: identity `interface`, `network_name`, `slaves Slave.Key[]` in bus
-  order.
-- **EtherCAT slave**: identity `serial`, `vendor_id`, `product_code`, `revision`,
-  `master Master.Key`, `pdos`, `op_modes`, `switched_at`; configuration `identifier`,
-  `disabled`, `op_mode`, `startup_parameters`, `read_index`, `write_state_index`, input
-  and output channel maps.
+- **EtherCAT master**: identity `rack`, `interface`, `network_name`,
+  `slaves Slave.Key[]` in bus order.
+- **EtherCAT slave**: identity `rack`, `serial`, `vendor_id`, `product_code`,
+  `revision`, `master Master.Key`, `pdos`, `op_modes`, `switched_at`; configuration
+  `identifier`, `disabled`, `op_mode`, `startup_parameters`, `read_index`,
+  `write_state_index`, input and output channel maps.
 - **OPC UA server**: identity `rack`, `name`, and `connection` (`auth`, `security`, and
   nested `server_trust` unions); configuration `reads`, `writes`, and `unresolved`, the
   parked `ns=` bindings (§4.8). Each `unresolved` entry is a union: a `read` with its
@@ -681,7 +687,10 @@ green at every step. The migration brings 0.59 data forward near the end.
   C++ clients, the Driver, and the Console (RFC 0131 Phase 2). It has no cut.
 - **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite.
 - **Phase 22: Task config references.** Typed device keys on every config, with the
-  config migrations of §4.8 step 4 computing the same keys.
+  config migrations of §4.8 step 4 computing the same keys. _(Amended by
+  [RFC 0120](0120-channel-storage-and-time.md) §4.9: a config holds the typed device
+  key, ports, hardware facts, and scales, and no clock: each task writer declares its
+  time groups at open. Until RFC 0120 Phase 54 the Console still makes data channels.)_
 - **Phase 23: Delete the legacy path.** §4.8 step 5, the legacy service and its property
   checks, `/device/*` routes, `client.devices`, `sy.Device`, `synnax::device::Client`,
   `pluto/src/device`, and the Console's generic device layer.
@@ -745,12 +754,19 @@ a Core at Phase 23; clients and the Core ship in one train.
     The read task config holds the binding, which restricts. With `restrict`, a user
     could not delete a channel that no task reads, and no form edits `reads`. The trade
     is real: a deploy after such a delete makes a new channel with a new key.
-
-## 9 Open questions
-
-- Tree layout: the `Devices` root group with racks under it, or typed children directly
-  under each rack.
-- Whether `rack` on an EtherCAT slave stays a filter column or is read through the
-  master.
-- How the OPC UA connect form keeps a pin that the scanner wrote after the form loaded.
-- Binding ownership: whether the resource or the task holds each binding.
+16. **Racks at the top of the device tree**: The Console lists the device groups and the
+    racks in no group, with no `Devices` root group above them. A resource sits under
+    its group, else its chassis or master, else its rack.
+17. **A slave stores its rack**: `rack` on an EtherCAT slave is a stored reference and a
+    filter, so the Driver lists the slaves of its rack in one query. The trade is real:
+    a slave and its master both name the rack, and the scanner keeps them the same.
+18. **The connect form sends only what the user changed**: The OPC UA form dispatches
+    the fields that differ from the ones it loaded. While security stays on, it changes
+    the trust only through a trust action, so a pin that the scanner writes after the
+    form loads survives the save. Turning security on starts at `first_use`, and turning
+    it off removes the trust (§4.3). The trade is real: a save that changes the endpoint
+    keeps the pin of the old server until the user resets the trust.
+19. **The resource maps, the task selects**: The resource holds the channel of each
+    hardware value, and a deploy reuses that channel. The task config holds the channels
+    that the task reads or writes. The trade is real: a deploy writes two records. On a
+    bus resource the map is only a cache (decision 15).

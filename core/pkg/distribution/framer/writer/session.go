@@ -132,7 +132,7 @@ func (s *session) close(ctx context.Context, cause error) error {
 	if s.release != nil {
 		s.release()
 	}
-	err = errors.Combine(s.err, errors.Join(err, closeOwn(s.ws, lost)))
+	err = errors.Combine(s.err, errors.Join(err, closeOwn(ctx, s.ws, lost)))
 	// The clock holds outlast closeOwn, so a session that opens on a clock meanwhile
 	// joins its entry, and its sync of the clock waits for these writers to close.
 	s.controls.releaseClocks(s.ws)
@@ -275,12 +275,27 @@ func (s *session) switchClock(
 	fr cesium.Frame,
 ) (cesium.Frame, bool, error) {
 	e := c.entry
+	// A session with no gates reads control with no wait, so it takes the clock under
+	// the lock of its join. A close of a writer of the clock that the join waited for
+	// then leaves the entry only after the take synced it.
+	if c.skipLacked == nil {
+		e.mu.Lock()
+		transfers, err := s.joinClock(ctx, c)
+		var refused bool
+		if err == nil {
+			fr, refused, err = c.takeClock(ctx, s.mode, fr, s.gates.skipWrite)
+		}
+		e.mu.Unlock()
+		s.controls.notify(transfers)
+		return fr, refused, err
+	}
+	// An own writer of the clock that closed before the join can leave the entry
+	// between the two holds, so the take also syncs those that the join saw.
 	if !s.gates.group(channel.Key(c.clock)).written {
 		e.mu.Lock()
-		transfers, err := s.gates.join(*c.deferred, nil)
+		transfers, err := s.joinClock(ctx, c)
 		if err == nil {
-			c.member.keys = append(c.member.keys, c.clock)
-			e.follow(ctx, s.ts)
+			c.joined = e.closedOwn()
 		}
 		e.mu.Unlock()
 		s.controls.notify(transfers)
@@ -295,6 +310,20 @@ func (s *session) switchClock(
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return c.takeClock(ctx, s.mode, fr, skip)
+}
+
+// joinClock makes the session a writer of the clock of c at its first write of the
+// clock, and returns the transfers of the join. The caller holds the entry's lock.
+func (s *session) joinClock(ctx context.Context, c *clockWriter) ([]transfer, error) {
+	if s.gates.group(channel.Key(c.clock)).written {
+		return nil, nil
+	}
+	transfers, err := s.gates.join(*c.deferred, nil)
+	if err == nil {
+		c.member.keys = append(c.member.keys, c.clock)
+		c.entry.follow(ctx, s.ts)
+	}
+	return transfers, err
 }
 
 // split returns the series of fr that Cesium stores and those of the leased virtual
@@ -349,7 +378,7 @@ func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, er
 		if !slices.Contains(indexes, channel.Key(w.clock)) {
 			continue
 		}
-		ended, err := w.EndDomain(ctx, s.lacks, s.gates.endsDomain)
+		ended, err := w.EndDomain(ctx, s.mode, s.lacks, s.gates.endsDomain)
 		if err != nil {
 			return false, s.fail(err)
 		}

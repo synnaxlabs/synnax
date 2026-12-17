@@ -12,7 +12,9 @@
 name: Save cache
 description:
   Saves a cache. With delete-older, it first deletes the other main caches of the same
-  kind, and then fails if the save did not land, which needs actions write.
+  kind, and then looks up to 5 times, 6 seconds apart, for main to list the new cache,
+  which needs actions write. It fails if the cache is still not listed, but only warns
+  when the cache store is full, since GitHub can then evict the cache at once.
 
 inputs:
   key:
@@ -32,7 +34,8 @@ runs:
   using: composite
   steps:
     # GitHub evicts older caches too, so one can be gone before its delete. A cache
-    # under the same key stays, because the save then keeps it.
+    # under the same key stays, because the save then keeps it. On Windows, jq ends
+    # each line with CRLF, and a CR in an ID breaks the delete URL.
     - name: Delete the older caches of the kind
       if: inputs.delete-older == 'true'
       shell: bash
@@ -47,11 +50,9 @@ runs:
           --json id,key |
           jq -r --arg kind "$kind" --arg key "$KEY" --arg suffix "$suffix" \
             '.[] | select(.key != $key and (.key | sub($suffix; "")) == $kind) | .id' |
+          tr -d '\r' |
           while read -r id; do
-            if ! error=$(gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" 2>&1)
-            then
-              grep -q "HTTP 404" <<< "$error" || { echo "$error"; exit 1; }
-            fi
+            .github/scripts/gh_delete.sh "repos/$GH_REPO/actions/caches/$id"
           done
 
     - name: Save the cache
@@ -69,10 +70,4 @@ runs:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
         KEY: ${{ inputs.key }}
-      run: |
-        found=$(gh cache list --ref refs/heads/main --key "$KEY" --json key \
-          --jq "map(select(.key == \"$KEY\")) | length")
-        if ((found == 0)); then
-          echo "::error::No cache saved under $KEY, so main has none of its kind."
-          exit 1
-        fi
+      run: bash .github/scripts/check_cache_saved.sh "$KEY"

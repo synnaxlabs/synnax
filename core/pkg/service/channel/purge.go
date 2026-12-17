@@ -89,8 +89,8 @@ func splitKeys(
 			removed = append(removed, k)
 			continue
 		}
-		recorded, err := gorp.NewRetrieve[Key, Channel]().
-			Where(gorp.MatchKeys[Key, Channel](k)).
+		recorded, err := gorp.NewRetrieve[Key, *Channel]().
+			Where(gorp.MatchKeys[Key, *Channel](k)).
 			SkipMissingKeys().
 			Exists(ctx, db)
 		if err != nil {
@@ -131,8 +131,10 @@ func checkIndexes(
 			continue
 		}
 		ch, err := ts.RetrieveChannel(ctx, k.Key)
-		// A directory that an older Core wrote for a virtual channel holds no channel.
-		if errors.Is(err, cesium.ErrChannelNotFound) {
+		// A directory that an older Core wrote for a virtual channel holds no channel,
+		// and storage reads no channel from a directory that it skipped.
+		if errors.Is(err, cesium.ErrChannelNotFound) ||
+			errors.Is(err, cesium.ErrMetaInvalid) {
 			continue
 		}
 		if err != nil {
@@ -178,16 +180,14 @@ func unaccounted(
 ) ([]cesium.StoredKey, error) {
 	keys := lo.Map(stored, func(k cesium.StoredKey, _ int) Key { return Key(k.Key) })
 	var records []Channel
-	if err := gorp.NewRetrieve[Key, Channel]().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		SkipMissingKeys().
-		Entries(&records).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
+		SkipMissingKeys(), &records).
 		Exec(ctx, db); err != nil {
 		return nil, err
 	}
 	var pending []PendingDrop
-	if err := gorp.NewRetrieve[uuid.UUID, PendingDrop]().
-		Entries(&pending).
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *PendingDrop](), &pending).
 		Exec(ctx, db); err != nil {
 		return nil, err
 	}

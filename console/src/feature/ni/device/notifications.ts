@@ -19,7 +19,7 @@ import { errors } from "@synnaxlabs/x";
 import { useEffect, useRef } from "react";
 import * as z from "zod";
 
-import { TYPED_HARDWARE } from "@/feature/ni/device/hardware";
+import { HARDWARE } from "@/feature/ni/device/hardware";
 import { SCAN_TYPE } from "@/feature/ni/task/types";
 import { Device } from "@/platform/device";
 import type { Notifications } from "@/platform/notifications";
@@ -60,7 +60,7 @@ export const useListenForChanges = (): void => {
 const Notification = Device.createConfigureNotification(
   detailsZ,
   (details) => details.unconfiguredNIDevice,
-  TYPED_HARDWARE,
+  HARDWARE,
 );
 
 export const NOTIFICATIONS: Notifications.Notification[] = [Notification];

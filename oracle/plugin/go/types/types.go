@@ -791,11 +791,12 @@ func processEnum(e resolution.Type) (enumData, error) {
 		values = append(values, value)
 	}
 	ed := enumData{
-		Name:      name,
-		Doc:       doc.Get(e.Domains),
-		Values:    values,
-		IsIntEnum: form.IsIntEnum,
-		Tagged:    dirs != nil,
+		Name:         name,
+		Doc:          doc.Get(e.Domains),
+		Values:       values,
+		IsIntEnum:    form.IsIntEnum,
+		Tagged:       dirs != nil,
+		DropsUnknown: !form.IsIntEnum && resolution.DropsUnknown(e),
 	}
 	if form.IsIntEnum {
 		ed.Base = form.IntBase()
@@ -1438,6 +1439,9 @@ type enumData struct {
 	// Tagged is true for an enum of reference directions, whose values get the Tag
 	// that a generated reference of each direction carries.
 	Tagged bool
+	// DropsUnknown is true when readers drop a value that no member has, so the enum
+	// gets a function that lists its members.
+	DropsUnknown bool
 }
 
 // Receiver returns the single-letter, lowercased method receiver name for the enum type
@@ -1504,6 +1508,11 @@ const (
 	{{.Name}} {{.Type}} = {{.Target}}
 {{- end}}
 )
+{{- end}}
+{{- with .Values}}
+
+{{formatDoc .Name .Doc}}
+func {{.Name}}() []{{.Type}} { return {{.Target}}() }
 {{- end}}
 {{- end}}
 {{- with .TypeDef}}
@@ -1583,6 +1592,17 @@ func ({{$enum.Receiver}} {{$enum.Name}}) IsValid() bool {
 		return true
 	default:
 		return false
+	}
+}
+{{- end}}
+{{- if $enum.DropsUnknown}}
+
+{{formatDoc (printf "%sValues" $enum.Name) (printf "returns each %s member. A reader drops a value that the list does not hold." $enum.Name)}}
+func {{$enum.Name}}Values() []{{$enum.Name}} {
+	return []{{$enum.Name}}{
+{{- range $enum.Values}}
+		{{$enum.Name}}{{.Name}},
+{{- end}}
 	}
 }
 {{- end}}
@@ -1709,7 +1729,7 @@ func ({{$s.Receiver}} *{{$s.Name}}) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
-	v := validate.New("{{$s.Name}}")
+	v := validate.New()
 {{- range $s.EnumChecks}}
 {{- if .MapKey}}
 	for key := range {{$s.Receiver}}.{{.GoName}} {
@@ -1889,7 +1909,7 @@ func ({{.TypeName}}) {{$u.Marker}}() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
-	v := validate.New("{{$vt.TypeName}}")
+	v := validate.New()
 {{- range $vt.EnumChecks}}
 {{- if .MapKey}}
 	for key := range {{$vt.Receiver}}.{{.GoName}} {
@@ -2095,7 +2115,7 @@ func (u {{.Name}}) {{.TagMethod}}() {{.DiscType}} {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u {{.Name}}) Validate() error {
-	v := validate.New("{{.Name}}")
+	v := validate.New()
 	v.Ternary("{{.DiscJSONName}}", u.Variant == nil, "required")
 {{- if .ValidatesVariants}}
 	switch variant := u.Variant.(type) {

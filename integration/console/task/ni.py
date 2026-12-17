@@ -19,7 +19,6 @@ from console.task.channels.analog import Analog
 from console.task.channels.counter import Counter
 from console.task_page import TaskPage
 
-# Union type for all NI channel types
 NIChannel = Analog | Counter
 _NIChannelT = TypeVar("_NIChannelT", bound=NIChannel)
 _P = ParamSpec("_P")
@@ -91,7 +90,6 @@ class NITask(TaskPage):
 
         if dev_name is None:
             dev_name = name[:12]
-        # Handle device creation modal if it appears
         sy.sleep(0.2)  # Give modal time to appear
         configured = layout.is_modal_open()
         if configured:

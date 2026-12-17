@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type destructor, id } from "@synnaxlabs/x";
-import { expect } from "vitest";
+import { type destructor, id, type record, sleep, TimeSpan } from "@synnaxlabs/x";
+import { expect, onTestFinished } from "vitest";
 
 import type Synnax from "@/client";
 import { query } from "@/query";
+import type { resource } from "@/resource";
+import { countRequests, createTestClient } from "@/testutil/client";
 import { waitForStreamLive } from "@/testutil/connection";
 
 /** Asserts the cached answer is live (present and not deleted) and returns it. */
@@ -31,6 +33,22 @@ export const expectDeleted = <D extends query.Data>(
 ): query.Deleted<D> => {
   if (!query.Deleted.matches<D>(value)) throw new Error("expected a deleted answer");
   return value;
+};
+
+/**
+ * Watches the resource search and keeps the list subscribed until the test finishes.
+ * Resolves once the list holds its first fetch and the client's change stream is live,
+ * so the stream delivers each later change to the list.
+ */
+export const subscribeSearch = async (
+  client: Synnax,
+  params: resource.SearchParams,
+): Promise<query.list.List<resource.Resource, string>> => {
+  const list = client.resources.watch(params);
+  onTestFinished(list.onChange(() => {}));
+  await list.retrieve();
+  await waitForStreamLive(client.connection);
+  return list;
 };
 
 interface NameOrder {
@@ -78,4 +96,60 @@ export const namesInOrder = async (
   } finally {
     close();
   }
+};
+
+/** A record that a list can read with its uses. */
+interface UsesRecord {
+  key: record.Key;
+  uses?: unknown[];
+}
+
+export interface UsesFetchSpec<D extends UsesRecord> {
+  /** The retrieve route of the records, such as "/secret/retrieve". */
+  route: string;
+  /** Watches the records that the list with uses matches, with their uses. */
+  watchMatched: (client: Synnax) => query.list.List<D, unknown>;
+  /** Watches the foreign record, which the list with uses does not match. */
+  watchForeign: (client: Synnax) => query.list.List<D, unknown>;
+  /** Creates a record that the list with uses matches, and returns its key. */
+  createMatched: () => Promise<record.Key>;
+  /** Creates the foreign record, and returns its key. */
+  createForeign: () => Promise<record.Key>;
+}
+
+/**
+ * Checks that a list that reads uses fetches again only for a record it matches: a
+ * foreign record that another list holds starts no fetch of uses, and a matched record
+ * lands in the list with its uses. Each create runs from a client other than the one
+ * that watches. Run the spec with `RECONCILE_RETRY`.
+ */
+export const expectUsesFetchOnlyOnMatch = async <D extends UsesRecord>({
+  route,
+  watchMatched,
+  watchForeign,
+  createMatched,
+  createForeign,
+}: UsesFetchSpec<D>): Promise<void> => {
+  const client = createTestClient();
+  await waitForStreamLive(client.connection);
+  const list = watchMatched(client);
+  const foreign = watchForeign(client);
+  [list, foreign].forEach((l) => onTestFinished(l.onChange(() => {})));
+  await list.retrieve();
+  await foreign.retrieve();
+  const count = await countRequests(client);
+  const foreignKey = await createForeign();
+  await expect
+    .poll(() => foreign.getCached()?.records.map(({ key }) => key))
+    .toEqual([foreignKey]);
+  // Past the debounce of a refetch that the foreign record could start.
+  await sleep.sleep(TimeSpan.milliseconds(250));
+  const listFetches = count
+    .to(route)
+    .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+  expect(listFetches).toHaveLength(0);
+  const key = await createMatched();
+  await expect
+    .poll(() => list.getCached()?.records.map(({ key, uses }) => ({ key, uses })))
+    .toEqual([{ key, uses: [] }]);
 };

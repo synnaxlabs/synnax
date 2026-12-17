@@ -73,14 +73,18 @@ std::string mismatch_message(const std::string &core_version) {
 void configure_state(const Config &config, FactoryList &factories) {
     if (!config.incompatible_core_version && config.outbox_err) {
         factories.push_back(
-            std::make_unique<status::Factory>(status::Health{
-                .variant = synnax::status::VARIANT_ERROR,
-                .message = OUTBOX_FAILURE_MSG,
-                .description =
-                    config.outbox_err.data() +
-                    " Until then, Arc tasks that set statuses or use ranges fail to "
-                    "start.",
-            })
+            std::make_unique<status::Factory>(
+                status::Health{
+                    .variant = synnax::status::VARIANT_ERROR,
+                    .message = OUTBOX_FAILURE_MSG,
+                    .description = config.outbox_err.data() +
+                                   " Until then, Arc tasks that set statuses or use "
+                                   "ranges fail to start.",
+                },
+                std::vector<std::shared_ptr<status::Alert>>{},
+                std::vector{config.spool_alert},
+                config.hold
+            )
         );
         return;
     }
@@ -91,8 +95,11 @@ void configure_state(const Config &config, FactoryList &factories) {
                 std::vector{
                     config.outbox_alert,
                     config.outbox_write_alert,
-                    config.keys_alert
-                }
+                    config.keys_alert,
+                    config.api_key_alert
+                },
+                std::vector{config.spool_alert, config.outbox_lost_alert},
+                config.hold
             )
         );
         return;
@@ -100,11 +107,16 @@ void configure_state(const Config &config, FactoryList &factories) {
     const auto message = mismatch_message(*config.incompatible_core_version);
     LOG(ERROR) << message << ". " << MISMATCH_DESCRIPTION;
     factories.push_back(
-        std::make_unique<status::Factory>(status::Health{
-            .variant = synnax::status::VARIANT_ERROR,
-            .message = message,
-            .description = MISMATCH_DESCRIPTION,
-        })
+        std::make_unique<status::Factory>(
+            status::Health{
+                .variant = synnax::status::VARIANT_ERROR,
+                .message = message,
+                .description = MISMATCH_DESCRIPTION,
+            },
+            std::vector<std::shared_ptr<status::Alert>>{},
+            std::vector{config.outbox_lost_alert},
+            config.hold
+        )
     );
 }
 

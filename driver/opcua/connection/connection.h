@@ -404,8 +404,7 @@ public:
 
     /// @brief returns a connection to the server. It reuses an idle connection with the
     /// same configuration and client identity, and connects a lost one again in place,
-    /// so the server keeps one Session for it. A new connection with no server
-    /// certificate in its Config trusts the first one that the server presents.
+    /// so the server keeps one Session for it.
     ///
     /// The Pool makes one connection attempt to a server at a time. After three
     /// failures in a row, it refuses attempts for a cooldown that starts at
@@ -414,13 +413,21 @@ public:
     ///
     /// Does not start to connect once deadline passes, and keeps a connection that
     /// opens after it. A deadline does not count as a failure.
-    /// @returns errors::DEADLINE_EXCEEDED when deadline stops the attempt.
+    /// @returns errors::DEADLINE_EXCEEDED when deadline stops the attempt, or
+    /// errors::SERVER_CERTIFICATE_UNPINNED, without an attempt, when the secured
+    /// configuration validates the server certificate and pins none.
     std::pair<Connection, x::errors::Error> acquire(
         const Config &cfg,
         const std::string &log_prefix,
         std::chrono::steady_clock::time_point deadline =
             std::chrono::steady_clock::time_point::max()
     );
+
+    /// @brief returns a connection as acquire does, except that a configuration with no
+    /// server certificate trusts the first one that the server presents. Only the
+    /// health check that pins that certificate calls it.
+    std::pair<Connection, x::errors::Error>
+    acquire_for_pin(const Config &cfg, const std::string &log_prefix);
 
     /// @brief connects again when the configuration now resolves to another client
     /// certificate than conn uses, such as after the Driver certificate changes. The
@@ -498,6 +505,14 @@ private:
     std::unordered_map<std::string, x::telem::Timestamp> replies;
 
     void release(const std::string &key, const std::shared_ptr<UA_Client> &client);
+
+    /// @brief acquire, where first_certificate_trusted is as in Security.
+    std::pair<Connection, x::errors::Error> connect_pooled(
+        const Config &cfg,
+        const std::string &log_prefix,
+        std::chrono::steady_clock::time_point deadline,
+        bool first_certificate_trusted
+    );
 
     /// @brief records a reply from the server of key. Requires mu not held.
     void replied(const std::string &key);

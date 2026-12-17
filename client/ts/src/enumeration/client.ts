@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, zod } from "@synnaxlabs/x";
+import { array, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -41,6 +41,7 @@ import {
   shortcutZ,
 } from "@/enumeration/where.gen";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_enumeration_action_set";
 export const DELETE_CHANNEL_NAME = "sy_enumeration_delete";
@@ -55,10 +56,7 @@ const replaceReqZ = z.object({ from: keyZ, to: keyZ });
 const retrieveBuiltinsResZ = z.object({ enumerations: enumerationZ.array() });
 const emptyZ = z.object({});
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 /** Names one enumeration. */
 export type RetrieveSingleParams = {
@@ -118,11 +116,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Enumeration, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/enumeration/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,

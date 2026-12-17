@@ -120,7 +120,7 @@ type Host struct{ cfg Config }
 
 // NewHost returns a Host of cfg, or a validation error when cfg is not complete.
 func NewHost(cfg Config) (*Host, error) {
-	v := validate.New("join")
+	v := validate.New()
 	if cfg.Live {
 		v.NotNil("now", cfg.Now)
 	} else {

@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
@@ -46,12 +47,42 @@ type encodedPathError struct {
 func pathToSegments(segments ...string) []string {
 	if len(segments) == 1 {
 		return lo.Map(strings.Split(segments[0], "."), func(s string, _ int) string {
-			return lo.SnakeCase(s)
+			return snakeCase(s)
 		})
 	}
 	return lo.FlatMap(segments, func(s string, _ int) []string {
 		return pathToSegments(s)
 	})
+}
+
+// snakeCase splits s into words at separators and at case changes, and joins the words
+// in lower case with underscores. A digit stays in the word before it, so that a key
+// such as sync0_cycle keeps its spelling.
+func snakeCase(s string) string {
+	runes := []rune(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	separated := false
+	for i, r := range runes {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			separated = b.Len() > 0
+			continue
+		}
+		if b.Len() > 0 && unicode.IsUpper(r) {
+			prev := runes[i-1]
+			endsAcronym := unicode.IsUpper(prev) &&
+				i+1 < len(runes) && unicode.IsLower(runes[i+1])
+			if unicode.IsLower(prev) || unicode.IsDigit(prev) || endsAcronym {
+				separated = true
+			}
+		}
+		if separated {
+			b.WriteByte('_')
+			separated = false
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
 }
 
 // PathedError prefixes path onto the location of err. A plain error becomes a PathError

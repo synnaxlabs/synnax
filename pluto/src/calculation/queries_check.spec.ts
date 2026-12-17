@@ -21,7 +21,7 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { id, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -140,6 +140,151 @@ describe("Check: calculation queries", () => {
       await expect(root.channels.retrieve(name)).rejects.toSatisfy(
         NotFoundError.matches,
       );
+    });
+
+    describe("over several operations", () => {
+      const WINDOW = { duration: TimeSpan.seconds(5) };
+
+      /** Opens the form of a new calculation that has operations. */
+      const openForm = async (operations: calculation.Operation[]) => {
+        const src = await newVirtualChannel(root);
+        const reset = await root.channels.create({
+          name: id.create(),
+          dataType: DataType.BOOLEAN,
+          virtual: true,
+        });
+        const calc = await root.calculations.create({
+          name: id.create(),
+          expression: `return ${src.name} * 2`,
+          operations: operations.map((op) =>
+            op.type === "min" ? { ...op, reset: reset.key } : op,
+          ),
+        });
+        const wrapper = await live(createTestClient());
+        const { result } = await renderHookSuspended(
+          () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+          { wrapper },
+        );
+        await waitFor(() =>
+          expect(result.current.form.get(PATH.calculation).value).toEqual(calc.key),
+        );
+        const save = async () => {
+          let saved = false;
+          await act(async () => {
+            saved = await result.current.saveAsync();
+          });
+          expect(saved).toBe(true);
+        };
+        const stored = async () => {
+          const { operations } = await root.calculations.retrieve({ key: calc.key });
+          return operations;
+        };
+        return { calc, reset: reset.key, result, save, src, stored };
+      };
+
+      it("should keep each operation when the expression alone changes", async () => {
+        const { calc, reset, result, save, src, stored } = await openForm([
+          { type: "min", ...WINDOW },
+          { type: "derivative" },
+          { type: "avg", ...WINDOW },
+        ]);
+        expect(result.current.form.get(PATH.operations).value).toHaveLength(3);
+        act(() => result.current.form.set(PATH.expression, `return ${src.name} * 4`));
+        await save();
+        const [min, derivative, avg] = await stored();
+        expect(min).toEqual({ type: "min", ...WINDOW, reset });
+        expect(derivative).toEqual({ type: "derivative" });
+        expect(avg).toEqual({ type: "avg", ...WINDOW });
+        const { expression } = await root.calculations.retrieve({ key: calc.key });
+        expect(expression).toEqual(`return ${src.name} * 4`);
+      });
+
+      it("should keep the other operations when the first changes", async () => {
+        const { reset, result, save, stored } = await openForm([
+          { type: "min", ...WINDOW },
+          { type: "derivative" },
+          { type: "avg", ...WINDOW },
+        ]);
+        act(() => result.current.form.set(PATH.operations[0].type, "max"));
+        await save();
+        expect(await stored()).toEqual([
+          { type: "max", ...WINDOW, reset },
+          { type: "derivative" },
+          { type: "avg", ...WINDOW },
+        ]);
+      });
+
+      it("should keep the operation behind one that a save took out", async () => {
+        const { result, save, stored } = await openForm([
+          { type: "avg", ...WINDOW },
+          { type: "derivative" },
+        ]);
+        act(() => result.current.form.set(PATH.operations[0].type, "none"));
+        await save();
+        expect(await stored()).toEqual([{ type: "derivative" }]);
+        // The form stays open when the rename that follows the save fails. A form with
+        // no operation here hides the derivative, and the next type that the user picks
+        // replaces it.
+        await waitFor(() =>
+          expect(
+            result.current.form
+              .get(PATH.operations)
+              .value.filter(({ type }) => type !== "none")
+              .map(({ type }) => type),
+          ).toEqual(["derivative"]),
+        );
+      });
+
+      it("should keep the operations after the Core refuses a save", async () => {
+        const { calc, result, save, src, stored } = await openForm([
+          { type: "avg", ...WINDOW },
+          { type: "derivative" },
+        ]);
+        act(() => {
+          result.current.form.set(PATH.operations[0].type, "none");
+          result.current.form.set(PATH.expression, "return nope");
+        });
+        await act(async () => {
+          expect(await result.current.saveAsync()).toBe(false);
+        });
+        expect(await stored()).toEqual([
+          { type: "avg", ...WINDOW },
+          { type: "derivative" },
+        ]);
+        expect(
+          result.current.form.get(PATH.operations).value.map(({ type }) => type),
+        ).toEqual(["none", "derivative"]);
+        const next = `return ${src.name} * 4`;
+        act(() => result.current.form.set(PATH.expression, next));
+        await save();
+        expect(await stored()).toEqual([{ type: "derivative" }]);
+        const { expression } = await root.calculations.retrieve({ key: calc.key });
+        expect(expression).toEqual(next);
+      });
+
+      it("should show the operations that another client saves", async () => {
+        const { calc, result, save, src, stored } = await openForm([
+          { type: "avg", ...WINDOW },
+          { type: "derivative" },
+        ]);
+        act(() => result.current.form.set(PATH.expression, `return ${src.name} * 4`));
+        const next: calculation.Operation[] = [
+          { type: "derivative" },
+          { type: "max", ...WINDOW },
+          { type: "derivative" },
+        ];
+        await root.calculations.dispatch(
+          calc.key,
+          calculation.set({ path: ["operations"], value: next }),
+        );
+        await waitFor(() =>
+          expect(
+            result.current.form.get(PATH.operations).value.map(({ type }) => type),
+          ).toEqual(["derivative", "max", "derivative"]),
+        );
+        await save();
+        expect(await stored()).toEqual(next);
+      });
     });
   });
 });
