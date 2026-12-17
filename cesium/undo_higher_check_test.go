@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"bytes"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -111,7 +110,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 				Clock:    metaIndexCh.Key,
 				Start:    u.start * telem.SecondTS,
 			}))
-			next := awaitNextLog(fs, 1)
+			nextLog := awaitNextLog(fs, 1)
 			for i := 0; i == 0 || !MustSucceed(fs.Exists(u.head)); i++ {
 				Expect(i).To(BeNumerically("<", 1_000_000))
 				at := u.start + telem.TimeStamp(i*3)
@@ -120,8 +119,8 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 					telem.NewSeriesV(1.0, 2.0, 3.0),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				if switchedTo(fs, next) {
-					next = awaitNextLog(fs, next)
+				if switchedTo(fs, nextLog) {
+					nextLog = awaitNextLog(fs, nextLog)
 				}
 			}
 			Expect(w.Close(ctx)).To(Succeed())
@@ -299,7 +298,7 @@ func switchedTo(fs xfs.FS, generation uint64) bool {
 	defer func() { Expect(f.Close()).To(Succeed()) }()
 	header := make([]byte, log.HeaderSize)
 	MustSucceed(f.ReadAt(header, 0))
-	return !bytes.Equal(header, make([]byte, log.HeaderSize))
+	return MustBeOk(log.HeaderDB(header)) != 0
 }
 
 var errHigherCrash = errors.New("crash")
