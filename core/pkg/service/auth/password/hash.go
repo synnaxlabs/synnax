@@ -37,20 +37,14 @@ type verifier interface {
 	made(hash []byte) bool
 }
 
-type hasher interface {
-	verifier
-	hash(plaintext string) []byte
-	// weaker returns true when hash, which the hasher made, has fewer iterations than
-	// the hashes the hasher makes now.
-	weaker(hash []byte) bool
-}
-
 const saltLen = 16
 
-// salt returns a random salt. crypto/rand.Read never returns an error.
+// salt returns a random salt. It panics when the system source of randomness fails.
 func salt() []byte {
 	s := make([]byte, saltLen)
-	_, _ = rand.Read(s)
+	if _, err := rand.Read(s); err != nil {
+		panic(err)
+	}
 	return s
 }
 
@@ -214,6 +208,8 @@ func (p pbkdf2Hasher) made(hash []byte) bool {
 	return bytes.HasPrefix(hash, []byte(p.tag))
 }
 
+// weaker returns true when hash, which p made, has fewer iterations than the hashes p
+// makes now.
 func (p pbkdf2Hasher) weaker(hash []byte) bool {
 	params, _, _, err := phc(hash)
 	if err != nil {
@@ -256,7 +252,7 @@ type pad struct {
 // bcrypt, so it runs one check of each pad's kind.
 func hashers(
 	fips, weak bool,
-) (current hasher, accepted []verifier, pads []pad) {
+) (current pbkdf2Hasher, accepted []verifier, pads []pad) {
 	p := owaspPBKDF2SHA512
 	memory, time := uint32(19*1024), uint32(2)
 	if weak {

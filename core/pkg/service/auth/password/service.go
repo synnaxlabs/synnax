@@ -107,7 +107,7 @@ type Service struct {
 	cfg      ServiceConfig
 	table    *gorp.Table[Key, *Password]
 	indexes  indexes
-	current  hasher
+	current  pbkdf2Hasher
 	accepted []verifier
 	// pads are the dummy hashes that a failed login checks, so that it costs about the
 	// same for an unknown username as for a known one, whatever the stored algorithm.
