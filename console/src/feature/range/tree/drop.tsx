@@ -118,16 +118,30 @@ export interface UseRowDragAndDropReturn extends Omit<UseDragAndDropReturn, "sta
 
 /**
  * Makes the row of a range a drag source and a drop target. Only a user who can update
- * the range can drag it.
+ * the range can drag it. A range drag over the row never reaches a drop target around
+ * it, so a drop that the row refuses lands nowhere.
  */
 export const useRowDragAndDrop = (
   key: ranger.Key,
   range: ranger.Range | undefined,
 ): UseRowDragAndDropReturn => {
-  const { start, ...dragAndDrop } = useDragAndDrop(key);
+  const { start, onDragEnter, onDragLeave, onDragOver, onDrop, ...rest } =
+    useDragAndDrop(key);
+  const draggingRef = Haul.useDraggingRef();
   const draggable = Access.useUpdateGranted(ranger.resourceID(key));
+  const contain =
+    (handle: (event: DragEvent) => void) =>
+    (event: DragEvent): void => {
+      handle(event);
+      if (Ranger.filterHaulItems(draggingRef.current.items).length > 0)
+        event.stopPropagation();
+    };
   return {
-    ...dragAndDrop,
+    ...rest,
+    onDragEnter: contain(onDragEnter),
+    onDragLeave: contain(onDragLeave),
+    onDragOver: contain(onDragOver),
+    onDrop: contain(onDrop),
     draggable,
     // A control in the row, such as the color swatch, starts its own drag.
     onDragStart: (event) => {

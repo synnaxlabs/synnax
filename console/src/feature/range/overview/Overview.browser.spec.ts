@@ -422,6 +422,27 @@ describe("range/overview", () => {
       await waitFor(async () => expect(await readParent(grandchild)).toBe(rng.key));
     });
 
+    it("should keep a range dropped on a row that refuses it", async () => {
+      const rng = await createTestRange(client);
+      const child = await createChild(rng);
+      const grandchild = await createChild(child);
+      await renderOverview(rng.key, createTestClient());
+      fireEvent.click(
+        await within(
+          await screen.findByRole("listitem", { name: child.name }),
+        ).findByRole("button", { name: "Expand" }),
+      );
+      await screen.findByRole("listitem", { name: grandchild.name });
+      drag(grandchild);
+      await waitFor(() => expect(section().hasAttribute("data-droppable")).toBe(true));
+      fireEvent.dragEnter(row(child));
+      expect(section().hasAttribute("data-drag-over")).toBe(false);
+      fireEvent.drop(row(child), { dataTransfer: new DataTransfer() });
+      fireEvent.dragEnd(row(grandchild), { dataTransfer: new DataTransfer() });
+      await act(async () => {});
+      expect(await readParent(grandchild)).toBe(child.key);
+    });
+
     it("should refuse a drop on the section of a child of the range", async () => {
       const rng = await createTestRange(client);
       const first = await createChild(rng);
