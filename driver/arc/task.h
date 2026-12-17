@@ -573,20 +573,24 @@ class Task final : public task::Task {
             std::set<::arc::types::ChannelKey> gone;
             for (const auto &[key, reads]: this->dependencies) {
                 if (kept.contains(key)) continue;
+                const auto drop = [&]() -> x::errors::Error {
+                    if (arc_reads_set.contains(key))
+                        if (const auto read_err = this->check_read(key))
+                            return read_err;
+                    gone.insert(key);
+                    return x::errors::NIL;
+                };
                 if (std::ranges::any_of(reads, [&](const auto k) {
                         return gone.contains(k);
                     })) {
-                    gone.insert(key);
+                    if (const auto drop_err = drop()) return drop_err;
                     continue;
                 }
                 std::vector keys(reads.begin(), reads.end());
                 keys.push_back(key);
                 const auto [channels, err] = this->client->channels.retrieve(keys);
                 if (err.matches(x::errors::NOT_FOUND)) {
-                    if (arc_reads_set.contains(key))
-                        if (const auto read_err = this->check_read(key))
-                            return read_err;
-                    gone.insert(key);
+                    if (const auto drop_err = drop()) return drop_err;
                     continue;
                 }
                 if (err) return err;

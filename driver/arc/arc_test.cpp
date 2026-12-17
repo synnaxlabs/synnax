@@ -5382,6 +5382,30 @@ TEST_F(OutageTest, KeepsCalculationOfDeletedChannelThatArcReads) {
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
 }
 
+/// @brief it should keep the calculation of a deleted channel that the Arc reads when
+/// a channel it reads was deleted too.
+TEST_F(OutageTest, KeepsNestedCalculationOfDeletedChannelThatArcReads) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto inner = this->create_calculated("inner", a.name + " * 2");
+    const auto outer = this->create_calculated("outer", inner.name + " + 1");
+    const auto task = this->create_task(outer.name + " -> " + out.name, {a.key});
+    ASSERT_NIL_P(post_api(
+        "/channel/delete",
+        {{"keys", nlohmann::json::array({inner.key, outer.key})}}
+    ));
+    ASSERT_NIL_P(create_calculated_channel(
+        *this->client,
+        outer.name,
+        "return " + a.name + " * 3"
+    ));
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
+}
+
 /// @brief it should drop a nested calculation that an edit leaves unread.
 TEST_F(OutageTest, DropsCalculationNoLongerRead) {
     const auto a = this->create_channel("a", x::telem::FLOAT32_T);
