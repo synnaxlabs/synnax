@@ -9,7 +9,7 @@
 
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import { deep, TimeSpan } from "@synnaxlabs/x";
+import { type CrudeTimeSpan, deep, TimeSpan } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 const path = deep.path<{ stalenessTimeout?: number }>();
@@ -19,7 +19,8 @@ const path = deep.path<{ stalenessTimeout?: number }>();
 const MAX_TIMEOUT = new TimeSpan(Number.MAX_SAFE_INTEGER);
 
 /** @returns why a staleness timeout is out of bounds, or null when it is valid. */
-export const checkTimeout = (span: TimeSpan): string | null => {
+export const checkTimeout = (crude: CrudeTimeSpan): string | null => {
+  const span = new TimeSpan(crude);
   if (span.lessThan(TimeSpan.SECOND)) return "Timeout must be 1s or more";
   if (span.greaterThan(MAX_TIMEOUT))
     return `Timeout must be ${MAX_TIMEOUT.toString()} or less`;
