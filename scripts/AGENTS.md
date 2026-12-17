@@ -185,12 +185,13 @@ only after it waited 15 s (`START_GRACE` in `scaler.py`), because a runner that 
 job usually takes the next one in that time. A younger job still keeps idle runners up.
 
 The agent deploy also installs `start-runner.sh` and `start-runner.ps1`. On each start
-they set the labels of a runner GitHub lists, and register a runner it does not list.
-`STARTS` in `agent_deploy.py` gives each pool's runner name prefix and labels by the
-instance's `Name` tag; a new pool needs an entry. Each runner carries the label of one
-pool only, because the scaler starts instances for a pool's own jobs only. The build
-bots (16 GB) do not take C++ jobs: a Driver test that misses the remote cache outruns
-its timeout on them.
+they set the labels of a runner GitHub lists, and register a runner it does not list. On
+Ubuntu, the agent deploy also sets the labels of each runner GitHub lists, so a runner
+that is up or busy gets them before its next start. `STARTS` in `agent_deploy.py` gives
+each pool's runner name prefix and labels by the instance's `Name` tag; a new pool needs
+an entry. Each runner carries the label of one pool only, because the scaler starts
+instances for a pool's own jobs only. The build bots (16 GB) do not take C++ jobs: a
+Driver test that misses the remote cache outruns its timeout on them.
 
 `reruns.py` reruns the failed jobs of a run once it completes, when a scaled runner's
 instance went down during its job without a stop from the scaler, such as by a spot
