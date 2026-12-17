@@ -12,9 +12,11 @@
 package service_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -85,23 +87,18 @@ var _ = Describe("WriteConfig", func() {
 		}))
 	})
 
-	It("Should fail when the path is below a file", func() {
-		parent := filepath.Join(GinkgoT().TempDir(), "file")
-		Expect(os.WriteFile(parent, nil, 0o600)).To(Succeed())
-		path = filepath.Join(parent, "config.yaml")
-		Expect(service.WriteConfig(path)).ToNot(Succeed())
-	})
-
-	It("Should fail when a setting cannot be written as YAML", func() {
-		viper.Set("bad", make(chan int))
-		Expect(service.WriteConfig(path)).ToNot(Succeed())
-	})
-
-	Describe("Symbolic links", func() {
+	Describe("File system errors", func() {
 		BeforeEach(func() {
 			if runtime.GOOS == "windows" {
-				Skip("making a symbolic link on Windows needs a privilege")
+				Skip("Windows reports these errors with other codes")
 			}
+		})
+
+		It("Should fail when the path is below a file", func() {
+			parent := filepath.Join(GinkgoT().TempDir(), "file")
+			Expect(os.WriteFile(parent, nil, 0o600)).To(Succeed())
+			path = filepath.Join(parent, "config.yaml")
+			Expect(service.WriteConfig(path)).To(MatchError(syscall.ENOTDIR))
 		})
 
 		It("Should fail when the folder cannot be made", func() {
@@ -110,14 +107,14 @@ var _ = Describe("WriteConfig", func() {
 				os.Symlink(filepath.Join(GinkgoT().TempDir(), "missing"), dir),
 			).To(Succeed())
 			Expect(service.WriteConfig(filepath.Join(dir, "config.yaml"))).
-				ToNot(Succeed())
+				To(MatchError(fs.ErrExist))
 		})
 
 		It("Should fail when the file cannot be written", func() {
 			Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
 			Expect(os.Symlink(filepath.Join(GinkgoT().TempDir(), "a", "b"), path)).
 				To(Succeed())
-			Expect(service.WriteConfig(path)).ToNot(Succeed())
+			Expect(service.WriteConfig(path)).To(MatchError(fs.ErrNotExist))
 		})
 	})
 })

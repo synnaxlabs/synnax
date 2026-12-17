@@ -11,6 +11,8 @@
 
 package start
 
-// defaultServiceConfigPath is the config file that synnax service install writes on
-// Linux, where systemd runs synnax start with it.
-const defaultServiceConfigPath = "/etc/synnax/config.yaml"
+// ServiceConfigPath is the config file that synnax service install writes on Linux,
+// where systemd runs synnax start with it.
+const ServiceConfigPath = "/etc/synnax/config.yaml"
+
+const defaultServiceConfigPath = ServiceConfigPath

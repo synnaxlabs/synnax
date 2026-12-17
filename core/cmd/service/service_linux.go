@@ -41,10 +41,10 @@ const (
 )
 
 // ConfigDir returns the directory where the service config file is stored.
-func ConfigDir() string { return "/etc/synnax" }
+func ConfigDir() string { return filepath.Dir(cmdstart.ServiceConfigPath) }
 
 // ConfigPath returns the full path to the service config file.
-func ConfigPath() string { return filepath.Join(ConfigDir(), "config.yaml") }
+func ConfigPath() string { return cmdstart.ServiceConfigPath }
 
 // unit is the systemd unit of the service. systemd does not start the Core again after
 // an error that only a person can fix. LimitRTPRIO lets Arc run on a real-time thread.
