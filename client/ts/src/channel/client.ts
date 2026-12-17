@@ -59,7 +59,7 @@ import {
   type Use,
   type Where,
 } from "@/channel/types.gen";
-import { createLines } from "@/channel/where";
+import { checksUsed, createLines } from "@/channel/where";
 import {
   compareCursors,
   cursor,
@@ -72,7 +72,8 @@ import type { Writer } from "@/channel/writer";
 import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
-import { query } from "@/query";
+import { binding } from "@/inspector/binding";
+import { query, selection } from "@/query";
 import type { resource } from "@/resource";
 import { util } from "@/util";
 
@@ -421,20 +422,36 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     // The channel table never holds uses. A retrieve that asks for them reads these.
-    const uses = new query.Uses<Key, Channel, RetrieveRequest>({
+    const config: query.UsesConfig<Key, Channel, RetrieveRequest> &
+      selection.Predicate<RetrieveRequest> = {
+      [selection.membership]: (q, changed) => {
+        if (!("where" in q) || !checksUsed(q.where)) return false;
+        const key = q.where?.key?.eq;
+        return changed == null || key == null || changed.has(String(key));
+      },
       name: "channel",
       cache,
       table: store,
       key: z.uint32(),
-      retrieve: async (req) => {
+      retrieve: async (req): Promise<selection.Reply<Channel>> => {
         const { records: payloads, seq } = await this.execRetrieve(req);
         if (req.includePath === true) await this.paths.fill(payloads);
-        return { records: payloads.map(sugar), seq };
+        const records = payloads.map(sugar);
+        if (!checksUsed(req.where)) return { records, seq };
+        // Keep membership and visible uses from the same reply.
+        const byKey = new Map(payloads.map((p) => [p.key, p.uses]));
+        return {
+          records,
+          seq,
+          [selection.project]: (ch: Channel) =>
+            sugar({ ...ch.payload, uses: byKey.get(ch.key) }),
+        };
       },
       request: (key) => ({ where: { key }, includeUses: true }),
       type: TYPE_RESOURCE_ID.type,
       strip: (ch) => sugar(stripComposed(ch.payload)),
-    });
+    };
+    const uses = new query.Uses(config);
     // Each connection asks the Core for the built-in channels, and the Core checks the
     // built-in line until the first answer lands. A reconnect keeps the last keys until
     // the next answer, since a list that checks the line itself needs them.
@@ -820,12 +837,29 @@ export class Client extends query.Retriever<
   /** Rebuilds a cached channel with the fields that the request asks for. */
   private composeRequest(
     ch: Channel,
-    { includeUses, includePath }: Pick<RetrieveRequest, "includeUses" | "includePath">,
+    {
+      includeUses,
+      includePath,
+      where,
+    }: Pick<RetrieveRequest, "includeUses" | "includePath" | "where">,
   ): Channel {
     const payload =
-      includeUses === true ? { ...ch.payload, uses: this.uses.usesOf(ch.key) } : null;
+      includeUses === true && !checksUsed(where)
+        ? { ...ch.payload, uses: this.uses.usesOf(ch.key) }
+        : null;
     if (includePath !== true) return payload == null ? ch : this.sugar(payload);
     return this.sugar({ ...(payload ?? ch.payload), path: this.paths.get(ch) });
+  }
+
+  [binding.selection](key: Key, changed: () => void) {
+    const where = { key: { eq: key } };
+    const positive = { where: { ...where, used: { eq: true } }, includeUses: true };
+    const negative = { where: { ...where, used: { eq: false } } };
+    return {
+      read: async (used: boolean): Promise<Payload | undefined> =>
+        (await this.execRetrieve(used ? positive : negative)).records[0],
+      close: this.uses.trigger.attach(positive, changed, () => []),
+    };
   }
 
   /** Fetches channel payloads. Missing channels are omitted, not thrown. */
@@ -861,7 +895,7 @@ export class Client extends query.Retriever<
     return ch;
   }
 
-  private async fetchRequest(req: RetrieveRequest): Promise<query.Answer<Channel>> {
+  private async fetchRequest(req: RetrieveRequest): Promise<selection.Reply<Channel>> {
     if (req.includeUses === true) return await this.uses.fetch(req);
     const { records: payloads, seq } = await this.execRetrieve(req);
     if (req.includePath === true) await this.paths.fill(payloads);

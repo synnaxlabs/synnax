@@ -23,6 +23,7 @@ import type { ReactElement, ReactNode } from "react";
 import { CSS } from "@/css";
 import { changeVariant, states } from "@/schematic/edge/common/segmented/states";
 import type { Variant } from "@/schematic/edge/registry";
+import { Flow } from "@/schematic/flow";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
@@ -191,12 +192,16 @@ const Source = ({ state }: { state: schematic.symbol.State }): ReactElement => {
 };
 
 const Telemetry = (): ReactElement => {
-  const variant = Base.useFieldValue(path.variant);
+  const inputs = states(Base.useFieldValue(path.variant));
+  const motion = inputs.includes(Flow.ACTIVE);
   return (
     <Base.Sections x>
-      {states(variant).map((state) => (
-        <Source key={state.key} state={state} />
-      ))}
+      {motion && <NodeForm.MotionSources state={Flow.ACTIVE} requiresState={false} />}
+      {inputs
+        .filter((s) => !motion || (s !== Flow.RATE && s !== Flow.ACTIVE))
+        .map((state) => (
+          <Source key={state.key} state={state} />
+        ))}
       <Base.Section title="Staleness">
         <Staleness.TimeoutField />
       </Base.Section>

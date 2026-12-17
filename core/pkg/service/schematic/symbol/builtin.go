@@ -33,7 +33,8 @@ func static(name string) Builtin {
 	return Builtin{Name: name, States: []State{}, Commands: []Command{}}
 }
 
-func active(enum enumeration.Key) State {
+// BuiltinActive returns the on/off state shared by symbols and lines.
+func BuiltinActive(enum enumeration.Key) State {
 	return enumerated(BaseState{Key: activeState, Name: "State"}, enum)
 }
 
@@ -62,7 +63,11 @@ func command(key, name string, value float64) Command {
 // indicator returns a built-in that shows the entries of enum and takes no command,
 // such as a light or a switch that reports its contact.
 func indicator(name string, enum enumeration.Key) Builtin {
-	return Builtin{Name: name, States: []State{active(enum)}, Commands: []Command{}}
+	return Builtin{
+		Name:     name,
+		States:   []State{BuiltinActive(enum)},
+		Commands: []Command{},
+	}
 }
 
 // BuiltinNumber returns a number state with the default bounds for a symbol or line.
@@ -87,7 +92,7 @@ func reading(name string) Builtin {
 func toggle(name string, f family) Builtin {
 	return Builtin{
 		Name:   name,
-		States: []State{active(f.enumeration)},
+		States: []State{BuiltinActive(f.enumeration)},
 		Commands: []Command{
 			command(deactivate, f.deactivate, 0),
 			command(activate, f.activate, 1),

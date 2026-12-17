@@ -52,7 +52,7 @@ const line = (e: schematic.Edge, x = 0): Edge.Lines.Line => {
 const drawOf = (variant: string) => Edge.resolveSpec(variant).draw;
 
 const draw = async (edges: schematic.Edge[], lines = edges.map((e) => line(e))) => {
-  const { sources, factory } = createChannelTelem({ 42: 100, 43: 1 });
+  const { sources, factory } = createChannelTelem({ 42: 100, 43: 1, 44: 2 });
   const Wrapper = createSynnaxWrapper({
     client: null,
     additionalRegistry: symbolNode.REGISTRY,
@@ -99,6 +99,60 @@ describe("Live lines", () => {
       ),
     );
   });
+  it.each([false, true])(
+    "should gate pipe motion on State with Rate bound = %s",
+    async (bound) => {
+      const pipe = edge("pipe");
+      if (!bound) pipe.config.states = [];
+      pipe.config.states.push(
+        schematic.stateBindingZ.parse({
+          key: "active",
+          source: { type: "channel", key: 43 },
+        }),
+      );
+      const { marks, sources, container } = await draw([pipe]);
+      const phase = () => marks.getAttribute("stroke-dashoffset");
+      const before = phase();
+      await vi.waitFor(() => expect(phase()).not.toBe(before));
+      sources.get(43)!.setValue(0);
+      await vi.waitFor(() => expect(marks.getAttribute("opacity")).toBe("0"), {
+        timeout: 3000,
+      });
+      expect(container.querySelector('[id$="-tints"]')?.getAttribute("opacity")).toBe(
+        "0.3",
+      );
+      sources.get(43)!.setValue(1);
+      await vi.waitFor(() =>
+        expect(Number(marks.getAttribute("opacity"))).toBeGreaterThan(0),
+      );
+      sources.get(43)!.setValue(NaN);
+      await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
+    },
+  );
+  it.each([0, NaN])(
+    "should stay still if State turned off while Contents was %s",
+    async (contents) => {
+      const pipe = edge("pipe");
+      pipe.config.states.push(
+        schematic.stateBindingZ.parse({
+          key: "active",
+          source: { type: "channel", key: 43 },
+        }),
+        schematic.stateBindingZ.parse({
+          key: "contents",
+          source: { type: "channel", key: 44 },
+        }),
+      );
+      const { marks, sources } = await draw([pipe]);
+      await vi.waitFor(() => expect(marks.getAttribute("opacity")).toBe("1"));
+      sources.get(44)!.setValue(contents);
+      await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
+      sources.get(43)!.setValue(0);
+      sources.get(44)!.setValue(2);
+      await vi.waitFor(() => expect(marks.hasAttribute("visibility")).toBe(false));
+      expect(marks.getAttribute("opacity")).toBe("0");
+    },
+  );
   it("should carry a band across the join of two pipes, in either drawing order", async () => {
     const a = edge("pipe", "left");
     const b = edge("pipe", "right");
@@ -150,6 +204,25 @@ describe("Live lines", () => {
     const { marks } = await draw([e]);
     expect(marks).toBeNull();
   });
+  it.each([0, 100])(
+    "should honor nominal %i with State on and an empty Rate picker",
+    async (upper) => {
+      const pipe = edge("pipe");
+      pipe.config.states = [
+        schematic.stateBindingZ.parse({
+          key: "active",
+          source: { type: "local", value: 1 },
+        }),
+        schematic.stateBindingZ.parse({
+          key: "rate",
+          source: { type: "channel" },
+          bounds: { lower: -1, upper },
+        }),
+      ];
+      const { marks } = await draw([pipe]);
+      expect(marks.getAttribute("opacity")).toBe(upper === 0 ? "0" : "1");
+    },
+  );
   it.each([
     "power",
     "electric",

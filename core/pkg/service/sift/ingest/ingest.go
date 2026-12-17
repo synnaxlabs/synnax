@@ -792,7 +792,7 @@ func (e *Engine) stored(
 type live struct {
 	engine *Engine
 	// opens carries the requests of ready to run.
-	opens chan chan error
+	opens chan chan opening
 	// stopping closes when stop is called.
 	stopping chan struct{}
 	mu       sync.Mutex
@@ -808,7 +808,7 @@ type live struct {
 func newLive(e *Engine) *live {
 	return &live{
 		engine:   e,
-		opens:    make(chan chan error),
+		opens:    make(chan chan opening),
 		stopping: make(chan struct{}),
 		dropped:  make(marks),
 	}
@@ -894,10 +894,14 @@ func (l *live) end() {
 	}
 }
 
-// streamer is one open streamer of a live.
+// streamer is one streamer of a live.
 type streamer struct {
 	requests *confluence.Stream[framer.StreamerRequest]
 	routines io.Closer
+	// acked closes once the streamer opens or closes. err is set before, when it
+	// closes first.
+	acked chan struct{}
+	err   error
 }
 
 // close waits for the streamer to exit after it ends its requests. An exit caused by
@@ -910,18 +914,25 @@ func (s *streamer) close() error {
 	return errors.Skip(s.routines.Close(), context.Canceled)
 }
 
-// ready asks run for an open streamer. It returns the error of the streamer that it
-// replaces, or of the open.
+// opening is the reply of run to ready.
+type opening struct {
+	streamer *streamer
+	err      error
+}
+
+// ready asks run for a streamer and waits until it opens or ctx ends. It returns the
+// error of the streamer that it replaces, or of the open. It must not be called after
+// stop.
 func (l *live) ready(ctx context.Context) error {
-	opened := make(chan error, 1)
-	select {
-	case l.opens <- opened:
-	case <-ctx.Done():
-		return ctx.Err()
+	opened := make(chan opening)
+	l.opens <- opened
+	o := <-opened
+	if o.err != nil {
+		return o.err
 	}
 	select {
-	case err := <-opened:
-		return err
+	case <-o.streamer.acked:
+		return o.streamer.err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -930,20 +941,18 @@ func (l *live) ready(ctx context.Context) error {
 // stop makes run close the streamer and return.
 func (l *live) stop() { close(l.stopping) }
 
-// run serves the requests of ready until stop, or until ctx ends, which also stops
-// the streamer. It then closes the streamer and returns its error.
+// run serves the requests of ready until stop, then closes the streamer and returns
+// its error. The streamer stops when ctx ends.
 func (l *live) run(ctx context.Context) error {
 	var s *streamer
 	for {
 		select {
-		case <-ctx.Done():
-			return s.close()
 		case <-l.stopping:
 			return s.close()
 		case opened := <-l.opens:
 			var err error
 			s, err = l.serve(ctx, s)
-			opened <- err
+			opened <- opening{streamer: s, err: err}
 		}
 	}
 }
@@ -951,22 +960,20 @@ func (l *live) run(ctx context.Context) error {
 // serve returns s while it is open. Otherwise it closes s and opens a new streamer,
 // unless s returns an error.
 func (l *live) serve(ctx context.Context, s *streamer) (*streamer, error) {
-	if s != nil {
-		l.mu.Lock()
-		closed := l.closed
-		l.mu.Unlock()
-		if !closed {
-			return s, nil
-		}
-		if err := s.close(); err != nil {
-			return nil, err
-		}
+	l.mu.Lock()
+	closed := l.closed
+	l.mu.Unlock()
+	if s != nil && !closed {
+		return s, nil
+	}
+	if err := s.close(); err != nil {
+		return nil, err
 	}
 	return l.open(ctx)
 }
 
-// open opens a streamer on the channels of every flow. The streamer stops when ctx
-// ends.
+// open starts a streamer on the channels of every flow, without waiting for it to
+// open. The streamer stops when ctx ends.
 func (l *live) open(ctx context.Context) (*streamer, error) {
 	e := l.engine
 	keys := make(channel.Keys, 0)
@@ -996,32 +1003,23 @@ func (l *live) open(ctx context.Context) (*streamer, error) {
 	s := &streamer{
 		requests: requests,
 		routines: signal.NewGracefulShutdown(sCtx, cancel),
-	}
-	select {
-	case <-ctx.Done():
-		return nil, errors.Join(ctx.Err(), s.close())
-	case <-l.stopping:
-		cancel()
-		return nil, errors.Join(
-			errors.New("the live stream stopped before opening"),
-			s.close(),
-		)
-	case _, ok := <-responses.Outlet():
-		if !ok {
-			return nil, errors.Join(
-				errors.New("the live stream closed before opening"),
-				s.close(),
-			)
-		}
+		acked:    make(chan struct{}),
 	}
 	l.mu.Lock()
 	l.closed = false
 	l.mu.Unlock()
-	sCtx.Go(func(context.Context) error {
+	sCtx.Go(func(ctx context.Context) error {
+		defer l.end()
+		if _, ok := <-responses.Outlet(); !ok {
+			s.err = errors.Join(
+				errors.New("the live stream closed before opening"),
+				ctx.Err(),
+			)
+		}
+		close(s.acked)
 		for res := range responses.Outlet() {
 			l.receive(res.Frame)
 		}
-		l.end()
 		return nil
 	}, signal.RecoverWithErrOnPanic())
 	return s, nil

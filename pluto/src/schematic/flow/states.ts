@@ -8,6 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+
+import { Custom } from "@/schematic/node/common/custom";
+
+export const ACTIVE = Custom.createFamilyState("contact");
 export const CONTENTS: schematic.symbol.EnumerationState = {
   type: "enumeration",
   key: "contents",

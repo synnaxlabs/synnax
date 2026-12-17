@@ -83,6 +83,13 @@ var _ = Describe("Line bindings", func() {
 			"0.bounds",
 		),
 		Entry(
+			"a different flow switch enumeration",
+			[]schematic.StateBinding{
+				{Key: "active", Enumeration: &enumeration.ValveKey},
+			},
+			"0",
+		),
+		Entry(
 			"a different contents enumeration",
 			[]schematic.StateBinding{
 				{Key: "contents", Enumeration: &enumeration.ValveKey},
@@ -158,14 +165,21 @@ var _ = Describe("Line bindings", func() {
 					Variant: schematic.ChannelSource{Key: new(ch1)},
 				},
 			}
-			s := diagram(rate)
+			active := schematic.StateBinding{
+				Key: "active",
+				Source: &schematic.Source{
+					Variant: schematic.ChannelSource{Key: new(ch2)},
+				},
+			}
+			s := diagram(rate, active)
 			createSchematic(ctx, &s)
 			env := WireRoundTrip(
 				MustSucceed(svc.Export(ctx, db, schematic.ResourceID(s.Key))),
 			)
 			file := MustSucceed(env.Decode[schematic.Schematic]())
 			cfg := as[schematic.PipeEdgeConfig](file.Edges[0].Config.Variant)
-			Expect(cfg.States).To(Equal([]schematic.StateBinding{rate}))
+			Expect(cfg.States).To(Equal([]schematic.StateBinding{rate, active}))
+			cfg.States[1].Default = new(1.0)
 			cfg.States = append(
 				cfg.States,
 				schematic.StateBinding{Key: "messages"},
@@ -186,7 +200,7 @@ var _ = Describe("Line bindings", func() {
 			Expect(
 				as[schematic.PipeEdgeConfig](got.Edges[0].Config.Variant).States,
 			).To(Equal([]schematic.StateBinding{
-				rate,
+				rate, active,
 				{
 					Key: "contents",
 					Source: &schematic.Source{
