@@ -669,6 +669,46 @@ end_timestamp(const Header &header, const x::telem::Frame &fr) {
     return last ? last : range_end;
 }
 
+Header present(const Header &header, const std::vector<std::uint32_t> &dropped) {
+    if (dropped.empty()) return header;
+    Header out = header;
+    out.channels.clear();
+    out.indexes.clear();
+    out.data_types.clear();
+    for (std::size_t i = 0; i < header.channels.size(); i++) {
+        if (std::ranges::binary_search(dropped, header.channels[i]) ||
+            std::ranges::binary_search(dropped, header.indexes[i]))
+            continue;
+        out.channels.push_back(header.channels[i]);
+        out.indexes.push_back(header.indexes[i]);
+        out.data_types.push_back(header.data_types[i]);
+    }
+    return out;
+}
+
+std::set<std::uint32_t>
+orphans(const Header &header, const std::vector<std::uint32_t> &dropped) {
+    std::set<std::uint32_t> out;
+    for (std::size_t i = 0; i < header.channels.size(); i++)
+        if (std::ranges::binary_search(dropped, header.indexes[i]) &&
+            !std::ranges::binary_search(dropped, header.channels[i]))
+            out.insert(header.channels[i]);
+    return out;
+}
+
+std::uint64_t strip(const std::set<std::uint32_t> &orphaned, x::telem::Frame &fr) {
+    if (orphaned.empty()) return 0;
+    x::telem::Frame out(fr.size());
+    std::uint64_t removed = 0;
+    for (std::size_t i = 0; i < fr.size(); i++)
+        if (orphaned.contains(fr.channels->at(i)))
+            removed += fr.series->at(i).size();
+        else
+            out.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
+    fr = std::move(out);
+    return removed;
+}
+
 std::pair<std::uint64_t, x::errors::Error>
 disk_available(const std::filesystem::path &dir) {
 #ifdef _WIN32

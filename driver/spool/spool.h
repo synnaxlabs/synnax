@@ -149,6 +149,21 @@ first_timestamp(const Header &header, const x::telem::Frame &fr);
 std::optional<x::telem::Timestamp>
 end_timestamp(const Header &header, const x::telem::Frame &fr);
 
+/// @returns the channels of header that a writer opens on while the authority filter
+/// drops dropped: each channel that is not dropped and whose index is not dropped.
+/// @param dropped sorted, as from Reader::dropped after a sort.
+Header present(const Header &header, const std::vector<std::uint32_t> &dropped);
+
+/// @returns the channels of header that the authority filter kept while it dropped
+/// their index.
+/// @param dropped sorted, as from Reader::dropped after a sort.
+std::set<std::uint32_t>
+orphans(const Header &header, const std::vector<std::uint32_t> &dropped);
+
+/// @brief removes the series of orphaned from fr.
+/// @returns the samples it removed.
+std::uint64_t strip(const std::set<std::uint32_t> &orphaned, x::telem::Frame &fr);
+
 /// @brief a segment file that the spool set aside because it failed its checks.
 struct BadSegment {
     /// @brief the path of the file after the spool renamed it.

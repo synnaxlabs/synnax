@@ -81,52 +81,6 @@ keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
     fr = std::move(out);
     return removed;
 }
-
-/// @returns the channels of header that a writer opens on while the authority filter
-/// drops dropped: each channel that is not dropped and whose index is not dropped.
-Header present(const Header &header, const std::vector<std::uint32_t> &dropped) {
-    if (dropped.empty()) return header;
-    Header out = header;
-    out.channels.clear();
-    out.indexes.clear();
-    out.data_types.clear();
-    for (std::size_t i = 0; i < header.channels.size(); i++) {
-        if (std::ranges::binary_search(dropped, header.channels[i]) ||
-            std::ranges::binary_search(dropped, header.indexes[i]))
-            continue;
-        out.channels.push_back(header.channels[i]);
-        out.indexes.push_back(header.indexes[i]);
-        out.data_types.push_back(header.data_types[i]);
-    }
-    return out;
-}
-
-/// @returns the channels of header that the authority filter kept while it dropped
-/// their index.
-std::set<std::uint32_t>
-orphans(const Header &header, const std::vector<std::uint32_t> &dropped) {
-    std::set<std::uint32_t> out;
-    for (std::size_t i = 0; i < header.channels.size(); i++)
-        if (std::ranges::binary_search(dropped, header.indexes[i]) &&
-            !std::ranges::binary_search(dropped, header.channels[i]))
-            out.insert(header.channels[i]);
-    return out;
-}
-
-/// @brief removes the series of orphaned from fr.
-/// @returns the samples it removed.
-std::uint64_t strip(const std::set<std::uint32_t> &orphaned, x::telem::Frame &fr) {
-    if (orphaned.empty()) return 0;
-    x::telem::Frame out(fr.size());
-    std::uint64_t removed = 0;
-    for (std::size_t i = 0; i < fr.size(); i++)
-        if (orphaned.contains(fr.channels->at(i)))
-            removed += fr.series->at(i).size();
-        else
-            out.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
-    fr = std::move(out);
-    return removed;
-}
 }
 
 Drainer::Removed &Drainer::Removed::operator+=(const Removed &other) {
