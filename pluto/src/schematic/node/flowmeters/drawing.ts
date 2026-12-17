@@ -42,18 +42,7 @@ const READING = "pluto-meter__reading";
  * cone of a variable area meter. */
 const MOVER = "pluto-meter__mover";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-
-const polyline = (pts: Point[]): string =>
-  pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${n(x)} ${n(y)}`).join("");
-
-/** dot is a circle of radius r at (x, y). */
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
-
-/** F paints shapes in the steel in front. */
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
+const { round: n, dot, polyline, part, front: F } = Sketch;
 
 /** walls strokes d in the node's color, w wide. extra holds more attributes, each with
  * a leading space. */
@@ -639,12 +628,6 @@ const VALUE = "value";
 const STATES: schematic.symbol.State[] = [
   { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
 ];
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
-});
 
 /**
  * looksOf returns the parts and looks of a meter whose drawing is shapes, in a box of

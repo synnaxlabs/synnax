@@ -907,6 +907,7 @@ describe("cached reads", () => {
       const off = client.ranges.watch(rng.key).onChange(handler);
       try {
         await client.ranges.retrieve(rng.key);
+        await waitForStreamLive(client.connection);
         const renamed = `qry-renamed-${id.create()}`;
         await remote.ranges.rename(rng.key, renamed);
         await expect
@@ -927,6 +928,7 @@ describe("cached reads", () => {
       const off = client.ranges.watch(rng.key).onChange((r) => results.push(r));
       try {
         await client.ranges.retrieve(rng.key);
+        await waitForStreamLive(client.connection);
         await remote.ranges.delete(rng.key);
         await expect
           .poll(() => query.Deleted.matches(client.ranges.watch(rng.key).getCached()))
@@ -945,6 +947,7 @@ describe("cached reads", () => {
       const off = client.ranges.watch(child.key).onChange(vi.fn());
       try {
         await client.ranges.retrieve(child.key);
+        await waitForStreamLive(client.connection);
         await remote.ranges.delete(parent.key);
         await expect
           .poll(() => query.Deleted.matches(client.ranges.watch(child.key).getCached()))
@@ -958,6 +961,7 @@ describe("cached reads", () => {
       const rng = await createRange();
       const off = client.ranges.watch(rng.key).onChange(() => {});
       await client.ranges.retrieve(rng.key);
+      await waitForStreamLive(client.connection);
       await remote.ranges.delete(rng.key);
       await expect
         .poll(() => query.Deleted.matches(client.ranges.watch(rng.key).getCached()))
@@ -988,6 +992,7 @@ describe("cached reads", () => {
       const off = client.ranges.watch(rng.key).onChange(vi.fn());
       try {
         await client.ranges.retrieve(rng.key);
+        await waitForStreamLive(client.connection);
         await remote.ranges.editLabels(rng.key, { added: [lbl.key] });
         await expect
           .poll(() => {
@@ -1012,6 +1017,7 @@ describe("cached reads", () => {
       const off = client.ranges.watch(rng.key).onChange(vi.fn());
       try {
         await client.ranges.retrieve(rng.key);
+        await waitForStreamLive(client.connection);
         await remote.labels.delete(deleted.key);
         await expect
           .poll(() => {
@@ -1034,6 +1040,7 @@ describe("cached reads", () => {
       try {
         const children = await list.retrieve();
         expect(children.records.map((c) => c.key)).toContain(child.key);
+        await waitForStreamLive(client.connection);
         const second = await createRange(remote, { parent: parent.key });
         await expect
           .poll(() => list.getCached()?.records.some((c) => c.key === second.key))
@@ -1110,6 +1117,7 @@ describe("cached reads", () => {
         expect((await client.ranges.parent.retrieve(child.key))?.key).toEqual(
           first.key,
         );
+        await waitForStreamLive(client.connection);
         await client.ranges.dispatch(
           child.key,
           ranger.set({ path: ["parent"], value: second.key }),
@@ -1131,6 +1139,7 @@ describe("cached reads", () => {
       const off = client.ranges.parent.watch(child.key).onChange(vi.fn());
       try {
         await client.ranges.parent.retrieve(child.key);
+        await waitForStreamLive(client.connection);
         const name = `renamed-${id.create()}`;
         await client.ranges.rename(parent.key, name);
         await expect
@@ -1159,6 +1168,7 @@ describe("cached reads", () => {
       try {
         const initial = await list.retrieve();
         expect(initial.records.map((r) => r.key)).toEqual([labeled.key]);
+        await waitForStreamLive(client.connection);
         const late = await createRange();
         await client.ranges.editLabels(late.key, { added: [lbl.key] });
         await expect
@@ -1183,6 +1193,7 @@ describe("cached reads", () => {
       try {
         const pairs = await client.ranges.kv.retrieve(rng.key);
         expect(pairs).toEqual([{ range: rng.key, key: "foo", value: "bar" }]);
+        await waitForStreamLive(client.connection);
         const remoteRng = await remote.ranges.retrieve(rng.key);
         await remoteRng.kv.create("baz", "qux");
         await expect
@@ -1213,6 +1224,7 @@ describe("cached reads", () => {
       try {
         const pairs = await client.ranges.kv.retrieve(rng.key);
         expect(pairs).toEqual([{ range: rng.key, key: "a<--->b", value: "c" }]);
+        await waitForStreamLive(client.connection);
         const remoteRng = await remote.ranges.retrieve(rng.key);
         await remoteRng.kv.delete("a<--->b");
         await expect
@@ -1238,6 +1250,7 @@ describe("store", () => {
         return query.isLive(cached) ? cached.name : undefined;
       })
       .toEqual(range.name);
+    await waitForStreamLive(client.connection);
     await client.ranges.delete(range.key);
     await expect
       .poll(() => query.Deleted.matches(client.ranges.watch(range.key).getCached()))
@@ -1356,6 +1369,7 @@ describe("dispatch", () => {
   it("applies another client's dispatch to a cached range", async () => {
     const rng = await createRange();
     await remote.ranges.retrieve(rng.key);
+    await waitForStreamLive(remote.connection);
     await client.ranges.dispatch(rng.key, rename("Cold flow"));
     await expect
       .poll(() => {
@@ -1366,6 +1380,7 @@ describe("dispatch", () => {
   });
 
   it("ingests a range that another client creates", async () => {
+    await waitForStreamLive(client.connection);
     const rng = await createRange(remote);
     await expect
       .poll(() => {

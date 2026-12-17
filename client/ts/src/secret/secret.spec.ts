@@ -837,6 +837,7 @@ describe("Secret", () => {
         if (w != null) seen.push(w.records.map((s) => s.name));
       });
       try {
+        await waitForStreamLive(client.connection);
         await createTestClient().secrets.create({
           name: `${prefix} watched`,
           source: "stored",
