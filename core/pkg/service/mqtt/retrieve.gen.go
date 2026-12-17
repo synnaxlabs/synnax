@@ -662,7 +662,7 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, *EdgeConfig] {
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *EdgeConfig, channel.Key]{
-			Name:     "tags.command_channel",
+			Name:     "tags.command.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
@@ -670,34 +670,44 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, *EdgeConfig] {
 			Targets: func(e *EdgeConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Tags {
-					if v1.CommandChannel != 0 {
+					switch v2 := v1.Command.Variant.(type) {
+					case ChannelEdgeCommand:
 						if targets == nil {
 							targets = make([]channel.Key, 0, len(e.Tags))
 						}
-						targets = append(targets, v1.CommandChannel)
+						targets = append(targets, v2.Channel)
 					}
 				}
 				return targets
 			},
 			Locate: func(e *EdgeConfig, t channel.Key) []string {
-				for i4, v5 := range e.Tags {
-					if v5.CommandChannel == t {
-						return []string{"tags", strconv.Itoa(i4), "command_channel"}
+				for i7, v8 := range e.Tags {
+					switch v9 := v8.Command.Variant.(type) {
+					case ChannelEdgeCommand:
+						if v9.Channel == t {
+							return []string{"tags", strconv.Itoa(i7), "command", "channel"}
+						}
 					}
 				}
 				return nil
 			},
 			Detach: func(e *EdgeConfig, t channel.Key) {
-				for i2 := range e.Tags {
-					if e.Tags[i2].CommandChannel == t {
-						e.Tags[i2].CommandChannel = 0
+				for i3 := range e.Tags {
+					switch v4 := e.Tags[i3].Command.Variant.(type) {
+					case ChannelEdgeCommand:
+						if v4.Channel == t {
+							e.Tags[i3].Command.Variant = NoneEdgeCommand{}
+						}
 					}
 				}
 			},
 			Drop: func(e *EdgeConfig, t channel.Key) {
-				e.Tags = slices.DeleteFunc(e.Tags, func(v6 EdgeTag) bool {
-					if v6.CommandChannel == t {
-						return true
+				e.Tags = slices.DeleteFunc(e.Tags, func(v10 EdgeTag) bool {
+					switch v11 := v10.Command.Variant.(type) {
+					case ChannelEdgeCommand:
+						if v11.Channel == t {
+							return true
+						}
 					}
 					return false
 				})
@@ -708,9 +718,13 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, *EdgeConfig] {
 				e *EdgeConfig,
 				to map[channel.Key]channel.Key,
 			) error {
-				for i3 := range e.Tags {
-					if t, ok := to[e.Tags[i3].CommandChannel]; ok {
-						e.Tags[i3].CommandChannel = t
+				for i5 := range e.Tags {
+					switch v6 := e.Tags[i5].Command.Variant.(type) {
+					case ChannelEdgeCommand:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Tags[i5].Command.Variant = v6
 					}
 				}
 				return nil
