@@ -1032,10 +1032,10 @@ func processField(
 	}
 
 	// The Core mints a key, so a client sends its zero value on create. An optional
-	// field is never required.
+	// field is never required, but a non_nil rule checks it when present.
 	_, isKey := field.Domains["key"]
 	rules := validation.FieldRules(field, table)
-	nonNilUUID := rules.Required && !isKey && !field.Optional &&
+	nonNilUUID := (rules.NonNil || (rules.Required && !isKey && !field.Optional)) &&
 		resolution.PrimitiveBase(field.Type, table) == "uuid"
 	var fieldConstraints []string
 	fd.PyType, fieldConstraints = checkedType(
@@ -1918,7 +1918,8 @@ func boundedArgToPython(
 	data *templateData,
 ) string {
 	rules := validation.TypeRules(validation.TypeChain(typeRef, table))
-	nonNilUUID := rules.Required && resolution.PrimitiveBase(typeRef, table) == "uuid"
+	nonNilUUID := (rules.Required || rules.NonNil) &&
+		resolution.PrimitiveBase(typeRef, table) == "uuid"
 	pyType, constraints := checkedType(
 		typeRef, rules, nil, true, nonNilUUID, table, data,
 	)

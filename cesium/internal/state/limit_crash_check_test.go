@@ -147,7 +147,11 @@ var _ = Describe("Check: a Reserve at each crash point", func() {
 						DataSurvivalRate:  0.5,
 					})))
 				}
+				// The state stops after the log, so the entries that the log writes as
+				// it stops reach the state.
+				logDone := make(chan struct{})
 				cfg := config(&appended{})
+				cfg.After = logDone
 				cfg.Append = func(e *log.Entry) { l.Append(e) }
 				cfg.Executor, cfg.OnHead = goExe, func(uint64, *state.Snapshot) {}
 				st := MustSucceed(state.Open(cfg, head(1, 1)))
@@ -171,8 +175,11 @@ var _ = Describe("Check: a Reserve at each crash point", func() {
 				}))
 				ctx, cancel := context.WithCancel(context.Background())
 				var wg sync.WaitGroup
-				wg.Go(func() { errs.add(errors.Skip(st.Run(ctx), context.Canceled)) })
-				wg.Go(func() { errs.add(errors.Skip(l.Run(ctx), context.Canceled)) })
+				wg.Go(func() { errs.add(st.Run(ctx)) })
+				wg.Go(func() {
+					errs.add(l.Run(ctx))
+					close(logDone)
+				})
 				// 40 identities cross the first Reserve block of 16 and the next of
 				// 1,024.
 				keys := make([]state.WriterKey, 40)
@@ -191,8 +198,6 @@ var _ = Describe("Check: a Reserve at each crash point", func() {
 					MustSucceed(l.Append(&e).Wait())
 				}
 				Expect(w.Close()).To(Succeed())
-				Expect(l.Close()).To(Succeed())
-				Expect(st.Close()).To(Succeed())
 				cancel()
 				wg.Wait()
 				Expect(errs.err()).To(Succeed())

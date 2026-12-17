@@ -161,8 +161,11 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),
   );
   const ends = joined.values("ends");
+  const fitted = Schematic.useFittedCoils();
   const scalable = [...configs].flatMap(([key, base]) =>
-    "scale" in base ? [{ key, base }] : [],
+    "scale" in base && Schematic.takesStyle(base, "scale", fitted.has(key))
+      ? [{ key, base }]
+      : [],
   );
   const scale = MultiEdit.common(scalable.map(({ base }) => base.scale));
   const handleScale = (percent: number): void => {
@@ -248,7 +251,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
         >
           <Input.Item label="Scale" align="start" padHelpText={false}>
             <Input.Numeric
-              bounds={Schematic.Node.Form.scaleBounds(configs.values())}
+              bounds={Schematic.Node.Form.scaleBounds(scalable.map(({ base }) => base))}
               endContent="%"
               value={scale == null ? undefined : Math.round(scale * 100)}
               placeholder="Mixed"

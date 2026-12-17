@@ -34,6 +34,15 @@ var _ = Describe("Parse", func() {
 		Expect(validation.IsEmpty(rules)).To(BeFalse())
 	})
 
+	It("should parse non_nil expression", func() {
+		domain := resolution.Domain{
+			Expressions: []resolution.Expression{{Name: "non_nil"}},
+		}
+		rules := validation.Parse(domain)
+		Expect(rules.NonNil).To(BeTrue())
+		Expect(validation.IsEmpty(rules)).To(BeFalse())
+	})
+
 	It("should parse skip expression", func() {
 		domain := resolution.Domain{
 			Expressions: []resolution.Expression{{Name: "skip"}},
@@ -638,6 +647,13 @@ var _ = Describe("Merge", func() {
 		Expect(validation.Merge(parse("finite"), &validation.Rules{}).Finite).
 			To(BeTrue())
 		Expect(validation.Merge(&validation.Rules{}, parse("finite")).Finite).
+			To(BeTrue())
+	})
+
+	It("should keep non_nil from either side", func() {
+		Expect(validation.Merge(parse("non_nil"), &validation.Rules{}).NonNil).
+			To(BeTrue())
+		Expect(validation.Merge(&validation.Rules{}, parse("non_nil")).NonNil).
 			To(BeTrue())
 	})
 

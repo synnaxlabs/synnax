@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_, user as user_
+from synnax.group import member as group_member
 from synnax.panel import actions_gen
 from synnax.panel.types_gen import (
     Cursor,
@@ -89,6 +90,15 @@ class Client:
         self._client.send(
             "/panel/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves panels into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the panels into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/panel/dispatch", keys, group)
 
     def rename(self, key: Key, name: str) -> None:
         """Rename a panel.

@@ -10,10 +10,15 @@
 import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
-import { type Box, type KindName, sized } from "@/schematic/node/agitators/drawing";
+import {
+  type Box,
+  hasBladeHeight,
+  type KindName,
+  sized,
+} from "@/schematic/node/agitators/drawing";
 import type { Names } from "@/schematic/node/builtins";
 import type { Custom } from "@/schematic/node/common/custom";
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 
 /** Kept is a kind, the width and height of the box it keeps in the units of built-in
  * drawings, and where its handle sits in the box, as a share of its size. */
@@ -52,8 +57,7 @@ const NEW = {
   side_entry_agitator: ["side", 87, 87, 0.02, 0.5],
 } as const satisfies Record<string, Kept>;
 
-const px = (units: number): number =>
-  Math.round(units * Primitive.BASE_SCALE * 100) / 100;
+const { px } = Sketch;
 
 /** boxOf returns the box that an agitator or a mixer of kind keeps, in pixels. */
 const boxOf = ([, width, height, x, y]: Kept): Box => ({
@@ -61,10 +65,14 @@ const boxOf = ([, width, height, x, y]: Kept): Box => ({
   at: { x, y },
 });
 
+const KEPT = { ...OLD, ...NEW };
+
 /** SIZED maps the name of each agitator and mixer to how it draws for the width of its
  * pipe, inside the box it keeps. */
-export const SIZED: Record<keyof typeof OLD | keyof typeof NEW, Custom.Sized> =
-  record.map({ ...OLD, ...NEW }, (kept: Kept) => sized(kept[0], boxOf(kept)));
+export const SIZED: Record<keyof typeof KEPT, Custom.Sized> = record.map(
+  KEPT,
+  (kept: Kept) => sized(kept[0], boxOf(kept)),
+);
 
 /** BUILTINS maps the name of each agitator and mixer to its spec, drawn for a pipe of
  * the default width. */
@@ -77,6 +85,10 @@ export const BUILTINS: Record<keyof typeof SIZED, schematic.symbol.Spec> = recor
  * draws the flange it stands on, so a pipe draws no ends where it meets it. */
 export const MOUNTED: ReadonlySet<string> = new Set(
   Object.keys(BUILTINS).filter((name) => name !== "rotary_mixer"),
+);
+
+export const HAS_BLADE_HEIGHT: ReadonlySet<string> = new Set(
+  record.keys(KEPT).filter((name) => hasBladeHeight(KEPT[name][0])),
 );
 
 /** NAMES maps the name of each agitator and mixer to its names. */

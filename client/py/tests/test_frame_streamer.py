@@ -12,8 +12,8 @@ import json
 import logging
 import threading
 import time
-from collections.abc import AsyncGenerator, Iterator, Mapping
-from contextlib import AbstractContextManager, asynccontextmanager, suppress
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 from unittest.mock import Mock
 
@@ -25,7 +25,6 @@ from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 import synnax as sy
-from alamos import NOOP
 from freighter import (
     EOF,
     URL,
@@ -40,13 +39,11 @@ from synnax.channel.retrieve import Retriever
 from synnax.framer.adapter import ReadFrameAdapter
 from synnax.framer.client import Client as FramerClient
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR
-from synnax.framer.deleter import Deleter
 from synnax.framer.streamer import AsyncStreamer
 from tests.channel import assert_eventually_channels_are_found
-from tests.loop import LoopResponse
+from tests.framer import FakeUnaryClient, SlowUnaryClient, framer_client
 from x.codec import Codec, JSONCodec
 from x.exceptions import Registry
-from x.fs import FilePath
 
 # Seconds to wait for a written sample to come back through the streamer.
 READ_TIMEOUT = 5
@@ -452,21 +449,17 @@ class TestAsyncStreamer:
     ) -> None:
         """Should read every frame in order while reads time out between them."""
         read: list[float] = []
-        timeouts = 0
         with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
             async with await client.open_async_streamer(virtual_channel.key) as s:
-                assert await s.read(timeout=0.1) is None
                 async with asyncio.timeout(READ_TIMEOUT):
                     for sample in SAMPLES:
+                        assert await s.read(timeout=0.0001) is None
                         w.write({virtual_channel.key: [sample]})
                         while len(read) == 0 or read[-1] != sample:
                             frame = await s.read(timeout=0.0001)
-                            if frame is None:
-                                timeouts += 1
-                            else:
+                            if frame is not None:
                                 read.extend(frame[virtual_channel.key].to_numpy())
         assert read == SAMPLES
-        assert timeouts > 0
 
     @pytest.mark.asyncio
     async def test_update_channels(
@@ -610,44 +603,6 @@ class _FakeStreamClient:
         return _FakeStream(res_t, self._responses, self.sent)
 
 
-class _FakeUnaryClient:
-    def use(self, *middleware: Middleware) -> None:
-        pass
-
-    def send[Q: BaseModel, R: BaseModel](
-        self,
-        target: str,
-        req: Q,
-        res_t: type[R],
-        *,
-        params: dict[str, str] | None = None,
-    ) -> R:
-        raise NotImplementedError
-
-
-class _SlowUnaryClient:
-    """Waits for the event loop to answer before returning a channel."""
-
-    def __init__(self) -> None:
-        self.response = LoopResponse()
-
-    def use(self, *middleware: Middleware) -> None:
-        pass
-
-    def send[Q: BaseModel, R: BaseModel](
-        self,
-        target: str,
-        req: Q,
-        res_t: type[R],
-        *,
-        params: dict[str, str] | None = None,
-    ) -> R:
-        self.response.request_and_wait()
-        return res_t.model_validate(
-            {"channels": [{"key": 1, "name": "slow", "data_type": "float64"}]}
-        )
-
-
 class _BlockedUnaryClient:
     """Answers a channel retrieve with the channels of its keys. A retrieve of channel 1
     sets started, then waits for release.
@@ -681,43 +636,13 @@ class _BlockedUnaryClient:
         )
 
 
-class _FakeFileTransport:
-    def use(self, *middleware: Middleware) -> None:
-        pass
-
-    def upload[R: BaseModel](
-        self,
-        target: str,
-        req: FilePath,
-        res_t: type[R],
-        *,
-        params: Mapping[str, object] | None = None,
-        content_type: str | None = None,
-    ) -> R:
-        raise NotImplementedError
-
-    def download(self, target: str, req: BaseModel, *, dest: FilePath) -> None:
-        raise NotImplementedError
-
-    def stream(
-        self, target: str, req: BaseModel, *, accept: str
-    ) -> AbstractContextManager[Iterator[bytes]]:
-        raise NotImplementedError
-
-
 def _fake_framer_client(
     responses: list[dict[str, Any]], unary: UnaryClient | None = None
 ) -> FramerClient:
-    unary = unary or _FakeUnaryClient()
-    retriever = Retriever(client=unary)
-    return FramerClient(
+    return framer_client(
         stream_client=_FakeStreamClient(responses),
         async_client=_FakeAsyncStreamClient(responses),
-        unary_client=unary,
-        file_transport=_FakeFileTransport(),
-        retriever=retriever,
-        deleter=Deleter(client=unary, instrumentation=NOOP),
-        registry=Registry(),
+        unary=unary or FakeUnaryClient(),
     )
 
 
@@ -728,10 +653,10 @@ class TestAsyncStreamerOpen:
     async def test_slow_channel_retrieve(self) -> None:
         """Should keep the event loop running while the channel retrieve waits."""
         empty: dict[str, Any] = {"frame": {"keys": [], "series": []}}
-        unary = _SlowUnaryClient()
+        unary = SlowUnaryClient()
         client = _fake_framer_client([empty], unary)
         await client.open_async_streamer(1)
-        assert unary.response.received
+        assert unary.answers == [True]
 
     @pytest.mark.asyncio
     async def test_canceled_open(self) -> None:
@@ -761,7 +686,7 @@ class TestAsyncStreamerOptions:
         client = _FakeAsyncStreamClient(responses)
         s = AsyncStreamer(
             client=client,
-            adapter=ReadFrameAdapter(Retriever(client=unary or _SlowUnaryClient())),
+            adapter=ReadFrameAdapter(Retriever(client=unary or SlowUnaryClient())),
             downsample_factor=2,
             throttle_rate=5,
             exclude_groups=[3],
@@ -789,10 +714,10 @@ class TestAsyncStreamerOptions:
     async def test_update_channels(self) -> None:
         """Should send the new channels with the same options, and keep the event loop
         running while the channel retrieve waits."""
-        unary = _SlowUnaryClient()
+        unary = SlowUnaryClient()
         s, client = await self._open([_EMPTY], unary)
         await s.update_channels(1)
-        assert unary.response.received
+        assert unary.answers == [True]
         opened, updated = (r.model_dump() for r in client.sent)
         assert updated == {**opened, "keys": [1], "missed_requested": False}
 
@@ -915,7 +840,7 @@ async def _serve_streamer(
                 registry=Registry(),
                 base_url=URL(host="127.0.0.1", port=port),
             ),
-            adapter=ReadFrameAdapter(Retriever(client=_FakeUnaryClient())),
+            adapter=ReadFrameAdapter(Retriever(client=FakeUnaryClient())),
             downsample_factor=1,
         )
         if not hang:
@@ -1047,7 +972,7 @@ class TestStreamerMissed:
         client = _FakeStreamClient([empty, {**empty, "missed": True}, empty])
         s = sy.Streamer(
             client=client,
-            adapter=ReadFrameAdapter(Retriever(client=_FakeUnaryClient())),
+            adapter=ReadFrameAdapter(Retriever(client=FakeUnaryClient())),
             on_missed=on_missed,
         )
         assert client.sent[0].model_dump()["missed_requested"] is True
@@ -1064,7 +989,7 @@ class TestStreamerMissed:
         empty: dict[str, Any] = {"frame": {"keys": [], "series": []}}
         s = sy.Streamer(
             client=_FakeStreamClient([empty, {**empty, "missed": True}, empty]),
-            adapter=ReadFrameAdapter(Retriever(client=_FakeUnaryClient())),
+            adapter=ReadFrameAdapter(Retriever(client=FakeUnaryClient())),
         )
         with caplog.at_level(logging.WARNING):
             assert s.read(timeout=1) is not None
@@ -1082,7 +1007,7 @@ class TestStreamerMissed:
 
         s = AsyncStreamer(
             client=_FakeAsyncStreamClient([empty, {**empty, "missed": True}, empty]),
-            adapter=ReadFrameAdapter(Retriever(client=_FakeUnaryClient())),
+            adapter=ReadFrameAdapter(Retriever(client=FakeUnaryClient())),
             downsample_factor=1,
             on_missed=on_missed,
         )

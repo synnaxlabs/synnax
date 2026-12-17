@@ -47,7 +47,7 @@ var _ = Describe("Log refusal check", func() {
 		go func() { ran <- l.Run(ctx) }()
 		return l, func() {
 			GinkgoHelper()
-			Expect(l.Close()).To(Succeed())
+			cancel()
 			Eventually(ran).Should(Receive(BeNil()))
 		}
 	}

@@ -32,6 +32,7 @@ import type { EditorExtension } from "@/code/language";
 import { type Monaco, useLanguage, useMonaco, useRetry } from "@/code/Provider";
 import { text } from "@/code/text";
 import { useTheme } from "@/code/theme";
+import { useDropChannels } from "@/code/useDropChannels";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 
@@ -680,6 +681,7 @@ const EditorInternal = ({
     onSemanticTokensChange,
   });
   useImperativeHandle(ref, () => handle, [handle]);
+  const dropProps = useDropChannels(editorRef);
 
   const createMenuAction = (key: string) => () => {
     const editor = editorRef.current;
@@ -762,6 +764,7 @@ const EditorInternal = ({
       grow
       background={background}
       {...rest}
+      {...dropProps}
       className={CSS.cls(className, CSS.B("editor"))}
     >
       <Shortcut.Area active={hasFocus}>

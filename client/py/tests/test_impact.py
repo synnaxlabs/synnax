@@ -198,24 +198,20 @@ class TestImpact:
             data_type=sy.DataType.FLOAT32,
             virtual=True,
         )
-        calc = client.channels.create(
-            sy.Channel(
-                name=f"test_{random_name()}",
-                data_type=sy.DataType.FLOAT32,
-                expression=f"return {source.name} * 2",
-            )
+        calc = client.calculations.create(
+            name=f"test_{random_name()}",
+            expression=f"return {source.name} * 2",
         )
-        record = client.calculations.retrieve(output=calc.key, one=True)
         name = f"test_{random_name()}"
         change = sy.impact.rename_channel(source.key, name)
         planned = client.impact.plan(change)
         assert [(e.record, e.effect, e.choices, e.notes) for e in planned.entries] == [
-            (calculation.resource_id(record.key), "update_text", [], [])
+            (calculation.resource_id(calc.key), "update_text", [], [])
         ]
         client.impact.apply(change, token=planned.token)
 
         def edited() -> None:
-            assert client.channels.retrieve(calc.key).expression == (
+            assert client.calculations.retrieve(key=calc.key).expression == (
                 f"return {name} * 2"
             )
 
