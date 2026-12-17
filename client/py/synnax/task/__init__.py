@@ -23,6 +23,7 @@ from synnax.task.actions_gen import (
 from synnax.task.client import (
     Client,
     JSONConfigMixin,
+    NewCommand,
     Protocol,
     StarterStopperMixin,
     Task,
@@ -67,6 +68,7 @@ __all__ = [
     "LinearScale",
     "MapScale",
     "MovePayload",
+    "NewCommand",
     "NoneScale",
     "Order",
     "Payload",
