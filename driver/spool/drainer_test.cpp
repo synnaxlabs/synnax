@@ -111,6 +111,69 @@ protected:
         ASSERT_NIL(writer->close());
     }
 
+    /// @brief a frame to spool, with the channels that the authority filter dropped
+    /// from it.
+    struct Spooled {
+        x::telem::Frame frame;
+        std::vector<std::uint32_t> dropped;
+
+        Spooled(x::telem::Frame frame, std::vector<std::uint32_t> dropped):
+            frame(std::move(frame)), dropped(std::move(dropped)) {}
+
+        Spooled(const Spooled &other):
+            frame(other.frame.shallow_copy()), dropped(other.dropped) {}
+    };
+
+    /// @brief writes the frames to one closed segment of header.
+    void write_spooled(const Header &header, const std::vector<Spooled> &frames) const {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (const auto &[frame, dropped]: frames)
+            ASSERT_NIL(writer->write(frame, dropped));
+        ASSERT_NIL(writer->close());
+    }
+
+    /// @returns a frame with t on index and value on data, or only the channels of
+    /// keys when it is not empty.
+    static x::telem::Frame pair_at(
+        const synnax::channel::Channel &index,
+        const synnax::channel::Channel &data,
+        const x::telem::Timestamp t,
+        const float value,
+        const std::vector<std::uint32_t> &keys = {}
+    ) {
+        const auto has = [&](const std::uint32_t key) {
+            return keys.empty() || std::ranges::find(keys, key) != keys.end();
+        };
+        x::telem::Frame fr;
+        if (has(index.key)) fr.emplace(index.key, x::telem::Series(t));
+        if (has(data.key)) fr.emplace(data.key, x::telem::Series(value));
+        return fr;
+    }
+
+    /// @returns the values of the float channel ch that the Core stored in bounds.
+    [[nodiscard]] std::vector<float> stored(
+        const synnax::channel::Channel &ch,
+        const x::telem::TimeRange &bounds
+    ) const {
+        std::vector<float> values;
+        auto iter = ASSERT_NIL_P(
+            this->client->telem.open_iterator({.channels = {ch.key}, .bounds = bounds})
+        );
+        auto ok = ASSERT_NIL_P(iter.seek_ge(bounds.start));
+        while (ok) {
+            ok = ASSERT_NIL_P(iter.next());
+            for (std::size_t i = 0; i < iter.value.size(); i++) {
+                // The iterator also reads the index of ch.
+                if (iter.value.channels->at(i) != ch.key) continue;
+                const auto &series = iter.value.series->at(i);
+                for (std::size_t j = 0; j < series.size(); j++)
+                    values.push_back(series.at<float>(static_cast<int>(j)));
+            }
+        }
+        EXPECT_NIL(iter.close());
+        return values;
+    }
+
     /// @brief stores one frame at t in the Core through a live writer.
     void store(const x::telem::Timestamp t) const {
         auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
@@ -760,6 +823,162 @@ TEST_F(DrainerTest, CountsNoDeletedSamplesBeforeTheirReadOffsetMoves) {
     // come again.
     ASSERT_EQ(drainer->lost().frames, times.size());
     ASSERT_EQ(drainer->lost().deleted_samples, 0);
+}
+
+/// @brief it should close its writer and open one on the channels that the
+/// authority filter kept when the dropped channels of a frame change.
+TEST_F(DrainerTest, OpensOnTheKeptChannelsWhenTheDroppedChannelsChange) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    std::vector<Spooled> frames;
+    for (int i = 0; i < 6; i++) {
+        const auto t = start + i * x::telem::SECOND;
+        const auto value = static_cast<float>(i);
+        if (i == 2 || i == 3)
+            frames.emplace_back(
+                pair_at(this->index, this->data, t, value, {this->index.key}),
+                std::vector{this->data.key}
+            );
+        else
+            frames.emplace_back(
+                pair_at(this->index, this->data, t, value),
+                std::vector<std::uint32_t>{}
+            );
+    }
+    this->write_spooled(this->header(this->cluster), frames);
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost(), Losses{});
+    ASSERT_EQ(
+        this->stored(this->data, {start, start + 10 * x::telem::SECOND}),
+        (std::vector<float>{0, 1, 4, 5})
+    );
+}
+
+/// @brief it should send the frames before a change of the dropped channels when the
+/// next frame waits for an earlier forwarder, and go on with the new channels after.
+TEST_F(DrainerTest, SendsTheFramesBeforeAChangeThatWaitsForAForwarder) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    this->write_spooled(
+        this->header(this->cluster),
+        {
+            {pair_at(this->index, this->data, at(0), 0), {}},
+            {pair_at(this->index, this->data, at(2), 2, {this->index.key}),
+             {this->data.key}},
+        }
+    );
+    auto &order = this->spool->order();
+    const auto forwarder = order.owner();
+    order.mark_segment(1000, forwarder, this->data.key, at(1));
+    order.set_waiting(forwarder, at(1));
+    const auto drainer = this->drainer();
+    const x::telem::TimeRange bounds{s, at(10)};
+    ASSERT_EVENTUALLY_EQ(this->stored(this->data, bounds).size(), 1);
+    ASSERT_EQ(this->spool->segments().size(), 1);
+    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
+        absolute_writer_config({this->index.key, this->data.key}, at(1))
+    ));
+    ASSERT_NIL(writer.write(pair_at(this->index, this->data, at(1), 1)));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    order.set_done(forwarder);
+    order.remove_segment(1000);
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost(), Losses{});
+    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 1}));
+}
+
+/// @brief it should drop and count the samples of a channel whose index the authority
+/// filter dropped, so it never writes a channel without its index.
+TEST_F(DrainerTest, DropsTheChannelsOfADroppedIndex) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    auto reported = std::make_shared<std::atomic<std::uint64_t>>(0);
+    this->write_spooled(
+        this->header(this->cluster),
+        {
+            {pair_at(this->index, this->data, start, 0), {}},
+            {pair_at(
+                 this->index,
+                 this->data,
+                 start + x::telem::SECOND,
+                 1,
+                 {this->data.key}
+             ),
+             {this->index.key}},
+            {pair_at(this->index, this->data, start + 2 * x::telem::SECOND, 2), {}},
+        }
+    );
+    Drainer drainer({
+        .spool = this->spool,
+        .client = this->client,
+        .cluster = this->cluster,
+        .poll_interval = x::telem::MILLISECOND * 5,
+        .on_loss = [reported](const Losses &lost, const std::vector<BadSegment> &) {
+            reported->store(lost.uncontrolled_samples);
+        },
+    });
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer.lost(), Losses{.uncontrolled_samples = 1});
+    ASSERT_EVENTUALLY_EQ(reported->load(), 1);
+    ASSERT_EQ(
+        this->stored(this->data, {start, start + 10 * x::telem::SECOND}),
+        (std::vector<float>{0, 2})
+    );
+}
+
+/// @brief it should send the groups of a frame whose index the authority filter kept
+/// while it drops the channels of a dropped index, also when it sends the frames one
+/// at a time after the Core refuses their commit.
+TEST_F(DrainerTest, SendsTheOtherGroupsOfAFrameWithADroppedIndex) {
+    const auto [index2, data2] = create_indexed_pair(*this->client);
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    Header header = this->header(this->cluster);
+    header.channels.insert(header.channels.end(), {index2.key, data2.key});
+    header.indexes.insert(header.indexes.end(), {index2.key, index2.key});
+    header.data_types.insert(
+        header.data_types.end(),
+        {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T}
+    );
+    const auto at = [&](const int i, const std::vector<std::uint32_t> &keys = {}) {
+        const auto t = start + i * x::telem::SECOND;
+        auto fr = pair_at(this->index, this->data, t, static_cast<float>(i), keys);
+        for (auto [key, series]:
+             pair_at(index2, data2, t, static_cast<float>(10 + i), keys))
+            fr.emplace(key, series.shallow_copy());
+        return fr;
+    };
+    const std::vector<std::uint32_t> drops_index = {this->index.key};
+    const std::vector<std::uint32_t> without_index = {
+        this->data.key,
+        index2.key,
+        data2.key
+    };
+    this->write_spooled(
+        header,
+        {
+            {at(0), {}},
+            {at(1, without_index), drops_index},
+            {at(2, {this->data.key}), drops_index},
+            {at(3, without_index), drops_index},
+        }
+    );
+    // The Core refuses the commit of the frames at 1 to 3 for the overlap at 3.
+    {
+        const auto t = start + 3 * x::telem::SECOND;
+        auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
+            absolute_writer_config({index2.key, data2.key}, t)
+        ));
+        ASSERT_NIL(writer.write(pair_at(index2, data2, t, 99)));
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+    }
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    // The frame at 3 counts only in frames.
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1, .uncontrolled_samples = 2}));
+    const x::telem::TimeRange bounds{start, start + 10 * x::telem::SECOND};
+    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0}));
+    ASSERT_EQ(this->stored(data2, bounds), (std::vector<float>{10, 11, 99}));
 }
 
 /// @brief it should drop and count a frame that the Core rejects as not valid.

@@ -232,11 +232,34 @@ std::size_t series_size(const x::telem::Series &series) {
     return size;
 }
 
-std::pair<std::string, x::errors::Error>
-encode_frame(const x::telem::Frame &frame, const Types &types) {
+std::pair<std::string, x::errors::Error> encode_frame(
+    const x::telem::Frame &frame,
+    const std::vector<std::uint32_t> &dropped,
+    const Types &types
+) {
     const auto n = frame.channels == nullptr ? 0 : frame.channels->size();
     std::size_t keys_size = 0;
+    std::size_t dropped_size = 0;
     std::size_t size = 0;
+    for (const auto key: dropped) {
+        if (!types.contains(key))
+            return {
+                "",
+                x::errors::Error(
+                    MISMATCH,
+                    "dropped channel " + std::to_string(key) + " is not in the header"
+                )
+            };
+        if (n > 0 && std::ranges::find(*frame.channels, key) != frame.channels->end())
+            return {
+                "",
+                x::errors::Error(
+                    MISMATCH,
+                    "dropped channel " + std::to_string(key) + " is in the frame"
+                )
+            };
+        dropped_size += varint_size(key);
+    }
     for (std::size_t i = 0; i < n; i++) {
         const auto key = frame.channels->at(i);
         const auto &series = frame.series->at(i);
@@ -263,8 +286,11 @@ encode_frame(const x::telem::Frame &frame, const Types &types) {
         size += 1 + varint_size(s_size) + s_size;
     }
     std::string out;
-    if (n == 0) return {out, x::errors::NIL};
-    out.reserve(1 + varint_size(keys_size) + keys_size + size);
+    if (n == 0 && dropped.empty()) return {out, x::errors::NIL};
+    out.reserve(
+        1 + varint_size(keys_size) + keys_size + size +
+        (dropped.empty() ? 0 : 1 + varint_size(dropped_size) + dropped_size)
+    );
     put_tag(out, 1, LEN);
     put_varint(out, keys_size);
     for (std::size_t i = 0; i < n; i++)
@@ -290,6 +316,12 @@ encode_frame(const x::telem::Frame &frame, const Types &types) {
             }
             field++;
         }
+    }
+    if (!dropped.empty()) {
+        put_tag(out, 3, LEN);
+        put_varint(out, dropped_size);
+        for (const auto key: dropped)
+            put_varint(out, key);
     }
     return {std::move(out), x::errors::NIL};
 }
@@ -393,8 +425,36 @@ bool decode_series(const std::string_view payload, WireSeries &series) {
     return true;
 }
 
-std::pair<x::telem::Frame, x::errors::Error>
-decode_frame(const std::string &payload, const Types &types) {
+/// @brief reads a repeated uint32 field, packed or not, into keys.
+bool read_keys(
+    WireReader &r,
+    const std::uint8_t type,
+    std::vector<std::uint32_t> &keys
+) {
+    std::uint64_t v = 0;
+    if (type == VARINT) {
+        if (!r.varint(v)) return false;
+        keys.push_back(static_cast<std::uint32_t>(v));
+        return true;
+    }
+    std::string_view bytes;
+    if (!r.bytes(bytes)) return false;
+    WireReader packed(bytes);
+    while (!packed.done()) {
+        if (!packed.varint(v)) return false;
+        keys.push_back(static_cast<std::uint32_t>(v));
+    }
+    return true;
+}
+
+/// @brief decodes a frame, and sets dropped to the channels that the authority filter
+/// dropped from it.
+std::pair<x::telem::Frame, x::errors::Error> decode_frame(
+    const std::string &payload,
+    const Types &types,
+    std::vector<std::uint32_t> &dropped
+) {
+    dropped.clear();
     const auto invalid = [] {
         return std::pair{
             x::telem::Frame(),
@@ -409,18 +469,9 @@ decode_frame(const std::string &payload, const Types &types) {
         if (!r.varint(tag)) return invalid();
         const auto field = tag >> 3;
         const auto type = static_cast<std::uint8_t>(tag & 7);
-        std::uint64_t v = 0;
         std::string_view bytes;
-        if (field == 1 && type == VARINT) {
-            if (!r.varint(v)) return invalid();
-            keys.push_back(static_cast<std::uint32_t>(v));
-        } else if (field == 1 && type == LEN) {
-            if (!r.bytes(bytes)) return invalid();
-            WireReader packed(bytes);
-            while (!packed.done()) {
-                if (!packed.varint(v)) return invalid();
-                keys.push_back(static_cast<std::uint32_t>(v));
-            }
+        if ((field == 1 || field == 3) && (type == VARINT || type == LEN)) {
+            if (!read_keys(r, type, field == 1 ? keys : dropped)) return invalid();
         } else if (field == 2 && type == LEN) {
             if (!r.bytes(bytes)) return invalid();
             if (!decode_series(bytes, wire.emplace_back())) return invalid();
@@ -432,6 +483,15 @@ decode_frame(const std::string &payload, const Types &types) {
             x::telem::Frame(),
             x::errors::Error(CORRUPT, "frame has a series count mismatch")
         };
+    for (const auto key: dropped)
+        if (!types.contains(key))
+            return {
+                x::telem::Frame(),
+                x::errors::Error(
+                    CORRUPT,
+                    "dropped channel " + std::to_string(key) + " is not in the header"
+                )
+            };
     x::telem::Frame frame(keys.size());
     for (std::size_t i = 0; i < keys.size(); i++) {
         const auto key = keys[i];
@@ -609,6 +669,46 @@ end_timestamp(const Header &header, const x::telem::Frame &fr) {
     return last ? last : range_end;
 }
 
+Header present(const Header &header, const std::vector<std::uint32_t> &dropped) {
+    if (dropped.empty()) return header;
+    Header out = header;
+    out.channels.clear();
+    out.indexes.clear();
+    out.data_types.clear();
+    for (std::size_t i = 0; i < header.channels.size(); i++) {
+        if (std::ranges::binary_search(dropped, header.channels[i]) ||
+            std::ranges::binary_search(dropped, header.indexes[i]))
+            continue;
+        out.channels.push_back(header.channels[i]);
+        out.indexes.push_back(header.indexes[i]);
+        out.data_types.push_back(header.data_types[i]);
+    }
+    return out;
+}
+
+std::set<std::uint32_t>
+orphans(const Header &header, const std::vector<std::uint32_t> &dropped) {
+    std::set<std::uint32_t> out;
+    for (std::size_t i = 0; i < header.channels.size(); i++)
+        if (std::ranges::binary_search(dropped, header.indexes[i]) &&
+            !std::ranges::binary_search(dropped, header.channels[i]))
+            out.insert(header.channels[i]);
+    return out;
+}
+
+std::uint64_t strip(const std::set<std::uint32_t> &orphaned, x::telem::Frame &fr) {
+    if (orphaned.empty()) return 0;
+    x::telem::Frame out(fr.size());
+    std::uint64_t removed = 0;
+    for (std::size_t i = 0; i < fr.size(); i++)
+        if (orphaned.contains(fr.channels->at(i)))
+            removed += fr.series->at(i).size();
+        else
+            out.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
+    fr = std::move(out);
+    return removed;
+}
+
 std::pair<std::uint64_t, x::errors::Error>
 disk_available(const std::filesystem::path &dir) {
 #ifdef _WIN32
@@ -711,15 +811,17 @@ std::uint64_t Writer::lost() const {
     return this->lost_frames;
 }
 
-x::errors::Error Writer::write(const x::telem::Frame &frame) {
-    const auto err = this->put(frame);
+x::errors::Error
+Writer::write(const x::telem::Frame &frame, const std::vector<std::uint32_t> &dropped) {
+    const auto err = this->put(frame, dropped);
     if (this->kept)
         if (const auto e = end_timestamp(this->header, frame))
             this->newest_end = std::max(this->newest_end.value_or(*e), *e);
     return err;
 }
 
-x::errors::Error Writer::put(const x::telem::Frame &frame) {
+x::errors::Error
+Writer::put(const x::telem::Frame &frame, const std::vector<std::uint32_t> &dropped) {
     this->kept = false;
     if (this->closed) return x::errors::Error(BASE_ERROR, "writer is closed");
     if (this->failed) {
@@ -730,7 +832,7 @@ x::errors::Error Writer::put(const x::telem::Frame &frame) {
         ++this->spool.refused_count;
         return FULL;
     }
-    auto [payload, err] = encode_frame(frame, this->types);
+    auto [payload, err] = encode_frame(frame, dropped, this->types);
     if (err) return err;
     std::uint64_t bytes = journal::RECORD_PREFIX_SIZE + payload.size();
     const bool rollover = this->size > 0 && this->size + bytes + CLOSE_RECORD_SIZE >
@@ -913,7 +1015,11 @@ std::pair<std::optional<x::telem::Frame>, x::errors::Error> Reader::read() {
         this->failed = x::errors::Error(CORRUPT, "segment has frames after its end");
         return {std::nullopt, this->failed};
     }
-    auto [frame, d_err] = decode_frame(record->payload, this->types);
+    auto [frame, d_err] = decode_frame(
+        record->payload,
+        this->types,
+        this->dropped_keys
+    );
     if (d_err) {
         this->failed = d_err;
         return {std::nullopt, d_err};
@@ -924,6 +1030,10 @@ std::pair<std::optional<x::telem::Frame>, x::errors::Error> Reader::read() {
 
 x::errors::Error Reader::commit() {
     return this->commit(this->pos);
+}
+
+const std::vector<std::uint32_t> &Reader::dropped() const {
+    return this->dropped_keys;
 }
 
 std::uint64_t Reader::offset() const {

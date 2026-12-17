@@ -292,6 +292,7 @@ TEST_F(SpoolTest, ReadsV1Segment) {
     expect_header_eq(reader->header, v1_header());
     const auto frame = ASSERT_NIL_P(reader->read());
     expect_v1_frame(frame.value());
+    EXPECT_TRUE(reader->dropped().empty());
     ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
 }
 
@@ -378,6 +379,71 @@ TEST_F(SpoolTest, RejectsFrameWithWrongDataType) {
         writer->write({1, x::telem::Series(std::vector<double>{1})}),
         MISMATCH
     );
+}
+
+/// @brief it should give back the channels that the authority filter dropped from
+/// each frame, in the dropped field of the frame record.
+TEST_F(SpoolTest, KeepsTheDroppedChannelsOfEachFrame) {
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+        ASSERT_NIL(writer->write(frame_of(1), {2}));
+        ASSERT_NIL(writer->write(frame_of(2)));
+        ASSERT_NIL(writer->close());
+    }
+    const auto records = read_records(this->dir / "0.seg");
+    pb::Frame record;
+    ASSERT_TRUE(record.ParseFromString(records[1].payload));
+    ASSERT_EQ(record.dropped_size(), 1);
+    EXPECT_EQ(record.dropped(0), 2);
+    const auto spool = this->open_spool();
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 1);
+    EXPECT_EQ(reader->dropped(), std::vector<std::uint32_t>{2});
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 2);
+    EXPECT_TRUE(reader->dropped().empty());
+}
+
+/// @brief it should reject a dropped channel that is not in the header or that is in
+/// the frame.
+TEST_F(SpoolTest, RejectsADroppedChannelThatDoesNotMatch) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    ASSERT_MATCHES(writer->write(frame_of(1), {7}), MISMATCH);
+    ASSERT_MATCHES(writer->write(frame_of(1), {1}), MISMATCH);
+    ASSERT_NIL(writer->write(frame_of(1), {2}));
+}
+
+/// @brief it should fail on a frame whose dropped channel is not in the header.
+TEST_F(SpoolTest, FailsOnFrameWithUnknownDroppedChannel) {
+    const auto path = this->write_segment();
+    pb::Frame frame;
+    frame.add_channels(1);
+    frame.add_series()->set_data(std::string(4, '\0'));
+    frame.add_dropped(9);
+    append_record(path, {.type = 2, .payload = frame.SerializeAsString()});
+    const auto spool = this->open_spool();
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
+}
+
+/// @brief it should read the dropped channels of a frame whose record does not pack
+/// them.
+TEST_F(SpoolTest, ReadsUnpackedDroppedChannels) {
+    const auto path = this->write_segment();
+    pb::Frame frame;
+    frame.add_channels(1);
+    frame.add_series()->set_data(std::string(4, '\0'));
+    auto payload = frame.SerializeAsString();
+    // Field 3 as a varint: the tag 0x18 and channel 2.
+    payload += std::string("\x18\x02", 2);
+    append_record(path, {.type = 2, .payload = payload});
+    const auto spool = this->open_spool();
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    EXPECT_EQ(reader->dropped(), std::vector<std::uint32_t>{2});
 }
 
 /// @brief it should reject a header without a data type for each channel.
