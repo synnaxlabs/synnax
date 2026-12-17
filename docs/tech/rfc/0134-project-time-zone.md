@@ -67,8 +67,8 @@ project bundle's manifest carries the zone on export and import.
 Anyone with update access to the project, the same check as a rename. Locking it during
 a run was rejected: no notion of a run in progress exists. A change reaches every open
 window through the project's change stream and shows a toast: name "Project", message
-"Time zone changed", and a description that names the new zone. Naming who changed it
-needs the user in the change stream, and stays open.
+"Time zone changed", and a description that names the new zone. Open: the description
+does not name who changed the zone, which needs the user in the change stream.
 
 ### 4.2 The migration from logs
 
@@ -166,9 +166,9 @@ before the version badge (`console/src/app/nav/bar/Top.tsx`). Its tooltip gives 
 zone name and the computer's time, and a click opens the setting.
 
 The setting is a "Time zone" item in the project's context menu, shown with update
-access. It opens a searchable list with a "None" entry. The list defaults to every
-`Intl.supportedValuesOf("timeZone")` name; putting zones of existing projects first
-stays open.
+access. It opens a searchable list with a "None" entry. Open: the list shows every
+`Intl.supportedValuesOf("timeZone")` name, and may put the zones of existing projects
+first.
 
 ### 4.10 Client changes
 
