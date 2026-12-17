@@ -14,6 +14,7 @@ import {
   DataType,
   framer,
   group,
+  PathError,
   project,
   type Synnax,
   user,
@@ -848,6 +849,11 @@ describe("queries", () => {
       expect(result.current.variant).toEqual("error");
       // The error names the path in the form, not in the request.
       expect(result.current.status.description).toMatch(/^primary: /);
+      const { status } = result.current;
+      if (status.variant !== "error") throw new Error("expected an error status");
+      const { cause } = status.details.error;
+      expect(PathError.matchExact(cause)).toBe(true);
+      expect((cause as PathError).path.slice(0, 1)).toEqual(["calculations"]);
     });
 
     it("should refuse a primary input that the expression does not read", async () => {

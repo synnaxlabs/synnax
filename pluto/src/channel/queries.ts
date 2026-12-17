@@ -397,8 +397,11 @@ const createCalculation = async (
       primary: values.primary === 0 ? undefined : values.primary,
     });
   } catch (e) {
-    if (PathError.matchExact(e) && e.path[0] === "calculations")
-      throw new PathError(e.path.slice(2), e.error);
+    if (PathError.matchExact(e) && e.path[0] === "calculations") {
+      const refused = new PathError(e.path.slice(2), e.error);
+      refused.cause = e;
+      throw refused;
+    }
     throw errors.fromUnknown(e);
   }
 };
