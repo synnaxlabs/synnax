@@ -33,6 +33,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -154,6 +155,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_read",
+			Rates:           analogReadRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.AnalogReadConfigLadder,
 			Legacy:          &legacy.AnalogRead,
@@ -163,7 +165,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ValidateEntry: func(c *AnalogReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 				config.ValidateReadSize(
 					v, c.SampleRate, c.StreamRate, lo.CountBy(c.Channels, aiEnabled),
 				)
@@ -184,6 +186,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_write",
+			Rates:           analogWriteRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.AnalogWriteConfigLadder,
 			Legacy:          &legacy.AnalogWrite,
@@ -206,6 +209,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_counter_read",
+			Rates:           counterReadRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.CounterReadConfigLadder,
 			Legacy:          &legacy.CounterRead,
@@ -215,7 +219,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ValidateEntry: func(c *CounterReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 				config.ValidateReadSize(
 					v,
 					c.SampleRate,
@@ -242,6 +246,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_read",
+			Rates:           digitalReadRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.DigitalReadConfigLadder,
 			Legacy:          &legacy.Digital,
@@ -251,7 +256,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ValidateEntry: func(c *DigitalReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
-				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 				config.ValidateReadSize(
 					v,
 					c.SampleRate,
@@ -278,6 +283,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_write",
+			Rates:           digitalWriteRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.DigitalWriteConfigLadder,
 			Legacy:          &legacy.Digital,
@@ -294,6 +300,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_scanner",
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scanner,
@@ -323,6 +330,30 @@ func (s *Service) Stores() []config.Store {
 		s.DigitalWrite,
 		s.Scanner,
 	}
+}
+
+func analogReadRates(c *AnalogReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func counterReadRates(c *CounterReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func digitalReadRates(c *DigitalReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func analogWriteRates(c *AnalogWriteConfig) []*telem.Rate {
+	return []*telem.Rate{&c.StateRate, &c.ExecutionRate}
+}
+
+func digitalWriteRates(c *DigitalWriteConfig) []*telem.Rate {
+	return []*telem.Rate{&c.StateRate, &c.ExecutionRate}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }
 
 // aiEnabled returns false when ch is disabled. Every analog input variant has a

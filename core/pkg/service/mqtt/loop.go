@@ -14,13 +14,14 @@ import (
 	"sync"
 )
 
-// loop is one connect loop of a connection, with one configuration. loops runs it, and
-// a loop that never runs ends when stop is called or loops ends. Safe for concurrent
-// use.
+// loop is one routine that loops runs on the context of Factory.Run: a connect loop of
+// a connection, an edge session, or a write of historical values. A loop that never
+// runs ends when stop is called or loops ends. Safe for concurrent use.
 type loop struct {
-	conn *connection
-	cfg  clientConfig
-	// settled closes when the first connection attempt ends, or when the loop ends.
+	// body runs the loop on a context that stop ends. It calls settle when its first
+	// connection attempt ends.
+	body func(ctx context.Context, settle func())
+	// settled closes when body calls settle, or when the loop ends.
 	settled chan struct{}
 	settle  func()
 	// done closes when the loop ends.
@@ -33,16 +34,15 @@ type loop struct {
 		ended bool
 		// stopped is true once stop is called.
 		stopped bool
-		// cancel ends the context of the connects of a started loop.
+		// cancel ends the context of the body of a started loop.
 		cancel context.CancelFunc
 	}
 }
 
-func newLoop(conn *connection, cfg clientConfig) *loop {
+func newLoop(body func(ctx context.Context, settle func())) *loop {
 	settled := make(chan struct{})
 	return &loop{
-		conn:    conn,
-		cfg:     cfg,
+		body:    body,
 		settled: settled,
 		settle:  sync.OnceFunc(func() { close(settled) }),
 		done:    make(chan struct{}),
@@ -61,9 +61,15 @@ func (lp *loop) begin() bool {
 	return true
 }
 
-// connectContext returns the context of the connects of a started loop: a child of ctx
-// that stop ends.
-func (lp *loop) connectContext(ctx context.Context) context.Context {
+// run runs the body of a started loop on a child of ctx that stop ends.
+func (lp *loop) run(ctx context.Context) {
+	defer lp.end()
+	lp.body(lp.context(ctx), lp.settle)
+}
+
+// context returns the context of the body of a started loop: a child of ctx that stop
+// ends.
+func (lp *loop) context(ctx context.Context) context.Context {
 	ctx, cancel := context.WithCancel(ctx)
 	lp.mu.Lock()
 	defer lp.mu.Unlock()
@@ -72,6 +78,13 @@ func (lp *loop) connectContext(ctx context.Context) context.Context {
 		cancel()
 	}
 	return ctx
+}
+
+// abandoned reports whether the loop ended without running.
+func (lp *loop) abandoned() bool {
+	lp.mu.Lock()
+	defer lp.mu.Unlock()
+	return lp.mu.ended && !lp.mu.started
 }
 
 // end marks a started loop ended.
@@ -103,7 +116,7 @@ func (lp *loop) finish() {
 	close(lp.done)
 }
 
-// stop ends the loop and waits until its client has left the broker.
+// stop ends the loop and waits for its body to return.
 func (lp *loop) stop() {
 	lp.mu.Lock()
 	lp.mu.stopped = true
@@ -116,8 +129,7 @@ func (lp *loop) stop() {
 	<-lp.done
 }
 
-// loops holds the connect loops of a pool that run has not started. Safe for
-// concurrent use.
+// loops holds the loops of a Factory that run has not started. Safe for concurrent use.
 type loops struct {
 	// wake tells a running run that add added a loop.
 	wake chan struct{}
@@ -177,7 +189,7 @@ func (l *loops) run(ctx context.Context) {
 	for {
 		for _, lp := range l.take() {
 			if lp.begin() {
-				wg.Go(func() { lp.conn.run(ctx, lp) })
+				wg.Go(func() { lp.run(ctx) })
 			}
 		}
 		select {

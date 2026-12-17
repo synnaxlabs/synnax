@@ -193,7 +193,9 @@ class WriteConfig(task.PersistConfig):
     """
 
     device: device_.Key | None = None
-    state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
+    state_rate: telem.Rate = Field(
+        default=telem.Rate(10), gt=0, le=1000000000, allow_inf_nan=False
+    )
     channels: list[WriteChannel] = Field(default_factory=list)
 
     @_override
