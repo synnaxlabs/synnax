@@ -85,7 +85,8 @@ public:
     std::optional<std::size_t> take() {
         const auto t = this->now();
         std::lock_guard lock(this->mu);
-        if (t - this->window_start >= x::telem::SECOND) {
+        // A wall clock that steps back starts a new window.
+        if (t < this->window_start || t - this->window_start >= x::telem::SECOND) {
             this->window_start = t;
             this->in_window = 0;
         }
@@ -111,15 +112,16 @@ public:
         return text;
     }
 
-    /// @returns the line for one write: the commands that describe() returned, the
-    /// result of the write, and each answer of the device.
+    /// @returns the line for one write: the commands that describe() returned, whether
+    /// the write sent them, the result of the write, and each answer of the device.
     [[nodiscard]] static std::string write_line(
         const std::string &commands,
+        const bool sent,
         const x::errors::Error &err,
         const Warning &warning,
         const std::vector<std::string> &answers
     ) {
-        auto line = "sent " + commands;
+        auto line = (sent ? "sent " : "did not send ") + commands;
         if (err)
             line += ": failed: " + err.message();
         else if (!warning.empty())

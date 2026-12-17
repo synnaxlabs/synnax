@@ -55,11 +55,17 @@ TEST(CommandLog, DescribeShowsSeveralCommandsOfAChannel) {
 /// device.
 TEST(CommandLog, WriteLineOfAGoodWrite) {
     EXPECT_EQ(
-        CommandLog::write_line("valve=1", x::errors::NIL, {}, {}),
+        CommandLog::write_line("valve=1", true, x::errors::NIL, {}, {}),
         "sent valve=1: ok"
     );
     EXPECT_EQ(
-        CommandLog::write_line("valve=1", x::errors::NIL, {}, {"POST /a 200 ok", "x"}),
+        CommandLog::write_line(
+            "valve=1",
+            true,
+            x::errors::NIL,
+            {},
+            {"POST /a 200 ok", "x"}
+        ),
         "sent valve=1: ok; device answered: POST /a 200 ok; x"
     );
 }
@@ -68,8 +74,17 @@ TEST(CommandLog, WriteLineOfAGoodWrite) {
 TEST(CommandLog, WriteLineOfAFailedWrite) {
     const x::errors::Error err(errors::CRITICAL_HARDWARE_ERROR, "device lost");
     EXPECT_EQ(
-        CommandLog::write_line("valve=1", err, {}, {}),
+        CommandLog::write_line("valve=1", true, err, {}, {}),
         "sent valve=1: failed: " + err.message()
+    );
+}
+
+/// @brief it should say that a write sent nothing when the sink marked it unsent.
+TEST(CommandLog, WriteLineOfAnUnsentWrite) {
+    const x::errors::Error err(errors::CRITICAL_HARDWARE_ERROR, "earlier retry failed");
+    EXPECT_EQ(
+        CommandLog::write_line("valve=1", false, err, {}, {}),
+        "did not send valve=1: failed: " + err.message()
     );
 }
 
@@ -78,6 +93,7 @@ TEST(CommandLog, WriteLineOfAWriteThatWarned) {
     EXPECT_EQ(
         CommandLog::write_line(
             "valve=1",
+            true,
             x::errors::NIL,
             {.message = "Failed to write commands", .description = "Bad node."},
             {}
@@ -100,6 +116,18 @@ TEST(CommandLog, RateLimitCountsSkippedLines) {
     now = now + x::telem::NANOSECOND;
     EXPECT_EQ(log.take(), std::optional<std::size_t>(3));
     EXPECT_EQ(log.take(), std::optional<std::size_t>(0));
+}
+
+/// @brief it should start a new window when the wall clock steps back, so that the
+/// limit does not skip each line until the clock catches up.
+TEST(CommandLog, RateLimitResetsWhenClockStepsBack) {
+    auto now = x::telem::Timestamp(x::telem::SECOND * 100);
+    auto log = create_log(now);
+    for (std::size_t i = 0; i < CommandLog::MAX_LINES_PER_SECOND; i++)
+        ASSERT_TRUE(log.take().has_value());
+    EXPECT_EQ(log.take(), std::nullopt);
+    now = x::telem::Timestamp(x::telem::SECOND * 10);
+    EXPECT_EQ(log.take(), std::optional<std::size_t>(1));
 }
 
 /// @brief it should log a line with the task and the number of lines skipped before

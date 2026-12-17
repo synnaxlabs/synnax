@@ -78,8 +78,6 @@ bool resendable(const bool idempotent, const Response &resp) {
     return code == 408 || code == 429 || code == 503;
 }
 
-/// @returns err with a note that the device may have run the command, which is not
-/// safe to send twice.
 /// @returns what the device answered to a sent request: the status code and the start
 /// of the body, or the error of a request that got no response.
 std::string
@@ -91,6 +89,8 @@ answer_of(const Request &req, const Response &resp, const x::errors::Error &req_
     return text;
 }
 
+/// @returns err with a note that the device may have run the command, which is not
+/// safe to send twice.
 x::errors::Error not_resent(const x::errors::Error &err) {
     return {
         err,
@@ -261,7 +261,10 @@ void WriteTaskSink::run_retries() {
 x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     {
         std::lock_guard lock(this->mu);
-        if (this->held_err) return std::exchange(this->held_err, x::errors::NIL);
+        if (this->held_err) {
+            this->unsent();
+            return std::exchange(this->held_err, x::errors::NIL);
+        }
     }
     // Queue i holds the requests of endpoint i in sample order. Each round sends the
     // front of each queue, so an endpoint gets its commands in order. A failed request
@@ -487,13 +490,7 @@ std::pair<Writers, x::errors::Error> build_writers(
         if (err) return {Writers(), err.wrap(name)};
         writers.push_back(std::move(writer));
     }
-    for (const auto key: keys) {
-        const auto it = resources.channels.find(key);
-        built.commands.push_back(
-            it != resources.channels.end() ? it->second
-                                           : synnax::channel::Channel{.key = key}
-        );
-    }
+    built.commands = resources.channels_of(keys);
     return {std::move(built), x::errors::NIL};
 }
 

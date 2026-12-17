@@ -9,9 +9,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string>
 #include <thread>
@@ -223,6 +226,83 @@ testutil::ServerConfig control_server() {
 WriteTaskConfig single_endpoint_cfg() {
     return write_config({endpoint("POST", "/api/control", 1)});
 }
+
+/// @brief the commands that a test sends to a write task while it runs.
+class Commands {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::deque<x::telem::Frame> frames;
+    bool closed = false;
+
+    /// @brief a streamer that reads the commands of a test, one frame per read.
+    class Streamer final : public pipeline::Streamer {
+        std::shared_ptr<Commands> commands;
+
+    public:
+        explicit Streamer(std::shared_ptr<Commands> commands):
+            commands(std::move(commands)) {}
+
+        std::pair<x::telem::Frame, x::errors::Error> read() override {
+            auto &c = *this->commands;
+            std::unique_lock lock(c.mu);
+            c.cv.wait_for(lock, std::chrono::milliseconds(5), [&c] {
+                return c.closed || !c.frames.empty();
+            });
+            if (c.closed) return {x::telem::Frame(), freighter::STREAM_CLOSED};
+            if (c.frames.empty()) return {x::telem::Frame(0), x::errors::NIL};
+            auto fr = std::move(c.frames.front());
+            c.frames.pop_front();
+            return {std::move(fr), x::errors::NIL};
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+
+        void close_send() override {
+            std::lock_guard lock(this->commands->mu);
+            this->commands->closed = true;
+            this->commands->cv.notify_all();
+        }
+
+        x::errors::Error
+        set_channels(const std::vector<synnax::channel::Key> &) override {
+            return x::errors::NIL;
+        }
+    };
+
+    /// @brief opens streamers that read the commands of a test.
+    class Factory final : public pipeline::StreamerFactory {
+        std::shared_ptr<Commands> commands;
+
+    public:
+        explicit Factory(std::shared_ptr<Commands> commands):
+            commands(std::move(commands)) {}
+
+        std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+            synnax::framer::StreamerConfig,
+            const std::shared_ptr<freighter::Canceler> &
+        ) override {
+            {
+                std::lock_guard lock(this->commands->mu);
+                this->commands->closed = false;
+            }
+            return {std::make_unique<Streamer>(this->commands), x::errors::NIL};
+        }
+    };
+
+public:
+    /// @brief sends value on channel 1 to the task.
+    void send(const double value) {
+        std::lock_guard lock(this->mu);
+        this->frames.emplace_back(synnax::channel::Key(1), x::telem::Series(value));
+        this->cv.notify_all();
+    }
+
+    /// @returns a factory whose streamers read the commands of c.
+    static std::shared_ptr<pipeline::StreamerFactory>
+    factory(const std::shared_ptr<Commands> &c) {
+        return std::make_shared<Factory>(c);
+    }
+};
 
 /// @brief starts a write task on sink that gets one command of value on channel 1.
 std::unique_ptr<common::WriteTask> start_task(
@@ -1438,6 +1518,51 @@ TEST(HTTPWriteTask, RetryClientErrorFailsNextWrite) {
     ASSERT_OCCURRED_AS(sink->write(second), errors::CRITICAL_ERROR);
     EXPECT_EQ(server.received_requests().size(), 2);
     EXPECT_TRUE(sink->held_warning().empty());
+}
+
+/// @brief it should log a retry that the device refused as a dropped command, and log
+/// the next command, which the task does not send, as not sent.
+TEST(HTTPWriteTask, LogsCommandNotSentAfterRetryClientError) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .remaining_failures = 1,
+                .recovered_status_code = 404,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        RetryConfig{.initial_wait = x::telem::MILLISECOND}
+    );
+    common::InfoSink log;
+    const auto commands = std::make_shared<Commands>();
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    common::WriteTask write_task(
+        task,
+        std::make_shared<task::MockContext>(nullptr),
+        x::breaker::Config{.name = "test"},
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        Commands::factory(commands)
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
+    commands->send(1.0);
+    ASSERT_EVENTUALLY_EQ(log.count("dropped a command: "), 1);
+    commands->send(2.0);
+    ASSERT_EVENTUALLY_EQ(log.count("did not send setpoint_1=2: failed: "), 1);
+    EXPECT_EQ(server.received_requests().size(), 2);
 }
 
 /// @brief a flush should return the error of a retry that got a 4xx, so the stop

@@ -112,6 +112,8 @@ private:
     bool answers_logged = false;
     /// @brief the answers of the device to the current write.
     std::vector<std::string> answers;
+    /// @brief true when the current write sent no command to the device.
+    bool write_unsent = false;
     /// @brief called by log_command(). Set by the task before the sink starts.
     std::function<void(const std::string &)> on_log_command;
     friend class WriteTask;
@@ -167,6 +169,11 @@ protected:
     void answer(std::string text) {
         if (this->answers_logged) this->answers.push_back(std::move(text));
     }
+
+    /// @brief marks the current write as one that sent no command to the device, such
+    /// as when it returns the error of an earlier send. Its log line says so. Call it
+    /// only from write().
+    void unsent() { this->write_unsent = true; }
 
     /// @brief logs a line about a command that the sink sends outside of write(), such
     /// as a retry. The rate limit of the task applies. Thread-safe.
@@ -447,12 +454,14 @@ class WriteTask final : public driver::task::Task {
             // The sink may take the series of frame, so describe them first.
             const auto commands = skipped ? log.describe(frame) : std::string();
             this->internal->answers_logged = skipped.has_value();
+            this->internal->write_unsent = false;
             auto err = this->internal->write(frame);
             const auto warning = this->internal->take_warning();
             if (skipped) {
                 log.log(
                     CommandLog::write_line(
                         commands,
+                        !this->internal->write_unsent,
                         err,
                         warning,
                         this->internal->answers
