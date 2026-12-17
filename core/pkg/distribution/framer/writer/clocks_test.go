@@ -296,8 +296,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			})
 
 			// clocksFrame returns a frame at the stamp s of each clock in turn, with
-			// the
-			// value of each data channel set to its key.
+			// the value of each data channel set to its key.
 			clocksFrame := func(s telem.TimeStamp, clocks ...channel.Keys) frame.Frame {
 				var (
 					keys   channel.Keys
