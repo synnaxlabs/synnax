@@ -78,7 +78,7 @@ describe("Check: calculation queries", () => {
       await waitFor(() => expect(result.current.status?.description).toEqual("second"));
     });
 
-    it("should mark the channel calculated with no status to a reader without it", async () => {
+    it("should mark it calculated but hide the status from a reader", async () => {
       const src = await newVirtualChannel(root);
       const calc = await createCalculation(`return ${src.name} * 2`);
       await setStatus(calc.key, "hidden");
