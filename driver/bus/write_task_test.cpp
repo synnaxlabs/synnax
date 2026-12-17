@@ -114,7 +114,7 @@ TEST(Sink, DropsEachCommandOfFailedFirstMessage) {
     const auto pump_field = testutil::text_field("pump", 1);
     auto ic = testutil::text_icd(heater_field);
     std::get<synnax::icd::TextPayload>(ic.messages[0].payload)
-        .fields.push_back(pump_field);
+        .fields.emplace_back(pump_field);
     // Neither field has a default, so the heater command waits for a pump command.
     auto target = testutil::write_target(ic, heater_field, heater.key);
     target.message.bindings.push_back(
