@@ -24,8 +24,13 @@ const (
 
 // AddFlags adds the instrumentation flags to the given command.
 func AddFlags(cmd *cobra.Command) {
-	cmd.Flags().BoolP(FlagVerbose, "v", false, "Enable verbose debugging")
-	cmd.Flags().Bool(FlagDebug, false, "Enable debug logging")
+	cmd.Flags().BoolP(FlagVerbose, "v", false, "Log at the debug level")
+	cmd.Flags().Bool(
+		FlagDebug,
+		false,
+		"Serve metrics and profiling routes with no login, and use development "+
+			"logging. Do not use it in production",
+	)
 	cmd.Flags().String(FlagLogFilePath, "./synnax-logs/synnax.log", "Log file path")
 	cmd.Flags().Int(FlagLogFileMaxSize, 50, "Maximum size of log file in MB")
 	cmd.Flags().Int(FlagLogFileMaxBackups, 5, "Maximum number of log files to keep")
