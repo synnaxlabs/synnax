@@ -43,8 +43,9 @@ pre-fill them: type the values.
 - `no-floating-promises`: await or `void` every promise. Unused vars must be
   underscore-prefixed.
 - An exported function takes the crude form of a value, such as `CrudeTimeRange`, and
-  returns the specific form, such as `TimeRange`. Keep the specific form on a hot path
-  only when a measurement shows the cost.
+  returns the specific form, such as `TimeRange`. Hot paths and internal geometry keep
+  the specific form: per-frame draw code, per-point or per-vertex functions, series,
+  frame, and scale methods in data loops, and Pluto and Lyra layout and hit tests.
 
 ## Namespaces & imports
 
