@@ -573,7 +573,7 @@ class _OperationRig:
             expression=f"return {self.data.name}",
             operations=[
                 _WINDOWED[type](
-                    duration=duration or sy.TimeSpan(0),
+                    duration=duration,
                     reset=self.reset.key if self.reset else None,
                 )
             ],

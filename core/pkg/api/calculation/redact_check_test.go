@@ -202,7 +202,7 @@ var _ = Describe("Check: an edit that leaves a read of a hidden channel", func()
 				calculation.SetPayload{
 					Path: []string{"operations"},
 					Value: []calculation.Operation{{Variant: calculation.MaxOperation{
-						Window: calculation.Window{Duration: telem.Second},
+						Window: calculation.Window{Duration: new(telem.Second)},
 					}}},
 				},
 			)},

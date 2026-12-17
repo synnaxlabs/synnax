@@ -595,23 +595,25 @@ var _ = Describe("Pacer", Ordered, func() {
 	})
 
 	Describe("Operations", func() {
-		It("Should give a windowed read from inside a window the values of a full read",
-			func(ctx SpecContext) {
-				create(ctx, "window_fast", span(1, 20), seconds)
+		DescribeTable(
+			"Should give a windowed read from inside a window the values of a full read",
+			func(
+				ctx SpecContext,
+				prefix string,
+				variant calculation.OperationVariant,
+				at7 float32,
+			) {
+				create(ctx, prefix+"_fast", span(1, 20), seconds)
 				create(
 					ctx,
-					"window_slow",
+					prefix+"_slow",
 					span(1, 20),
 					func(float64) float32 { return 0 },
 				)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "window",
-					Expression: "return window_fast + window_slow",
-					Operations: []calculation.Operation{{
-						Variant: calculation.AvgOperation{
-							Window: calculation.Window{Duration: 4 * telem.Second},
-						},
-					}},
+					Name:       prefix,
+					Expression: "return " + prefix + "_fast + " + prefix + "_slow",
+					Operations: []calculation.Operation{{Variant: variant}},
 				}))
 				keys := []channel.Key{calc.Key(), calc.Index()}
 				full := read(ctx, iterator.Config{Keys: keys}, iterator.AutoSpan)
@@ -620,17 +622,27 @@ var _ = Describe("Pacer", Ordered, func() {
 					Bounds: telem.TimeRange{Start: secs(6), End: telem.TimeStampMax},
 				}, iterator.AutoSpan)
 				// Each window gives one value at its last sample. The window from 4 s
-				// to 8 s gives the average of 4 s to 7 s at 7 s in both reads.
+				// to 8 s gives its value of 4 s to 7 s at 7 s in both reads.
 				fullStamps := stamps(full[calc.Index()])
 				from := slices.IndexFunc(fullStamps, func(t telem.TimeStamp) bool {
 					return t >= secs(6)
 				})
 				Expect(fullStamps[from]).To(Equal(secs(7)))
+				Expect(values(full[calc.Key()])[from]).To(Equal(at7))
 				Expect(stamps(part[calc.Index()])).To(Equal(fullStamps[from:]))
 				Expect(
 					values(part[calc.Key()]),
 				).To(Equal(values(full[calc.Key()])[from:]))
 			},
+			Entry("of an average", "window_avg", calculation.AvgOperation{
+				Duration: new(4 * telem.Second),
+			}, float32(5.5)),
+			Entry("of a min", "window_min", calculation.MinOperation{
+				Duration: new(4 * telem.Second),
+			}, float32(4)),
+			Entry("of a max", "window_max", calculation.MaxOperation{
+				Duration: new(4 * telem.Second),
+			}, float32(7)),
 		)
 
 		DescribeTable(
@@ -644,7 +656,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				create(ctx, prefix+"_in", span(1, 20), seconds)
 				avg := []calculation.Operation{{
 					Variant: calculation.AvgOperation{
-						Window: calculation.Window{Duration: 4 * telem.Second},
+						Window: calculation.Window{Duration: new(4 * telem.Second)},
 					},
 				}}
 				doubled := calctestutil.Calculation{
@@ -710,6 +722,29 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(got[0]).To(BeNumerically(">=", secs(6)))
 			Expect(got[len(got)-1]).To(Equal(secs(10)))
 			Expect(values(out[calc.Key()])).To(HaveEach(float32(14)))
+		})
+
+		It("Should start a derivative at the start of the read", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "slope_fast", span(1, 10), tens)
+			create(ctx, "slope_slow", span(1, 10), func(float64) float32 { return 0 })
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "slope",
+				Expression: "return slope_fast + slope_slow",
+				Operations: []calculation.Operation{{
+					Variant: calculation.DerivativeOperation{},
+				}},
+			}))
+			out := read(ctx, iterator.Config{
+				Keys:   []channel.Key{calc.Key(), calc.Index()},
+				Bounds: telem.TimeRange{Start: secs(6), End: telem.TimeStampMax},
+			}, iterator.AutoSpan)
+			// A derivative has no window, so the read takes no sample before 6 s, and
+			// its first value is 0.
+			Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(6, 7, 8, 9, 10)))
+			Expect(merged(out[calc.Key()]).Unmarshal[float64]()).
+				To(Equal([]float64{0, 10, 10, 10, 10}))
 		})
 	})
 

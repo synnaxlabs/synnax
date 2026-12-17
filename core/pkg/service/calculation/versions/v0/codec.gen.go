@@ -192,7 +192,12 @@ func (wv Window) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	w.Int64(int64(wv.Duration))
+	if wv.Duration != nil {
+		w.Bool(true)
+		w.Int64(int64(*wv.Duration))
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -216,11 +221,21 @@ func (wv *Window) DecodeOrc(r *orc.Reader) error {
 		}
 	}
 	{
-		rawV, err := r.Int64()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		wv.Duration = telem.TimeSpan(rawV)
+		if present {
+			var hv telem.TimeSpan
+			{
+				rawV, err := r.Int64()
+				if err != nil {
+					return err
+				}
+				hv = telem.TimeSpan(rawV)
+			}
+			wv.Duration = &hv
+		}
 	}
 	return nil
 }

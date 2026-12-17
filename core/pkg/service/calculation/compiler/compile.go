@@ -256,7 +256,11 @@ func addOperations(g *arc.Graph, ops []calculation.Operation) {
 	for i, o := range ops {
 		key := fmt.Sprintf("op_%d", i)
 		typ, w := operationNode(o)
-		addNode(g, key, typ, xmsgpack.EncodedJSON{"duration": w.Duration})
+		cfg := xmsgpack.EncodedJSON{}
+		if w.Duration != nil {
+			cfg["duration"] = *w.Duration
+		}
+		addNode(g, key, typ, cfg)
 		if w.Reset != nil {
 			resetKey := fmt.Sprintf("on_reset_%d", *w.Reset)
 			addNode(g, resetKey, "on", xmsgpack.EncodedJSON{"channel": *w.Reset})

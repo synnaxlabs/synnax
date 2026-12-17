@@ -465,3 +465,18 @@ describe("calculation", () => {
     });
   });
 });
+
+describe("windowZ", () => {
+  it("should keep no duration when none is given", () => {
+    expect(calculation.windowZ.parse({}).duration).toBeUndefined();
+  });
+
+  it.each([0, -1])("should refuse a duration of %d", (duration) => {
+    expect(calculation.windowZ.safeParse({ duration }).success).toBe(false);
+  });
+
+  it("should keep a positive duration", () => {
+    const { duration } = calculation.windowZ.parse({ duration: TimeSpan.seconds(5) });
+    expect(duration?.equals(TimeSpan.seconds(5))).toBe(true);
+  });
+});
