@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type runtime } from "@synnaxlabs/x";
+import type { runtime } from "@synnaxlabs/x";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { describe, expect, it } from "vitest";
