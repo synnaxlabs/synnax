@@ -207,7 +207,10 @@ func (f *format) checkFile(handle xfs.File, b []byte, file uint64) (Header, erro
 	if err != nil {
 		return Header{}, err
 	}
-	return h, f.checkChunks(b, h, readRange)
+	if err = f.checkChunks(b, h, readRange); err != nil {
+		return Header{}, err
+	}
+	return h, nil
 }
 
 // checkChunks checks the chunk table and each chunk of b, the file of h. It reads a
