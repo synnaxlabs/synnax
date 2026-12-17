@@ -316,7 +316,7 @@ var _ = Describe("Replay", func() {
 			slices.Clone(want),
 			pointer(n, 0, 120, 120, 24, 4, 1),
 		)))
-		Expect(w.Close(context.Background())).To(Succeed())
+		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should give a Channel the clocks of its segments, and drop a clock with its "+

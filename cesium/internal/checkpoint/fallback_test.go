@@ -105,7 +105,13 @@ var _ = Describe("Cleanup after fallback", func() {
 		load(5)
 		cfg.Live, cfg.Parts = 6, load(6)
 		var dropped []uint64
-		cfg.OnParted = func(_ []state.Tag, ids []uint64) {
+		cfg.OnParted = func(
+			_ uint64,
+			_ []state.Tag,
+			_ []state.PartRange,
+			_ []state.Part,
+			ids []uint64,
+		) {
 			dropped = append(dropped, ids...)
 		}
 		c = MustSucceed(checkpoint.New(cfg))
@@ -214,7 +220,13 @@ var _ = Describe("Cleanup after fallback", func() {
 		f := &cleanupFS{FS: fs, failedRemove: second}
 		cfg.FS = &cleanupFS{FS: f, failedRemove: second}
 		var dropped []uint64
-		cfg.OnParted = func(_ []state.Tag, ids []uint64) {
+		cfg.OnParted = func(
+			_ uint64,
+			_ []state.Tag,
+			_ []state.PartRange,
+			_ []state.Part,
+			ids []uint64,
+		) {
 			dropped = append(dropped, ids...)
 		}
 		c := MustSucceed(checkpoint.New(cfg))
