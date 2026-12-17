@@ -32,6 +32,7 @@ RESYNC_INTERVAL = 5 * sy.TimeSpan.MINUTE
 # A stop of a runner's instance this long after its job failed may have cut the job
 # short: the runner fails the job the moment the instance starts to shut down.
 CUT_WINDOW = 5 * sy.TimeSpan.MINUTE
+NO_WAIT = sy.TimeSpan(0)
 
 
 class Queued(NamedTuple):
@@ -240,12 +241,19 @@ class Jobs:
         active = {r: (job["run_id"], None) for r, job in self.active.items()}
         return {**self.failed, **active}
 
-    def counts(self) -> dict[Pool, int]:
-        """Queued jobs per pool, what the scaler starts instances against."""
+    def counts(
+        self,
+        *,
+        now: sy.TimeStamp | None = None,
+        waited: sy.TimeSpan = NO_WAIT,
+    ) -> dict[Pool, int]:
+        """Queued jobs per pool that have waited at least waited by now."""
         pools: Counter[Pool] = Counter()
         for job in self.queued.values():
             pool = pool_of(job.labels)
-            if pool is not None:
+            if pool is None:
+                continue
+            if now is None or now.span(job.since) >= waited:
                 pools[pool] += 1
         return dict(pools)
 

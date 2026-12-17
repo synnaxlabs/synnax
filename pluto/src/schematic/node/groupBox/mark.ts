@@ -88,7 +88,7 @@ const BODY = 6;
 /** CAP is how far a gland's dome cap reaches past its body. */
 const CAP = 6;
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n } = Sketch;
 
 /** middle returns the center of the pins and how far they spread from it. */
 const middle = (pins: number[]): [center: number, spread: number] => {

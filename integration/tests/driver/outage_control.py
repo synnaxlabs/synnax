@@ -50,13 +50,13 @@ import control
 import time
 authority 0
 
-{TRIGGER} => main
+{TRIGGER} == 1 => main()
 
 func high() {{
     {COMMAND} = 1
 }}
 
-sequence main {{
+sequence main() {{
     stage active {{
         control.set_authority(200)
         time.interval(period=100ms) -> high()

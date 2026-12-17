@@ -87,7 +87,7 @@ var _ = Describe("FoldingRange", func() {
 				server,
 				ctx,
 				uri,
-				"sequence main {\n\tstage first {\n\t}\n}",
+				"sequence main() {\n\tstage first {\n\t}\n}",
 			)
 
 			ranges := MustSucceed(
@@ -134,7 +134,7 @@ var _ = Describe("FoldingRange", func() {
 				server,
 				ctx,
 				uri,
-				"sequence main {\n\tstage first {\n\t}\n\tstage second {\n\t}\n}",
+				"sequence main() {\n\tstage first {\n\t}\n\tstage second {\n\t}\n}",
 			)
 
 			ranges := MustSucceed(
@@ -252,18 +252,30 @@ var _ = Describe("FoldingRange", func() {
 			},
 		)
 
-		It("Should handle block URIs", func(ctx SpecContext) {
-			server, _ := SetupTestServer()
-			blockURI := uri.URI("arc://block/test")
-			OpenArcDocument(server, ctx, blockURI, "if x > 0 {\n\ty := 1\n}")
+		It(
+			"Should place the folding ranges of a block in the block's text",
+			func(ctx SpecContext) {
+				server, _ := SetupTestServer()
+				blockURI := uri.URI("arc://block/test")
+				OpenArcDocument(
+					server,
+					ctx,
+					blockURI,
+					"for i := range(3) {\n\tx := i\n}",
+				)
 
-			ranges := MustSucceed(
-				server.FoldingRanges(ctx, &protocol.FoldingRangeParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: blockURI},
-				}),
-			)
+				ranges := MustSucceed(
+					server.FoldingRanges(ctx, &protocol.FoldingRangeParams{
+						TextDocument: protocol.TextDocumentIdentifier{URI: blockURI},
+					}),
+				)
 
-			Expect(ranges).ToNot(BeNil())
-		})
+				Expect(ranges).To(HaveLen(1))
+				Expect(ranges[0].StartLine).To(Equal(uint32(0)))
+				Expect(*ranges[0].StartCharacter).To(Equal(uint32(0)))
+				Expect(ranges[0].EndLine).To(Equal(uint32(2)))
+				Expect(*ranges[0].EndCharacter).To(Equal(uint32(1)))
+			},
+		)
 	})
 })

@@ -37,6 +37,7 @@ export {
   AccountLinkedError,
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   ContiguityError,
   ControlError,
   DisconnectedError,
@@ -109,6 +110,15 @@ export { udp } from "@/udp";
 export { user } from "@/user";
 export { view } from "@/view";
 export { websocket } from "@/websocket";
+export {
+  type CertificateProblem,
+  KeyExchangeRefused,
+  NoTLS,
+  RequiresTLS,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@synnaxlabs/freighter";
 export {
   type CrudeDataType,
   type CrudeDensity,

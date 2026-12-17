@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { url } from "@synnaxlabs/x";
+
 import {
   type ConnectionParams,
   detectConnection,
@@ -19,10 +21,6 @@ const FRAGMENT_KEY = "invite";
 
 const fragment = (code: string): string =>
   `#${new URLSearchParams({ [FRAGMENT_KEY]: code }).toString()}`;
-
-// an IPv6 address needs brackets before its port
-const urlHost = (host: string): string =>
-  host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
 
 /** Reports whether host is a loopback address, which reaches no other computer. */
 export const isLoopback = (host: string): boolean => {
@@ -43,7 +41,7 @@ export const createInviteLink = (
   { host, port, insecure }: Address,
   code: string,
 ): string =>
-  `${insecure ? "http" : "https"}://${urlHost(host)}:${port}/${fragment(code)}`;
+  `${insecure ? "http" : "https"}://${url.formatAddress(host, port)}/${fragment(code)}`;
 
 const parseInviteFragment = (hash: string): string | undefined => {
   const code = new URLSearchParams(hash.replace(/^#/, "")).get(FRAGMENT_KEY)?.trim();

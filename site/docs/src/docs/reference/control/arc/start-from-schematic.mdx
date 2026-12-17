@@ -51,7 +51,7 @@ Before you start, you need:
    ```arc channels="press_vlv_cmd, vent_vlv_cmd, tank_pt, start_cmd, press_stage" bodies="press, pressurize, vent"
    import time
 
-   sequence press {
+   sequence press() {
        stage pressurize {
            1 -> press_stage
            1 -> press_vlv_cmd
@@ -69,14 +69,14 @@ Before you start, you need:
        0 -> press_stage
    }
 
-   start_cmd == 1 => press
+   start_cmd == 1 => press()
    ```
 
 2. Click **Start** in the controls bar. If the automation already runs, click
    **Redeploy**.
 
-`start_cmd == 1 => press` starts the sequence on each new `1`. A click while the
-sequence runs restarts it. After the last step, the sequence stops, and the next click
+`start_cmd == 1 => press()` starts the sequence on each new `1`. A click while the
+sequence runs does nothing. After the last step, the sequence stops, and the next click
 starts it again. See the [execution model](/reference/control/arc/execution-model).
 
 If your sequence has an abort stage, write a number for it too, such as

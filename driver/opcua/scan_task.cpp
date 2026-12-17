@@ -272,7 +272,11 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
                      !cfg.server_certificate.has_value();
     if (pin || !server.unresolved.empty() ||
         this->conn_pool->last_reply(cfg) <= previous) {
-        auto [conn, conn_err] = this->conn_pool->acquire(cfg, SCAN_LOG_PREFIX);
+        auto [conn, conn_err] = pin ? this->conn_pool->acquire_for_pin(
+                                          cfg,
+                                          SCAN_LOG_PREFIX
+                                      )
+                                    : this->conn_pool->acquire(cfg, SCAN_LOG_PREFIX);
         // Marked after the acquire, so its own reply does not skip the next probe.
         this->checked[key] = x::telem::Timestamp::now();
         if (conn_err) {
@@ -417,15 +421,16 @@ x::errors::Error Scanner::renew_certificate(const std::vector<srv::Server> &serv
     for (const auto &server: servers) {
         auto cfg = connection::from_server(server.connection);
         if (!cfg.secured() || cfg.uses_client_certificate()) continue;
+        // Only the health check trusts the first server certificate, so renewal waits
+        // for the pin.
         if (connection::read_password(cfg, *this->reader) ||
-            connection::read_certificates(cfg, *this->reader)) {
+            connection::read_certificates(cfg, *this->reader) ||
+            (!cfg.certificate_validation_disabled &&
+             !cfg.server_certificate.has_value())) {
             all_accepted = false;
             continue;
         }
-        const connection::Security sec{
-            .identity = next,
-            .first_certificate_trusted = true,
-        };
+        const connection::Security sec{.identity = next};
         const auto err = connection::connect(cfg, sec, SCAN_LOG_PREFIX).second;
         if (err && !err.matches(errors::CLIENT_CERTIFICATE_REJECTED)) {
             all_accepted = false;

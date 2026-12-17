@@ -1031,15 +1031,21 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						},
 					)
 					It(
-						"Should fail to open with no start next to a live writer",
+						"Should open with no start next to a live writer and fail a write "+
+							"that reaches it",
 						func(ctx SpecContext) {
 							live := openLive(ctx, 10*telem.SecondTS)
-							Expect(db.OpenWriter(ctx, boundedConfig(0))).Error().To(And(
+							w := MustSucceed(db.OpenWriter(ctx, boundedConfig(0)))
+							w.SetDomainStart(15 * telem.SecondTS)
+							Expect(w.WriteUnless(
+								ctx,
+								telem.NewSeriesSecondsTSV(15),
+								nil,
+							)).Error().To(And(
 								MatchError(claim.ErrHeld),
-								MatchError(ContainSubstring(
-									": held by another writer",
-								)),
+								MatchError(validate.ErrValidation),
 							))
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(live.Close(ctx)).To(Succeed())
 						},
 					)
@@ -1221,7 +1227,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				})
 				Describe("Domain start", func() {
 					It(
-						"Should claim from the open time when Start is zero",
+						"Should claim no time before its first write when Start is zero",
 						func(ctx SpecContext) {
 							Expect(unary.Write(
 								ctx,
@@ -1235,6 +1241,18 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								db,
 								(1 * telem.SecondTS).Range(4*telem.SecondTS),
 							)).To(Succeed())
+							future := telem.Now().Add(telem.Hour)
+							Expect(
+								deleteRange(ctx, db, future.SpanRange(telem.Hour)),
+							).To(Succeed())
+							w.SetDomainStart(future)
+							MustSucceed2(
+								w.WriteUnless(ctx, telem.NewSeriesV(future), nil),
+							)
+							Expect(
+								deleteRange(ctx, db, future.SpanRange(telem.Hour)),
+							).To(MatchError(claim.ErrHeld))
+							MustSucceed(w.Commit(ctx))
 							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)

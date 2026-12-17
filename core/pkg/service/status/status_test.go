@@ -40,7 +40,7 @@ var _ = Describe("Status", Ordered, func() {
 		svc      *status.Service
 		w        status.Writer
 		labelSvc *label.Service
-		racks    *gorp.Table[rack.Key, rack.Rack]
+		racks    *gorp.Table[rack.Key, *rack.Rack]
 		tx       gorp.Tx
 	)
 	BeforeAll(func(ctx SpecContext) {
@@ -51,7 +51,7 @@ var _ = Describe("Status", Ordered, func() {
 		labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: db,
 		}))
-		racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+		racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 			DB:   db,
 			Name: string(resource.TypeRack),
 		}))
@@ -108,7 +108,7 @@ var _ = Describe("Status", Ordered, func() {
 					Time:    telem.Now(),
 					Details: details{Count: 9007199254740993},
 				}
-				Expect(gorp.NewCreate[status.Key, status.Status[details]]().
+				Expect(gorp.NewCreate[status.Key, *status.Status[details]]().
 					Entry(&s).
 					Exec(ctx, gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))).
 					To(Succeed())
@@ -266,7 +266,7 @@ var _ = Describe("Status", Ordered, func() {
 						s.Owner = &owner
 						Expect(w.Set(ctx, &s)).To(Succeed())
 						Expect(racks.NewDelete().
-							Where(gorp.MatchKeys[rack.Key, rack.Rack](3)).
+							Where(gorp.MatchKeys[rack.Key, *rack.Rack](3)).
 							Exec(ctx, tx)).To(Succeed())
 						Expect(svc.NewRetrieve[any]().
 							Where(status.MatchKeys[any](s.Key)).
@@ -666,8 +666,8 @@ var _ = Describe("Status", Ordered, func() {
 				func(ctx SpecContext) {
 					// The delete skips the table, so the search index still holds the
 					// status.
-					Expect(gorp.NewDelete[status.Key, status.Status[any]]().
-						Where(gorp.MatchKeys[status.Key, status.Status[any]](
+					Expect(gorp.NewDelete[status.Key, *status.Status[any]]().
+						Where(gorp.MatchKeys[status.Key, *status.Status[any]](
 							"retrieve-b",
 						)).
 						Exec(ctx, tx)).To(Succeed())
@@ -1174,7 +1174,7 @@ var _ = Describe("Status", Ordered, func() {
 			Expect(w.Set(ctx, s)).To(Succeed())
 			called := false
 			svc.Observe().
-				OnChange(func(context.Context, gorp.TxReader[status.Key, status.Status[any]]) {
+				OnChange(func(context.Context, gorp.TxReader[status.Key, *status.Status[any]]) {
 					called = true
 				})
 			Expect(tx.Commit(ctx)).To(Succeed())

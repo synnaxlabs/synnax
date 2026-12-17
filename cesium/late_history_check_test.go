@@ -102,7 +102,7 @@ var _ = Describe("Check: the history change of a commit before newer samples", f
 		"first",
 		func(ctx SpecContext, held, laterFirst bool) {
 			gate := &lateGate{}
-			db := DeferClose(MustSucceed(cesium.Open(
+			db := DeferCloseContext(MustSucceed(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(xfs.NewMem()),

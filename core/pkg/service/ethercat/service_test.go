@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
@@ -125,7 +127,8 @@ func createLegacySlaves(ctx SpecContext, cfg tasktestutil.TasksConfig) {
 		legacySlave("el1008", 1, map[string]any{"inputs": inputs, "outputs": []any{}}),
 	}
 	Expect(cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, slaves...)
+		return gorp.WrapWriter[device.Key, *device.Device](tx).
+			Set(ctx, lo.ToSlicePtr(slaves)...)
 	})).To(Succeed())
 }
 
@@ -205,7 +208,7 @@ var _ = Describe("Service", func() {
 					PDO:             "Input",
 				}},
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, read)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &read)).
 				To(Succeed())
 			var write v1.WriteConfig
 			write.Key = uuid.New()
@@ -213,7 +216,7 @@ var _ = Describe("Service", func() {
 				BaseWriteChannel: v1.BaseWriteChannel{Key: "c", Device: "slave"},
 				PDO:              "Output",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, write)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, &write)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
@@ -265,7 +268,7 @@ var _ = Describe("Service", func() {
 				BaseWriteChannel: v1.BaseWriteChannel{Key: "c", Device: "missing"},
 				PDO:              "Output",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, write)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, &write)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
@@ -311,7 +314,7 @@ var _ = Describe("Service", func() {
 					},
 				},
 			}
-			Expect(gorp.NewCreate[device.Key, device.Device]().
+			Expect(gorp.NewCreate[device.Key, *device.Device]().
 				Entry(&slave).Exec(ctx, db)).To(Succeed())
 			var read v1.ReadConfig
 			read.Key = uuid.New()
@@ -319,7 +322,7 @@ var _ = Describe("Service", func() {
 				BaseReadChannel: v1.BaseReadChannel{Key: "a", Device: "python"},
 				PDO:             "Value",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, read)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &read)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
@@ -537,14 +540,15 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	DescribeTable("Should reject a scan config whose rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a scan config with an invalid rate",
+		func(ctx SpecContext, rate float64, msg string) {
 			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 				"rate": rate,
-			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
+			})).Error().To(MatchError(ContainSubstring(msg)))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "rate: must be greater than 0"),
+		Entry("negative", -1.0, "rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "rate: must be less than or equal to 1e+09"),
 	)
 
 	DescribeTable(
@@ -567,27 +571,102 @@ var _ = Describe("Service", func() {
 			"negative stream rate",
 			10.0,
 			-1.0,
-			"stream_rate: must be greater than 0",
+			"stream_rate: must be greater than or equal to 0",
+		),
+		Entry(
+			"stream rate above 1 GHz",
+			10.0,
+			2e9,
+			"stream_rate: must be less than or equal to 1e+09",
+		),
+		Entry(
+			"too many samples per read",
+			1e17,
+			1.0,
+			"sample_rate: must be at most 100000000 times the stream rate",
 		),
 	)
 
-	DescribeTable("Should reject a write config whose state rate is not positive",
-		func(ctx SpecContext, rate float64) {
-			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
-				"state_rate": rate,
-			})).Error().To(MatchError(ContainSubstring("state_rate: must be greater than 0")))
+	DescribeTable("Should leave disabled channels out of the read-size bound",
+		func(ctx SpecContext, disabled bool) {
+			second := map[string]any{"type": "unresolved", "key": "b", "pdo": "Input"}
+			second["disabled"] = disabled
+			cfg := msgpack.EncodedJSON{
+				"sample_rate": 6e7,
+				"stream_rate": 1.0,
+				"channels": []any{
+					map[string]any{"type": "unresolved", "key": "a", "pdo": "Input"},
+					second,
+				},
+			}
+			if disabled {
+				MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg))
+				return
+			}
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg)).
+				Error().To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100000000 times the stream rate",
+			)))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("an enabled channel", false),
+		Entry("a disabled channel", true),
 	)
 
-	DescribeTable("Should reject a write config whose execution rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a write config with an invalid state rate",
+		func(ctx SpecContext, rate float64, msg string) {
+			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				"state_rate": rate,
+			})).Error().To(MatchError(ContainSubstring(msg)))
+		},
+		Entry("zero", 0.0, "state_rate: must be greater than 0"),
+		Entry("negative", -1.0, "state_rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "state_rate: must be less than or equal to 1e+09"),
+	)
+
+	DescribeTable(
+		"Should reject a write config with an invalid execution rate",
+		func(ctx SpecContext, rate float64, msg string) {
 			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 				"execution_rate": rate,
-			})).Error().To(MatchError(ContainSubstring("execution_rate: must be greater than 0")))
+			})).Error().To(MatchError(ContainSubstring(msg)))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "execution_rate: must be greater than 0"),
+		Entry("negative", -1.0, "execution_rate: must be greater than 0"),
+		Entry(
+			"above 1 GHz",
+			2e9,
+			"execution_rate: must be less than or equal to 1e+09",
+		),
+	)
+
+	DescribeTable("Should bound an imported rate above 1 GHz by its version",
+		func(ctx SpecContext, store func() config.Store, field string) {
+			s := store()
+			in := msgpack.EncodedJSON{field: 1e10}
+			By("Refusing an import at the current version as a save refuses it")
+			_, saveErr := s.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(saveErr).To(MatchError(ContainSubstring(
+				field + ": must be less than or equal to 1e+09",
+			)))
+			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Version(), in)).
+				Normalize(ctx, db))
+			Expect(s.Prepare(ctx, db, uuid.New(), "", current)).
+				Error().To(MatchError(saveErr.Error()))
+			By("Lowering the rate of an older import to 1 GHz")
+			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Version()-1, in)).
+				Normalize(ctx, db))
+			Expect(older[field]).To(BeNumerically("==", 1e9))
+		},
+		Entry("scan rate", func() config.Store { return svc.Scan }, "rate"),
+		Entry(
+			"write state rate",
+			func() config.Store { return svc.Write },
+			"state_rate",
+		),
+		Entry(
+			"write execution rate",
+			func() config.Store { return svc.Write },
+			"execution_rate",
+		),
 	)
 })

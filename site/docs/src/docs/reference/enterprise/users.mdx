@@ -104,6 +104,56 @@ A new password ends every session that the old password opened. A password canno
 empty, and it has no maximum length. To reset a forgotten password, an Owner sets a new
 one.
 
+### Invite a user
+
+An invite lets a person log in as a user for the first time, through a provider or with
+a new password. The Core makes invites when it accepts provider login, or when it
+accepts passwords and the user has no password yet.
+
+<Client.Tabs exclude={["python"]}>
+
+  <Fragment slot="console">
+
+1. In the **Sign-in** dialog, under **Invite**, click **Create invite**.
+2. Click **Copy invite link** or **Copy code**. The Console does not show the invite
+   again.
+3. Send the link or the code to the person. The desktop Console needs the code.
+
+The dialog shows when the invite expires. Click **Replace invite** to make a new invite,
+or click **Revoke** to end it. The Console gives only a code, with no link, when the
+Core has a loopback address, uses CNSA 2.0, or has no TLS and does not accept passwords.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { user } from "@synnaxlabs/client";
+
+// The search ranks users by the closest match, so check the result.
+const [jane] = await client.users.retrieve({ searchTerm: "Jane Doe", limit: 1 });
+if (jane == null || jane.name !== "Jane Doe") throw new Error("no user Jane Doe");
+const { token, invite } = await client.auth.oidc.invites.create(jane.key);
+console.log(`Send this code to Jane: ${token}`);
+console.log(`The invite expires at ${invite.expiry.toString()}`);
+
+// To see the live invite of the user:
+const [live] = await client.auth.oidc.invites.retrieve([user.resourceID(jane.key)]);
+
+// To revoke the invite:
+await client.auth.oidc.invites.delete(invite.key);
+```
+
+The token is the invite code, and `create` returns the only copy. A retrieved invite
+holds no token.
+
+  </Fragment>
+
+</Client.Tabs>
+
+An invite works one time and expires 24 hours after it is made. A new invite of a user
+ends the old one. The Python client cannot make invites.
+
 ### Create an API key
 
 A script or a Driver can log in with an API key instead of a password.
@@ -211,6 +261,51 @@ To create an API key, call `client.auth.api_keys.create(name, subject)` in Pytho
 the Core allows unless you pass an expiry: a lifetime, such as
 `expiry=sy.TimeSpan.DAY * 30` in Python or `expiry: TimeSpan.days(30)` in TypeScript, or
 a time, as a `Timestamp` in Python or a `TimeStamp` in TypeScript.
+
+Invite a user to link a provider account or to set a first password. On a Core that
+accepts only passwords, the Core refuses an invite for a user that has a password, so
+the example invites a new user. On a Core that accepts provider accounts, you can also
+list and remove links. An invite works once, for 24 hours. The token is the only copy of
+its secret, so keep it private:
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+sam = client.users.create(name="Sam Roe", role=engineer.key)
+subjects = [sy.user.resource_id(sam.key)]
+
+token, invite = client.auth.oidc.invites.create(sam.key)
+pending = client.auth.oidc.invites.retrieve(subjects)
+client.auth.oidc.invites.delete(*(i.key for i in pending))
+
+links = client.auth.oidc.retrieve(subjects)
+client.auth.oidc.unlink(*(link.key for link in links))
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const sam = await client.users.create({ name: "Sam Roe", role: engineer.key });
+const subjects = [user.resourceID(sam.key)];
+
+const { token, invite } = await client.auth.oidc.invites.create(sam.key);
+const pending = await client.auth.oidc.invites.retrieve(subjects);
+await client.auth.oidc.invites.delete(...pending.map((i) => i.key));
+
+const links = await client.auth.oidc.retrieve(subjects);
+await client.auth.oidc.unlink(...links.map((l) => l.key));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+Removing a link ends its sessions. Leave out the subjects to list your own invites or
+links. A person links an account in a browser, so the Python client has no call for it.
 
 You cannot delete a role that a user holds. First give its users a different role.
 

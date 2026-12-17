@@ -49,7 +49,7 @@ var _ = Describe("Open after a crash", func() {
 				m.take(fmt.Sprintf("return of write %d", i+1))
 			}
 			Expect(stop()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(m.err).ToNot(HaveOccurred())
 			Expect(m.images).ToNot(BeEmpty())
 			for _, img := range m.images {
@@ -62,7 +62,7 @@ var _ = Describe("Open after a crash", func() {
 						cesium.WithFS(img.disk),
 					)
 					if err == nil {
-						err = imageDB.Close()
+						err = imageDB.Close(ctx)
 					}
 					opened <- err
 				}()

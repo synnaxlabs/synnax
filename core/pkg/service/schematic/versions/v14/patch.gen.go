@@ -1976,6 +1976,18 @@ func (snc *SymbolNodeConfig) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&snc.ImpellerSpacing, c.Next())
 	case "probe_depth":
 		return patch.OptionalValue(&snc.ProbeDepth, c.Next())
+	case "impeller_height":
+		return patch.OptionalValue(&snc.ImpellerHeight, c.Next())
+	case "stack_height":
+		return patch.OptionalValue(&snc.StackHeight, c.Next())
+	case "port_spacing":
+		return patch.OptionalValue(&snc.PortSpacing, c.Next())
+	case "mounting_height":
+		return patch.OptionalValue(&snc.MountingHeight, c.Next())
+	case "coil_depth":
+		return patch.OptionalValue(&snc.CoilDepth, c.Next())
+	case "coil_span":
+		return patch.OptionalValue(&snc.CoilSpan, c.Next())
 	case "turns":
 		return patch.OptionalValue(&snc.Turns, c.Next())
 	case "tube_size":

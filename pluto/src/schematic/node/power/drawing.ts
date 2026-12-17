@@ -12,7 +12,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
-type Point = [x: number, y: number];
+type Point = Sketch.Point;
 
 /** WIRE is the width of a line with no tube. A conductor in a device draws at it, so a
  * wire meets the device with no step. */
@@ -46,17 +46,7 @@ const CHARGED = "pluto-power__charge";
 /** FRONT marks the line along the front of a battery's charge, which moves with it. */
 const FRONT = "pluto-power__front";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
-
-/** polyline is a path through pts. */
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
-
-/** dot is a circle of radius r at (x, y). */
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
+const { round: n, dot, polyline, xy, part, front: F } = Sketch;
 
 /** path draws d filled in c and edged in e, w wide, with its ends round when round is
  * set. */
@@ -94,8 +84,6 @@ const lit = (
 const show = (className: string, body: string): string =>
   Sketch.group(` class="${className}"`, body);
 
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
-
 /** box is a steel case w by h centered on (x, y), with corners of radius r. */
 const box = (x: number, y: number, w: number, h: number, r: number = 3): Sketch.Shape =>
   Sketch.plate(x - w / 2, y - h / 2, w, h, r);
@@ -125,8 +113,6 @@ const word = (
   `dominant-baseline="middle" style="fill: ${Sketch.QUIET}; font-size: ${size}px; ` +
   `font-weight: ${weight}; line-height: 1; font-family: ${family}">` +
   `<tspan class="${GLOW}">${s}</tspan></text>`;
-
-// ---- IEC 60617 marks
 
 /** Mark is a mark drawn in strokes: those that end round, and those that end square. */
 interface Mark {
@@ -258,8 +244,6 @@ const across = (reach: number, y: number = 0): Sketch.Handle[] => [
   ["1", "left", [-reach, y]],
   ["2", "right", [reach, y]],
 ];
-
-// ---- Battery and test electronics
 
 const BATTERY = { w: 46, h: 24, cells: 4 };
 
@@ -494,8 +478,6 @@ const bank = (): Sketch.Sketch => {
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], [["1", "left", [-w / 2, 0]]]);
 };
 
-// ---- Switching and protection
-
 /**
  * SWITCH is the case of a switch: its size, its window, where its blade hinges and
  * meets its fixed contact, and how far the blade swings open, in degrees. The blade is
@@ -665,8 +647,6 @@ const fuse = (): Sketch.Sketch => {
     );
   return sketch(shapes, [-l, -r - 1, l, r + 1], across(l));
 };
-
-// ---- Sources and distribution
 
 /**
  * transformer draws the IEC two winding transformer: two overlapping circles, each
@@ -869,8 +849,6 @@ const imd = (): Sketch.Sketch => {
   );
 };
 
-// ---- Specs
-
 /**
  * Behavior names what a device shows: a state of the switch enumeration that it
  * reports, the same state with the commands and click of a switch, the charge it
@@ -930,12 +908,6 @@ const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: ACTIVE,
   values: [value],
-});
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
 });
 
 /**

@@ -49,7 +49,9 @@ go: &go
   - .github/scripts/go_mod_download.sh
   - .github/scripts/go_compile_cpu.py
   - .github/scripts/go_build_suites.py
-  - .github/scripts/go_shard_suites.sh
+  - .github/scripts/go_shard_suites.py
+  - .github/scripts/go_suite_times.py
+  - .github/go-suite-times/**
   - .github/workflows/test.go.yaml
   - .golangci.yaml
   - scripts/check_go_generate.sh
@@ -359,6 +361,7 @@ py_packages:
   - .github/scripts/build_py.sh
   - .github/scripts/pin_internal_deps.sh
   - .github/workflows/test.py.packages.yaml
+  - scripts/check_frozen_py.sh
   - scripts/check_wheels_py.sh
   - "*/py/hatch_build.py"
 
@@ -631,12 +634,24 @@ go_bench:
   - .github/scripts/compare_go_bench.py
   - .github/workflows/bench.go.yaml
   - core/**/retrieve.gen.go
-  - core/pkg/api/channel/*_bench_test.go
-  - core/pkg/service/access/rbac/*_bench_test.go
-  - core/pkg/service/channel/*_bench_test.go
-  - core/pkg/service/framer/iterator/*_bench_test.go
-  - core/pkg/service/framer/writer/*_bench_test.go
-  - core/pkg/service/resource/*_bench_test.go
+  - core/pkg/api/channel/**/!(*_test).go
+  - core/pkg/api/channel/*bench_test.go
+  - core/pkg/distribution/channel/**/!(*_test).go
+  - core/pkg/distribution/framer/**/!(*_test).go
+  - core/pkg/service/access/rbac/**/!(*_test).go
+  - core/pkg/service/access/rbac/*bench_test.go
+  - core/pkg/service/auth/**/!(*_test).go
+  - core/pkg/service/auth/*bench_test.go
+  - core/pkg/service/calculation/**/!(*_test).go
+  - core/pkg/service/channel/**/!(*_test).go
+  - core/pkg/service/channel/*bench_test.go
+  - core/pkg/service/framer/calculation/**/!(*_test).go
+  - core/pkg/service/framer/iterator/**/!(*_test).go
+  - core/pkg/service/framer/iterator/*bench_test.go
+  - core/pkg/service/framer/writer/**/!(*_test).go
+  - core/pkg/service/framer/writer/*bench_test.go
+  - core/pkg/service/resource/**/!(*_test).go
+  - core/pkg/service/resource/*bench_test.go
   - gorp/*.go
   - gorp/**/!(*_test).go
   - gorp/go.mod

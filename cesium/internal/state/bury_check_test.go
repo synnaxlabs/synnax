@@ -72,7 +72,11 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 					DataSurvivalRate:  0.5,
 				})))
 			}
+			// The state stops after the log, so the entries that the log writes as it
+			// stops reach the state.
+			logDone := make(chan struct{})
 			cfg := config(&appended{})
+			cfg.After = logDone
 			cfg.Append = func(e *log.Entry) { l.Append(e) }
 			cfg.Executor, cfg.OnHead = goExe, func(uint64, *state.Snapshot) {}
 			st := MustSucceed(state.Open(cfg, head(1, 1)))
@@ -97,7 +101,10 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 			ctx, cancel := context.WithCancel(context.Background())
 			var wg sync.WaitGroup
 			wg.Go(func() { fail(st.Run(ctx)) })
-			wg.Go(func() { fail(l.Run(ctx)) })
+			wg.Go(func() {
+				fail(l.Run(ctx))
+				close(logDone)
+			})
 			DeferCleanup(func() {
 				cancel()
 				wg.Wait()
@@ -201,8 +208,6 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 			}
 			settle()
 			expectNone("the last event")
-			Expect(l.Close()).To(Succeed())
-			Expect(st.Close()).To(Succeed())
 			cancel()
 			wg.Wait()
 			mu.Lock()
@@ -216,7 +221,6 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 				runCtx, stop := context.WithCancel(context.Background())
 				go func() { ran <- s.Run(runCtx) }()
 				snapshot := MustSucceed(s.Snapshot())
-				Expect(s.Close()).To(Succeed())
 				stop()
 				Eventually(ran).Should(Receive(Not(HaveOccurred())))
 				Expect(emptySealed(snapshot.Channels...)).To(

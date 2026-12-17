@@ -542,6 +542,38 @@ var _ = Describe("Python Types Plugin", func() {
 			Expect(content).To(ContainSubstring(`pattern="^t"`))
 		})
 
+		It("Should check a Python pattern in place of the portable one", func() {
+			source := `
+				@py output "out"
+
+				Name = string { @py validate pattern "^\\p{L}+$" }
+
+				Device struct {
+					name string {
+						@py validate pattern "^[^\\p{Z}\u200C]+$"
+						@ts validate pattern "^ts$"
+					}
+					label Name
+					labels Name[]
+					tag string { @ts validate pattern "^ts$" }
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`name: str = Field(pattern="^[^\\p{Z}\u200c]+$")`,
+			))
+			Expect(content).To(ContainSubstring(`pattern="^\\p{L}+$"`))
+			Expect(content).To(ContainSubstring(
+				`list[Annotated[Name, Field(pattern="^\\p{L}+$")]]`,
+			))
+			Expect(content).ToNot(ContainSubstring("^ts$"))
+		})
+
 		It("Should check the pattern of a field's type", func() {
 			source := `
 				@py output "out"
@@ -645,6 +677,27 @@ var _ = Describe("Python Types Plugin", func() {
 				))
 				Expect(content).To(ContainSubstring(`from x import validate`))
 				Expect(content).To(ContainSubstring(`parent: UUID | None`))
+			},
+		)
+
+		It(
+			"Should refuse the nil UUID for a present optional UUID with non_nil",
+			func() {
+				source := `
+				@py output "out"
+
+				Item struct {
+					parent uuid? @validate { non_nil }
+				}
+			`
+				table, diag := Analyze(source, "item", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+					`parent: Annotated[UUID, AfterValidator(validate.non_nil_uuid)] | None`,
+				))
 			},
 		)
 

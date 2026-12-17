@@ -206,7 +206,7 @@ func (e *crashSessionEngine) Close(ctx context.Context) error {
 	if e.w != nil {
 		err = e.w.Close(ctx)
 	}
-	return errors.Join(err, e.stop(), e.db.Close())
+	return errors.Join(err, e.stop(), e.db.Close(ctx))
 }
 
 var _ = DescribeTable("Crash harness, pointer log, one writer",

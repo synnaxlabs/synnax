@@ -56,7 +56,7 @@ var _ = Describe("Kept names", func() {
 	storeName := func(ctx SpecContext, ch channel.Channel, name string) {
 		GinkgoHelper()
 		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, ch)).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 			To(Succeed())
 	}
 

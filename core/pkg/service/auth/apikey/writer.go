@@ -74,15 +74,16 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 	return w.svc.table.NewCreate().Entry(k).Exec(ctx, w.tx)
 }
 
-// Rotate gives the API key a new secret and expiry, sets Created to now, and returns
-// the key with its new token. token must hold the key's current or previous secret. The
-// secret in token logs in until a newer secret logs in, so a caller that loses the new
-// token can rotate again with it. The key keeps its key, subject, and name, so a delete
-// of the key still ends it. The key lasts as long as before, at most the maximum
-// lifetime, so a key that never expires lasts the maximum lifetime or still never
-// expires. Rotate removes the token that a keyed create of the key sealed, so a replay
-// of that create cannot return it. Rotate returns [auth.ErrInvalidCredentials] when
-// token does not hold a secret of the key or the key has expired.
+// Rotate gives the API key a new secret and expiry, sets Created to now or, when now is
+// not after the old Created, to one tick after it, and returns the key with its new
+// token. token must hold the key's current or previous secret. The secret in token logs
+// in until a newer secret logs in, so a caller that loses the new token can rotate
+// again with it. The key keeps its key, subject, and name, so a delete of the key still
+// ends it. The key lasts as long as before, at most the maximum lifetime, so a key that
+// never expires lasts the maximum lifetime or still never expires. Rotate removes the
+// token that a keyed create of the key sealed, so a replay of that create cannot return
+// it. Rotate returns [auth.ErrInvalidCredentials] when token does not hold a secret of
+// the key or the key has expired.
 func (w Writer) Rotate(
 	ctx context.Context,
 	key Key,
@@ -106,9 +107,9 @@ func (w Writer) Rotate(
 	if !p.previous {
 		k.PreviousHash = k.Hash
 	}
-	now := w.svc.now()
-	k.Expires = w.svc.renewedExpiry(k, now)
-	k.Hash, k.Created = hash, now
+	created := auth.NextVersion(k.Created, w.svc.now())
+	k.Expires = w.svc.renewedExpiry(k, created)
+	k.Hash, k.Created = hash, created
 	if err = w.write(ctx, &k); err != nil {
 		return APIKey{}, "", err
 	}
@@ -134,6 +135,6 @@ func (w Writer) dropPrevious(ctx context.Context, token string) error {
 // create of each stored to replay it. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.svc.table.NewDelete().
-		Where(gorp.MatchKeys[Key, APIKey](keys...)).
+		Where(gorp.MatchKeys[Key, *APIKey](keys...)).
 		Exec(ctx, w.tx)
 }

@@ -59,15 +59,16 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 		"v63_kafka_typed_clusters",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(gorp.Match[device.Key, device.Device](func(
-					_ gorp.Context,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, Make), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, Make), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			reads, err := s.taskReads(ctx, tx)
@@ -270,7 +271,7 @@ func clearMissingClusters[E gorp.Entry[uuid.UUID]](
 	tx gorp.Tx,
 	clusters *cluster.Service,
 	ins alamos.Instrumentation,
-	clusterOf func(*E) **cluster.Key,
+	clusterOf func(E) **cluster.Key,
 ) error {
 	var cfgs []E
 	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
@@ -279,7 +280,7 @@ func clearMissingClusters[E gorp.Entry[uuid.UUID]](
 	}
 	keys := make(set.Set[cluster.Key])
 	for i := range cfgs {
-		if k := *clusterOf(&cfgs[i]); k != nil {
+		if k := *clusterOf(cfgs[i]); k != nil {
 			keys.Add(*k)
 		}
 	}
@@ -299,7 +300,7 @@ func clearMissingClusters[E gorp.Entry[uuid.UUID]](
 	}
 	var cleared []E
 	for i := range cfgs {
-		k := clusterOf(&cfgs[i])
+		k := clusterOf(cfgs[i])
 		if *k == nil || !keys.Contains(**k) {
 			continue
 		}

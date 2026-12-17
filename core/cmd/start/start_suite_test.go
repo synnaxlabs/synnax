@@ -13,8 +13,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -30,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -146,6 +149,35 @@ func newCore(cfgs ...start.CoreConfig) *start.Core {
 	ins := alamos.New("start", alamos.WithLogger(logger))
 	cfg := MustSucceed(start.GetCoreConfigFromViper(ins))
 	return MustSucceed(start.New(append([]start.CoreConfig{cfg}, cfgs...)...))
+}
+
+// createData creates the data of a Core 0.63.0 in dir, with one key.
+func createData(ctx context.Context, dir string) {
+	GinkgoHelper()
+	layer := MustSucceed(storage.OpenLayer(
+		ctx,
+		storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+	))
+	Expect(layer.KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
+	Expect(layer.Close(ctx)).To(Succeed())
+}
+
+// expectData expects dir to hold the data of createData, committed by a Core of the
+// given version and with no update in progress or failed.
+func expectData(ctx context.Context, dir, version string) {
+	GinkgoHelper()
+	Expect(fs.ReadFile(os.DirFS(dir), "VERSION")).To(BeEquivalentTo(version))
+	Expect(filepath.Join(dir, "UPDATING")).ToNot(BeAnExistingFile())
+	Expect(filepath.Join(dir, "UPDATE_FAILED")).ToNot(BeAnExistingFile())
+	layer := MustSucceed(storage.OpenLayer(
+		ctx,
+		storage.LayerConfig{Dirname: dir, Version: version},
+	))
+	Expect(layer.Update).To(BeNil())
+	value, closer := MustSucceed2(layer.KV.Get([]byte("key")))
+	Expect(value).To(Equal([]byte("value")))
+	Expect(closer.Close()).To(Succeed())
+	Expect(layer.Close(ctx)).To(Succeed())
 }
 
 // runCore runs core in a goroutine and returns the channel that gets its error.

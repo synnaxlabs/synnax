@@ -63,10 +63,10 @@ func BenchmarkRun(b *testing.B) {
 	ctx := b.Context()
 	node, sigs, closer := openBenchProvider(b)
 	table := MustSucceed(gorp.OpenTable(
-		ctx, gorp.TableConfig[uuid.UUID, testUUIDEntry]{DB: node.DB},
+		ctx, gorp.TableConfig[uuid.UUID, *testUUIDEntry]{DB: node.DB},
 	))
 	closer = append(closer, table)
-	if err := sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+	if err := sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 		Changes:    table.Changes,
 		Resource:   testResource[uuid.UUID],
 		SetName:    "bench_set",

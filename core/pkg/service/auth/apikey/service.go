@@ -74,7 +74,7 @@ func (c ServiceConfig) Validate() error {
 // Service stores API keys and checks proofs of them.
 type Service struct {
 	cfg     ServiceConfig
-	table   *gorp.Table[Key, APIKey]
+	table   *gorp.Table[Key, *APIKey]
 	indexes indexes
 }
 
@@ -87,7 +87,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{cfg: cfg, indexes: newIndexes()}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, APIKey]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *APIKey]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
@@ -280,19 +280,24 @@ func (s *Service) verify(
 }
 
 // rehash stores the current hash of secret for the key, unless its hash changed after
-// the check.
+// the check. It returns auth.ErrInvalidCredentials when the key was deleted after the
+// check.
 func (s *Service) rehash(ctx context.Context, key Key, checked, secret []byte) error {
 	hash := auth.HashSecret(secret)
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, APIKey](key)).
-			Change(func(_ gorp.Context, k APIKey) APIKey {
+		err := s.table.NewUpdate().
+			Where(gorp.MatchKeys[Key, *APIKey](key)).
+			Change(func(_ gorp.Context, k *APIKey) *APIKey {
 				if bytes.Equal(k.Hash, checked) {
 					k.Hash = hash
 				}
 				return k
 			}).
 			Exec(ctx, tx)
+		if errors.Is(err, query.ErrNotFound) {
+			return auth.ErrInvalidCredentials
+		}
+		return err
 	})
 }
 

@@ -63,7 +63,7 @@ func storeSHA256(ctx context.Context, k apikey.APIKey, token string) []byte {
 	_, secret := MustSucceed2(auth.ParseToken("syk_", token))
 	sum := sha256.Sum256(secret)
 	k.Hash = sum[:]
-	Expect(gorp.WrapWriter[apikey.Key, apikey.APIKey](db).Set(ctx, k)).To(Succeed())
+	Expect(gorp.WrapWriter[apikey.Key, *apikey.APIKey](db).Set(ctx, &k)).To(Succeed())
 	return k.Hash
 }
 
@@ -667,7 +667,7 @@ var _ = Describe("Service", func() {
 				Created: telem.NewTimeStamp(clock.Now()),
 				Expires: telem.TimeStampMax,
 			}
-			Expect(gorp.NewCreate[apikey.Key, apikey.APIKey]().
+			Expect(gorp.NewCreate[apikey.Key, *apikey.APIKey]().
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
 			Expect(rotate(ctx, stored.Key, token)).Error().

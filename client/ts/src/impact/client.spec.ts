@@ -277,19 +277,16 @@ describe("impact", () => {
 
     it("should edit the expression of a calculation that names a renamed channel", async () => {
       const source = await createChannel();
-      const calc = await client.channels.create({
+      const calc = await client.calculations.create({
         name: id.create(),
-        virtual: true,
-        dataType: DataType.FLOAT32,
         expression: `return ${source.name} * 2`,
       });
-      const { calculation } = (await client.channels.retrieve(calc.key)).payload;
       const name = id.create();
       const change = impact.renameChannel(source.key, name);
       const planned = await client.impact.plan(change);
       expect(planned.entries).toEqual([
         {
-          record: { type: "calculation", key: calculation },
+          record: { type: "calculation", key: calc.key },
           effect: "update_text",
           choices: [],
           notes: [],
@@ -297,7 +294,10 @@ describe("impact", () => {
       ]);
       await client.impact.apply(change, { token: planned.token });
       await expect
-        .poll(async () => (await client.channels.retrieve(calc.key)).expression)
+        .poll(
+          async () =>
+            (await client.calculations.retrieve({ key: calc.key })).expression,
+        )
         .toEqual(`return ${name} * 2`);
     });
 

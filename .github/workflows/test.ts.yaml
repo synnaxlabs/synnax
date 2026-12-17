@@ -70,8 +70,8 @@ on:
         default: false
       native_artifact:
         description:
-          The prefix of the build.core.cross.yaml artifact names. When set, the macOS
-          ARM and Windows x64 rows start the Core natively from it, or empty to start it
+          The prefix of the build.core.cross.yaml artifact names. When set, the rows
+          other than Linux x64 start the Core natively from it, or empty to start it
           only on Linux x64
         required: false
         type: string
@@ -300,18 +300,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # The service images are only for linux/amd64, so the macOS ARM and Windows x64
-      # rows run the Core natively when a build of it is given.
+      # The service images are only for linux/amd64, so the other rows run the Core
+      # natively when a build of it is given.
       - name: Choose where the services run
         shell: bash
         env:
           NATIVE_ARTIFACT: ${{ inputs.native_artifact }}
         run: |
-          os="$RUNNER_OS/$RUNNER_ARCH"
-          if [ "$os" = Linux/X64 ]; then
+          if [ "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64 ]; then
             echo "SERVICES=docker" >> "$GITHUB_ENV"
-          elif [ -n "$NATIVE_ARTIFACT" ] &&
-            { [ "$os" = macOS/ARM64 ] || [ "$os" = Windows/X64 ]; }; then
+          elif [ -n "$NATIVE_ARTIFACT" ]; then
             echo "SERVICES=native" >> "$GITHUB_ENV"
           else
             echo "SERVICES=none" >> "$GITHUB_ENV"
@@ -498,8 +496,15 @@ jobs:
           SHARD: ${{ matrix.shard }}
         # Each shard runs other spec files, so it keeps its own shaders. Mesa keys each
         # shader by its source, so a shard with no cache can use the cache of another.
+        # A shader can use any instruction of the CPU that compiled it, and Mesa's key
+        # misses some, such as GFNI. Another CPU then crashes the page, so each CPU type
+        # keeps its own: https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16888
         run: |
-          package_prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$PACKAGE-
+          lscpu | grep 'Model name'
+          fields='vendor_id|cpu family|model|flags|CPU [a-z]+|Features'
+          cpu=$(grep -E "^($fields)[[:space:]]*:" /proc/cpuinfo | sort -u \
+            | sha256sum | cut -c1-12)
+          package_prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$cpu-$PACKAGE-
           shard_prefix=$package_prefix$SHARD-
           {
             echo "package_prefix=$package_prefix"

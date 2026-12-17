@@ -1217,6 +1217,8 @@ func (u *WriteLocation) SetBase(base BaseLocation) {
 
 // Read binds a value that read tasks read to its channel.
 type Read struct {
+	// Key uniquely identifies the binding within the server.
+	Key string `json:"key" msgpack:"key"`
 	// Location is the value that the channel holds.
 	Location Location `json:"location" msgpack:"location"`
 	// Index is the index channel of the channel.
@@ -1229,6 +1231,7 @@ type Read struct {
 // schema constraints.
 func (r Read) Validate() error {
 	v := validate.New()
+	v.NotEmptyString("key", r.Key)
 	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
 	v.Exec(func() error { return validate.PathedError(r.Location.Validate(), "location") })
@@ -1237,6 +1240,8 @@ func (r Read) Validate() error {
 
 // Write binds a value that write tasks write to its command channel.
 type Write struct {
+	// Key uniquely identifies the binding within the server.
+	Key string `json:"key" msgpack:"key"`
 	// Location is the value that the channel commands.
 	Location WriteLocation `json:"location" msgpack:"location"`
 	// Channel is the channel whose commands write tasks send to the value.
@@ -1247,6 +1252,7 @@ type Write struct {
 // schema constraints.
 func (w Write) Validate() error {
 	v := validate.New()
+	v.NotEmptyString("key", w.Key)
 	v.NonZero("channel", w.Channel)
 	v.Exec(func() error { return validate.PathedError(w.Location.Validate(), "location") })
 	return v.Error()
@@ -1335,7 +1341,9 @@ func (s Server) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", s.Name)
 	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
+	v.Unique("reads", "key", len(s.Reads), func(i int) any { return s.Reads[i].Key })
 	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
+	v.Unique("writes", "key", len(s.Writes), func(i int) any { return s.Writes[i].Key })
 	v.Exec(func() error { return validate.PathedError(s.Connection.Validate(), "connection") })
 	v.Exec(func() error { return validate.PathedError(s.RequestPolicy.Validate(), "request_policy") })
 	for i := range s.Reads {

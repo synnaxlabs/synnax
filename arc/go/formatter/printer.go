@@ -1112,7 +1112,8 @@ func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) 
 
 func (p *printer) needsNewlineBefore(tokType int) bool {
 	if p.lastTokenType == parser.ArcLexerEXPORT ||
-		p.lastTokenType == parser.ArcLexerINLINE {
+		p.lastTokenType == parser.ArcLexerINLINE ||
+		p.lastTokenType == parser.ArcLexerDECLARE {
 		return false
 	}
 	switch tokType {

@@ -722,7 +722,7 @@ const readBindingZSchema = z.object({
    * Absent takes the default of the field's kind. The Core ignores it once the channel
    * exists.
    */
-  dataType: z.string().optional(),
+  dataType: zod.nullToUndefined(z.string()),
 });
 type ReadBindingZSchema = typeof readBindingZSchema;
 export interface ReadBindingZ extends ReadBindingZSchema {}
@@ -850,7 +850,7 @@ const readMessageZSchema = z.object({
    * index is the key of the field whose channel indexes the others. Absent when the
    * task stamps samples on arrival, or with the timestamp of the Kafka record.
    */
-  index: fieldKeyZ.optional(),
+  index: zod.nullToUndefined(fieldKeyZ),
   /** bindings are the fields the task reads. A field with no binding is not read. */
   bindings: readBindingZ.array().default(() => []),
 });
@@ -872,7 +872,7 @@ const channelWriteBindingZSchema = writeBaseBindingZ.extend({
    * field. Absent takes float64 for a scaled field and the default of the field's kind
    * for any other. The Core ignores it once the channel exists.
    */
-  dataType: z.string().optional(),
+  dataType: zod.nullToUndefined(z.string()),
 });
 type ChannelWriteBindingZSchema = typeof channelWriteBindingZSchema;
 export interface ChannelWriteBindingZ extends ChannelWriteBindingZSchema {}
