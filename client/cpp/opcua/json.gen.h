@@ -116,8 +116,12 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     result.nan_fill_enabled = parser.field<bool>("nan_fill_enabled", false);
     if (!parser.field_has_err("sample_rate") && result.sample_rate.hz() <= 0)
         parser.field_err("sample_rate", "must be greater than 0");
+    if (!parser.field_has_err("sample_rate") && result.sample_rate.hz() > 1000000000)
+        parser.field_err("sample_rate", "must be less than or equal to 1e+09");
     if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() < 0)
         parser.field_err("stream_rate", "must be greater than or equal to 0");
+    if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() > 1000000000)
+        parser.field_err("stream_rate", "must be less than or equal to 1e+09");
     if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
         !parser.field_has_err("channels"))
         x::json::check_samples_per_read(

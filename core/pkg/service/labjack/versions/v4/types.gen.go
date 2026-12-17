@@ -437,6 +437,7 @@ func (w *WriteConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (w WriteConfig) Validate() error {
 	v := validate.New()
 	v.GreaterThan("state_rate", w.StateRate, 0)
+	v.LessThanEq("state_rate", w.StateRate, 1000000000)
 	for i := range w.Channels {
 		v.Exec(func() error { return validate.PathedError(w.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}

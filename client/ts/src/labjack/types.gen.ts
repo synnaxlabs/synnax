@@ -223,7 +223,7 @@ export const READ_CHANNEL_SCHEMAS: {
 
 const writeConfigZSchema = task.persistConfigZ.extend({
   device: zod.nullToUndefined(labjackDevice.keyZ),
-  stateRate: z.number().gt(0).default(10),
+  stateRate: z.number().gt(0).max(1000000000).default(10),
   channels: writeChannelZ.array().default(() => []),
 });
 type WriteConfigZSchema = typeof writeConfigZSchema;

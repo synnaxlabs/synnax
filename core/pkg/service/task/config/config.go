@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -262,6 +263,12 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
 	ValidateEntry func(E) error
+	// Rates returns the rate fields of an entry that the schema bounds at
+	// telem.MaxRate. Opening the service lowers each stored rate above the bound to it.
+	// Decode does the same to an entry older than Ladder.Latest, before UpgradeEntry.
+	//
+	// [OPTIONAL] - nil when the entry has no such rate.
+	Rates func(E) []*telem.Rate
 	alamos.Instrumentation
 }
 
@@ -285,6 +292,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.UpgradeEntry = override.Nil(c.UpgradeEntry, other.UpgradeEntry)
 	c.ReconcileEntry = override.Nil(c.ReconcileEntry, other.ReconcileEntry)
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
+	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -338,6 +346,11 @@ func OpenService[T any, E entry[T]](
 		return nil, err
 	}
 	s := &Service[T, E]{cfg: cfg}
+	migrations := slices.Clone(cfg.Migrations)
+	if cfg.Rates != nil {
+		migrations = append(migrations, boundRatesMigration(cfg.Rates))
+		s.cfg.UpgradeEntry = upgradeRates(cfg.Rates, cfg.UpgradeEntry)
+	}
 	onTargetSet := make(
 		map[string]func(context.Context, gorp.Tx, E) error,
 		len(cfg.HashedTables),
@@ -349,7 +362,7 @@ func OpenService[T any, E entry[T]](
 		DB:   cfg.DB,
 		Name: TableName(cfg.Type),
 		Migrations: append(
-			slices.Clone(cfg.Migrations),
+			migrations,
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
 		References: append(
