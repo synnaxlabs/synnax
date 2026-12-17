@@ -271,7 +271,11 @@ func (s *Server) serve(sCtx signal.Context, l Listener, lis net.Listener) {
 			return s.serveInsecure(sCtx, l, mux)
 		}
 		return s.serveSecure(sCtx, l, mux)
-	}, signal.WithKey("server_"+lis.Addr().String()), signal.RecoverWithErrOnPanic())
+	},
+		signal.WithKey("server_"+lis.Addr().String()),
+		signal.RecoverWithErrOnPanic(),
+		signal.CancelOnFail(),
+	)
 }
 
 // Addresses returns the address each Listener bound to, in configuration order. A
@@ -339,11 +343,19 @@ func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) er
 
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(secure.Serve())
-	}, signal.WithKey("secure_mux_"+l.Address.String()), signal.RecoverWithErrOnPanic())
+	},
+		signal.WithKey("secure_mux_"+l.Address.String()),
+		signal.RecoverWithErrOnPanic(),
+		signal.CancelOnFail(),
+	)
 
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(insecure.Serve())
-	}, signal.WithKey("insecure_mux_"+l.Address.String()), signal.RecoverWithErrOnPanic())
+	},
+		signal.WithKey("insecure_mux_"+l.Address.String()),
+		signal.RecoverWithErrOnPanic(),
+		signal.CancelOnFail(),
+	)
 
 	return filterCloserError(root.Serve())
 }
@@ -405,7 +417,7 @@ func (s *Server) startBranches(
 		bc.Lis = listeners[i]
 		sCtx.Go(func(ctx context.Context) error {
 			return filterCloserError(b.Serve(ctx, bc))
-		}, signal.WithKey(b.Key()+"_"+l.Address.String()))
+		}, signal.WithKey(b.Key()+"_"+l.Address.String()), signal.CancelOnFail())
 	}
 }
 

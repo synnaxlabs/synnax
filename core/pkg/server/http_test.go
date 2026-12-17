@@ -323,6 +323,48 @@ var _ = Describe("HTTP", func() {
 		Eventually(sent).Should(Receive(Succeed()))
 	})
 
+	It("Should end an open stream as canceled when the run ends with a cause", func(
+		ctx SpecContext,
+	) {
+		router = MustSucceed(fhttp.NewRouter(
+			fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
+		))
+		var (
+			entered = make(chan struct{})
+			ended   = make(chan error, 1)
+		)
+		router.NewStreamServer[int, int]("/api/stream").BindHandler(func(
+			ctx context.Context,
+			_ freighter.ServerStream[int, int],
+		) error {
+			close(entered)
+			<-ctx.Done()
+			ended <- context.Cause(ctx)
+			return nil
+		})
+		StartRun(router.Run)
+		s := MustOpenContext(server.Open(server.Config{
+			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches:  []server.Branch{&server.SecureHTTPBranch{Router: router}},
+		}))
+		runCtx, cancel := context.WithCancelCause(ctx)
+		DeferCleanup(func() { cancel(nil) })
+		ran := make(chan error, 1)
+		go func() { ran <- s.Run(runCtx) }()
+		conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
+			ctx,
+			"ws://"+s.Addresses()[0].String()+"/api/stream",
+			jsonHeader(),
+		))
+		Expect(res.Body.Close()).To(Succeed())
+		DeferCleanup(conn.Close)
+		Eventually(entered).Should(BeClosed())
+		cancel(errors.New("server stopped"))
+		Eventually(ended).Should(Receive(Equal(context.Canceled)))
+		Eventually(ran).Should(Receive(Succeed()))
+	})
+
 	It("Should end an open stream when the run ends while the router runs", func(
 		ctx SpecContext,
 	) {

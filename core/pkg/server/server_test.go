@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -63,6 +64,14 @@ var _ = Describe("Server", func() {
 		for _, b := range branches {
 			Expect(b.closeErr).To(Succeed())
 		}
+	})
+	It("Should end the run when a Branch fails", func(ctx SpecContext) {
+		s := MustOpenContext(server.Open(server.Config{
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Branches:  []server.Branch{&stuckBranch{}, failingBranch{}},
+		}))
+		Expect(s.Run(ctx)).To(MatchError(errBranchFailed))
 	})
 	Describe("Lifetime", func() {
 		var cfg server.Config
@@ -161,3 +170,27 @@ func (*stuckBranch) Serve(_ context.Context, bc server.BranchContext) error {
 }
 
 func (*stuckBranch) Stop(context.Context) {}
+
+var errBranchFailed = errors.New("branch failed")
+
+// failingBranch fails as soon as it serves.
+type failingBranch struct{}
+
+var _ server.Branch = failingBranch{}
+
+func (failingBranch) Key() string { return "failing" }
+
+func (failingBranch) Routing() server.BranchRouting {
+	return server.BranchRouting{
+		Policy:   server.RoutingPolicyServeAlwaysPreferSecure,
+		Matchers: []cmux.Matcher{cmux.Any()},
+	}
+}
+
+func (failingBranch) Init(server.BranchContext) {}
+
+func (failingBranch) Serve(context.Context, server.BranchContext) error {
+	return errBranchFailed
+}
+
+func (failingBranch) Stop(context.Context) {}

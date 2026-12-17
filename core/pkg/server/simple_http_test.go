@@ -10,6 +10,8 @@
 package server_test
 
 import (
+	"context"
+	"io"
 	"net/http"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -62,5 +64,49 @@ var _ = Describe("SimpleHTTPBranch", func() {
 			Entry("on Windows", "windows"),
 			Entry("on Linux", "linux"),
 		)
+	})
+
+	It("Should stop waiting for a request in flight when the Close context ends", func(
+		ctx SpecContext,
+	) {
+		var (
+			started = make(chan struct{})
+			release = make(chan struct{})
+			done    = make(chan struct{})
+		)
+		s, stop := start(server.Config{
+			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches: []server.Branch{server.NewSimpleHTTPBranch(
+				http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+					defer close(done)
+					close(started)
+					<-release
+				}),
+				server.RoutingPolicyServeAlwaysPreferInsecure,
+			)},
+		})
+		DeferCleanup(func() {
+			close(release)
+			Eventually(done).Should(BeClosed())
+		})
+		sent := make(chan error, 1)
+		go func() {
+			req, err := http.NewRequestWithContext(
+				ctx, http.MethodGet, "http://"+s.Addresses()[0].String(), nil,
+			)
+			if err == nil {
+				var res *http.Response
+				if res, err = http.DefaultClient.Do(req); err == nil {
+					err = res.Body.Close()
+				}
+			}
+			sent <- err
+		}()
+		Eventually(started).Should(BeClosed())
+		closeCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		stop(closeCtx)
+		Eventually(sent).Should(Receive(MatchError(io.EOF)))
 	})
 })
