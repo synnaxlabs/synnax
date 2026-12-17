@@ -175,7 +175,7 @@ func MatchKeysFunc[K Key, E Entry[K]](f func(ctx Context) ([]K, error)) Filter[K
 // narrowest range only.
 func And[K Key, E Entry[K]](filters ...Filter[K, E]) Filter[K, E] {
 	filters = flattenAnd(filters)
-	f := Filter[K, E]{and: filters, eval: andEval(filters), raw: andRaw(filters)}
+	f := Filter[K, E]{and: filters}
 	if anyHasResolver(filters) {
 		f.resolve = func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 			narrowed, err := narrowSpans(ctx, filters)
@@ -194,6 +194,8 @@ func And[K Key, E Entry[K]](filters ...Filter[K, E]) Filter[K, E] {
 		}
 		return f
 	}
+	f.eval = andEval(filters)
+	f.raw = andRaw(filters)
 	f.keys = keyset.Intersect(filterKeys(filters)...)
 	return f
 }
