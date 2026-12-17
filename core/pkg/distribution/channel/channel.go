@@ -76,17 +76,31 @@ func (k Keys) Uint32() []uint32 { return unsafe.ReinterpretSlice[Key, uint32](k)
 // Contains returns true if the slice contains the given key, false otherwise.
 func (k Keys) Contains(key Key) bool { return slices.Contains(k, key) }
 
-// probeScanLimit is the most comparisons for which Probe scans the keys instead of
-// building a set. A scan of a few keys costs less than a hash.
-const probeScanLimit = 1024
+// lookupScanLimit is the most comparisons for which a Lookup scans its keys instead of
+// hashing them. A scan of a few keys costs less than a hash.
+const lookupScanLimit = 1024
 
-// Probe returns a predicate that reports whether k contains a key, for a caller that
-// calls it about n times. The caller must not change k while the predicate is in use.
-func (k Keys) Probe(n int) func(Key) bool {
-	if len(k)*n <= probeScanLimit {
-		return k.Contains
+// Lookup reports whether a set of keys contains a key.
+type Lookup struct {
+	keys   Keys
+	hashed set.Set[Key]
+}
+
+// Lookup returns a Lookup of k for a caller that calls Contains about n times. The
+// caller must not change k while the Lookup is in use.
+func (k Keys) Lookup(n int) Lookup {
+	if len(k)*n <= lookupScanLimit {
+		return Lookup{keys: k}
 	}
-	return set.New(k...).Contains
+	return Lookup{hashed: set.New(k...)}
+}
+
+// Contains reports whether l contains key.
+func (l Lookup) Contains(key Key) bool {
+	if l.hashed != nil {
+		return l.hashed.Contains(key)
+	}
+	return l.keys.Contains(key)
 }
 
 // Unique removes duplicate keys from the slice and returns the result.
