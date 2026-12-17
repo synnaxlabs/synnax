@@ -209,7 +209,13 @@ class TestComment:
         assert job.branches == []
 
     @pytest.mark.parametrize(
-        "name", [".github/workflows/ci.yaml", ".github/agents/setup.sh"]
+        "name",
+        [
+            ".github/workflows/ci.yaml",
+            ".github/agents/setup.sh",
+            ".github/scripts/fork_approved.sh",
+            ".github/actions/setup-uv/action.yaml",
+        ],
     )
     def test_should_open_no_pull_request_for_a_protected_file(
         self, job: Job, name: str

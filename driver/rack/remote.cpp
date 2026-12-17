@@ -206,18 +206,32 @@ x::errors::Error Config::load_remote() {
     );
 }
 
+namespace {
+/// @returns CORE_CHANGED when core is not cluster, or the error of the check that gave
+/// core.
+x::errors::Error
+match_cluster(const synnax::connection::State &core, const x::uuid::UUID &cluster) {
+    const auto [cluster_key, err] = parse_cluster_key(core);
+    if (err) return err;
+    if (cluster_key == cluster) return x::errors::NIL;
+    return x::errors::Error(
+        CORE_CHANGED,
+        "the Core is now cluster " + cluster_key.to_string() + ", not " +
+            cluster.to_string() +
+            ". The Driver stops so that it can start again on the new cluster"
+    );
+}
+}
+
+x::errors::Error
+check_cluster(const synnax::Synnax &client, const x::uuid::UUID &cluster) {
+    return match_cluster(client.connectivity->check(), cluster);
+}
+
 x::errors::Error
 Config::check_core(const synnax::Synnax &client, const Compatible &compatible) const {
     const auto core = client.connectivity->check();
-    const auto [cluster_key, err] = parse_cluster_key(core);
-    if (err) return err;
-    if (cluster_key != this->remote_info.cluster_key)
-        return x::errors::Error(
-            CORE_CHANGED,
-            "the Core is now cluster " + cluster_key.to_string() + ", not " +
-                this->remote_info.cluster_key.to_string() +
-                ". The Driver stops so that it can start again on the new cluster"
-        );
+    if (const auto err = match_cluster(core, this->remote_info.cluster_key)) return err;
     const bool incompatible = !compatible(core.node_version);
     if (incompatible == this->incompatible_core_version.has_value())
         return x::errors::NIL;

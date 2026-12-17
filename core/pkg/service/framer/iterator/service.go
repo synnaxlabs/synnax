@@ -86,10 +86,14 @@ func (c Config) validate() error {
 	if c.Reduction.Variant != nil {
 		v.Exec(c.Reduction.Validate)
 	}
+	if len(c.UntimedKeys) == 0 {
+		return v.Error()
+	}
+	read := set.New(c.Keys...)
 	for _, key := range c.UntimedKeys {
 		v.Ternaryf(
 			"untimed_keys",
-			!c.Keys.Contains(key),
+			!read.Contains(key),
 			"channel %d is not requested",
 			key,
 		)

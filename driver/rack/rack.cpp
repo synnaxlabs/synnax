@@ -241,12 +241,26 @@ outbox_write_failed(const std::filesystem::path &dir, const x::errors::Error &er
     };
 }
 
+status::Health outbox_lost(const std::uint64_t calls) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = OUTBOX_LOST_MSG,
+        .description = "The Driver deleted " + std::to_string(calls) +
+                       " Arc status sets and range changes of another cluster.",
+    };
+}
+
 std::unique_ptr<outbox::Outbox>
 open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     const auto data = cfg.state_dir / DATA_DIR;
     const auto keys_path = data / arc::status::KEYS_FILE;
     auto outbox_cfg = cfg.outbox;
     outbox_cfg.dir = data / OUTBOX_DIR;
+    outbox_cfg.cluster = cfg.remote_info.cluster_key;
+    // Each send checks, because the client connects to a new Core on its own.
+    outbox_cfg.check_cluster = [client, cluster = outbox_cfg.cluster] {
+        return check_cluster(*client, cluster);
+    };
     outbox_cfg.statuses = client->statuses;
     outbox_cfg.ranges = client->ranges;
     outbox_cfg.on_stuck =
@@ -327,6 +341,11 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
         LOG(ERROR) << "[rack] " << keys_err.data();
     } else if (const auto err = keys->remove_temps()) {
         raise_keys_warning(cfg, keys_path, err);
+    }
+    if (outbox != nullptr && outbox->deleted() > 0) {
+        auto health = outbox_lost(outbox->deleted());
+        LOG(WARNING) << health.message << ". " << health.description;
+        cfg.outbox_lost_alert->raise(std::move(health));
     }
     return std::move(outbox);
 }

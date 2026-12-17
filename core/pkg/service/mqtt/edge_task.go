@@ -440,11 +440,7 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 			e.clearClient(nil)
 			if ctx.Err() != nil {
 				// The broker sends the last will only for a connection that drops.
-				deathCtx, cancel := context.WithTimeout(
-					context.Background(), stateTimeout,
-				)
-				e.publishDeath(deathCtx, client)
-				cancel()
+				e.publishDeath(client)
 			}
 		},
 		failed: func() {
@@ -589,16 +585,17 @@ func (n *edgeNode) endSession() {
 	n.mu.seq.EndSession()
 }
 
-func (e *edgeSession) publishDeath(ctx context.Context, client paho.Client) {
+// publishDeath publishes the NDEATH message through client, and waits up to
+// stateTimeout for the broker to take it.
+func (e *edgeSession) publishDeath(client paho.Client) {
 	pub, err := e.death()
 	if err == nil {
-		err = wait(
-			ctx,
+		err = waitTimeout(
 			client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
-			e.operationTimeout,
+			stateTimeout,
 		)
 	}
-	if err != nil && ctx.Err() == nil {
+	if err != nil {
 		e.ins.L.Warn("failed to publish the NDEATH message", zap.Error(err))
 	}
 }
