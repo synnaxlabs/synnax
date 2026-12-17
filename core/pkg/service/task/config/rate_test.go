@@ -90,8 +90,8 @@ var _ = Describe("Rates", func() {
 		current := MustSucceed(MustSucceed(svc.Decode(ctx, svc.Version(), in)).
 			Normalize(ctx, rateDB))
 		Expect(current["rate"]).To(BeNumerically("==", 1e10))
-		_, importErr := svc.Prepare(ctx, rateDB, uuid.New(), "", current)
-		Expect(importErr).To(MatchError(saveErr.Error()))
+		Expect(svc.Prepare(ctx, rateDB, uuid.New(), "", current)).
+			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(svc.Decode(ctx, svc.Version()-1, in)).
 			Normalize(ctx, rateDB))

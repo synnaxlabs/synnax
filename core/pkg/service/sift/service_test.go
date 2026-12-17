@@ -56,8 +56,8 @@ var _ = Describe("Service", func() {
 		current := MustSucceed(MustSucceed(siftSvc.Scan.Decode(
 			ctx, siftSvc.Scan.Version(), in,
 		)).Normalize(ctx, db))
-		_, importErr := siftSvc.Scan.Prepare(ctx, db, uuid.New(), "", current)
-		Expect(importErr).To(MatchError(saveErr.Error()))
+		Expect(siftSvc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
+			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(siftSvc.Scan.Decode(
 			ctx, siftSvc.Scan.Version()-1, in,

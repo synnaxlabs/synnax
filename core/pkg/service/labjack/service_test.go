@@ -676,8 +676,8 @@ var _ = Describe("Service", func() {
 			)))
 			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Version(), in)).
 				Normalize(ctx, db))
-			_, importErr := s.Prepare(ctx, db, uuid.New(), "", current)
-			Expect(importErr).To(MatchError(saveErr.Error()))
+			Expect(s.Prepare(ctx, db, uuid.New(), "", current)).
+				Error().To(MatchError(saveErr.Error()))
 			By("Lowering the rate of an older import to 1 GHz")
 			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Version()-1, in)).
 				Normalize(ctx, db))
