@@ -506,7 +506,7 @@ var _ = Describe("Delete", Ordered, func() {
 			first := plan(ctx, ch.Key())
 			Expect(first.Token).To(HaveLen(16))
 			Expect(plan(ctx, ch.Key()).Token).To(Equal(first.Token))
-			createPlot(ctx, ch.Key())
+			createSocket(ctx, layer, db, ch.Key())
 			Expect(plan(ctx, ch.Key()).Token).ToNot(Equal(first.Token))
 		})
 
@@ -524,7 +524,7 @@ var _ = Describe("Delete", Ordered, func() {
 		) {
 			ch := createChannel(ctx, channel.Channel{})
 			stale := plan(ctx, ch.Key())
-			plot := createPlot(ctx, ch.Key())
+			sock := createSocket(ctx, layer, db, ch.Key())
 			applied, err := apply(
 				ctx,
 				impact.ApplyOptions{Token: stale.Token},
@@ -611,7 +611,7 @@ var _ = Describe("Delete", Ordered, func() {
 		It("Should leave a pick that the plan does not reach out of the plan and its "+
 			"token", func(ctx SpecContext) {
 			ch := createChannel(ctx, channel.Channel{})
-			createPlot(ctx, ch.Key())
+			createSocket(ctx, layer, db, ch.Key())
 			tsk := createTask(ctx, createChannel(ctx, channel.Channel{}).Key())
 			picked := MustSucceed(layer.Impact.Plan(
 				ctx,
@@ -628,7 +628,7 @@ var _ = Describe("Delete", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, channel.Channel{})
-			plot := createPlot(ctx, ch.Key())
+			sock := createSocket(ctx, layer, db, ch.Key())
 			current := plan(ctx, ch.Key())
 			applied := MustSucceed(apply(
 				ctx,
