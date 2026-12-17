@@ -233,7 +233,11 @@ void Processor::finish(CURL *handle, const ActiveTransfer &t) {
 
 void Processor::fail_all(const x::errors::Error &err) {
     for (auto &[handle, transfer]: this->active) {
-        transfer.promise.set_value({Response{}, err});
+        Response resp{};
+        long request_size = 0;
+        curl_easy_getinfo(handle, CURLINFO_REQUEST_SIZE, &request_size);
+        resp.sent = request_size > 0;
+        transfer.promise.set_value({std::move(resp), err});
         this->finish(handle, transfer);
     }
     this->active.clear();
