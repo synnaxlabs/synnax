@@ -337,8 +337,8 @@ var _ = DescribeTable("Check: a lost trailer with all the data still on disk",
 var _ = DescribeTable("Check: placement against a retained clock",
 	func(ctx SpecContext, checked bool) {
 		const idx, data cesium.ChannelKey = 1, 2
-		const real = 20 * telem.SecondTS
-		const changed = real + 1
+		const stored = 20 * telem.SecondTS
+		const changed = stored + 1
 		disk := MustSucceed(fault.New(fault.Config{}))
 		db := openDBOnFS(ctx, disk, cesium.WithPointerLog())
 		stop := StartRun(db.Run)
@@ -387,7 +387,7 @@ var _ = DescribeTable("Check: placement against a retained clock",
 		overlap := func() {
 			GinkgoHelper()
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{idx}, Clock: idx, Start: real,
+				Channels: []cesium.ChannelKey{idx}, Clock: idx, Start: stored,
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("write conflict")),
@@ -456,7 +456,7 @@ var _ = DescribeTable("Check: placement against a retained clock",
 					Expect(all.Get(data).Len()).To(Equal(int64(2)))
 				}
 			}
-			for _, at := range []telem.TimeStamp{real, changed} {
+			for _, at := range []telem.TimeStamp{stored, changed} {
 				fr, readErr := db.Read(ctx, at.Range(at+1), keys...)
 				GinkgoWriter.Printf("open %d at %d error=%v\n", attempt, at, readErr)
 				if readErr != nil {
