@@ -27,11 +27,19 @@ def npm_directories() -> list[str]:
     return found
 
 
-@pytest.mark.parametrize("directory", npm_directories())
-def test_npm_directory_is_own_pnpm_workspace(directory: str) -> None:
-    # Dependabot reads pnpm-workspace.yaml and pnpm-lock.yaml from a parent directory
-    # when the directory has none, and then refuses to update it.
-    path = ROOT / directory.strip("/")
-    assert (path / "pnpm-workspace.yaml").is_file()
-    assert (path / "pnpm-lock.yaml").is_file()
-    assert not (path / "package-lock.json").exists()
+class TestDependabot:
+    @pytest.mark.parametrize("directory", npm_directories())
+    def test_should_give_each_npm_directory_its_own_pnpm_workspace(
+        self, directory: str
+    ) -> None:
+        # Dependabot reads pnpm-workspace.yaml and pnpm-lock.yaml from a parent
+        # directory when the directory has none, and then refuses to update it.
+        path = ROOT / directory.strip("/")
+        assert (path / "pnpm-workspace.yaml").is_file()
+        assert (path / "pnpm-lock.yaml").is_file()
+        assert not (path / "package-lock.json").exists()
+
+    def test_should_skip_the_copyright_check_for_every_pnpm_lockfile(self) -> None:
+        # pnpm drops comments when it rewrites a lockfile, so a header cannot stay.
+        ignored = (ROOT / ".copyrightignore").read_text().splitlines()
+        assert "*pnpm-lock.yaml" in ignored
