@@ -184,9 +184,7 @@ func withoutStatus(p port.Port) port.Port {
 	return p
 }
 
-// DispatchRequest carries an action sequence to apply to one port. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one port.
 type DispatchRequest = actions.DispatchRequest[port.Key, port.Action]
 
 // Dispatch applies the action sequence to the port atomically. Subscribers to the

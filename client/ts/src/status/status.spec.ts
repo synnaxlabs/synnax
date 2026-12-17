@@ -674,6 +674,20 @@ describe("Status", () => {
       await client.statuses.editLabels(key, { added: [l2.key] });
       expect(await labelsOf(key)).toEqual([l1.key, l2.key].toSorted());
     });
+    it("should keep labels in the order they were added", async () => {
+      const [l1, l2] = await createLabels();
+      const [l3] = await client.labels.create([
+        { name: "Label Three", color: { type: "fixed", value: "#E774D0" } },
+      ]);
+      const key = await createStatus();
+      await client.statuses.editLabels(key, { added: [l1.key] });
+      await client.statuses.editLabels(key, { added: [l2.key, l3.key] });
+      const order = [l1.key, l2.key, l3.key];
+      expect(expectLive(client.statuses.watch(key).getCached()).labels).toEqual(order);
+      expect((await createTestClient().statuses.retrieve({ key })).labels).toEqual(
+        order,
+      );
+    });
     it("should remove labels and keep the others", async () => {
       const [l1, l2] = await createLabels();
       const key = await createStatus();

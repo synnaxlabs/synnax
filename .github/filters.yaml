@@ -50,6 +50,7 @@ go: &go
   - .github/scripts/go_compile_cpu.py
   - .github/scripts/go_build_suites.py
   - .github/scripts/go_shard_suites.py
+  - .github/scripts/go_suite_times.py
   - .github/go-suite-times/**
   - .github/workflows/test.go.yaml
   - .golangci.yaml
@@ -539,6 +540,10 @@ ci_scripts:
   - integration/scripts/download_artifacts.sh
   - scripts/agent/**
   - scripts/common/**
+
+release_notes:
+  - scripts/release_notes.py
+  - site/docs/src/releases/**
 
 scripts:
   - *py

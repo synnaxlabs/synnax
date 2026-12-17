@@ -43,8 +43,8 @@ synnax::Config key_conn(const std::string &key) {
     return conn;
 }
 
-/// @brief returns arguments with the state file and the address of the test Core,
-/// followed by extra.
+/// @brief returns arguments with the state file and the address and login of the test
+/// Core, followed by extra.
 x::args::Parser core_args(const std::vector<std::string> &extra = {}) {
     const auto conn = test_client_config();
     std::vector<std::string> argv{
@@ -55,6 +55,10 @@ x::args::Parser core_args(const std::vector<std::string> &extra = {}) {
         conn.host,
         "--port",
         std::to_string(conn.port),
+        "--username",
+        conn.username,
+        "--password",
+        conn.password,
         "--insecure",
         "true",
     };
@@ -625,7 +629,7 @@ TEST_F(RackConfigTest, RejectUserAPIKey) {
 TEST_F(RackConfigTest, PasswordOnly) {
     x::env::set("SYNNAX_DRIVER_PASSWORD", "envpass");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_PASSWORD"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.username, "synnax");
     ASSERT_EQ(cfg.connection.password, "envpass");
 }
@@ -634,7 +638,7 @@ TEST_F(RackConfigTest, PasswordOnly) {
 TEST_F(RackConfigTest, UsernameOnly) {
     x::env::set("SYNNAX_DRIVER_USERNAME", "envuser");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_USERNAME"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.username, "envuser");
     ASSERT_EQ(cfg.connection.password, "seldon");
 }

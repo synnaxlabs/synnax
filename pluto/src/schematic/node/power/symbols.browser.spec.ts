@@ -9,57 +9,11 @@
 
 import "@/schematic/Schematic.css";
 
-import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { Node } from "@/schematic/node";
-import { createSynnaxWrapper } from "@/testutil";
-import { symbolNode } from "@/vis/symbolNode/aether";
-
-const SynnaxWrapper = createSynnaxWrapper({
-  client: null,
-  additionalRegistry: symbolNode.REGISTRY,
-});
-const MEDIUM = color.construct("#2bc46b");
-
-interface DrawnProps {
-  name: string;
-  values: Map<string, number>;
-}
-
-/** Drawn draws the built-in device with each state at its value, as a node does. */
-const Drawn = ({ name, values }: DrawnProps): ReactElement => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`${name} is not a built-in`);
-  const paints = Node.Custom.usePaints(spec, values, {
-    builtin: true,
-    nodeColor: MEDIUM,
-  });
-  const readings = Object.fromEntries(
-    [...values].map(([key, value]) => [key, { value }]),
-  );
-  return (
-    <Node.Primitive.Div>
-      <Node.Custom.Drawing spec={spec} builtin paints={paints} readings={readings} />
-    </Node.Primitive.Div>
-  );
-};
-
-const draw = async (name: string, values: Map<string, number>): Promise<Element> => {
-  const { container } = await renderThemed(
-    <SynnaxWrapper>
-      <Drawn name={name} values={values} />
-    </SynnaxWrapper>,
-  );
-  return container;
-};
-
-const find = async (container: Element, selector: string): Promise<SVGElement> =>
-  await vi.waitUntil(() => container.querySelector<SVGElement>(selector));
-
-const active = (value: number): Map<string, number> => new Map([["active", value]]);
+import { active, draw, find, MEDIUM } from "@/schematic/node/symboltest";
 
 const SHAPES = "path, circle, ellipse, rect, text";
 
