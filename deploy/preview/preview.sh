@@ -437,7 +437,7 @@ down() {
     prune_images
 }
 
-AGENT_CONFIG=/etc/amazon/ssm/amazon-ssm-agent.json
+AGENT_CONFIG=${PREVIEW_AGENT_CONFIG:-/etc/amazon/ssm/amazon-ssm-agent.json}
 AGENT_BUFFER='"CommandWorkerBufferLimit" : 100'
 
 # Each command waits on the lock, so at busy times more commands wait than the SSM agent
