@@ -64,6 +64,10 @@ const (
 	// CapillaryEdgeConfigType is the configuration for capillary edges, the filled
 	// tubes that join a remote seal or thermal bulb to its instrument.
 	CapillaryEdgeConfigType EdgeConfigType = v14.CapillaryEdgeConfigType
+	// VacuumEdgeConfigType is the configuration for vacuum lines.
+	VacuumEdgeConfigType EdgeConfigType = v14.VacuumEdgeConfigType
+	// PowerEdgeConfigType is the configuration for power lines.
+	PowerEdgeConfigType EdgeConfigType = v14.PowerEdgeConfigType
 )
 
 // PipeEdgeConfig is the configuration for pipe edges.
@@ -94,6 +98,12 @@ type HoseEdgeConfig = v14.HoseEdgeConfig
 // CapillaryEdgeConfig is the configuration for capillary edges, the filled tubes that
 // join a remote seal or thermal bulb to its instrument.
 type CapillaryEdgeConfig = v14.CapillaryEdgeConfig
+
+// VacuumEdgeConfig is the configuration for vacuum lines.
+type VacuumEdgeConfig = v14.VacuumEdgeConfig
+
+// PowerEdgeConfig is the configuration for power lines.
+type PowerEdgeConfig = v14.PowerEdgeConfig
 
 // FlexAlignment is a flex alignment for laid-out content.
 type FlexAlignment = v14.FlexAlignment
@@ -300,7 +310,7 @@ type ScaledConfig = v14.ScaledConfig
 // FormatConfig is how a node shows a number.
 type FormatConfig = v14.FormatConfig
 
-// StateBinding is how one node reads one state of its symbol.
+// StateBinding is how a node or line reads one state.
 type StateBinding = v14.StateBinding
 
 // Source is where a state reads its value.
@@ -420,4 +430,16 @@ const (
 	// WallKindScope is the limit of a skid, package, or room, with no wall. A line that
 	// crosses it gets a flag that names the next system.
 	WallKindScope WallKind = v14.WallKindScope
+)
+
+// Glow sets when a line lights up.
+type Glow = v14.Glow
+
+const (
+	// GlowOff keeps the line unlit.
+	GlowOff Glow = v14.GlowOff
+	// GlowFlowing lights the line while the medium flows.
+	GlowFlowing Glow = v14.GlowFlowing
+	// GlowChanging lights the line when its state changes.
+	GlowChanging Glow = v14.GlowChanging
 )
