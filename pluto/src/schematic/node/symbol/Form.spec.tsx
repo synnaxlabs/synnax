@@ -327,13 +327,40 @@ describe("Symbol form", () => {
   });
 
   describe("style tab", () => {
-    it("should show the pipe ends of a tee", async () => {
-      const { findByText } = await render(
-        { spec: { type: "builtin", name: "t_junction" } },
-        "style",
-      );
-      expect(await findByText("Pipe ends")).toBeDefined();
+    it.each(["vent", "cap", "t_junction", "cross_junction", "olet_tee", "block_tee"])(
+      "leaves scale off the %s fitting",
+      async (name) => {
+        const { findByText, queryByText } = await render(
+          { spec: { type: "builtin", name } },
+          "style",
+        );
+        await findByText("Appearance");
+        expect(queryByText("Scale")).toBeNull();
+      },
+    );
+    it.each([
+      ["paddle_agitator", "Blade height"],
+      ["flare_stack", "Stack height"],
+      ["differential_pressure_transmitter", "Port spacing"],
+      ["pressure_transmitter", "Mounting height"],
+      ["immersion_coil", "Coil span"],
+      ["immersion_coil", "Coil depth"],
+    ])("shows Scale and the dedicated field for %s", async (name, label) => {
+      const { findByText } = await render({ spec: { type: "builtin", name } }, "style");
+      expect(await findByText(label)).toBeDefined();
+      expect(await findByText("Scale")).toBeDefined();
     });
+
+    it.each(["t_junction", "cryopump", "cold_trap"])(
+      "should show the pipe ends of %s",
+      async (name) => {
+        const { findByText } = await render(
+          { spec: { type: "builtin", name } },
+          "style",
+        );
+        expect(await findByText("Pipe ends")).toBeDefined();
+      },
+    );
 
     it("should show no pipe ends for a tee that draws a body", async () => {
       const { findByText, queryByText } = await render(

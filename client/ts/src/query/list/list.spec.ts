@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Unreachable } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -1070,6 +1071,174 @@ describe("Lists", () => {
       await list.retrieve();
       miss();
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
+    });
+
+    describe("failed refetch", () => {
+      // The waits of the three retries, and the debounce before the first refetch.
+      const retryWaits = TimeSpan.seconds(1 + 2 + 4 + 1).milliseconds;
+      const setupFailing = () => {
+        let miss = (): void => {};
+        const setUp = setup([rec("1", "a")], {
+          onMissed: (callback) => {
+            miss = callback;
+            return () => {};
+          },
+        });
+        return { ...setUp, miss: () => miss() };
+      };
+
+      it("should retry a failed refetch until it succeeds", async () => {
+        const { lists, core, fetch, miss } = setupFailing();
+        const list = lists.list({ order: byName });
+        list.onChange(vi.fn());
+        await list.retrieve();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        core.records = [rec("1", "b")];
+        fetch.mockRejectedValueOnce(new Error("internal"));
+        fetch.mockRejectedValueOnce(new Error("internal"));
+        miss();
+        await vi.advanceTimersByTimeAsync(retryWaits);
+        expect(fetch).toHaveBeenCalledTimes(4);
+        expect(names(list.getCached())).toEqual(["b"]);
+      });
+
+      it("should fetch on the next read once the retries run out", async () => {
+        const { lists, fetch, miss } = setupFailing();
+        const list = lists.list({ order: byName });
+        list.onChange(vi.fn());
+        await list.retrieve();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        for (let i = 0; i < 4; i++) fetch.mockRejectedValueOnce(new Error("internal"));
+        miss();
+        await vi.advanceTimersByTimeAsync(retryWaits);
+        expect(fetch).toHaveBeenCalledTimes(5);
+        await vi.advanceTimersByTimeAsync(retryWaits);
+        expect(fetch).toHaveBeenCalledTimes(5);
+        await list.retrieve();
+        expect(fetch).toHaveBeenCalledTimes(6);
+      });
+
+      it("should refetch after the debounce when a change lands during a retry wait", async () => {
+        const { lists, core, fetch, miss } = setupFailing();
+        const list = lists.list({ order: byName });
+        list.onChange(vi.fn());
+        await list.retrieve();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        fetch.mockRejectedValueOnce(new Error("internal"));
+        miss();
+        await vi.advanceTimersByTimeAsync(space.DEFAULT_DEBOUNCE.milliseconds);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        core.records = [rec("1", "b")];
+        miss();
+        await vi.advanceTimersByTimeAsync(space.DEFAULT_DEBOUNCE.milliseconds);
+        expect(fetch).toHaveBeenCalledTimes(3);
+        expect(names(list.getCached())).toEqual(["b"]);
+      });
+
+      it("should not retry after the lists close", async () => {
+        const { lists, fetch, miss } = setupFailing();
+        const list = lists.list({ order: byName });
+        list.onChange(vi.fn());
+        await list.retrieve();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        fetch.mockRejectedValue(new Error("internal"));
+        miss();
+        await vi.advanceTimersByTimeAsync(space.DEFAULT_DEBOUNCE.milliseconds);
+        lists.close();
+        await vi.advanceTimersByTimeAsync(retryWaits);
+        expect(fetch).toHaveBeenCalledTimes(2);
+      });
+
+      it("should not retry a refetch that the Core could not answer", async () => {
+        const { lists, fetch, miss } = setupFailing();
+        const list = lists.list({ order: byName });
+        list.onChange(vi.fn());
+        await list.retrieve();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        fetch.mockRejectedValue(new Unreachable());
+        miss();
+        await vi.advanceTimersByTimeAsync(retryWaits);
+        expect(fetch).toHaveBeenCalledTimes(2);
+      });
+
+      describe("report", () => {
+        // A trigger that does not cover the window, so a failed refetch is reported.
+        const setupReported = async () => {
+          let miss = (): void => {};
+          const onError = vi.fn();
+          const table = new query.Table<string, Rec>({
+            name: "documents",
+            onError: () => {},
+          });
+          const { fetch } = createCore([rec("1", "a")]);
+          const lists = new list.Lists<Q, Rec, string, Rec, Cursor, Order>(
+            {
+              name: "thing",
+              table,
+              fetch,
+              compose: (r) => r,
+              matches,
+              cursor,
+              compare: compareCursors,
+              triggers: [
+                { attach: () => () => {}, version: () => 0, covers: () => false },
+              ],
+            },
+            {
+              teardownGrace: TimeSpan.ZERO,
+              onError,
+              onMissed: (callback) => {
+                miss = callback;
+                return () => {};
+              },
+            },
+          );
+          const l = lists.list({ order: byName });
+          l.onChange(vi.fn());
+          await l.retrieve();
+          vi.useFakeTimers();
+          onTestFinished(() => {
+            vi.useRealTimers();
+          });
+          fetch.mockRejectedValue(new Error("internal"));
+          return { fetch, onError, miss: () => miss() };
+        };
+
+        it("should report once, only after the last retry fails", async () => {
+          const { fetch, onError, miss } = await setupReported();
+          miss();
+          await vi.advanceTimersByTimeAsync(TimeSpan.seconds(1 + 2 + 1).milliseconds);
+          expect(fetch).toHaveBeenCalledTimes(4);
+          expect(onError).not.toHaveBeenCalled();
+          await vi.advanceTimersByTimeAsync(TimeSpan.seconds(4).milliseconds);
+          expect(fetch).toHaveBeenCalledTimes(5);
+          expect(onError).toHaveBeenCalledOnce();
+        });
+
+        it("should keep the retry count when changes land during the retries", async () => {
+          const { onError, miss } = await setupReported();
+          for (let i = 0; i < 5; i++) {
+            miss();
+            await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(500).milliseconds);
+          }
+          expect(onError).toHaveBeenCalledOnce();
+        });
+      });
     });
 
     it("should size a new epoch's refetch of an unread window to its subscriber", async () => {

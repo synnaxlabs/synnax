@@ -110,6 +110,7 @@ func extractSemanticTokens(
 ) []uint32 {
 	importIdents := text.ImportNames(allTokens)
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
+	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
 	var tokens []lsp.Token
 	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
 	// control.set_authority).
@@ -131,6 +132,10 @@ func extractSemanticTokens(
 		}
 		if channels.Contains(i) {
 			tokens = appendTokenPerLine(tokens, t, SemanticTokenTypeChannel)
+			continue
+		}
+		if member, ok := members[i]; ok {
+			tokens = appendTokenPerLine(tokens, t, *mapSymbolKind(member.Kind))
 			continue
 		}
 		var prevType, nextType int

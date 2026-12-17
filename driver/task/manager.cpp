@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <exception>
 #include <memory>
 #include <ranges>
 #include <thread>
+#include <tuple>
 #include <utility>
 
 #include "absl/log/log.h"
@@ -1081,12 +1083,39 @@ std::pair<std::unique_ptr<Task>, bool> Manager::configure(
     };
     for (int attempt = 1;; attempt++) {
         LOG(INFO) << "configuring task " << tsk;
-        auto [built, handled] = this->factory->configure_task(
-            this->ctx,
-            tsk,
-            cmd_key,
-            operation.token()
-        );
+        std::unique_ptr<Task> built;
+        bool handled = false;
+        try {
+            std::tie(built, handled) = this->factory->configure_task(
+                this->ctx,
+                tsk,
+                cmd_key,
+                operation.token()
+            );
+        } catch (const std::exception &e) {
+            LOG(ERROR) << "failed to configure task " << tsk << ": " << e.what();
+            const std::string
+                description = "The Driver could not configure the task: " +
+                              std::string(e.what()) + ". Check the task configuration.";
+            // A throw recurs on each boot deploy, so it needs a status even with no
+            // command to answer.
+            if (op.cmd.key.empty()) {
+                synnax::task::Status status;
+                status.owner = synnax::task::resource_id(tsk.key);
+                status.name = tsk.name;
+                status.variant = synnax::status::VARIANT_ERROR;
+                status.message = "Failed to configure task";
+                status.description = description;
+                status.details.running = false;
+                this->ctx->set_status(status);
+            } else
+                fail(
+                    synnax::status::VARIANT_ERROR,
+                    "Failed to configure task",
+                    description
+                );
+            return {nullptr, true};
+        }
         if (built == nullptr) return {nullptr, handled};
         // Read on every rack, since the rack client finds no task moved off its rack.
         auto [stored, err] = this->ctx->client->tasks.retrieve(tsk.key);

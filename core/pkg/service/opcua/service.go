@@ -15,6 +15,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -32,6 +33,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -150,6 +152,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_read",
+			Rates:           readRates,
 			Migrations: slices.Concat(readMigrations, []gorp.Migration{
 				v3.ReadMigration,
 				gorp.DanglingMigration(danglingServers),
@@ -189,6 +192,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            ScanTaskType,
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,
@@ -218,7 +222,21 @@ func validateReadConfig(c *ReadConfig) error {
 	v := validate.New()
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
-		v.GreaterThan("stream_rate", c.StreamRate, 0)
+		v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+		config.ValidateReadSize(
+			v,
+			c.SampleRate,
+			c.StreamRate,
+			lo.CountBy(c.Channels, func(ch ReadChannel) bool { return !ch.Disabled }),
+		)
 	}
 	return v.Error()
+}
+
+func readRates(c *ReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

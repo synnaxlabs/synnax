@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type auth, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import {
+  type auth,
+  type CrudeTimeSpan,
+  type CrudeTimeStamp,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/client";
 
 const LIFETIMES = {
   "30d": TimeSpan.days(30),
@@ -18,17 +24,15 @@ const LIFETIMES = {
 /** When a new API key expires, as the user picks it. */
 export type Expiry = keyof typeof LIFETIMES | "custom" | "longest";
 
-const DEFAULT_LIFETIME: keyof typeof LIFETIMES = "90d";
-
 /** The expiry a new API key gets unless the user picks another. */
-const DEFAULT_EXPIRY: Expiry = DEFAULT_LIFETIME;
+const DEFAULT_EXPIRY: keyof typeof LIFETIMES = "90d";
 
 /** The Core's limit on the lifetime of a new key, or null when it sets none. */
-type MaxLifetime = TimeSpan | null;
+type MaxLifetime = CrudeTimeSpan | null;
 
 const fits = (expiry: Expiry, max: MaxLifetime): boolean => {
   if (max == null || expiry === "custom" || expiry === "longest") return true;
-  return LIFETIMES[expiry].lessThanOrEqual(max);
+  return LIFETIMES[expiry].lessThanOrEqual(new TimeSpan(max));
 };
 
 const ORDER: Expiry[] = ["30d", "90d", "1y", "custom", "longest"];
@@ -51,17 +55,20 @@ export const preselect = (max: MaxLifetime): Expiry => {
  * shorter than the default, it stops an hour short of the limit, or half the limit when
  * that is under two hours, so a Core clock behind this one still accepts it.
  */
-export const preselectCustom = (now: TimeStamp, max: MaxLifetime): TimeStamp => {
-  const preset = LIFETIMES[DEFAULT_LIFETIME];
-  if (max == null || !max.lessThan(preset)) return now.add(preset);
-  const margin = max.lessThan(TimeSpan.hours(2)) ? max.div(2) : TimeSpan.HOUR;
-  return now.add(max).sub(margin);
+export const preselectCustom = (now: CrudeTimeStamp, max: MaxLifetime): TimeStamp => {
+  const start = new TimeStamp(now);
+  const preset = LIFETIMES[DEFAULT_EXPIRY];
+  if (max == null) return start.add(preset);
+  const limit = new TimeSpan(max);
+  if (!limit.lessThan(preset)) return start.add(preset);
+  const margin = limit.lessThan(TimeSpan.hours(2)) ? limit.div(2) : TimeSpan.HOUR;
+  return start.add(limit).sub(margin);
 };
 
 /** @returns the expiry to send to the Core for what the user picked. */
-export const resolve = (expiry: Expiry, custom: TimeStamp): auth.apiKey.Expiry => {
+export const resolve = (expiry: Expiry, custom: CrudeTimeStamp): auth.apiKey.Expiry => {
   if (expiry === "longest") return { type: "longest" };
-  if (expiry === "custom") return { type: "at", value: custom };
+  if (expiry === "custom") return { type: "at", value: new TimeStamp(custom) };
   return { type: "lifetime", value: LIFETIMES[expiry] };
 };
 
@@ -80,8 +87,8 @@ const count = (left: TimeSpan): { unit: (typeof UNITS)[number]; n: number } => {
 };
 
 /** @returns how long until expires, such as "in 12 days". */
-export const relative = (expires: TimeStamp, now: TimeStamp): string => {
-  const { unit, n } = count(now.span(expires));
+export const relative = (expires: CrudeTimeStamp, now: CrudeTimeStamp): string => {
+  const { unit, n } = count(new TimeStamp(now).span(expires));
   return RELATIVE.format(n, unit.name);
 };
 
@@ -89,8 +96,12 @@ export const relative = (expires: TimeStamp, now: TimeStamp): string => {
  * @returns when the label of a key that expires at expires next changes, or null when
  * the key never expires or has expired.
  */
-export const nextChange = (expires: TimeStamp, now: TimeStamp): TimeStamp | null => {
-  if (expires.equals(TimeStamp.MAX) || !expires.after(now)) return null;
-  const { unit, n } = count(now.span(expires));
-  return expires.sub(unit.span.mult(n - 1));
+export const nextChange = (
+  expires: CrudeTimeStamp,
+  now: CrudeTimeStamp,
+): TimeStamp | null => {
+  const end = new TimeStamp(expires);
+  if (end.equals(TimeStamp.MAX) || !end.after(now)) return null;
+  const { unit, n } = count(new TimeStamp(now).span(end));
+  return end.sub(unit.span.mult(n - 1));
 };

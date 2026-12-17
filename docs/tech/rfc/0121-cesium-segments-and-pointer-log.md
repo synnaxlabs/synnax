@@ -2033,8 +2033,8 @@ of these phases take their blockers from this table too.
 
 Other RFCs wait on this one: RFC 0120 Phases 2 to 4 and 18 on Phase 6; RFC 0120 Phases
 26 to 54 on Phases 7 and 8 (RFC 0120 §5); RFC 0119 Phases 34 to 38, the measured reads
-and rewires, on Phase 8, the one alignment counter per database; and RFC 0113 Phase 7 on
-Phase 6, whose commit persists.
+and rewires, on Phase 8, the one alignment counter per database. RFC 0113 Phase 7 waited
+on Phase 6, whose commit persists.
 
 Landed on `main`: Phase 1 (PR #7753), Phase 2 (PR #7754), Phase 3 (PR #7755), Phase 4
 (the invariants build in PR #7914, `x/go/kv/pebblekv/crash_test.go`, and the fuzz specs

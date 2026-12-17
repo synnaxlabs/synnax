@@ -195,7 +195,12 @@ describe("unreachable server", () => {
     [
       "a Bun expired certificate",
       withCode("TLS handshake failed", "CERT_HAS_EXPIRED"),
-      "runtime",
+      "untrusted",
+    ],
+    [
+      "a Bun certificate for another host",
+      withCode("TLS handshake failed", "ERR_TLS_CERT_ALTNAME_INVALID"),
+      "untrusted",
     ],
     ["a Deno refused dial", networkError("tcp connect error"), "unreachable"],
     [
@@ -411,6 +416,14 @@ describe("local server", () => {
     ws.close();
     await closed;
     await expect(stream.send({ id: 0 })).rejects.toThrow(EOF);
+  });
+
+  test("should end every waiting receive when the server closes the socket", async () => {
+    const stream = await dial({});
+    const { ws } = await connected;
+    const receives = [stream.receive(), stream.receive()];
+    ws.close(1000);
+    await Promise.all(receives.map((r) => expect(r).rejects.toThrow(EOF)));
   });
 
   test("should open a stream with no open timeout", async () => {
