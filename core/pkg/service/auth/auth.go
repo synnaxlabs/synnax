@@ -15,6 +15,7 @@ package auth
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -56,16 +57,51 @@ type Identity struct {
 	Version telem.TimeStamp
 }
 
+// NextVersion returns the version of a secret set at now that replaces a secret of
+// version prev. It is always after prev, so a session of the old secret never matches.
+func NextVersion(prev, now telem.TimeStamp) telem.TimeStamp { return max(now, prev+1) }
+
 // Authenticator checks proofs for one [Method].
 type Authenticator interface {
 	// Authenticate checks the proof and returns the identity it proves. It returns
 	// [ErrInvalidCredentials] when the proof matches no stored credential.
 	Authenticate(ctx context.Context, proof Proof) (Identity, error)
 	// Version returns the [Identity.Version] of the credential in snap. It returns an
-	// error wrapping query.ErrNotFound when the authenticator holds no such credential.
+	// error wrapping query.ErrNotFound when the authenticator holds no such credential,
+	// and one wrapping [ErrInvalidCredentials] when the credential no longer logs in.
 	Version(
 		ctx context.Context,
 		snap gorp.Snapshot,
 		credential uuid.UUID,
 	) (telem.TimeStamp, error)
+}
+
+// Authenticators holds the authenticator for each [Method]. A nil authenticator means
+// the method is not accepted.
+type Authenticators struct {
+	Password Authenticator
+	APIKey   Authenticator
+	OIDC     Authenticator
+}
+
+var methods = []Method{MethodAPIKey, MethodOIDC, MethodPassword}
+
+// Methods returns the accepted methods, sorted.
+func (a Authenticators) Methods() []Method {
+	return slices.DeleteFunc(slices.Clone(methods), func(m Method) bool {
+		return a.get(m) == nil
+	})
+}
+
+func (a Authenticators) get(m Method) Authenticator {
+	switch m {
+	case MethodPassword:
+		return a.Password
+	case MethodAPIKey:
+		return a.APIKey
+	case MethodOIDC:
+		return a.OIDC
+	default:
+		return nil
+	}
 }

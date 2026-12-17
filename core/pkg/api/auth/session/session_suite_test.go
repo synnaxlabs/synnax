@@ -13,7 +13,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -30,8 +29,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,6 +38,7 @@ import (
 
 func TestSession(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Auth Session Suite", SuiteConfig())
 }
 
@@ -46,7 +46,6 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
 	db          *gorp.DB
-	node        disttestutil.Node
 	authSvc     *auth.Service
 	passwordSvc *password.Service
 	apiKeySvc   *apikey.Service
@@ -65,9 +64,12 @@ var (
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node = disttestutil.NewNode(ctx)
+	node := disttestutil.NewNode(ctx)
 	db = node.DB
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))
@@ -90,16 +92,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	rbacSvc = fixture.RBAC
 	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
+		Authenticators: auth.Authenticators{
+			Password: passwordSvc,
+			APIKey:   apiKeySvc,
 		},
 	}))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
 	retrieveSessions = bind.Read(binder, func(
 		ctx context.Context,
@@ -118,13 +122,7 @@ func newService(svc *auth.Service) *session.Service {
 		Auth:     svc,
 		Password: passwordSvc,
 		User:     userSvc,
-		Identity: node.Identity,
 	}))
-}
-
-func request(username, pwd string) session.LoginRequest {
-	creds := auth.Credentials{Username: username, Password: pwd}
-	return session.LoginRequest{Credentials: creds}
 }
 
 func requestCtx(ctx context.Context) freighter.Context {
@@ -135,7 +133,7 @@ func authed(ctx context.Context, token string) freighter.Context {
 	GinkgoHelper()
 	fctx := requestCtx(ctx)
 	fctx.Variant = freighter.VariantUnary
-	fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
+	fctx.Set("Authorization", "Bearer "+token)
 	var seen freighter.Context
 	MustSucceed(apiauth.Middleware(authSvc).Exec(fctx, freighter.FinalizerFunc(
 		func(c freighter.Context) (freighter.Context, error) {
@@ -167,7 +165,7 @@ func createKey(ctx context.Context, subject resource.ID) string {
 	GinkgoHelper()
 	var token string
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec")
+		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec", 0)
 		return err
 	})).To(Succeed())
 	return token
@@ -177,14 +175,12 @@ func createKey(ctx context.Context, subject resource.ID) string {
 // user.
 func expectLegacyUser(u session.User, username string) {
 	GinkgoHelper()
-	for _, codec := range []encoding.Codec{json.Codec, msgpack.Codec} {
-		var decoded map[string]any
-		Expect(codec.Decode(MustSucceed(codec.Encode(u)), &decoded)).To(Succeed())
-		Expect(decoded).To(HaveKey("key"))
-		Expect(decoded).To(HaveKeyWithValue("username", username))
-		Expect(decoded).To(HaveKeyWithValue("first_name", u.Name))
-		Expect(decoded).To(HaveKeyWithValue("last_name", ""))
-	}
+	var decoded map[string]any
+	Expect(json.Codec.Decode(MustSucceed(json.Codec.Encode(u)), &decoded)).To(Succeed())
+	Expect(decoded).To(HaveKey("key"))
+	Expect(decoded).To(HaveKeyWithValue("username", username))
+	Expect(decoded).To(HaveKeyWithValue("first_name", u.Name))
+	Expect(decoded).To(HaveKeyWithValue("last_name", ""))
 }
 
 func passwordProof(username, pwd string) auth.Proof {

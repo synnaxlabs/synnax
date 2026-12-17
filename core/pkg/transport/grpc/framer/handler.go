@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package framer serves the frame writer, iterator, and streamer over gRPC. It encodes
+// and decodes frames with the frame codec.
 package framer
 
 import (
@@ -16,13 +18,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type (
@@ -33,9 +35,12 @@ type (
 		codec *codec.Codec
 		errs  *errors.Codec
 	}
-	frameStreamerRequestTranslator  struct{ codec *codec.Codec }
+	frameStreamerRequestTranslator struct {
+		codec *codec.Codec
+		// opened is true once the open request of the stream has passed.
+		opened *bool
+	}
 	frameStreamerResponseTranslator struct{ codec *codec.Codec }
-	frameDeleteRequestTranslator    struct{}
 	framerWriterServerCore          = fgrpc.StreamServerCore[
 		framer.WriterRequest,
 		*WriterRequest,
@@ -53,12 +58,6 @@ type (
 		*StreamerRequest,
 		framer.StreamerResponse,
 		*StreamerResponse,
-	]
-	frameDeleteServer = fgrpc.UnaryServer[
-		framer.DeleteRequest,
-		*DeleteRequest,
-		struct{},
-		*emptypb.Empty,
 	]
 )
 
@@ -81,13 +80,10 @@ var (
 	_ fgrpc.ForwardTranslator[framer.StreamerResponse, *StreamerResponse] = (*frameStreamerResponseTranslator)(
 		nil,
 	)
-	_ fgrpc.BackwardTranslator[framer.DeleteRequest, *DeleteRequest] = (*frameDeleteRequestTranslator)(
-		nil,
-	)
 )
 
 func (t frameWriterRequestTranslator) Backward(
-	ctx context.Context,
+	_ context.Context,
 	msg *WriterRequest,
 ) (framer.WriterRequest, error) {
 	r := framer.WriterRequest{Command: framer.WriterCommand(msg.Command)}
@@ -110,8 +106,10 @@ func (t frameWriterRequestTranslator) Backward(
 			ErrOnUnauthorized: msg.Config.ErrOnUnauthorized,
 			AutoIndex:         msg.Config.AutoIndex,
 		}
-		if err = t.codec.Update(ctx, keys); err != nil {
-			return framer.WriterRequest{}, err
+		// The keys of a set authority command name a subset of the writer's channels,
+		// and clients keep the codec state of the open command.
+		if r.Command == framer.WriterCommandOpen {
+			t.codec.UpdateDecodeOnly(keys)
 		}
 	}
 	if len(msg.Buffer) > 0 {
@@ -146,22 +144,23 @@ func (t frameIteratorRequestTranslator) Backward(
 	ctx context.Context,
 	msg *IteratorRequest,
 ) (framer.IteratorRequest, error) {
-	tr, err := telempb.TimeRangeFromPB(msg.Range)
+	bounds, err := telempb.TimeRangeFromPB(msg.Bounds)
 	if err != nil {
 		return framer.IteratorRequest{}, err
 	}
 	keys := channel.KeysFromUint32(msg.Keys)
+	// Only the open request names keys, so the codec state never changes after it.
 	if len(keys) > 0 {
 		if err = t.codec.Update(ctx, keys); err != nil {
 			return framer.IteratorRequest{}, err
 		}
 	}
 	return framer.IteratorRequest{
-		Command:   framer.IteratorCommand(msg.Command),
+		Command:   iterator.Command(msg.Command),
 		Span:      telem.TimeSpan(msg.Span),
-		Bounds:    tr,
-		Keys:      keys,
+		Bounds:    bounds,
 		Stamp:     telem.TimeStamp(msg.Stamp),
+		Keys:      keys,
 		ChunkSize: msg.ChunkSize,
 	}, nil
 }
@@ -174,12 +173,14 @@ func (t frameIteratorResponseTranslator) Forward(
 		Variant: int32(msg.Variant),
 		Command: int32(msg.Command),
 		Ack:     msg.Ack,
-		SeqNum:  int32(msg.SeqNum),
-		Error:   fgrpc.EncodeError(t.errs, msg.Error, false),
 	}
-	if t.codec.Initialized() &&
-		msg.Variant == framer.IteratorResponseVariantData &&
-		!msg.Frame.Empty() {
+	if msg.Error != nil {
+		res.Error = errors.TranslatePayloadForward(t.errs.Encode(msg.Error, false))
+	}
+	if msg.Variant != framer.IteratorResponseVariantData || msg.Frame.Empty() {
+		return res, nil
+	}
+	if t.codec.Initialized() {
 		buf, err := t.codec.Encode(ctx, msg.Frame)
 		if err != nil {
 			return nil, err
@@ -201,16 +202,28 @@ func (t frameStreamerRequestTranslator) Backward(
 ) (framer.StreamerRequest, error) {
 	rq := framer.StreamerRequest{
 		Keys:             channel.KeysFromUint32(msg.Keys),
+		UntimedKeys:      channel.KeysFromUint32(msg.UntimedKeys),
 		DownsampleFactor: msg.DownsampleFactor,
 		ThrottleRate:     telem.Rate(msg.ThrottleRateHz),
 		ExcludeGroups:    msg.ExcludeGroups,
 		AckRequested:     msg.AckRequested,
 		MissedRequested:  msg.MissedRequested,
 	}
-	if len(rq.Keys) > 0 {
-		if err := t.codec.Update(ctx, rq.Keys); err != nil {
+	opened := *t.opened
+	*t.opened = true
+	// The relay applies the keys of the open request before its first frame, and those
+	// of each later request at the first response whose Applied counts it.
+	if opened {
+		if err := t.codec.Stage(ctx, rq.Keys); err != nil {
 			return framer.StreamerRequest{}, err
 		}
+		return rq, nil
+	}
+	if len(rq.Keys) == 0 {
+		return rq, nil
+	}
+	if err := t.codec.Update(ctx, rq.Keys); err != nil {
+		return framer.StreamerRequest{}, err
 	}
 	return rq, nil
 }
@@ -219,37 +232,26 @@ func (t frameStreamerResponseTranslator) Forward(
 	ctx context.Context,
 	msg framer.StreamerResponse,
 ) (*StreamerResponse, error) {
+	if err := t.codec.Apply(msg.Applied); err != nil {
+		return nil, err
+	}
 	if t.codec.Initialized() {
+		res := &StreamerResponse{Ack: msg.Ack, Missed: msg.Missed}
+		if msg.Frame.Empty() {
+			return res, nil
+		}
 		buf, err := t.codec.Encode(ctx, msg.Frame)
 		if err != nil {
 			return nil, err
 		}
-		return &StreamerResponse{
-			Buffer: buf,
-			Ack:    msg.Ack,
-			Missed: msg.Missed,
-		}, nil
+		res.Buffer = buf
+		return res, nil
 	}
 	frm, err := telempb.FrameToPB(msg.Frame.Frame)
 	if err != nil {
 		return nil, err
 	}
 	return &StreamerResponse{Frame: frm, Ack: msg.Ack, Missed: msg.Missed}, nil
-}
-
-func (frameDeleteRequestTranslator) Backward(
-	_ context.Context,
-	msg *DeleteRequest,
-) (framer.DeleteRequest, error) {
-	tr, err := telempb.TimeRangeFromPB(msg.Bounds)
-	if err != nil {
-		return framer.DeleteRequest{}, err
-	}
-	return framer.DeleteRequest{
-		Keys:   channel.KeysFromUint32(msg.Keys),
-		Names:  msg.Names,
-		Bounds: tr,
-	}, nil
 }
 
 type writerServer struct{ *framerWriterServerCore }
@@ -264,8 +266,8 @@ func (f *writerServer) BindTo(reg grpc.ServiceRegistrar) {
 
 type iteratorServer struct{ *frameIteratorServerCore }
 
-func (f *iteratorServer) Exec(server FrameIteratorService_ExecServer) error {
-	return f.Handler(server.Context(), server)
+func (f *iteratorServer) Exec(stream FrameIteratorService_ExecServer) error {
+	return f.Handler(stream.Context(), stream)
 }
 
 func (f *iteratorServer) BindTo(reg grpc.ServiceRegistrar) {
@@ -323,22 +325,21 @@ func New(
 					fgrpc.ForwardTranslator[framer.StreamerResponse, *StreamerResponse],
 				) {
 					codec := codec.NewDynamic(channelResolver)
-					return frameStreamerRequestTranslator{codec: codec},
-						frameStreamerResponseTranslator{codec: codec}
+					return frameStreamerRequestTranslator{
+							codec:  codec,
+							opened: new(bool),
+						},
+						frameStreamerResponseTranslator{
+							codec: codec,
+						}
 				},
 				ServiceDesc: &FrameStreamerService_ServiceDesc,
 				Errors:      errs,
 			},
 		}
-		ds = &frameDeleteServer{
-			RequestTranslator: frameDeleteRequestTranslator{},
-			ServiceDesc:       &FrameDeleteService_ServiceDesc,
-			Errors:            errs,
-		}
 	)
 	t.FrameStreamer = ss
 	t.FrameWriter = ws
 	t.FrameIterator = is
-	t.FrameDelete = ds
-	return fgrpc.CompoundBindableTransport{ws, is, ss, ds}
+	return fgrpc.CompoundBindableTransport{ws, is, ss}
 }

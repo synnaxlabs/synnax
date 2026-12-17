@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import type { control } from "@/control";
 import { query } from "@/query";
-import { createTestClient } from "@/testutil";
+import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -32,6 +32,7 @@ describe("state", () => {
     });
     try {
       expect(await client.control.retrieve([ch.key])).toHaveLength(0);
+      await waitForStreamLive(client.connection);
       const w = await client.openWriter({
         start: TimeStamp.now(),
         channels: [ch.key],
@@ -49,6 +50,20 @@ describe("state", () => {
       await expect
         .poll(() => (query.isLive(latest) ? latest.length : undefined))
         .toEqual(0);
+      const next = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: [ch.key],
+        controlSubject: { key: "tacoma", name: "tacoma" },
+      });
+      try {
+        await expect
+          .poll(() =>
+            query.isLive(latest) ? latest.map((s) => s.subject.name) : undefined,
+          )
+          .toEqual(["tacoma"]);
+      } finally {
+        await next.close();
+      }
     } finally {
       stop();
     }

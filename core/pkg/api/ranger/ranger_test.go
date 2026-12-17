@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -40,7 +41,7 @@ import (
 
 var _ = Describe("Retrieve", func() {
 	It("Should omit a missing key instead of failing", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := apiranger.Range{
 			Key:       uuid.New(),
 			Name:      "present",
@@ -60,7 +61,7 @@ var _ = Describe("Retrieve", func() {
 		res := MustSucceed(retrieve(
 			AuthedCtx(ctx, u),
 			apiranger.RetrieveRequest{Where: &ranger.Where{
-				Key: &filter.Set[apiranger.Key]{In: []apiranger.Key{r.Key, missing}},
+				Key: &filter.Set[ranger.Key]{In: []ranger.Key{r.Key, missing}},
 			}},
 		))
 		Expect(res.Ranges).To(HaveExactElements(HaveField("Key", r.Key)))
@@ -71,7 +72,7 @@ var _ = Describe("Retrieve", func() {
 		parentGranted bool,
 		expected int,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		parent := createRange(ctx)
 		child := ranger.Range{
 			Name:      "child",
@@ -101,7 +102,7 @@ var _ = Describe("Retrieve", func() {
 		ctx SpecContext,
 		childGranted bool,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		parent := createRange(ctx)
 		child := ranger.Range{
 			Name:      "child",
@@ -132,7 +133,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should deny a named child range whose parent the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		parent := createRange(ctx)
 		child := ranger.Range{
 			Name:      "named child",
@@ -156,7 +157,7 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should return no range for a zero limit", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := apiranger.Range{
 			Key:       uuid.New(),
 			Name:      "limited",
@@ -169,7 +170,7 @@ var _ = Describe("Retrieve", func() {
 		res := MustSucceed(retrieve(
 			AuthedCtx(ctx, u),
 			apiranger.RetrieveRequest{
-				Where: &ranger.Where{Key: &filter.Set[apiranger.Key]{Eq: &r.Key}},
+				Where: &ranger.Where{Key: &filter.Set[ranger.Key]{Eq: &r.Key}},
 				Limit: new(uint32(0)),
 			},
 		))
@@ -179,7 +180,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should return a path error under where for an invalid where", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		Expect(retrieve(AuthedCtx(ctx, u), apiranger.RetrieveRequest{
 			Where: &ranger.Where{Name: &filter.String{Regex: new("(a")}},
 		})).Error().To(SatisfyAll(
@@ -262,7 +263,7 @@ var _ = Describe("Dispatch", func() {
 		Value: "Cold flow",
 	})}
 	It("Should apply the actions when update is granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := createRange(ctx)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
 		MustSucceed(dispatch(
@@ -272,7 +273,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieveRange(ctx, r.Key).Name).To(Equal("Cold flow"))
 	})
 	It("Should reject the request when update is not granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := createRange(ctx)
 		Expect(dispatch(
 			AuthedCtx(ctx, u),
@@ -289,7 +290,7 @@ var _ = Describe("Dispatch", func() {
 	It(
 		"Should refuse a move under a parent the subject cannot update",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			child := createRange(ctx)
 			parent := createRange(ctx)
 			grant(ctx, access.ActionUpdate, u.ResourceID(), child.ResourceID())
@@ -306,7 +307,7 @@ var _ = Describe("Dispatch", func() {
 	It(
 		"Should refuse a move out of a parent the subject cannot update",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			oldParent := createRange(ctx)
 			newParent := createRange(ctx)
 			child := ranger.Range{
@@ -338,7 +339,7 @@ var _ = Describe("Dispatch", func() {
 	It("Should move a range when the subject can update both parents", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		oldParent := createRange(ctx)
 		newParent := createRange(ctx)
 		child := ranger.Range{
@@ -366,8 +367,84 @@ var _ = Describe("Dispatch", func() {
 		))
 		Expect(retrieveRange(ctx, child.Key).Parent).To(HaveValue(Equal(newParent.Key)))
 	})
+	Context("Labels", func() {
+		var (
+			u user.User
+			l label.Label
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			l = label.Label{Name: "Hot", Color: labelColor}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Label.NewWriter(tx).Create(ctx, &l)
+			})).To(Succeed())
+		})
+		insert := func(key label.Key) []ranger.Action {
+			return []ranger.Action{ranger.NewInsertAction(ranger.InsertPayload{
+				Path:  []string{"labels"},
+				Value: key.String(),
+			})}
+		}
+		It("Should insert a label with retrieve on it", func(ctx SpecContext) {
+			r := createRange(ctx)
+			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), l.ResourceID())
+			MustSucceed(dispatch(
+				AuthedCtx(ctx, u),
+				apiranger.DispatchRequest{Key: r.Key, Actions: insert(l.Key)},
+			))
+			Expect(retrieveRange(ctx, r.Key).Labels).To(Equal([]label.Key{l.Key}))
+		})
+		It("Should refuse an insert without retrieve on the label",
+			func(ctx SpecContext) {
+				r := createRange(ctx)
+				grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+				Expect(dispatch(
+					AuthedCtx(ctx, u),
+					apiranger.DispatchRequest{Key: r.Key, Actions: insert(l.Key)},
+				)).Error().To(Denied(u, access.ActionRetrieve, l.ResourceID()))
+				Expect(retrieveRange(ctx, r.Key).Labels).To(BeEmpty())
+			},
+		)
+		It("Should refuse an insert of a label that does not exist",
+			func(ctx SpecContext) {
+				r := createRange(ctx)
+				grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+				Expect(dispatch(
+					AuthedCtx(ctx, u),
+					apiranger.DispatchRequest{Key: r.Key, Actions: insert(uuid.New())},
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("does not exist")),
+				))
+				Expect(retrieveRange(ctx, r.Key).Labels).To(BeEmpty())
+			},
+		)
+		It("Should remove a label that the range holds", func(ctx SpecContext) {
+			r := createRange(ctx)
+			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), l.ResourceID())
+			MustSucceed(dispatch(
+				AuthedCtx(ctx, u),
+				apiranger.DispatchRequest{Key: r.Key, Actions: insert(l.Key)},
+			))
+			MustSucceed(dispatch(
+				AuthedCtx(ctx, u),
+				apiranger.DispatchRequest{
+					Key: r.Key,
+					Actions: []ranger.Action{
+						ranger.NewRemoveAction(ranger.RemovePayload{
+							Path: []string{"labels"},
+							Key:  l.Key.String(),
+						}),
+					},
+				},
+			))
+			Expect(retrieveRange(ctx, r.Key).Labels).To(BeEmpty())
+		})
+	})
 	It("Should return the dispatch error", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		key := uuid.New()
 		grant(ctx, access.ActionUpdate, u.ResourceID(), ranger.ResourceID(key))
 		Expect(dispatch(
@@ -378,10 +455,110 @@ var _ = Describe("Dispatch", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			ranges := resource.ID{Type: resource.TypeRange}
+			grant(ctx, access.ActionCreate, u.ResourceID(), ranges)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), ranges)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apiranger.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apiranger.CreateRequest{
+				Ranges: []ranger.Range{
+					{Name: name, TimeRange: telem.NewRangeSeconds(1, 5)},
+				},
+			})
+		}
+
+		It("Should return the same range for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Ranges).To(HaveLen(1))
+			Expect(second.Ranges[0].Key).To(Equal(first.Ranges[0].Key))
+		})
+
+		It("Should return the children that the create returned", func(
+			ctx SpecContext,
+		) {
+			parent := ranger.Range{
+				Key:       uuid.New(),
+				Name:      "parent",
+				TimeRange: telem.NewRangeSeconds(1, 5),
+			}
+			req := func() apiranger.CreateRequest {
+				return apiranger.CreateRequest{Ranges: []ranger.Range{parent, {
+					Name:      "child",
+					TimeRange: telem.NewRangeSeconds(2, 4),
+					Parent:    &parent.Key,
+				}}}
+			}
+			withChildren := func(res apiranger.CreateResponse) []string {
+				GinkgoHelper()
+				Expect(res.Ranges).To(HaveLen(2))
+				var names []string
+				for _, r := range res.Ranges {
+					if r.HasChildren {
+						names = append(names, r.Name)
+					}
+				}
+				return names
+			}
+			keyed := KeyedCtx(AuthedCtx(ctx, u), key)
+			first := withChildren(MustSucceed(create(keyed, req())))
+			Expect(first).To(Equal([]string{"parent"}))
+			Expect(withChildren(MustSucceed(create(keyed, req())))).To(Equal(first))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			rec := &Recorder[ranger.Key, ranger.Action]{}
+			DeferCleanup(svc.Ranger.OnAction(rec.Record))
+			MustSucceed(send(ctx, key))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted range", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Ranger.NewWriter(tx).Delete(ctx, first.Ranges[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should deny a retry without retrieve on the range", func(
+			ctx SpecContext,
+		) {
+			u = CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
+				Type: resource.TypeRange,
+			})
+			first := MustSucceed(send(ctx, key))
+			Expect(send(ctx, key)).Error().To(
+				Denied(
+					u,
+					access.ActionRetrieve,
+					ranger.ResourceID(first.Ranges[0].Key),
+				),
+			)
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
 				Type: resource.TypeRange,
 			})
@@ -404,7 +581,7 @@ var _ = Describe("Create", func() {
 	)
 
 	It("Should refuse a create without create on the range", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := ranger.Range{
 			Key:       uuid.New(),
 			Name:      "Denied",
@@ -412,12 +589,12 @@ var _ = Describe("Create", func() {
 		}
 		Expect(create(AuthedCtx(ctx, u), apiranger.CreateRequest{
 			Ranges: []ranger.Range{r},
-		})).Error().To(denied(u, access.ActionCreate, r.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, r.ResourceID()))
 		Expect(rangeExists(ctx, r.Key)).To(BeFalse())
 	})
 
 	It("Should refuse a range whose key exists", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
 			Type: resource.TypeRange,
 		})
@@ -440,7 +617,7 @@ var _ = Describe("Create", func() {
 			child  ranger.Range
 		)
 		BeforeEach(func(ctx SpecContext) {
-			u = createUser(ctx)
+			u = CreateUser(ctx, db, svc)
 			parent = createRange(ctx)
 			child = ranger.Range{
 				Key:       uuid.New(),
@@ -460,7 +637,7 @@ var _ = Describe("Create", func() {
 			func(ctx SpecContext) {
 				grant(ctx, access.ActionCreate, u.ResourceID(), parent.ResourceID())
 				Expect(createChild(ctx)).Error().
-					To(denied(u, access.ActionUpdate, parent.ResourceID()))
+					To(Denied(u, access.ActionUpdate, parent.ResourceID()))
 				Expect(rangeExists(ctx, child.Key)).To(BeFalse())
 			},
 		)
@@ -479,7 +656,7 @@ var _ = Describe("Create", func() {
 			r ranger.Range
 		)
 		BeforeEach(func(ctx SpecContext) {
-			u = createUser(ctx)
+			u = CreateUser(ctx, db, svc)
 			l = label.Label{Name: "Labeled", Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).Create(ctx, &l)
@@ -502,7 +679,7 @@ var _ = Describe("Create", func() {
 			func(ctx SpecContext) {
 				grant(ctx, access.ActionCreate, u.ResourceID(), l.ResourceID())
 				Expect(createLabeled(ctx)).Error().
-					To(denied(u, access.ActionRetrieve, l.ResourceID()))
+					To(Denied(u, access.ActionRetrieve, l.ResourceID()))
 				Expect(rangeExists(ctx, r.Key)).To(BeFalse())
 			},
 		)
@@ -521,7 +698,7 @@ var _ = Describe("Delete", func() {
 		child  ranger.Range
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		parent = createRange(ctx)
 		child = ranger.Range{
 			Name:      "Child",
@@ -549,7 +726,10 @@ var _ = Describe("Delete", func() {
 			refusedOn func() resource.ID,
 		) {
 			grant(ctx, granted, u.ResourceID(), grantedOn())
-			Expect(deleteChild(ctx)).Error().To(denied(u, refused, refusedOn()))
+			Expect(
+				deleteChild(ctx),
+			).Error().
+				To(Denied(u, refused, refusedOn()))
 			Expect(rangeExists(ctx, child.Key)).To(BeTrue())
 		},
 		Entry(
@@ -580,9 +760,9 @@ var _ = Describe("Delete", func() {
 		"Should not need update on the range to delete its key-value pairs with it",
 		func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KV.NewWriter(tx).SetMany(ctx, []kv.Pair{
+				return svc.KV.NewWriter(tx).Create(ctx, []kv.Pair{
 					{Range: child.Key, Key: "k", Value: "v"},
-				})
+				}...)
 			})).To(Succeed())
 			grant(ctx, access.ActionDelete, u.ResourceID(), childID())
 			grant(ctx, access.ActionUpdate, u.ResourceID(), parentID())
@@ -604,7 +784,7 @@ var _ = Describe("Delete cascades", func() {
 		r ranger.Range
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		r = createRange(ctx)
 	})
 	deleteRange := func(ctx SpecContext) (struct{}, error) {
@@ -637,8 +817,9 @@ var _ = Describe("Delete cascades", func() {
 			h := create(ctx)
 			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
 			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), h.id)
 			Expect(deleteRange(ctx)).Error().
-				To(denied(u, access.ActionDelete, h.id))
+				To(Denied(u, access.ActionDelete, h.id))
 			Expect(rangeExists(ctx, r.Key)).To(BeTrue())
 			Expect(h.exists(ctx)).To(BeTrue())
 			grant(ctx, access.ActionDelete, u.ResourceID(), h.id)
@@ -653,7 +834,7 @@ var _ = Describe("Delete cascades", func() {
 var _ = Describe("Retrieve", func() {
 	authed := func(ctx SpecContext) context.Context {
 		GinkgoHelper()
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(
 			ctx,
 			access.ActionRetrieve,
@@ -705,13 +886,11 @@ var _ = Describe("Retrieve", func() {
 		withA, withB := createRange(ctx), createRange(ctx)
 		createRange(ctx)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Ranger.NewWriter(tx).
-				AddLabels(ctx, withA.Key, []label.Key{a.Key})
+			return svc.Ranger.NewWriter(tx).Apply(ctx, withA.Key, insertLabel(a.Key))
 		})).
 			To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Ranger.NewWriter(tx).
-				AddLabels(ctx, withB.Key, []label.Key{b.Key})
+			return svc.Ranger.NewWriter(tx).Apply(ctx, withB.Key, insertLabel(b.Key))
 		})).
 			To(Succeed())
 		res := MustSucceed(retrieve(authed(ctx), apiranger.RetrieveRequest{
@@ -881,5 +1060,11 @@ var _ = Describe("Retrieve", func() {
 	})
 })
 
-// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
+
+func insertLabel(l label.Key) ranger.Action {
+	return ranger.NewInsertAction(ranger.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}

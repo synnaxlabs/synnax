@@ -24,12 +24,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap/zapcore"
 )
@@ -50,11 +51,10 @@ var _ = Describe("Relay", func() {
 			freeScenario,
 		}
 		for i, sF := range scenarios {
-			_sF := sF
 			var s scenario
 			BeforeAll(func(ctx SpecContext) {
 				ShouldNotLeakGoroutines()
-				s = DeferClose(_sF(ctx))
+				s = DeferClose(sF(ctx))
 			})
 			Specify(fmt.Sprintf("Scenario: %v - Happy Path", i), func(ctx SpecContext) {
 				keys := channel.KeysFromChannels(s.channels)
@@ -63,7 +63,7 @@ var _ = Describe("Relay", func() {
 					SendOpenAck: new(true),
 				}))
 				sCtx, cancel := signal.Isolated()
-				streamerReq, readerRes := confluence.Attach(reader, 10)
+				streamerReq, readerRes := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				DeferCleanup(func() {
 					streamerReq.Close()
@@ -76,8 +76,9 @@ var _ = Describe("Relay", func() {
 				Eventually(readerRes.Outlet()).Should(Receive(&ack))
 				Expect(ack.Frame.Empty()).To(BeTrue())
 				w := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				// The writer takes ownership of the frame it is handed and mutates it
 				// asynchronously, so the expected values live in a frame the writer
@@ -100,10 +101,10 @@ var _ = Describe("Relay", func() {
 				Expect(set.New(resKeys...)).To(HaveLen(len(keys)))
 				got := make(map[channel.Key]telem.Series, len(keys))
 				for i, k := range resKeys {
-					got[k] = res.Frame.SeriesAt(i)
+					got[k] = SeriesAt(res.Frame, i)
 				}
 				for i, k := range keys {
-					series, ws := got[k], writeF.SeriesAt(i)
+					series, ws := got[k], SeriesAt(writeF, i)
 					Expect(series.Data).To(Equal(ws.Data))
 					Expect(series.DataType).To(Equal(ws.DataType))
 					if !s.channels[i].Key().Free() {
@@ -126,7 +127,7 @@ var _ = Describe("Relay", func() {
 				SendOpenAck: new(true),
 			}))
 			sCtx, cancel := signal.WithCancel(ctx)
-			req, res := confluence.Attach(reader, 10)
+			req, res := confluencetestutil.Attach(reader, 10)
 			reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			DeferCleanup(func() {
 				req.Close()
@@ -155,8 +156,6 @@ var _ = Describe("Relay", func() {
 		freeKey := channel.NewKey(node.KeyFree, 1)
 		openRelay := func(cfg relay.Config) *relay.Relay {
 			GinkgoHelper()
-			store := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
-			cfg.TS = store.TS
 			return MustSucceed(relay.Open(cfg))
 		}
 		relayFlow := func(
@@ -178,7 +177,7 @@ var _ = Describe("Relay", func() {
 
 		It("Should fail a second Run", func(ctx SpecContext) {
 			r := openRelay(relay.Config{
-				FreeWrites: confluence.NewStream[relay.Response](1),
+				Writes: confluence.NewStream[relay.Response](1),
 			})
 			StartRun(r.Run)
 			Expect(r.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
@@ -186,7 +185,7 @@ var _ = Describe("Relay", func() {
 
 		It("Should fail a Run after Close", func(ctx SpecContext) {
 			r := openRelay(relay.Config{
-				FreeWrites: confluence.NewStream[relay.Response](1),
+				Writes: confluence.NewStream[relay.Response](1),
 			})
 			Expect(r.Close()).To(Succeed())
 			Expect(
@@ -194,9 +193,29 @@ var _ = Describe("Relay", func() {
 			).To(MatchError(ContainSubstring("run called after close")))
 		})
 
+		It("Should close Stopped when Run returns", func() {
+			r := openRelay(relay.Config{
+				Writes: confluence.NewStream[relay.Response](1),
+			})
+			stop := StartRun(r.Run)
+			Expect(r.Stopped()).ToNot(BeClosed())
+			stop()
+			Expect(r.Stopped()).To(BeClosed())
+			Expect(r.Close()).To(Succeed())
+		})
+
+		It("Should close Stopped at a Close with no Run", func() {
+			r := openRelay(relay.Config{
+				Writes: confluence.NewStream[relay.Response](1),
+			})
+			Expect(r.Stopped()).ToNot(BeClosed())
+			Expect(r.Close()).To(Succeed())
+			Expect(r.Stopped()).To(BeClosed())
+		})
+
 		It("Should close after Run returns", func() {
 			r := openRelay(relay.Config{
-				FreeWrites: confluence.NewStream[relay.Response](1),
+				Writes: confluence.NewStream[relay.Response](1),
 			})
 			StartRun(r.Run)()
 			Expect(r.Close()).To(Succeed())
@@ -204,7 +223,7 @@ var _ = Describe("Relay", func() {
 
 		It("Should fail a Close while Run runs", func() {
 			r := openRelay(relay.Config{
-				FreeWrites: confluence.NewStream[relay.Response](1),
+				Writes: confluence.NewStream[relay.Response](1),
 			})
 			StartRun(r.Run)
 			Expect(r.Close()).
@@ -215,7 +234,7 @@ var _ = Describe("Relay", func() {
 			ctx SpecContext,
 		) {
 			r := openRelay(relay.Config{
-				FreeWrites: confluence.NewStream[relay.Response](1),
+				Writes: confluence.NewStream[relay.Response](1),
 			})
 			sCtx, _ := relayFlow(ctx, r)
 			Expect(r.Close()).To(Succeed())
@@ -226,7 +245,7 @@ var _ = Describe("Relay", func() {
 			ctx SpecContext,
 		) {
 			r := openRelay(relay.Config{
-				FreeWrites: confluence.NewStream[relay.Response](1),
+				Writes: confluence.NewStream[relay.Response](1),
 			})
 			StartRun(r.Run)()
 			sCtx, _ := relayFlow(ctx, r)
@@ -237,7 +256,7 @@ var _ = Describe("Relay", func() {
 			ctx SpecContext,
 		) {
 			r := openRelay(relay.Config{
-				FreeWrites: confluence.NewStream[relay.Response](1),
+				Writes: confluence.NewStream[relay.Response](1),
 			})
 			streamerCtx, cancel := context.WithCancel(ctx)
 			sCtx, _ := relayFlow(streamerCtx, r)
@@ -251,7 +270,7 @@ var _ = Describe("Relay", func() {
 				ctx SpecContext,
 			) {
 				r := openRelay(relay.Config{
-					FreeWrites:       confluence.NewStream[relay.Response](1),
+					Writes:           confluence.NewStream[relay.Response](1),
 					DemandBufferSize: 2,
 				})
 				streamerCtx, cancel := context.WithCancel(ctx)
@@ -270,7 +289,7 @@ var _ = Describe("Relay", func() {
 			ctx SpecContext,
 		) {
 			freeWrites := confluence.NewStream[relay.Response](1)
-			r := openRelay(relay.Config{FreeWrites: freeWrites})
+			r := openRelay(relay.Config{Writes: freeWrites})
 			_, res := relayFlow(ctx, r)
 			Consistently(res.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
 			StartRun(r.Run)
@@ -285,14 +304,12 @@ var _ = Describe("Relay", func() {
 		It("Should return when its context ends while the taps hold full buffers", func(
 			ctx SpecContext,
 		) {
-			store := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
 			// The delta stops reading before the free-write tap stops, so each run
 			// has a chance to leave the tap sending into a full buffer.
 			for range 20 {
 				freeWrites := confluence.NewStream[relay.Response](100)
 				r := MustSucceed(relay.Open(relay.Config{
-					TS:                 store.TS,
-					FreeWrites:         freeWrites,
+					Writes:             freeWrites,
 					ResponseBufferSize: 1,
 				}))
 				stop := StartRun(r.Run)
@@ -331,15 +348,16 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				streamerReq, readerRes := confluence.Attach(reader, 10)
+				streamerReq, readerRes := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				var ack relay.Response
 				Eventually(readerRes.Outlet()).Should(Receive(&ack))
 				Expect(ack.Frame.Empty()).To(BeTrue())
 
 				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					keys,
@@ -353,7 +371,7 @@ var _ = Describe("Relay", func() {
 				Expect(res.Frame.Count()).To(Equal(2))
 				expected := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				for i := range res.Frame.Count() {
-					Expect(res.Frame.SeriesAt(i).TimeRange).To(Equal(expected))
+					Expect(SeriesAt(res.Frame, i).TimeRange).To(Equal(expected))
 				}
 				Expect(w.Close()).To(Succeed())
 				streamerReq.Close()
@@ -373,7 +391,7 @@ var _ = Describe("Relay", func() {
 					SendOpenAck: new(true),
 				}))
 				sCtx, cancel := signal.Isolated()
-				req, res := confluence.Attach(reader, 1)
+				req, res := confluencetestutil.Attach(reader, 1)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				DeferCleanup(func() {
 					req.Close()
@@ -385,8 +403,9 @@ var _ = Describe("Relay", func() {
 			}
 			live := openStreamer()
 			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys,
-				Start: 10 * telem.SecondTS,
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
 			}))
 			openStreamer()
 			// The frames fill the stalled streamer's buffer three times over.
@@ -433,7 +452,7 @@ var _ = Describe("Relay", func() {
 						SendOpenAck: new(true),
 					}))
 					sCtx, cancel := signal.Isolated()
-					req, res := confluence.Attach(reader, buffer)
+					req, res := confluencetestutil.Attach(reader, buffer)
 					reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 					DeferCleanup(func() {
 						req.Close()
@@ -446,8 +465,9 @@ var _ = Describe("Relay", func() {
 				quiet := openStreamer(channel.Keys{quietKey}, 1)
 				busy := openStreamer(busyKeys, 1)
 				w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				writeQuiet := func(v int64) {
 					GinkgoHelper()
@@ -498,13 +518,10 @@ var _ = Describe("Relay", func() {
 			"Should warn once per drop episode, ending it when the buffer empties",
 			func(ctx SpecContext) {
 				ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
-				store := storagetestutil.OpenLayer(ctx)
-				DeferCleanup(store.Close)
-				freeWrites := confluence.NewStream[relay.Response](10)
+				writes := confluence.NewStream[relay.Response](10)
 				r := MustSucceed(relay.Open(relay.Config{
 					Instrumentation:    ins,
-					TS:                 store.TS,
-					FreeWrites:         freeWrites,
+					Writes:             writes,
 					StreamerBufferSize: 4,
 				}))
 				StartRun(r.Run)
@@ -516,7 +533,7 @@ var _ = Describe("Relay", func() {
 						SendOpenAck: new(true),
 					}))
 					sCtx, cancel := signal.Isolated()
-					req, res := confluence.Attach(reader, buffer)
+					req, res := confluencetestutil.Attach(reader, buffer)
 					reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 					DeferCleanup(func() {
 						req.Close()
@@ -533,10 +550,13 @@ var _ = Describe("Relay", func() {
 				send := func(n int) {
 					GinkgoHelper()
 					for v := range int64(n) {
-						freeWrites.Inlet() <- relay.Response{
+						writes.Inlet() <- relay.Response{
 							Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 						}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				warnings := func() int {
@@ -563,12 +583,9 @@ var _ = Describe("Relay", func() {
 		It(
 			"Should send one missed marker per drop episode after the buffered frames",
 			func(ctx SpecContext) {
-				store := storagetestutil.OpenLayer(ctx)
-				DeferCleanup(store.Close)
 				freeWrites := confluence.NewStream[relay.Response](10)
 				r := MustSucceed(relay.Open(relay.Config{
-					TS:                 store.TS,
-					FreeWrites:         freeWrites,
+					Writes:             freeWrites,
 					StreamerBufferSize: 4,
 				}))
 				StartRun(r.Run)
@@ -584,7 +601,7 @@ var _ = Describe("Relay", func() {
 						MissedRequested: new(missedRequested),
 					}))
 					sCtx, cancel := signal.Isolated()
-					req, res := confluence.Attach(reader, buffer)
+					req, res := confluencetestutil.Attach(reader, buffer)
 					reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 					DeferCleanup(func() {
 						req.Close()
@@ -603,7 +620,10 @@ var _ = Describe("Relay", func() {
 						freeWrites.Inlet() <- relay.Response{
 							Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 						}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				// drain reads the outlet until it stays empty. It returns the frames
@@ -645,7 +665,9 @@ var _ = Describe("Relay", func() {
 				_, markers = drain(stalled)
 				Expect(markers).To(Equal([]int{5}))
 				// Reading two frames between two runs of drops puts frames between the
-				// runs, so each run gets its own marker.
+				// runs, so each run gets its own marker. The streamer can take its next
+				// frame from the buffer during the second run, which splits that run in
+				// two, so the runs get two or three markers at distinct positions.
 				for range 10 {
 					send(8)
 					for range 2 {
@@ -653,7 +675,12 @@ var _ = Describe("Relay", func() {
 					}
 					send(8)
 					frames, markers = drain(stalled)
-					Expect(markers).To(Equal([]int{3, frames}))
+					Expect(markers).To(Or(HaveLen(2), HaveLen(3)))
+					Expect(markers[0]).To(Equal(3))
+					Expect(markers[len(markers)-1]).To(Equal(frames))
+					for i := 1; i < len(markers); i++ {
+						Expect(markers[i]).To(BeNumerically(">", markers[i-1]))
+					}
 				}
 				// The relay gets two frames for each frame the test reads, so the
 				// buffer never empties while the drops go on. The marker must still
@@ -677,12 +704,9 @@ var _ = Describe("Relay", func() {
 		It(
 			"Should send the time range of each channel's dropped samples",
 			func(ctx SpecContext) {
-				store := storagetestutil.OpenLayer(ctx)
-				DeferCleanup(store.Close)
 				freeWrites := confluence.NewStream[relay.Response](10)
 				r := MustSucceed(relay.Open(relay.Config{
-					TS:                 store.TS,
-					FreeWrites:         freeWrites,
+					Writes:             freeWrites,
 					StreamerBufferSize: 4,
 				}))
 				StartRun(r.Run)
@@ -702,7 +726,7 @@ var _ = Describe("Relay", func() {
 						MissedRequested: new(true),
 					}))
 					sCtx, cancel := signal.Isolated()
-					req, res := confluence.Attach(reader, buffer)
+					req, res := confluencetestutil.Attach(reader, buffer)
 					reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 					DeferCleanup(func() {
 						req.Close()
@@ -735,7 +759,10 @@ var _ = Describe("Relay", func() {
 							},
 						)
 						freeWrites.Inlet() <- relay.Response{Frame: fr}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				marker := func() relay.Response {
@@ -769,12 +796,9 @@ var _ = Describe("Relay", func() {
 		It(
 			"Should never send a missed marker before a frame buffered before its drop",
 			func(ctx SpecContext) {
-				store := storagetestutil.OpenLayer(ctx)
-				DeferCleanup(store.Close)
 				freeWrites := confluence.NewStream[relay.Response](1000)
 				r := MustSucceed(relay.Open(relay.Config{
-					TS:                 store.TS,
-					FreeWrites:         freeWrites,
+					Writes:             freeWrites,
 					StreamerBufferSize: 1,
 				}))
 				StartRun(r.Run)
@@ -788,7 +812,7 @@ var _ = Describe("Relay", func() {
 				const count = 200000
 				// A streamer that never waits on its outlet often empties its buffer
 				// while the relay drops frames for it.
-				req, res := confluence.Attach(reader, count+1)
+				req, res := confluencetestutil.Attach(reader, count+1)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				DeferCleanup(func() {
 					req.Close()
@@ -828,7 +852,7 @@ var _ = Describe("Relay", func() {
 						}
 						continue
 					}
-					start := got.Frame.SeriesAt(0).TimeRange.Start
+					start := SeriesAt(got.Frame, 0).TimeRange.Start
 					Expect(start).To(BeNumerically(">=", missedEnd))
 					if start == count-1 {
 						break
@@ -841,8 +865,6 @@ var _ = Describe("Relay", func() {
 		It("Should send a pending missed marker before it fails when Run returns", func(
 			ctx SpecContext,
 		) {
-			store := storagetestutil.OpenLayer(ctx)
-			DeferCleanup(store.Close)
 			key := channel.NewKey(node.KeyFree, 1)
 			open := func(
 				r *relay.Relay,
@@ -856,7 +878,7 @@ var _ = Describe("Relay", func() {
 					MissedRequested: new(missedRequested),
 				}))
 				sCtx, cancel := signal.Isolated()
-				req, res := confluence.Attach(reader, buffer)
+				req, res := confluencetestutil.Attach(reader, buffer)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				DeferCleanup(func() {
 					req.Close()
@@ -884,8 +906,7 @@ var _ = Describe("Relay", func() {
 			for range 30 {
 				freeWrites := confluence.NewStream[relay.Response](10)
 				r := MustSucceed(relay.Open(relay.Config{
-					TS:                 store.TS,
-					FreeWrites:         freeWrites,
+					Writes:             freeWrites,
 					StreamerBufferSize: 1,
 				}))
 				stop := StartRun(r.Run)
@@ -895,7 +916,10 @@ var _ = Describe("Relay", func() {
 					freeWrites.Inlet() <- relay.Response{
 						Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 					}
-					Eventually(live.Outlet()).Should(Receive())
+					Eventually(
+						live.Outlet(),
+					).WithPolling(time.Millisecond).
+						Should(Receive())
 				}
 				stop()
 				var received []relay.Response
@@ -909,12 +933,9 @@ var _ = Describe("Relay", func() {
 		It(
 			"Should fail a stalled streamer that asked for missed markers when Run returns",
 			func(ctx SpecContext) {
-				store := storagetestutil.OpenLayer(ctx)
-				DeferCleanup(store.Close)
 				freeWrites := confluence.NewStream[relay.Response](10)
 				r := MustSucceed(relay.Open(relay.Config{
-					TS:                 store.TS,
-					FreeWrites:         freeWrites,
+					Writes:             freeWrites,
 					StreamerBufferSize: 4,
 				}))
 				stop := StartRun(r.Run)
@@ -925,7 +946,7 @@ var _ = Describe("Relay", func() {
 					MissedRequested: new(true),
 				}))
 				sCtx, cancel := signal.Isolated()
-				req, res := confluence.Attach(reader, 0)
+				req, res := confluencetestutil.Attach(reader, 0)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				DeferCleanup(func() {
 					req.Close()
@@ -961,7 +982,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				streamerReq, readerRes := confluence.Attach(reader, 10)
+				streamerReq, readerRes := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				var ack relay.Response
 				Eventually(readerRes.Outlet()).Should(Receive(&ack))
@@ -1007,7 +1028,7 @@ var _ = Describe("Relay", func() {
 			}))
 			sCtx, cancel := signal.Isolated()
 			defer cancel()
-			streamerReq, readerRes := confluence.Attach(reader, 10)
+			streamerReq, readerRes := confluencetestutil.Attach(reader, 10)
 			reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			var ack relay.Response
 			Eventually(readerRes.Outlet()).Should(Receive(&ack))
@@ -1054,15 +1075,16 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				streamerReq, readerRes := confluence.Attach(reader, 10)
+				streamerReq, readerRes := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				var ack relay.Response
 				Eventually(readerRes.Outlet()).Should(Receive(&ack))
 				Expect(ack.Frame.Empty()).To(BeTrue())
 
 				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					keys,
@@ -1101,7 +1123,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				streamerReq, readerRes := confluence.Attach(reader, 10)
+				streamerReq, readerRes := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				var ack relay.Response
 				Eventually(readerRes.Outlet()).Should(Receive(&ack))
@@ -1183,7 +1205,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				req, res := confluence.Attach(reader, 10)
+				req, res := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
 				var ack relay.Response
@@ -1191,8 +1213,9 @@ var _ = Describe("Relay", func() {
 				Expect(ack.Frame.Empty()).To(BeTrue())
 
 				w := MustSucceed(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
@@ -1215,7 +1238,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				req, res := confluence.Attach(reader, 10)
+				req, res := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
 				var ack relay.Response
@@ -1242,7 +1265,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				req, res := confluence.Attach(reader, 10)
+				req, res := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
 				var ack relay.Response
@@ -1265,7 +1288,7 @@ var _ = Describe("Relay", func() {
 					SendOpenAck: new(true),
 				}))
 				sCtx, cancel := signal.Isolated()
-				req, res := confluence.Attach(reader, 10)
+				req, res := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				cancel()
 
@@ -1284,7 +1307,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				cancel()
-				_, res := confluence.Attach(reader, 10)
+				_, res := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Expect(sCtx.Wait()).To(MatchError(context.Canceled))
 				Eventually(res.Outlet()).Should(BeClosed())
@@ -1310,7 +1333,7 @@ var _ = Describe("Relay", func() {
 							SendOpenAck: new(true),
 						}),
 					)
-					inlets[i], outlets[i] = confluence.Attach(readers[i], 10)
+					inlets[i], outlets[i] = confluencetestutil.Attach(readers[i], 10)
 					readers[i].Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				}
 				for _, o := range outlets {
@@ -1320,8 +1343,9 @@ var _ = Describe("Relay", func() {
 				}
 
 				w := MustSucceed(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
@@ -1354,7 +1378,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				req, res := confluence.Attach(reader, 10)
+				req, res := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
 				var ack relay.Response
@@ -1364,8 +1388,9 @@ var _ = Describe("Relay", func() {
 				req.Inlet() <- relay.Request{Keys: keys}
 
 				w := MustSucceed(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 
@@ -1395,7 +1420,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				DeferCleanup(cancel)
-				req, res := confluence.Attach(reader, 10)
+				req, res := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				var ack relay.Response
 				Eventually(res.Outlet()).Should(Receive(&ack))
@@ -1419,8 +1444,9 @@ var _ = Describe("Relay", func() {
 					Expect(ack.Frame.Empty()).To(BeTrue())
 
 					w := MustSucceed(svc.Framer.OpenWriter(ctx, writer.Config{
-						Keys:  keys,
-						Start: 10 * telem.SecondTS,
+						Keys:           keys,
+						Start:          10 * telem.SecondTS,
+						ControlSubject: testSubject,
 					}))
 					defer func() { Expect(w.Close()).To(Succeed()) }()
 					Expect(w.Write(frame.NewMulti(keys, []telem.Series{
@@ -1469,6 +1495,59 @@ var _ = Describe("Relay", func() {
 			)
 		})
 	})
+
+	Describe("Applied", func() {
+		It(
+			"Should count each request since the open on every response, "+
+				"one with no keys too",
+			func(ctx SpecContext) {
+				svc := testutil.NewNode(ctx)
+				chs := MustSucceed(svc.CreateChannels(ctx, []channel.Channel{
+					{Name: "applied_a", Virtual: true, DataType: telem.Int64T},
+					{Name: "applied_b", Virtual: true, DataType: telem.Int64T},
+				}))
+				a, b := chs[0].Key(), chs[1].Key()
+				reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
+					Keys:        channel.Keys{a},
+					SendOpenAck: new(true),
+				}))
+				sCtx, cancel := signal.Isolated()
+				defer cancel()
+				req, res := confluencetestutil.Attach(reader, 10)
+				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				var got relay.Response
+				Eventually(res.Outlet()).Should(Receive(&got))
+				Expect(got.Applied).To(BeZero())
+				req.Inlet() <- relay.Request{Keys: channel.Keys{a, b}}
+				req.Inlet() <- relay.Request{
+					Keys:         channel.Keys{a, b},
+					AckRequested: true,
+				}
+				Eventually(res.Outlet()).Should(Receive(&got))
+				Expect(got.Ack).To(BeTrue())
+				Expect(got.Applied).To(Equal(2))
+				w := MustSucceed(svc.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           channel.Keys{b},
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{b},
+					[]telem.Series{telem.NewSeriesV[int64](1)},
+				))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				Eventually(res.Outlet()).Should(Receive(&got))
+				Expect(got.Frame.Count()).To(Equal(1))
+				Expect(got.Applied).To(Equal(2))
+				req.Inlet() <- relay.Request{AckRequested: true}
+				Eventually(res.Outlet()).Should(Receive(&got))
+				Expect(got.Ack).To(BeTrue())
+				Expect(got.Applied).To(Equal(3))
+				req.Close()
+				confluence.Drain(res)
+			},
+		)
+	})
 	// The relay does not validate streamer keys against storage: the service layer
 	// validates at open time, but a channel can be deleted between that check and the
 	// demand reaching the tapper, and mid-stream key updates are never validated. The
@@ -1508,7 +1587,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				req, res := confluence.Attach(reader, 10)
+				req, res := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
 				var ack relay.Response
@@ -1516,8 +1595,9 @@ var _ = Describe("Relay", func() {
 				Expect(ack.Frame.Empty()).To(BeTrue())
 
 				w := MustOpen(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[int64](1, 2, 3),
@@ -1549,7 +1629,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				mixedReq, mixedRes := confluence.Attach(mixed, 10)
+				mixedReq, mixedRes := confluencetestutil.Attach(mixed, 10)
 				mixed.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				var ack relay.Response
 				Eventually(mixedRes.Outlet()).Should(Receive(&ack))
@@ -1559,14 +1639,15 @@ var _ = Describe("Relay", func() {
 					Keys:        keys,
 					SendOpenAck: new(true),
 				}))
-				validReq, validRes := confluence.Attach(valid, 10)
+				validReq, validRes := confluencetestutil.Attach(valid, 10)
 				valid.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(validRes.Outlet()).Should(Receive(&ack))
 				Expect(ack.Frame.Empty()).To(BeTrue())
 
 				w := MustOpen(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[int64](1, 2, 3),
@@ -1583,6 +1664,47 @@ var _ = Describe("Relay", func() {
 				validReq.Close()
 				confluence.Drain(mixedRes)
 				confluence.Drain(validRes)
+			},
+		)
+
+		It(
+			"Should deliver frames for valid keys after a key update adds an unknown key",
+			func(ctx SpecContext) {
+				keys := channel.KeysFromChannels(newUniqueChannels(ctx, 1))
+				unknown := channel.NewKey(node.KeyBootstrapper, 0xFFFFD)
+
+				reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
+					SendOpenAck: new(true),
+				}))
+				sCtx, cancel := signal.Isolated()
+				defer cancel()
+				req, res := confluencetestutil.Attach(reader, 10)
+				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				var ack relay.Response
+				Eventually(res.Outlet()).Should(Receive(&ack))
+				Expect(ack.Frame.Empty()).To(BeTrue())
+
+				req.Inlet() <- relay.Request{
+					Keys:         append(channel.Keys{unknown}, keys...),
+					AckRequested: true,
+				}
+				Eventually(res.Outlet()).Should(Receive(&ack))
+				Expect(ack.Ack).To(BeTrue())
+
+				w := MustOpen(svc.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesV[int64](1, 2, 3),
+				}))).To(BeTrue())
+
+				var got relay.Response
+				Eventually(res.Outlet()).Should(Receive(&got))
+				Expect(got.Frame.KeysSlice()).To(ConsistOf(keys))
+				req.Close()
+				confluence.Drain(res)
 			},
 		)
 	})

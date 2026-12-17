@@ -13,7 +13,7 @@ import { Sift } from "@/feature/sift";
 
 const VALID = {
   ...Sift.Task.STREAM_SCHEMAS.config.parse({}),
-  device: "dev",
+  device: "6f1c2a4e-8b3d-4c5f-9a7e-0d2b4c6e8f1a",
   asset: "Test stand 1",
   channels: [1],
 };
@@ -23,7 +23,7 @@ const issues = (config: unknown): string[] =>
   [];
 
 describe("Sift.Task.deployStreamConfigZ", () => {
-  it("should accept a config with a device, an asset, and channels", () => {
+  it("should accept a config with an environment, an asset, and channels", () => {
     expect(issues(VALID)).toEqual([]);
   });
 
@@ -31,8 +31,12 @@ describe("Sift.Task.deployStreamConfigZ", () => {
     expect(issues({ ...VALID, labels: [] })).toEqual([]);
   });
 
-  it("should require a device", () => {
+  it("should require an environment", () => {
     expect(issues({ ...VALID, device: "" })).toEqual(["Device is required"]);
+  });
+
+  it("should refuse a config with no environment", () => {
+    expect(issues({ ...VALID, device: undefined })).toHaveLength(1);
   });
 
   it("should require an asset", () => {

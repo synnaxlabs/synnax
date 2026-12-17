@@ -7,14 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <mutex>
 #include <sstream>
 #include <string>
-#include <thread>
 
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "google/protobuf/empty.pb.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/grpc/grpc.h"
 #include "freighter/cpp/grpc/testutil/freighter/cpp/grpc/testutil/service.grpc.pb.h"
 #include "freighter/cpp/grpc/testutil/server.h"
 #include "x/cpp/defer/defer.h"
@@ -33,35 +37,44 @@ synnax::Config load(const std::string &json) {
     return cfg;
 }
 
-/// @brief it should leave secure unset and connect without TLS by default.
-TEST(ConfigSecure, InsecureByDefault) {
+/// @brief it should leave insecure unset and connect with TLS by default.
+TEST(ConfigInsecure, TLSByDefault) {
     const synnax::Config cfg;
-    EXPECT_EQ(cfg.secure, std::nullopt);
+    EXPECT_EQ(cfg.insecure, std::nullopt);
+    const auto tls = ASSERT_NIL_P(cfg.tls());
+    EXPECT_TRUE(tls.enabled);
+    EXPECT_EQ(tls.ca_cert, "");
+}
+
+/// @brief it should connect without TLS when insecure is true.
+TEST(ConfigInsecure, InsecureTrueIsPlaintext) {
+    synnax::Config cfg;
+    cfg.insecure = true;
     const auto tls = ASSERT_NIL_P(cfg.tls());
     EXPECT_FALSE(tls.enabled);
 }
 
-/// @brief secure persists across a save/load.
-TEST(ConfigPersist, SecureFlagTrue) {
+/// @brief it should keep insecure true across a save and load.
+TEST(ConfigPersist, InsecureTrue) {
     synnax::Config cfg;
-    cfg.secure = true;
+    cfg.insecure = true;
     const auto loaded = load(cfg.to_json().dump());
-    EXPECT_EQ(loaded.secure, true);
+    EXPECT_EQ(loaded.insecure, true);
 }
 
-/// @brief insecure persists across a save/load.
-TEST(ConfigPersist, SecureFlagFalse) {
+/// @brief it should keep insecure false across a save and load.
+TEST(ConfigPersist, InsecureFalse) {
     synnax::Config cfg;
-    cfg.secure = false;
+    cfg.insecure = false;
     const auto loaded = load(cfg.to_json().dump());
-    EXPECT_EQ(loaded.secure, false);
+    EXPECT_EQ(loaded.insecure, false);
 }
 
-/// @brief it should keep an unset secure unset across a save and load.
-TEST(ConfigPersist, SecureUnset) {
+/// @brief it should keep an unset insecure unset across a save and load.
+TEST(ConfigPersist, InsecureUnset) {
     const synnax::Config cfg;
     const auto loaded = load(cfg.to_json().dump());
-    EXPECT_EQ(loaded.secure, std::nullopt);
+    EXPECT_EQ(loaded.insecure, std::nullopt);
 }
 
 /// @brief every field survives the round-trip.
@@ -71,72 +84,111 @@ TEST(ConfigPersist, AllFields) {
     cfg.port = 8080;
     cfg.username = "op";
     cfg.password = "op123";
-    cfg.secure = true;
+    cfg.insecure = false;
     cfg.ca_cert = "/etc/synnax/ca.pem";
     cfg.max_retries = 9;
     cfg.api_key = "syk_key";
+    cfg.clock_skew_threshold = 250 * x::telem::MILLISECOND;
 
     const auto loaded = load(cfg.to_json().dump());
     EXPECT_EQ(loaded.host, "example.com");
     EXPECT_EQ(loaded.port, 8080);
     EXPECT_EQ(loaded.username, "op");
     EXPECT_EQ(loaded.password, "op123");
-    EXPECT_EQ(loaded.secure, true);
+    EXPECT_EQ(loaded.insecure, false);
     EXPECT_EQ(loaded.ca_cert, "/etc/synnax/ca.pem");
     EXPECT_EQ(loaded.max_retries, 9);
     EXPECT_EQ(loaded.api_key, "syk_key");
+    EXPECT_EQ(loaded.clock_skew_threshold, 250 * x::telem::MILLISECOND);
 }
 
-/// @brief it should leave secure unset when the config has no secure flag.
+/// @brief it should read the clock skew threshold as text or as nanoseconds.
+TEST(ConfigOverride, ClockSkewThresholdTextOrNanoseconds) {
+    EXPECT_EQ(
+        load(R"({"clock_skew_threshold":"2s"})").clock_skew_threshold,
+        2 * x::telem::SECOND
+    );
+    EXPECT_EQ(
+        load(R"({"clock_skew_threshold":500000000})").clock_skew_threshold,
+        500 * x::telem::MILLISECOND
+    );
+}
+
+/// @brief it should leave insecure unset when the config sets neither insecure nor
+/// secure.
 TEST(ConfigOverride, AbsentFlagIsUnset) {
     const auto cfg = load(R"({"username":"op"})");
-    EXPECT_EQ(cfg.secure, std::nullopt);
+    EXPECT_EQ(cfg.insecure, std::nullopt);
 }
 
-/// @brief a later override without the secure flag keeps the earlier value.
-TEST(ConfigOverride, SecureSurvivesLaterOverride) {
+/// @brief it should read the deprecated secure as the inverse of insecure, so a
+/// config from Synnax 0.62 keeps its meaning.
+TEST(ConfigOverride, DeprecatedSecureIsInverseOfInsecure) {
+    EXPECT_EQ(load(R"({"secure":true})").insecure, false);
+    EXPECT_EQ(load(R"({"secure":false})").insecure, true);
+}
+
+/// @brief it should accept insecure and secure together when they agree.
+TEST(ConfigOverride, AgreeingInsecureAndSecure) {
     synnax::Config cfg;
-    auto first = x::json::Parser(std::string(R"({"secure":true})"));
+    auto parser = x::json::Parser(std::string(R"({"insecure":true,"secure":false})"));
+    cfg.override(parser);
+    ASSERT_NIL(parser.error());
+    EXPECT_EQ(cfg.insecure, true);
+}
+
+/// @brief it should fail when insecure and secure disagree.
+TEST(ConfigOverride, DisagreeingInsecureAndSecureIsError) {
+    synnax::Config cfg;
+    auto parser = x::json::Parser(std::string(R"({"insecure":true,"secure":true})"));
+    cfg.override(parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+}
+
+/// @brief a later override without the insecure flag keeps the earlier value.
+TEST(ConfigOverride, InsecureSurvivesLaterOverride) {
+    synnax::Config cfg;
+    auto first = x::json::Parser(std::string(R"({"insecure":true})"));
     cfg.override(first);
     auto second = x::json::Parser(std::string(R"({"host":"node1"})"));
     cfg.override(second);
-    EXPECT_EQ(cfg.secure, true);
+    EXPECT_EQ(cfg.insecure, true);
     EXPECT_EQ(cfg.host, "node1");
 }
 
-/// @brief a later override with an explicit secure flag replaces the earlier value.
+/// @brief a later override with an explicit insecure flag replaces the earlier value.
 TEST(ConfigOverride, LaterExplicitFlagWins) {
     synnax::Config cfg;
-    auto first = x::json::Parser(std::string(R"({"secure":true})"));
+    auto first = x::json::Parser(std::string(R"({"insecure":true})"));
     cfg.override(first);
-    auto second = x::json::Parser(std::string(R"({"secure":false})"));
+    auto second = x::json::Parser(std::string(R"({"insecure":false})"));
     cfg.override(second);
-    EXPECT_EQ(cfg.secure, false);
+    EXPECT_EQ(cfg.insecure, false);
 }
 
-/// @brief it should replace both secure and ca_cert when a later source sets only
+/// @brief it should replace both insecure and ca_cert when a later source sets only
 /// the CA certificate.
-TEST(ConfigOverride, CACertReplacesEarlierSecure) {
+TEST(ConfigOverride, CACertReplacesEarlierInsecure) {
     synnax::Config cfg;
-    auto saved = x::json::Parser(std::string(R"({"secure":false})"));
+    auto saved = x::json::Parser(std::string(R"({"insecure":true})"));
     cfg.override(saved);
     auto later = x::json::Parser(std::string(R"({"ca_cert":"/etc/synnax/ca.pem"})"));
     cfg.override(later);
-    EXPECT_EQ(cfg.secure, std::nullopt);
+    EXPECT_EQ(cfg.insecure, std::nullopt);
     EXPECT_EQ(cfg.ca_cert, "/etc/synnax/ca.pem");
     const auto tls = ASSERT_NIL_P(cfg.tls());
     EXPECT_TRUE(tls.enabled);
 }
 
 /// @brief it should drop an earlier CA certificate when a later source sets only
-/// secure.
-TEST(ConfigOverride, SecureReplacesEarlierCACert) {
+/// insecure.
+TEST(ConfigOverride, InsecureReplacesEarlierCACert) {
     synnax::Config cfg;
     auto saved = x::json::Parser(std::string(R"({"ca_cert":"/etc/synnax/ca.pem"})"));
     cfg.override(saved);
-    auto later = x::json::Parser(std::string(R"({"secure":false})"));
+    auto later = x::json::Parser(std::string(R"({"insecure":true})"));
     cfg.override(later);
-    EXPECT_EQ(cfg.secure, false);
+    EXPECT_EQ(cfg.insecure, true);
     EXPECT_EQ(cfg.ca_cert, "");
     const auto tls = ASSERT_NIL_P(cfg.tls());
     EXPECT_FALSE(tls.enabled);
@@ -146,16 +198,23 @@ TEST(ConfigOverride, SecureReplacesEarlierCACert) {
 TEST(ConfigOverride, PairSurvivesLaterOverride) {
     synnax::Config cfg;
     auto saved = x::json::Parser(
-        std::string(R"({"secure":true,"ca_cert":"/etc/synnax/ca.pem"})")
+        std::string(R"({"insecure":false,"ca_cert":"/etc/synnax/ca.pem"})")
     );
     cfg.override(saved);
     auto later = x::json::Parser(std::string(R"({"host":"node1"})"));
     cfg.override(later);
-    EXPECT_EQ(cfg.secure, true);
+    EXPECT_EQ(cfg.insecure, false);
     EXPECT_EQ(cfg.ca_cert, "/etc/synnax/ca.pem");
 }
 
-/// @brief it should fail when one source sets secure false and a CA certificate.
+/// @brief it should fail when one source sets insecure true and a CA certificate.
+TEST(ConfigOverride, InsecureWithCACertInOneSourceIsError) {
+    const auto cfg = load(R"({"insecure":true,"ca_cert":"/etc/synnax/ca.pem"})");
+    ASSERT_OCCURRED_AS_P(cfg.tls(), x::errors::VALIDATION);
+}
+
+/// @brief it should fail when one source sets the deprecated secure false and a CA
+/// certificate.
 TEST(ConfigOverride, SecureFalseWithCACertInOneSourceIsError) {
     const auto cfg = load(R"({"secure":false,"ca_cert":"/etc/synnax/ca.pem"})");
     ASSERT_OCCURRED_AS_P(cfg.tls(), x::errors::VALIDATION);
@@ -166,22 +225,22 @@ TEST(ConfigOverride, EmptyKeepsDefaults) {
     const auto cfg = load("{}");
     EXPECT_EQ(cfg.host, "localhost");
     EXPECT_EQ(cfg.port, 9090);
-    EXPECT_EQ(cfg.secure, std::nullopt);
+    EXPECT_EQ(cfg.insecure, std::nullopt);
 }
 
 /// @brief present keys override, absent keys are untouched.
 TEST(ConfigOverride, PartialDoesNotClobber) {
-    const auto cfg = load(R"({"secure":true})");
-    EXPECT_EQ(cfg.secure, true);
+    const auto cfg = load(R"({"insecure":true})");
+    EXPECT_EQ(cfg.insecure, true);
     EXPECT_EQ(cfg.host, "localhost");
 }
 
-/// @brief the secure field always prints.
-TEST(ConfigStream, AlwaysShowsSecure) {
+/// @brief the insecure field always prints.
+TEST(ConfigStream, AlwaysShowsInsecure) {
     const synnax::Config cfg;
     std::ostringstream os;
     os << cfg;
-    EXPECT_NE(os.str().find("secure"), std::string::npos);
+    EXPECT_NE(os.str().find("insecure"), std::string::npos);
 }
 
 /// @brief address joins host and port.
@@ -210,11 +269,12 @@ TEST(TransportMiddleware, ConnectivityCheckSkipsMiddleware) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
-    google::protobuf::Empty req;
+    grpc::connectivity::CheckRequest req;
     const auto err = t.connectivity_check->send("/connectivity/check", req).second;
     EXPECT_TRUE(err.matches(freighter::UNREACHABLE));
     EXPECT_EQ(mw->calls, 0);
@@ -225,7 +285,8 @@ TEST(TransportMiddleware, OtherClientsRunMiddleware) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
@@ -241,14 +302,15 @@ TEST(TransportMiddleware, MiddlewareRunsPerCall) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
     grpc::channel::RetrieveRequest req;
     (void) t.chan_retrieve->send("/channel/retrieve", req);
     (void) t.chan_retrieve->send("/channel/retrieve", req);
-    google::protobuf::Empty check_req;
+    grpc::connectivity::CheckRequest check_req;
     (void) t.connectivity_check->send("/connectivity/check", check_req);
     EXPECT_EQ(mw->calls, 2);
 }
@@ -258,6 +320,7 @@ TEST(TransportMiddleware, MiddlewareRunsPerCall) {
 TEST(SynnaxConnectivity, ProbeFailsAgainstUnreachableCore) {
     synnax::Config cfg;
     cfg.port = 1;
+    cfg.insecure = true;
     cfg.username = "";
     cfg.password = "";
     const synnax::Synnax client(cfg);
@@ -272,36 +335,28 @@ const std::string CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_ca_cert.pem";
 /// A leaf certificate signed by the CA at CA_CERT_PATH.
 const std::string LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/test_leaf_cert.pem";
 const std::string LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/test_leaf_key.pem";
-const std::string TLS_TARGET = "localhost:8086";
 
 /// @brief serves the Freighter test service over TLS with a certificate that the test
 /// CA signs.
 class ConfigTLS : public ::testing::Test {
 protected:
-    std::thread server;
+    const freighter::grpc::testutil::Server server{
+        freighter::grpc::testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH)
+    };
 
     void SetUp() override {
+        x::env::unset("SYNNAX_CLIENT_CA_CERT");
         x::env::unset("SYNNAX_CA_CERT");
-        this->server = std::thread(
-            freighter::grpc::testutil::tls_server,
-            TLS_TARGET,
-            LEAF_CERT_PATH,
-            LEAF_KEY_PATH
-        );
-        freighter::grpc::testutil::wait_for_servers();
-    }
-
-    void TearDown() override {
-        freighter::grpc::testutil::stop_servers();
-        this->server.join();
+        x::env::unset("SYNNAX_CLIENT_INSECURE");
     }
 
     /// @brief sends one request to the TLS server through the pool for cfg.
-    static std::pair<test::Message, x::errors::Error> send(const synnax::Config &cfg) {
+    [[nodiscard]] std::pair<test::Message, x::errors::Error>
+    send(const synnax::Config &cfg) const {
         auto client = freighter::grpc::
             UnaryClient<test::Message, test::Message, test::UnaryMessageService>(
                 synnax::details::new_pool(cfg),
-                TLS_TARGET
+                this->server.target
             );
         test::Message req;
         req.set_payload("ping");
@@ -310,7 +365,7 @@ protected:
 };
 }
 
-/// @brief it should turn TLS on for a CA certificate with secure unset.
+/// @brief it should use TLS for a CA certificate with insecure unset.
 TEST_F(ConfigTLS, CACertAloneUsesTLS) {
     synnax::Config cfg;
     cfg.ca_cert = CA_CERT_PATH;
@@ -321,26 +376,35 @@ TEST_F(ConfigTLS, CACertAloneUsesTLS) {
     EXPECT_EQ(res.payload(), "Read request: ping");
 }
 
-/// @brief it should use TLS for a CA certificate with secure true.
-TEST_F(ConfigTLS, CACertWithSecureUsesTLS) {
+/// @brief it should use TLS for a CA certificate with insecure false.
+TEST_F(ConfigTLS, CACertWithInsecureFalseUsesTLS) {
     synnax::Config cfg;
-    cfg.secure = true;
+    cfg.insecure = false;
     cfg.ca_cert = CA_CERT_PATH;
     const auto res = ASSERT_NIL_P(send(cfg));
     EXPECT_EQ(res.payload(), "Read request: ping");
 }
 
-/// @brief it should fail every call for a CA certificate with secure false.
-TEST_F(ConfigTLS, CACertWithSecureFalseIsError) {
+/// @brief it should fail every call for a CA certificate with insecure true.
+TEST_F(ConfigTLS, CACertWithInsecureIsError) {
     synnax::Config cfg;
-    cfg.secure = false;
+    cfg.insecure = true;
     cfg.ca_cert = CA_CERT_PATH;
     ASSERT_OCCURRED_AS_P(cfg.tls(), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS_P(send(cfg), x::errors::VALIDATION);
 }
 
-/// @brief it should read SYNNAX_CA_CERT when secure and ca_cert are unset.
+/// @brief it should read SYNNAX_CLIENT_CA_CERT when insecure and ca_cert are unset.
 TEST_F(ConfigTLS, CACertFromEnvironmentUsesTLS) {
+    x::env::set("SYNNAX_CLIENT_CA_CERT", CA_CERT_PATH);
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
+    const synnax::Config cfg;
+    const auto res = ASSERT_NIL_P(send(cfg));
+    EXPECT_EQ(res.payload(), "Read request: ping");
+}
+
+/// @brief it should read the deprecated SYNNAX_CA_CERT when it is set alone.
+TEST_F(ConfigTLS, DeprecatedCACertFromEnvironmentUsesTLS) {
     x::env::set("SYNNAX_CA_CERT", CA_CERT_PATH);
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
     const synnax::Config cfg;
@@ -348,41 +412,150 @@ TEST_F(ConfigTLS, CACertFromEnvironmentUsesTLS) {
     EXPECT_EQ(res.payload(), "Read request: ping");
 }
 
+/// @brief it should ignore SYNNAX_CA_CERT when SYNNAX_CLIENT_CA_CERT is set.
+TEST_F(ConfigTLS, ClientCACertOverridesDeprecatedCACert) {
+    x::env::set("SYNNAX_CLIENT_CA_CERT", CA_CERT_PATH);
+    x::env::set("SYNNAX_CA_CERT", "ca.crt");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_CLIENT_CA_CERT");
+        x::env::unset("SYNNAX_CA_CERT");
+    });
+    EXPECT_EQ(synnax::env_ca_cert(), CA_CERT_PATH);
+    const auto res = ASSERT_NIL_P(send(synnax::Config{}));
+    EXPECT_EQ(res.payload(), "Read request: ping");
+}
+
+/// @brief it should read SYNNAX_CA_CERT when SYNNAX_CLIENT_CA_CERT is empty, because
+/// Windows cannot tell an empty variable from an unset one.
+TEST_F(ConfigTLS, EmptyClientCACertFallsBackToDeprecatedCACert) {
+    x::env::set("SYNNAX_CLIENT_CA_CERT", "");
+    x::env::set("SYNNAX_CA_CERT", CA_CERT_PATH);
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_CLIENT_CA_CERT");
+        x::env::unset("SYNNAX_CA_CERT");
+    });
+    EXPECT_EQ(synnax::env_ca_cert(), CA_CERT_PATH);
+}
+
+namespace {
+/// @brief counts the log lines that contain a substring while in scope.
+class CountSink final : public absl::LogSink {
+    std::string substr;
+    std::mutex mu;
+    int matches = 0;
+
+public:
+    explicit CountSink(std::string substr): substr(std::move(substr)) {
+        absl::AddLogSink(this);
+    }
+
+    ~CountSink() override { absl::RemoveLogSink(this); }
+
+    void Send(const absl::LogEntry &entry) override {
+        std::lock_guard lock(this->mu);
+        if (entry.text_message().contains(this->substr)) this->matches++;
+    }
+
+    [[nodiscard]] int count() {
+        std::lock_guard lock(this->mu);
+        return this->matches;
+    }
+};
+}
+
+/// @brief it should log the SYNNAX_CA_CERT warning at most once per process. Other
+/// tests in this binary can log it first, so the count can be zero.
+TEST_F(ConfigTLS, DeprecatedCACertWarnsOnce) {
+    x::env::set("SYNNAX_CA_CERT", CA_CERT_PATH);
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
+    CountSink sink("SYNNAX_CA_CERT is deprecated");
+    for (int i = 0; i < 3; i++)
+        EXPECT_EQ(synnax::env_ca_cert(), CA_CERT_PATH);
+    EXPECT_LE(sink.count(), 1);
+}
+
 /// @brief it should resolve TLS from the fields alone, without the environment.
 TEST(ConfigTLSPure, IgnoresEnvironment) {
-    x::env::set("SYNNAX_CA_CERT", "/etc/synnax/ca.pem");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
+    x::env::set("SYNNAX_CLIENT_INSECURE", "true");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_INSECURE"); });
     const synnax::Config cfg;
+    const auto tls = ASSERT_NIL_P(cfg.tls());
+    EXPECT_TRUE(tls.enabled);
+}
+
+/// @brief it should take the TLS pair from the environment only when neither insecure
+/// nor ca_cert is set.
+TEST(ConfigOverrideTLSDefault, AppliesOnlyWhenPairIsUnset) {
+    x::env::set("SYNNAX_CLIENT_CA_CERT", "/etc/synnax/env.pem");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
+    synnax::Config unset;
+    ASSERT_NIL(unset.override_tls_default());
+    EXPECT_EQ(unset.ca_cert, "/etc/synnax/env.pem");
+    synnax::Config insecure;
+    insecure.insecure = true;
+    ASSERT_NIL(insecure.override_tls_default());
+    EXPECT_EQ(insecure.ca_cert, "");
+    synnax::Config ca;
+    ca.ca_cert = "/etc/synnax/ca.pem";
+    ASSERT_NIL(ca.override_tls_default());
+    EXPECT_EQ(ca.ca_cert, "/etc/synnax/ca.pem");
+}
+
+/// @brief it should read SYNNAX_CLIENT_INSECURE when neither insecure nor ca_cert is
+/// set.
+TEST(ConfigOverrideTLSDefault, ReadsInsecureFromEnvironment) {
+    x::env::set("SYNNAX_CLIENT_INSECURE", "true");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_INSECURE"); });
+    synnax::Config cfg;
+    ASSERT_NIL(cfg.override_tls_default());
+    EXPECT_EQ(cfg.insecure, true);
     const auto tls = ASSERT_NIL_P(cfg.tls());
     EXPECT_FALSE(tls.enabled);
 }
 
-/// @brief it should take the CA certificate from the environment only when neither
-/// secure nor ca_cert is set.
-TEST(ConfigOverrideTLSDefault, AppliesOnlyWhenPairIsUnset) {
-    x::env::set("TEST_TLS_DEFAULT_CA_CERT", "/etc/synnax/env.pem");
-    x::defer::defer unset_env([] { x::env::unset("TEST_TLS_DEFAULT_CA_CERT"); });
-    x::env::Parser env("TEST_TLS_DEFAULT");
-    synnax::Config unset;
-    unset.override_tls_default(env);
-    EXPECT_EQ(unset.ca_cert, "/etc/synnax/env.pem");
-    synnax::Config secure;
-    secure.secure = false;
-    secure.override_tls_default(env);
-    EXPECT_EQ(secure.ca_cert, "");
-    synnax::Config ca;
-    ca.ca_cert = "/etc/synnax/ca.pem";
-    ca.override_tls_default(env);
-    EXPECT_EQ(ca.ca_cert, "/etc/synnax/ca.pem");
-    ASSERT_NIL(env.error());
+/// @brief it should ignore the deprecated SYNNAX_CA_CERT, which a Core also reads,
+/// when SYNNAX_CLIENT_INSECURE is true.
+TEST(ConfigOverrideTLSDefault, InsecureIgnoresDeprecatedCACert) {
+    x::env::set("SYNNAX_CLIENT_INSECURE", "true");
+    x::env::set("SYNNAX_CA_CERT", "/etc/synnax/ca.pem");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_CLIENT_INSECURE");
+        x::env::unset("SYNNAX_CA_CERT");
+    });
+    synnax::Config cfg;
+    ASSERT_NIL(cfg.override_tls_default());
+    EXPECT_EQ(cfg.ca_cert, "");
+    ASSERT_NIL_P(cfg.tls());
 }
 
-/// @brief it should ignore SYNNAX_CA_CERT when the config sets secure.
-TEST_F(ConfigTLS, SecureFromConfigIgnoresEnvironmentCACert) {
-    x::env::set("SYNNAX_CA_CERT", CA_CERT_PATH);
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
+/// @brief it should fail when SYNNAX_CLIENT_INSECURE is true and
+/// SYNNAX_CLIENT_CA_CERT is set.
+TEST(ConfigOverrideTLSDefault, InsecureWithClientCACertIsError) {
+    x::env::set("SYNNAX_CLIENT_INSECURE", "true");
+    x::env::set("SYNNAX_CLIENT_CA_CERT", "/etc/synnax/ca.pem");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_CLIENT_INSECURE");
+        x::env::unset("SYNNAX_CLIENT_CA_CERT");
+    });
     synnax::Config cfg;
-    cfg.secure = false;
+    ASSERT_NIL(cfg.override_tls_default());
+    ASSERT_OCCURRED_AS_P(cfg.tls(), x::errors::VALIDATION);
+}
+
+/// @brief it should fail when SYNNAX_CLIENT_INSECURE is not a boolean.
+TEST(ConfigOverrideTLSDefault, InvalidInsecureIsError) {
+    x::env::set("SYNNAX_CLIENT_INSECURE", "on");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_INSECURE"); });
+    synnax::Config cfg;
+    ASSERT_OCCURRED_AS(cfg.override_tls_default(), x::errors::VALIDATION);
+}
+
+/// @brief it should ignore SYNNAX_CLIENT_CA_CERT when the config sets insecure.
+TEST_F(ConfigTLS, InsecureFromConfigIgnoresEnvironmentCACert) {
+    x::env::set("SYNNAX_CLIENT_CA_CERT", CA_CERT_PATH);
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
+    synnax::Config cfg;
+    cfg.insecure = true;
     const auto tls = ASSERT_NIL_P(cfg.tls());
     EXPECT_FALSE(tls.enabled);
     ASSERT_OCCURRED_AS_P(send(cfg), freighter::UNREACHABLE);
@@ -395,8 +568,54 @@ TEST_F(ConfigTLS, MissingCACertIsError) {
     ASSERT_OCCURRED_AS_P(send(cfg), x::fs::NOT_FOUND);
 }
 
-/// @brief it should connect without TLS when no CA certificate is set.
-TEST_F(ConfigTLS, NoCACertIsPlaintext) {
+/// @brief it should connect with TLS when no CA certificate is set. The system trust
+/// store does not trust the test CA, so the call fails.
+TEST_F(ConfigTLS, NoCACertUsesTLS) {
     const synnax::Config cfg;
-    ASSERT_OCCURRED_AS_P(send(cfg), freighter::UNREACHABLE);
+    const auto err = send(cfg).second;
+    ASSERT_OCCURRED_AS(err, freighter::UNREACHABLE);
+    EXPECT_FALSE(err.matches(freighter::NO_TLS));
+}
+
+/// @brief it should name the cause and the fix when a client that uses TLS reaches a
+/// Core that does not.
+TEST(SynnaxNoTLS, NamesCauseAndFix) {
+    const freighter::grpc::testutil::Server server;
+    synnax::Config cfg;
+    cfg.host = "127.0.0.1";
+    cfg.port = server.port;
+    const synnax::Synnax client(cfg);
+    const auto want = "The Core at " + cfg.address() +
+                      " does not use TLS. If it runs with --insecure, set insecure to "
+                      "true or SYNNAX_CLIENT_INSECURE=true.";
+    const auto err = client.channels.retrieve("missing").second;
+    ASSERT_OCCURRED_AS(err, freighter::NO_TLS);
+    EXPECT_EQ(err.data(), want);
+    const auto login_err = client.auth->authenticate();
+    ASSERT_OCCURRED_AS(login_err, freighter::NO_TLS);
+    EXPECT_EQ(login_err.data(), want);
+    const auto state = client.connectivity->check();
+    ASSERT_OCCURRED_AS(state.error, freighter::NO_TLS);
+    EXPECT_EQ(state.error.data(), want);
+}
+
+/// @brief a middleware that fails every call with REFUSED.
+class Refuser final : public freighter::Middleware {
+public:
+    const x::errors::Error REFUSED{"test.refused", "refused"};
+
+    std::pair<freighter::Context, x::errors::Error>
+    operator()(freighter::Context context, freighter::Next &) override {
+        return {context, this->REFUSED};
+    }
+};
+
+/// @brief it should run the given middleware before it logs in, so a middleware can
+/// fail a call without reaching a Core.
+TEST(SynnaxMiddleware, RunsBeforeLogin) {
+    const auto refuser = std::make_shared<Refuser>();
+    synnax::Config cfg;
+    cfg.port = 1;
+    const synnax::Synnax client(cfg, {refuser});
+    ASSERT_OCCURRED_AS_P(client.channels.retrieve("missing"), refuser->REFUSED);
 }

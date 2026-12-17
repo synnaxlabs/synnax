@@ -75,26 +75,90 @@ jobs:
         continue-on-error: true
         run: integration/scripts/kill_synnax_processes.sh
 
+      # The artifacts of this run come through the results service, which costs no REST
+      # API call. A build that another run cached still downloads through the REST API.
+      - name: Find whether the binaries are present (Windows)
+        id: present-windows
+        if: runner.os == 'Windows' && inputs.ref_run_id == github.run_id
+        shell: powershell
+        env:
+          ARTIFACTS: check
+          REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
+        run: integration/scripts/DownloadArtifacts.ps1
+
+      - name: Find whether the binaries are present (Ubuntu)
+        id: present-ubuntu
+        if: runner.os == 'Linux' && inputs.ref_run_id == github.run_id
+        env:
+          ARTIFACTS: check
+          REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
+        run: integration/scripts/download_artifacts.sh
+
+      # A download by name puts the files in path, so path names the folder of the
+      # artifact, as gh run download makes. A failed download falls back to the script,
+      # which retries a throttled store for longer and clears a partial download first.
+      - name: Download the Core artifact
+        id: core
+        continue-on-error: true
+        if:
+          inputs.ref_run_id == github.run_id && steps.present-windows.outputs.present !=
+          'true' && steps.present-ubuntu.outputs.present != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-core-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path:
+            binaries/synnax-core-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+
+      - name: Download the Driver artifact
+        id: driver
+        continue-on-error: true
+        if: steps.core.outcome == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-driver-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path:
+            driver-binaries/synnax-driver-${{ runner.os == 'Windows' && 'windows' ||
+            'linux' }}
+
+      - name: Download the release-stamped Driver artifact
+        id: release
+        continue-on-error: true
+        if: steps.core.outcome == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name:
+            synnax-driver-release-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path:
+            release-binaries/synnax-driver-release-${{ runner.os == 'Windows' &&
+            'windows' || 'linux' }}
+
       - name: Download and setup artifacts (Windows)
         if: runner.os == 'Windows'
         shell: powershell
         env:
+          ARTIFACTS:
+            ${{ steps.core.outcome == 'success' && steps.driver.outcome == 'success' &&
+            steps.release.outcome == 'success' && 'local' || '' }}
           GH_TOKEN: ${{ github.token }}
           REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
         run: integration/scripts/DownloadArtifacts.ps1
 
       - name: Download and setup artifacts (Ubuntu)
         if: runner.os == 'Linux'
         env:
+          ARTIFACTS:
+            ${{ steps.core.outcome == 'success' && steps.driver.outcome == 'success' &&
+            steps.release.outcome == 'success' && 'local' || '' }}
           GH_TOKEN: ${{ github.token }}
           REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
         run: integration/scripts/download_artifacts.sh
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       # The Kafka simulator runs a real Apache Kafka broker, which needs Java. The Kafka
       # cases run in the Driver suite or in a run of custom flags, and skip on Windows.
@@ -102,10 +166,22 @@ jobs:
         if: >-
           runner.os == 'Linux' && (matrix.target == '' || contains(matrix.target,
           'driver'))
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
+
+      # The CAN cases skip without vcan0. MTU 72 carries CAN FD frames, and vcan takes a
+      # new MTU only while it is down.
+      - name: Bring up the virtual CAN interface (Ubuntu)
+        if: >-
+          runner.os == 'Linux' && (matrix.target == '' || contains(matrix.target,
+          'driver'))
+        run: |
+          sudo modprobe vcan
+          ip link show vcan0 || sudo ip link add dev vcan0 type vcan
+          sudo ip link set vcan0 down
+          sudo ip link set vcan0 mtu 72 up
 
       # The release download can take minutes, which must not count against a test
       # timeout. The simulator reuses the cached release.
@@ -115,6 +191,12 @@ jobs:
           'driver'))
         working-directory: integration
         run: uv run python -c "from examples.kafka_sim import install; install()"
+
+      - name: Prepare apt (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          .github/scripts/apt_lock_timeout.sh
+          .github/scripts/apt_drop_microsoft.sh
 
       # The Console cases use only Chromium. On Windows, --with-deps adds the Media
       # Foundation feature that only WebKit needs, which takes 3 minutes.
@@ -179,7 +261,10 @@ jobs:
           $tcArgs = @("$env:TC_ARGS" -split '\s+' | Where-Object { $_ })
           uv run test-conductor --name tc_win `
             --core-binary "$env:USERPROFILE\synnax-binaries\synnax.exe" `
-            --driver-binary "$env:USERPROFILE\synnax-binaries\synnax-driver.exe" @tcArgs
+            --driver-binary "$env:USERPROFILE\synnax-binaries\synnax-driver.exe" `
+            --release-driver-binary `
+            "$env:USERPROFILE\synnax-binaries\synnax-driver-release.exe" `
+            @tcArgs
 
       - name: Test conductor (Ubuntu)
         if: runner.os == 'Linux'
@@ -197,7 +282,9 @@ jobs:
           read -ra args <<< "$TC_ARGS"
           uv run test-conductor --name tc_unix \
             --core-binary "$HOME/synnax-binaries/synnax" \
-            --driver-binary "$HOME/synnax-binaries/synnax-driver" "${args[@]}"
+            --driver-binary "$HOME/synnax-binaries/synnax-driver" \
+            --release-driver-binary "$HOME/synnax-binaries/synnax-driver-release" \
+            "${args[@]}"
 
       # A conductor that fails before its bundle holds server.log leaves no Core log.
       # The upload below takes this copy instead. !success() also covers a job timeout.

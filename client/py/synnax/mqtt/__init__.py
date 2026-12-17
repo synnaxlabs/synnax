@@ -7,11 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.mqtt import broker
+from synnax.mqtt.client import Client
 from synnax.mqtt.types import (
     INTEGRATION,
-    MAKE,
-    MODEL,
-    Device,
     EdgeTask,
     ReadTask,
     WriteTask,
@@ -36,11 +35,9 @@ from synnax.mqtt.types_gen import (
 
 __all__ = [
     "INTEGRATION",
-    "MAKE",
-    "MODEL",
     "BaseReadEntry",
     "BaseWriteTarget",
-    "Device",
+    "Client",
     "EdgeConfig",
     "EdgeTag",
     "EdgeTask",
@@ -57,4 +54,5 @@ __all__ = [
     "WriteConfig",
     "WriteTarget",
     "WriteTask",
+    "broker",
 ]

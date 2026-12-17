@@ -106,17 +106,14 @@ var _ = Describe("TrackedWriteCloser", func() {
 
 			tracked := MustSucceed(io.NewTrackedWriteCloser(file))
 
-			// Write some data
 			MustSucceed(tracked.Write([]byte("First batch")))
 			Expect(tracked.Len()).To(Equal(int64(11)))
 			Expect(tracked.Offset()).To(Equal(int64(0)))
 
-			// Reset
 			tracked.Reset()
 			Expect(tracked.Len()).To(Equal(int64(0)))
 			Expect(tracked.Offset()).To(Equal(int64(11)))
 
-			// Write more data after reset
 			MustSucceed(tracked.Write([]byte("Second")))
 			Expect(tracked.Len()).To(Equal(int64(6)))
 			Expect(tracked.Offset()).To(Equal(int64(11)))
@@ -127,17 +124,14 @@ var _ = Describe("TrackedWriteCloser", func() {
 
 			tracked := MustSucceed(io.NewTrackedWriteCloser(file))
 
-			// First write and reset
 			MustSucceed(tracked.Write([]byte("AAA")))
 			tracked.Reset()
 			Expect(tracked.Offset()).To(Equal(int64(3)))
 
-			// Second write and reset
 			MustSucceed(tracked.Write([]byte("BBBB")))
 			tracked.Reset()
 			Expect(tracked.Offset()).To(Equal(int64(7)))
 
-			// Third write and reset
 			MustSucceed(tracked.Write([]byte("CC")))
 			tracked.Reset()
 			Expect(tracked.Offset()).To(Equal(int64(9)))
@@ -207,13 +201,11 @@ var _ = Describe("TrackedWriteCloser", func() {
 
 			tracked := MustSucceed(io.NewTrackedWriteCloser(file))
 
-			// Write binary data
 			binaryData := []byte{0x00, 0xFF, 0xAA, 0x55, 0x12, 0x34}
 			n := MustSucceed(tracked.Write(binaryData))
 			Expect(n).To(Equal(6))
 			Expect(tracked.Len()).To(Equal(int64(6)))
 
-			// Verify the data was written correctly
 			readData := make([]byte, 6)
 			n = MustSucceed(file.ReadAt(readData, 0))
 			Expect(n).To(Equal(6))

@@ -17,11 +17,11 @@
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/modbus/server/json.gen.h"
 #include "client/cpp/modbus/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::modbus {
@@ -96,7 +96,9 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::ReadConfig &>(
         result
     ) = ::synnax::task::ReadConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::modbus::server::Key>>(
+        "device"
+    );
     result.channels = [&] {
         std::vector<ReadChannel> result;
         if (parser.has("channels"))
@@ -112,7 +114,7 @@ inline x::json::json ReadConfig::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = ::synnax::task::ReadConfig::to_json(); parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     {
         auto arr = x::json::json::array();
         for (const auto &item: this->channels)
@@ -124,9 +126,12 @@ inline x::json::json ReadConfig::to_json() const {
 
 inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     WriteConfig result;
-    static_cast<::synnax::task::WriteConfig &>(
+    static_cast<::synnax::task::StartConfig &>(
         result
-    ) = ::synnax::task::WriteConfig::parse(parser);
+    ) = ::synnax::task::StartConfig::parse(parser);
+    result.device = parser.field<std::optional<::synnax::modbus::server::Key>>(
+        "device"
+    );
     result.channels = [&] {
         std::vector<WriteChannel> result;
         if (parser.has("channels"))
@@ -140,8 +145,9 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
 
 inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = ::synnax::task::WriteConfig::to_json(); parent.is_object())
+    if (const auto parent = ::synnax::task::StartConfig::to_json(); parent.is_object())
         j.update(parent);
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     {
         auto arr = x::json::json::array();
         for (const auto &item: this->channels)
@@ -167,9 +173,12 @@ inline x::json::json ScanConfig::to_json() const {
 }
 
 inline RegisterBit RegisterBit::parse(x::json::Parser parser) {
-    return RegisterBit{
+    RegisterBit result{
         .bit = parser.field<std::uint8_t>("bit", 0),
     };
+    if (!parser.field_has_err("bit") && result.bit > 15)
+        parser.field_err("bit", "must be less than or equal to 15");
+    return result;
 }
 
 inline x::json::json RegisterBit::to_json() const {
@@ -179,10 +188,15 @@ inline x::json::json RegisterBit::to_json() const {
 }
 
 inline RegisterString RegisterString::parse(x::json::Parser parser) {
-    return RegisterString{
+    RegisterString result{
         .length = parser.field<std::uint16_t>("length"),
         .bytes_swapped = parser.field<std::optional<bool>>("bytes_swapped"),
     };
+    if (!parser.field_has_err("length") && result.length < 1)
+        parser.field_err("length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("length") && result.length > 250)
+        parser.field_err("length", "must be less than or equal to 250");
+    return result;
 }
 
 inline x::json::json RegisterString::to_json() const {

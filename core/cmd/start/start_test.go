@@ -1,0 +1,97 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package start_test
+
+import (
+	"os"
+	"path/filepath"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/start"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Core", func() {
+	var data string
+	BeforeEach(func() { data = configureCore() })
+
+	It("Should not start with an invalid key in the secrets key file", func(
+		ctx SpecContext,
+	) {
+		keyFile := filepath.Join(GinkgoT().TempDir(), "synnax.key")
+		Expect(os.WriteFile(keyFile, []byte("short"), xfs.UserRW)).To(Succeed())
+		viper.Set(start.FlagMem, true)
+		viper.Set(start.FlagSecretsKeyFile, keyFile)
+		core := newCore()
+		Expect(core.Run(ctx)).To(MatchError(
+			ContainSubstring("invalid secrets key in " + keyFile),
+		))
+		// A caller that selects on Ready and on Run gets the error from Run.
+		Expect(core.Ready()).ToNot(BeClosed())
+	})
+
+	It("Should not start with an invalid key in the data folder", func(
+		ctx SpecContext,
+	) {
+		keyFile := filepath.Join(data, "secrets.key")
+		Expect(os.WriteFile(keyFile, []byte("short"), xfs.UserRW)).To(Succeed())
+		viper.Set(start.FlagMem, false)
+		Expect(newCore().Run(ctx)).To(MatchError(
+			ContainSubstring("invalid secrets key in " + keyFile),
+		))
+	})
+
+	It("Should not be created with an invalid configuration", func() {
+		Expect(start.New()).Error().To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should commit an update before it serves clients", func(ctx SpecContext) {
+		viper.Set(start.FlagMem, false)
+		createData(ctx, data)
+		core := newCore(start.CoreConfig{Version: "0.64.0"})
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		Expect(filepath.Join(data, "UPDATING")).ToNot(BeAnExistingFile())
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+		expectData(ctx, data, "0.64.0")
+	})
+
+	Describe("Stop", func() {
+		It("Should end a Run that starts after it", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, false)
+			core := newCore()
+			core.Stop()
+			Expect(core.Run(ctx)).To(Succeed())
+			Expect(core.Ready()).ToNot(BeClosed())
+			Expect(filepath.Join(data, "VERSION")).ToNot(BeAnExistingFile())
+			Expect(filepath.Join(data, "cesium")).ToNot(BeAnExistingFile())
+		})
+
+		It("Should end a Core that serves clients, and do nothing after", func(
+			ctx SpecContext,
+		) {
+			viper.Set(start.FlagMem, true)
+			core := newCore()
+			errs := runCore(ctx, core)
+			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			Expect(errs).ToNot(Receive())
+			core.Stop()
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			core.Stop()
+			Expect(core.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+	})
+})

@@ -85,7 +85,7 @@ class CalcTypeCascade(ConsoleCase):
     def _write_raw(self, writer: sy.Writer) -> None:
         writer.write(
             {
-                self.ts_key: sy.TimeStamp.now(),
+                self.ts_key: sy.Timestamp.now(),
                 self.client.channels.retrieve(self.raw["sensor"]).key: np.array(
                     [150.0], dtype=np.float32
                 ),
@@ -133,7 +133,7 @@ class CalcTypeCascade(ConsoleCase):
             for label in ["scaled", "monitor", "combined"]
         ]
         with self.client.open_streamer(calc_keys) as streamer:
-            start = sy.TimeStamp.now()
+            start = sy.Timestamp.now()
             with self.client.open_writer(start, self.writer_keys) as writer:
                 self._write_raw(writer)
 
@@ -155,8 +155,9 @@ class CalcTypeCascade(ConsoleCase):
         self.console.notifications.close_all()
 
         scaled_ch = self.client.channels.retrieve(self.calcs["scaled"])
-        self.client.channels.set_expression(
-            scaled_ch.key, f"return {self.raw['precision']} * 2"
+        scaled = self.client.calculations.retrieve(output=scaled_ch.key, one=True)
+        self.client.calculations.set_expression(
+            scaled.key, f"return {self.raw['precision']} * 2"
         )
 
         def widened() -> bool | None:
@@ -179,7 +180,7 @@ class CalcTypeCascade(ConsoleCase):
 
         monitor_ch = self.client.channels.retrieve(self.calcs["monitor"])
         with self.client.open_streamer(monitor_ch.key) as streamer:
-            start = sy.TimeStamp.now()
+            start = sy.Timestamp.now()
             with self.client.open_writer(start, self.writer_keys) as writer:
 
                 def computed() -> float | None:
@@ -218,8 +219,9 @@ class CalcTypeCascade(ConsoleCase):
         self.console.notifications.close_all()
 
         combined_ch = self.client.channels.retrieve(self.calcs["combined"])
-        self.client.channels.set_expression(
-            combined_ch.key,
+        combined = self.client.calculations.retrieve(output=combined_ch.key, one=True)
+        self.client.calculations.set_expression(
+            combined.key,
             f"return f32({self.calcs['scaled']}) + {self.raw['reference']}",
         )
         hold(2, reason="checks that no error shows")

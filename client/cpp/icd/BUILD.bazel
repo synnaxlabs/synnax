@@ -23,6 +23,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/channel",
+        "//client/cpp/enumeration",
         "//client/cpp/errors",
         "//client/cpp/resource",
         "//core/pkg/api/icd:icd_grpc",
@@ -32,6 +33,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/filter",
         "//x/cpp/json",
+        "//x/cpp/json:shape",
         "//x/cpp/mem",
         "//x/cpp/patch",
         "//x/cpp/payload",

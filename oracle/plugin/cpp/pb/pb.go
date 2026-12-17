@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pb is the Oracle plugin that generates C++ functions to convert between
+// generated C++ types and their Protocol Buffers messages.
 package pb
 
 import (
 	"bytes"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/enum"
 	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
+	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/pb/instance"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -42,12 +44,12 @@ var primitiveMapper = cppprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "proto.gen.h",
+		FilenamePattern: "proto.gen.h",
 	}
 }
 
@@ -81,7 +83,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		}
 		if len(content) > 0 {
 			resp.Files = append(resp.Files, plugin.File{
-				Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+				Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 				Content: content,
 			})
 		}
@@ -295,12 +297,6 @@ func (p *Plugin) generateProto(
 		processedEnums:   make(set.Set[string]),
 		instances:        make(set.Set[string]),
 	}
-	if len(structs) > 0 {
-		data.pbNamespace = naming.PBNamespace(
-			output.GetPBPath(structs[0]),
-			structs[0].Namespace,
-		)
-	}
 	data.AddSystem("utility")
 	data.AddInternal(outputPath + "/types.gen.h")
 	data.AddInternal(data.jsonInclude(outputPath))
@@ -396,14 +392,17 @@ func (p *Plugin) addEnumTranslators(
 		}
 		data.processedEnums.Add(e.QualifiedName)
 		enumTranslator := p.processEnumForTranslation(e, data)
-		if enumTranslator != nil {
-			data.EnumTranslators = append(data.EnumTranslators, *enumTranslator)
+		if enumTranslator == nil {
+			continue
 		}
-	}
-	// String enums use unordered_map.
-	if len(data.EnumTranslators) > 0 {
+		data.EnumTranslators = append(data.EnumTranslators, *enumTranslator)
+		addProtoIncludes(data, []resolution.Type{e})
 		data.AddSystem("string")
-		data.AddSystem("unordered_map")
+		if enumTranslator.IsIntEnum {
+			data.AddSystem("cstdint")
+		} else {
+			data.AddSystem("unordered_map")
+		}
 	}
 }
 
@@ -472,6 +471,7 @@ func (p *Plugin) processUnionForTranslation(
 ) unionTranslatorData {
 	cppName := domain.GetName(u, "cpp")
 	pbNamespace := naming.PBNamespace(output.GetPBPath(u), u.Namespace)
+	data.pbNamespace = pbNamespace
 	ut := unionTranslatorData{
 		CppName:   cppName,
 		SnakeName: casing.FieldSnake(cppName),
@@ -596,6 +596,8 @@ func (p *Plugin) processStructForTranslation(
 	pbName := naming.PBName(s)
 	pbOutputPath := output.GetPBPath(s)
 	pbNamespace := naming.PBNamespace(pbOutputPath, s.Namespace)
+	// The proto file of s holds the message of each generic use in its fields.
+	data.pbNamespace = pbNamespace
 
 	typeParams := make([]typeParamData, 0, len(form.TypeParams))
 	typeParamNames := make([]string, 0, len(form.TypeParams))
@@ -718,7 +720,12 @@ func (p *Plugin) generateFieldConversion(
 	pbSetter := "pb.set_" + pbAccessorName
 
 	if p.isFixedSizeUint8Array(typeRef, data.table) {
-		return p.generateFixedSizeUint8ArrayConversion(field, data)
+		return p.generateFixedSizeUint8ArrayConversion(
+			cppFieldName,
+			pbAccessorName,
+			field.Optional,
+			data,
+		)
 	}
 
 	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
@@ -726,7 +733,7 @@ func (p *Plugin) generateFieldConversion(
 	}
 
 	if typeRef.Name == "Map" && len(typeRef.TypeArgs) >= 2 {
-		return p.generateMapConversion(field, data)
+		return p.generateMapConversion(field, cppFieldName, data)
 	}
 
 	if resolution.IsPrimitive(typeRef.Name) {
@@ -795,7 +802,6 @@ func (p *Plugin) generateNamedConversion(
 	case resolution.EnumForm:
 		return p.generateEnumConversion(
 			resolved,
-			form,
 			field.Optional,
 			cppFieldName,
 			pbAccessorName,
@@ -921,7 +927,7 @@ func (p *Plugin) generatePrimitiveConversion(
 	case "timestamp":
 		return fmt.Sprintf("%s(this->%s.nanoseconds())", pbSetter, cppFieldName),
 			fmt.Sprintf(
-				"cpp.%s = x::telem::TimeStamp(pb.%s());",
+				"cpp.%s = x::telem::Timestamp(pb.%s());",
 				cppFieldName,
 				pbAccessorName,
 			)
@@ -961,6 +967,22 @@ func plainConversion(
 	primitive, cppFieldName, pbAccessorName, pbSetter string,
 	isOptional bool,
 ) (forward, backward string) {
+	if primitive == "bytes" && isOptional {
+		return fmt.Sprintf(
+				"if (this->%s.has_value()) pb.set_%s(this->%s->data(), this->%s->size())",
+				cppFieldName,
+				pbAccessorName,
+				cppFieldName,
+				cppFieldName,
+			),
+			fmt.Sprintf(
+				"if (pb.has_%s()) cpp.%s.emplace(pb.%s().begin(), pb.%s().end());",
+				pbAccessorName,
+				cppFieldName,
+				pbAccessorName,
+				pbAccessorName,
+			)
+	}
 	if primitive == "bytes" {
 		return fmt.Sprintf(
 				"pb.set_%s(this->%s.data(), this->%s.size())",
@@ -1291,47 +1313,26 @@ func (p *Plugin) generateTypeParamConversion(
 
 func (p *Plugin) generateEnumConversion(
 	resolved resolution.Type,
-	form resolution.EnumForm,
 	isOptional bool,
 	cppFieldName, pbAccessorName, pbSetter string,
 	data *templateData,
 ) (forward, backward string) {
-	cppEnumType, funcNamespace := enumCppNames(resolved, data)
+	funcNamespace := enumFuncNamespace(resolved, data)
 	value := "this->" + cppFieldName
 	if isOptional {
 		value = "*" + value
 	}
-	if form.IsIntEnum {
-		pbNamespace := naming.PBNamespace(
-			enum.FindPBOutputPath(resolved, data.table),
-			resolved.Namespace,
-		)
-		forward = fmt.Sprintf(
-			"%s(static_cast<%s::%s>(%s))",
-			pbSetter,
-			pbNamespace,
-			resolved.Name,
-			value,
-		)
-		backward = fmt.Sprintf(
-			"cpp.%s = static_cast<%s>(pb.%s());",
-			cppFieldName,
-			cppEnumType,
-			pbAccessorName,
-		)
-	} else {
-		funcName := funcNamespace + casing.TypeSnake(resolved.Name)
-		forward = fmt.Sprintf(`{
+	funcName := funcNamespace + casing.TypeSnake(resolved.Name)
+	forward = fmt.Sprintf(`{
         auto [v, err] = %s_to_pb(%s);
         if (err) return {{}, err};
         %s(v);
     }`, funcName, value, pbSetter)
-		backward = fmt.Sprintf(`{
+	backward = fmt.Sprintf(`{
         auto [v, err] = %s_from_pb(pb.%s());
         if (err) return {{}, err};
         cpp.%s = v;
     }`, funcName, pbAccessorName, cppFieldName)
-	}
 	if isOptional {
 		forward = fmt.Sprintf("if (this->%s.has_value()) %s", cppFieldName, forward)
 		backward = fmt.Sprintf("if (pb.has_%s()) %s", pbAccessorName, backward)
@@ -1339,22 +1340,19 @@ func (p *Plugin) generateEnumConversion(
 	return forward, backward
 }
 
-// enumCppNames returns the C++ type of the enum and the namespace prefix of its
-// translator functions, both qualified when the enum lives in another file.
-func enumCppNames(
-	resolved resolution.Type,
-	data *templateData,
-) (cppEnumType, funcNamespace string) {
-	cppEnumType = domain.GetName(resolved, "cpp")
+// enumFuncNamespace returns the namespace prefix of an enum's translator functions,
+// qualified when the enum lives in another file. It registers the include the foreign
+// translators need.
+func enumFuncNamespace(resolved resolution.Type, data *templateData) string {
 	if resolved.FilePath == data.filePath {
-		return cppEnumType, ""
+		return ""
 	}
 	targetOutputPath := output.GetPath(resolved, "cpp")
 	if targetOutputPath == "" {
-		return cppEnumType, ""
+		return ""
 	}
-	ns := naming.Namespace(targetOutputPath)
-	return fmt.Sprintf("::%s::%s", ns, cppEnumType), fmt.Sprintf("::%s::", ns)
+	data.addConversionIncludes(resolved, targetOutputPath)
+	return fmt.Sprintf("::%s::", naming.Namespace(targetOutputPath))
 }
 
 // generateHandWrittenConversion converts a type hand-written in C++ through its
@@ -1638,15 +1636,16 @@ func primitiveArrayConversion(
 }
 
 // elementConversion returns the per-item statements that translate an array element
-// that proto cannot hold as is: a uuid (directly or through aliases and distinct
-// types), a type hand-written in C++, or an enum. toPB takes the proto adder and fromPB
-// takes the C++ container prefix ("cpp.field." or "cpp.field->"). Both read the loop
-// variable item.
+// that proto cannot hold as is: a uuid or bytes (directly or through aliases and
+// distinct types), a type hand-written in C++, or an enum. toPB takes the proto adder
+// and fromPB takes the C++ container prefix ("cpp.field." or "cpp.field->"). Both read
+// the loop variable item.
 func (p *Plugin) elementConversion(
 	elemType resolution.TypeRef,
 	data *templateData,
 ) (toPB, fromPB func(string) string, ok bool) {
-	if key.ResolvePrimitive(elemType, data.table) == "uuid" {
+	switch key.ResolvePrimitive(elemType, data.table) {
+	case "uuid":
 		toPB = func(add string) string {
 			return add + "(item.to_string());"
 		}
@@ -1654,6 +1653,14 @@ func (p *Plugin) elementConversion(
 			return fmt.Sprintf(`auto [v, err] = x::uuid::UUID::parse(item);
             if (err) return {{}, err};
             %spush_back(v);`, dst)
+		}
+		return toPB, fromPB, true
+	case "bytes":
+		toPB = func(add string) string {
+			return add + "(item.data(), item.size());"
+		}
+		fromPB = func(dst string) string {
+			return dst + "emplace_back(item.begin(), item.end());"
 		}
 		return toPB, fromPB, true
 	}
@@ -1672,31 +1679,39 @@ func (p *Plugin) elementConversion(
 		}
 		return toPB, fromPB, true
 	}
-	form, ok := resolved.Form.(resolution.EnumForm)
-	if !ok {
+	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
 		return nil, nil, false
 	}
-	toPB, fromPB = enumElementConversion(resolved, form, data)
+	if resolution.DropsUnknown(resolved) {
+		toPB, fromPB = dropUnknownElementConversion(resolved, data)
+		return toPB, fromPB, true
+	}
+	toPB, fromPB = enumElementConversion(resolved, data)
 	return toPB, fromPB, true
+}
+
+// dropUnknownElementConversion returns the per-item statements that translate an
+// element of an enum with @unknown drop, which proto holds as a string. The backward
+// statement drops a value that no member has.
+func dropUnknownElementConversion(
+	resolved resolution.Type,
+	data *templateData,
+) (toPB, fromPB func(string) string) {
+	is := enumFuncNamespace(resolved, data) + naming.EnumIs(resolved.Name)
+	toPB = func(add string) string { return add + "(item);" }
+	fromPB = func(dst string) string {
+		return fmt.Sprintf("if (%s(item)) %spush_back(item);", is, dst)
+	}
+	return toPB, fromPB
 }
 
 // enumElementConversion returns the per-item statements that translate an enum array
 // element.
 func enumElementConversion(
 	resolved resolution.Type,
-	form resolution.EnumForm,
 	data *templateData,
 ) (toPB, fromPB func(string) string) {
-	cppEnumType := domain.GetName(resolved, "cpp")
-	funcNamespace := ""
-	if resolved.FilePath != data.filePath {
-		if target := output.GetPath(resolved, "cpp"); target != "" {
-			data.addConversionIncludes(resolved, target)
-			ns := naming.Namespace(target)
-			cppEnumType = fmt.Sprintf("::%s::%s", ns, cppEnumType)
-			funcNamespace = fmt.Sprintf("::%s::", ns)
-		}
-	}
+	funcNamespace := enumFuncNamespace(resolved, data)
 	pbEnumType := fmt.Sprintf(
 		"%s::%s",
 		naming.PBNamespace(
@@ -1705,15 +1720,6 @@ func enumElementConversion(
 		),
 		resolved.Name,
 	)
-	if form.IsIntEnum {
-		toPB = func(add string) string {
-			return fmt.Sprintf("%s(static_cast<%s>(item));", add, pbEnumType)
-		}
-		fromPB = func(dst string) string {
-			return fmt.Sprintf("%spush_back(static_cast<%s>(item));", dst, cppEnumType)
-		}
-		return toPB, fromPB
-	}
 	funcName := funcNamespace + casing.TypeSnake(resolved.Name)
 	toPB = func(add string) string {
 		return fmt.Sprintf(`auto [v, err] = %s_to_pb(item);
@@ -1769,15 +1775,44 @@ func (p *Plugin) generateUnionArrayConversion(
 
 func (p *Plugin) generateMapConversion(
 	field resolution.Field,
+	cppFieldName string,
 	data *templateData,
 ) (forward, backward string) {
-	forward, backward = p.generateMapLoops(field, data)
-	if len(field.Type.TypeArgs) < 2 {
+	src, dst := "this->"+cppFieldName, "cpp."+cppFieldName
+	if field.Optional {
+		src, dst = "*this->"+cppFieldName, "(*cpp."+cppFieldName+")"
+	}
+	forward, backward = p.generateMapLoops(field, src, dst, data)
+	if len(field.Type.TypeArgs) >= 2 {
+		backward = p.checkMapKeys(field.Type.TypeArgs[0], backward, data)
+	}
+	if !field.Optional {
 		return forward, backward
 	}
-	keyRef := field.Type.TypeArgs[0]
+	data.AddSystem("type_traits")
+	accessorName := keywords.Escape(casing.FieldSnake(field.Name))
+	if !strings.HasSuffix(forward, "}") {
+		forward += ";"
+	}
+	forward = fmt.Sprintf(`if (this->%s.has_value()) {
+        %s
+    }`, cppFieldName, forward)
+	backward = fmt.Sprintf(`if (!pb.%s().empty()) {
+        cpp.%s = std::decay_t<decltype(*cpp.%s)>{};
+        %s
+    }`, accessorName, cppFieldName, cppFieldName, backward)
+	return forward, backward
+}
+
+// checkMapKeys rewrites a map's backward loop so that it validates each protobuf key
+// against the C++ key type keyRef.
+func (p *Plugin) checkMapKeys(
+	keyRef resolution.TypeRef,
+	backward string,
+	data *templateData,
+) string {
 	if members, ok := stringEnumMembers(keyRef, data); ok {
-		return forward, checkMapKey(backward, members)
+		return checkMapKey(backward, members)
 	}
 	if _, ref, ok := resolution.Dealias(keyRef, data.table); ok {
 		keyRef = ref
@@ -1785,9 +1820,9 @@ func (p *Plugin) generateMapConversion(
 	switch keyRef.Name {
 	case "int8", "int16", "uint8", "uint16":
 	default:
-		return forward, backward
+		return backward
 	}
-	return forward, narrowMapKey(backward, primitiveMapper.Map(keyRef.Name).TargetType)
+	return narrowMapKey(backward, primitiveMapper.Map(keyRef.Name).TargetType)
 }
 
 // narrowMapKey rewrites a map's backward loop so that it narrows each protobuf key to
@@ -1804,7 +1839,7 @@ func narrowMapKey(backward, keyType string) string {
 func checkMapKey(backward string, members []string) string {
 	quoted := make([]string, len(members))
 	for i, m := range members {
-		quoted[i] = strconv.Quote(m)
+		quoted[i] = literal.CppString(m)
 	}
 	check := fmt.Sprintf(`
         if (auto key_err = x::pb::member(k, {%s}); key_err) return {{}, key_err};`,
@@ -1818,8 +1853,8 @@ func prependToMapLoop(backward, check string) string {
 	if head, body, ok := strings.Cut(backward, ") {"); ok {
 		return head + ") {" + check + body
 	}
-	if head, body, ok := strings.Cut(backward, ") cpp."); ok {
-		return head + ") {" + check + "\n        cpp." + body + "\n    }"
+	if head, body, ok := strings.Cut(backward, "()) "); ok {
+		return head + "()) {" + check + "\n        " + body + "\n    }"
 	}
 	return backward
 }
@@ -1842,12 +1877,14 @@ func stringEnumMembers(ref resolution.TypeRef, data *templateData) ([]string, bo
 	return members, true
 }
 
+// generateMapLoops returns the loops that translate a map field. The forward loop
+// reads the C++ map src, and the backward loop writes the C++ map dst.
 func (p *Plugin) generateMapLoops(
 	field resolution.Field,
+	src, dst string,
 	data *templateData,
 ) (forward, backward string) {
-	fieldName := casing.FieldSnake(field.Name)
-	accessorName := keywords.Escape(fieldName)
+	accessorName := keywords.Escape(casing.FieldSnake(field.Name))
 	typeRef := field.Type
 
 	if len(typeRef.TypeArgs) < 2 {
@@ -1857,16 +1894,16 @@ func (p *Plugin) generateMapLoops(
 	valueType := typeRef.TypeArgs[1]
 	if inst, ok := instance.Of(valueType, data.rawNs, data.table); ok {
 		name := p.addInstance(inst, data)
-		forward = fmt.Sprintf(`for (const auto& [k, v] : this->%s) {
+		forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
         auto [pb_v, err] = %s_to_proto(v);
         if (err) return {{}, err};
         (*pb.mutable_%s())[k] = pb_v;
-    }`, fieldName, name, accessorName)
+    }`, src, name, accessorName)
 		backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
         auto [cpp_v, err] = %s_from_proto(v);
         if (err) return {{}, err};
-        cpp.%s[k] = cpp_v;
-    }`, accessorName, name, fieldName)
+        %s[k] = cpp_v;
+    }`, accessorName, name, dst)
 		return forward, backward
 	}
 	// An alias value converts as the type it stands for.
@@ -1874,46 +1911,46 @@ func (p *Plugin) generateMapLoops(
 
 	if dealiased && valueRef.Name == "record" {
 		data.AddInternal("x/cpp/json/struct.h")
-		return recordMapLoops(fieldName, accessorName)
+		return recordMapLoops(src, dst, accessorName)
 	}
 
 	if dealiased {
 		if _, isStruct := value.Form.(resolution.StructForm); isStruct {
-			return p.structMapLoops(fieldName, accessorName, value, valueType, data)
+			return p.structMapLoops(src, dst, accessorName, value, valueType, data)
 		}
 	}
 
 	forward = fmt.Sprintf(
-		"for (const auto& [k, v] : this->%s) (*pb.mutable_%s())[k] = v",
-		fieldName,
+		"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v",
+		src,
 		accessorName,
 	)
 	backward = fmt.Sprintf(
-		"for (const auto& [k, v] : pb.%s()) cpp.%s[k] = v;",
+		"for (const auto& [k, v] : pb.%s()) %s[k] = v;",
 		accessorName,
-		fieldName,
+		dst,
 	)
 
 	return forward, backward
 }
 
-func recordMapLoops(fieldName, accessorName string) (forward, backward string) {
-	forward = fmt.Sprintf(`for (const auto& [k, v] : this->%s) {
+func recordMapLoops(src, dst, accessorName string) (forward, backward string) {
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
         auto [pb_v, err] = x::json::to_struct(v);
         if (err) return {{}, err};
         (*pb.mutable_%s())[k] = pb_v;
-    }`, fieldName, accessorName)
+    }`, src, accessorName)
 	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
         auto [cpp_v, err] = x::json::from_struct(v);
         if (err) return {{}, err};
-        cpp.%s[k] = cpp_v;
-    }`, accessorName, fieldName)
+        %s[k] = cpp_v;
+    }`, accessorName, dst)
 	return forward, backward
 }
 
 // structMapLoops translates a map whose values are the struct value.
 func (p *Plugin) structMapLoops(
-	fieldName, accessorName string,
+	src, dst, accessorName string,
 	value resolution.Type,
 	valueType resolution.TypeRef,
 	data *templateData,
@@ -1925,16 +1962,16 @@ func (p *Plugin) structMapLoops(
 		}
 	}
 	valueCppType := p.typeRefToCppForTranslator(valueType, data)
-	forward = fmt.Sprintf(`for (const auto& [k, v] : this->%s) {
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
         auto [pb_v, err] = v.to_proto();
         if (err) return {{}, err};
         (*pb.mutable_%s())[k] = pb_v;
-    }`, fieldName, accessorName)
+    }`, src, accessorName)
 	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
         auto [cpp_v, err] = %s::from_proto(v);
         if (err) return {{}, err};
-        cpp.%s[k] = cpp_v;
-    }`, accessorName, valueCppType, fieldName)
+        %s[k] = cpp_v;
+    }`, accessorName, valueCppType, dst)
 	return forward, backward
 }
 
@@ -1956,11 +1993,30 @@ func (p *Plugin) isFixedSizeUint8Array(
 }
 
 func (p *Plugin) generateFixedSizeUint8ArrayConversion(
-	field resolution.Field,
+	fieldName, accessorName string,
+	optional bool,
 	data *templateData,
 ) (forward, backward string) {
-	fieldName := casing.FieldSnake(field.Name)
-	accessorName := keywords.Escape(fieldName)
+	data.AddSystem("algorithm")
+
+	if optional {
+		forward = fmt.Sprintf(
+			"if (this->%s.has_value()) pb.set_%s(this->%s->data(), this->%s->size())",
+			fieldName,
+			accessorName,
+			fieldName,
+			fieldName,
+		)
+		backward = fmt.Sprintf(
+			"if (pb.has_%s()) std::copy(pb.%s().begin(), pb.%s().end(), "+
+				"cpp.%s.emplace().begin());",
+			accessorName,
+			accessorName,
+			accessorName,
+			fieldName,
+		)
+		return forward, backward
+	}
 
 	forward = fmt.Sprintf(
 		"pb.set_%s(this->%s.data(), this->%s.size())",
@@ -1974,8 +2030,6 @@ func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 		accessorName,
 		fieldName,
 	)
-	data.AddSystem("algorithm")
-
 	return forward, backward
 }
 
@@ -2056,25 +2110,21 @@ func (p *Plugin) processEnumForTranslation(
 	data *templateData,
 ) *enumTranslatorData {
 	form, ok := e.Form.(resolution.EnumForm)
-	if !ok {
-		return nil
-	}
-
-	if form.IsIntEnum {
+	if !ok || resolution.DropsUnknown(e) {
 		return nil
 	}
 
 	pbOutputPath := enum.FindPBOutputPath(e, data.table)
 	pbNamespace := naming.PBNamespace(pbOutputPath, e.Namespace)
+	cppName := domain.GetName(e, "cpp")
 
 	values := make([]enumValueTranslatorData, 0, len(form.Values))
 	for _, v := range form.Values {
 		cppValueName := naming.EnumConstant(e.Name, v.Name)
-		pbValueName := fmt.Sprintf(
-			"%s_%s",
-			naming.ScreamingSnake(e.Name),
-			naming.ScreamingSnake(v.Name),
-		)
+		if form.IsIntEnum {
+			cppValueName = cppName + "::" + keywords.Escape(lo.PascalCase(v.Name))
+		}
+		pbValueName := enum.PBValueName(e.Name, v.Name)
 
 		values = append(values, enumValueTranslatorData{
 			CppValue: cppValueName,
@@ -2084,8 +2134,10 @@ func (p *Plugin) processEnumForTranslation(
 
 	return &enumTranslatorData{
 		Name:        e.Name,
+		CppName:     cppName,
 		FuncName:    casing.TypeSnake(e.Name),
 		PBNamespace: pbNamespace,
+		IsIntEnum:   form.IsIntEnum,
 		Values:      values,
 	}
 }
@@ -2261,8 +2313,10 @@ type fieldTranslatorData struct {
 
 type enumTranslatorData struct {
 	Name        string
+	CppName     string
 	FuncName    string
 	PBNamespace string
+	IsIntEnum   bool
 	Values      []enumValueTranslatorData
 }
 

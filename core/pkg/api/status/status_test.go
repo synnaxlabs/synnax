@@ -11,7 +11,6 @@ package status_test
 
 import (
 	"encoding/json/v2"
-	"math/rand/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -81,7 +79,6 @@ var _ = Describe("Service.Set", func() {
 		grantOn(ctx, author.ResourceID(),
 			[]access.Action{access.ActionUpdate},
 			resource.ID{Type: resource.TypeRack},
-			resource.ID{Type: resource.TypeDevice},
 			resource.ID{Type: resource.TypeTask})
 	})
 
@@ -103,13 +100,34 @@ var _ = Describe("Service.Set", func() {
 		Entry("rack string", rackOwner, "not an object"),
 		Entry("rack array", rackOwner, []any{"not", "an", "object"}),
 		Entry("rack field type", rackOwner, map[string]any{"running": "yes"}),
-		Entry("device string", deviceOwner, "not an object"),
-		Entry("device field type", deviceOwner, map[string]any{"rack": "not a key"}),
 		Entry("task number", taskOwner, 12),
 		Entry("task field type", taskOwner, map[string]any{"running": "yes"}),
 		Entry("task data array", taskOwner, map[string]any{"data": []any{1, 2}}),
 		Entry("channel string", channelOwner, "not an object"),
 	)
+
+	It(
+		"Should reject an owner of an unknown type at the owner path",
+		func(ctx SpecContext) {
+			s := newStatus(&resource.ID{Type: "nope", Key: "1"}, nil)
+			Expect(set(ctx, s)).Error().To(MatchError(
+				And(
+					ContainSubstring("statuses.0.owner"),
+					ContainSubstring("unknown owner type nope"),
+				),
+			))
+		},
+	)
+
+	It("Should reject a legacy device owner at the owner path", func(ctx SpecContext) {
+		owner := resource.ID{Type: resource.TypeDevice, Key: "dev"}
+		Expect(set(ctx, newStatus(&owner, nil))).Error().To(MatchError(
+			And(
+				ContainSubstring("statuses.0.owner"),
+				ContainSubstring("unknown owner type device"),
+			),
+		))
+	})
 
 	DescribeTable(
 		"Should accept details the owner can decode",
@@ -122,9 +140,6 @@ var _ = Describe("Service.Set", func() {
 		Entry("rack with no details", createRack, nil),
 		Entry("rack running", createRack, map[string]any{"running": true}),
 		Entry("rack with extra fields", createRack, map[string]any{"rack": 65537}),
-		Entry("device", createDevice, map[string]any{
-			"rack": 65537, "data": map[string]any{"any": "thing"},
-		}),
 		Entry("task", createTask, map[string]any{
 			"running": true,
 			"data":    map[string]any{"a": 1},
@@ -400,18 +415,11 @@ var _ = Describe("Service.Set access", func() {
 
 func createRack(ctx SpecContext) resource.ID {
 	GinkgoHelper()
-	r := rack.Rack{Key: rack.Key(65536 + rand.Uint32N(1<<16)), Name: "rack"}
+	r := rack.Rack{Name: "rack"}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &r)
 	})).To(Succeed())
 	return r.ResourceID()
-}
-
-func createDevice(ctx SpecContext) resource.ID {
-	GinkgoHelper()
-	d := device.Device{Key: uuid.New().String(), Name: "device"}
-	Expect(devices.NewCreate().Entry(&d).Exec(ctx, db)).To(Succeed())
-	return d.ResourceID()
 }
 
 func createTask(ctx SpecContext) resource.ID {
@@ -423,7 +431,6 @@ func createTask(ctx SpecContext) resource.ID {
 
 var (
 	rackOwner    = resource.ID{Type: resource.TypeRack, Key: "65537"}
-	deviceOwner  = resource.ID{Type: resource.TypeDevice, Key: "dev"}
 	taskOwner    = resource.ID{Type: resource.TypeTask, Key: uuid.New().String()}
 	channelOwner = resource.ID{Type: resource.TypeChannel, Key: "12"}
 )
@@ -798,7 +805,7 @@ var _ = Describe("Service.Retrieve", func() {
 	})
 })
 
-var _ = Describe("Service.Rename", func() {
+var _ = Describe("Service.Dispatch", func() {
 	createStatus := func(ctx SpecContext) status.Status[any] {
 		GinkgoHelper()
 		s := status.Status[any]{
@@ -823,32 +830,64 @@ var _ = Describe("Service.Rename", func() {
 		return s
 	}
 
+	rename := func(key status.Key) apistatus.DispatchRequest {
+		return apistatus.DispatchRequest{
+			Key:         key,
+			DispatchKey: "dk",
+			Actions: []status.Action{status.NewSetAction(status.SetPayload{
+				Path:  []string{"name"},
+				Value: "After",
+			})},
+		}
+	}
+
 	It("Should rename the status when update is granted", func(ctx SpecContext) {
 		u := freshUser(ctx)
 		s := createStatus(ctx)
 		grantOn(ctx, u.ResourceID(),
 			[]access.Action{access.ActionUpdate},
 			status.ResourceID(s.Key))
-		Expect(rename(
-			AuthedCtx(ctx, u),
-			apistatus.RenameRequest{Key: s.Key, Name: "After"},
-		)).Error().ToNot(HaveOccurred())
+		Expect(dispatch(AuthedCtx(ctx, u), rename(s.Key))).Error().ToNot(HaveOccurred())
 		renamed := retrieveStatus(ctx, s.Key)
 		Expect(renamed.Name).To(Equal("After"))
 		Expect(renamed.Message).To(Equal("hello"))
 		Expect(renamed.Variant).To(Equal(status.VariantInfo))
 	})
 
-	It("Should reject an empty name", func(ctx SpecContext) {
+	It("Should set the labels of the status", func(ctx SpecContext) {
+		u := freshUser(ctx)
+		s := createStatus(ctx)
+		l := label.Label{Name: "Critical", Color: labelColor}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return labelSvc.NewWriter(tx).Create(ctx, &l)
+		})).To(Succeed())
+		grantOn(ctx, u.ResourceID(),
+			[]access.Action{access.ActionUpdate, access.ActionRetrieve},
+			status.ResourceID(s.Key), l.ResourceID())
+		Expect(dispatch(AuthedCtx(ctx, u), apistatus.DispatchRequest{
+			Key: s.Key,
+			Actions: []status.Action{status.NewSetAction(status.SetPayload{
+				Path:  []string{"labels"},
+				Value: []any{l.Key.String()},
+			})},
+		})).Error().ToNot(HaveOccurred())
+		Expect(retrieveStatus(ctx, s.Key).Labels).To(Equal([]label.Key{l.Key}))
+	})
+
+	It("Should reject a create action", func(ctx SpecContext) {
 		u := freshUser(ctx)
 		s := createStatus(ctx)
 		grantOn(ctx, u.ResourceID(),
 			[]access.Action{access.ActionUpdate},
 			status.ResourceID(s.Key))
-		Expect(rename(
-			AuthedCtx(ctx, u),
-			apistatus.RenameRequest{Key: s.Key, Name: ""},
-		)).Error().To(MatchError(ContainSubstring("name: required")))
+		next := s
+		next.Name = "After"
+		Expect(dispatch(AuthedCtx(ctx, u), apistatus.DispatchRequest{
+			Key: s.Key,
+			Actions: []status.Action{
+				status.NewCreateAction(status.CreatePayload{Status: next}),
+			},
+		})).Error().To(MatchError(validate.ErrValidation))
 		Expect(retrieveStatus(ctx, s.Key).Name).To(Equal("Before"))
 	})
 
@@ -858,19 +897,19 @@ var _ = Describe("Service.Rename", func() {
 		grantOn(ctx, u.ResourceID(),
 			[]access.Action{access.ActionUpdate},
 			status.ResourceID(key))
-		Expect(rename(
-			AuthedCtx(ctx, u),
-			apistatus.RenameRequest{Key: key, Name: "After"},
-		)).Error().To(MatchError(query.ErrNotFound))
+		Expect(
+			dispatch(AuthedCtx(ctx, u), rename(key)),
+		).Error().
+			To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should reject the request when update is not granted", func(ctx SpecContext) {
 		u := freshUser(ctx)
 		s := createStatus(ctx)
-		Expect(rename(
-			AuthedCtx(ctx, u),
-			apistatus.RenameRequest{Key: s.Key, Name: "After"},
-		)).Error().To(denied(u, access.ActionUpdate, s.ResourceID()))
+		Expect(
+			dispatch(AuthedCtx(ctx, u), rename(s.Key)),
+		).Error().
+			To(denied(u, access.ActionUpdate, s.ResourceID()))
 		Expect(retrieveStatus(ctx, s.Key).Name).To(Equal("Before"))
 	})
 })

@@ -10,7 +10,7 @@
 from uuid import uuid4
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 import synnax as sy
 
@@ -52,3 +52,25 @@ class TestTLS:
                     }
                 }
             )
+
+
+class TestTransport:
+    """Tests for the shared transport union."""
+
+    ADAPTER: TypeAdapter[sy.tls.Transport] = TypeAdapter(sy.tls.Transport)
+
+    def test_parses_plain_text(self) -> None:
+        """Should parse a plain text transport."""
+        t = self.ADAPTER.validate_python({"type": "plaintext"})
+        assert isinstance(t, sy.tls.PlaintextTransport)
+
+    def test_fills_the_tls_defaults(self) -> None:
+        """Should trust the system roots of a TLS transport by default."""
+        t = self.ADAPTER.validate_python({"type": "tls"})
+        assert isinstance(t, sy.tls.TLSTransport)
+        assert isinstance(t.server_trust, sy.tls.SystemRootsServerTrust)
+
+    def test_rejects_an_unknown_type(self) -> None:
+        """Should reject a transport type that is not plaintext or tls."""
+        with pytest.raises(ValidationError):
+            self.ADAPTER.validate_python({"type": "quic"})

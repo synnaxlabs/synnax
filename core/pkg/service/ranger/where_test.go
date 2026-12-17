@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -81,23 +82,11 @@ var _ = Describe("Where", func() {
 		return retrieve(ctx, MustSucceed(ranger.MatchWhere(w)))
 	}
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, w ranger.Where, expected []string) {
-			f := MustSucceed(ranger.MatchWhere(w))
-			var res []ranger.Range
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, tx)).To(Succeed())
-			Expect(lo.Map(res, func(r ranger.Range, _ int) string {
-				return keys[r.Key]
-			})).To(ConsistOf(expected))
-		},
-		lo.Map(v.Cases, func(c vectors.Case[ranger.Where], _ int) TableEntry {
-			return Entry(c.Name, c.Where, c.Expected)
-		}),
+	vectors.DescribeCases(
+		v,
+		ranger.MatchWhere,
+		func() ranger.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return tx },
 	)
 
 	Describe("Time", func() {
@@ -270,7 +259,13 @@ var _ = Describe("Where", func() {
 				cfg := ranger.ServiceConfig{
 					DB: db,
 					Group: MustOpen(
-						group.OpenService(ctx, group.ServiceConfig{DB: db}),
+						group.OpenService(
+							ctx,
+							group.ServiceConfig{
+								DB:        db,
+								NameRules: channeltestutil.NameRules(),
+							},
+						),
 					),
 				}
 				written := MustSucceed(ranger.OpenService(ctx, cfg))

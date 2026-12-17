@@ -29,12 +29,12 @@ type as an alias line to its defining version, omit-transient declarations
 redeclared, imports carried forward. Edit the scaffold — convert the changed
 types to full declarations, bump stale pins — then run oracle sync. To amend a version that
 has not shipped, edit its file directly; there is no amend command.`,
-		RunE: runMigrate,
+		RunE: runE(runMigrate),
 	}
 }
 
-func runMigrate(cmd *cobra.Command, args []string) error {
-	printBanner()
+func runMigrate(cmd *cobra.Command, p *printer, args []string) error {
+	p.banner()
 	repoRoot, err := paths.RepoRoot()
 	if err != nil {
 		return errors.Wrap(err, "migrate must be run within a git repository")
@@ -74,9 +74,9 @@ func runMigrate(cmd *cobra.Command, args []string) error {
 		if err := os.WriteFile(target, []byte(out), 0o644); err != nil {
 			return errors.Wrapf(err, "failed to write %s", next)
 		}
-		printDim("  ✏️  " + next)
+		p.dim("  ✏️  " + next)
 	}
-	printDim(
+	p.dim(
 		"convert the changed types to full declarations, then run `oracle sync`",
 	)
 	return nil

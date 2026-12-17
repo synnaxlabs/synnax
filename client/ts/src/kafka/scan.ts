@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { json, TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
-import { device } from "@/device";
+import { kafkaCluster } from "@/kafka/cluster";
 
 /** The encodings of a record value. */
 export const FORMATS = ["json", "schema_registry", "text", "binary"] as const;
@@ -56,12 +56,17 @@ export interface BrowseResult extends z.infer<typeof browseResultZ> {}
 
 /** The arguments of a sample command of the Kafka scan task. */
 export const sampleArgsZ = z.object({
-  /** device is the key of the cluster device. */
-  device: device.keyZ,
+  /** cluster is the key of the cluster. */
+  cluster: kafkaCluster.keyZ,
   /** topics are the topics to read. */
   topics: z.array(z.string()),
   /** count is the most records to read from each topic. Defaults to 100. */
   count: z.number().optional(),
+  /**
+   * newest is true to read only the newest records of each partition, and to list the
+   * records of each topic newest first.
+   */
+  newest: z.boolean().optional(),
 });
 
 export interface SampleArgs extends z.input<typeof sampleArgsZ> {}
@@ -84,6 +89,8 @@ export const sampledRecordZ = z.object({
    * json or text, and hex digits otherwise.
    */
   payload: z.string(),
+  /** truncated is true when the Core cut the record value at the sample limit. */
+  truncated: z.boolean().default(false),
 });
 
 export interface SampledRecord extends z.infer<typeof sampledRecordZ> {}
@@ -91,6 +98,10 @@ export interface SampledRecord extends z.infer<typeof sampledRecordZ> {}
 /** The records that a sample read from one topic, and the shapes of their values. */
 export const sampledTopicZ = z.object({
   topic: z.string(),
+  /**
+   * records are the records read, sorted by partition and offset, or newest first when
+   * the sample reads the newest records.
+   */
   records: z.array(sampledRecordZ),
   /** shapes group the records read by the set of fields that their values hold. */
   shapes: z.array(json.shapeZ),
@@ -110,9 +121,10 @@ export const sampleResultZ = z.object({
   /** topics are the samples, in the order of the topics of the arguments. */
   topics: z.array(sampledTopicZ),
   /**
-   * truncated is true when the answer leaves out records that the sample read, or when
-   * the sample stopped at 16 MiB of record keys, values, and headers. The shapes come
-   * from every record that the sample holds.
+   * truncated is true when the answer leaves out records to fit in 1 MiB of JSON, or
+   * when the sample left out records past 16 MiB of record keys, values, and headers.
+   * A newest sample also sets it when a partition holds records older than the ones it
+   * reads. The shapes come from every record that the sample holds.
    */
   truncated: z.boolean(),
 });

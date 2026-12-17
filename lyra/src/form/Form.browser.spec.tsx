@@ -11,7 +11,7 @@ import { deep, TimeSpan } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
@@ -83,6 +83,27 @@ describe("Form", () => {
       expect(aligned.getBoundingClientRect().left).toBe(
         input.getBoundingClientRect().left,
       );
+    });
+
+    it("should keep a vertical box whole, so the next field starts below it", async () => {
+      const { getByText } = await renderThemed(
+        <Form.Sections>
+          <Form.Section title="General">
+            <Flex.Box y>
+              <Input.Item label="Certificate">
+                <Input.Text value="" onChange={() => {}} />
+              </Input.Item>
+              <span>Box note</span>
+            </Flex.Box>
+            <Input.Item label="Validate">
+              <Input.Text value="" onChange={() => {}} />
+            </Input.Item>
+          </Form.Section>
+        </Form.Sections>,
+      );
+      const note = getByText("Box note").element().getBoundingClientRect();
+      const label = getByText("Validate").element().getBoundingClientRect();
+      expect(label.top).toBeGreaterThanOrEqual(note.bottom);
     });
 
     it("should rule a hairline after each section title", async () => {

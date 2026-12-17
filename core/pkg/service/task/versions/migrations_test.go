@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
@@ -118,4 +119,23 @@ var _ = Describe("Pre-v0.54 task key normalization", func() {
 			Expect(db.Get(legacyRow)).Error().To(MatchError(query.ErrNotFound))
 		},
 	)
+})
+
+var _ = Describe("NewInlineMigrations", func() {
+	It("Should return the chain up to the move of configs into records", func() {
+		keys := func(ms []gorp.Migration) []string {
+			out := make([]string, len(ms))
+			for i, m := range ms {
+				out[i] = m.Key()
+			}
+			return out
+		}
+		cfg := versions.MigrationsConfig{}
+		inline := keys(versions.NewInlineMigrations(cfg))
+		all := keys(versions.NewMigrations(cfg))
+		Expect(inline).To(HaveLen(5))
+		Expect(all[:len(inline)]).To(Equal(inline))
+		Expect(inline[len(inline)-1]).To(Equal("v56_task_uuid_key"))
+		Expect(all[len(inline)]).To(Equal("v57_task_config_records"))
+	})
 })

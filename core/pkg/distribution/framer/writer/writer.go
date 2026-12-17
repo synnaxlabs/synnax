@@ -47,8 +47,12 @@ func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 // Commit commits all writes since the last commit and returns the end of the commit.
 // authorized is false if the writer lacks control of a channel with samples to commit,
 // and the end is then zero. authorized is also false if a write since the last commit
-// was refused for no control, but the commit applies and returns its end. The writer
-// stays open so that it can regain control.
+// was refused for no control. When the refused write landed in no channel of an index
+// group, the commit commits nothing in that group, unless a later write landed in it.
+// The next commit then commits the writes before the refused write, unless another
+// writer already stored them. The other groups commit as usual. The end is the latest
+// across the groups, and a group that commits nothing counts the end of its last
+// commit. The writer stays open so that it can regain control.
 func (w *Writer) Commit() (end telem.TimeStamp, authorized bool, err error) {
 	res, err := w.exec(Request{Command: CommandCommit}, true)
 	if err != nil {
@@ -64,8 +68,10 @@ func (w *Writer) SetAuthority(cfg Config) error {
 
 // EndDomain commits the writer, then ends the domains of the given indexes and of the
 // data channels they index. It returns false if another writer controls an index or one
-// of its data channels. The index then keeps its domain, and some of its data channels
-// may end theirs.
+// of its data channels. The index and its data channels then keep their domains. A
+// writer that does not write an index ends nothing on it, and returns false, with no
+// error, while another writer controls the index or one of the writer's channels on it.
+// In persist only mode off the pointer log, it returns true for such an index.
 func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},

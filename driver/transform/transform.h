@@ -62,7 +62,6 @@ class Tare final : public Transform {
     std::unordered_map<synnax::channel::Key, double> tare_values;
     std::unordered_map<synnax::channel::Key, synnax::channel::Channel> tare_channels;
     std::unordered_set<synnax::channel::Key> channels_to_tare;
-    bool tare_all{false};
     std::mutex mutex;
 
     /// @brief whether a series of type dt supports the average a tare takes.
@@ -100,36 +99,32 @@ public:
 
         std::lock_guard lock(mutex);
         if (channels.empty()) {
-            tare_all = true;
-            channels_to_tare.clear();
+            for (const auto &[key, _]: tare_channels)
+                channels_to_tare.insert(key);
             return x::errors::NIL;
         }
 
         for (const auto &key: channels) {
-            if (!tare_channels.contains(key)) {
-                parser.field_err(
-                    "keys",
-                    "Channel " + std::to_string(key) +
-                        " is not a configured channel to tare."
-                );
-                return parser.error();
-            }
-            channels_to_tare.insert(key);
+            if (tare_channels.contains(key)) continue;
+            parser.field_err(
+                "keys",
+                "Channel " + std::to_string(key) +
+                    " is not a configured channel to tare."
+            );
+            return parser.error();
         }
-        tare_all = false;
+        channels_to_tare.insert(channels.begin(), channels.end());
         return x::errors::NIL;
     }
 
     x::errors::Error transform(x::telem::Frame &frame) override {
         std::lock_guard lock(mutex);
-        if (tare_all || !channels_to_tare.empty()) {
-            for (const auto &[ch_key, series]: frame)
-                if (tare_all ? tare_channels.contains(ch_key)
-                             : channels_to_tare.contains(ch_key))
-                    tare_values[ch_key] = series.avg<double>();
-            tare_all = false;
-            channels_to_tare.clear();
-        }
+        if (!channels_to_tare.empty())
+            for (const auto &[ch_key, series]: frame) {
+                if (series.empty()) continue;
+                if (channels_to_tare.erase(ch_key) == 0) continue;
+                tare_values[ch_key] = series.avg<double>();
+            }
 
         for (const auto &[ch_key, series]: frame) {
             auto tare_it = tare_values.find(ch_key);
@@ -139,6 +134,17 @@ public:
         return x::errors::NIL;
     }
 };
+
+/// @returns a VALIDATION error when series does not hold the data type dt.
+inline x::errors::Error
+check_data_type(const x::telem::DataType &dt, const x::telem::Series &series) {
+    if (dt == series.data_type()) return x::errors::NIL;
+    return x::errors::Error(
+        x::errors::VALIDATION,
+        "series data type " + series.data_type().name() +
+            " does not match scale data type " + dt.name()
+    );
+}
 
 class UnaryLinearScale {
     double slope;
@@ -151,14 +157,8 @@ public:
 
     [[nodiscard]] x::errors::Error
     transform_inplace(const x::telem::Series &series) const {
-        if (this->dt != series.data_type())
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                "series data type " + series.data_type().name() +
-                    " does not match scale data type " + this->dt.name()
-            );
+        if (const auto err = check_data_type(this->dt, series)) return err;
 
-        // val * slope + offset
         series.multiply_inplace(slope);
         series.add_inplace(offset);
 
@@ -189,18 +189,13 @@ public:
 
     [[nodiscard]] x::errors::Error
     transform_inplace(const x::telem::Series &series) const {
-        if (this->dt != series.data_type())
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                "series data type " + series.data_type().name() +
-                    " does not match scale data type " + this->dt.name()
-            );
+        if (const auto err = check_data_type(this->dt, series)) return err;
 
         // (v - prescaled_min) / (prescaled_max - prescaled_min) * (scaled_max -
         // scaled_min) + scaled_min
         series.sub_inplace(prescaled_min);
         series.divide_inplace(prescaled_max - prescaled_min);
-        series.multiply_inplace(scaled_max - scaled_min); // * (scaled_max - scaled_min)
+        series.multiply_inplace(scaled_max - scaled_min);
         series.add_inplace(scaled_min);
 
         return x::errors::NIL;
@@ -217,12 +212,7 @@ public:
 
     [[nodiscard]] x::errors::Error
     transform_inplace(const x::telem::Series &series) const {
-        if (this->dt != series.data_type())
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                "series data type " + series.data_type().name() +
-                    " does not match scale data type " + this->dt.name()
-            );
+        if (const auto err = check_data_type(this->dt, series)) return err;
         series.map_inplace([this](const double v) {
             double result = 0;
             for (const double c: std::views::reverse(this->coeffs))
@@ -253,12 +243,7 @@ public:
 
     [[nodiscard]] x::errors::Error
     transform_inplace(const x::telem::Series &series) const {
-        if (this->dt != series.data_type())
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                "series data type " + series.data_type().name() +
-                    " does not match scale data type " + this->dt.name()
-            );
+        if (const auto err = check_data_type(this->dt, series)) return err;
         series.map_inplace([this](const double v) { return this->interpolate(v); });
         return x::errors::NIL;
     }

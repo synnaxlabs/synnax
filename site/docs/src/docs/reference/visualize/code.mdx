@@ -2,8 +2,7 @@
 title: "Visualizations in code"
 description:
   "Create projects, line plots, logs, and panels from a Python or TypeScript script,
-  edit logs, and copy, find, rename, and delete visualizations."
-clients: ["python", "typescript"]
+  edit them, and find, rename, and delete visualizations."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -228,42 +227,53 @@ timestamp format of a channel, and hide the timestamps or channel names of each 
 
 <Divider.Divider x />
 
-## Copy a schematic
+## Edit other visualizations
 
-Draw a schematic in the Console, then copy it from a script. A common job is to keep a
-copy of the schematic at the end of each test.
+Projects, panels, line plots, schematics, and tables also have `dispatch`, each with its
+own actions. This example adds a channel to a line plot and labels its axis:
 
 <Client.Tabs exclude={["console"]}>
 
   <Fragment slot="python">
 
 ```python
-schematics = client.schematics.retrieve(projects=project.key)
-pid = next((s for s in schematics if s.name == "Stand 2 P&ID"), None)
-if pid is None:
-    raise ValueError("No schematic is named Stand 2 P&ID")
+flow = client.channels.retrieve("fuel_flow")
 
-client.schematics.copy(pid.key, name="Stand 2 P&ID (Burn 2)")
+client.line_plots.dispatch(
+    plot.key,
+    [
+        sy.lineplot.add_channel(
+            sy.lineplot.AddChannelPayload(axis_key="y2", channel=flow.key)
+        ),
+        sy.lineplot.set_axis_label(
+            sy.lineplot.SetAxisLabelPayload(key="y2", label="Fuel flow")
+        ),
+    ],
+)
 ```
 
   </Fragment>
 
   <Fragment slot="typescript">
 
-```typescript
-const query = { projects: [project.key] };
-const schematics = await client.schematics.retrieve(query);
-const pid = schematics.find((s) => s.name === "Stand 2 P&ID");
-if (pid == null) throw new Error("No schematic is named Stand 2 P&ID");
+For a line plot, schematic, table, or panel, `dispatch` throws a `NotCachedError` when
+the record is not in the cache of the client, so retrieve the record first. A record
+that the client created is in the cache. A project does not need to be in the cache.
 
-await client.schematics.copy({ key: pid.key, name: "Stand 2 P&ID (Burn 2)" });
+```typescript
+import { lineplot } from "@synnaxlabs/client";
+
+const flow = await client.channels.retrieve("fuel_flow");
+
+await client.lineplots.dispatch(plot.key, [
+  lineplot.addChannel({ axisKey: "y2", channel: flow.key }),
+  lineplot.setAxisLabel({ key: "y2", label: "Fuel flow" }),
+]);
 ```
 
   </Fragment>
 
 </Client.Tabs>
-
-The copy goes in the project of the original schematic.
 
 <Divider.Divider x />
 
@@ -294,8 +304,6 @@ client.panels.create(
   <Fragment slot="typescript">
 
 ```typescript
-import { lineplot, log } from "@synnaxlabs/client";
-
 await client.panels.create({
   name: "Burn 2",
   project: project.key,

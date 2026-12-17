@@ -108,6 +108,7 @@ var _ = Describe("Codec", func() {
 			Entry("a struct", struct{ Name string }{Name: "valve"}),
 			Entry("a string map", map[string]string{"a.json": "1"}),
 			Entry("a byte slice", []byte("valve")),
+			Entry("nil", nil),
 		)
 		It("Should encode nested entry paths", func() {
 			files := xzip.Files{
@@ -125,7 +126,7 @@ var _ = Describe("Codec", func() {
 						MatchError(ContainSubstring(reason)),
 					))
 			},
-			Entry("an empty name", "", "file name is empty"),
+			Entry("an empty name", "", "filename is empty"),
 			Entry("a backslash", `nested\valve.json`, "holds a backslash"),
 			Entry("a leading slash", "/valve.json", "not a valid relative path"),
 			Entry("a trailing slash", "nested/", "not a valid relative path"),
@@ -226,7 +227,7 @@ var _ = Describe("Codec", func() {
 						MatchError(ContainSubstring(reason)),
 					))
 			},
-			Entry("an empty name", "", "file name is empty"),
+			Entry("an empty name", "", "filename is empty"),
 			Entry("a backslash", `nested\valve.json`, "holds a backslash"),
 			Entry("the parent directory", "..", "not a valid relative path"),
 		)

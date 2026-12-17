@@ -20,7 +20,7 @@ import { renderHookWithConsole } from "@/testutil";
 
 const client = createTestClient();
 
-// The query and page size of the list that the hook reads.
+// The query of the list that the hook reads, with the size of its first read.
 const LIST = { limit: 50 };
 
 const createMessage = (): icd.Message => ({
@@ -28,9 +28,6 @@ const createMessage = (): icd.Message => ({
   name: uniqueName("message"),
   payload: { format: "json", fields: [] },
 });
-
-// The hook reads every ICD of the Core, which can hold thousands, one page at a time.
-const EVERY_PAGE_TIMEOUT = 45_000;
 
 describe("useHolders", () => {
   // A full first page of ICDs that the Core lists before random ones.
@@ -80,41 +77,34 @@ describe("useHolders", () => {
     expect(more).toHaveBeenCalledTimes(reads);
   });
 
-  it(
-    "should read no more ICDs once it has read every ICD",
-    async () => {
-      const gone = await client.icds.create({
-        name: uniqueName("gone"),
-        messages: [createMessage()],
-      });
-      await client.icds.delete(gone.key);
-      const later = createMessage();
-      const { result, rerender, fresh, list, more } = await renderHolders([
-        gone.messages[0].key,
-        later.key,
-      ]);
-      await waitFor(
-        () => {
-          const window = list.getCached();
-          expect(window).toBeDefined();
-          expect(window?.end).toBeNull();
-        },
-        { timeout: EVERY_PAGE_TIMEOUT },
-      );
-      expect(more).toHaveBeenCalled();
-      await waitFor(() => expect(result.current.searching).toBe(false));
-      const reads = more.mock.calls.length;
-      const holder = await fresh.icds.create({
-        name: uniqueName("holder"),
-        messages: [later],
-      });
-      onTestFinished(async () => await client.icds.delete(holder.key));
-      await waitFor(() => expect(keysOf(result.current)).toEqual([holder.key]));
-      rerender();
-      expect(more).toHaveBeenCalledTimes(reads);
-    },
-    2 * EVERY_PAGE_TIMEOUT,
-  );
+  it("should read no more ICDs once it has read every ICD", async () => {
+    const gone = await client.icds.create({
+      name: uniqueName("gone"),
+      messages: [createMessage()],
+    });
+    await client.icds.delete(gone.key);
+    const later = createMessage();
+    const { result, rerender, fresh, list, more } = await renderHolders([
+      gone.messages[0].key,
+      later.key,
+    ]);
+    await waitFor(() => {
+      const window = list.getCached();
+      expect(window).toBeDefined();
+      expect(window?.end).toBeNull();
+    });
+    expect(more).toHaveBeenCalled();
+    await waitFor(() => expect(result.current.searching).toBe(false));
+    const reads = more.mock.calls.length;
+    const holder = await fresh.icds.create({
+      name: uniqueName("holder"),
+      messages: [later],
+    });
+    onTestFinished(async () => await client.icds.delete(holder.key));
+    await waitFor(() => expect(keysOf(result.current)).toEqual([holder.key]));
+    rerender();
+    expect(more).toHaveBeenCalledTimes(reads);
+  });
 
   it("should read only the first page for no messages", async () => {
     const { result, rerender, list, more } = await renderHolders([]);

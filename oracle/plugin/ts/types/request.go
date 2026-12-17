@@ -44,7 +44,11 @@ func Request(req *plugin.Request) (*plugin.Request, error) {
 			if override == "" {
 				continue
 			}
-			arg, ok := overrideRef(override, record.Namespace, table)
+			arg, ok := overrideRef(
+				numberOverride(override, field.Type, table),
+				record.Namespace,
+				table,
+			)
 			if !ok {
 				return nil, errors.Newf(
 					"filter %s: line %s reads a field whose @ts type %s is not a type",
@@ -90,7 +94,7 @@ func overrideRef(
 	table *resolution.Table,
 ) (resolution.TypeRef, bool) {
 	switch {
-	case resolution.IsPrimitive(override):
+	case isPrimitive(override):
 		return resolution.TypeRef{Name: override}, true
 	case override == "number":
 		// A TypeScript number is a float64.

@@ -108,11 +108,15 @@ const tick = (core: SyntheticCore): (() => void) => {
 const pinOpen = (store: cacheStore.Store, core: SyntheticCore, ch: channel.Key): void =>
   store.repin(new Set(), new Set([store.raw(ch, block.rawTile(core.now()))]));
 
-// Returns true when the stream writes both channels into open blocks that hold the same
-// number of samples.
-const paired = (store: cacheStore.Store, a: channel.Key, b: channel.Key): boolean => {
-  const [x, y] = [store.open(a), store.open(b)];
-  return x != null && y != null && x.coveredCount === y.coveredCount;
+// Returns true when the stream writes a data channel and its index into open blocks
+// that count the same stamps of the index's clock.
+const paired = (
+  store: cacheStore.Store,
+  data: channel.Key,
+  index: channel.Key,
+): boolean => {
+  const [x, y] = [store.open(data), store.open(index)];
+  return x != null && y != null && x.count(index) === y.count(index);
 };
 
 describe("Joiner", () => {
@@ -125,11 +129,11 @@ describe("Joiner", () => {
     const stop = tick(core);
     try {
       await expect
-        .poll(() => store.open(data)?.coveredCount ?? 0, POLL)
+        .poll(() => store.open(data)?.count(index) ?? 0, POLL)
         .toBeGreaterThan(0);
       expect(joins.joined(data)).toBe(true);
       expect(landings).toBeGreaterThan(0);
-      expect(store.open(data)?.coveredCount).toBe(store.open(index)?.coveredCount);
+      expect(store.open(data)?.count(index)).toBe(store.open(index)?.count(index));
     } finally {
       stop();
       await close();
@@ -160,7 +164,7 @@ describe("Joiner", () => {
       await sleep.sleep(TimeSpan.milliseconds(50));
       streamed.resolve();
       await expect.poll(() => paired(store, data, index), POLL).toBe(true);
-      expect(store.open(index)?.coveredCount).toBeGreaterThan(50);
+      expect(store.open(index)?.count(index)).toBeGreaterThan(50);
     } finally {
       await close();
     }
@@ -181,7 +185,7 @@ describe("Joiner", () => {
       store.raw(other, block.rawTile(core.now()));
       core.advance(TimeSpan.milliseconds(100));
       await expect.poll(() => paired(store, data, index), POLL).toBe(true);
-      expect(store.open(index)?.coveredCount).toBeGreaterThan(10);
+      expect(store.open(index)?.count(index)).toBeGreaterThan(10);
     } finally {
       await close();
     }
@@ -210,7 +214,8 @@ describe("Joiner", () => {
           message: "Failed to read channel data",
           description: `You do not have permission to do that. access to channel ${denied} denied`,
         });
-      // A gap sends the whole join back to wait, and the allowed member lands again.
+      // The missed marker of a dropped span sends the whole join back to wait, and the
+      // allowed member lands again.
       core.advance(TimeSpan.seconds(2), false);
       const gap = core.now();
       await expect
@@ -378,7 +383,7 @@ describe("Joiner", () => {
           message: "Failed to read calculated channel history",
         });
       await expect
-        .poll(() => store.open(calculated)?.coveredCount ?? 0, POLL)
+        .poll(() => store.open(calculated)?.count(index) ?? 0, POLL)
         .toBeGreaterThan(0);
       expect(joins.joined(calculated)).toBe(true);
     } finally {

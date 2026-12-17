@@ -7,19 +7,25 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from uuid import UUID
+
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax.license.types_gen import Info
-from synnax.util.send_required import send_required
 
 
 class _ActivateRequest(BaseModel):
     key: str
 
 
+class _DeactivateRequest(BaseModel):
+    jti: UUID
+
+
 _RETRIEVE_ENDPOINT = "/license/retrieve"
 _ACTIVATE_ENDPOINT = "/license/activate"
+_DEACTIVATE_ENDPOINT = "/license/deactivate"
 
 
 class Client:
@@ -35,7 +41,7 @@ class Client:
 
         :returns: The state, the machine fingerprint, and the license that applies.
         """
-        return send_required(self._client, _RETRIEVE_ENDPOINT, Empty(), Info)
+        return self._client.send(_RETRIEVE_ENDPOINT, Empty(), Info)
 
     def activate(self, key: str) -> Info:
         """Activates a license key on the Core.
@@ -46,6 +52,15 @@ class Client:
         :raises LicenseFingerprintMismatch: If the key is bound to another machine.
         :raises ExpiredLicense: If the key no longer applies.
         """
-        return send_required(
-            self._client, _ACTIVATE_ENDPOINT, _ActivateRequest(key=key), Info
-        )
+        return self._client.send(_ACTIVATE_ENDPOINT, _ActivateRequest(key=key), Info)
+
+    def deactivate(self, jti: UUID) -> Info:
+        """Removes the license key with the given ID from the Core. Removing a key the
+        Core does not hold changes nothing.
+
+        :param jti: The ID of the license, as in ``License.jti``.
+        :returns: The resulting license state.
+        :raises AccessDenied: If the caller lacks permission to deactivate a license.
+        """
+        req = _DeactivateRequest(jti=jti)
+        return self._client.send(_DEACTIVATE_ENDPOINT, req, Info)

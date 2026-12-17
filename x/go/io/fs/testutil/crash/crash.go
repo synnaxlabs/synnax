@@ -52,7 +52,7 @@ type Engine interface {
 	// Recovered returns the commits that the engine holds, in commit order.
 	Recovered(ctx context.Context) ([]Record, error)
 	// Close stops the engine.
-	Close() error
+	Close(ctx context.Context) error
 }
 
 var errNoFault = errors.New("crash: no fault of the profile fired")
@@ -204,9 +204,14 @@ type Config struct {
 }
 
 func (c Config) validate() error {
-	v := validate.New("crash.Config")
+	v := validate.New()
 	v.NotNil("open", c.Open)
 	v.Positive("commits", c.Commits)
+	v.Ternary(
+		"commits",
+		c.Profile == Mixed && c.Commits < 2,
+		"must be at least 2 under Mixed, which fills the disk and then syncs",
+	)
 	v.Positive("stride", c.Stride)
 	v.Ternary(
 		"profile",

@@ -91,11 +91,11 @@ func benchmarkPass(b *testing.B, db *domain.DB, count int) {
 		}
 	})
 	b.Run("prev", func(b *testing.B) {
-		i.SeekLast(ctx)
+		i.SeekLE(ctx, telem.TimeStampMax)
 		b.ReportAllocs()
 		for b.Loop() {
 			if !i.Prev() {
-				i.SeekLast(ctx)
+				i.SeekLE(ctx, telem.TimeStampMax)
 			}
 		}
 	})

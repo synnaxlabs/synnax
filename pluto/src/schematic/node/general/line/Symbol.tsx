@@ -11,7 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { box, xy } from "@synnaxlabs/x";
 import { useReactFlowStoreApi } from "@xyflow/react";
-import { type ReactElement, useRef } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -40,16 +40,18 @@ export const Symbol = ({
   const resolve = Color.useResolve();
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const dragRef = useRef<Drag | null>(null);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const points = [start, end];
 
   const startDrag = Cursor.useDrag({
-    onStart: (_, __, el) => {
+    onStart: (_, el) => {
+      setAnchor(el);
       dragRef.current = {
         index: Number(el.dataset.index),
         points: points.map((p) => xy.translate(position, p)),
       };
     },
-    onMove: (b, _, e) => {
+    onMove: (b, e) => {
       const drag = dragRef.current;
       if (drag == null) return;
       const zoom = viewportStore.getState().transform[2];
@@ -68,6 +70,10 @@ export const Symbol = ({
         .emitNodeChanges([{ type: "position", id: nodeKey, position: origin }]);
       const rel = next.map((p) => xy.round(xy.sub(p, origin)));
       onConfigChange({ start: rel[0], end: rel[1] });
+    },
+    onEnd: () => {
+      dragRef.current = null;
+      setAnchor(null);
     },
   });
 
@@ -91,11 +97,20 @@ export const Symbol = ({
             onPointerDown={startDrag}
           />
         ))}
+      {anchor != null && selected && draggable !== false && (
+        <Grid.Readout
+          anchor={anchor}
+          label={Grid.resizeLabel({ label: "Length", value: xy.distance(start, end) })}
+        />
+      )}
     </>
   );
 };
 
-/** Renders the line in the symbol list, with its colors resolved for the theme. */
+/**
+ * Renders the line in the symbol list and in a thumbnail, with its colors resolved for
+ * the theme.
+ */
 export const Preview = ({
   strokeColor,
   start: _start,

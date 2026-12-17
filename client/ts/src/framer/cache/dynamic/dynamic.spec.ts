@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { alamos } from "@synnaxlabs/alamos";
 import {
   DataType,
   MultiSeries,
@@ -16,7 +17,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { dynamic } from "@/framer/cache/dynamic";
 
@@ -109,6 +110,20 @@ describe("DynamicCache", () => {
         expect(next.flushed).toHaveLength(0);
         expect(cache.length).toEqual(2);
       });
+      it("should start a new buffer with no warning for a lower stretch", () => {
+        const instrumentation = new alamos.Instrumentation({ key: "test" });
+        const warn = vi.spyOn(instrumentation.L, "warn").mockImplementation(() => {});
+        const cache = new dynamic.Dynamic({ dynamicBufferSize: 100, instrumentation });
+        // A writer that stores after a stream-only writer streams in a lower stretch.
+        cache.write(new MultiSeries([f32([1, 2, 3]).reAlign(2n << 32n)]));
+        const { flushed } = cache.write(
+          new MultiSeries([f32([4, 5]).reAlign(1n << 32n)]),
+        );
+        expect(flushed).toHaveLength(3);
+        expect(cache.leadingBuffer?.alignment).toEqual(1n << 32n);
+        expect(Array.from(cache.leadingBuffer ?? [])).toEqual([4, 5]);
+        expect(warn).not.toHaveBeenCalled();
+      });
       it("should reset the buffer when the incoming data type changes", () => {
         const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
         cache.write(new MultiSeries([f32([1, 2, 3])]));
@@ -121,6 +136,15 @@ describe("DynamicCache", () => {
         expect(allocated).toHaveLength(2);
         expect(cache.leadingBuffer?.dataType.equals(DataType.FLOAT64)).toBe(true);
         expect(cache.leadingBuffer?.at(0)).toEqual(4);
+      });
+      it("should start a new buffer when the clock of the series changes", () => {
+        const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
+        const on = (clock: number, values: number[], a: bigint): Series =>
+          new Series({ data: new Float32Array(values), clock }).reAlign(a);
+        cache.write(new MultiSeries([on(1, [1, 2, 3], 0n)]));
+        const { flushed } = cache.write(new MultiSeries([on(2, [4], 3n)]));
+        expect(flushed.series.map((s) => s.clock)).toEqual([1]);
+        expect(cache.leadingBuffer?.clock).toEqual(2);
       });
       describe("time range stamping", () => {
         const WALL = TimeStamp.seconds(100);
@@ -539,8 +563,7 @@ describe("DynamicCache", () => {
       expect(cache.dataTimeRange).toEqual(WALL.range(WALL));
     });
 
-    // A rotation used to stamp the new buffer with the wall clock while its samples
-    // stayed far in the past, which read back as a range spanning both.
+    // A rotated buffer takes its range from its samples, not from the wall clock.
     it("should keep a rotated buffer's range inside its own data", () => {
       const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
       cache.write(

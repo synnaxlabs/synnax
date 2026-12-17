@@ -57,7 +57,7 @@ _LABELS = {
     "VoltsPerG": "V/g",
     "mVoltsPerNewton": "mV/N",
     "mVoltsPerPound": "mV/lb",
-    "built_in": "Built in",
+    "builtin": "Built in",
     "const_val": "Constant value",
     "chan": "Channel",
     "FullBridgeI": "Full bridge I",

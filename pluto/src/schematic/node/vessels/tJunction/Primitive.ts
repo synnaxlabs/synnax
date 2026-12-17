@@ -12,7 +12,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import svg from "@/schematic/node/vessels/tJunction/Primitive.svg?raw";
 
-export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltIn({
+export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
   svg,
   handles: [
     { key: "1", position: { x: 0.038462, y: 0.214286 }, orientation: "left" },

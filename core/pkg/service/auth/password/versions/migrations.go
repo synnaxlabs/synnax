@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions moves the credentials that a Core stored before the password table
+// existed into the password table.
 package versions
 
 import (

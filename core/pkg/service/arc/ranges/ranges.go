@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package ranges provides the Arc ranges module, which lets Arc programs create ranges
+// and end them.
 package ranges
 
 import (
@@ -137,7 +139,7 @@ type ModuleConfig struct {
 }
 
 func NewModule(ctx context.Context, cfg ModuleConfig) (node.Factory, error) {
-	v := validate.New("arc.ranges")
+	v := validate.New()
 	v.NotNil("db", cfg.DB)
 	v.NotNil("ranger", cfg.Ranger)
 	v.NotNil("reporter", cfg.Reporter)
@@ -190,6 +192,8 @@ func NewModule(ctx context.Context, cfg ModuleConfig) (node.Factory, error) {
 	}
 	return m, nil
 }
+
+func (*module) ModuleName() string { return moduleName }
 
 func (m *module) Create(cfg node.Config) (node.Node, error) {
 	switch cfg.Node.Type {

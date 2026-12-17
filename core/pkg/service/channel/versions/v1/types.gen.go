@@ -97,12 +97,27 @@ type Channel struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
-	v := validate.New("Channel")
+	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
-	v.NotEmptyString("data_type", c.DataType)
 	for i := range c.Operations {
 		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
 	}
+	return v.Error()
+}
+
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair struct {
+	// Command is the channel that commands the port.
+	Command Key `json:"command" msgpack:"command"`
+	// State is the channel that holds the state of the port.
+	State *Key `json:"state,omitzero" msgpack:"state,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CommandStatePair) Validate() error {
+	v := validate.New()
+	v.NonZero("command", c.Command)
 	return v.Error()
 }

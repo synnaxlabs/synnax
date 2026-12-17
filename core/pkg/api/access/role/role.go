@@ -7,16 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package role exposes access control roles to clients of the Core API.
 package role
 
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbacrole "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
@@ -41,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.access.role")
+	v := validate.New()
 	v.NotNil("rbac", c.RBAC)
 	return v.Error()
 }
@@ -63,13 +64,52 @@ const allowInternal = false
 type (
 	// CreateRequest holds the roles to create.
 	CreateRequest struct {
-		Roles []rbacrole.Role `json:"roles" msgpack:"roles"`
+		Roles []rbacrole.Role `json:"roles"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse holds the created roles.
 	CreateResponse struct {
-		Roles []rbacrole.Role `json:"roles" msgpack:"roles"`
+		Roles []rbacrole.Role `json:"roles"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Roles, func(e rbacrole.Role, _ int) resource.ID {
+		return rbacrole.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the roles of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, rbacrole.Key] {
+	return bind.Replay[CreateResponse, rbacrole.Key]{
+		Index: s.internal.Role.Idempotency(),
+		Keys: func(res CreateResponse) []rbacrole.Key {
+			return lo.Map(
+				res.Roles,
+				func(e rbacrole.Role, _ int) rbacrole.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[rbacrole.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.Role.NewRetrieve().
+				Where(rbacrole.MatchKeys(rec.Keys...)).
+				Entries(&res.Roles).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates the roles in the request. It returns a validation error when a role
 // with one of their keys exists.
@@ -78,28 +118,11 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.Role.NewWriter(tx, allowInternal)
+	w := s.internal.Role.NewWriter(tx, allowInternal).WithDispatchKey(req.DispatchKey)
 	if err := w.CreateMany(ctx, &req.Roles); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
-}
-
-// DispatchRequest carries an action sequence to apply to a single role. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
-type DispatchRequest = actions.DispatchRequest[rbacrole.Key, rbacrole.Action]
-
-// Dispatch applies the action sequence to the target role atomically. Subscribers to
-// the role action signals receive the sequence after the transaction commits.
-func (s *Service) Dispatch(
-	ctx context.Context,
-	tx gorp.Tx,
-	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.Role.NewWriter(tx, allowInternal).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+	return CreateResponse{Roles: req.Roles}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -119,7 +142,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.Role.NewRetrieve().Entries(&res.Roles))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -132,7 +155,7 @@ func (s *Service) Retrieve(
 
 // DeleteRequest holds the keys of the roles to delete.
 type DeleteRequest struct {
-	Keys []rbacrole.Key `json:"keys" msgpack:"keys"`
+	Keys []rbacrole.Key `json:"keys"`
 }
 
 // Delete deletes the roles in the request and their policies.

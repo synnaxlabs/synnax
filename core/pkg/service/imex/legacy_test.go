@@ -62,7 +62,7 @@ var _ = Describe("RequireFields", func() {
 		func(body msgpack.EncodedJSON, ok bool) {
 			err := imex.RequireFields(body, "a symbol", "data.svg")
 			if ok {
-				Expect(err).To(Succeed())
+				Expect(err).ToNot(HaveOccurred())
 				return
 			}
 			Expect(err).To(MatchError(
@@ -126,6 +126,12 @@ var _ = Describe("DecodeBlob", func() {
 		blob := msgpack.EncodedJSON{"name": "n"}
 		Expect(imex.DecodeBlob[payload](blob, "test data", 1)).
 			To(Equal(payload{Name: "n"}))
+	})
+
+	It("Should decode the blob with the options", func() {
+		blob := msgpack.EncodedJSON{"name": "n", "tag": "tag-3"}
+		Expect(imex.DecodeBlob[tagged](blob, "test data", 1, tagReader)).
+			To(Equal(tagged{Name: "n", Tag: 3}))
 	})
 
 	It("Should error on a shape mismatch, naming the version and resource", func() {

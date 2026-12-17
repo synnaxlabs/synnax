@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { alamos } from "@synnaxlabs/alamos";
+import type { alamos } from "@synnaxlabs/alamos";
 import {
-  type DataType,
   math,
   MultiSeries,
   Series,
@@ -87,11 +86,12 @@ const shouldCompact = (buffer: Series): boolean => {
 
 /**
  * Grows written series in one leading buffer, and flushes it when a series does not fit
- * or does not continue it. The buffer takes its data type from the first series
- * written, so it needs no channel metadata.
+ * or does not continue it, or holds another data type. The buffer takes its data type
+ * from the series written, so it needs no channel metadata.
  */
 export class Dynamic {
-  private readonly props: Required<Omit<Props, "now">>;
+  private readonly props: Required<Omit<Props, "now" | "instrumentation">> &
+    Pick<Props, "instrumentation">;
 
   private counter = 0;
   private curr: Series | null = null;
@@ -109,7 +109,7 @@ export class Dynamic {
   constructor(props: Props) {
     const {
       dynamicBufferSize,
-      instrumentation = alamos.NOOP,
+      instrumentation,
       now = () => TimeStamp.now(),
       compactionDisabled = false,
       maxBufferSize = DEFAULT_MAX_SIZE,
@@ -135,11 +135,6 @@ export class Dynamic {
    */
   get leadingBuffer(): Series | null {
     return this.curr;
-  }
-
-  /** Discards the leading buffer when it holds a data type other than dt. */
-  retainDataType(dt: DataType): void {
-    if (this.curr != null && !this.curr.dataType.equals(dt)) this.curr = null;
   }
 
   /**
@@ -179,8 +174,8 @@ export class Dynamic {
       capacity: dataType.isVariable ? capacity * VARIABLE_DT_MULTIPLIER : capacity,
       dataType,
       timeRange: start.range(TimeStamp.MAX),
-      glBufferUsage: "dynamic",
       alignment,
+      clock: source.clock,
       key: `dynamic-${this.counter}`,
     });
   }
@@ -252,17 +247,14 @@ export class Dynamic {
   private _write(series: Series, res: WriteResponse): void {
     const { instrumentation: ins } = this.props;
     if (this.curr != null)
-      if (!this.curr.dataType.equals(series.dataType)) {
-        // The channel's data type changed (e.g. a calculated channel was reconfigured).
-        ins.L.warn("buffer data type changed, resetting", {
-          prev: this.curr.dataType.toString(),
-          next: series.dataType.toString(),
-        });
+      if (
+        !this.curr.dataType.equals(series.dataType) ||
+        series.clock !== this.curr.clock
+      )
         this.flushCurr(res);
-      } else if (series.alignment < this.curr.alignment) {
-        // The alignment counter rewound (e.g. the Core restarted and reset its
-        // in-memory counter).
-        ins.L.warn("alignment regressed, resetting buffer", {
+      else if (series.alignment < this.curr.alignment) {
+        // A lower alignment starts a new stretch, such as after a stream-only handoff.
+        ins?.L.debug("alignment below the buffer, starting a new buffer", {
           buffer: this.curr.alignment.toString(),
           incoming: series.alignment.toString(),
         });

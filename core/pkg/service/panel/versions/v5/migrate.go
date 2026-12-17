@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds the frozen version 5 format of a panel. Migrations read it to
+// upgrade stored panels to version 6.
 package v5
 
 import (

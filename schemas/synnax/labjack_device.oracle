@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/group"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -15,6 +16,7 @@ import "schemas/x/patch"
 
 @cpp output "client/cpp/labjack/device"
 @go output  "core/pkg/service/labjack/device"
+@pb
 @py output  "client/py/synnax/labjack/device"
 @ts output  "client/ts/src/labjack/device"
 
@@ -262,29 +264,15 @@ T8DigitalPort enum {
     @doc value "is a digital port of a T8."
 }
 
-CommandStatePair struct {
-    command channel.Key  {
-        @doc value         "is the channel that commands the port."
-        @ref kind          use
-        @ref on_delete     restrict
-        @validate required
-    }
-    state   channel.Key? {
-        @doc value     "is the channel that holds the state of the port."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-
-    @doc value  "is the pair of channels that writes to one port."
-    @go marshal
-}
-
 StatusDetails struct {
-    rack   rack.Key {
+    rack      rack.Key {
         @doc value "is the key of the rack the device belongs to."
     }
-    device Key      {
+    device    Key      {
         @doc value "is the key of the device."
+    }
+    connected bool = false {
+        @doc value "is true when the latest Driver scan found the device."
     }
 
     @doc value "identifies the device and rack that a status pertains to."
@@ -300,18 +288,20 @@ Ports union on model Model {
             @doc value     """
                 maps an analog input port to the channel that holds its samples.
             """
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
-        analog_output  map<AnalogOutputPort, CommandStatePair> = {} {
+        analog_output  map<AnalogOutputPort, channel.CommandStatePair> = {} {
             @doc value "maps an analog output port to the channels that write to it."
         }
         digital_input  map<T4DigitalPort, channel.Key> = {} {
             @doc value     "maps a digital port to the channel that holds its samples."
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
-        digital_output map<T4DigitalPort, CommandStatePair> = {} {
+        digital_output map<T4DigitalPort, channel.CommandStatePair> = {} {
             @doc value "maps a digital port to the channels that write to it."
         }
 
@@ -328,18 +318,20 @@ Ports union on model Model {
             @doc value     """
                 maps an analog input port to the channel that holds its samples.
             """
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
-        analog_output  map<AnalogOutputPort, CommandStatePair> = {} {
+        analog_output  map<AnalogOutputPort, channel.CommandStatePair> = {} {
             @doc value "maps an analog output port to the channels that write to it."
         }
         digital_input  map<T7DigitalPort, channel.Key> = {} {
             @doc value     "maps a digital port to the channel that holds its samples."
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
-        digital_output map<T7DigitalPort, CommandStatePair> = {} {
+        digital_output map<T7DigitalPort, channel.CommandStatePair> = {} {
             @doc value "maps a digital port to the channels that write to it."
         }
 
@@ -350,18 +342,20 @@ Ports union on model Model {
             @doc value     """
                 maps an analog input port to the channel that holds its samples.
             """
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
-        analog_output  map<AnalogOutputPort, CommandStatePair> = {} {
+        analog_output  map<AnalogOutputPort, channel.CommandStatePair> = {} {
             @doc value "maps an analog output port to the channels that write to it."
         }
         digital_input  map<T8DigitalPort, channel.Key> = {} {
             @doc value     "maps a digital port to the channel that holds its samples."
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
-        digital_output map<T8DigitalPort, CommandStatePair> = {} {
+        digital_output map<T8DigitalPort, channel.CommandStatePair> = {} {
             @doc value "maps a digital port to the channels that write to it."
         }
 
@@ -389,6 +383,7 @@ Device struct {
     name              string       {
         @doc value         "is a human-readable name for the device."
         @filter
+        @index sorted
         @patch
         @search
         @validate required
@@ -417,6 +412,7 @@ Device struct {
             is the index channel of the channels that the device reads into.
         """
         @patch
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -425,6 +421,7 @@ Device struct {
             is the index channel of the state channels of the device's outputs.
         """
         @patch
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -434,16 +431,22 @@ Device struct {
         @include
     }
     model             Model        {
-        @doc value         """
-            is the model of the device. It selects the ports the device has.
-        """
+        @doc value "is the model of the device. It selects the ports the device has."
         @filter
         @patch
-        @validate required
     }
     ports             Ports        {
         @doc value "holds the channel maps and the accessories of the device's model."
         @patch
+    }
+    group             group.Key?   {
+        @cpp omit
+        @doc value     "is the group the device sits in, if any."
+        @group pinned
+        @group scope   device
+        @patch
+        @ref kind      place
+        @ref on_delete detach
     }
 
     action Create {
@@ -477,6 +480,15 @@ Where filter Device {
     serial
     model
     rack
+    groups  group.Key[] {
+        @cpp omit
+        @doc value "matches the devices in any of the given groups."
+    }
+    grouped bool        {
+        @cpp omit
+        @doc value "matches the devices in a group, or in no group when false."
+        @go match  MatchHasGroup
+    }
 
     @doc value         "is a filter that selects LabJack devices."
     @go request_output "core/pkg/api/labjack/device"

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color } from "@synnaxlabs/client";
+import { color, lineplot } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -21,7 +21,7 @@ import {
 import { Toolbar } from "@/feature/lineplot/toolbar";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { getIconButton, getLabeledInput } from "@/testutil";
+import { dragHandle, getIconButton, getLabeledInput } from "@/testutil";
 
 const renderRulesTab = async () => {
   const name = uniqueName("plot");
@@ -122,6 +122,19 @@ describe("lineplot/toolbar/Annotations", () => {
     });
   });
 
+  it("rounds a line width drag to a whole number of pixels", async () => {
+    const { key } = await createRule();
+    const input = getLabeledInput("Line width");
+    // Past the 15 px threshold, the width changes by 0.09 per pixel.
+    const { release } = dragHandle(input, 15 + 10);
+    await waitFor(() => expect(input.value).toBe("2"));
+    release();
+    await waitFor(async () => {
+      const plot = await client.lineplots.retrieve(key);
+      expect(plot.rules[0].lineWidth).toBe(2);
+    });
+  });
+
   it("persists a rule position change to the server", async () => {
     const { key } = await createRule();
     const input = getLabeledInput("Position");
@@ -144,10 +157,39 @@ describe("lineplot/toolbar/Annotations", () => {
     });
   });
 
+  it("rounds a line dash drag to a whole number of pixels", async () => {
+    const { key } = await createRule();
+    const input = getLabeledInput("Line dash");
+    // Past the 15 px threshold, the dash changes by half of each pixel.
+    const { release } = dragHandle(input, 15 + 5);
+    await waitFor(() => expect(input.value).toBe("3"));
+    release();
+    await waitFor(async () => {
+      const plot = await client.lineplots.retrieve(key);
+      expect(plot.rules[0].lineDash).toBe(3);
+    });
+  });
+
   it("offers Reload Console from the list context menu", async () => {
     await createRule();
     fireEvent.contextMenu(screen.getByText("Rule 1"));
     expect(await screen.findByText("Reload Console")).toBeTruthy();
+  });
+
+  it("should show the rules of a plot when no rule is selected", async () => {
+    const rule = lineplot.ruleZ.parse({
+      key: "r1",
+      label: "Stored rule",
+      axis: "y1",
+      position: 0,
+    });
+    await renderLinePlot(Toolbar, {
+      linePlot: { name: uniqueName("plot"), rules: [rule] },
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    fireEvent.click(await screen.findByText("Rules"));
+    expect(await screen.findByDisplayValue("Stored rule")).toBeDefined();
+    expect(screen.queryByText("No annotations")).toBeNull();
   });
 
   it("removes rules through the list context menu", async () => {

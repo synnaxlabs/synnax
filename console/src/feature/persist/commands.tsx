@@ -13,7 +13,7 @@ import { useClear } from "@/feature/persist/useClear";
 import { Command } from "@/platform/command";
 
 const ClearCommand = Command.create({
-  key: "clear_local_storage",
+  key: "local_storage_clear",
   name: "Clear local storage",
   icon: <Icon.Close />,
   useOnSelect: useClear,

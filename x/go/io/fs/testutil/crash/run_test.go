@@ -211,6 +211,8 @@ var _ = Describe("Run", func() {
 		Entry("has no profile", "profile", func(cfg *crash.Config) { cfg.Profile = 0 }),
 		Entry("has an unknown profile", "profile",
 			func(cfg *crash.Config) { cfg.Profile = 10 }),
+		Entry("has one commit under Mixed", "must be at least 2 under Mixed",
+			func(cfg *crash.Config) { cfg.Profile = crash.Mixed }),
 	)
 
 	Describe("Audit", func() {
@@ -232,6 +234,17 @@ var _ = Describe("Run", func() {
 			Entry("in a first recovery", func(call int) bool { return call%2 == 1 }),
 			Entry("in a second recovery", func(call int) bool { return call%2 == 0 }),
 		)
+	})
+
+	Describe("Workload", func() {
+		It("Should stop the workload when a rule breaks", func(ctx SpecContext) {
+			Expect(workloadCause(ctx, false)).
+				To(MatchError(ContainSubstring("broke a rule")))
+		})
+		It("Should not stop an exhaustive workload when a rule breaks",
+			func(ctx SpecContext) {
+				Expect(workloadCause(ctx, true)).To(Succeed())
+			})
 	})
 
 	Describe("Exhaustive", func() {
@@ -344,7 +357,7 @@ var _ = Describe("Run", func() {
 	})
 
 	It("Should catch a skipped checksum on a disk of one block", func(ctx SpecContext) {
-		rules := set.Set[crash.Rule]{}
+		rules := set.New[crash.Rule]()
 		for runKey := range uint64(32) {
 			err := violation(ctx, crash.Config{
 				RunKey:  runKey,
@@ -401,6 +414,56 @@ func runAudited(
 		Profile: crash.Strict,
 	})
 	return result, calls, runErr
+}
+
+// workloadCause runs the harness on an engine whose audit fails in each recovery, and
+// returns the cause of the ctx of the workload when the workload closes.
+func workloadCause(ctx context.Context, exhaustive bool) error {
+	GinkgoHelper()
+	var (
+		opened bool
+		calls  int
+		cause  error
+	)
+	_, err := crash.Run(ctx, crash.Config{
+		Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+			// The open of the workload changes the disk, so recoveries open before it
+			// returns.
+			workload := !opened
+			opened = true
+			e, err := openPlainLog(plainOpts{})(ctx, fs)
+			if err != nil {
+				return nil, err
+			}
+			if !workload {
+				return audited{
+					Engine: e,
+					err:    errors.New("taco"),
+					fails:  always,
+					calls:  &calls,
+				}, nil
+			}
+			return watched{Engine: e, ctx: ctx, cause: &cause}, nil
+		},
+		Commits:    4,
+		Stride:     1,
+		Profile:    crash.Strict,
+		Exhaustive: exhaustive,
+	})
+	Expect(broke(err)).ToNot(BeZero())
+	return cause
+}
+
+// watched is an engine that records the cause of its ctx when it closes.
+type watched struct {
+	crash.Engine
+	ctx   context.Context
+	cause *error
+}
+
+func (w watched) Close(ctx context.Context) error {
+	*w.cause = context.Cause(w.ctx)
+	return w.Engine.Close(ctx)
 }
 
 // dropFirst is an engine whose every read loses its first record.

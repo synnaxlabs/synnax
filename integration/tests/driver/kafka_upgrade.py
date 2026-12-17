@@ -11,7 +11,9 @@ import json
 import os
 import tempfile
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
+
+from examples.kafka_sim import KafkaSim
 
 import synnax as sy
 from framework.utils import get_core_fixture_path
@@ -23,8 +25,13 @@ from tests.driver.task import (
     create_channel,
     create_index,
 )
+from x import net
 
 DURATION = 3 * sy.TimeSpan.SECOND
+# The Core gives the cluster of a legacy device a UUIDv5 of the device key in this
+# namespace, so an imported 0.62 config that names LEGACY_KEY names this cluster.
+TYPED_KEY_NAMESPACE = UUID("96d64bd2-0f13-4987-a09a-c58a258a8b6d")
+LEGACY_KEY = "kafka-upgrade-cluster"
 COMMAND = 42.0
 
 
@@ -64,7 +71,21 @@ class KafkaUpgrade(KafkaCase):
     def setup(self) -> None:
         self.imported: list[UUID] = []
         super().setup()
-        self.device = self.client.devices.retrieve(name=self.device_name)
+
+    def _connect_cluster(self) -> kafka.cluster.Cluster:
+        """Create the cluster that the imported configs name, by its typed key."""
+        key = uuid5(TYPED_KEY_NAMESPACE, LEGACY_KEY)
+        try:
+            return self.client.kafka.clusters.retrieve(key)
+        except sy.NotFoundError:
+            return self.client.kafka.clusters.create(
+                kafka.cluster.Cluster(
+                    key=key,
+                    rack=self.device_rack().key,
+                    name="Kafka Upgrade Cluster",
+                    brokers=[net.Address(host=KafkaSim.host, port=KafkaSim.port)],
+                )
+            )
 
     def teardown(self) -> None:
         if self.imported:
@@ -80,11 +101,11 @@ class KafkaUpgrade(KafkaCase):
         self, file: dict[str, Any], channels: dict[int, int], name: str
     ) -> sy.Task:
         """Import file as a draft task named name, bound to the created channels and to
-        the device of the simulator.
+        the cluster of the simulator.
 
         :param channels: The created channel for each channel key of file.
         """
-        body = rekeyed(file, channels, self.device.key)
+        body = rekeyed(file, channels, LEGACY_KEY)
         assert isinstance(body, dict)
         body["name"] = name
         with tempfile.TemporaryDirectory() as tmp:
@@ -119,7 +140,7 @@ class KafkaUpgrade(KafkaCase):
         assert_sample_counts_in_range(
             self.client,
             channel_keys=keys,
-            time_range=sy.TimeRange(start, sy.TimeStamp.now()),
+            time_range=sy.TimeRange(start, sy.Timestamp.now()),
             expected_samples=int(float(self.SAMPLE_RATE) * DURATION.seconds),
             task_name=tsk.name,
         )
@@ -139,7 +160,7 @@ class KafkaUpgrade(KafkaCase):
         topic = file["topic"]
         with open_consumer() as consumer, tsk.run():
             start = watermarks(consumer, topic)[1]
-            sent = sy.TimeStamp.now()
+            sent = sy.Timestamp.now()
             with self.client.open_writer(start=sent, channels=[idx.key, cmd]) as w:
                 w.write({idx.key: sent, cmd: COMMAND})
             # The 0.62 record sends the value, the channel name, and the write time.

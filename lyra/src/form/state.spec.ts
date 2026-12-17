@@ -10,7 +10,7 @@
 import { deep } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Form } from "@/form";
 import { createLocalStore } from "@/form/testutil";
@@ -566,6 +566,30 @@ describe("State", () => {
       form.set(basic.email, "john@example.com");
       expect(hasTouched()).toBe(false);
     });
+
+    it("should clear the touched flag of a field when a write restores its parent", () => {
+      const { form, hasTouched } = createBasic();
+      form.set(basic.profile.bio, "Writer");
+      form.set(basic.profile, { ...initialValues.profile });
+      expect(form.get(basic.profile.bio).touched).toBe(false);
+      expect(hasTouched()).toBe(false);
+    });
+
+    it("should clear the touched flag of a parent when a write restores its child", () => {
+      const { form, hasTouched } = createBasic();
+      form.set(basic.profile, { ...initialValues.profile, bio: "Writer" });
+      form.set(basic.profile.bio, initialValues.profile.bio);
+      expect(form.get(basic.profile).touched).toBe(false);
+      expect(hasTouched()).toBe(false);
+    });
+
+    it("should keep the touched flag of a parent whose child a write leaves changed", () => {
+      const { form, hasTouched } = createBasic();
+      form.set(basic.profile, { bio: "Writer", website: "https://jane.com" });
+      form.set(basic.profile.bio, initialValues.profile.bio);
+      expect(form.get(basic.profile).touched).toBe(true);
+      expect(hasTouched()).toBe(true);
+    });
   });
 
   describe("reset", () => {
@@ -655,6 +679,17 @@ describe("State", () => {
       const { form } = createBasic();
       form.remove(basic.tags[0]);
       expect(form.value().tags).toEqual(["typescript"]);
+    });
+
+    it("should clear the touched flag of a parent that a remove restores", () => {
+      const { form, hasTouched } = createBasic({
+        ...initialValues,
+        profile: { bio: "Software developer" },
+      });
+      form.set(basic.profile, { bio: "Software developer", website: "https://j.com" });
+      form.remove(basic.profile.website);
+      expect(form.get(basic.profile).touched).toBe(false);
+      expect(hasTouched()).toBe(false);
     });
   });
 
@@ -1358,6 +1393,28 @@ describe("State", () => {
       const { form } = createBasic({ ...initialValues, email: "invalid-email" });
       expect(form.validate(basic.name)).toBe(true);
       expect(form.get(basic.name).status.variant).toBe("success");
+      expect(form.get(basic.email).status.variant).toBe("success");
+    });
+
+    it("should keep the errors of other paths", () => {
+      const { form } = createBasic({ ...initialValues, name: "", email: "invalid" });
+      expect(form.validate()).toBe(false);
+      expect(form.validate(basic.name)).toBe(false);
+      expect(form.get(basic.email).status.message).toBe("Invalid email format");
+    });
+
+    it("should keep the error of a touched field when validating another", () => {
+      const { form } = createBasic();
+      form.set(basic.name, "");
+      expect(form.validate(basic.age)).toBe(true);
+      expect(form.get(basic.name).status.message).toBe("Name is required");
+    });
+
+    it("should clear the error of another path whose issue is gone", () => {
+      const { form } = createBasic({ ...initialValues, email: "invalid" });
+      expect(form.validate()).toBe(false);
+      form.set(basic.email, "jane@example.com", { markTouched: false });
+      expect(form.validate(basic.name)).toBe(true);
       expect(form.get(basic.email).status.variant).toBe("success");
     });
 

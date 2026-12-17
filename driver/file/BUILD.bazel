@@ -29,6 +29,7 @@ cc_library(
     }),
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/rack",
         "//driver/common",
         "//driver/task",
         "//x/cpp/errors",
@@ -48,6 +49,7 @@ cc_test(
     ],
     deps = [
         ":file",
+        "//driver/outbox/testutil",
         "//x/cpp/defer",
         "//x/cpp/fs",
         "//x/cpp/testutil",

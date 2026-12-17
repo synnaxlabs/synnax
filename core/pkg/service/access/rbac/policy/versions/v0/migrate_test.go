@@ -66,8 +66,8 @@ var _ = Describe("Migration", func() {
 				Objects: []resource.ID{{Type: "label"}},
 				Actions: []access.Action{"retrieve"},
 			}
-			Expect(gorp.NewCreate[uuid.UUID, v0.Policy]().
-				Entries(&[]v0.Policy{shared, single, modern}).
+			Expect(gorp.NewCreate[uuid.UUID, *v0.Policy]().
+				Entries(&[]*v0.Policy{&shared, &single, &modern}).
 				Exec(ctx, legacyDB)).To(Succeed())
 
 			run(ctx)
@@ -82,15 +82,17 @@ var _ = Describe("Migration", func() {
 			Expect(byUser[u2.String()]).To(ConsistOf(shared))
 
 			var remaining []v0.Policy
-			Expect(gorp.NewRetrieve[uuid.UUID, v0.Policy]().
-				Entries(&remaining).Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v0.Policy](), &remaining).
+					Exec(ctx, db),
+			).To(Succeed())
 			Expect(remaining).To(ConsistOf(modern))
 		},
 	)
 
 	It("Should write no mapping when no legacy policies exist", func(ctx SpecContext) {
 		modern := v0.Policy{Key: uuid.New(), Actions: []access.Action{"all"}}
-		Expect(gorp.NewCreate[uuid.UUID, v0.Policy]().
+		Expect(gorp.NewCreate[uuid.UUID, *v0.Policy]().
 			Entry(&modern).Exec(ctx, legacyDB)).To(Succeed())
 		run(ctx)
 		Expect(v0.ReadLegacyMappings(ctx, db)).To(BeNil())
@@ -103,13 +105,15 @@ var _ = Describe("Migration", func() {
 				ctx, []byte("sy_rbac_migration_performed"), []byte{1},
 			)).To(Succeed())
 			legacy := newLegacy(resource.ID{Type: resource.TypeUser, Key: "u1"})
-			Expect(gorp.NewCreate[uuid.UUID, v0.Policy]().
+			Expect(gorp.NewCreate[uuid.UUID, *v0.Policy]().
 				Entry(&legacy).Exec(ctx, legacyDB)).To(Succeed())
 			run(ctx)
 			Expect(v0.ReadLegacyMappings(ctx, db)).To(BeNil())
 			var remaining []v0.Policy
-			Expect(gorp.NewRetrieve[uuid.UUID, v0.Policy]().
-				Entries(&remaining).Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v0.Policy](), &remaining).
+					Exec(ctx, db),
+			).To(Succeed())
 			Expect(remaining).To(ConsistOf(legacy))
 		},
 	)
@@ -181,14 +185,14 @@ var _ = Describe("NormalizeKeys", func() {
 				e.GorpKey(),
 				e,
 			)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Policy]{
+			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Policy]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.NormalizeKeys},
 			}))
 			var res v0.Policy
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[v0.Key, v0.Policy](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[v0.Key, *v0.Policy](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

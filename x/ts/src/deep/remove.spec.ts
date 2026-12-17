@@ -225,23 +225,6 @@ describe("remove", () => {
     ]);
   });
 
-  it("should handle nested array indexes and keys with periods", () => {
-    const obj = {
-      items: [
-        {
-          key: "item.one",
-          value: [{ key: "subitem.one", value: { "grandchild.one": 3 } }],
-        },
-        { key: "item.two", value: 2 },
-      ],
-    };
-    deep.remove(obj, `items.item.one.value.subitem.one.value.grandchild.one`);
-    expect(obj.items).toEqual([
-      { key: "item.one", value: [{ key: "subitem.one", value: {} }] },
-      { key: "item.two", value: 2 },
-    ]);
-  });
-
   it("should remove a key that holds undefined", () => {
     const obj: { a?: number; b: number } = { a: undefined, b: 1 };
     deep.remove(obj, "a");

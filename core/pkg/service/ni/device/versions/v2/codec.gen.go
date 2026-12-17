@@ -12,7 +12,8 @@
 package v2
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -45,7 +46,7 @@ func (aip AnalogInputPort) EncodeOrc(w *orc.Writer) error {
 	}
 	if aip.Negative != nil {
 		w.Bool(true)
-		w.Uint32(uint32(*aip.Negative))
+		w.Uint16(uint16(*aip.Negative))
 	} else {
 		w.Bool(false)
 	}
@@ -125,8 +126,8 @@ func (aip *AnalogInputPort) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv uint32
-			if hv, err = r.Uint32(); err != nil {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
 				return err
 			}
 			aip.Negative = &hv
@@ -380,62 +381,6 @@ func (aop *AnalogOutputPort) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (csp CommandStatePair) EncodeOrc(w *orc.Writer) error {
-	if csp.Command != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*csp.Command))
-	} else {
-		w.Bool(false)
-	}
-	if csp.State != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*csp.State))
-	} else {
-		w.Bool(false)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (csp *CommandStatePair) DecodeOrc(r *orc.Reader) error {
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			csp.Command = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			csp.State = &hv
-		}
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (cic CounterInputChannels) EncodeOrc(w *orc.Writer) error {
 	if cic.Index != nil {
 		w.Bool(true)
@@ -540,8 +485,14 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	w.Write(d.Key[:])
 	w.Uint32(uint32(d.Rack))
 	w.String(d.Name)
-	w.String(d.Serial)
+	if d.Serial != nil {
+		w.Bool(true)
+		w.String(*d.Serial)
+	} else {
+		w.Bool(false)
+	}
 	w.String(d.ResourceName)
+	w.String(d.Alias)
 	w.String(d.Model)
 	if d.Chassis != nil {
 		w.Bool(true)
@@ -557,7 +508,12 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	w.String(d.Identifier)
+	if d.Identifier != nil {
+		w.Bool(true)
+		w.String(*d.Identifier)
+	} else {
+		w.Bool(false)
+	}
 	if err := d.AnalogInput.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -601,6 +557,12 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	if d.Group != nil {
+		w.Bool(true)
+		w.Write((*d.Group)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -620,10 +582,23 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 	if d.Name, err = r.String(); err != nil {
 		return err
 	}
-	if d.Serial, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			d.Serial = &hv
+		}
 	}
 	if d.ResourceName, err = r.String(); err != nil {
+		return err
+	}
+	if d.Alias, err = r.String(); err != nil {
 		return err
 	}
 	if d.Model, err = r.String(); err != nil {
@@ -655,8 +630,18 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 			d.Hardware = &hv
 		}
 	}
-	if d.Identifier, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			d.Identifier = &hv
+		}
 	}
 	if err = d.AnalogInput.DecodeOrc(r); err != nil {
 		return err
@@ -755,6 +740,19 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 				}
 				d.DigitalOutput[key] = val
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			d.Group = &hv
 		}
 	}
 	return nil
@@ -879,10 +877,10 @@ func (doc *DigitalOutputChannels) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			doc.Lines = make(map[uint8]CommandStatePair, n)
+			doc.Lines = make(map[uint8]channel.CommandStatePair, n)
 			for range n {
 				var key uint8
-				var val CommandStatePair
+				var val channel.CommandStatePair
 				if key, err = r.Uint8(); err != nil {
 					return err
 				}
@@ -977,55 +975,60 @@ func (h Hardware) EncodeOrc(w *orc.Writer) error {
 			w.String(h.Terminals[i])
 		}
 	}
-	w.Float64(float64(h.AiMinRate))
-	if h.AiMaxSingleChannelRate != nil {
+	if h.AIMinRate != nil {
 		w.Bool(true)
-		w.Float64(float64(*h.AiMaxSingleChannelRate))
+		w.Float64(float64(*h.AIMinRate))
 	} else {
 		w.Bool(false)
 	}
-	if h.AiMaxMultiChannelRate != nil {
+	if h.AIMaxSingleChannelRate != nil {
 		w.Bool(true)
-		w.Float64(float64(*h.AiMaxMultiChannelRate))
+		w.Float64(float64(*h.AIMaxSingleChannelRate))
 	} else {
 		w.Bool(false)
 	}
-	if h.AoMaxRate != nil {
+	if h.AIMaxMultiChannelRate != nil {
 		w.Bool(true)
-		w.Float64(float64(*h.AoMaxRate))
+		w.Float64(float64(*h.AIMaxMultiChannelRate))
 	} else {
 		w.Bool(false)
 	}
-	w.Bool(h.AiVoltageRanges != nil)
-	if h.AiVoltageRanges != nil {
-		w.Uint32(uint32(len(h.AiVoltageRanges)))
-		for i := range h.AiVoltageRanges {
-			w.Float64(float64(h.AiVoltageRanges[i].Lower))
-			w.Float64(float64(h.AiVoltageRanges[i].Upper))
+	if h.AOMaxRate != nil {
+		w.Bool(true)
+		w.Float64(float64(*h.AOMaxRate))
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(h.AIVoltageRanges != nil)
+	if h.AIVoltageRanges != nil {
+		w.Uint32(uint32(len(h.AIVoltageRanges)))
+		for i := range h.AIVoltageRanges {
+			w.Float64(float64(h.AIVoltageRanges[i].Lower))
+			w.Float64(float64(h.AIVoltageRanges[i].Upper))
 		}
 	}
-	w.Bool(h.AiCurrentRanges != nil)
-	if h.AiCurrentRanges != nil {
-		w.Uint32(uint32(len(h.AiCurrentRanges)))
-		for i := range h.AiCurrentRanges {
-			w.Float64(float64(h.AiCurrentRanges[i].Lower))
-			w.Float64(float64(h.AiCurrentRanges[i].Upper))
+	w.Bool(h.AICurrentRanges != nil)
+	if h.AICurrentRanges != nil {
+		w.Uint32(uint32(len(h.AICurrentRanges)))
+		for i := range h.AICurrentRanges {
+			w.Float64(float64(h.AICurrentRanges[i].Lower))
+			w.Float64(float64(h.AICurrentRanges[i].Upper))
 		}
 	}
-	w.Bool(h.AoVoltageRanges != nil)
-	if h.AoVoltageRanges != nil {
-		w.Uint32(uint32(len(h.AoVoltageRanges)))
-		for i := range h.AoVoltageRanges {
-			w.Float64(float64(h.AoVoltageRanges[i].Lower))
-			w.Float64(float64(h.AoVoltageRanges[i].Upper))
+	w.Bool(h.AOVoltageRanges != nil)
+	if h.AOVoltageRanges != nil {
+		w.Uint32(uint32(len(h.AOVoltageRanges)))
+		for i := range h.AOVoltageRanges {
+			w.Float64(float64(h.AOVoltageRanges[i].Lower))
+			w.Float64(float64(h.AOVoltageRanges[i].Upper))
 		}
 	}
-	w.Bool(h.AoCurrentRanges != nil)
-	if h.AoCurrentRanges != nil {
-		w.Uint32(uint32(len(h.AoCurrentRanges)))
-		for i := range h.AoCurrentRanges {
-			w.Float64(float64(h.AoCurrentRanges[i].Lower))
-			w.Float64(float64(h.AoCurrentRanges[i].Upper))
+	w.Bool(h.AOCurrentRanges != nil)
+	if h.AOCurrentRanges != nil {
+		w.Uint32(uint32(len(h.AOCurrentRanges)))
+		for i := range h.AOCurrentRanges {
+			w.Float64(float64(h.AOCurrentRanges[i].Lower))
+			w.Float64(float64(h.AOCurrentRanges[i].Upper))
 		}
 	}
 	return nil
@@ -1142,13 +1145,6 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 		}
 	}
 	{
-		rawV, err := r.Float64()
-		if err != nil {
-			return err
-		}
-		h.AiMinRate = telem.Rate(rawV)
-	}
-	{
 		present, err := r.Bool()
 		if err != nil {
 			return err
@@ -1162,24 +1158,7 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 				}
 				hv = telem.Rate(rawV)
 			}
-			h.AiMaxSingleChannelRate = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv telem.Rate
-			{
-				rawV, err := r.Float64()
-				if err != nil {
-					return err
-				}
-				hv = telem.Rate(rawV)
-			}
-			h.AiMaxMultiChannelRate = &hv
+			h.AIMinRate = &hv
 		}
 	}
 	{
@@ -1196,7 +1175,41 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 				}
 				hv = telem.Rate(rawV)
 			}
-			h.AoMaxRate = &hv
+			h.AIMaxSingleChannelRate = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.Rate
+			{
+				rawV, err := r.Float64()
+				if err != nil {
+					return err
+				}
+				hv = telem.Rate(rawV)
+			}
+			h.AIMaxMultiChannelRate = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.Rate
+			{
+				rawV, err := r.Float64()
+				if err != nil {
+					return err
+				}
+				hv = telem.Rate(rawV)
+			}
+			h.AOMaxRate = &hv
 		}
 	}
 	{
@@ -1209,33 +1222,12 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			h.AiVoltageRanges = make([]spatial.ClosedBounds, n)
-			for i := range h.AiVoltageRanges {
-				if h.AiVoltageRanges[i].Lower, err = r.Float64(); err != nil {
+			h.AIVoltageRanges = make([]spatial.ClosedBounds, n)
+			for i := range h.AIVoltageRanges {
+				if h.AIVoltageRanges[i].Lower, err = r.Float64(); err != nil {
 					return err
 				}
-				if h.AiVoltageRanges[i].Upper, err = r.Float64(); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			h.AiCurrentRanges = make([]spatial.ClosedBounds, n)
-			for i := range h.AiCurrentRanges {
-				if h.AiCurrentRanges[i].Lower, err = r.Float64(); err != nil {
-					return err
-				}
-				if h.AiCurrentRanges[i].Upper, err = r.Float64(); err != nil {
+				if h.AIVoltageRanges[i].Upper, err = r.Float64(); err != nil {
 					return err
 				}
 			}
@@ -1251,12 +1243,12 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			h.AoVoltageRanges = make([]spatial.ClosedBounds, n)
-			for i := range h.AoVoltageRanges {
-				if h.AoVoltageRanges[i].Lower, err = r.Float64(); err != nil {
+			h.AICurrentRanges = make([]spatial.ClosedBounds, n)
+			for i := range h.AICurrentRanges {
+				if h.AICurrentRanges[i].Lower, err = r.Float64(); err != nil {
 					return err
 				}
-				if h.AoVoltageRanges[i].Upper, err = r.Float64(); err != nil {
+				if h.AICurrentRanges[i].Upper, err = r.Float64(); err != nil {
 					return err
 				}
 			}
@@ -1272,12 +1264,33 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			h.AoCurrentRanges = make([]spatial.ClosedBounds, n)
-			for i := range h.AoCurrentRanges {
-				if h.AoCurrentRanges[i].Lower, err = r.Float64(); err != nil {
+			h.AOVoltageRanges = make([]spatial.ClosedBounds, n)
+			for i := range h.AOVoltageRanges {
+				if h.AOVoltageRanges[i].Lower, err = r.Float64(); err != nil {
 					return err
 				}
-				if h.AoCurrentRanges[i].Upper, err = r.Float64(); err != nil {
+				if h.AOVoltageRanges[i].Upper, err = r.Float64(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			h.AOCurrentRanges = make([]spatial.ClosedBounds, n)
+			for i := range h.AOCurrentRanges {
+				if h.AOCurrentRanges[i].Lower, err = r.Float64(); err != nil {
+					return err
+				}
+				if h.AOCurrentRanges[i].Upper, err = r.Float64(); err != nil {
 					return err
 				}
 			}

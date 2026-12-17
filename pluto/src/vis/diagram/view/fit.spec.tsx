@@ -96,7 +96,7 @@ describe("View.useFit", () => {
   it("centers the union of a node and its label in the container", () => {
     const { result } = renderFitView();
     layoutNode();
-    act(() => result.current.fitView({ padding: 0 }));
+    act(() => void result.current.fitView({ padding: 0 }));
     expect(result.current.flow.getViewport()).toEqual({ x: 415, y: 125, zoom: 1 });
   });
 
@@ -107,20 +107,103 @@ describe("View.useFit", () => {
     const node = document.querySelector('[data-id="a"]')!;
     rect(node, 240, 210, 100, 100);
     rect(node.querySelector('[data-testid="label"]')!, 80, 230, 140, 40);
-    act(() => result.current.fitView({ padding: 0 }));
+    act(() => void result.current.fitView({ padding: 0 }));
     expect(result.current.flow.getViewport()).toEqual({ x: 415, y: 125, zoom: 1 });
   });
 
   it("does not snap the bounds to the grid", () => {
     const { result } = renderFitView({ snapToGrid: true, snapGrid: [100, 100] });
     layoutNode();
-    act(() => result.current.fitView({ padding: 0 }));
+    act(() => void result.current.fitView({ padding: 0 }));
     expect(result.current.flow.getViewport()).toEqual({ x: 415, y: 125, zoom: 1 });
   });
 
+  describe("selected", () => {
+    const TWO: Node[] = [
+      { id: "a", type: "custom", position: { x: 100, y: 100 }, data: {} },
+      {
+        id: "b",
+        type: "custom",
+        position: { x: 400, y: 100 },
+        data: {},
+        selected: true,
+      },
+    ];
+
+    const layout = (): void => {
+      for (const [id, x] of [
+        ["a", 100],
+        ["b", 400],
+      ] as const) {
+        const node = document.querySelector(`[data-id="${id}"]`);
+        if (node == null) throw new Error(`node ${id} not rendered`);
+        rect(node, x, 100, 50, 50);
+        rect(node.querySelector('[data-testid="label"]')!, x, 100, 50, 50);
+      }
+    };
+
+    it("fits only the selected nodes", () => {
+      const { result } = renderFitView({ defaultNodes: TWO });
+      layout();
+      let fitted: boolean | undefined;
+      act(() => {
+        fitted = result.current.fitView({ padding: 0, selected: true });
+      });
+      expect(fitted).toBe(true);
+      expect(result.current.flow.getViewport()).toEqual({ x: 75, y: 125, zoom: 1 });
+    });
+
+    it("fits nothing and reports it when nothing is selected", () => {
+      const { result } = renderFitView({
+        defaultNodes: TWO.map((n) => ({ ...n, selected: false })),
+      });
+      layout();
+      let fitted: boolean | undefined;
+      act(() => {
+        fitted = result.current.fitView({ padding: 0, selected: true });
+      });
+      expect(fitted).toBe(false);
+      expect(result.current.flow.getViewport()).toEqual({ x: 0, y: 0, zoom: 1 });
+    });
+  });
+
+  // The node and its label span 130x50 in a 1000x500 container, so a fit with no limit
+  // would zoom past 7.
+  it.each([
+    { bound: "most", props: { maxZoom: 1 }, options: { maxZoom: 2 }, size: 1, zoom: 1 },
+    {
+      bound: "least",
+      props: { minZoom: 0.5 },
+      options: { minZoom: 0.1 },
+      size: 200,
+      zoom: 0.5,
+    },
+  ])(
+    "keeps the fit inside the $bound zoom of the diagram",
+    ({ props, options, size, zoom }) => {
+      const { result } = renderFitView(props);
+      const node = document.querySelector('[data-id="a"]');
+      if (node == null) throw new Error("node not rendered");
+      rect(node, 100, 100, 130 * size, 50 * size);
+      rect(
+        node.querySelector('[data-testid="label"]')!,
+        100,
+        100,
+        130 * size,
+        50 * size,
+      );
+      act(() => void result.current.fitView({ padding: 0, ...options }));
+      expect(result.current.flow.getViewport().zoom).toBe(zoom);
+    },
+  );
+
   it("leaves the viewport alone when no node is rendered", () => {
     const { result } = renderFitView({ defaultNodes: [] });
-    act(() => result.current.fitView({ padding: 0 }));
+    let fitted: boolean | undefined;
+    act(() => {
+      fitted = result.current.fitView({ padding: 0 });
+    });
+    expect(fitted).toBe(false);
     expect(result.current.flow.getViewport()).toEqual({ x: 0, y: 0, zoom: 1 });
   });
 });

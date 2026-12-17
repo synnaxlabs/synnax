@@ -45,3 +45,25 @@ describe("Runtime.CORE_SELECTABLE", () => {
     expect((await load()).CORE_SELECTABLE).toBe(true);
   });
 });
+
+describe("Runtime.TLS_PROXY_ERROR", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("should be undefined when the shell sets no error", async () => {
+    expect((await load()).TLS_PROXY_ERROR).toBeUndefined();
+  });
+
+  it("should read the error that the shell sets", async () => {
+    const error = { kind: "no_certificate", path: "/ca.pem", variable: "VAR" };
+    vi.stubGlobal("__SYNNAX_TLS_PROXY_ERROR__", error);
+    expect((await load()).TLS_PROXY_ERROR).toEqual(error);
+  });
+
+  it("should read an error of an unknown shape as another error", async () => {
+    vi.stubGlobal("__SYNNAX_TLS_PROXY_ERROR__", "bind failed");
+    expect((await load()).TLS_PROXY_ERROR).toEqual({
+      kind: "other",
+      error: "bind failed",
+    });
+  });
+});

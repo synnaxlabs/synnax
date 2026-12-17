@@ -59,7 +59,7 @@ Measured on `main` at `e61d9bcdd8`, 2026-09-23:
    carried by the module's own import. No aggregate bundle, no aggregate stylesheet.
 3. **Extension by addition, never re-export**: Pluto adds Synnax-aware members under a
    lyra namespace's name. It never re-exports lyra, and a consumer that needs both
-   halves aliases the lyra one `as Base` (`docs/claude/toolchains/typescript.md` Rule
+   halves aliases the lyra one `as Base` (`docs/agents/toolchains/typescript.md` Rule
    4).
 4. **Cut the seam before moving the module**: Every edge from a primitive into Aether,
    `Status`, or `Telem` is cut inside Pluto, in its own pull request, before the module
@@ -98,12 +98,12 @@ namespaces, the visualizations, Code, Arc, and `Pluto.Provider`.
 - **Generated exports**: `@synnaxlabs/vite-plugin` derives `lib.entry` from every
   `src/**/index.ts`, and `scripts/` gains a check, run with the other codegen checks,
   that fails when `package.json` exports differ from that layout.
-- **Dependencies**: `react`, `react-dom`, `@synnaxlabs/x`, `react-icons`, `zod`, `clsx`,
-  `@fontsource/*`. All are externals of the lyra build. `mathjs` (expressions in
-  `Input.Numeric`) and `compromise` (phrases in the time inputs) are bundled under
-  `dist/vendor/` and loaded with `import()` on first use; a plain number commits
-  synchronously and the time grammar reads without the phrase parser. Lyra never imports
-  `@synnaxlabs/client`.
+- **Dependencies**: `react`, `react-dom`, `@synnaxlabs/x`, `react-icons`, `zod`,
+  `@fontsource/*`. All are externals of the lyra build. `CSS.cls` joins class names with
+  no dependency. `mathjs` (expressions in `Input.Numeric`) and `compromise` (phrases in
+  the time inputs) are bundled under `dist/vendor/` and loaded with `import()` on first
+  use; a plain number commits synchronously and the time grammar reads without the
+  phrase parser. Lyra never imports `@synnaxlabs/client`.
 - **Tests** move with their modules. Lyra gets its own `vitest` jsdom setup and
   `testutil/`; Pluto keeps its own copy of the setup file.
 

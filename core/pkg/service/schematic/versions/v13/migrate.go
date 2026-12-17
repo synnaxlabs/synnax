@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v13 holds the frozen version 13 format of a schematic. Migrations read it to
+// upgrade stored and imported schematics.
 package v13
 
 import (

@@ -10,13 +10,14 @@
 package log_test
 
 import (
+	"context"
 	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apilog "github.com/synnaxlabs/synnax/pkg/api/log"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -34,19 +35,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 // createChannel creates a virtual channel for a log to display.
 func createChannel(ctx SpecContext) channel.Channel {
@@ -88,6 +76,48 @@ var _ = Describe("Retrieve", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = newCreator(ctx)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+				Type: resource.TypeLog,
+			})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apilog.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apilog.CreateRequest{
+				Logs: defaults.Fill([]log.Log{{Name: name, Project: &proj.Key}}),
+			})
+		}
+
+		It("Should return the same log for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Logs).To(HaveLen(1))
+			Expect(second.Logs[0].Key).To(Equal(first.Logs[0].Key))
+			Expect(second.Logs[0].Name).To(Equal(key))
+		})
+
+		It("Should return a not found error for a deleted log", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Log.NewWriter(tx).Delete(ctx, first.Logs[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It("Should stamp the dispatch key onto the create broadcast", func(
 		ctx SpecContext,
 	) {
@@ -111,7 +141,7 @@ var _ = Describe("Create", func() {
 		l := defaults.Fill(log.Log{Key: uuid.New(), Name: "Denied", Project: &proj.Key})
 		Expect(create(AuthedCtx(ctx, u), apilog.CreateRequest{
 			Logs: defaults.Fill([]log.Log{l}),
-		})).Error().To(denied(u, access.ActionCreate, l.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, l.ResourceID()))
 		Expect(svc.Log.NewRetrieve().
 			Where(log.MatchKeys(l.Key)).
 			Entry(&log.Log{}).
@@ -143,7 +173,7 @@ var _ = Describe("Create", func() {
 			}}),
 		}
 		Expect(create(AuthedCtx(ctx, u), req)).Error().
-			To(denied(u, access.ActionRetrieve, channel.ResourceID(ch.Key())))
+			To(Denied(u, access.ActionRetrieve, channel.ResourceID(ch.Key())))
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), channel.ResourceID(ch.Key()))
 		MustSucceed(create(AuthedCtx(ctx, u), req))
 	})
@@ -173,7 +203,7 @@ var _ = Describe("Delete", func() {
 			refusedOn func() resource.ID,
 		) {
 			grant(ctx, granted, u.ResourceID(), grantedOn())
-			Expect(deleteAs(ctx)).Error().To(denied(u, refused, refusedOn()))
+			Expect(deleteAs(ctx)).Error().To(Denied(u, refused, refusedOn()))
 			Expect(retrieveLog(ctx, l.Key).Key).To(Equal(l.Key))
 		},
 		Entry(
@@ -227,7 +257,7 @@ var _ = Describe("Dispatch", func() {
 		"Should refuse a dispatch without update on the log and write nothing",
 		func(ctx SpecContext) {
 			Expect(dispatchAs(ctx, rename)).Error().
-				To(denied(u, access.ActionUpdate, l.ResourceID()))
+				To(Denied(u, access.ActionUpdate, l.ResourceID()))
 			Expect(retrieveLog(ctx, l.Key).Name).To(Equal("Dispatched"))
 		},
 	)
@@ -243,7 +273,7 @@ var _ = Describe("Dispatch", func() {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), l.ResourceID())
 		add := log.NewAddChannelAction(log.AddChannelPayload{Channel: ch.Key()})
 		Expect(dispatchAs(ctx, add)).Error().
-			To(denied(u, access.ActionRetrieve, channel.ResourceID(ch.Key())))
+			To(Denied(u, access.ActionRetrieve, channel.ResourceID(ch.Key())))
 		Expect(retrieveLog(ctx, l.Key).Channels).To(BeEmpty())
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), channel.ResourceID(ch.Key()))
 		MustSucceed(dispatchAs(ctx, add))
@@ -522,7 +552,7 @@ var _ = Describe("Dispatch of a move", func() {
 			before := retrieveLog(ctx, target.Key)
 			acts, granted, refused := move()
 			Expect(moveAs(ctx, acts, granted...)).Error().
-				To(denied(u, access.ActionUpdate, refused))
+				To(Denied(u, access.ActionUpdate, refused))
 			Expect(retrieveLog(ctx, target.Key)).To(Equal(before))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},

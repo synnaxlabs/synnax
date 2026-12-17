@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the frozen version 2 format of the Modbus task configs. Migrations
+// and task imports read it to upgrade older configs.
 package v2
 
 import (

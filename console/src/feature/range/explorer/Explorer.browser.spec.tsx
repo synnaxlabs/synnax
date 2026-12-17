@@ -17,6 +17,7 @@ import {
   view,
 } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
+import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Telem } from "@synnaxlabs/lyra/telem";
@@ -24,10 +25,16 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  type FC,
+  type PropsWithChildren,
+  type ReactElement,
+  useSyncExternalStore,
+} from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Range } from "@/feature/range";
-import { createSiftDevice } from "@/feature/sift/testutil";
+import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
@@ -64,12 +71,45 @@ interface RenderOptions {
   shown?: view.View;
   /** The width of the pane that holds the explorer, as CSS. */
   width?: string;
+  /** The clock the explorer reads. Defaults to the real clock. */
+  clock?: LaggingClock;
 }
+
+/** A clock that runs behind the real time until the spec makes it catch up. */
+interface LaggingClock {
+  Provider: FC<PropsWithChildren>;
+  catchUp: () => Promise<void>;
+}
+
+/**
+ * Creates a clock that runs behind the real time by lag. A spec moves its ranges across
+ * a stage with catchUp, so no range of the spec starts or ends while the spec runs.
+ */
+const createLaggingClock = (lag: TimeSpan): LaggingClock => {
+  let behind = lag;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const getBehind = (): TimeSpan => behind;
+  const Provider = ({ children }: PropsWithChildren): ReactElement => {
+    const current = useSyncExternalStore(subscribe, getBehind);
+    const clock = (): TimeStamp => TimeStamp.now().sub(current);
+    return <ClockProvider value={clock}>{children}</ClockProvider>;
+  };
+  const catchUp = async (): Promise<void> =>
+    await act(async () => {
+      behind = TimeSpan.ZERO;
+      listeners.forEach((listener) => listener());
+    });
+  return { Provider, catchUp };
+};
 
 /** Renders the explorer in a tab. */
 const renderExplorer = async (
   as: Client = client,
-  { core, shown, width }: RenderOptions = {},
+  { core, shown, width, clock }: RenderOptions = {},
 ): Promise<TestStore> => {
   const { wrapper, store } = await createTabWrapper({
     client,
@@ -94,7 +134,13 @@ const renderExplorer = async (
           width,
         }}
       >
-        <Explorer />
+        {clock == null ? (
+          <Explorer />
+        ) : (
+          <clock.Provider>
+            <Explorer />
+          </clock.Provider>
+        )}
       </div>
       <Modals.Stack />
     </>,
@@ -248,58 +294,67 @@ describe("range/explorer/Explorer", () => {
       await findItem(created.name);
     });
 
+    // The explorer's clock lags the ranges below, which cross the stage only when it
+    // catches up.
+    const LAG = TimeSpan.minutes(90);
+
     it("should list a planned range once it starts", async () => {
       const token = uniqueToken();
-      await renderExplorer();
+      const clock = createLaggingClock(LAG);
+      await renderExplorer(client, { clock });
       await filterInProgress(token);
-      const start = TimeStamp.now().add(TimeSpan.seconds(2));
+      const start = TimeStamp.now().sub(TimeSpan.HOUR);
       const planned = await createRange(`${token} planned`, {
         timeRange: new TimeRange(start, TimeStamp.MAX),
       });
-      expect(screen.queryByRole("listitem", { name: planned.name })).toBeNull();
-      await waitFor(() => expect(itemOf(planned.name)).toBeTruthy(), {
-        timeout: 10_000,
+      // The list holds the planned range once this later one shows.
+      const running = await createRange(`${token} running`, {
+        timeRange: new TimeRange(start.sub(TimeSpan.HOUR), TimeStamp.MAX),
       });
+      await findItem(running.name);
+      expect(screen.queryByRole("listitem", { name: planned.name })).toBeNull();
+      await clock.catchUp();
+      await findItem(planned.name);
     });
 
     it("should drop a running range once an end set later passes", async () => {
       const token = uniqueToken();
       const running = await createRange(`${token} running`, {
-        timeRange: new TimeRange(TimeStamp.now(), TimeStamp.MAX),
+        timeRange: new TimeRange(TimeStamp.now().sub(TimeSpan.hours(2)), TimeStamp.MAX),
       });
-      await renderExplorer();
+      const clock = createLaggingClock(LAG);
+      await renderExplorer(client, { clock });
       await filterInProgress(token);
       await findItem(running.name);
-      const end = TimeStamp.now().add(TimeSpan.seconds(2));
+      const end = TimeStamp.now().sub(TimeSpan.HOUR);
       expect(
         await client.ranges.dispatch(
           running.key,
           ranger.set({ path: ["time_range", "end"], value: end.valueOf().toString() }),
         ),
       ).toBe(true);
-      await waitFor(
-        () => expect(screen.queryByRole("listitem", { name: running.name })).toBeNull(),
-        { timeout: 10_000 },
+      await clock.catchUp();
+      await waitFor(() =>
+        expect(screen.queryByRole("listitem", { name: running.name })).toBeNull(),
       );
     });
 
     it("should drop a range from its stage filter once the range ends", async () => {
       const token = uniqueToken();
-      const start = TimeStamp.now();
+      const start = TimeStamp.now().sub(TimeSpan.hours(2));
       const ending = await createRange(`${token} ending`, {
-        timeRange: new TimeRange(start, start.add(TimeSpan.seconds(3))),
+        timeRange: new TimeRange(start, start.add(TimeSpan.HOUR)),
       });
       const running = await createRange(`${token} running`, {
         timeRange: new TimeRange(start, TimeStamp.MAX),
       });
-      await renderExplorer();
-      await search(token);
-      const stage = await openFilterProperty("Stage");
-      fireEvent.click(within(stage).getByRole("option", { name: /In progress$/ }));
-      await findItem(ending.name);
-      await waitFor(
-        () => expect(screen.queryByRole("listitem", { name: ending.name })).toBeNull(),
-        { timeout: 10_000 },
+      const clock = createLaggingClock(LAG);
+      await renderExplorer(client, { clock });
+      await filterInProgress(token);
+      expect(itemOf(ending.name)).toBeTruthy();
+      await clock.catchUp();
+      await waitFor(() =>
+        expect(screen.queryByRole("listitem", { name: ending.name })).toBeNull(),
       );
       expect(itemOf(running.name)).toBeTruthy();
     });
@@ -643,7 +698,7 @@ describe("range/explorer/Explorer", () => {
     });
 
     it("should open the Sift upload modal on Upload to Sift", async () => {
-      await createSiftDevice(client);
+      await createSiftEnvironment(client);
       const rng = await createRange(uniqueName("sift"));
       await renderExplorer();
       await openMenuOf(rng);
@@ -659,7 +714,9 @@ describe("range/explorer/Explorer", () => {
       const copy = await openSubmenu("Copy");
       fireEvent.click(within(copy).getByRole("menuitem", { name: "Link" }));
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      expect(writeText.mock.calls[0][0]).toContain(`range/${rng.key}`);
+      expect(writeText.mock.calls[0][0]).toEqual(
+        expect.stringContaining(`?type=range&key=${rng.key}`),
+      );
     });
 
     it("should open a new line plot of the range on Plot", async () => {
@@ -886,7 +943,9 @@ describe("range/explorer/Explorer", () => {
       fireEvent.click(await screen.findByText("Custom"));
       const hex = await screen.findByLabelText("Hex");
       fireEvent.change(hex, { target: { value: "123456" } });
-      fireEvent.keyDown(hex, { code: "Escape" });
+      // The first Escape leaves the field, and the second closes the picker.
+      fireEvent.keyDown(hex, { key: "Escape", code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(async () => {
         const { color: stored } = await client.ranges.retrieve(rng.key);
         expect(stored).toEqual({ type: "fixed", value: color.construct("#123456") });
@@ -916,6 +975,23 @@ describe("range/explorer/Explorer", () => {
       expect(screen.queryAllByText(/^\d{4}$/)).toEqual([]);
     });
 
+    it("should not call a planned range with no end running", async () => {
+      const token = uniqueToken();
+      const rng = await createTestRange(client, {
+        name: `${token} planned`,
+        timeRange: new TimeRange(TimeStamp.now().add(TimeSpan.HOUR), TimeStamp.MAX),
+      });
+      await renderExplorer();
+      await search(token);
+      fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+      fireEvent.pointerOver(await screen.findByLabelText(`Zoom to ${rng.name}`), {
+        pointerType: "mouse",
+      });
+      const tip = await screen.findByRole("tooltip", undefined, { timeout: 3000 });
+      expect(tip.textContent).toContain(rng.name);
+      expect(tip.textContent).not.toContain("Running for");
+    });
+
     it("should zoom to a range on a click of its bar", async () => {
       const token = uniqueToken();
       const rng = await createRange(`${token} zoomed`);
@@ -928,15 +1004,33 @@ describe("range/explorer/Explorer", () => {
     });
 
     it("should pan the window on a drag of the axis", async () => {
-      await renderExplorer();
+      // An axis labels no tick in its last 84 px, so a narrow one can label none,
+      // depending on the time of day. A wide one always labels a tick.
+      await renderExplorer(client, { width: "200rem" });
       fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
       const axis = await screen.findByRole("group", { name: "Time axis" });
-      expect(treatment(within(axis).getAllByText(/\d/)[0])).toBe("numeric");
+      // The axis lays out its ticks once it measures its width, and a re-render
+      // replaces them, so each try reads a tick that is in the document.
+      await waitFor(() =>
+        expect(treatment(within(axis).getAllByText(/\d/)[0])).toBe("numeric"),
+      );
       expect(screen.queryByRole("button", { name: "Fit all" })).toBeNull();
       fireEvent.pointerDown(axis, { clientX: 50, pointerId: 1 });
       fireEvent.pointerMove(axis, { clientX: 20, pointerId: 1 });
       fireEvent.pointerUp(axis, { clientX: 20, pointerId: 1 });
       expect(screen.getByRole("button", { name: "Fit all" })).toBeTruthy();
+    });
+
+    it("should keep the axis wide when no range matches the search", async () => {
+      await renderExplorer(client, { width: "200rem" });
+      await search(uniqueToken());
+      fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+      await waitFor(() => expect(screen.queryAllByRole("listitem")).toEqual([]));
+      const axis = await screen.findByRole("group", { name: "Time axis" });
+      expect(axis.getBoundingClientRect().width).toBeGreaterThan(0);
+      await waitFor(() =>
+        expect(treatment(within(axis).getAllByText(/\d/)[0])).toBe("numeric"),
+      );
     });
 
     it("should pan the window on a sideways wheel", async () => {

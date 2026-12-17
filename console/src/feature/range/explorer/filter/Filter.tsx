@@ -26,7 +26,6 @@ import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
 import { View } from "@/platform/view";
 
-/** @returns "is" for one value, else "is any of". */
 const isAnyOf = (count: number): string => (count === 1 ? "is" : "is any of");
 
 /** @returns the names, or a count when there are more than two. */
@@ -135,9 +134,9 @@ const TimePicker = ({
           </Text.Text>
           <Input.Item x label="From" className={CSS.BE("range-filter", "bound")}>
             <Input.DateTime
-              value={value == null ? undefined : range.start.nanoseconds}
+              value={value == null ? undefined : String(range.start.valueOf())}
               onChange={(start) =>
-                onChange(new TimeRange(start, range.end).makeValid())
+                onChange(new TimeRange(BigInt(start), range.end).makeValid())
               }
               bound="start"
               resolution={TimeSpan.MINUTE}
@@ -147,8 +146,10 @@ const TimePicker = ({
           </Input.Item>
           <Input.Item x label="To" className={CSS.BE("range-filter", "bound")}>
             <Input.DateTime
-              value={value == null ? undefined : range.end.nanoseconds}
-              onChange={(end) => onChange(new TimeRange(range.start, end).makeValid())}
+              value={value == null ? undefined : String(range.end.valueOf())}
+              onChange={(end) =>
+                onChange(new TimeRange(range.start, BigInt(end)).makeValid())
+              }
               bound="end"
               resolution={TimeSpan.MINUTE}
               placeholder="Set an end time"

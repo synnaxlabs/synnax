@@ -28,7 +28,6 @@ import { useCombinedRefs, useResize, useSyncedRef, useWindowResize } from "@/hoo
 import { CONTEXT_MENU_CLASS } from "@/menu/types";
 import { position } from "@/position";
 import { state } from "@/state";
-import { Triggers } from "@/triggers";
 
 /**
  * How a dialog attaches to its trigger.
@@ -41,8 +40,13 @@ import { Triggers } from "@/triggers";
  */
 export type Variant = "connected" | "floating" | "modal";
 
+const MODAL_POSITIONS = ["slammed", "shifted", "base"] as const;
+
 /** How far a modal dialog rises from its resting place as the viewport tightens. */
-export type ModalPosition = "slammed" | "shifted" | "base";
+export type ModalPosition = (typeof MODAL_POSITIONS)[number];
+
+const modalPositionClass = (position: ModalPosition): string =>
+  CSS.BM("dialog", "modal", "position", position);
 
 /** Props for the {@link Frame} component. */
 export interface FrameProps extends Omit<
@@ -63,6 +67,13 @@ export interface FrameProps extends Omit<
   variant?: Variant;
   maxHeight?: Component.Size | number;
   modalPosition?: ModalPosition;
+  /**
+   * Keeps an open modal unseen while true, for content that waits for its first data.
+   * The modal holds the page and the cancel command, but it draws nothing and assistive
+   * technology skips it. A click on the page does nothing. It takes the focus once
+   * pending turns false. The page is blocked while it is true, so keep it short.
+   */
+  pending?: boolean;
   /**
    * Places the dialog against this element instead of the frame's own box, for a dialog
    * that opens on an element it does not wrap. The frame then takes no space.
@@ -128,13 +139,12 @@ interface InternalContextValue extends Pick<
   State,
   "targetCorner" | "dialogCorner" | "style" | "modalPosition"
 > {
+  pending: boolean;
   ref: RefCallback<HTMLDivElement>;
   /** Ties the portaled dialog back to this frame for click-outside checks. */
   id: string;
   /** The element that `triggerRef` holds. */
   trigger: RefObject<HTMLElement | null>;
-  /** Handles a `cancel` event of a modal, which the browser sends on Escape. */
-  cancel: () => void;
 }
 
 const [InternalContext, useInternalContext] = context.create<InternalContextValue>({
@@ -143,8 +153,6 @@ const [InternalContext, useInternalContext] = context.create<InternalContextValu
 });
 
 export { useInternalContext };
-
-const ESCAPE_TRIGGERS: Triggers.Trigger[] = [Triggers.ESCAPE];
 
 const FRAME_CLASS = CSS.BE("dialog", "frame");
 export const SURFACE_CLASS = CSS.BE("dialog", "dialog");
@@ -248,6 +256,7 @@ export const Frame = ({
   visible: propsVisible,
   onVisibleChange: propsOnVisibleChange,
   modalPosition: propsModalPosition = "base",
+  pending = false,
   anchor,
   ...rest
 }: FrameProps): ReactElement => {
@@ -257,7 +266,7 @@ export const Frame = ({
     onChange: propsOnVisibleChange,
   });
   // Read through a ref, so a caller's onVisibleChange can change identity without
-  // re-subscribing the outside-click and Escape listeners below.
+  // re-subscribing the outside-click and focus listeners below.
   const setVisibleRef = useSyncedRef(setVisible);
   // The part of the trigger the dialog opened against, if not the whole frame.
   const [openedAt, setOpenedAt] = useState<HTMLElement | null>(null);
@@ -297,6 +306,13 @@ export const Frame = ({
 
   const [{ targetCorner, dialogCorner, style, modalPosition }, setState] =
     useState<State>({ ...ZERO_STATE, modalPosition: propsModalPosition });
+  const modalFrame = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (modalFrame.current != null) cancelAnimationFrame(modalFrame.current);
+    },
+    [],
+  );
 
   const calculatePosition = () => {
     const targetEl = anchorEl ?? targetRef.current;
@@ -323,10 +339,23 @@ export const Frame = ({
         box.height(dialog),
         box.height(windowBox),
       );
-      return setState((prev) => {
-        if (modalPosition === prev.modalPosition) return prev;
-        return { ...prev, modalPosition };
+      if (modalFrame.current != null) cancelAnimationFrame(modalFrame.current);
+      modalFrame.current = null;
+      const classes = dialogRef.current.classList;
+      const position = modalPositionClass(modalPosition);
+      if (classes.contains(position)) return;
+      // A move can resize the dialog: WebKit lays out a scrollbar of the body again on
+      // a restyle. A resize inside this callback loops the observer, so the move waits
+      // for the next frame. The class moves the dialog at once, and the render that
+      // follows keeps it, so no render commits other updates early. The CSS then eases
+      // the top to the new position.
+      modalFrame.current = requestAnimationFrame(() => {
+        modalFrame.current = null;
+        MODAL_POSITIONS.forEach((p) => classes.remove(modalPositionClass(p)));
+        classes.add(position);
+        setState((prev) => ({ ...prev, modalPosition }));
       });
+      return;
     }
     let prefer = PREFERENCES;
     if (prevLocationPreference.current != null)
@@ -342,8 +371,6 @@ export const Frame = ({
       if (roomAbove !== roomBelow)
         prefer = [...(roomAbove > roomBelow ? ABOVE : BELOW), ...prefer];
     }
-    // In the connected or floating case, we use a more sophisticated positioning
-    // algorithm.
     const { adjustedDialog, ...locations } = position.position({
       target,
       dialog,
@@ -454,46 +481,6 @@ export const Frame = ({
     return e.target !== dialogRef.current.parentElement;
   };
 
-  // Whether an overlay over the dialog takes Escape: a child dialog, or a context menu
-  // that the dialog did not open in.
-  const overlayOpen = (dialog: HTMLElement): boolean =>
-    dialog.querySelector(`.${FRAME_CLASS}.${CSS.visible(true)}`) != null ||
-    contextMenus().some((menu) => !contains(menu, targetRef.current));
-
-  // A modal closes on an Escape that reaches Triggers from inside it. The browser then
-  // sends cancel to the top modal unless the page prevented the key, so cancel closes
-  // the modal only for an Escape that Triggers saw from outside every modal, such as
-  // the body after the focused element went away.
-  const closeOnCancel = useRef(false);
-  useEffect(() => {
-    if (!visible || variant !== "modal") return;
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") closeOnCancel.current = false;
-    };
-    window.addEventListener("keydown", handleKeyDown, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", handleKeyDown, { capture: true });
-  }, [visible, variant]);
-
-  const handleEscape = ({ stage, target, stopPropagation }: Triggers.UseEvent) => {
-    const dialog = dialogRef.current;
-    if (stage !== "start" || visibleRef.current === false || dialog == null) return;
-    if (overlayOpen(dialog)) return;
-    // Triggers also hears a key dispatched on the window, which is no node.
-    const inModal = target instanceof Node && dialog.parentElement?.contains(target);
-    if (variant === "modal" && inModal !== true) {
-      closeOnCancel.current = true;
-      stopPropagation();
-      return;
-    }
-    close();
-    stopPropagation();
-  };
-
-  const cancel = (): void => {
-    if (closeOnCancel.current) close();
-  };
-
   useClickOutside({ ref: dialogRef, exclude, onClickOutside: close });
 
   useEffect(() => {
@@ -523,22 +510,15 @@ export const Frame = ({
     return () => document.removeEventListener("focusin", handleFocusIn);
   }, [visible, variant, anchor, close]);
 
-  Triggers.use({
-    triggers: ESCAPE_TRIGGERS,
-    callback: handleEscape,
-    loose: true,
-    priority: 100,
-  });
-
   const internalContextValue: InternalContextValue = {
     ref: combinedDialogRef,
     id,
     trigger,
-    cancel,
     targetCorner,
     dialogCorner,
     style,
     modalPosition,
+    pending,
   };
 
   const ctxValue = {

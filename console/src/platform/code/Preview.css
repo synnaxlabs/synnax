@@ -1,0 +1,91 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+@property --console-code-fade-x {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0;
+}
+
+@property --console-code-fade-y {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0;
+}
+
+/* Code sits in the box of a code snippet. A short pane cuts the code, never the box,
+   and the code fades at each edge where it is cut. */
+.console-code-preview {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 1;
+    gap: 1rem;
+    min-width: 0;
+    min-height: 0;
+    padding: 1.5rem 1.5rem 1.5rem 2rem;
+    border: var(--pluto-border);
+    border-radius: var(--pluto-border-radius);
+    background: var(--pluto-gray-l1);
+
+    pre {
+        flex: 0 1 auto;
+        min-height: 0;
+        margin: 0;
+        overflow: hidden;
+        font-family: var(--pluto-code-font-family);
+        font-size: var(--pluto-small-size);
+        font-variant-ligatures: none;
+        line-height: 1.6;
+        color: var(--pluto-gray-l10);
+        text-overflow: clip;
+        white-space: pre;
+        mask-image:
+            linear-gradient(
+                to right,
+                black calc(100% - var(--console-code-fade-x)),
+                transparent
+            ),
+            linear-gradient(
+                to bottom,
+                black calc(100% - var(--console-code-fade-y)),
+                transparent
+            );
+        mask-composite: intersect;
+
+        /* Each fade is on only while the code overflows that way. */
+        animation-name: console-code-fade-x, console-code-fade-y;
+        animation-timing-function: linear;
+        animation-timeline: scroll(self x), scroll(self y);
+    }
+}
+
+/* Lines left out by count fade like lines cut by height. */
+.console-code-preview--cut pre {
+    --console-code-fade-y: 2.5rem;
+}
+
+.console-code-preview__count {
+    flex-shrink: 0;
+}
+
+@keyframes console-code-fade-x {
+    0%,
+    100% {
+        --console-code-fade-x: 2.5rem;
+    }
+}
+
+@keyframes console-code-fade-y {
+    0%,
+    100% {
+        --console-code-fade-y: 2.5rem;
+    }
+}

@@ -10,11 +10,19 @@
 package lsp
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
+	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
@@ -59,7 +67,7 @@ func (s *Server) PrepareRename(
 	if !ok || doc.IR.Symbols == nil {
 		return nil, nil
 	}
-	sym, err := doc.resolveSymbolAtPosition(ctx, params.Position)
+	sym, err := doc.renameTarget(ctx, params.Position)
 	if !isRenameable(sym, err) {
 		return nil, nil
 	}
@@ -70,6 +78,10 @@ func (s *Server) PrepareRename(
 	return nil, nil
 }
 
+// Rename renames the symbol at the position of params to its new name, and returns the
+// edits of the document. A channel renames through OnRename even when no name in the
+// document can take the new name. For a channel in a document that a stored query
+// marks, it returns no edits, since the host edits the stored text on the rename.
 func (s *Server) Rename(
 	ctx context.Context,
 	params *protocol.RenameParams,
@@ -78,17 +90,29 @@ func (s *Server) Rename(
 	if !ok || doc.IR.Symbols == nil {
 		return nil, nil
 	}
-	targetSym, err := doc.resolveSymbolAtPosition(ctx, params.Position)
+	targetSym, err := doc.renameTarget(ctx, params.Position)
 	if !isRenameable(targetSym, err) {
 		return nil, nil
 	}
 	s.logUnexpectedSymbolError(targetSym, err)
-	// Reference matching for global symbols (no AST) re-resolves each identifier
-	// through GlobalResolver, so it must run before OnRename — otherwise an
-	// OnRename that renames the backing resource (e.g., a Synnax channel) makes
-	// the old name unresolvable and renameTextEdits returns nothing.
-	edits := s.renameTextEdits(ctx, doc, targetSym, params.NewName)
-	if len(edits) == 0 {
+	// The edits resolve each name again through the root, so they must come before
+	// OnRename. An OnRename that renames the backing resource (e.g., a Synnax channel)
+	// makes the old name unresolvable.
+	channel := targetSym.AST == nil && targetSym.Kind == symbol.KindChannel
+	var edits []protocol.TextEdit
+	if channel {
+		if edits, err = s.channelRenameEdits(
+			ctx,
+			doc,
+			targetSym,
+			params.NewName,
+		); err != nil {
+			return nil, err
+		}
+	} else {
+		edits = s.renameTextEdits(ctx, doc, targetSym, params.NewName)
+	}
+	if len(edits) == 0 && !channel {
 		return nil, nil
 	}
 	if s.cfg.OnRename != nil {
@@ -101,6 +125,9 @@ func (s *Server) Rename(
 			return nil, err
 		}
 	}
+	if channel && (doc.stored() || len(edits) == 0) {
+		return &protocol.WorkspaceEdit{}, nil
+	}
 	return &protocol.WorkspaceEdit{
 		Changes: map[uri.URI][]protocol.TextEdit{
 			params.TextDocument.URI: edits,
@@ -108,9 +135,80 @@ func (s *Server) Rename(
 	}, nil
 }
 
-// renameTextEdits walks every identifier token in doc, keeps the ones that
-// resolve to the same symbol as targetSym, and emits a TextEdit per
-// occurrence that replaces the token with newName.
+// channelRenameEdits returns an edit of the last segment of each name in doc that names
+// the channel target, to newName. It follows the rule that the host edits stored text
+// by: a name whose new text Arc would not read as the channel there gets no edit. It
+// returns the error of a lookup that fails.
+func (s *Server) channelRenameEdits(
+	ctx context.Context,
+	doc *document,
+	target *symbol.Symbol,
+	newName string,
+) ([]protocol.TextEdit, error) {
+	// lasts holds the length in runes of the last segment of each name, by its end.
+	lasts := make(map[int]int)
+	edits, _, err := text.EditPaths(
+		ctx,
+		doc.Content,
+		s.parserConfig(),
+		func(line, column int) *symbol.Symbol {
+			return findScopeAt(doc.IR.Symbols, doc.isBlock(), protocol.Position{
+				Line:      xmath.MustNarrow[uint32](line - 1),
+				Character: xmath.MustNarrow[uint32](column),
+			})
+		},
+		true,
+		func(ref text.Reference, ch *symbol.Symbol) (string, bool) {
+			if ch == nil || ch.ID != target.ID {
+				return "", false
+			}
+			name := ref.Name.String()
+			folder := strings.LastIndexByte(name, '.') + 1
+			lasts[ref.End] = utf8.RuneCountInString(name[folder:])
+			return name[:folder] + newName, true
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	for i, e := range edits {
+		edits[i].Start, edits[i].Text = e.End-lasts[e.End], newName
+	}
+	return positionEdits(doc.Content, edits), nil
+}
+
+// positionEdits returns edits, whose offsets count the runes of content in the order of
+// the text, as edits of positions in content.
+func positionEdits(content string, edits []text.Edit) []protocol.TextEdit {
+	var (
+		out   = make([]protocol.TextEdit, 0, len(edits))
+		runes = []rune(content)
+		pos   protocol.Position
+		off   int
+	)
+	advance := func(to int) protocol.Position {
+		for ; off < to; off++ {
+			if runes[off] == '\n' {
+				pos.Line++
+				pos.Character = 0
+			} else {
+				pos.Character++
+			}
+		}
+		return pos
+	}
+	for _, e := range edits {
+		out = append(out, protocol.TextEdit{
+			Range:   protocol.Range{Start: advance(e.Start), End: advance(e.End)},
+			NewText: e.Text,
+		})
+	}
+	return out
+}
+
+// renameTextEdits walks every identifier token in doc, in code and in the placeholders
+// of format strings, keeps the ones that resolve to the same symbol as targetSym, and
+// emits a TextEdit per occurrence that replaces the token with newName.
 func (s *Server) renameTextEdits(
 	ctx context.Context,
 	doc *document,
@@ -120,25 +218,60 @@ func (s *Server) renameTextEdits(
 	if doc.IR.Symbols == nil || targetSym == nil {
 		return nil
 	}
-	// Source-defined symbols match by AST identity. Global symbols (e.g.,
-	// channels) have no AST and instead match by kind + name, since every
-	// in-scope reference to the same name resolves to the same global symbol.
+	lexed := doc.tokens.of(doc.Content)
+	edits := s.tokenRenameEdits(ctx, doc, lexed.tokens, targetSym, newName)
+	for _, inner := range lexed.placeholders {
+		edits = append(
+			edits,
+			s.tokenRenameEdits(ctx, doc, inner, targetSym, newName)...,
+		)
+	}
+	slices.SortFunc(edits, func(a, b protocol.TextEdit) int {
+		return cmp.Or(
+			cmp.Compare(a.Range.Start.Line, b.Range.Start.Line),
+			cmp.Compare(a.Range.Start.Character, b.Range.Start.Character),
+		)
+	})
+	return edits
+}
+
+// tokenRenameEdits returns the edits of renameTextEdits in tokens, the tokens of the
+// code of doc or of one placeholder.
+func (s *Server) tokenRenameEdits(
+	ctx context.Context,
+	doc *document,
+	tokens []antlr.Token,
+	targetSym *symbol.Symbol,
+	newName string,
+) []protocol.TextEdit {
+	// Source-defined symbols match by AST identity. Global symbols have no AST and
+	// instead match by kind + name, since every in-scope reference to the same name
+	// resolves to the same global symbol.
 	matchByAST := targetSym.AST != nil
+	name := targetSym.Name
+	imports := text.ImportNames(tokens)
+	channels := pathChannelIdents(ctx, tokens, imports, doc.IR)
+	members := pathMemberIdents(ctx, tokens, imports, doc.IR.Symbols)
 	var edits []protocol.TextEdit
-	for _, t := range tokenizeContent(doc.Content, s.parserConfig()) {
-		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
+	for i, t := range tokens {
+		// A segment of a dotted name that names a channel is part of that name.
+		if t.GetTokenType() != parser.ArcLexerIDENTIFIER || channels.Contains(i) {
 			continue
 		}
 		tokenText := t.GetText()
-		if tokenText != targetSym.Name {
+		if tokenText != name {
 			continue
 		}
-		start := protocol.Position{
-			Line:      uint32(t.GetLine() - 1),
-			Character: uint32(t.GetColumn()),
+		start := diagnostics.TokenStart(t)
+		sym, member := members[i]
+		var err error
+		if !member {
+			sym, err = doc.findScopeAtPosition(start).ResolveName(
+				ctx,
+				parser.Name{Head: tokenText, Callee: text.CalleeAt(tokens, i)},
+				symbol.WithoutUsageTracking,
+			)
 		}
-		scope := doc.findScopeAtPosition(start)
-		sym, err := scope.Resolve(ctx, tokenText, symbol.WithoutUsageTracking)
 		if !isRenameable(sym, err) {
 			continue
 		}
@@ -150,12 +283,33 @@ func (s *Server) renameTextEdits(
 		} else if sym.Kind != targetSym.Kind || sym.AST != nil {
 			continue
 		}
-		end := start
-		end.Character += uint32(len(tokenText))
 		edits = append(edits, protocol.TextEdit{
-			Range:   protocol.Range{Start: start, End: end},
+			Range:   protocol.Range{Start: start, End: diagnostics.TokenEnd(t)},
 			NewText: newName,
 		})
 	}
 	return edits
+}
+
+// renameTarget returns the symbol that a rename at pos renames. A segment of a dotted
+// channel name other than the last names a folder, which a channel rename cannot
+// rename, so it returns no symbol there.
+func (d *document) renameTarget(
+	ctx context.Context,
+	pos protocol.Position,
+) (*symbol.Symbol, error) {
+	sym, err := d.resolveSymbolAtPosition(ctx, pos)
+	if err != nil || sym == nil || sym.Kind != symbol.KindChannel {
+		return sym, err
+	}
+	p, ok := d.pathAt(pos)
+	if !ok {
+		return sym, nil
+	}
+	path := p.name.String()
+	last := uint32(utf8.RuneCountInString(path[strings.LastIndexByte(path, '.')+1:]))
+	if pos.Character < p.rng.End.Character-last {
+		return nil, nil
+	}
+	return sym, nil
 }

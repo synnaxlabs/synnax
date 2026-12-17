@@ -11,8 +11,8 @@ import { test } from "vitest";
 
 import { DataType, Series } from "@/telem";
 
-// Streaming caches append small series into a large allocated buffer at high
-// rates, then read the partial view back on every render.
+// Streaming caches append small series into a large allocated buffer at high rates,
+// then read the partial view back on every render.
 test("write", async ({ bench }) => {
   // Wire-decoded series are ArrayBuffer-backed, matching the streaming path.
   const source = new Series({
@@ -26,9 +26,9 @@ test("write", async ({ bench }) => {
   }).run();
 });
 
-// Rolling plots query y bounds over a moving sub-range every frame. The block
-// summaries should keep the warm query cost flat as the series grows, while a
-// naive scan grows linearly with the window.
+// Rolling plots query y bounds over a moving sub-range every frame. The block summaries
+// should keep the warm query cost flat as the series grows, while a naive scan grows
+// linearly with the window.
 test("boundsFor", async ({ bench }) => {
   const makeSeries = (samples: number): Series => {
     const data = new Float32Array(samples);
@@ -101,5 +101,24 @@ test("first pass over 1M samples", async ({ bench }) => {
   await bench.compare(
     bench("all finite", () => firstPass(finite)),
     bench("NaN bursts", () => firstPass(bursts)),
+  );
+});
+
+// Logs read each string sample by index. A read should cost the same at any series
+// length, so a full pass stays linear.
+test("string sample read", async ({ bench }) => {
+  const makeSeries = (samples: number): Series =>
+    new Series(Array.from({ length: samples }, (_, i) => `log line number ${i}`));
+  const small = makeSeries(100);
+  const large = makeSeries(40_000);
+  const sink = { length: 0 };
+  let i = 0;
+  await bench.compare(
+    bench("one sample of 100", () => {
+      sink.length += small.asString(i++ % 100, true).length;
+    }),
+    bench("one sample of 40k", () => {
+      sink.length += large.asString(i++ % 40_000, true).length;
+    }),
   );
 });

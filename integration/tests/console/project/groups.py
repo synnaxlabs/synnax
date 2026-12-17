@@ -25,6 +25,9 @@ class ProjectGroups(ConsoleCase):
     page_d: str
     group_a: str
     group_b: str
+    _pages: list[str]
+    """The pages to delete. Each goes in before its create call, since that call can
+    fail after the Core has the page."""
 
     def setup(self) -> None:
         super().setup()
@@ -32,26 +35,31 @@ class ProjectGroups(ConsoleCase):
         self.group_a = f"Group A {self.suffix}"
         self.group_b = f"Group B {self.suffix}"
         self._pages_deleted = False
+        self._pages = []
 
     def create_test_pages(self) -> None:
         """Create a mix of page types for grouping tests."""
         self.page_a = f"Page Schematic {self.suffix}"
         json_path = get_fixture_path("ImportSpace/Metrics Schematic.json")
+        self._pages.append(self.page_a)
         self.console.pages.import_file(json_path, name=self.page_a)
         self.console.layout.close_tab(self.page_a)
 
         self.page_b = f"Page Log {self.suffix}"
         json_path = get_fixture_path("ImportSpace/Metrics Log.json")
+        self._pages.append(self.page_b)
         self.console.pages.import_file(json_path, name=self.page_b)
         self.console.layout.close_tab(self.page_b)
 
         self.page_c = f"Page Table {self.suffix}"
+        self._pages.append(self.page_c)
         table = self.console.pages.create(Table, self.page_c)
-        self.page_c = table.page_name
+        self._pages[-1] = self.page_c = table.page_name
         table.close()
 
         self.page_d = f"Page Plot {self.suffix}"
         json_path = get_fixture_path("ImportSpace/Metrics Plot.json")
+        self._pages.append(self.page_d)
         self.console.pages.import_file(json_path, name=self.page_d)
         self.console.layout.close_tab(self.page_d)
 
@@ -80,10 +88,7 @@ class ProjectGroups(ConsoleCase):
         self.log("Testing move page to group")
         self.console.pages.move_to_group(self.page_c, self.group_a)
 
-        self.console.pages.expand_active()
-        group_item = self.console.pages.get(self.group_a)
-        if not self.console.project.tree.is_expanded(group_item):
-            self.console.project.tree.expand(group_item)
+        self._expand_group_a()
 
         page_item = self.console.pages.get(self.page_c)
         assert page_item.is_visible(), (
@@ -107,20 +112,14 @@ class ProjectGroups(ConsoleCase):
         self.log("Testing create nested group")
 
         # Pages are inside group_a, so expand it before grouping.
-        self.console.pages.expand_active()
-        group_item = self.console.pages.get(self.group_a)
-        if not self.console.project.tree.is_expanded(group_item):
-            self.console.project.tree.expand(group_item)
+        self._expand_group_a()
 
         items = [self.console.pages.get(n) for n in [self.page_a, self.page_b]]
         self.console.project.tree.group(items, self.group_b)
         self.console.layout.close_left_toolbar()
 
         # group_b was created inside group_a. Expand both to verify.
-        self.console.pages.expand_active()
-        group_item = self.console.pages.get(self.group_a)
-        if not self.console.project.tree.is_expanded(group_item):
-            self.console.project.tree.expand(group_item)
+        self._expand_group_a()
 
         nested = self.console.pages.get(self.group_b)
         assert nested.is_visible(), (
@@ -131,17 +130,18 @@ class ProjectGroups(ConsoleCase):
     def test_delete_groups(self) -> None:
         """Test deleting groups via context menu."""
         self.log("Testing delete groups")
-        self.console.pages.delete_many(
-            [self.page_a, self.page_b, self.page_c, self.page_d],
-        )
+        self.console.pages.delete_many(self._pages)
         self._pages_deleted = True
 
     def teardown(self) -> None:
         if not self._pages_deleted:
             try:
-                self.console.pages.delete_many(
-                    [self.page_a, self.page_b, self.page_c, self.page_d],
-                )
+                self.console.pages.delete_many(self._pages)
             except PlaywrightTimeoutError:
                 pass
         super().teardown()
+
+    def _expand_group_a(self) -> None:
+        """Expands the active pages and group_a in the project tree."""
+        self.console.pages.expand_active()
+        self.console.project.tree.expand(self.console.pages.get(self.group_a))

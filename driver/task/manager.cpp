@@ -8,13 +8,16 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <exception>
 #include <memory>
 #include <ranges>
 #include <thread>
+#include <tuple>
 #include <utility>
 
 #include "absl/log/log.h"
 
+#include "client/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/log/log.h"
 
@@ -24,6 +27,12 @@ namespace driver::task {
 namespace {
 /// @brief the most times that one deploy configures a task whose config hash moves.
 constexpr int MAX_CONFIGURES = 3;
+
+/// @returns true when err is the end of a Core call that the stop of the Driver cut.
+/// The operation then answers that the Driver stopped.
+bool cut_by_stop(const x::errors::Error &err, Operation &operation) {
+    return err.matches(x::errors::CANCELLED) && !operation.token().running();
+}
 
 /// @returns the status that tells a command that a stop cancelled the start of task.
 synnax::task::Status cancelled_start_status(
@@ -186,8 +195,8 @@ x::errors::Error Manager::configure_initial_tasks() {
     );
     {
         std::lock_guard<std::mutex> lock(this->mu);
-        // The streamer opens after this, so a task created here gets no set event and
-        // needs its entry now, even with no instance.
+        // The read loop applies the set event of a task created here only later, so the
+        // task needs its entry now, even with no instance.
         for (auto &[sy_task, driver_task]: initial_tasks) {
             const auto entry = this->entry_for(sy_task.key);
             std::lock_guard entry_lock{entry->mu};
@@ -200,9 +209,14 @@ x::errors::Error Manager::configure_initial_tasks() {
     return x::errors::NIL;
 }
 
-void Manager::stop() {
+void Manager::stop(const std::shared_ptr<freighter::Canceler> &calls) {
     this->exit_early = true;
     std::lock_guard<std::mutex> lock{this->mu};
+    // Cancelled before their calls, so a start that loses its call reports the stop
+    // and not the error of the call.
+    this->cancel_starts();
+    // Cancelled before the close_send, which waits for the Core to take data.
+    if (calls != nullptr) calls->cancel();
     // Very important that we do NOT set the streamer to a nullptr here, as the run()
     // method still needs access before shutting down.
     if (this->streamer != nullptr) this->streamer->close_send();
@@ -215,6 +229,8 @@ x::errors::Error Manager::run(const std::function<void()> &on_started) {
         ++this->runs;
         if (!this->breaker.running()) this->start_workers();
         err = this->serve(on_started);
+        if (synnax::errors::classify(err) == synnax::errors::Kind::TRANSIENT)
+            this->control_states->disconnect();
     }
     // Only stop ends the Driver. Any other end of serve is a lost Core connection, and
     // the tasks run on until the next run reconciles them.
@@ -229,15 +245,31 @@ void Manager::close() {
     this->stop_workers();
 }
 
-x::errors::Error Manager::serve(const std::function<void()> &on_started) {
-    if (const auto err = this->configure_initial_tasks()) return err;
-    if (this->exit_early) {
-        VLOG(1) << "exiting early";
-        return x::errors::NIL;
+x::errors::Error Manager::close_streamer() {
+    std::unique_ptr<synnax::framer::Streamer> s;
+    {
+        std::lock_guard<std::mutex> lock{this->mu};
+        s = std::move(this->streamer);
     }
+    // The close waits for the Core to end the stream, so it runs unlocked.
+    return s->close();
+}
+
+x::errors::Error Manager::serve(const std::function<void()> &on_started) {
+    // The streamer opens before the task read, so the stream holds a task change or a
+    // command sent during the read or the boot of the factories instead of losing it.
     if (const auto err = this->open_streamer()) return err;
     // A nil error with no streamer means stop() won a race with the open.
     if (this->streamer == nullptr) return x::errors::NIL;
+    if (const auto err = this->configure_initial_tasks()) {
+        if (const auto close_err = this->close_streamer())
+            LOG(WARNING) << "failed to close the task streamer: " << close_err;
+        return err;
+    }
+    if (this->exit_early) {
+        VLOG(1) << "exiting early";
+        return this->close_streamer();
+    }
     if (this->boot_run == 0) this->boot_run = this->runs.load();
     // An earlier run may have failed to write statuses, and the Core marks the tasks
     // of a silent rack as stopped, which is false for the tasks that ran on.
@@ -273,9 +305,9 @@ x::errors::Error Manager::serve(const std::function<void()> &on_started) {
         // The stream stays open, so the frames after the drop still apply.
         if (this->missed) {
             this->missed = false;
-            LOG(WARNING) << "the Core dropped task changes because the Driver fell "
-                            "behind. Reading the tasks, control state, and rack name "
-                            "again.";
+            LOG(WARNING) << "the Driver missed task changes because it fell behind "
+                            "or because its access changed. Reading the tasks, "
+                            "control state, and rack name again.";
             // The bus filters local writes with the control mirror, so it holds them
             // while the mirror is read first. A failed read keeps the last mirror
             // and leaves the read to the monitor loop. A failed sync ends the run with
@@ -291,12 +323,7 @@ x::errors::Error Manager::serve(const std::function<void()> &on_started) {
             }
         }
     } while (true);
-    x::errors::Error c_err;
-    {
-        std::lock_guard<std::mutex> lock{this->mu};
-        c_err = this->streamer->close();
-        this->streamer = nullptr;
-    }
+    const auto c_err = this->close_streamer();
     // The rack starts the next run at once, so a sync that keeps failing would spin.
     if (sync_failed) {
         std::unique_lock lock{this->mu};
@@ -414,13 +441,14 @@ void Manager::process_task_cmd(const x::telem::Series &series) {
 
 void Manager::process_stop(const synnax::task::Command &cmd) {
     std::vector<synnax::task::Status> answers;
+    std::shared_ptr<Operation> cancelled;
+    bool answered = false;
     {
         std::lock_guard<std::mutex> lock(this->mu);
         const auto it = this->entries.find(cmd.task);
         if (it == this->entries.end()) return;
         const auto &entry = it->second;
         const auto &running = entry->op;
-        std::shared_ptr<Operation> cancelled;
         if (running != nullptr &&
             (running->cmd.type == synnax::task::START_CMD_TYPE || entry->booting) &&
             running->cancel(cmd))
@@ -455,17 +483,18 @@ void Manager::process_stop(const synnax::task::Command &cmd) {
             auto status = cancelled_start_status(cmd.task, name, hash);
             status.details.cmd = cmd.key;
             answers.push_back(std::move(status));
-        } else {
-            VLOG(1) << "queuing stop command for task " << cmd.task;
-            this->op_queue.push_back(
-                Op{Op::Type::COMMAND, cmd.task, {}, cmd, cancelled}
-            );
-            this->cv.notify_one();
+            answered = true;
         }
     }
-    // Written here and not by a worker, because every worker may be busy.
+    // Written here and not by a worker, because every worker may be busy. The stop
+    // queues after these writes, so it never answers before the starts that it removed.
     for (auto &status: answers)
         this->ctx->set_status(status);
+    if (answered) return;
+    VLOG(1) << "queuing stop command for task " << cmd.task;
+    std::lock_guard<std::mutex> lock(this->mu);
+    this->op_queue.push_back(Op{Op::Type::COMMAND, cmd.task, {}, cmd, cancelled});
+    this->cv.notify_one();
 }
 
 void Manager::process_start(const synnax::task::Command &cmd) {
@@ -518,19 +547,24 @@ void Manager::process_start(const synnax::task::Command &cmd) {
     this->cv.notify_one();
 }
 
+void Manager::cancel_starts() {
+    for (const auto &[_, entry]: this->entries)
+        if (entry->op != nullptr) entry->op->cancel("The Driver stopped");
+}
+
 void Manager::stop_all_tasks() {
     {
         std::lock_guard<std::mutex> lock(this->mu);
         this->op_queue.clear();
-        for (auto &[key, entry]: this->entries) {
-            if (!entry) continue;
-            if (entry->op != nullptr) entry->op->cancel("The Driver stopped");
+        this->cancel_starts();
+        for (const auto &[key, _]: this->entries)
             this->op_queue.push_back(Op{Op::Type::SHUTDOWN, key, {}, {}});
-        }
+        while (this->workers.size() < this->entries.size())
+            this->add_worker();
     }
     this->cv.notify_all();
-    const auto deadline = x::telem::TimeStamp::now() + this->shutdown_timeout;
-    while (x::telem::TimeStamp::now() < deadline) {
+    const auto deadline = x::telem::Timestamp::now() + this->shutdown_timeout;
+    while (x::telem::Timestamp::now() < deadline) {
         {
             std::lock_guard<std::mutex> lock(this->mu);
             if (this->op_queue.empty()) {
@@ -561,26 +595,29 @@ void Manager::process_task_delete(const x::telem::Series &series) {
 
 void Manager::start_workers() {
     this->breaker.start();
-    for (size_t i = 0; i < this->worker_count; i++) {
-        auto done = std::make_shared<std::atomic<bool>>(false);
-        this->workers.push_back(
-            {std::thread([this, done] {
-                 this->worker_loop();
-                 *done = true;
-             }),
-             done}
-        );
-    }
+    for (size_t i = 0; i < this->worker_count; i++)
+        this->add_worker();
     this->monitor_thread = std::thread([this] { this->monitor_loop(); });
+}
+
+void Manager::add_worker() {
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    this->workers.push_back(
+        {std::thread([this, done] {
+             this->worker_loop();
+             *done = true;
+         }),
+         done}
+    );
 }
 
 void Manager::stop_workers() {
     this->breaker.stop();
     this->cv.notify_all();
-    const auto deadline = x::telem::TimeStamp::now() + this->shutdown_timeout;
+    const auto deadline = x::telem::Timestamp::now() + this->shutdown_timeout;
     for (auto &w: this->workers) {
         if (!w.thread.joinable()) continue;
-        while (!w.done->load() && x::telem::TimeStamp::now() < deadline)
+        while (!w.done->load() && x::telem::Timestamp::now() < deadline)
             std::this_thread::sleep_for((50 * x::telem::MILLISECOND).chrono());
         if (w.done->load())
             w.thread.join();
@@ -600,13 +637,13 @@ void Manager::worker_loop() {
     const auto serving = [this] { return this->breaker.running(); };
     while (serving()) {
         std::unique_lock<std::mutex> lock(this->mu);
-        // Wait until there's work we can actually process - not just ops in the queue,
-        // but ops whose entries aren't currently being processed by another worker.
+        // Wait until an op can be claimed, or dropped because its entry is gone. A
+        // dropped op must not wait, since stop_all_tasks waits for an empty queue.
         this->cv.wait(lock, [this, &serving] {
             if (!serving()) return true;
             for (const auto &op: this->op_queue) {
                 const auto it = this->entries.find(op.task_key);
-                if (it != this->entries.end() && !it->second->processing.load())
+                if (it == this->entries.end() || !it->second->processing.load())
                     return true;
             }
             return false;
@@ -645,6 +682,9 @@ void Manager::worker_loop() {
                 this->op_timeout
             );
         }
+        // An op that stop did not see in progress loses its Core calls too.
+        if (this->exit_early && op.type != Op::Type::SHUTDOWN)
+            entry->op->cancel("The Driver stopped");
         entry->booting = op.type == Op::Type::DEPLOY && !op.task.key.is_nil();
         const auto operation = entry->op;
         lock.unlock();
@@ -665,8 +705,14 @@ void Manager::worker_loop() {
         entry->op = nullptr;
         entry->booting = false;
         entry->processing = false;
+        // A move or delete handled while the worker held the entry kept it.
+        const bool queued = std::ranges::any_of(this->op_queue, [&](const Op &o) {
+            return o.task_key == op.task_key;
+        });
+        const bool removed = !queued && this->remove(op.task_key);
         lock.unlock();
         this->cv.notify_all();
+        if (removed) this->statuses->drop(op.task_key);
     }
 }
 
@@ -697,7 +743,7 @@ void Manager::monitor_loop() {
                 if (entry->row.rack == this->rack.key) running.push_back(entry->op);
             }
         }
-        const auto now = x::telem::TimeStamp::now();
+        const auto now = x::telem::Timestamp::now();
         for (const auto &operation: running)
             operation->check(now);
     }
@@ -732,7 +778,8 @@ void Manager::execute_op(
                         std::lock_guard entry_lock{entry->mu};
                         ours = entry->row.rack == this->rack.key;
                     }
-                    if (ours && !err.matches(x::errors::NOT_FOUND)) {
+                    if (ours && !err.matches(x::errors::NOT_FOUND) &&
+                        !cut_by_stop(err, operation)) {
                         synnax::task::Status status;
                         status.owner = synnax::task::resource_id(op.task_key);
                         status.name = operation.task_info().first;
@@ -981,7 +1028,7 @@ void Manager::replace_interrupted_status(
                          tsk.status->message == STOPPED_RESPONDING_MESSAGE;
     if (!loading && !running) return;
     auto status = *tsk.status;
-    status.time = x::telem::TimeStamp::now();
+    status.time = x::telem::Timestamp::now();
     status.details.running = false;
     status.details.config_hash = deployed_hash;
     const std::string cause = this->boot_run == 0 || this->runs == this->boot_run
@@ -1036,12 +1083,39 @@ std::pair<std::unique_ptr<Task>, bool> Manager::configure(
     };
     for (int attempt = 1;; attempt++) {
         LOG(INFO) << "configuring task " << tsk;
-        auto [built, handled] = this->factory->configure_task(
-            this->ctx,
-            tsk,
-            cmd_key,
-            operation.token()
-        );
+        std::unique_ptr<Task> built;
+        bool handled = false;
+        try {
+            std::tie(built, handled) = this->factory->configure_task(
+                this->ctx,
+                tsk,
+                cmd_key,
+                operation.token()
+            );
+        } catch (const std::exception &e) {
+            LOG(ERROR) << "failed to configure task " << tsk << ": " << e.what();
+            const std::string
+                description = "The Driver could not configure the task: " +
+                              std::string(e.what()) + ". Check the task configuration.";
+            // A throw recurs on each boot deploy, so it needs a status even with no
+            // command to answer.
+            if (op.cmd.key.empty()) {
+                synnax::task::Status status;
+                status.owner = synnax::task::resource_id(tsk.key);
+                status.name = tsk.name;
+                status.variant = synnax::status::VARIANT_ERROR;
+                status.message = "Failed to configure task";
+                status.description = description;
+                status.details.running = false;
+                this->ctx->set_status(status);
+            } else
+                fail(
+                    synnax::status::VARIANT_ERROR,
+                    "Failed to configure task",
+                    description
+                );
+            return {nullptr, true};
+        }
         if (built == nullptr) return {nullptr, handled};
         // Read on every rack, since the rack client finds no task moved off its rack.
         auto [stored, err] = this->ctx->client->tasks.retrieve(tsk.key);
@@ -1049,7 +1123,8 @@ std::pair<std::unique_ptr<Task>, bool> Manager::configure(
             return {std::move(built), true};
         built->stop(true);
         // A REMOVE op follows the delete of the task.
-        if (err.matches(x::errors::NOT_FOUND)) return {nullptr, true};
+        if (err.matches(x::errors::NOT_FOUND) || cut_by_stop(err, operation))
+            return {nullptr, true};
         if (err) {
             LOG(WARNING) << "failed to check the config hash of task " << tsk << ": "
                          << err;
@@ -1142,7 +1217,7 @@ void Manager::refuse_command(const synnax::task::Key &key, Operation &operation)
         status.description = "The task did not start on this Driver. Deploy the task "
                              "again, then retry.";
     }
-    status.time = x::telem::TimeStamp::now();
+    status.time = x::telem::Timestamp::now();
     status.details.running = false;
     operation.answer(status);
 }

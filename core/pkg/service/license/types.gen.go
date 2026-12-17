@@ -73,7 +73,7 @@ type License struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l License) Validate() error {
-	v := validate.New("License")
+	v := validate.New()
 	v.Ternaryf("edition", !l.Edition.IsValid(), "invalid edition: %v", l.Edition)
 	return v.Error()
 }
@@ -120,7 +120,7 @@ type Info struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i Info) Validate() error {
-	v := validate.New("Info")
+	v := validate.New()
 	v.Ternaryf("state", !i.State.IsValid(), "invalid state: %v", i.State)
 	if i.License != nil {
 		v.Exec(func() error { return validate.PathedError(i.License.Validate(), "license") })

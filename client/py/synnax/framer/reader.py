@@ -32,6 +32,7 @@ _TRUNCATED = "The Core cut the read short before it finished."
 
 class _Request(BaseModel):
     keys: list[channel.Key]
+    untimed_keys: list[channel.Key] = []
     time_ranges: list[TimeRange]
     reduction: Reduction | None = None
     timestamps_included: bool = False
@@ -58,6 +59,7 @@ class Reader:
         *,
         reduction: Reduction | None = None,
         timestamps_included: bool = False,
+        untimed: bool = False,
     ) -> Frame:
         """Reads every sample the given channels hold within tr.
 
@@ -69,6 +71,8 @@ class Reader:
             keeping every sample.
         :param timestamps_included: also reads the index channels of the channels
             that channels leaves out.
+        :param untimed: reads the samples with no time, as a caller that returns one
+            bare series needs them.
         :returns: the samples as a frame.
         """
         adapter = ReadFrameAdapter(
@@ -78,7 +82,10 @@ class Reader:
         )
         adapter.update(channels)
         req = _Request(
-            keys=adapter.keys, time_ranges=_time_ranges(tr), reduction=reduction
+            keys=adapter.keys,
+            untimed_keys=adapter.keys if untimed else [],
+            time_ranges=_time_ranges(tr),
+            reduction=reduction,
         )
         frame = Frame()
         with self._file.stream(_ENDPOINT, req, accept=_FRAME_CONTENT_TYPE) as body:
@@ -97,9 +104,14 @@ class Reader:
     ) -> None:
         """Reads every sample the given channels hold within tr into a CSV file.
 
-        The Core writes the CSV. Channels are grouped by the index channel that
-        timestamps them, and each group contributes its index column followed by one
-        column per channel. Channels with no index are excluded.
+        The Core writes the CSV. The header names a ``time`` column, then each channel.
+        An index channel has no column of its own: its timestamps are in the ``time``
+        column. Each row holds one timestamp, and a cell is empty where its channel has
+        no sample at that timestamp. A channel with no index makes the read fail. A
+        channel name or a string, JSON, or bytes cell that a spreadsheet would run as a
+        formula, such as ``=x`` or ``-flow``, has a ``'`` in front of it that the caller
+        must remove. A cell that starts with ``'`` gets one more ``'`` when formula text
+        follows its ``'`` characters.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The CSV has one header, then the rows of every range in time order.
@@ -120,9 +132,11 @@ class Reader:
     ) -> None:
         """Reads every sample the given channels hold within tr into an NI TDMS file.
 
-        The Core writes the file. Channels are grouped by the index channel that
-        timestamps them, and each group holds its index channel followed by its other
-        channels. Channels with no index are excluded.
+        The Core writes the file. The ``time`` group holds a ``time`` channel with one
+        timestamp per row, then the float channels, which hold NaN where they have no
+        sample. An index channel has no channel of its own: its timestamps are in the
+        ``time`` channel. Every other channel gets a group of its own with its
+        timestamps. A channel with no index makes the read fail.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The file holds the samples of every range in time order.

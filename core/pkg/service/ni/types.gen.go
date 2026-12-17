@@ -292,16 +292,16 @@ type CJCVariant = versions.CJCVariant
 type CJCType = versions.CJCType
 
 const (
-	// BuiltInCJCType reads the reference temperature from the device's own sensor.
-	BuiltInCJCType CJCType = versions.BuiltInCJCType
+	// BuiltinCJCType reads the reference temperature from the device's own sensor.
+	BuiltinCJCType CJCType = versions.BuiltinCJCType
 	// ConstValCJCType uses a fixed reference temperature.
 	ConstValCJCType CJCType = versions.ConstValCJCType
 	// ChanCJCType reads the reference temperature from another channel.
 	ChanCJCType CJCType = versions.ChanCJCType
 )
 
-// BuiltInCJC reads the reference temperature from the device's own sensor.
-type BuiltInCJC = versions.BuiltInCJC
+// BuiltinCJC reads the reference temperature from the device's own sensor.
+type BuiltinCJC = versions.BuiltinCJC
 
 // ConstValCJC uses a fixed reference temperature.
 type ConstValCJC = versions.ConstValCJC
@@ -502,11 +502,11 @@ type AIFreqVoltageChannel = versions.AIFreqVoltageChannel
 // calibration.
 type AIPressureBridgePolynomialChannel = versions.AIPressureBridgePolynomialChannel
 
-// AIThermistorIexChannel reads temperature from a current-excited thermistor.
-type AIThermistorIexChannel = versions.AIThermistorIexChannel
+// AIThermistorIExChannel reads temperature from a current-excited thermistor.
+type AIThermistorIExChannel = versions.AIThermistorIExChannel
 
-// AIThermistorVexChannel reads temperature from a voltage-excited thermistor.
-type AIThermistorVexChannel = versions.AIThermistorVexChannel
+// AIThermistorVExChannel reads temperature from a voltage-excited thermistor.
+type AIThermistorVExChannel = versions.AIThermistorVExChannel
 
 // AITorqueBridgePolynomialChannel reads torque from a bridge with polynomial
 // calibration.
@@ -604,8 +604,8 @@ const (
 type CIAngularVelocityUnits = versions.CIAngularVelocityUnits
 
 const (
-	// CIAngularVelocityUnitsRpm is revolutions per minute.
-	CIAngularVelocityUnitsRpm CIAngularVelocityUnits = versions.CIAngularVelocityUnitsRpm
+	// CIAngularVelocityUnitsRPM is revolutions per minute.
+	CIAngularVelocityUnitsRPM CIAngularVelocityUnits = versions.CIAngularVelocityUnitsRPM
 	// CIAngularVelocityUnitsRadiansPerSecond is radians per second.
 	CIAngularVelocityUnitsRadiansPerSecond CIAngularVelocityUnits = versions.CIAngularVelocityUnitsRadiansPerSecond
 	// CIAngularVelocityUnitsDegreesPerSecond is degrees per second.

@@ -32,7 +32,7 @@ export const MatchInput = ({
   onChange,
   within = Telem.DEFAULT_THRESHOLD,
 }: MatchInputProps): ReactElement => (
-  <Flex.Box x align="center" gap="medium" wrap>
+  <Flex.Box x align="center" gap="small" wrap>
     <Select.Buttons
       value={value.type}
       onChange={(type: schematic.symbol.MatcherType) =>

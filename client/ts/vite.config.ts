@@ -9,11 +9,10 @@
 
 /// <reference types="vitest/config" />
 
-import { isProd, lib, testCore } from "@synnaxlabs/vite-plugin";
+import { lib, testCore } from "@synnaxlabs/vite-plugin";
 import { playwright } from "@vitest/browser-playwright";
 import { globSync } from "node:fs";
-import path from "path";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig } from "vite";
 import type { TestProjectInlineConfiguration } from "vitest/config";
 
 import packageJSON from "./package.json" with { type: "json" };
@@ -31,16 +30,26 @@ const NODE_SPECS = [
   "src/framer/streamer.spec.ts",
   "src/transport/transport.spec.ts",
   // Reach the Core through a TCP proxy.
+  "src/channel/builtinLine.spec.ts",
+  "src/channel/builtins.spec.ts",
   "src/channel/channel.spec.ts",
   "src/connection/downtime.spec.ts",
+  "src/schematic/lateFrames.spec.ts",
   "src/task/task.spec.ts",
+  "src/testutil/client.spec.ts",
   "src/transport/keepAlive.spec.ts",
   // Listen for unhandled rejections on `process`.
   "src/framer/cache/streamer/streamer.spec.ts",
   // Read the filter vectors from the file system.
   "src/**/where.spec.ts",
+  // Reads the frame codec vectors from the file system.
+  "src/framer/codec/codec.spec.ts",
   // Reads the orphan vectors from the file system.
   "src/schematic/orphans.spec.ts",
+  // Reads the path vectors from the file system.
+  "src/channel/paths.vectors.spec.ts",
+  // Finds a closed port with a TCP server.
+  "src/impact/unreachable.spec.ts",
 ];
 
 // A stale entry would let a browser run a Node spec.
@@ -73,47 +82,9 @@ const browserProject = (
   },
 });
 
-// Browsers with no bundler have no `process`, so the browser entry must not read it.
-const noProcess = (): Plugin => ({
-  name: "no-process",
-  generateBundle(_, bundle) {
-    for (const chunk of Object.values(bundle))
-      if (
-        chunk.type === "chunk" &&
-        chunk.name !== "testutil" &&
-        /(?<![.\w$])process(\??\.[\w$]|\[)/.test(chunk.code)
-      )
-        this.error(`${chunk.fileName} reads process`);
-  },
-});
-
 export default defineConfig({
-  define: {
-    __VERSION__: JSON.stringify(packageJSON.version),
-    // The bundled Immer reads this at load, and browsers with no bundler have no
-    // `process`.
-    "process.env.NODE_ENV": JSON.stringify(isProd() ? "production" : "development"),
-  },
-  plugins: [lib({ name: "client" }), noProcess()],
-  build: {
-    lib: {
-      entry: {
-        index: path.resolve(".", "src/index.ts"),
-        testutil: path.resolve(".", "src/testutil/index.ts"),
-      },
-    },
-    rolldownOptions: {
-      external: [
-        /^zod(\/|$)/,
-        "vitest",
-        /^@vitest\//,
-        /^node:/,
-        "@synnaxlabs/alamos",
-        "@synnaxlabs/freighter",
-        "@synnaxlabs/x",
-      ],
-    },
-  },
+  define: { __VERSION__: JSON.stringify(packageJSON.version) },
+  plugins: [lib({ name: "client", transpiled: true })],
   test: {
     globals: true,
     provide: testCore(),

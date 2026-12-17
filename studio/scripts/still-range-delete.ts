@@ -26,7 +26,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     name: RANGE,
     timeRange: new TimeRange(now.sub(TimeSpan.hours(1)), now.add(TimeSpan.hours(1))),
   });
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.openToolbar(session, "range");
   await page.getByRole("button", { name: "Open range explorer", exact: true }).click();
   // The range runs, so the toolbar lists it too.
@@ -39,7 +39,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.contextMenu(session, item, "Delete");
   session.endZoom();
   await session.waitFor(page.locator(capture.MODAL).first());
-  await session.moveTo({ x: 26, y: 600 });
+  await session.moveTo(capture.NAV_PARK);
   await session.settleWall(800);
   await session.settle(1000);
   await session.still("window");

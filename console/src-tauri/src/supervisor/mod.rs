@@ -10,6 +10,7 @@
 //! Supervises the embedded Core: starts it, reports when it is ready, restarts it after
 //! a crash or a hang, and stops it on request.
 
+mod cause;
 pub mod commands;
 mod diagnostics;
 mod launch;
@@ -159,6 +160,9 @@ pub struct Exit {
     pub uptime_seconds: u64,
     /// The exit code of a process that exited on its own.
     pub exit_code: Option<i32>,
+    /// The stack of the goroutine that panicked, from the panic site out. Empty when
+    /// the Core did not panic.
+    pub frames: Vec<cause::Frame>,
 }
 
 /// What the Cores of one launch have done so far.
@@ -329,6 +333,7 @@ enum Outcome {
         reason: Reason,
         message: String,
         code: Option<i32>,
+        frames: Vec<cause::Frame>,
     },
     /// The Core exited because another process holds the data directory.
     Locked,
@@ -394,6 +399,7 @@ impl Task {
                             message: message.clone(),
                             uptime_seconds: 0,
                             exit_code: Some(LOCKED_CODE),
+                            frames: Vec::new(),
                         });
                         self.give_up(Reason::Locked, message);
                     }
@@ -506,6 +512,7 @@ impl Task {
             reason,
             message,
             code,
+            frames,
         } = &outcome
         {
             self.record_exit(Exit {
@@ -513,6 +520,7 @@ impl Task {
                 message: message.clone(),
                 uptime_seconds: uptime.as_secs(),
                 exit_code: *code,
+                frames: frames.clone(),
             });
         }
         self.history.send_modify(|h| h.ready_at = None);
@@ -525,6 +533,7 @@ impl Task {
             reason,
             message,
             code,
+            frames: Vec::new(),
         };
         let cfg = self.cfg.clone();
         let sweep = move || {
@@ -573,11 +582,20 @@ impl Task {
                         Ok(status) => {
                             // A signal, such as from the OOM killer, ends the Core before
                             // it writes its error.
-                            let message = status
-                                .code()
-                                .and_then(|_| self.exit_error())
-                                .unwrap_or_else(|| format!("exited with {status}"));
-                            exited(Reason::Crashed, message, status.code())
+                            match status.code().and_then(|_| self.exit_cause()) {
+                                Some(cause) => Outcome::Exited {
+                                    uptime: started.elapsed(),
+                                    reason: Reason::Crashed,
+                                    message: cause.message,
+                                    code: status.code(),
+                                    frames: cause.frames,
+                                },
+                                None => exited(
+                                    Reason::Crashed,
+                                    format!("exited with {status}"),
+                                    status.code(),
+                                ),
+                            }
                         }
                         Err(err) => exited(
                             Reason::Crashed,
@@ -707,16 +725,10 @@ impl Task {
         Ok(std::fs::File::create(path)?.into())
     }
 
-    /// Returns the error that ended the Core: the first line of a Go panic, or else the
-    /// last line of its stderr, which the Core writes as it exits. Libraries log to
-    /// stderr too, so the first line can be older. It returns None for an empty stderr.
-    fn exit_error(&self) -> Option<String> {
+    /// Reads what ended the Core from its stderr. It returns None for an empty stderr.
+    fn exit_cause(&self) -> Option<cause::Cause> {
         let text = std::fs::read_to_string(self.cfg.log_dir.join(STDERR_FILE)).ok()?;
-        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
-        let panic = lines
-            .clone()
-            .find(|l| l.starts_with("panic: ") || l.starts_with("fatal error: "));
-        panic.or_else(|| lines.next_back()).map(str::to_string)
+        cause::read(&text)
     }
 
     /// Asks the Core to stop and kills it when it outlives the stop timeout.
@@ -843,6 +855,7 @@ echo "grpc: an earlier log line" >&2
 echo "panic: boom" >&2
 echo "" >&2
 echo "goroutine 1 [running]:" >&2
+printf 'main.main()\n\t/src/main.go:7 +0x1c\n' >&2
 exit 2
 "#;
 
@@ -1087,6 +1100,20 @@ while true; do sleep 1; done
     #[tokio::test]
     async fn reports_the_first_line_of_a_panic() {
         assert_eq!(failure_message(PANICKING).await, "panic: boom");
+    }
+
+    #[tokio::test]
+    async fn records_the_stack_of_a_panic() {
+        let f = Fixture::new(PANICKING, always(false));
+        let sup = Supervisor::open(f.cfg.clone()).unwrap();
+        wait_for(&sup, |s| matches!(s, Status::Failed { .. })).await;
+        let frames = sup.history().last_exit.unwrap().frames;
+        let main = cause::Frame {
+            function: "main.main".to_string(),
+            file: "/src/main.go".to_string(),
+            line: 7,
+        };
+        assert_eq!(frames, vec![main]);
     }
 
     #[tokio::test]

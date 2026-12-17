@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"go.uber.org/zap"
 )
 
@@ -47,10 +48,8 @@ FailureReason: %s,
 }
 
 type (
-	RoutineState uint8
-	panicPolicy  uint8
-	// contextPolicy is a private enum to keep enabling us to use the CancelOnExit()
-	// and CancelOnFail() options pattern.
+	RoutineState  uint8
+	panicPolicy   uint8
 	contextPolicy uint8
 )
 
@@ -73,14 +72,12 @@ const (
 )
 
 const (
-	// cancelOnExit defines if the routine should cancel the context upon exiting.
 	cancelOnExit contextPolicy = iota + 1
-	// cancelOnFail defines if the routine should cancel the context upon exiting.
 	cancelOnFail
 )
 
-// Defer attaches the provided function f to the routine. The function will be
-// executed on routine exit in LIFO style.
+// Defer attaches the provided function f to the routine. The function will be executed
+// on routine exit in LIFO style.
 func Defer(f func(), opts ...RoutineOption) RoutineOption {
 	o := newRoutineOptions(opts)
 	return func(r *routineOptions) {
@@ -91,9 +88,9 @@ func Defer(f func(), opts ...RoutineOption) RoutineOption {
 	}
 }
 
-// DeferErr attaches the provided function f to the routine. The function will
-// be executed on routine exit in LIFO style. If the function returns a non-nil
-// error, the routine will fail.
+// DeferErr attaches the provided function f to the routine. The function will be
+// executed on routine exit in LIFO style. If the function returns a non-nil error, the
+// routine will fail.
 func DeferErr(f func() error, opts ...RoutineOption) RoutineOption {
 	o := newRoutineOptions(opts)
 	return func(r *routineOptions) {
@@ -121,8 +118,8 @@ type deferral struct {
 }
 
 // RecoverWithErrOnPanic instructs the goroutine to recover if it panics, and fail with
-// the panic as an error.
-// Setting RecoverWithErrOnPanic will override a previously set panic policy.
+// the panic as an error. Setting RecoverWithErrOnPanic will override a previously set
+// panic policy.
 func RecoverWithErrOnPanic() RoutineOption {
 	return func(r *routineOptions) {
 		r.panicPolicy = recoverErr
@@ -130,8 +127,8 @@ func RecoverWithErrOnPanic() RoutineOption {
 }
 
 // RecoverWithoutErrOnPanic instructs the goroutine to recover if it panics, and exit
-// without error.
-// Setting RecoverWithoutErrOnPanic will override a previously set panic policy.
+// without error. Setting RecoverWithoutErrOnPanic will override a previously set panic
+// policy.
 func RecoverWithoutErrOnPanic() RoutineOption {
 	return func(r *routineOptions) {
 		r.panicPolicy = recoverNoErr
@@ -144,11 +141,10 @@ func WithBaseRetryInterval(interval time.Duration) RoutineOption {
 	return func(r *routineOptions) { r.breakerCfg.BaseInterval = interval }
 }
 
-// WithRetryOnPanic attempts to recover from a panicking goroutine and restarts it.
-// If an argument is passed into it, it retries for the specified amount of time and
-// exits with an error if it panics on its last attempt.
-// If at any retry the goroutine exits with or without error, the goroutine exits and
-// no longer attempts to restart.
+// WithRetryOnPanic attempts to recover from a panicking goroutine and restarts it. If
+// an argument is passed into it, it retries at most that many times and exits with an
+// error if it panics on its last attempt. If at any retry the goroutine exits with or
+// without error, the goroutine exits and no longer attempts to restart.
 func WithRetryOnPanic(maxRetries ...int) RoutineOption {
 	return func(r *routineOptions) {
 		if len(maxRetries) == 0 {
@@ -161,9 +157,7 @@ func WithRetryOnPanic(maxRetries ...int) RoutineOption {
 	}
 }
 
-// CancelOnFail instructs the goroutine to cancel upon failing (error)
-// If CancelOnFail or CancelOnExit is already called, this overrides the previous
-// configuration.
+// CancelOnFail instructs the goroutine to cancel upon failing (error).
 func CancelOnFail() RoutineOption {
 	return func(r *routineOptions) {
 		r.contextPolicy = cancelOnFail
@@ -171,18 +165,15 @@ func CancelOnFail() RoutineOption {
 }
 
 type routineOptions struct {
-	// key is a unique identifier for the routine. signal will panic if more
-	// than one routine is started with the same key. If no key is provided
-	// signal will automatically generate a unique key.
+	// key is a unique identifier for the routine. If no key is provided signal will
+	// automatically generate a unique key.
 	key string
 	// deferrals is a list of functions to be called on routine exit in reverse
 	// order.
 	deferrals []deferral
-	// contextPolicy defines if the routine should cancel the context after
-	// exiting.
+	// contextPolicy defines if the routine should cancel the context after exiting.
 	contextPolicy contextPolicy
-	// panicPolicy defines what the routine should do if it panics.
-	panicPolicy panicPolicy
+	panicPolicy   panicPolicy
 	// useBreaker determines whether a breaker is used in this routine to attempt to
 	// restart on panic.
 	useBreaker bool
@@ -193,17 +184,14 @@ type routineOptions struct {
 }
 
 type routine struct {
-	// span traces the goroutine's execution.
-	span alamos.Span
-	ctx  *core
-	L    *alamos.Logger
-	// state represents the current state of the routine
+	span  alamos.Span
+	ctx   *core
+	L     *alamos.Logger
 	state struct {
 		// err is the error that cause the routine to exit.
 		err   error
 		state RoutineState
 	}
-	// breaker is the circuit breaker used in the goroutine
 	breaker breaker.Breaker
 	routineOptions
 }
@@ -307,6 +295,7 @@ func (r *routine) maybeRecover(panicReason any) error {
 	}
 	r.ctx.L.Error("routine panicked", zapFields...)
 	r.ctx.L.Debugf(routineFailedFormat, r.key, panicReason, r.ctx.routineDiagnostics())
+	fault.Guard{}.Check(panicReason)
 
 	switch r.panicPolicy {
 	case propagatePanic:
@@ -328,7 +317,7 @@ func (r *routine) maybeRecover(panicReason any) error {
 	default:
 		msg := fmt.Sprintf("unknown panic policy %v", r.panicPolicy)
 		r.ctx.L.DPanic(msg)
-		return errors.Newf(msg)
+		return errors.New(msg)
 	}
 }
 
@@ -385,6 +374,9 @@ func (r *routine) goRun(f func(context.Context) error) {
 				if !recovered || !r.useBreaker || !r.breaker.Wait(ctx) {
 					break
 				}
+				r.ctx.mu.Lock()
+				r.state.state = RoutineStateRunning
+				r.ctx.mu.Unlock()
 			}
 			// When a breaker-managed routine exits its retry loop and the context is
 			// cancelled, always report the context error. This ensures deterministic

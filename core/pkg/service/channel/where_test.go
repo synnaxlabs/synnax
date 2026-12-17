@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"context"
 	"encoding/json/v2"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -36,8 +37,8 @@ type record struct {
 	IsIndex     bool           `json:"is_index"`
 	Index       channel.Key    `json:"index"`
 	Virtual     bool           `json:"virtual"`
-	Internal    bool           `json:"internal"`
-	Expression  string         `json:"expression"`
+	Builtin     bool           `json:"builtin"`
+	Calculated  bool           `json:"calculated"`
 }
 
 var _ = Describe("Where", Ordered, func() {
@@ -54,8 +55,15 @@ var _ = Describe("Where", Ordered, func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
+		var outputs channel.Keys
+		cfg.Outputs = func(context.Context, gorp.Snapshot) (channel.Keys, error) {
+			return outputs, nil
+		}
 		chs := make([]channel.Channel, 0, len(v.Records))
 		for alias, r := range v.Records {
+			if r.Calculated {
+				outputs = append(outputs, r.Key)
+			}
 			byName[r.Name] = alias
 			chs = append(chs, channel.Channel{
 				Name:        r.Name,
@@ -65,17 +73,28 @@ var _ = Describe("Where", Ordered, func() {
 				LocalKey:    r.Key.LocalKey(),
 				LocalIndex:  r.Index.LocalKey(),
 				Virtual:     r.Virtual,
-				Internal:    r.Internal,
-				Expression:  r.Expression,
 			})
 		}
 		// The writer assigns its own keys, so the records go straight to the table
 		// before the service opens it and indexes them.
-		Expect(gorp.NewCreate[channel.Key, channel.Channel]().
-			Entries(&chs).
-			Exec(ctx, cfg.DB)).To(Succeed())
+		createStored(ctx, cfg.DB, chs...)
 		chSvc = MustOpen(channel.OpenService(ctx, cfg))
 		chDB = cfg.DB
+		// The built-in records are the channels that Declare adopts by name.
+		for _, r := range v.Records {
+			if !r.Builtin {
+				continue
+			}
+			ch := channel.Channel{
+				Name:     r.Name,
+				DataType: r.DataType,
+				Virtual:  r.Virtual,
+			}
+			Expect(chDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return chSvc.NewWriter(tx).Declare(ctx, &ch)
+			})).To(Succeed())
+			Expect(ch.Key()).To(Equal(r.Key))
+		}
 	})
 
 	DescribeTable(
@@ -92,9 +111,7 @@ var _ = Describe("Where", Ordered, func() {
 				return byName[ch.Name]
 			})).To(ConsistOf(c.Expected))
 		},
-		lo.Map(v.Cases, func(c vectors.Case[channel.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+		v.Entries(),
 	)
 
 	It("Should return a path error for an invalid regex", func() {

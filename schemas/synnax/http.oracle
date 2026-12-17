@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
+import "schemas/synnax/http_server"
 import "schemas/synnax/icd"
 import "schemas/synnax/task"
+import "schemas/x/http"
 import "schemas/x/payload"
 import "schemas/x/telem"
 
@@ -18,62 +19,6 @@ import "schemas/x/telem"
 @go output  "core/pkg/service/http"
 @py output  "client/py/synnax/http"
 @ts output  "client/ts/src/http"
-
-Method enum {
-    get     = "GET" {
-        @doc value "reads a resource."
-    }
-    head    = "HEAD" {
-        @doc value "reads the headers of a resource, with no body."
-    }
-    post    = "POST" {
-        @doc value "submits data to a resource."
-    }
-    put     = "PUT" {
-        @doc value "replaces a resource."
-    }
-    delete  = "DELETE" {
-        @doc value "removes a resource."
-    }
-    patch   = "PATCH" {
-        @doc value "changes part of a resource."
-    }
-    options = "OPTIONS" {
-        @doc value "asks which communication options a resource supports."
-    }
-    trace   = "TRACE" {
-        @doc value "asks the server to echo the request it receives."
-    }
-    connect = "CONNECT" {
-        @doc value "opens a tunnel to the server."
-    }
-
-    @doc value "is the HTTP method used when requesting an endpoint."
-}
-
-Header struct {
-    name  string = "" {
-        @doc value "is the header name, unique within a request."
-    }
-    value string = "" {
-        @doc value "is the header value."
-    }
-
-    @doc value  "is a single HTTP header sent with a request."
-    @go marshal
-}
-
-QueryParam struct {
-    parameter string = "" {
-        @doc value "is the parameter name, unique within a request."
-    }
-    value     string = "" {
-        @doc value "is the parameter value."
-    }
-
-    @doc value  "is a single URL query parameter sent with a request."
-    @go marshal
-}
 
 ReadField struct {
     key         string = create {
@@ -99,11 +44,9 @@ ReadField struct {
         """
     }
     channel     channel.Key = 0 {
-        @doc value     "is the Synnax channel the extracted value is written to."
-        @ref kind      use
-        @ref on_delete restrict
+        @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value "is the JSON Pointer to the value within the response body."
     }
     data_type   telem.DataType = "float64" {
@@ -135,16 +78,16 @@ ReadEndpoint struct {
     disabled     bool = false {
         @doc value "is true when the endpoint is excluded from the task."
     }
-    method       Method = get {
+    method       http.Method = get {
         @doc value "is the HTTP method used to poll the endpoint."
     }
-    path         string = "" {
+    path         http.Path = "" {
         @doc value "is the URL path appended to the device's base URL."
     }
-    headers      Header[]          {
+    headers      http.Header[]     {
         @doc value "contains additional headers merged into the request."
     }
-    query_params QueryParam[]      {
+    query_params http.QueryParam[] {
         @doc value "contains query parameters appended to the request URL."
     }
     body         string = "" {
@@ -167,27 +110,12 @@ ReadEndpoint struct {
 }
 
 ReadConfig struct extends task.PersistConfig {
-    device           device.Key = "" {
-        @doc value     "is the key of the HTTP server device to poll."
+    device           http_server.Key? {
+        @doc value     "is the key of the HTTP server the task polls, if any."
         @ref kind      use
         @ref on_delete restrict
     }
-    rate             telem.Rate = 1 {
-        @doc value   "is the polling rate applied to all endpoints, in Hertz."
-        @ts type     "number"
-        @validate gt 0
-    }
-    endpoints        ReadEndpoint[] {
-        @doc value "contains the endpoints to poll."
-    }
-    nan_fill_enabled bool = false {
-        @doc value """
-            is true when a float field that is missing or fails to convert is written as
-            NaN. When false, the task skips every field that shares the endpoint and
-            index channel with it.
-        """
-    }
-    inline           InlineRead?    {
+    inline           InlineRead?      {
         @cpp omit
         @doc value  """
             holds the fields of each endpoint of a config from before ICDs. A write
@@ -196,6 +124,20 @@ ReadConfig struct extends task.PersistConfig {
         @go marshal omit
         @py omit
         @ts omit
+    }
+    rate             telem.Rate = 1Hz {
+        @doc value "is the polling rate applied to all endpoints, in Hertz."
+        @ts type   "number"
+    }
+    endpoints        ReadEndpoint[]   {
+        @doc value "contains the endpoints to poll."
+    }
+    nan_fill_enabled bool = false {
+        @doc value """
+            is true when a float field that is missing or fails to convert is written as
+            NaN. When false, the task skips every field that shares the endpoint and
+            index channel with it.
+        """
     }
 
     @doc value           """
@@ -211,7 +153,7 @@ ReadConfig struct extends task.PersistConfig {
 }
 
 ChannelField struct {
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer where the channel value is placed in the body. An empty
             pointer sends the bare value as the entire body, in which case the endpoint
@@ -222,9 +164,7 @@ ChannelField struct {
         @doc value "is the JSON type the channel value is serialized as."
     }
     channel     channel.Key = 0 {
-        @doc value     "is the Synnax command channel that triggers the request."
-        @ref kind      use
-        @ref on_delete restrict
+        @doc value "is the Synnax command channel that triggers the request."
     }
     name        string = "" {
         @doc value "is the human-readable name of the command channel."
@@ -258,7 +198,7 @@ BaseWriteField struct {
         @doc value "uniquely identifies the field within the endpoint."
         @key
     }
-    pointer string = "" {
+    pointer payload.Pointer = "" {
         @doc value "is the JSON Pointer where the value is placed in the body."
     }
 
@@ -311,16 +251,16 @@ WriteEndpoint struct {
     disabled     bool = false {
         @doc value "is true when the endpoint is excluded from the task."
     }
-    method       Method = post {
+    method       http.Method = post {
         @doc value "is the HTTP method used to send the request."
     }
-    path         string = "" {
+    path         http.Path = "" {
         @doc value "is the URL path appended to the device's base URL."
     }
-    headers      Header[]          {
+    headers      http.Header[]     {
         @doc value "contains additional headers merged into the request."
     }
-    query_params QueryParam[]      {
+    query_params http.QueryParam[] {
         @doc value "contains query parameters appended to the request URL."
     }
     icd          icd.Key?          {
@@ -343,15 +283,12 @@ WriteEndpoint struct {
 }
 
 WriteConfig struct extends task.StartConfig {
-    device    device.Key = "" {
-        @doc value     "is the key of the HTTP server device to write to."
+    device    http_server.Key? {
+        @doc value     "is the key of the HTTP server the task writes to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
-    endpoints WriteEndpoint[] {
-        @doc value "contains the endpoints to write to."
-    }
-    inline    InlineWrite?    {
+    inline    InlineWrite?     {
         @cpp omit
         @doc value  """
             holds the body of each endpoint of a config from before ICDs. A write moves
@@ -360,6 +297,9 @@ WriteConfig struct extends task.StartConfig {
         @go marshal omit
         @py omit
         @ts omit
+    }
+    endpoints WriteEndpoint[]  {
+        @doc value "contains the endpoints to write to."
     }
 
     @doc value           """

@@ -46,6 +46,14 @@ var _ = Describe("TimeRange", func() {
 				time.Date(2024, 3, 15, 10, 30, 45, 0, time.UTC),
 				time.Date(2024, 3, 15, 10, 30, 45, 500e6, time.UTC),
 				"2024-03-15T10:30:45Z - .500 (500ms)"),
+			Entry("milliseconds with microseconds and nanoseconds",
+				time.Date(2024, 3, 15, 10, 30, 45, 123456000, time.UTC),
+				time.Date(2024, 3, 15, 10, 30, 47, 987654322, time.UTC),
+				"2024-03-15T10:30:45.123456Z - :47.987654322 (2s 864ms 198µs 322ns)"),
+			Entry("microseconds with nanoseconds",
+				time.Date(2024, 3, 15, 10, 30, 45, 100001, time.UTC),
+				time.Date(2024, 3, 15, 10, 30, 45, 500001, time.UTC),
+				"2024-03-15T10:30:45.000100001Z - .000500001 (400µs)"),
 			Entry("seconds differ",
 				time.Date(2024, 3, 15, 10, 30, 45, 0, time.UTC),
 				time.Date(2024, 3, 15, 10, 30, 55, 0, time.UTC),
@@ -92,6 +100,20 @@ var _ = Describe("TimeRange", func() {
 			Expect(v0.TimeRangeMin.IsZero()).To(BeFalse())
 			Expect(v0.TimeRangeMax.IsZero()).To(BeFalse())
 			Expect(v0.TimeRangeZero.IsZero()).To(BeTrue())
+		})
+	})
+
+	Describe("IsOpenEnded", func() {
+		It("Should return true if the end is TimeStampMax", func() {
+			Expect(v0.TimeRangeMax.IsOpenEnded()).To(BeTrue())
+			planned := v0.TimeRange{Start: v0.TimeStampMax, End: v0.TimeStampMax}
+			Expect(planned.IsOpenEnded()).To(BeTrue())
+		})
+		It("Should return false if the end is before TimeStampMax", func() {
+			Expect(v0.TimeRangeZero.IsOpenEnded()).To(BeFalse())
+			Expect(v0.TimeRangeMin.IsOpenEnded()).To(BeFalse())
+			closed := v0.TimeRange{Start: 0, End: v0.TimeStampMax - 1}
+			Expect(closed.IsOpenEnded()).To(BeFalse())
 		})
 	})
 

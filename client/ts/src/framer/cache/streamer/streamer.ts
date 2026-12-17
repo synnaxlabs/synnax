@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { alamos } from "@synnaxlabs/alamos";
+import type { alamos } from "@synnaxlabs/alamos";
 import {
   breaker,
   type CrudeTimeSpan,
@@ -47,7 +47,11 @@ export interface Hooks {
 /** Opens the underlying frame stream, hardened against connection loss. */
 export interface HardenedOpener {
   (
-    config: { channels: channel.Key[]; throttleRate: number },
+    config: {
+      channels: channel.Key[];
+      untimedKeys: channel.Key[];
+      throttleRate: number;
+    },
     hooks: Hooks,
   ): Promise<Streamer>;
 }
@@ -79,9 +83,19 @@ export interface Demand {
   onDrop: (handler: () => void) => destructor.Destructor;
 }
 
+/** Options for {@link Streamer.demand}. */
+export interface DemandOptions {
+  /**
+   * Streams the keys with no time, as a display that shows only values needs them. A
+   * key streams with no time only while every demand that holds it sets this.
+   */
+  untimed?: boolean;
+}
+
 interface Entry {
   handler: FrameHandler;
   keys: Set<channel.Key>;
+  untimed: boolean;
   statusHandlers: Set<StatusHandler>;
   dropHandlers: Set<() => void>;
   removed: boolean;
@@ -137,10 +151,11 @@ const RECONNECTING: status.Crude = { variant: "warning", message: "reconnecting"
  */
 export class Multiplexed {
   private readonly props: Required<
-    Omit<MultiplexedProps, "removalDelay" | "breaker">
-  > & {
-    removalDelay: TimeSpan;
-  };
+    Omit<MultiplexedProps, "removalDelay" | "breaker" | "instrumentation">
+  > &
+    Pick<MultiplexedProps, "instrumentation"> & {
+      removalDelay: TimeSpan;
+    };
 
   // Serializes stream open, update, and close against each other. An open or update
   // retries while holding it, so close() interrupts them before acquiring it.
@@ -168,6 +183,8 @@ export class Multiplexed {
   // The key set last accepted by the stream. Kept separately from the streamer so a
   // mid-reconnect streamer cannot be consulted for it.
   private sentKeys = new Set<channel.Key>();
+  // The keys among sentKeys that the stream sends with no time.
+  private sentUntimed = new Set<channel.Key>();
   // outdated is true from a stream drop until a stream opens again.
   private outdated = false;
   // Keys the Core rejected on their own, with the rejection. They stay off the stream
@@ -186,7 +203,7 @@ export class Multiplexed {
       joins,
       onWait,
       openStreamer,
-      instrumentation = alamos.NOOP,
+      instrumentation,
       removalDelay = TimeSpan.seconds(5),
     } = props;
     this.props = {
@@ -218,13 +235,18 @@ export class Multiplexed {
    * handler. The stream converges to the new demand in the background.
    * @throws {UnexpectedError} if the streamer has been closed.
    */
-  demand(keys: channel.Key[], handler: FrameHandler): Demand {
+  demand(
+    keys: channel.Key[],
+    handler: FrameHandler,
+    { untimed = false }: DemandOptions = {},
+  ): Demand {
     if (this.connMu.closed)
       throw new UnexpectedError("demand() called on a closed telemetry streamer");
-    this.props.instrumentation.L.debug("adding stream demand", { keys });
+    this.props.instrumentation?.L.debug("adding stream demand", { keys });
     const entry: Entry = {
       handler,
       keys: new Set(keys),
+      untimed,
       statusHandlers: new Set(),
       dropHandlers: new Set(),
       removed: false,
@@ -314,7 +336,7 @@ export class Multiplexed {
       try {
         await this.releaseStream();
       } catch (e) {
-        ins.L.error("failed to close streamer", { error: e });
+        ins?.L.error("failed to close streamer", { error: e });
       }
     });
   }
@@ -369,6 +391,17 @@ export class Multiplexed {
     return demanded.difference(this.rejected).difference(new Set(this.deferred));
   }
 
+  /** @returns the keys of desired that every demand holding them streams untimed. */
+  private untimedKeys(desired: Set<channel.Key>): Set<channel.Key> {
+    const untimed = new Set<channel.Key>();
+    desired.forEach((key) => {
+      const entries = this.entriesByKey.get(key);
+      if (entries != null && [...entries.values()].every((e) => e.untimed))
+        untimed.add(key);
+    });
+    return untimed;
+  }
+
   private setStatus(key: channel.Key, crude: status.Crude): void {
     const prev = this.statuses.get(key);
     if (prev?.variant === crude.variant && prev?.message === crude.message) return;
@@ -380,11 +413,7 @@ export class Multiplexed {
         try {
           handler(key, next);
         } catch (err) {
-          this.props.instrumentation.L.error(
-            "status handler failed",
-            { error: err },
-            true,
-          );
+          this.logFailure("status handler failed", err);
         }
       });
     });
@@ -409,28 +438,28 @@ export class Multiplexed {
       try {
         handler();
       } catch (err) {
-        this.props.instrumentation.L.error("drop handler failed", { error: err }, true);
+        this.logFailure("drop handler failed", err);
       }
     });
   }
 
   // Records the span a marker outdates for each streamed channel that the Core stores:
-  // the time range of the lost samples of its index's channels, or from the start of
+  // the time range of the lost samples of its clock's channels, or from the start of
   // its open block on when the range is zero or the Core sent none. A cut renumbers the
-  // samples a read places after it, so every channel of an index takes one span. The
+  // samples a read places after it, so every channel of a clock takes one span. The
   // open block is read now, since the stream can move to the next block before the
   // throttled outdate runs.
   private recordMiss(ranges?: Map<channel.Key, TimeRange>): void {
     const { store } = this.props;
-    const byIndex = new Map<channel.Key, TimeRange>();
+    const byClock = new Map<number, TimeRange>();
     ranges?.forEach((tr, key) => {
-      const index = store.index(key) ?? key;
-      const held = byIndex.get(index);
-      byIndex.set(index, held == null ? tr : mergeLost(held, tr));
+      const clock = store.clock(key) ?? key;
+      const held = byClock.get(clock);
+      byClock.set(clock, held == null ? tr : mergeLost(held, tr));
     });
     for (const key of this.sentKeys) {
       if (!store.stored(key)) continue;
-      let tr = byIndex.get(store.index(key) ?? key);
+      let tr = byClock.get(store.clock(key) ?? key);
       if (ranges != null && tr == null) continue;
       if (tr == null || tr.isZero) {
         const start = store.open(key)?.range.start;
@@ -453,7 +482,12 @@ export class Multiplexed {
     store.restartSignals();
     const missed = this.missed;
     this.missed = new Map();
-    for (const [key, tr] of missed) onWait(joins.invalidate(key, tr, true));
+    // The joins wake once every span is applied, so no catch-up round takes its waits
+    // between the spans of one index's channels.
+    const waiting = new Set<channel.Key>();
+    for (const [key, tr] of missed)
+      joins.invalidate(key, tr, true).forEach((index) => waiting.add(index));
+    onWait(waiting);
     // A latest reader reads the samples after its newest one again on a drop, which
     // also reaches a stored channel that has no open block.
     this.entries.forEach((e) => {
@@ -476,32 +510,37 @@ export class Multiplexed {
     await this.connMu.runExclusive(async () => {
       if (this.connMu.closed) return;
       const desired = this.desiredKeys();
+      const untimed = this.untimedKeys(desired);
       const arrKeys = Array.from(desired);
+      const untimedKeys = Array.from(untimed);
       const fresh = arrKeys.filter((k) => !this.sentKeys.has(k));
       try {
         if (desired.size === 0) {
           const removed = this.sentKeys;
           this.sentKeys = new Set();
+          this.sentUntimed = new Set();
           this.pruneStatuses();
           await this.releaseStream();
           this.flushBuffers(removed);
           this.breaker.reset();
-          ins.L.info("streamer closed, no keys to stream");
+          ins?.L.info("streamer closed, no keys to stream");
           this.releaseDeferred();
           return;
         }
         if (
           this.streamer != null &&
           desired.size === this.sentKeys.size &&
-          desired.isSubsetOf(this.sentKeys)
+          desired.isSubsetOf(this.sentKeys) &&
+          untimed.size === this.sentUntimed.size &&
+          untimed.isSubsetOf(this.sentUntimed)
         )
           return this.releaseDeferred();
         const removed = Array.from(this.sentKeys).filter((k) => !desired.has(k));
         if (this.streamer == null) {
-          ins.L.info("creating new streamer", { keys: arrKeys });
+          ins?.L.info("creating new streamer", { keys: arrKeys });
           this.streamAbort = new AbortController();
           const streamer = await this.props.openStreamer(
-            { channels: arrKeys, throttleRate: THROTTLE_RATE },
+            { channels: arrKeys, untimedKeys, throttleRate: THROTTLE_RATE },
             {
               signal: this.streamAbort.signal,
               // The reopened stream acked its keys when it opened.
@@ -523,13 +562,21 @@ export class Multiplexed {
           this.refresh();
           this.runLoop = this.run(streamer);
         } else {
-          ins.L.debug("updating streamer", () => ({
+          ins?.L.debug("updating streamer", () => ({
             prev: Array.from(this.sentKeys),
             next: arrKeys,
           }));
-          await this.streamer.update(arrKeys, { waitForAck: true });
+          // A key that now needs its time is not acked until the update that sends
+          // its time is.
+          const timed = Array.from(this.sentUntimed).filter((k) => !untimed.has(k));
+          if (timed.length > 0)
+            this.setAcked(
+              new Set(Array.from(this.acked).filter((k) => !timed.includes(k))),
+            );
+          await this.streamer.update(arrKeys, { waitForAck: true, untimedKeys });
         }
         this.sentKeys = desired;
+        this.sentUntimed = untimed;
         this.setAcked(new Set(desired));
         this.flushBuffers(removed);
         // Existing keys keep their status so a demand change cannot clear a per-key
@@ -539,9 +586,11 @@ export class Multiplexed {
         this.breaker.reset();
         this.releaseDeferred();
       } catch (e) {
-        ins.L.error("failed to update streamer", { error: e });
+        // close() ends the stream under an open or update, so its failure is expected.
+        if (this.connMu.closed) return;
+        ins?.L.error("failed to update streamer", { error: e });
         const failure = status.fromException(e, "Failed to stream channel");
-        if (isDefinitive(e) && !this.connMu.closed && fresh.length > 0) {
+        if (isDefinitive(e) && fresh.length > 0) {
           // One of the new keys caused the rejection. Retry with one of them, and
           // return the rest one at a time, until the culprit fails alone.
           if (fresh.length === 1) {
@@ -573,6 +622,13 @@ export class Multiplexed {
     this.reconcileNow();
   }
 
+  // Logs a failure even with no instrumentation, so it is never lost.
+  private logFailure(msg: string, error: unknown): void {
+    const { instrumentation } = this.props;
+    if (instrumentation == null) console.error(msg, error);
+    else instrumentation.L.error(msg, { error }, true);
+  }
+
   // Keeps statuses for demanded keys, so a rejected key keeps its error.
   private pruneStatuses(): void {
     const demanded = this.demandedKeys();
@@ -582,7 +638,7 @@ export class Multiplexed {
   }
 
   private async run(streamer: Streamer): Promise<void> {
-    const { joins, onWait, instrumentation: ins } = this.props;
+    const { joins, onWait } = this.props;
     try {
       for await (const frame of streamer) {
         // Group series by key in one pass; per-key get() scans the whole frame.
@@ -590,7 +646,12 @@ export class Multiplexed {
         frame.forEach((k, s) => {
           map.getOrInsert(grouped, k as channel.Key, () => []).push(s);
         });
-        onWait(joins.write(grouped));
+        const { waiting, refused } = joins.write(grouped);
+        onWait(waiting);
+        refused.forEach((failure, k) => {
+          grouped.delete(k);
+          this.setStatus(k, failure);
+        });
         grouped.forEach((_, k) => this.setStatus(k, STREAMING));
         if (grouped.size !== 0)
           this.entries.forEach((e) => {
@@ -598,12 +659,12 @@ export class Multiplexed {
             try {
               e.handler(grouped);
             } catch (err) {
-              ins.L.error("stream handler failed", { error: err }, true);
+              this.logFailure("stream handler failed", err);
             }
           });
       }
     } catch (e) {
-      ins.L.error("streamer run loop failed", { error: e }, true);
+      this.logFailure("streamer run loop failed", e);
     } finally {
       // A loop that ends while demand remains is an outage, not a shutdown.
       if (!this.connMu.closed && this.streamer === streamer) {
@@ -614,6 +675,7 @@ export class Multiplexed {
         this.flushBuffers(this.sentKeys);
         this.drop();
         this.sentKeys = new Set();
+        this.sentUntimed = new Set();
         this.reconcileNow();
       }
     }

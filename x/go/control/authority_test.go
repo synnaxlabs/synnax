@@ -14,32 +14,71 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("ErrorProvider", func() {
-	codec := errors.NewCodec(control.ErrorProvider())
-	It("Should round-trip an unauthorized error", func() {
-		pld := codec.Encode(errors.Wrap(control.ErrUnauthorized, "ch 5"), false)
-		Expect(pld.Type).To(Equal("sy.control.unauthorized"))
+	var codec *errors.Codec
+	BeforeEach(func() {
+		codec = errors.NewCodec(control.ErrorProvider())
+	})
+	DescribeTable("Should round-trip a control error",
+		func(sentinel error, typ string) {
+			pld := codec.Encode(errors.Wrap(sentinel, "ch 5"), false)
+			Expect(pld.Type).To(Equal(typ))
+			Expect(codec.Decode(pld)).To(SatisfyAll(
+				MatchError(sentinel),
+				MatchError(ContainSubstring("ch 5")),
+			))
+		},
+		Entry("unauthorized", control.ErrUnauthorized, "sy.control.unauthorized"),
+		Entry("subject taken", control.ErrSubjectTaken, "sy.control.subject_taken"),
+		Entry("held", control.ErrHeld, "sy.control.unauthorized.held"),
+	)
+	It(
+		"Should encode a validation error marked held as a held validation error",
+		func() {
+			err := errors.Mark(
+				errors.Wrap(validate.ErrValidation, "cannot write to time range"),
+				control.ErrHeld,
+			)
+			codec := errors.NewCodec(control.ErrorProvider(), validate.ErrorProvider())
+			pld := codec.Encode(err, false)
+			Expect(pld.Type).To(Equal("sy.validation.held"))
+			Expect(codec.Decode(pld)).To(SatisfyAll(
+				MatchError(control.ErrHeld),
+				MatchError(validate.ErrValidation),
+				MatchError(Equal("cannot write to time range")),
+			))
+		},
+	)
+	DescribeTable("Should not repeat the sentinel message on each hop",
+		func(sentinel error) {
+			err := errors.Wrap(sentinel, "ch 5")
+			Expect(codec.Decode(
+				codec.Encode(codec.Decode(codec.Encode(err, false)), false),
+			)).To(MatchError(err.Error()))
+		},
+		Entry("unauthorized", control.ErrUnauthorized),
+		Entry("subject taken", control.ErrSubjectTaken),
+		Entry("held", control.ErrHeld),
+	)
+	DescribeTable("Should round-trip the bare sentinel", func(sentinel error) {
+		pld := codec.Encode(sentinel, false)
 		Expect(codec.Decode(pld)).To(SatisfyAll(
-			MatchError(control.ErrUnauthorized),
-			MatchError(ContainSubstring("ch 5")),
+			MatchError(sentinel),
+			MatchError(sentinel.Error()),
 		))
-	})
-	It("Should not repeat the sentinel message on each hop", func() {
-		err := errors.Wrap(control.ErrUnauthorized, "ch 5")
-		Expect(codec.Decode(
-			codec.Encode(codec.Decode(codec.Encode(err, false)), false),
-		)).To(MatchError(err.Error()))
-	})
-	It("Should round-trip the bare sentinel", func() {
-		pld := codec.Encode(control.ErrUnauthorized, false)
-		Expect(codec.Decode(pld)).To(MatchError(control.ErrUnauthorized.Error()))
-	})
+	},
+		Entry("unauthorized", control.ErrUnauthorized),
+		Entry("subject taken", control.ErrSubjectTaken),
+		Entry("held", control.ErrHeld),
+	)
 	It("Should decode another control subtype as a control error", func() {
 		err := codec.Decode(errors.Payload{Type: "sy.control.other", Data: "x"})
 		Expect(err).To(MatchError(control.ErrControl))
 		Expect(err).ToNot(MatchError(control.ErrUnauthorized))
+		Expect(err).ToNot(MatchError(control.ErrSubjectTaken))
 	})
 	It("Should leave other errors to other providers", func() {
 		Expect(codec.Encode(errors.New("cat"), false).Type).

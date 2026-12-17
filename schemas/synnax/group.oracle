@@ -25,11 +25,10 @@ Group struct {
         @key
     }
     name   string        {
-        @doc value         "is a human-readable name for the group."
+        @doc value    "is a human-readable name for the group."
         @filter
         @index sorted
         @search
-        @validate required
     }
     scope  resource.Type {
         @doc value """
@@ -88,12 +87,18 @@ Where filter Group {
     key
     name
     scope
-    parents resource.ID[] {
+    parents      resource.ID[] {
         @doc value "matches the groups that sit in any of the given resources."
     }
-    nested  bool          {
+    nested       bool          {
         @doc value """
             matches the groups that sit in a parent, or the top groups when false.
+        """
+    }
+    ancestors_of Key[]         {
+        @doc value """
+            matches every group above any of the given groups, leaving out the given
+            groups.
         """
     }
 

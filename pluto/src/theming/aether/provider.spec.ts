@@ -10,11 +10,25 @@
 import { theme } from "@synnaxlabs/lyra/theme";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import * as z from "zod";
 
+import { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";
 import { renderAether } from "@/testutil/internal";
+import { theming } from "@/theming/aether";
 
 const { Leaf } = aetherTest;
+
+class ThemeReader extends aether.Leaf<typeof ThemeReader.stateZ> {
+  static readonly TYPE = "ThemeReader";
+  static readonly stateZ = z.object({});
+  override schema = ThemeReader.stateZ;
+  themeKey: string | null = null;
+
+  override afterUpdate(ctx: aether.Context): void {
+    this.themeKey = theming.use(ctx).key;
+  }
+}
 
 const FONT_URLS = [{ name: "Inter Four", url: "inter-400.woff2" }];
 
@@ -78,6 +92,16 @@ describe("theming.Provider", () => {
     });
   });
 
+  it("gives its children its own theme when nested in another provider", () => {
+    const h = renderAether(theming.Provider, {
+      state: { theme: theme.SYNNAX_DARK, fontURLs: [] },
+      theming: { theme: theme.SYNNAX_LIGHT, fontURLs: [] },
+      registry: { [ThemeReader.TYPE]: ThemeReader },
+      children: { reader: { type: ThemeReader.TYPE, state: {} } },
+    });
+    expect(h.child<ThemeReader>("reader").themeKey).toBe(theme.SYNNAX_DARK.key);
+  });
+
   it("loads each font with common ligatures off", async () => {
     const FontFace = vi.fn(
       class {
@@ -117,6 +141,29 @@ describe("theming.Provider", () => {
       .toHaveBeenCalledWith("Inter Tabular", "url(inter.woff2)", {
         featureSettings: '"liga" 0, "tnum" 1',
         weight: "100 900",
+      });
+  });
+
+  it("pins a font to the weight it is given", async () => {
+    const FontFace = vi.fn(
+      class {
+        load = async () => {};
+      },
+    );
+    vi.stubGlobal("FontFace", FontFace);
+    stubFontSet();
+    renderAether(Leaf, {
+      state: {},
+      theming: {
+        theme: theme.SYNNAX_LIGHT,
+        fontURLs: [{ name: "Inter Eight", url: "inter.woff2", weight: 800 }],
+      },
+    });
+    await expect
+      .poll(() => FontFace)
+      .toHaveBeenCalledWith("Inter Eight", "url(inter.woff2)", {
+        featureSettings: '"liga" 0',
+        weight: "800",
       });
   });
 });

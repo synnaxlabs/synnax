@@ -19,14 +19,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
@@ -52,6 +51,10 @@ var _ = Describe("ImEx", func() {
 		Entry("empty body", map[string]any{}, false),
 		Entry("table markers", map[string]any{"layout": nil, "cells": nil}, false),
 	)
+
+	It("Should not require its channel links", func() {
+		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
 
 	Describe("Export", func() {
 		It("Should export a line plot as a versioned envelope", func(ctx SpecContext) {
@@ -136,6 +139,25 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Lines).To(HaveLen(2))
 		})
 
+		It("Should drop a channel link that holds 0 from its axis and lines", func(
+			ctx SpecContext,
+		) {
+			res := importAndRetrieve(ctx, envelope(fmt.Sprintf(`{
+				"version": 5,
+				"type": "lineplot",
+				"name": "Dropped",
+				"channels": {
+					"x1": 0, "x2": 0, "y1": [0, %[1]d], "y2": [0], "y3": [], "y4": []
+				},
+				"ranges": {"x1": ["recent"], "x2": []},
+				"lines": [],
+				"rules": []
+			}`, ch1)), imex.ImportOptions{Parent: proj.ResourceID()})
+			Expect(res.Channels.Y1).To(Equal([]channel.Key{ch1}))
+			Expect(res.Channels.Y2).To(BeEmpty())
+			Expect(res.Lines).To(HaveLen(1))
+		})
+
 		It(
 			"Should import a v0 Console state through the legacy chain",
 			func(ctx SpecContext) {
@@ -183,7 +205,7 @@ var _ = Describe("ImEx", func() {
 						"selected": true
 					}]
 				}`, ch9)), imex.ImportOptions{
-					FileName: "Legacy Plot.json",
+					Filename: "Legacy Plot.json",
 					Parent:   proj.ResourceID(),
 				})
 				Expect(res.Name).To(Equal("Legacy Plot"))
@@ -234,17 +256,7 @@ var _ = Describe("ImEx", func() {
 		It(
 			"Should refuse a group that is not in the parent project",
 			func(ctx SpecContext) {
-				other := project.Project{Name: "other"}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return projectSvc.NewWriter(tx).Create(ctx, &other)
-				})).To(Succeed())
-				g := group.Group{
-					Name:   "in other",
-					Parent: new(project.ResourceID(other.Key)),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Create(ctx, &g)
-				})).To(Succeed())
+				g := svctestutil.CreateGroupInNewProject(ctx, db, projectSvc, groupSvc)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := imexSvc.Import(
 						ctx,

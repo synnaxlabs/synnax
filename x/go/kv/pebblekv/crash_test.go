@@ -234,7 +234,7 @@ func openCrashEngine(
 	}
 	e := &crashEngine{
 		pebble: db,
-		kv:     pebblekv.Wrap(db, logger),
+		kv:     pebblekv.Wrap(db, pebblekv.Config{Logger: logger}),
 		halt:   h,
 		gate:   g,
 		forced: forced,
@@ -352,7 +352,7 @@ func (e *crashEngine) Recovered(context.Context) (records []crash.Record, err er
 	return records, errors.Combine(iter.Error(), iter.Close())
 }
 
-func (e *crashEngine) Close() (err error) {
+func (e *crashEngine) Close(context.Context) (err error) {
 	defer stopOnDiskPanic(e.halt, &err)
 	e.gate.let(true)
 	return e.pebble.Close()
@@ -481,7 +481,7 @@ var _ = DescribeTable("Crash harness",
 	// marker and lose the manifest, and the database does not open again.
 	Entry("Partial: R4", crash.Partial, uint64(0), crash.R4, 0,
 		"could not open manifest file"),
-	Entry("Mixed: R4", crash.Mixed, uint64(0), crash.R4, 0,
+	Entry("Mixed: R4", crash.Mixed, uint64(5), crash.R4, 0,
 		"could not open manifest file"),
 	// One bad read of the manifest or of the OPTIONS file stops the open: Pebble reads
 	// neither a second time.
@@ -495,7 +495,7 @@ var _ = DescribeTable("Crash harness",
 		crash.R4, 4, "invalid key=value syntax"),
 	Entry("Mixed, manifest: R4", crash.Mixed, uint64(3), crash.R4, 1,
 		"malformed manifest file"),
-	Entry("Mixed, OPTIONS: R4", crash.Mixed, uint64(7), crash.R4, 1,
+	Entry("Mixed, OPTIONS: R4", crash.Mixed, uint64(11), crash.R4, 1,
 		"invalid key=value syntax"),
 	// The OPTIONS file has no checksum, so a flipped byte in it stops the open with an
 	// error that is not pebble.ErrCorruption.
@@ -537,7 +537,7 @@ func flipped(ctx context.Context, reopened bool, n uint64, at int64) *fault.FS {
 	GinkgoHelper()
 	disk := MustSucceed(fault.New(fault.Config{}))
 	if reopened {
-		Expect(MustSucceed(openCrashEngine(ctx, disk, true)).Close()).To(Succeed())
+		Expect(MustSucceed(openCrashEngine(ctx, disk, true)).Close(ctx)).To(Succeed())
 	}
 	e := MustSucceed(openCrashEngine(ctx, disk, true))
 	for id := range n {
@@ -545,7 +545,7 @@ func flipped(ctx context.Context, reopened bool, n uint64, at int64) *fault.FS {
 		Expect(e.kv.Set(ctx, key, make([]byte, 500))).To(Succeed())
 	}
 	image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-	Expect(e.Close()).To(Succeed())
+	Expect(e.Close(ctx)).To(Succeed())
 	var wal string
 	for _, info := range MustSucceed(image.List("kv")) {
 		if strings.HasSuffix(info.Name(), ".log") {
@@ -581,7 +581,7 @@ var _ = Describe("Crash adapter", func() {
 			panic(errors.New("pebble: assertion failed"))
 		}
 		Expect(func() { Expect(f()).To(Succeed()) }).To(Panic())
-		Expect(h.cause()).ToNot(HaveOccurred())
+		Expect(h.cause()).To(Succeed())
 	})
 
 	It("Should fail each write and sync after a stop, and no read or close", func() {
@@ -627,7 +627,7 @@ var _ = Describe("Crash adapter", func() {
 		func(ctx SpecContext, reopened bool, n uint64, at int64, kept int) {
 			e := MustSucceed(openCrashEngine(ctx, flipped(ctx, reopened, n, at), true))
 			Expect(MustSucceed(e.Recovered(ctx))).To(HaveLen(kept))
-			Expect(e.Close()).To(Succeed())
+			Expect(e.Close(ctx)).To(Succeed())
 		},
 		Entry("in the first WAL of a new store", false, uint64(10), int64(2500), 4),
 		Entry("in the first block of the first WAL of a new store",
@@ -653,7 +653,7 @@ var _ = Describe("Crash adapter", func() {
 			}
 			Expect(e.pebble.Flush()).To(Succeed())
 			records := MustSucceed(e.Recovered(ctx))
-			Expect(e.Close()).To(Succeed())
+			Expect(e.Close(ctx)).To(Succeed())
 			Expect(records).To(HaveLen(200))
 			for _, r := range records {
 				Expect(r.Payload).To(Equal(payload(r.ID)), "record %d", r.ID)
@@ -691,6 +691,6 @@ var _ = Describe("Crash adapter", func() {
 			"sync /kv/MANIFEST-000001: input/output error"))
 		Expect(e.Commit(ctx, record, crash.Visible)).Error().To(MatchError(err))
 		Expect(e.Recovered(ctx)).Error().To(MatchError(err))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 	})
 })

@@ -13,28 +13,32 @@ syntax = "proto3";
 
 package service.icd.pb;
 
+import "core/pkg/service/resource/pb/resource.proto";
 import "x/go/payload/pb/payload.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/icd/pb";
 
 // ChecksumAlgorithm is a CRC that ends a sync frame.
 enum ChecksumAlgorithm {
-  CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE = 0;
-  CHECKSUM_ALGORITHM_CRC_16_MODBUS = 1;
-  CHECKSUM_ALGORITHM_CRC_32 = 2;
+  CHECKSUM_ALGORITHM_UNSPECIFIED = 0;
+  CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE = 1;
+  CHECKSUM_ALGORITHM_CRC_16_MODBUS = 2;
+  CHECKSUM_ALGORITHM_CRC_32 = 3;
 }
 
 // ByteOrder is the byte order of a multi-byte binary field.
 enum ByteOrder {
-  BYTE_ORDER_LITTLE_ENDIAN = 0;
-  BYTE_ORDER_BIG_ENDIAN = 1;
+  BYTE_ORDER_UNSPECIFIED = 0;
+  BYTE_ORDER_LITTLE_ENDIAN = 1;
+  BYTE_ORDER_BIG_ENDIAN = 2;
 }
 
 // LengthSize is the number of bytes in the length field of a sync frame.
 enum LengthSize {
-  LENGTH_SIZE_ONE = 0;
-  LENGTH_SIZE_TWO = 1;
-  LENGTH_SIZE_FOUR = 2;
+  LENGTH_SIZE_UNSPECIFIED = 0;
+  LENGTH_SIZE_ONE = 1;
+  LENGTH_SIZE_TWO = 2;
+  LENGTH_SIZE_FOUR = 3;
 }
 
 // BaseField carries the parts every message field shares.
@@ -129,6 +133,9 @@ message Checksum {
   // byte_order is the byte order of the checksum.
   ByteOrder byte_order = 2;
 }
+message ResourceIdList {
+  repeated .service.resource.pb.ID values = 1;
+}
 
 // ICD is an interface control document: the messages a system sends and receives, and
 // how to parse each one.
@@ -142,6 +149,9 @@ message ICD {
   // framing is how a byte stream splits into the ICD's messages, or absent when each
   // message arrives whole.
   optional Framing framing = 4;
+  // uses are the tasks that use the ICD and that the caller can read, filled only when
+  // a retrieve request asks for them.
+  ResourceIdList uses = 5;
 }
 message WhereList {
   repeated Where values = 1;
@@ -204,6 +214,23 @@ message BinaryBaseField {
   // present.
   repeated int32 multiplex_values = 12;
 }
+
+// Word maps one device word to one entry of an enumeration.
+message Word {
+  // text is the word that the device sends or receives.
+  string text = 1;
+  // entry is the key of the entry of the enumeration that the word stands for.
+  string entry = 2;
+}
+
+// States links a field to an enumeration and spells its entries for a device.
+message States {
+  // enumeration is the enumeration whose entries the field holds.
+  string enumeration = 1;
+  // words are the words of the device. A read takes each word as the value of its
+  // entry. A write sends the first word of the entry whose value it writes.
+  repeated Word words = 2;
+}
 message IdentifierCanPayload {
   // id is the CAN arbitration identifier.
   uint32 id = 1;
@@ -221,7 +248,7 @@ message IdentifierFieldPayload {
   // field is the key of the message field that holds the identifier.
   string field = 1;
   // value is the raw value the field must hold.
-  int32 value = 2;
+  RawValue value = 2;
 }
 message BinaryFieldFloatPayload {
   // default is the raw value, before scale and offset, when a read finds none or no
@@ -257,24 +284,27 @@ message UUIDDefaultConstantPayload {
 }
 message UUIDDefaultRandomPayload {}
 message JSONFieldFloatPayload {
-  // enum_values maps text labels in the document to values.
-  repeated .x.payload.pb.FloatEntry enum_values = 1;
+  // states links the field to an enumeration.
+  optional States states = 1;
   // default is the raw value, before scale and offset, when a read finds none or no
-  // channel is bound.
+  // channel is bound. On a field with words, it is an entry value, which takes no scale
+  // or offset.
   optional double default = 2;
 }
 message JSONFieldIntegerPayload {
-  // enum_values maps text labels in the document to values.
-  repeated .x.payload.pb.IntegerEntry enum_values = 1;
+  // states links the field to an enumeration.
+  optional States states = 1;
   // default is the raw value, before scale and offset, when a read finds none or no
-  // channel is bound.
+  // channel is bound. On a field with words, it is an entry value, which takes no scale
+  // or offset.
   optional int64 default = 2;
 }
 message JSONFieldUnsignedPayload {
-  // enum_values maps text labels in the document to values.
-  repeated .x.payload.pb.UnsignedEntry enum_values = 1;
+  // states links the field to an enumeration.
+  optional States states = 1;
   // default is the raw value, before scale and offset, when a read finds none or no
-  // channel is bound.
+  // channel is bound. On a field with words, it is an entry value, which takes no scale
+  // or offset.
   optional uint64 default = 2;
 }
 message JSONFieldStringPayload {
@@ -284,8 +314,8 @@ message JSONFieldStringPayload {
   optional string default = 2;
 }
 message JSONFieldBooleanPayload {
-  // enum_values maps text labels in the document to values.
-  repeated .x.payload.pb.BooleanEntry enum_values = 1;
+  // states links the field to an enumeration.
+  optional States states = 1;
   // default is the value when a read finds none or no channel is bound.
   optional bool default = 2;
 }
@@ -383,6 +413,14 @@ message FramingSyncPayload {
 }
 message FramingCobsPayload {}
 message FramingSlipPayload {}
+message RawValueIntegerPayload {
+  // value is the signed value.
+  int64 value = 1;
+}
+message RawValueUnsignedPayload {
+  // value is the unsigned value.
+  uint64 value = 1;
+}
 
 // Identifier selects which frames on a bus belong to a binary message.
 message Identifier {
@@ -428,8 +466,8 @@ message UUIDDefault {
   }
 }
 
-// JSONField is a field read from a JSON document. With no default, a read needs its
-// value and a write needs a channel.
+// JSONField is a field read from a JSON document. With no default, or a now or random
+// default, a read needs its value. With no default, a write needs a channel.
 message JSONField {
   JSONBaseField json_base_field = 1;
   oneof variant {
@@ -475,5 +513,14 @@ message Framing {
     FramingSyncPayload sync = 3;
     FramingCobsPayload cobs = 4;
     FramingSlipPayload slip = 5;
+  }
+}
+
+// RawValue is a raw value of an integer binary field. It matches a decoded value that
+// is the same number, whatever its variant.
+message RawValue {
+  oneof variant {
+    RawValueIntegerPayload integer = 1;
+    RawValueUnsignedPayload unsigned = 2;
   }
 }

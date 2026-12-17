@@ -24,9 +24,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -39,7 +41,7 @@ var _ = Describe("Signals", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer = svclayer.Start(ctx, node)
 	})
 	// receive streams the channel with the given name and returns the samples of the
 	// next frame after write runs.
@@ -54,8 +56,8 @@ var _ = Describe("Signals", Ordered, func() {
 			Keys:        channel.Keys{ch.Key()},
 			SendOpenAck: true,
 		}))
-		requests, responses := confluence.Attach(streamer, 2)
-		sCtx, cancel := signal.Isolated()
+		requests, responses := confluencetestutil.Attach(streamer, 2)
+		sCtx, cancel := signal.WithCancel(ctx)
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		defer func() {
@@ -68,7 +70,7 @@ var _ = Describe("Signals", Ordered, func() {
 		var res framer.StreamerResponse
 		Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 		var samples [][]byte
-		for sample := range res.Frame.SeriesAt(0).Samples() {
+		for sample := range SeriesAt(res.Frame, 0).Samples() {
 			samples = append(samples, sample)
 		}
 		return samples
@@ -81,14 +83,14 @@ var _ = Describe("Signals", Ordered, func() {
 	}
 	file := func(name string) certificate.Certificate {
 		return certificate.Certificate{Variant: certificate.FileCertificate{
-			Base:            certificate.Base{Name: name},
-			CertificatePath: "/etc/plant.pem",
-			Rack:            layer.Rack.EmbeddedKey,
+			Base: certificate.Base{Name: name},
+			Path: "/etc/plant.pem",
+			Rack: layer.Rack.EmbeddedKey,
 		}}
 	}
 	create := func(ctx context.Context, c *certificate.Certificate) {
 		GinkgoHelper()
-		write(ctx, func(w certificate.Writer) error { return w.Set(ctx, c, nil) })
+		write(ctx, func(w certificate.Writer) error { return w.Create(ctx, c, nil) })
 	}
 
 	It("Should publish each created certificate", func(ctx SpecContext) {

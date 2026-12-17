@@ -10,7 +10,7 @@ only a release candidate (`-rc.N`) or an unreleased commit wrote needs no migrat
 
 ## 1. Read
 
-Read `CLAUDE.md`, `oracle/CLAUDE.md`, and `docs/claude/architecture.md`. The Oracle
+Read `AGENTS.md`, `oracle/AGENTS.md`, and `docs/agents/architecture.md`. The Oracle
 rules on version files and on when to mint a version are the main contract here.
 
 ## 2. Find each stored-shape change

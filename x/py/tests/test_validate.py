@@ -8,11 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import AfterValidator, BaseModel, ValidationError
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ValidationError
 
 from x import telem, validate
 
@@ -26,8 +26,39 @@ class Holder(BaseModel):
     items: Annotated[list[Item], AfterValidator(validate.unique("channel"))] = []
 
 
+class Point(BaseModel):
+    x: float
+
+
+class Table(BaseModel):
+    points: Annotated[list[Point], AfterValidator(validate.increasing("x"))] = []
+    coeffs: Annotated[list[float], AfterValidator(validate.increasing())] = []
+
+
 class UUIDHolder(BaseModel):
     owner: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
+
+
+Tag = Literal["a", "b"]
+
+
+class Tagged(BaseModel):
+    tags: Annotated[list[Tag], BeforeValidator(validate.drop_unknown(Tag))] = []
+
+
+class TestDropUnknown:
+    def test_keeps_members(self) -> None:
+        """Should keep each member of the enum."""
+        assert Tagged(tags=["a", "b"]).tags == ["a", "b"]
+
+    def test_drops_unknown(self) -> None:
+        """Should drop a string that no member has."""
+        assert Tagged.model_validate({"tags": ["a", "c", "b"]}).tags == ["a", "b"]
+
+    def test_refuses_non_string(self) -> None:
+        """Should still refuse an item that is not a string."""
+        with pytest.raises(ValidationError):
+            Tagged.model_validate({"tags": ["a", 1]})
 
 
 class TestMaxBytes:
@@ -56,6 +87,27 @@ class TestUnique:
             ValidationError, match=re.escape("2.channel, 3.channel: must be unique")
         ):
             Holder(items=items)
+
+
+class TestIncreasing:
+    def test_accepts_increasing_items(self) -> None:
+        """Should accept items that strictly increase."""
+        table = Table(points=[Point(x=1), Point(x=2)], coeffs=[1, 2])
+        assert [p.x for p in table.points] == [1, 2]
+
+    def test_rejects_items_that_do_not_increase(self) -> None:
+        """Should name each item that does not increase on the one before."""
+        points = [Point(x=1), Point(x=1), Point(x=3), Point(x=0)]
+        with pytest.raises(
+            ValidationError,
+            match=re.escape("1.x, 3.x: must be greater than the item before it"),
+        ):
+            Table(points=points)
+
+    def test_names_the_index_without_a_key(self) -> None:
+        """Should name the item by its index when no key is given."""
+        with pytest.raises(ValidationError, match=re.escape("1: must be greater")):
+            Table(coeffs=[2, 1])
 
 
 class TestMultipleOf:

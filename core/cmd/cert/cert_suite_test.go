@@ -19,5 +19,7 @@ import (
 
 func TestCert(t *testing.T) {
 	RegisterFailHandler(Fail)
-	RunSpecs(t, "Cert Command Suite", SuiteConfig())
+	RunSpecs(t, "Cert Suite", SuiteConfig())
 }
+
+var _ = ShouldNotLeakGoroutinesPerSpec()

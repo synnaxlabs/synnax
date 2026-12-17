@@ -10,17 +10,63 @@
 package cert_test
 
 import (
+	"bytes"
+	"crypto/x509"
+	"encoding/pem"
+	"io/fs"
 	"net"
+	"os"
 	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
+
+var _ = Describe("cert ca", func() {
+	var (
+		cmd *cobra.Command
+		dir string
+	)
+	BeforeEach(func() {
+		cmd = cmdcert.NewCmd()
+		cmd.SetOut(new(bytes.Buffer))
+		cmd.SetErr(new(bytes.Buffer))
+		dir = GinkgoT().TempDir()
+	})
+
+	readCA := func() *x509.Certificate {
+		GinkgoHelper()
+		b := MustSucceed(fs.ReadFile(os.DirFS(dir), "ca.crt"))
+		block, _ := pem.Decode(b)
+		Expect(block).ToNot(BeNil())
+		return MustSucceed(x509.ParseCertificate(block.Bytes))
+	}
+
+	It("Should create an RSA CA by default", func() {
+		cmd.SetArgs([]string{"ca", "--certs-dir", dir})
+		Expect(cmd.Execute()).To(Succeed())
+		Expect(readCA().PublicKeyAlgorithm).To(Equal(x509.RSA))
+	})
+
+	It("Should create an ML-DSA CA when --key-algorithm selects one", func() {
+		cmd.SetArgs([]string{"ca", "--certs-dir", dir, "--key-algorithm", "ml-dsa-65"})
+		Expect(cmd.Execute()).To(Succeed())
+		Expect(readCA().SignatureAlgorithm).To(Equal(x509.MLDSA65))
+	})
+
+	It("Should reject an unknown key algorithm", func() {
+		cmd.SetArgs([]string{"ca", "--certs-dir", dir, "--key-algorithm", "dilithium"})
+		Expect(cmd.Execute()).To(MatchError(validate.ErrValidation))
+		Expect(filepath.Join(dir, "ca.crt")).ToNot(BeAnExistingFile())
+	})
+})
 
 var _ = Describe("Node", func() {
 	var run func(args ...string) error
@@ -64,9 +110,14 @@ var _ = Describe("Node", func() {
 
 	DescribeTable("Should reject a bad address",
 		func(addr, msg string) {
-			Expect(run("node", addr)).To(MatchError(ContainSubstring(msg)))
+			Expect(run("node", addr)).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(msg)),
+			))
 		},
 		Entry("bad port", "localhost:abc", `invalid port "abc"`),
-		Entry("empty host", ":9090", `host ":9090" is empty`),
+		Entry("empty host", ":9090", `invalid host ":9090"`),
+		Entry("bad host", "a b:9090", `invalid host "a b:9090"`),
+		Entry("port 0", "localhost:0", `invalid host "localhost:0"`),
 	)
 })

@@ -80,36 +80,13 @@ export const Setpoint = ({
       orientation={orientation}
       style={mergedStyle}
     >
-      <Handle.Boundary orientation={orientation}>
-        <Handle.Handle
-          location="left"
-          orientation={orientation}
-          left={0.5}
-          top={50}
-          id="1"
-        />
-        <Handle.Handle
-          location="right"
-          orientation={orientation}
-          left={100}
-          top={50}
-          id="2"
-        />
-        <Handle.Handle
-          location="top"
-          orientation={orientation}
-          left={50}
-          top={-2}
-          id="3"
-        />
-        <Handle.Handle
-          location="bottom"
-          orientation={orientation}
-          left={50}
-          top={102}
-          id="4"
-        />
-      </Handle.Boundary>
+      <Handle.Rectangle
+        orientation={orientation}
+        left={0.5}
+        right={100}
+        top={-2}
+        bottom={102}
+      />
       <Flex.Box y align="stretch" gap={0}>
         <BaseInput.Numeric
           ref={inputRef}
@@ -140,6 +117,7 @@ export const Setpoint = ({
               draft.send();
             }}
             onClickDelay={new TimeSpan(onClickDelay ?? 0)}
+            disabled={disabled}
             // WebKit leaves the input focused on a button press, so the typed value
             // would never commit. Blurring commits it before the click or hold sends.
             onMouseDown={() => inputRef.current?.blur()}

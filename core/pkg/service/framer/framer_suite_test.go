@@ -19,13 +19,15 @@ import (
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestFramer(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Framer Suite", SuiteConfig())
 }
 
@@ -44,29 +46,13 @@ var (
 // channel).
 func newFramerConfig(ctx context.Context, n testutil.Node) framer.ServiceConfig {
 	GinkgoHelper()
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB: n.DB,
-	}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: n.DB,
-	}))
-	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: n.Channel,
-		TS:      n.Storage.TS,
-		DB:      n.DB,
-		HostKey: n.Identity.HostKey,
-		Status:  statusSvc,
-	}))
-	graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:      n.DB,
-		Channel: channelSvc,
-		Status:  statusSvc,
-	}))
+	svcs := framertestutil.OpenServices(ctx, n)
 	return framer.ServiceConfig{
 		DB:           n.DB,
 		Framer:       n.Framer,
-		Channel:      channelSvc,
-		ChannelGraph: graph,
+		Channel:      svcs.Channel,
+		Calculation:  svcs.Calculation,
+		ChannelGraph: svcs.ChannelGraph,
 	}
 }
 
@@ -80,3 +66,5 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var testSubject = control.Subject{Name: "test_writer"}

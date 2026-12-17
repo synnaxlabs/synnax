@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -214,7 +215,7 @@ var _ = Describe("Codec", func() {
 				Resistance:        fullyPopulatedResistance,
 				CurrentExcitation: fullyPopulatedCurrentExcitation,
 				Units:             v2.TemperatureUnits("DegC"),
-				RtdType:           v2.RTDType("Pt3750"),
+				RTDType:           v2.RTDType("Pt3750"),
 				R0:                3.5,
 			}}),
 			Entry("ai_strain_gauge variant", v2.AIChannel{Variant: v2.AIStrainGaugeChannel{
@@ -242,7 +243,7 @@ var _ = Describe("Codec", func() {
 				MinMaxVal:        fullyPopulatedMinMaxVal,
 				Units:            v2.TemperatureUnits("DegC"),
 				ThermocoupleType: v2.ThermocoupleType("J"),
-				Cjc:              v2.CJC{Variant: v2.BuiltInCJC{}},
+				CJC:              v2.CJC{Variant: v2.BuiltInCJC{}},
 			}}),
 			Entry("ai_torque_bridge_table variant", v2.AIChannel{Variant: v2.AITorqueBridgeTableChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
@@ -336,7 +337,7 @@ var _ = Describe("Codec", func() {
 				Units:             v2.PressureUnits("PoundsPerSquareInch"),
 				PhysicalUnits:     v2.PressureUnits("PoundsPerSquareInch"),
 			}}),
-			Entry("ai_thermistor_iex variant", v2.AIChannel{Variant: v2.AIThermistorIexChannel{
+			Entry("ai_thermistor_iex variant", v2.AIChannel{Variant: v2.AIThermistorIExChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
 				MinMaxVal:         fullyPopulatedMinMaxVal,
 				Resistance:        fullyPopulatedResistance,
@@ -346,7 +347,7 @@ var _ = Describe("Codec", func() {
 				B:                 3.5,
 				C:                 4.5,
 			}}),
-			Entry("ai_thermistor_vex variant", v2.AIChannel{Variant: v2.AIThermistorVexChannel{
+			Entry("ai_thermistor_vex variant", v2.AIChannel{Variant: v2.AIThermistorVExChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
 				MinMaxVal:         fullyPopulatedMinMaxVal,
 				Resistance:        fullyPopulatedResistance,
@@ -457,6 +458,10 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.AIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.AnalogReadConfig]()).To(Equal("ni_analog_read_config"))
+			Expect(types.Name[*v2.AnalogReadConfig]()).To(Equal("ni_analog_read_config"))
+		})
 	})
 	Describe("AnalogWriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -500,6 +505,10 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.AOChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.AnalogWriteConfig]()).To(Equal("ni_analog_write_config"))
+			Expect(types.Name[*v2.AnalogWriteConfig]()).To(Equal("ni_analog_write_config"))
+		})
 	})
 	Describe("BaseAIChannel", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -787,6 +796,10 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.CIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.CounterReadConfig]()).To(Equal("ni_counter_read_config"))
+			Expect(types.Name[*v2.CounterReadConfig]()).To(Equal("ni_counter_read_config"))
+		})
 	})
 	Describe("CurrentExcitation", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -938,6 +951,10 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.DIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.DigitalReadConfig]()).To(Equal("ni_digital_read_config"))
+			Expect(types.Name[*v2.DigitalReadConfig]()).To(Equal("ni_digital_read_config"))
+		})
 	})
 	Describe("DigitalWriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -986,6 +1003,10 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.DOChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.DigitalWriteConfig]()).To(Equal("ni_digital_write_config"))
+			Expect(types.Name[*v2.DigitalWriteConfig]()).To(Equal("ni_digital_write_config"))
+		})
 	})
 	Describe("MinMaxVal", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -1087,6 +1108,10 @@ var _ = Describe("Codec", func() {
 				IgnoredModels: []string{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.ScanConfig]()).To(Equal("ni_scanner_config"))
+			Expect(types.Name[*v2.ScanConfig]()).To(Equal("ni_scanner_config"))
+		})
 	})
 	Describe("Sensitivity", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -2037,7 +2062,7 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			Resistance:        fullyPopulatedResistance,
 			CurrentExcitation: fullyPopulatedCurrentExcitation,
 			Units:             v2.TemperatureUnits("DegC"),
-			RtdType:           v2.RTDType("Pt3750"),
+			RTDType:           v2.RTDType("Pt3750"),
 			R0:                3.5,
 		}}
 		w := orc.NewWriter(0)
@@ -2086,7 +2111,7 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			MinMaxVal:        fullyPopulatedMinMaxVal,
 			Units:            v2.TemperatureUnits("DegC"),
 			ThermocoupleType: v2.ThermocoupleType("J"),
-			Cjc:              v2.CJC{Variant: v2.BuiltInCJC{}},
+			CJC:              v2.CJC{Variant: v2.BuiltInCJC{}},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2257,7 +2282,7 @@ func FuzzDecodeAIChannel(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v2.AIChannel{Variant: v2.AIThermistorIexChannel{
+		seed := v2.AIChannel{Variant: v2.AIThermistorIExChannel{
 			BaseAIChannel:     fullyPopulatedBaseAIChannel,
 			MinMaxVal:         fullyPopulatedMinMaxVal,
 			Resistance:        fullyPopulatedResistance,
@@ -2274,7 +2299,7 @@ func FuzzDecodeAIChannel(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v2.AIChannel{Variant: v2.AIThermistorVexChannel{
+		seed := v2.AIChannel{Variant: v2.AIThermistorVExChannel{
 			BaseAIChannel:     fullyPopulatedBaseAIChannel,
 			MinMaxVal:         fullyPopulatedMinMaxVal,
 			Resistance:        fullyPopulatedResistance,

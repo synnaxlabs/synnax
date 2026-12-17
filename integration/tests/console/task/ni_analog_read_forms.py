@@ -42,7 +42,6 @@ class NIAnalogReadForms(NIRackCase):
 
         self.create_test_ni_rack(rack_name, device_name=device_name)
 
-        # All available channel type verifiers
         all_verifiers = [
             self.verify_voltage_inputs,
             self.verify_accel_inputs,
@@ -57,14 +56,13 @@ class NIAnalogReadForms(NIRackCase):
             self.verify_resistance_inputs,
             self.verify_rtd_inputs,
             self.verify_strain_gauge_inputs,
-            self.verify_temperature_built_in_sensor_inputs,
+            self.verify_temperature_builtin_sensor_inputs,
             self.verify_thermocouple_inputs,
             self.verify_torque_bridge_table_inputs,
             self.verify_torque_bridge_two_point_linear_inputs,
             self.verify_velocity_iepe_inputs,
         ]
 
-        # Select random 1/8 of verifiers
         sample_size = max(1, len(all_verifiers) // 8)
         selected = random.sample(all_verifiers, sample_size)
 
@@ -72,7 +70,6 @@ class NIAnalogReadForms(NIRackCase):
         for verifier in selected:
             verifier(ni_ai, device_name=device_name)
 
-        # Assert the set values with form state
         ch_names = ni_ai.channels_by_name.copy()
         random.shuffle(ch_names)
         self.log(f"Asserting {len(ch_names)} channel forms in random order")
@@ -234,7 +231,7 @@ class NIAnalogReadForms(NIRackCase):
             name="ForceBridge_2",
             chan_type=channel_type,
             device=device_name,
-            force_units="Newtons",
+            units="Newtons",
             bridge_configuration="FullBridge",
             resistance=350.0,
             excitation_source="Internal",
@@ -246,17 +243,17 @@ class NIAnalogReadForms(NIRackCase):
             name="ForceBridge_3",
             chan_type=channel_type,
             device=device_name,
-            force_units="Pounds",
+            units="Pounds",
             bridge_configuration="HalfBridge",
             excitation_source="External",
             physical_units="Pounds",
             electrical_units="VoltsPerVolt",
         )
         ni_ai.add_channel(
-            name="ForceBridge_3",
+            name="ForceBridge_4",
             chan_type=channel_type,
             device=device_name,
-            force_units="KilogramForce",
+            units="KilogramForce",
             physical_units="KilogramForce",
         )
 
@@ -276,7 +273,7 @@ class NIAnalogReadForms(NIRackCase):
             name="ForceBridge2Pt_2",
             chan_type=channel_type,
             device=device_name,
-            force_units="Newtons",
+            units="Newtons",
             bridge_configuration="FullBridge",
             resistance=350.0,
             excitation_source="Internal",
@@ -292,7 +289,7 @@ class NIAnalogReadForms(NIRackCase):
             name="ForceBridge2Pt_3",
             chan_type=channel_type,
             device=device_name,
-            force_units="Pounds",
+            units="Pounds",
             bridge_configuration="HalfBridge",
             excitation_source="External",
             physical_units="Pounds",
@@ -302,7 +299,7 @@ class NIAnalogReadForms(NIRackCase):
             name="ForceBridge2Pt_4",
             chan_type=channel_type,
             device=device_name,
-            force_units="KilogramForce",
+            units="KilogramForce",
             bridge_configuration="QuarterBridge",
             excitation_source="None",
             physical_units="KilogramForce",
@@ -393,7 +390,7 @@ class NIAnalogReadForms(NIRackCase):
             name="PressureBridge_2",
             chan_type=channel_type,
             device=device_name,
-            pressure_units="Pascals",
+            units="Pascals",
             bridge_configuration="FullBridge",
             resistance=350.0,
             excitation_source="Internal",
@@ -405,7 +402,7 @@ class NIAnalogReadForms(NIRackCase):
             name="PressureBridge_3",
             chan_type=channel_type,
             device=device_name,
-            pressure_units="PoundsPerSquareInch",
+            units="PoundsPerSquareInch",
             bridge_configuration="HalfBridge",
             excitation_source="External",
             physical_units="PoundsPerSquareInch",
@@ -436,7 +433,7 @@ class NIAnalogReadForms(NIRackCase):
             name="PressureBridge2Pt_2",
             chan_type=channel_type,
             device=device_name,
-            pressure_units="Pascals",
+            units="Pascals",
             bridge_configuration="FullBridge",
             resistance=350.0,
             excitation_source="Internal",
@@ -452,7 +449,7 @@ class NIAnalogReadForms(NIRackCase):
             name="PressureBridge2Pt_3",
             chan_type=channel_type,
             device=device_name,
-            pressure_units="PoundsPerSquareInch",
+            units="PoundsPerSquareInch",
             bridge_configuration="HalfBridge",
             excitation_source="External",
             physical_units="PoundsPerSquareInch",
@@ -585,38 +582,38 @@ class NIAnalogReadForms(NIRackCase):
             strain_configuration="QuarterBridgeI",
         )
 
-    def verify_temperature_built_in_sensor_inputs(
+    def verify_temperature_builtin_sensor_inputs(
         self, ni_ai: AnalogRead, *, device_name: str
     ) -> None:
         """Validate Temperature Built-In Sensor inputs"""
         self.log("Configuring channels of type Temperature Built-In Sensor")
-        channel_type = analog_input.TemperatureBuiltInSensor
+        channel_type = analog_input.TemperatureBuiltinSensor
 
         ni_ai.add_channel(
-            name="TempBuiltIn_1",
+            name="TempBuiltin_1",
             chan_type=channel_type,
             device=device_name,
         )
         ni_ai.add_channel(
-            name="TempBuiltIn_2",
+            name="TempBuiltin_2",
             chan_type=channel_type,
             device=device_name,
             temperature_units="DegC",
         )
         ni_ai.add_channel(
-            name="TempBuiltIn_3",
+            name="TempBuiltin_3",
             chan_type=channel_type,
             device=device_name,
             temperature_units="DegF",
         )
         ni_ai.add_channel(
-            name="TempBuiltIn_4",
+            name="TempBuiltin_4",
             chan_type=channel_type,
             device=device_name,
             temperature_units="Kelvins",
         )
         ni_ai.add_channel(
-            name="TempBuiltIn_5",
+            name="TempBuiltin_5",
             chan_type=channel_type,
             device=device_name,
             temperature_units="DegR",
@@ -640,7 +637,7 @@ class NIAnalogReadForms(NIRackCase):
             device=device_name,
             temperature_units="DegC",
             thermocouple_type="J",
-            cjc_source="built_in",
+            cjc_source="builtin",
         )
         ni_ai.add_channel(
             name="Thermocouple_3",
@@ -675,20 +672,20 @@ class NIAnalogReadForms(NIRackCase):
             name="TorqueBridgeTable_2",
             chan_type=channel_type,
             device=device_name,
-            torque_units="NewtonMeters",
+            units="NewtonMeters",
             bridge_configuration="FullBridge",
-            nominal_bridge_resistance=350.0,
-            voltage_excitation_source="Internal",
-            voltage_excitation_value=5.0,
+            resistance=350.0,
+            excitation_source="Internal",
+            excitation_value=5.0,
             physical_units="NewtonMeters",
         )
         ni_ai.add_channel(
             name="TorqueBridgeTable_3",
             chan_type=channel_type,
             device=device_name,
-            torque_units="FootPounds",
+            units="FootPounds",
             bridge_configuration="HalfBridge",
-            voltage_excitation_source="External",
+            excitation_source="External",
             physical_units="FootPounds",
             electrical_units="VoltsPerVolt",
         )
@@ -696,9 +693,9 @@ class NIAnalogReadForms(NIRackCase):
             name="TorqueBridgeTable_4",
             chan_type=channel_type,
             device=device_name,
-            torque_units="InchOunces",
+            units="InchOunces",
             bridge_configuration="QuarterBridge",
-            voltage_excitation_source="None",
+            excitation_source="None",
             physical_units="InchOunces",
             electrical_units="mVoltsPerVolt",
         )
@@ -719,11 +716,11 @@ class NIAnalogReadForms(NIRackCase):
             name="TorqueBridge2Pt_2",
             chan_type=channel_type,
             device=device_name,
-            torque_units="NewtonMeters",
+            units="NewtonMeters",
             bridge_configuration="FullBridge",
-            nominal_bridge_resistance=350.0,
-            voltage_excitation_source="Internal",
-            voltage_excitation_value=5.0,
+            resistance=350.0,
+            excitation_source="Internal",
+            excitation_value=5.0,
             physical_units="NewtonMeters",
             electrical_units="mVoltsPerVolt",
             physical_value_one=0.0,
@@ -735,9 +732,9 @@ class NIAnalogReadForms(NIRackCase):
             name="TorqueBridge2Pt_3",
             chan_type=channel_type,
             device=device_name,
-            torque_units="FootPounds",
+            units="FootPounds",
             bridge_configuration="HalfBridge",
-            voltage_excitation_source="External",
+            excitation_source="External",
             physical_units="FootPounds",
             electrical_units="VoltsPerVolt",
         )
@@ -745,9 +742,9 @@ class NIAnalogReadForms(NIRackCase):
             name="TorqueBridge2Pt_4",
             chan_type=channel_type,
             device=device_name,
-            torque_units="InchOunces",
+            units="InchOunces",
             bridge_configuration="QuarterBridge",
-            voltage_excitation_source="None",
+            excitation_source="None",
             physical_units="InchOunces",
             electrical_units="mVoltsPerVolt",
         )

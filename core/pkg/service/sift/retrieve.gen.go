@@ -12,6 +12,7 @@
 package sift
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"uuid"
@@ -19,40 +20,49 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 )
 
 // streamConfigReferences returns the references of StreamConfig.
-func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
-	return []gorp.Reference[uuid.UUID, StreamConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, StreamConfig, device.Key]{
+func streamConfigReferences() []gorp.Reference[uuid.UUID, *StreamConfig] {
+	return []gorp.Reference[uuid.UUID, *StreamConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *StreamConfig, environment.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "sift_environment",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *StreamConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *StreamConfig) []environment.Key {
+				var targets []environment.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *StreamConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *StreamConfig, t environment.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
-			Retarget: func(e *StreamConfig, to map[device.Key]device.Key) {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *StreamConfig,
+				to map[environment.Key]environment.Key,
+			) error {
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
+				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, StreamConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *StreamConfig, channel.Key]{
 			Name:     "channels",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *StreamConfig) []channel.Key {
 				var targets []channel.Key
 				for _, k1 := range e.Channels {
@@ -73,7 +83,17 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 					return k2 == t
 				})
 			},
-			Retarget: func(e *StreamConfig, to map[channel.Key]channel.Key) {
+			Drop: func(e *StreamConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(k6 channel.Key) bool {
+					return k6 == t
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *StreamConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				e.Channels = gorp.RetargetEach(
 					e.Channels,
 					to,
@@ -84,9 +104,10 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 						*k3 = t
 					},
 				)
+				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, StreamConfig, label.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *StreamConfig, label.Key]{
 			Name:     "labels",
 			Table:    "label",
 			OnDelete: gorp.Detach,
@@ -111,7 +132,12 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 					return k2 == t
 				})
 			},
-			Retarget: func(e *StreamConfig, to map[label.Key]label.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *StreamConfig,
+				to map[label.Key]label.Key,
+			) error {
 				e.Labels = gorp.RetargetEach(
 					e.Labels,
 					to,
@@ -122,6 +148,7 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 						*k3 = t
 					},
 				)
+				return nil
 			},
 		}),
 	}

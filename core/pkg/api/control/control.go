@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package control lets clients of the Core API retrieve the control state of channels.
 package control
 
 import (
@@ -44,7 +45,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.control")
+	v := validate.New()
 	v.NotNil("control", c.Control)
 	return v.Error()
 }
@@ -67,14 +68,14 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type RetrieveRequest struct {
 	// Keys are the channels to read control state for. Leave empty to read the state of
 	// every controlled channel in the cluster.
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 }
 
 // RetrieveResponse is a response to a RetrieveRequest.
 type RetrieveResponse struct {
 	// States holds one entry per controlled channel. Channels that no subject controls
 	// are absent.
-	States []State `json:"states" msgpack:"states"`
+	States []State `json:"states"`
 }
 
 var _ bind.Named = RetrieveRequest{}

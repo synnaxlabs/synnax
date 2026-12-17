@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { auth } from "@synnaxlabs/client";
 import { fireEvent, type RenderResult, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { type MockInstance, onTestFinished, vi } from "vitest";
@@ -20,9 +21,9 @@ import {
 } from "@/testutil";
 
 /**
- * Renders ui together with a live {@link Modals.Stack} inside the full console provider
- * stack, so modals opened during the test actually mount. Returns the backing store so
- * a spec can inspect dispatched Core state.
+ * Renders ui together with a live {@link Modals.Stack} inside the full Console provider
+ * stack, so modals opened during the test mount. Returns the backing store so a spec
+ * can inspect dispatched Core state.
  */
 export const renderCoreUI = async (
   ui: ReactNode,
@@ -37,16 +38,20 @@ export const renderCoreUI = async (
   );
 
 /**
- * Answers every request for a Core's login methods with the given methods, because no
- * test Core turns passwords off. Other requests reach their Core.
+ * Answers every request for a Core's login methods with the given methods and
+ * providers, because no test Core turns passwords off or accepts a provider. Other
+ * requests reach their Core.
  * @returns The fetch spy, which restores itself when the test finishes.
  */
-export const answerMethods = (methods: string[]): MockInstance<typeof fetch> => {
+export const answerMethods = (
+  methods: string[],
+  providers: auth.OIDCLogin[] = [],
+): MockInstance<typeof fetch> => {
   const real = globalThis.fetch;
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     if (!url.endsWith("/auth/methods")) return await real(input, init);
-    const body = JSON.stringify({ methods, providers: [] });
+    const body = JSON.stringify({ methods, providers });
     return new Response(body, { headers: { "Content-Type": "application/json" } });
   });
   onTestFinished(() => spy.mockRestore());
@@ -55,19 +60,20 @@ export const answerMethods = (methods: string[]): MockInstance<typeof fetch> => 
 
 /** The name field of the open connect modal. */
 export const connectNameInput = (): HTMLInputElement =>
-  screen.getByPlaceholderText<HTMLInputElement>("Synnax Core");
+  screen.getByLabelText<HTMLInputElement>(/^Name/);
 
-// The port field carries its default rather than a placeholder, so it is reached by
-// the field class instead.
-const connectPortInput = (): HTMLInputElement =>
+/** The host field of the open connect modal. */
+export const connectHostInput = (): HTMLInputElement =>
+  screen.getByLabelText<HTMLInputElement>(/^Host/);
+
+/** The port field of the open connect modal. */
+export const connectPortInput = (): HTMLInputElement =>
   getBySelector<HTMLInputElement>(document.body, ".lyra-field__port input");
 
 /** Fills the open connect modal's name, host, and port fields. */
 export const fillConnectForm = (name: string, host: string, port: string): void => {
   fireEvent.change(connectNameInput(), { target: { value: name } });
-  fireEvent.change(screen.getByPlaceholderText("localhost"), {
-    target: { value: host },
-  });
+  fireEvent.change(connectHostInput(), { target: { value: host } });
   fireEvent.change(connectPortInput(), { target: { value: port } });
   // A numeric input commits on blur, not per keystroke.
   fireEvent.blur(connectPortInput());

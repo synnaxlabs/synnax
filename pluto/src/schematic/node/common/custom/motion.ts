@@ -11,7 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { deep, type dimensions, type location, TimeSpan, xy } from "@synnaxlabs/x";
 
 import type { Loop, Mover } from "@/schematic/node/common/custom/loop";
-import { matched } from "@/schematic/node/common/custom/paint";
+import { drawn, matched } from "@/schematic/node/common/custom/paint";
 
 /** Reading is what one state of a symbol reads. */
 export interface Reading {
@@ -271,11 +271,12 @@ interface Space {
   rest: Map<Element, DOMMatrix>;
 }
 
-// toDrawing maps the coordinates of the parent of el to the coordinates of drawing.
+// toDrawing maps the coordinates of the parent of el to the coordinates of the parent
+// of drawing, in which the box starts at zero.
 const toDrawing = (el: Element, { drawing, rest }: Space): DOMMatrix => {
   const m = new DOMMatrix();
-  if (el === drawing) return m;
-  for (let a: Element | null = el.parentElement; a != null && a !== drawing;) {
+  const top = drawing.parentElement;
+  for (let a: Element | null = el.parentElement; a != null && a !== top;) {
     const t = rest.get(a);
     if (t != null) m.preMultiplySelf(t);
     a = a.parentElement;
@@ -395,8 +396,9 @@ const applies = (look: schematic.symbol.Look, ctx: Context): boolean => {
   if (look.when == null) return true;
   const state = ctx.states.get(look.when.state);
   if (state == null) return false;
-  const value = ctx.readings[look.when.state]?.value ?? NaN;
-  return look.when.values.includes(matched(state, value));
+  const reading = ctx.readings[look.when.state];
+  const value = reading == null ? matched(state, NaN) : drawn(state, reading.value);
+  return look.when.values.includes(value);
 };
 
 // resolve returns the motions that the looks in effect give each part, by part key. A
@@ -630,7 +632,7 @@ export class Motion {
     box: dimensions.Dimensions,
   ) {
     const rest = new Map<Element, DOMMatrix>();
-    for (const el of drawing.querySelectorAll("[transform]"))
+    for (const el of [drawing, ...drawing.querySelectorAll("[transform]")])
       rest.set(el, transformOf(el));
     this.space = { drawing, box, rest };
   }
