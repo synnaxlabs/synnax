@@ -175,9 +175,11 @@ class WriteConfig(task.PersistConfig):
         channels: Are the channels the task drives.
     """
 
-    state_rate: telem.Rate = Field(default=telem.Rate(25), gt=0, allow_inf_nan=False)
+    state_rate: telem.Rate = Field(
+        default=telem.Rate(25), gt=0, le=1000000000, allow_inf_nan=False
+    )
     execution_rate: telem.Rate = Field(
-        default=telem.Rate(1000), gt=0, allow_inf_nan=False
+        default=telem.Rate(1000), gt=0, le=1000000000, allow_inf_nan=False
     )
     channels: list[WriteChannel] = Field(default_factory=list)
 

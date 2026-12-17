@@ -127,6 +127,12 @@ class Controller:
     ) -> None:
         self._retriever = retriever
         self._channels = {}
+        # Looked up before the writer opens, so that a failed lookup leaves no control.
+        found = (
+            retriever.look_up_found(read)
+            if read is not None and len(channel_.lookups(read)) > 0
+            else None
+        )
         write_lookups = [] if write is None else channel_.lookups(write)
         if len(write_lookups) > 0:
             write_channels = self._retriever.look_up(write_lookups)
@@ -138,8 +144,7 @@ class Controller:
                 channels=write_keys,
                 authorities=write_authorities,
             )
-        if read is not None and len(channel_.lookups(read)) > 0:
-            found = retriever.look_up_found(read)
+        if found is not None:
             self._receiver_opt = _Receiver(frame_client, found, self)
             self._index(found)
             self._receiver.start()
