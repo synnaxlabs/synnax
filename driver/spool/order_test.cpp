@@ -134,9 +134,7 @@ TEST(OrderTest, LetsTheDrainerGoBeforeAForwarderThatWaitsForIt) {
     order.mark_segment(3, Order::DRAINER, 7, at(20));
     order.set_waiting(a, at(30));
     ASSERT_TRUE(order.blocked(a, {7}, at(30)));
-    const auto fwd = order.first_forwarder({7});
-    ASSERT_TRUE(fwd.has_value());
-    ASSERT_FALSE(*fwd < at(20));
+    ASSERT_EQ(order.first_forwarder({7}), at(30));
 }
 
 /// @brief it should give the earliest mark of the drainer on the given channels.
