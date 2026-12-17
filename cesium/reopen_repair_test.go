@@ -364,8 +364,9 @@ var _ = Describe("Repair of a short data segment", func() {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Start: 1, Clock: 1, Channels: []cesium.ChannelKey{3},
 			}))
-			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
-				3, telem.NewSeries(make([]int64, stopped)),
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{3},
+				[]telem.Series{telem.NewSeries(make([]int64, stopped))},
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
