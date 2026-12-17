@@ -112,7 +112,9 @@ int Processor::prereq_callback(void *data, char *, char *, int, int) {
     // Holds the status of the previous response, or 0 before the first request.
     long status_code = 0;
     curl_easy_getinfo(t->handle, CURLINFO_RESPONSE_CODE, &status_code);
-    if (status_code != 301) return CURL_PREREQFUNC_OK;
+    // curl sends a GET after a 302 or 303, and keeps it for every later hop.
+    if (status_code == 302 || status_code == 303) t->sends_get = true;
+    if (status_code != 301 || t->sends_get) return CURL_PREREQFUNC_OK;
     t->moved_to = path(target_url);
     return CURL_PREREQFUNC_ABORT;
 }

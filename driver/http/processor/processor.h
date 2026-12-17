@@ -81,6 +81,9 @@ private:
         /// @brief path of a 301 target that the transfer refused to send a request
         /// that is not idempotent to.
         std::string moved_to;
+        /// @brief true when a 302 or 303 turned a request that is not idempotent into
+        /// a GET, which a later 301 may follow.
+        bool sends_get = false;
     };
 
     /// @brief a pending request waiting to be picked up by the event loop.

@@ -567,6 +567,72 @@ TEST(ProcessorTest, RedirectPostRedirectGetSendsCommandOnce) {
     EXPECT_EQ(reqs[1].body, "");
 }
 
+/// @brief it should follow a 301 of the status page after a 302 turned a command into
+/// a GET, and send the command once.
+TEST(ProcessorTest, RedirectMovedStatusPageAfterPostRedirectGet) {
+    for (const auto method: {Method::POST, Method::PATCH}) {
+        const auto server = serve({
+            {
+                .method = method,
+                .path = "/command",
+                .status_code = 302,
+                .redirect_to = "/status",
+            },
+            {
+                .path = "/status",
+                .status_code = 301,
+                .redirect_to = "/status/",
+            },
+            route("/status/"),
+        });
+        auto req = make_request(server->base_url(), "/command", method);
+        req.body = R"({"on":1})";
+
+        Processor proc;
+        const auto resp = ASSERT_NIL_P(proc.execute(req));
+        EXPECT_EQ(resp.status_code, 200);
+        EXPECT_EQ(resp.body, "ok");
+        const auto reqs = server->received_requests();
+        ASSERT_EQ(reqs.size(), 3);
+        EXPECT_EQ(reqs[0].method, method);
+        EXPECT_EQ(reqs[0].body, R"({"on":1})");
+        for (std::size_t i = 1; i < reqs.size(); i++) {
+            EXPECT_EQ(reqs[i].method, Method::GET);
+            EXPECT_EQ(reqs[i].body, "");
+        }
+        EXPECT_EQ(reqs[2].path, "/status/");
+    }
+}
+
+/// @brief it should fail a command that a 307 kept as a POST when a later hop answers
+/// 301.
+TEST(ProcessorTest, RedirectMovedAfterTemporaryRedirectFails) {
+    const auto server = serve({
+        {
+            .method = Method::POST,
+            .path = "/old",
+            .status_code = 307,
+            .redirect_to = "/mid",
+        },
+        {
+            .method = Method::POST,
+            .path = "/mid",
+            .status_code = 301,
+            .redirect_to = "/new",
+        },
+        {.method = Method::POST, .path = "/new"},
+        route("/new"),
+    });
+    auto req = make_request(server->base_url(), "/old", Method::POST);
+    req.body = R"({"on":1})";
+
+    Processor proc;
+    ASSERT_OCCURRED_AS_P(proc.execute(req), errors::CRITICAL_ERROR);
+    const auto reqs = server->received_requests();
+    ASSERT_EQ(reqs.size(), 2);
+    EXPECT_EQ(reqs[1].path, "/mid");
+}
+
 /// @brief it should fail a request that is not idempotent on a 301, name the new path
 /// without its query, and send nothing to it.
 TEST(ProcessorTest, RedirectMovedFailsRequestThatIsNotIdempotent) {
