@@ -159,9 +159,11 @@ describe("range tree drop", () => {
     await renderTree(label, ["a", "b"], "tree", viewer);
     await waitFor(() => expect(row("a").getAttribute("draggable")).toBe("false"));
     drag("a");
-    // Once the ranges nested in a load, only the access check keeps b from the drop.
-    const nested = { where: { ancestors: [a.key] } };
-    await waitFor(() => expect(viewer.ranges.watch(nested).getCached()).toBeDefined());
+    // Once the ranges related to a load, only the access check keeps b from the drop.
+    const related = {
+      where: { or: [{ ancestors: [a.key] }, { key: { in: [a.key] } }] },
+    };
+    await waitFor(() => expect(viewer.ranges.watch(related).getCached()).toBeDefined());
     await act(async () => {});
     expect(row("b").hasAttribute("data-droppable")).toBe(false);
   });
