@@ -58,7 +58,13 @@ func runFactory(cfg mqtt.FactoryConfig) *mqtt.Factory {
 
 func newFactory(queueSize int) driver.Factory {
 	GinkgoHelper()
-	return runFactory(mqtt.FactoryConfig{
+	return runFactory(factoryConfig(queueSize))
+}
+
+// factoryConfig returns the config of a factory whose read tasks queue queueSize
+// messages.
+func factoryConfig(queueSize int) mqtt.FactoryConfig {
+	return mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -67,7 +73,7 @@ func newFactory(queueSize int) driver.Factory {
 		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize:         queueSize,
 		ReconnectInterval: testReconnectInterval,
-	})
+	}
 }
 
 // shortSkipHold is the warning hold of a factory from newShortHoldFactory. A spec waits

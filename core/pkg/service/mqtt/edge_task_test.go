@@ -264,6 +264,19 @@ var _ = Describe("Edge task", func() {
 		SpecTimeout(30*time.Second),
 	)
 
+	It("Should stop its session when the context of Factory.Run ends",
+		func(ctx SpecContext) {
+			f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+			stopRun := StartRun(f.Run)
+			factory = f
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
+			connected := broker.clientCount()
+			stopRun()
+			Eventually(broker.clientCount).Should(Equal(connected - 1))
+		},
+	)
+
 	Describe("Birth", func() {
 		It("Should publish an NBIRTH on start that declares every tag",
 			func(ctx SpecContext) {

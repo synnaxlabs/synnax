@@ -459,6 +459,72 @@ var _ = Describe("Sparkplug B read entries", func() {
 			},
 		)
 
+		// heldWrite runs a factory under stopRun, and has a read task of it hold the
+		// value 2 for an open outage, under the claim of another writer. It returns the
+		// channel of the value, the writer, and a function that stops the task in a
+		// goroutine and returns the channel that closes when the stop returns.
+		heldWrite := func(ctx context.Context) (
+			data channel.Channel,
+			w *framer.Writer,
+			stopRun func(),
+			stopTask func() <-chan struct{},
+		) {
+			GinkgoHelper()
+			cfg := factoryConfig(mqtt.DefaultFactoryConfig.QueueSize)
+			cfg.RebirthInterval = testRebirthInterval
+			cfg.BirthGrace = testBirthGrace
+			f := MustOpen(mqtt.OpenFactory(cfg))
+			stopRun = StartRun(f.Run)
+			factory = f
+			data, exec := restartable(ctx)
+			exec("stop")
+			exec("start")
+			w = MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{data.Index(), data.Key()},
+				Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			node.data("", past(2))
+			Consistently(
+				func() int64 { return stored(ctx, data).Len() },
+				time.Second,
+			).
+				Should(BeEquivalentTo(1))
+			stopTask = func() <-chan struct{} {
+				stopped := make(chan struct{})
+				go func() {
+					defer GinkgoRecover()
+					defer close(stopped)
+					exec("stop")
+				}()
+				return stopped
+			}
+			return data, w, stopRun, stopTask
+		}
+
+		It("Should finish a write in progress after the task stops",
+			func(ctx SpecContext) {
+				data, w, _, stopTask := heldWrite(ctx)
+				stopped := stopTask()
+				Consistently(stopped, 200*time.Millisecond).ShouldNot(BeClosed())
+				Expect(w.Close()).To(Succeed())
+				Eventually(stopped).Should(BeClosed())
+				expectStored(ctx, data, 1, 2)
+			},
+		)
+
+		It("Should end a write in progress when Factory.Run ends, and wait for it",
+			func(ctx SpecContext) {
+				data, w, stopRun, stopTask := heldWrite(ctx)
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				stopped := stopTask()
+				Consistently(stopped, 200*time.Millisecond).ShouldNot(BeClosed())
+				stopRun()
+				Eventually(stopped).Should(BeClosed())
+				Expect(stored(ctx, data).Len()).To(BeEquivalentTo(1))
+			},
+		)
+
 		It("Should reject a value at or after the live value that ends its outage",
 			func(ctx SpecContext) {
 				data, exec := restartable(ctx)
