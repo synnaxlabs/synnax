@@ -829,11 +829,12 @@ describe("Panel.Mosaic", () => {
       await waitFor(() =>
         expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
       );
-      const content = utils.container.querySelector(
-        ".pluto-panel-mosaic__content-drop",
+      const content = await screen.findByText(
+        `${shown.variant === "resource" ? shown.resource.type : ""}:${
+          shown.variant === "resource" ? shown.resource.key : ""
+        }`,
       );
-      if (content == null) throw new Error("no tab content");
-      const b = content.getBoundingClientRect();
+      const b = screen.getByRole("tabpanel").getBoundingClientRect();
       const edge = { clientX: b.right - 2, clientY: b.top + b.height / 2 };
       await act(async () => {
         fireEvent.dragStart(utils.getByText("source"), {
@@ -843,7 +844,7 @@ describe("Panel.Mosaic", () => {
         fireEvent.dragOver(content, { ...edge, screenX: 1, screenY: 1 });
       });
       expect(
-        content.querySelector(":scope > .pluto-mosaic__mask--right"),
+        utils.container.ownerDocument.querySelector('[data-drop-location="right"]'),
       ).not.toBeNull();
       await act(async () => {
         fireEvent.drop(content, { ...edge, dataTransfer: new DataTransfer() });

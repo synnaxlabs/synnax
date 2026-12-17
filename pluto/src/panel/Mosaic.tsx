@@ -381,6 +381,7 @@ const ContentDrop = ({
       {dropProps["data-drag-over"] === true && (
         <div
           className={CSS.cls(CSS.BE("mosaic", "mask"), CSS.BEM("mosaic", "mask", mask))}
+          data-drop-location={mask}
         />
       )}
     </div>

@@ -35,7 +35,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Panel as PPanel } from "@synnaxlabs/pluto";
+import { Access, Channel, Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -50,6 +50,7 @@ import {
   fireFileDrop,
   startFileDrag,
 } from "@/platform/fs/testutil";
+import { LinePlot } from "@/platform/lineplot";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { createServerPanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
@@ -140,8 +141,34 @@ const CancelProbeContent: PlatformPanel.Content = () => {
   );
 };
 
+const channelDrops: channel.Key[][] = [];
+
+// Takes a channel drop over its whole area, as a plot does.
+const ChannelProbeContent: PlatformPanel.Content = () => {
+  const dropProps = Haul.useDropTarget({
+    type: "channel-probe",
+    canDrop: Channel.canDropHaulItem,
+    onDrop: ({ items }) => {
+      const dropped = Channel.filterHaulItems(items);
+      channelDrops.push(dropped.map(({ key }) => key));
+      return dropped;
+    },
+  });
+  return (
+    <div style={{ width: "100%", height: "100%" }} {...dropProps}>
+      channel probe
+    </div>
+  );
+};
+
 const REGISTRY: PlatformPanel.Tabs = {
   probe: { title: "Probe", Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
+  channelProbe: {
+    title: "Probe",
+    Content: ChannelProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+  },
   tabProbe: {
     title: "Probe",
     Content: TabProbeContent,
@@ -712,32 +739,47 @@ describe("Panel.Mosaic channel drop", () => {
     await client.channels.create({ name: uniqueName("ch"), dataType, virtual: true });
 
   // Shows the hauled count, so a spec knows the drag has rendered before it reads a
-  // highlight.
+  // highlight. It shows the plot grant too: a drag carries the plot item only once the
+  // grant has loaded.
   const ChannelSource = ({ keys }: { keys: channel.Key[] }): ReactElement => {
     const { startDrag } = Haul.useDrag({ type: "test-source" });
     const { items } = Haul.useDraggingState();
+    const addPlotItem = LinePlot.useAddCreateHaulItem();
+    const granted = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
     return (
       <button
         aria-label="Drag channel"
         onDragStart={(event) =>
-          startDrag({ event, items: keys.map(Channel.createHaulItem), preview: null })
+          startDrag({
+            event,
+            items: addPlotItem(keys.map(Channel.createHaulItem)),
+            preview: null,
+          })
         }
       >
         {`hauling ${items.length}`}
+        {granted && " plot granted"}
       </button>
     );
   };
+
+  interface Point {
+    clientX: number;
+    clientY: number;
+  }
 
   interface RenderOptions {
     /** A panel to select. Its project is selected too, so a non-admin user sees it. */
     selected?: panel.Panel;
     as?: Client;
+    /** Whether the user may create a plot, which the drag waits on. */
+    granted?: boolean;
   }
 
   const renderWithSource = async (
     keys: channel.Key[],
-    { selected, as = client }: RenderOptions = {},
-  ): Promise<{ store: TestStore; drop: (target: Element) => void }> => {
+    { selected, as = client, granted = true }: RenderOptions = {},
+  ): Promise<{ store: TestStore; drop: (target: Element, at?: Point) => void }> => {
     const proj =
       selected?.project ??
       (await client.projects.create({ name: uniqueName("proj") })).key;
@@ -753,13 +795,28 @@ describe("Panel.Mosaic channel drop", () => {
       { wrapper },
     );
     const drag = { dataTransfer: new DataTransfer() };
-    fireEvent.dragStart(
-      await screen.findByRole("button", { name: "Drag channel" }),
-      drag,
-    );
-    await screen.findByText(`hauling ${keys.length}`);
-    return { store, drop: (target) => fireEvent.drop(target, drag) };
+    const source = await screen.findByRole("button", { name: "Drag channel" });
+    if (granted) await screen.findByText(/plot granted/);
+    fireEvent.dragStart(source, drag);
+    await screen.findByText(/hauling [1-9]/);
+    return { store, drop: (target, at) => fireEvent.drop(target, { ...drag, ...at }) };
   };
+
+  const center = (el: Element): Point => {
+    const b = el.getBoundingClientRect();
+    return { clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 };
+  };
+
+  const rightEdge = (el: Element): Point => {
+    const b = el.getBoundingClientRect();
+    return { clientX: b.right - 2, clientY: b.top + b.height / 2 };
+  };
+
+  const tabPanel = async (type: string): Promise<panel.Panel> =>
+    await createServerPanel(client, {
+      variant: "leaf",
+      tabs: [{ variant: "view", key: uuid.create(), type }],
+    });
 
   const plotIn = async (key: panel.Key): Promise<lineplot.LinePlot> => {
     const tab = await waitFor(async () => {
@@ -799,6 +856,51 @@ describe("Panel.Mosaic channel drop", () => {
     drop(pane);
     const { channels } = await plotIn(pan.key);
     expect(channels.y1).toEqual([ch.key]);
+  });
+
+  it("should open a plot in the pane whose tab strip takes the channel", async () => {
+    const ch = await createChannel(DataType.FLOAT32);
+    const pan = await tabPanel("probe");
+    const { drop } = await renderWithSource([ch.key], { selected: pan });
+    await screen.findByText(`content-${pan.key}`);
+    const strip = getBySelector<HTMLElement>(document, '[role="tablist"]');
+    drop(strip, center(strip));
+    const { channels } = await plotIn(pan.key);
+    expect(channels.y1).toEqual([ch.key]);
+    const { root } = await client.panels.retrieve(pan.key);
+    expect(root.variant).toEqual("leaf");
+    expect(panel.tabs(root)).toHaveLength(2);
+  });
+
+  it("should split the pane when the channel drops near its edge", async () => {
+    const ch = await createChannel(DataType.FLOAT32);
+    const pan = await tabPanel("probe");
+    const { drop } = await renderWithSource([ch.key], { selected: pan });
+    const content = await screen.findByText(`content-${pan.key}`);
+    drop(content, rightEdge(screen.getByRole("tabpanel")));
+    const { channels } = await plotIn(pan.key);
+    expect(channels.y1).toEqual([ch.key]);
+    const { root } = await client.panels.retrieve(pan.key);
+    expect(root.variant).toEqual("split");
+  });
+
+  it("should leave the drop to content that takes channels", async () => {
+    channelDrops.length = 0;
+    const ch = await createChannel(DataType.FLOAT32);
+    const pan = await tabPanel("channelProbe");
+    const { drop } = await renderWithSource([ch.key], { selected: pan });
+    const target = await screen.findByText("channel probe");
+    drop(target, center(target));
+    expect(channelDrops).toEqual([[ch.key]]);
+    await expect(
+      waitFor(
+        async () =>
+          expect(panel.tabs((await client.panels.retrieve(pan.key)).root)).toHaveLength(
+            2,
+          ),
+        { timeout: 300 },
+      ),
+    ).rejects.toThrow();
   });
 
   // A refusal shows no highlight. The grants load after the drag renders, so the
@@ -858,7 +960,7 @@ describe("Panel.Mosaic channel drop", () => {
       objects: [panel.TYPE_RESOURCE_ID],
       actions: ["create", "update"],
     });
-    const { store, drop } = await renderWithSource([ch.key], { as });
+    const { store, drop } = await renderWithSource([ch.key], { as, granted: false });
     // The panel grant has loaded once the create action shows.
     await screen.findByText("Create panel");
     const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
