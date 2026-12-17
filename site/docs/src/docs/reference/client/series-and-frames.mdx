@@ -234,7 +234,7 @@ frame = sy.Frame(
     [sy.Series([20.0, 20.5]), sy.Series([21.0, 21.5])],
 )
 
-# Each column of a DataFrame becomes a series.
+# Each column of a DataFrame becomes a series. A blank or NaN cell raises a ValueError.
 frame = sy.Frame(pd.DataFrame({"tank_pressure": [20.0, 20.5, 21.0]}))
 ```
 

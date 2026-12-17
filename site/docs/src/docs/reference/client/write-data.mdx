@@ -203,7 +203,8 @@ writer.write({
 # A list of channels and a list of samples.
 writer.write(["time", "temperature"], [[now], [22.5]])
 
-# A DataFrame, with one column for each channel.
+# A DataFrame, with one column for each channel. A blank or NaN cell raises a
+# ValueError. To store NaN, use a dictionary.
 writer.write(pd.DataFrame({"time": [now], "temperature": [22.5]}))
 
 # A frame.
