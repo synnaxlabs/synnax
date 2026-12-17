@@ -199,7 +199,7 @@ TEST(ProcessorTest, UnreachableError) {
 TEST(ProcessorTest, TimeoutAfterSendIsSent) {
     const auto server = serve({route("/slow", 2 * x::telem::SECOND)});
     auto req = make_request(server->base_url(), "/slow");
-    req.timeout = 50 * x::telem::MILLISECOND;
+    req.timeout = x::telem::SECOND;
 
     Processor proc;
     const auto resp = ASSERT_OCCURRED_AS_P(
@@ -207,6 +207,23 @@ TEST(ProcessorTest, TimeoutAfterSendIsSent) {
         errors::UNREACHABLE_ERROR
     );
     EXPECT_TRUE(resp.sent);
+}
+
+/// @brief it should mark an in-flight request that the processor fails on shutdown as
+/// sent.
+TEST(ProcessorTest, ShutdownAfterSendIsSent) {
+    const auto server = serve({route("/slow", 10 * x::telem::SECOND)});
+    auto req = make_request(server->base_url(), "/slow");
+    req.timeout = 10 * x::telem::SECOND;
+
+    auto proc = std::make_unique<Processor>();
+    std::pair<Response, x::errors::Error> result;
+    std::thread caller([&] { result = proc->execute(req); });
+    ASSERT_EVENTUALLY_TRUE(!server->received_requests().empty());
+    proc.reset();
+    caller.join();
+    ASSERT_OCCURRED_AS(result.second, errors::CRITICAL_ERROR);
+    EXPECT_TRUE(result.first.sent);
 }
 
 /// @brief it should mark a request to a host that does not answer as not sent.
