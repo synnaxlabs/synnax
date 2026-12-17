@@ -97,9 +97,33 @@ interface ExpressionEditorProps
   onReadsChange: (names: string[]) => void;
 }
 
-const readsOf = (tokens: Code.SemanticToken[]): string[] => [
-  ...new Set(tokens.filter(({ type }) => type === "channel").map(({ text }) => text)),
-];
+/**
+ * @returns the channels that the expression reads, as bare names or as paths. The
+ * language server marks each name of a path such as `stand.pt_01` as its own token.
+ */
+const readsOf = (tokens: Code.SemanticToken[], text: string): string[] => {
+  const reads: string[] = [];
+  let end = -1;
+  for (const { type, text: name, offset } of tokens) {
+    if (type !== "channel") continue;
+    if (reads.length > 0 && offset === end + 1 && text[end] === ".")
+      reads[reads.length - 1] += `.${name}`;
+    else reads.push(name);
+    end = offset + name.length;
+  }
+  return [...new Set(reads)];
+};
+
+/** @returns the query of the channels that reads names, or null for no channels. */
+const readsQuery = (reads: string[]): Channel.ListQuery | null => {
+  const names = reads.filter((r) => !r.includes("."));
+  const paths = reads.filter((r) => r.includes("."));
+  const where: NonNullable<Channel.ListQuery["where"]>[] = [];
+  if (names.length > 0) where.push({ name: { in: names } });
+  if (paths.length > 0) where.push({ path: { in: paths } });
+  if (where.length === 0) return null;
+  return { where: where.length === 1 ? where[0] : { or: where } };
+};
 
 const ExpressionEditor = ({
   value,
@@ -124,7 +148,7 @@ const ExpressionEditor = ({
         // that text here, so the language server must not edit it too.
         stored={stored}
         onValueChange={onChange}
-        onSemanticTokensChange={(tokens) => onReadsChange(readsOf(tokens))}
+        onSemanticTokensChange={(tokens, text) => onReadsChange(readsOf(tokens, text))}
         extraMenuItems={EXTRA_MENU_ITEMS}
         isBlock
         resource={resource}
@@ -183,9 +207,8 @@ const Calculated = ({
   // types. Until its first answer, the picker lists the reads of the stored expression.
   const [typedReads, setTypedReads] = useState<string[] | null>(null);
   let primaryQuery: Channel.ListQuery | null = null;
-  if (typedReads != null) {
-    if (typedReads.length > 0) primaryQuery = { where: { name: { in: typedReads } } };
-  } else if (storedReads.length > 0)
+  if (typedReads != null) primaryQuery = readsQuery(typedReads);
+  else if (storedReads.length > 0)
     primaryQuery = { where: { key: { in: storedReads } } };
   // A rename edits the text that names the channel, so it plans first. On Rename, the
   // other edits save before the rename, so an edit that the Core refuses renames

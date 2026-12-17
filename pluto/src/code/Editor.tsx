@@ -100,6 +100,8 @@ export interface SemanticToken {
   type: string;
   /** The text of the document that the token covers. */
   text: string;
+  /** The offset in the document of the first character of the token. */
+  offset: number;
 }
 
 interface UseProps {
@@ -132,10 +134,10 @@ interface UseProps {
    * is created. */
   autoFocus?: boolean;
   /**
-   * Called with the semantic tokens of the document each time the language server
-   * reads them, after the user stops typing.
+   * Called with the semantic tokens of the document, and the text they cover, each time
+   * the language server reads them.
    */
-  onSemanticTokensChange?: (tokens: SemanticToken[]) => void;
+  onSemanticTokensChange?: (tokens: SemanticToken[], text: string) => void;
 }
 
 const PLACEHOLDER_RANGE: Monaco.IRange = {
@@ -389,13 +391,15 @@ const decodeSemanticTokens = (
     start = deltaLine === 0 ? start + data[i + 1] : data[i + 1];
     const type = types[data[i + 3]];
     if (type == null) continue;
-    const text = model.getValueInRange({
+    const range = {
       startLineNumber: line + 1,
       startColumn: start + 1,
       endLineNumber: line + 1,
       endColumn: start + 1 + data[i + 2],
-    });
-    tokens.push({ type, text });
+    };
+    const text = model.getValueInRange(range);
+    const offset = model.getOffsetAt({ lineNumber: line + 1, column: start + 1 });
+    tokens.push({ type, text, offset });
   }
   return tokens;
 };
@@ -430,24 +434,27 @@ const reportSemanticTokens = async (
   monaco: typeof Monaco,
   model: Monaco.editor.ITextModel,
   signal: AbortSignal,
-  onChange: RefObject<((tokens: SemanticToken[]) => void) | undefined>,
+  onChange: RefObject<((tokens: SemanticToken[], text: string) => void) | undefined>,
 ): Promise<void> => {
   try {
     const features = await featuresPromise;
     if (features == null || signal.aborted) return;
+    const text = model.getValue();
     const tokens = await readSemanticTokens(monaco, features, model, signal);
-    if (tokens != null && !signal.aborted) onChange.current?.(tokens);
+    if (tokens == null || signal.aborted || model.getValue() !== text) return;
+    onChange.current?.(tokens, text);
   } catch (err) {
     if (!signal.aborted) console.error("failed to read semantic tokens", err);
   }
 };
 
 // useSemanticTokens calls onChange with the semantic tokens of the document after each
-// pause in typing, and when the language server registers or changes its tokens.
+// pause in typing, when a language server registers, and when a server tells the editor
+// that its tokens changed, as it does once it has analyzed the latest text.
 const useSemanticTokens = (
   editor: Monaco.editor.IStandaloneCodeEditor | null,
   monaco: typeof Monaco | null,
-  onChange: RefObject<((tokens: SemanticToken[]) => void) | undefined>,
+  onChange: RefObject<((tokens: SemanticToken[], text: string) => void) | undefined>,
   enabled: boolean,
 ): void => {
   useEffect(() => {
@@ -465,10 +472,23 @@ const useSemanticTokens = (
     const debounced = scheduler.debounce(run, SEMANTIC_TOKENS_DEBOUNCE);
     const contentDispose = editor.onDidChangeModelContent(debounced);
     let disposed = false;
-    let registryDispose: { dispose: () => void } | null = null;
+    let registryDispose: Monaco.IDisposable | null = null;
+    let providerDisposes: Monaco.IDisposable[] = [];
+    const watchProviders = (features: ILanguageFeaturesService): void => {
+      providerDisposes.forEach((d) => d.dispose());
+      const model = editor.getModel();
+      if (model == null) return;
+      providerDisposes = features.documentSemanticTokensProvider
+        .ordered(model)
+        .flatMap((provider) => provider.onDidChange?.(run) ?? []);
+    };
     void featuresPromise.then((features) => {
       if (features == null || disposed) return;
-      registryDispose = features.documentSemanticTokensProvider.onDidChange(debounced);
+      watchProviders(features);
+      registryDispose = features.documentSemanticTokensProvider.onDidChange(() => {
+        watchProviders(features);
+        debounced();
+      });
     });
     run();
     return () => {
@@ -477,6 +497,7 @@ const useSemanticTokens = (
       abort?.abort();
       contentDispose.dispose();
       registryDispose?.dispose();
+      providerDisposes.forEach((d) => d.dispose());
     };
   }, [editor, monaco, enabled]);
 };

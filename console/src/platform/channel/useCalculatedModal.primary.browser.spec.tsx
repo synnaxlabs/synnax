@@ -82,25 +82,31 @@ const replaceAtEnd = async (from: string, to: string): Promise<void> => {
   await userEvent.keyboard(to);
 };
 
+// The picker suspends while it reads a new query, so each event runs in an awaited act.
+const fire = async (event: () => void): Promise<void> => {
+  await act(async () => event());
+};
+
 // Opens the picker, checks that it offers shown and not hidden, and closes it.
 const expectPrimaryOptions = async (
   trigger: string,
   shown: channel.Channel,
   hidden: channel.Channel,
 ): Promise<void> => {
-  fireEvent.click(await findDialogTriggerByText(trigger));
+  const triggerEl = await findDialogTriggerByText(trigger);
+  await fire(() => fireEvent.click(triggerEl));
   const search = await screen.findByPlaceholderText("Search channels...");
-  fireEvent.change(search, { target: { value: shown.name } });
+  await fire(() => fireEvent.change(search, { target: { value: shown.name } }));
   await screen.findByRole(
     "option",
     { name: new RegExp(shown.name) },
     { timeout: MONACO_TIMEOUT },
   );
-  fireEvent.change(search, { target: { value: hidden.name } });
+  await fire(() => fireEvent.change(search, { target: { value: hidden.name } }));
   await expect
     .poll(() => screen.queryByRole("option", { name: new RegExp(hidden.name) }))
     .toBeNull();
-  fireEvent.keyDown(search, { key: "Escape" });
+  await fire(() => fireEvent.keyDown(search, { key: "Escape" }));
   await waitFor(() =>
     expect(screen.queryByPlaceholderText("Search channels...")).toBeNull(),
   );
@@ -118,6 +124,41 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await expectPrimaryOptions(first.name, first, second);
       await replaceAtEnd(first.name, second.name);
       await expectPrimaryOptions(first.name, second, first);
+    });
+
+    it("should list only the channel at a path that the expression reads", async () => {
+      const leaf = uniqueName("pt");
+      // Two channels share the name, and only one is in the folder.
+      const [inFolder] = await Promise.all(
+        [0, 1].map(
+          async () =>
+            await client.channels.create({
+              name: leaf,
+              dataType: DataType.FLOAT32,
+              virtual: true,
+            }),
+        ),
+      );
+      const folder = await client.groups.create({
+        name: uniqueName("stand"),
+        scope: "channel",
+      });
+      await client.batch.send(
+        client.channels.setGroupRequest(inFolder.key, folder.key),
+      );
+      await openModal();
+      await userEvent.click(await findEditor());
+      await userEvent.keyboard(`return ${folder.name}.${leaf}`);
+      const auto = await findDialogTriggerByText("Auto");
+      await fire(() => fireEvent.click(auto));
+      await screen.findByPlaceholderText("Search channels...");
+      await waitFor(
+        () =>
+          expect(
+            screen.getAllByRole("option", { name: new RegExp(leaf) }),
+          ).toHaveLength(1),
+        { timeout: MONACO_TIMEOUT },
+      );
     });
 
     it("should show the Core refusal of a primary input under the field on create", async () => {
