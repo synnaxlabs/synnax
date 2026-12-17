@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { auth } from "@synnaxlabs/client";
+import { type auth, connection, SessionEndedError } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 // A serving Core skips the Core step, and detection reports one for every browser
 // build. The module is the only seam.
@@ -21,10 +22,12 @@ vi.mock("@/platform/core/detectConnection", () => ({
 import { Auth } from "@/feature/auth";
 import { Session } from "@/session";
 import { createCore } from "@/session/core/testutil";
-import { createSessionConsoleWrapper } from "@/testutil";
+import { createSessionConsoleWrapper, createStatusConsoleWrapper } from "@/testutil";
 
 // A dead port: only the methods request is answered, by the stub below.
 const CORE = createCore("alpha", { name: "Alpha", port: 9098 });
+
+const ENDED = "Your session ended. Log in again.";
 
 const PROVIDERS: auth.OIDCLogin[] = Array.from({ length: 10 }, (_, i) => ({
   provider: `idp-${i}`,
@@ -109,5 +112,82 @@ describe("auth/Login", () => {
     expect(bottom(buttonOf("Log in with idp-2"))).toBeCloseTo(bottom(list), 0);
     list.scrollTop = list.scrollHeight;
     expect(bottom(last)).toBeCloseTo(bottom(list), 0);
+  });
+
+  describe("with the note of an ended session", () => {
+    const renderEnded = async (providers: auth.OIDCLogin[] = []) => {
+      serveProviders(providers);
+      const { wrapper } = await createStatusConsoleWrapper({
+        client: createTestClient(),
+        status: {
+          ...connection.DEFAULT_STATUS,
+          variant: "error",
+          details: {
+            ...connection.DEFAULT_STATUS.details,
+            reason: "auth",
+            error: new SessionEndedError("session ended"),
+          },
+        },
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [CORE.key]: CORE },
+            order: [CORE.key],
+            selected: CORE.key,
+          },
+        },
+      });
+      render(
+        <Auth.ConnectionGuard>
+          <span>workspace</span>
+        </Auth.ConnectionGuard>,
+        { wrapper },
+      );
+      const note = await screen.findByText(ENDED);
+      const form = scrollParent(note);
+      // the card changes size over a short transition
+      const settled = async (): Promise<void> => {
+        let last = -1;
+        await vi.waitFor(() => {
+          const height = form.getBoundingClientRect().height;
+          const changed = height !== last;
+          last = height;
+          if (changed) throw new Error("the card is still changing size");
+        });
+      };
+      await settled();
+      return { form, settled };
+    };
+
+    const fits = (form: HTMLElement): void =>
+      expect(form.scrollHeight).toBe(form.clientHeight);
+
+    it("should fit the card to the form in a normal window", async () => {
+      await page.viewport(1280, 800);
+      const { form } = await renderEnded();
+      fits(form);
+    });
+
+    it("should fit the card to the providers and the invite code", async () => {
+      await page.viewport(1280, 800);
+      const { form, settled } = await renderEnded(PROVIDERS.slice(0, 2));
+      await screen.findByText("Log in with idp-1");
+      await settled();
+      fits(form);
+      fireEvent.click(buttonOf("I have an invite code"));
+      await screen.findByText("Choose a username and password");
+      await settled();
+      fits(form);
+    });
+
+    it("should scroll the form of a window too short for it", async () => {
+      await page.viewport(1280, 480);
+      const { form } = await renderEnded();
+      expect(form.scrollHeight).toBeGreaterThan(form.clientHeight);
+      // the card is the form's parent
+      const card = form.parentElement;
+      assert(card != null);
+      expect(card.getBoundingClientRect().height).toBeLessThan(window.innerHeight);
+    });
   });
 });

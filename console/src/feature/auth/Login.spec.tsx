@@ -587,16 +587,13 @@ describe("Auth login", () => {
   });
 
   it("should show a failed providers request under the password form", async () => {
-    const { container } = await renderLogin(
-      await serveAuth(["password", "oidc"], null),
-    );
+    await renderLogin(await serveAuth(["password", "oidc"], null));
     fireEvent.click(await screen.findByText(ALPHA.name));
     expect(await screen.findByText(PROVIDERS_FAILED_HEADING)).toBeTruthy();
     const reason = screen.getByText(/HTTP 404 from .*\/auth\/methods/);
     expect(reason.closest(ERROR)).toBeNull();
     expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
     expect(screen.getByLabelText(USERNAME_LABEL)).toBeTruthy();
-    expect(container.querySelector(".console-login.console--tall")).not.toBeNull();
   });
 
   it("should offer no retry of the providers under a login error", async () => {
@@ -765,16 +762,6 @@ describe("Auth login", () => {
         field.compareDocumentPosition(screen.getByLabelText(USERNAME_LABEL)) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
-    });
-
-    it("should give the invite form the tall card on a Core without providers", async () => {
-      const { core } = await serveInvites({
-        methods: ["password", "oidc"],
-        providers: [],
-      });
-      const { container } = await renderLogin(core);
-      await typeInviteCode();
-      expect(container.querySelector(".console-login.console--tall")).not.toBeNull();
     });
 
     it("should set the credentials and open the session", async () => {
@@ -1104,38 +1091,47 @@ describe("Auth login", () => {
       "a wrong password",
       new InvalidCredentialsError("invalid credentials"),
       "Incorrect username or password.",
+      "error",
     ],
     [
       "an ended session",
       new SessionEndedError("session ended"),
       "Your session ended. Log in again.",
+      "warning",
     ],
     [
       "an invalid token",
       new InvalidTokenError("invalid token"),
       "Your session ended. Log in again.",
+      "warning",
     ],
     [
       "an expired token",
       new ExpiredTokenError("expired token"),
       "Your session ended. Log in again.",
+      "warning",
     ],
     [
       "an unknown auth error",
       new AuthError("authentication service unavailable"),
       "authentication service unavailable",
+      "error",
     ],
-  ])("should explain %s under the Log in button", async (_, error, message) => {
-    const container = await renderRejected(error);
-    const note = getBySelector(container, ERROR);
-    expect(note.textContent).toBe(message);
-    expect(note.classList).not.toContain(GHOST);
-    // an invite code control may sit between them on a Core that accepts passwords
-    const button = screen.getByRole("button", { name: /Log in/ });
-    expect(
-      button.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
+  ])(
+    "should explain %s under the Log in button",
+    async (_, error, message, variant) => {
+      const container = await renderRejected(error);
+      const note = getBySelector(container, ERROR);
+      expect(note.textContent).toBe(message);
+      expect(note.classList).toContain(`lyra--${variant}`);
+      expect(note.classList).not.toContain(GHOST);
+      // an invite code control may sit between them on a Core that accepts passwords
+      const button = screen.getByRole("button", { name: /Log in/ });
+      expect(
+        button.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
 
   it("should explain a rejected provider login on a passwordless Core", async () => {
     const core = await serveAuth(["oidc"], [PROVIDER]);

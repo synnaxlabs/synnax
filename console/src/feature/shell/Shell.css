@@ -57,8 +57,10 @@
 /* One fixed size, so guard handoffs read as content changes, not page swaps. */
 .console-shell__card {
     position: relative;
+    --console-shell-card-height: 480px;
+
     width: 420px;
-    height: 480px;
+    height: var(--console-shell-card-height);
     overflow: hidden;
     border-radius: var(--pluto-border-radius-huge);
     transition:
