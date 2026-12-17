@@ -55,7 +55,20 @@ func main() {
 		}
 	}
 
-	if statePath != "" {
+	// MOCK_REMOVE_CONFIG removes the config file, so the Core fails to remove it.
+	if os.Getenv("MOCK_REMOVE_CONFIG") == "1" {
+		if err := os.Remove(configPath); err != nil {
+			fmt.Fprintf(
+				os.Stderr,
+				"E [mock] [main.go] failed to remove config file: %v\n",
+				err,
+			)
+			os.Exit(1)
+		}
+	}
+
+	// Like the Driver, the mock keeps the state that it finds.
+	if _, err := os.Stat(statePath); statePath != "" && os.IsNotExist(err) {
 		if err := os.WriteFile(statePath, []byte("{}"), 0o644); err != nil {
 			fmt.Fprintf(
 				os.Stderr,

@@ -97,6 +97,7 @@ func (s Series) ReduceCut(
 		Data:              data,
 		Alignment:         GroupStart(s.Alignment, groupSize),
 		AlignmentMultiple: multiple,
+		Clock:             s.Clock,
 	}, head, tail
 }
 
@@ -363,7 +364,6 @@ type numericReducer interface {
 }
 
 type typedReducer[T types.SizedNumeric] struct {
-	// float is true when T is a float type.
 	float bool
 }
 
@@ -459,7 +459,7 @@ func reducerFor(dt DataType) numericReducer {
 		return typedReducer[uint16]{}
 	case Uint8T, BooleanT:
 		return typedReducer[uint8]{}
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 		fallthrough
 	default:
 		panic(fmt.Sprintf("telem: no reduction for data type %s", dt))
@@ -475,13 +475,13 @@ func typeMin[T types.SizedNumeric]() T {
 	return T(int64(-1) << (8*unsafe.Sizeof(zero) - 1))
 }
 
-// Reducible returns true if Series.Reduce can aggregate series of the data type.
+// Reducible returns true if Series.ReduceCut can aggregate series of the data type.
 func Reducible(dt DataType) bool {
 	switch dt {
 	case Float64T, Float32T, Int64T, TimestampT, Int32T, Int16T, Int8T,
 		Uint64T, Uint32T, Uint16T, Uint8T, BooleanT:
 		return true
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 		fallthrough
 	default:
 		return false

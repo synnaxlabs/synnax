@@ -37,17 +37,17 @@ import (
 
 // Options configures the go/filter plugin.
 type Options struct {
-	// FileNamePattern is the basename written next to each filter.
-	FileNamePattern string
-	// RequestFileNamePattern is the basename written next to each derived request.
-	RequestFileNamePattern string
+	// FilenamePattern is the basename written next to each filter.
+	FilenamePattern string
+	// RequestFilenamePattern is the basename written next to each derived request.
+	RequestFilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern:        "where.gen.go",
-		RequestFileNamePattern: "request.gen.go",
+		FilenamePattern:        "where.gen.go",
+		RequestFilenamePattern: "request.gen.go",
 	}
 }
 
@@ -90,7 +90,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    outputPath + "/" + p.Options.FileNamePattern,
+			Path:    outputPath + "/" + p.Options.FilenamePattern,
 			Content: content,
 		})
 		request, ok := req.Resolutions.Get(typ.Filter.Request)
@@ -105,7 +105,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    requestPath + "/" + p.Options.RequestFileNamePattern,
+			Path:    requestPath + "/" + p.Options.RequestFilenamePattern,
 			Content: content,
 		})
 	}
@@ -144,8 +144,11 @@ type lineData struct {
 	Operators []string
 	// Scalar is true when Func takes one value, so an `in` ORs one call per value.
 	Scalar bool
-	// Field is the selector that reads the target field, for members no matcher covers.
-	Field string
+	// Value reads the target field from an entry e, for members no matcher covers.
+	Value string
+	// Guard is the condition, joined by &&, that e holds the target field before Value
+	// reads it. It is empty when every entry holds the field.
+	Guard string
 	// Pointer is true when a typed line's value is a pointer.
 	Pointer bool
 	// Variadic is true when a typed line's value is a slice passed as variadic values.
@@ -158,6 +161,12 @@ type lineData struct {
 
 // Has reports whether the line's operator has the member.
 func (l lineData) Has(member string) bool { return lo.Contains(l.Members, member) }
+
+// checksEnum reports whether the line checks that a value is a member of its enum. An
+// any operator matches each value as written, so it checks none.
+func (l lineData) checksEnum() bool {
+	return l.Enum && (l.Typed || (!l.Text && (l.Has("eq") || l.Has("in"))))
+}
 
 // NoOperator returns the condition that the line sets no operator, wrapped to the line
 // width of the generated file.
@@ -226,6 +235,11 @@ func generateFile(
 	funcs := set.New(lo.Map(matchers, func(m matcher.Matcher, _ int) string {
 		return m.Func
 	})...).Add("MatchKeys", "MatchWhere")
+	for _, m := range matchers {
+		if m.Optional {
+			funcs.Add(m.HasFunc())
+		}
+	}
 	if hasSearch(target, table) {
 		funcs.Add("MatchSearch")
 	}
@@ -241,10 +255,13 @@ func generateFile(
 	for _, line := range where.Filter.Lines {
 		field := lo.Must(form.Field(line.Name))
 		var ld lineData
-		if line.HasType() {
-			ld, err = typedLine(where, line, field, funcs, table)
-		} else {
+		switch {
+		case !line.HasType():
 			ld, err = bareLine(where, line, field, byField, table)
+		case resolution.IsOperator(line.Type):
+			ld, err = operatorLine(where, line, field, funcs, table)
+		default:
+			ld, err = typedLine(where, line, field, funcs, table)
 		}
 		if err != nil {
 			return nil, err
@@ -360,9 +377,38 @@ func typedLine(
 	ld.Pointer = !typemap.Nilable(field.Type, table)
 	value := field.Type
 	if ld.Variadic {
-		value = field.Type.TypeArgs[0]
+		value, _ = arrays.ElementType(field.Type, table)
 	}
 	ld.Enum = isStringEnum(value, table)
+	return ld, nil
+}
+
+// operatorLine returns the data of a typed line of an operator type. It reads as a bare
+// line whose hand-written matcher takes the values of the operator, so an in passes all
+// of its values in one call.
+func operatorLine(
+	where resolution.Type,
+	line, field resolution.Field,
+	funcs set.Set[string],
+	table *resolution.Table,
+) (lineData, error) {
+	typed, err := typedLine(where, line, field, funcs, table)
+	if err != nil {
+		return lineData{}, err
+	}
+	ld, err := bareLine(where, line, field, nil, table)
+	if err != nil {
+		return lineData{}, err
+	}
+	if ld.Text || len(ld.Comparisons()) > 0 {
+		return lineData{}, failf(
+			where,
+			"line %s: a hand-written matcher cannot interpret the operator %s",
+			line.Name,
+			field.Type.Name,
+		)
+	}
+	ld.Func = typed.Func
 	return ld, nil
 }
 
@@ -399,7 +445,7 @@ func bareLine(
 	ld.Operators = lo.FilterMap(
 		opForm.Fields,
 		func(f resolution.Field, _ int) (string, bool) {
-			return naming.ToPascalCase(f.Name), f.Optional
+			return naming.GetFieldName(f), f.Optional
 		},
 	)
 	if err := checkMembers(where, line, op, ld.Members); err != nil {
@@ -416,7 +462,7 @@ func bareLine(
 	}
 	ld.Func = m.Func
 	ld.Scalar = m.Kind.Scalar()
-	ld.Field = m.Access
+	ld.Value, ld.Guard = m.Value(), m.Guard()
 	return ld, nil
 }
 
@@ -600,7 +646,7 @@ func addImports(data templateData, repoRoot string) {
 	if hasBare {
 		internal("filter", "x/go/filter")
 	}
-	if lo.SomeBy(data.Lines, func(l lineData) bool { return l.Enum }) {
+	if lo.SomeBy(data.Lines, lineData.checksEnum) {
 		internal("errors", "x/go/errors")
 	}
 	if needsMatch {
@@ -613,20 +659,7 @@ var fileTemplate = template.Must(
 
 package {{.Package}}
 
-import (
-{{- range .StdImports}}
-	"{{.}}"
-{{- end}}
-{{- if and .StdImports .NonStdImports}}
-{{end}}
-{{- range .NonStdImports}}
-{{- if .NeedsAlias}}
-	{{.Alias}} "{{.Path}}"
-{{- else}}
-	"{{.Path}}"
-{{- end}}
-{{- end}}
-)
+` + imports.Block + `
 
 // MatchWhere returns the filter that w describes. It returns a validate.PathError for a
 // value that no filter can hold, such as an invalid regex.
@@ -706,7 +739,7 @@ func MatchWhere{{.TypeParams}}(w Where) (Filter{{.TypeArgs}}, error) {
 				_ Retrieve{{$.TypeArgs}},
 				e *{{$.Target}},
 			) (bool, error) {
-				return match(e.{{.Field}}), nil
+				return {{.Guard}}match({{.Value}}), nil
 			}))
 		}
 {{- else}}
@@ -766,7 +799,7 @@ func MatchWhere{{.TypeParams}}(w Where) (Filter{{.TypeArgs}}, error) {
 				_ Retrieve{{$.TypeArgs}},
 				e *{{$.Target}},
 			) (bool, error) {
-				return e.{{$line.Field}} {{.Op}} v, nil
+				return {{$line.Guard}}{{$line.Value}} {{.Op}} v, nil
 			}))
 		}
 {{- end}}
@@ -795,20 +828,7 @@ var requestTemplate = template.Must(
 
 package {{.Package}}
 
-import (
-{{- range .StdImports}}
-	"{{.}}"
-{{- end}}
-{{- if and .StdImports .NonStdImports}}
-{{end}}
-{{- range .NonStdImports}}
-{{- if .NeedsAlias}}
-	{{.Alias}} "{{.Path}}"
-{{- else}}
-	"{{.Path}}"
-{{- end}}
-{{- end}}
-)
+` + imports.Block + `
 
 // ApplyRetrieve narrows q to the records that r selects. A key with no record is a
 // non-match, as for every other line. It returns a validate.PathError for a value that
@@ -852,7 +872,7 @@ func ApplyRetrieve(r RetrieveRequest, q {{$.Service}}Retrieve{{$.Args}}) ({{$.Se
 {{- end}}
 {{- if .Orders}}
 	if r.Order != nil {
-		o, err := r.order()
+		o, err := retrieveOrder(r)
 		if err != nil {
 			return {{$.Service}}Retrieve{{$.Args}}{}, err
 		}
@@ -876,9 +896,9 @@ func ApplyRetrieve(r RetrieveRequest, q {{$.Service}}Retrieve{{$.Args}}) ({{$.Se
 }
 {{- if .Orders}}
 
-// order returns the walk that the request's order selects, starting past the request's
-// cursor when it has one.
-func (r RetrieveRequest) order() ({{$.Service}}Order{{$.Args}}, error) {
+// retrieveOrder returns the walk that the order of r selects, starting past the cursor
+// of r when it has one.
+func retrieveOrder(r RetrieveRequest) ({{$.Service}}Order{{$.Args}}, error) {
 	dir := gorp.DirectionAsc
 	if r.Order.Descending {
 		dir = gorp.DirectionDesc

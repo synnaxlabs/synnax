@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
@@ -114,6 +115,11 @@ var _ = Describe("Orphan vectors", func() {
 		json.RejectUnknownMembers(true),
 	)).To(Succeed())
 	BeforeEach(func(ctx SpecContext) {
+		// A save refuses a channel key that this Core never issued, so the commands
+		// bind the suite's channels in place of the raw keys in the vectors.
+		for i, ch := range []channel.Key{ch1, ch2, ch3}[:len(v.Bindings.Commands)] {
+			v.Bindings.Commands[i].Channel = ch
+		}
 		enums := lo.FilterMap(
 			v.Bindings.States,
 			func(b schematic.StateBinding, _ int) (enumeration.Enumeration, bool) {

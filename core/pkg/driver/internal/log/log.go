@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package log parses the log lines and crash dumps of the embedded Driver. It writes
+// them to the logger of the Core.
 package log
 
 import (
@@ -58,33 +60,23 @@ type ParsedLine struct {
 func ParseLine(line, prevCaller string) ParsedLine {
 	p := ParsedLine{Level: line[0], Caller: prevCaller}
 
-	firstClose := strings.IndexByte(line, ']')
-	if firstClose == -1 {
+	before, after, ok := strings.Cut(line, "]")
+	if !ok {
 		p.Message = strings.TrimSpace(line)
 		return p
 	}
-
-	secondClose := strings.IndexByte(line[firstClose+1:], ']')
-	if secondClose == -1 {
-		prefix := line[:firstClose]
-		if _, caller, ok := strings.CutLast(prefix, " "); ok {
-			p.Caller = caller
-		}
-		p.Message = strings.TrimSpace(line[firstClose+1:])
-		return p
-	}
-	secondClose += firstClose + 1
-
-	prefix := line[:firstClose]
-	if _, caller, ok := strings.CutLast(prefix, " "); ok {
+	if _, caller, ok := strings.CutLast(before, " "); ok {
 		p.Caller = strings.TrimPrefix(caller, "[")
 	}
-	p.Name = strings.TrimPrefix(strings.TrimSpace(line[firstClose+1:secondClose]), "[")
-	msg := line[secondClose+1:]
-	if len(msg) > 1 {
-		msg = msg[1:]
+	rest := strings.TrimSpace(after)
+	// Only a bracket that starts the message holds a name. A bracket later in the
+	// message is part of it.
+	if name, msg, ok := strings.Cut(rest, "]"); ok && strings.HasPrefix(rest, "[") {
+		p.Name = strings.TrimSpace(name[1:])
+		p.Message = strings.TrimSpace(msg)
+		return p
 	}
-	p.Message = strings.TrimSpace(msg)
+	p.Message = rest
 	return p
 }
 
@@ -186,7 +178,7 @@ type forwarder struct {
 func (f *forwarder) forward(b []byte) {
 	if len(b) == 0 {
 		if f.crashLines == nil {
-			f.logger.Warn("received empty log line from driver")
+			f.logger.Warn("received empty log line from the Driver")
 		}
 		return
 	}

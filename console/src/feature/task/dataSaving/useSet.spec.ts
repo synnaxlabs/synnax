@@ -31,6 +31,15 @@ describe("DataSaving.useSet", () => {
     rack = await client.racks.create({ name: `test-rack-${id.create()}` });
   });
 
+  const setDataSaving = async (key: task.Key, dataSaving: boolean) => {
+    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
+    await act(async () => {
+      await result.current.updateAsync({ key, dataSaving });
+    });
+    await waitFor(() => expect(result.current.variant).toEqual("success"));
+    return await client.tasks.retrieve(key);
+  };
+
   it("should enable data saving on a task with the field in config", async () => {
     const t = await rack.createTask({
       name: "read-task",
@@ -38,15 +47,7 @@ describe("DataSaving.useSet", () => {
       config: { dataSavingDisabled: true, sampleRate: 100 },
     });
 
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-
-    await act(async () => {
-      await result.current.updateAsync({ key: t.key, dataSaving: true });
-    });
-
-    await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-    const updated = await client.tasks.retrieve(t.key);
+    const updated = await setDataSaving(t.key, true);
     expect(updated.config).toMatchObject({
       dataSavingDisabled: false,
       sampleRate: 100,
@@ -60,15 +61,7 @@ describe("DataSaving.useSet", () => {
       config: { dataSavingDisabled: false, sampleRate: 100 },
     });
 
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-
-    await act(async () => {
-      await result.current.updateAsync({ key: t.key, dataSaving: false });
-    });
-
-    await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-    const updated = await client.tasks.retrieve(t.key);
+    const updated = await setDataSaving(t.key, false);
     expect(updated.config).toMatchObject({
       dataSavingDisabled: true,
       sampleRate: 100,
@@ -109,15 +102,7 @@ describe("DataSaving.useSet", () => {
       config: {},
     });
 
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-
-    await act(async () => {
-      await result.current.updateAsync({ key: alertTask.key, dataSaving: true });
-    });
-
-    await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-    const updated = await client.tasks.retrieve(alertTask.key);
+    const updated = await setDataSaving(alertTask.key, true);
     expect(updated.config).not.toHaveProperty("dataSavingDisabled");
   });
 
@@ -128,15 +113,7 @@ describe("DataSaving.useSet", () => {
       config: { dataSavingDisabled: false },
     });
 
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-
-    await act(async () => {
-      await result.current.updateAsync({ key: t.key, dataSaving: true });
-    });
-
-    await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-    const updated = await client.tasks.retrieve(t.key);
+    const updated = await setDataSaving(t.key, true);
     expect(updated.config).toMatchObject({ dataSavingDisabled: false });
   });
 });

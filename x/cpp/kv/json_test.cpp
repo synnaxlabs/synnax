@@ -33,6 +33,17 @@ protected:
                         .string();
     }
 
+    /// @returns the config of a file at temp_path that only its owner can read and
+    /// write.
+    [[nodiscard]] JSONFileConfig file_config() const {
+        JSONFileConfig config;
+        config.path = this->temp_path;
+        config.dir_mode = std::filesystem::perms::owner_all;
+        config.file_mode = std::filesystem::perms::owner_read |
+                           std::filesystem::perms::owner_write;
+        return config;
+    }
+
     void TearDown() override {
         try {
             std::filesystem::remove_all(std::filesystem::path(temp_path).parent_path());
@@ -44,20 +55,14 @@ protected:
 
 /// @brief it should create a new JSON file when it does not exist.
 TEST_F(JSONTest, CreateNewFile) {
-    JSONFileConfig config;
-    config.path = temp_path;
-    config.dir_mode = std::filesystem::perms::owner_read |
-                      std::filesystem::perms::owner_write |
-                      std::filesystem::perms::owner_exec;
-    config.file_mode = std::filesystem::perms::owner_read |
-                       std::filesystem::perms::owner_write;
+    auto config = this->file_config();
 
     auto kv = ASSERT_NIL_P(JSONFile::open_file(config));
     ASSERT_TRUE(std::filesystem::exists(temp_path));
 }
 
 /// @brief it should open a file named without a directory.
-TEST_F(JSONTest, OpenBareFileName) {
+TEST_F(JSONTest, OpenBareFilename) {
     const auto dir = std::filesystem::path(temp_path).parent_path();
     std::filesystem::create_directories(dir);
     struct CwdGuard {
@@ -73,13 +78,7 @@ TEST_F(JSONTest, OpenBareFileName) {
 
 /// @brief it should correctly set, get, and delete key-value pairs.
 TEST_F(JSONTest, SetGetDelete) {
-    JSONFileConfig config;
-    config.path = temp_path;
-    config.dir_mode = std::filesystem::perms::owner_read |
-                      std::filesystem::perms::owner_write |
-                      std::filesystem::perms::owner_exec;
-    config.file_mode = std::filesystem::perms::owner_read |
-                       std::filesystem::perms::owner_write;
+    auto config = this->file_config();
 
     auto kv = ASSERT_NIL_P(JSONFile::open_file(config));
 
@@ -102,13 +101,7 @@ TEST_F(JSONTest, SetGetDelete) {
 
 /// @brief it should persist data across multiple file instances.
 TEST_F(JSONTest, Persistence) {
-    JSONFileConfig config;
-    config.path = temp_path;
-    config.dir_mode = std::filesystem::perms::owner_read |
-                      std::filesystem::perms::owner_write |
-                      std::filesystem::perms::owner_exec;
-    config.file_mode = std::filesystem::perms::owner_read |
-                       std::filesystem::perms::owner_write;
+    auto config = this->file_config();
     {
         const auto kv = ASSERT_NIL_P(JSONFile::open_file(config));
         ASSERT_NIL(kv->set("persistent", "data"));
@@ -126,9 +119,7 @@ TEST_F(JSONTest, ExistingFileMode) {
 #ifdef _WIN32
     GTEST_SKIP() << "Windows files have no POSIX mode";
 #endif
-    JSONFileConfig config;
-    config.path = temp_path;
-    config.dir_mode = std::filesystem::perms::owner_all;
+    auto config = this->file_config();
     const auto mode = std::filesystem::perms::owner_read |
                       std::filesystem::perms::owner_write |
                       std::filesystem::perms::others_read;
@@ -149,11 +140,7 @@ TEST_F(JSONTest, WriteReplacesLink) {
 #ifdef _WIN32
     GTEST_SKIP() << "Windows needs privileges to make a link";
 #endif
-    JSONFileConfig config;
-    config.path = temp_path;
-    config.dir_mode = std::filesystem::perms::owner_all;
-    config.file_mode = std::filesystem::perms::owner_read |
-                       std::filesystem::perms::owner_write;
+    auto config = this->file_config();
     const auto kv = ASSERT_NIL_P(JSONFile::open_file(config));
     const auto target = std::filesystem::path(temp_path).parent_path() / "target.json";
     std::ofstream(target) << "target";
@@ -174,11 +161,7 @@ TEST_F(JSONTest, WriteInReadOnlyDirectoryKeepsFile) {
 #else
     if (geteuid() == 0) GTEST_SKIP() << "root writes in any directory";
 #endif
-    JSONFileConfig config;
-    config.path = temp_path;
-    config.dir_mode = std::filesystem::perms::owner_all;
-    config.file_mode = std::filesystem::perms::owner_read |
-                       std::filesystem::perms::owner_write;
+    auto config = this->file_config();
     const auto kv = ASSERT_NIL_P(JSONFile::open_file(config));
     ASSERT_NIL(kv->set("key", "first"));
     const auto dir = std::filesystem::path(temp_path).parent_path();
@@ -204,11 +187,7 @@ TEST_F(JSONTest, OpenRefusesLink) {
     std::filesystem::create_directories(dir);
     std::ofstream(dir / "target.json") << "{}";
     std::filesystem::create_symlink(dir / "target.json", temp_path);
-    JSONFileConfig config;
-    config.path = temp_path;
-    config.dir_mode = std::filesystem::perms::owner_all;
-    config.file_mode = std::filesystem::perms::owner_read |
-                       std::filesystem::perms::owner_write;
+    auto config = this->file_config();
     auto [kv, err] = JSONFile::open_file(config);
     ASSERT_NE(err.message().find("failed to open file"), std::string::npos);
 }

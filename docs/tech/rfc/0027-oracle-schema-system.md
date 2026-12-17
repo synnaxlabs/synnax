@@ -406,7 +406,7 @@ struct Task {
 
 ### 3.9 Imports
 
-Imports use paths relative to the schema directory. The file name (without extension)
+Imports use paths relative to the schema directory. The filename (without extension)
 determines the namespace:
 
 ```oracle

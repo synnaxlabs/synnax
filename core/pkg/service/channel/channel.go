@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channel stores the channels of the Core and creates, renames, and deletes
+// them. Other services and the API layer use it to look up channels.
 package channel
 
 import (
@@ -42,7 +44,24 @@ func KeysFromChannels(channels []Channel) Keys {
 	return lo.Map(channels, func(ch Channel, _ int) Key { return ch.Key() })
 }
 
-// Names returns the names of the channels.
-func Names(channels []Channel) []string {
-	return lo.Map(channels, func(channel Channel, _ int) string { return channel.Name })
+// VirtualKeys returns the keys of the virtual channels of channels, the only channels
+// that a calculation can write. It returns nil, with no allocation, when none is
+// virtual.
+func VirtualKeys(channels []Channel) Keys {
+	n := 0
+	for _, ch := range channels {
+		if ch.Virtual {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	keys := make(Keys, 0, n)
+	for _, ch := range channels {
+		if ch.Virtual {
+			keys = append(keys, ch.Key())
+		}
+	}
+	return keys
 }

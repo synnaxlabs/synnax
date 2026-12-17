@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	namedcolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -53,7 +54,12 @@ var _ = Describe("Dispatch", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		groupSvc = MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
 		svc = MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
 			DB:            db,
 			Group:         groupSvc,
@@ -131,7 +137,7 @@ var _ = Describe("Dispatch", func() {
 	},
 		Entry("of the key", func(context.Context) symbol.Action {
 			return set("key", sym.Key)
-		}, `unknown object member name "key"`),
+		}, `[key]: the path names no editable field`),
 		Entry("to a group that cannot hold a symbol", func(
 			ctx context.Context,
 		) symbol.Action {
@@ -155,7 +161,8 @@ var _ = Describe("Dispatch", func() {
 	) {
 		sym.Data.Scale = 0
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&sym).Exec(ctx, tx)
+			return gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&sym).
+				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(apply(ctx, set("name", "After"))).To(Succeed())
 		Expect(retrieve(ctx).Data.Scale).To(BeZero())
@@ -184,6 +191,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []symbol.Action{
 					symbol.NewCreateAction(symbol.CreatePayload{Symbol: created}),
 				},
@@ -192,6 +200,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         sym.Key,
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []symbol.Action{set("name", "After")},
 			},
 		}))
@@ -235,8 +244,20 @@ var _ = Describe("Dispatch", func() {
 		Expect(frames).To(HaveLen(2))
 		want := []symbol.Action{set("group", &g.Key)}
 		Expect(frames).To(Equal([]frame{
-			{Key: sym.Key, DispatchKey: "dk", Seq: frames[0].Seq, Actions: want},
-			{Key: other.Key, DispatchKey: "dk", Seq: frames[1].Seq, Actions: want},
+			{
+				Key:         sym.Key,
+				DispatchKey: "dk",
+				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
+				Actions:     want,
+			},
+			{
+				Key:         other.Key,
+				DispatchKey: "dk",
+				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
+				Actions:     want,
+			},
 		}))
 	})
 
@@ -291,6 +312,7 @@ var _ = Describe("Dispatch", func() {
 			Expect(frames).To(ConsistOf(frame{
 				Key: painted.Key,
 				Seq: frames[0].Seq,
+				ID:  frames[0].ID,
 				Actions: []symbol.Action{
 					symbol.NewCreateAction(symbol.CreatePayload{Symbol: stored}),
 				},

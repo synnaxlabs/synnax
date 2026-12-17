@@ -29,7 +29,7 @@ channels that the caller desires to stream. It then sends responses containing r
 frames of the desired telemetry.
 
 The streamer forwards requests (now called `demands`) for channels to stream to the
-tapper, which coordinates the opening and closing of taps. The streamer then receives
+tapper, which sets the channels that the tap filters in. The streamer then receives
 frames from the delta, filtering out any undesired channels, and then sends them back
 out to the caller.
 
@@ -40,52 +40,47 @@ Each streamer is assigned a unique UUID that identifies it throughout its lifeti
 The Tapper (`tapper`) receives demands (`demand`) from streamers to stream data. These
 demands contain the unique identifier for the streamer and a list of channel keys that
 the streamer wants to stream. The tapper aggregates the demands from all streamers and
-uses them to figure out which taps it needs to open. A streamer can update its demands.
-When a streamer is closed, it can also clear its demands.
+uses them to set the channels that the tap filters in. A streamer can update its
+demands. When a streamer is closed, it can also clear its demands.
 
 ### 1.2 - The tap
 
-The Tap (`tap`) comes in two flavors: a storage tap and a free write tap. The storage
-tap taps into the storage layer relay, while the free write tap filters the writes to
-free channels (see 1.4). Taps are exclusively managed by a tapper. Taps receive requests
-from the tapper containing a list of channel keys they should stream, and they send
-responses containing received frames of telemetry. These frames are NOT sent back to the
-tapper, and are instead forwarded to the delta.
+The tap (`writeTap`) filters the frames that the writers of this node send on
+`Config.Writes` (see 1.4). The tapper owns the one tap, and it sets the channels that
+the tap filters in before it acknowledges a demand, so a write issued after the
+acknowledgement reaches the streamer. The tap forwards the frames it filters in to the
+delta, not back to the tapper.
 
 ### 1.3 - The dynamic delta
 
-The dynamic delta is used to multiply responses received from taps to the streamers that
-requested them. It is dynamic because streamers can be added or removed at any time. The
-delta skips a response for a streamer when the response holds none of the streamer's
-channels, so traffic on other channels never fills that streamer's buffer.
+The dynamic delta is used to multiply responses received from the tap to the streamers
+that requested them. It is dynamic because streamers can be added or removed at any
+time. The delta skips a response for a streamer when the response holds none of the
+streamer's channels, so traffic on other channels never fills that streamer's buffer.
 
-### 1.4 - An additional note on free writes
+### 1.4 - Writes
 
-Synnax v0.10 introduced a new channel type called a "Free Channel". Free channels are
-not stored on disk, and have no leaseholder. This means that we can't tap into them in a
-traditional manner. Instead, the relay config takes the outlet of the free write
-pipeline (`Config.FreeWrites`). This lets the distribution layer write pipeline directly
-write values for free channels to the delta, which then forwards them to the streamers.
+The relay does not tap into storage. The writers of this node send every frame they
+write, for virtual and stored channels alike, on the outlet that the relay config takes
+as `Config.Writes`. The tap filters these frames for the streamers.
 
 ## 2 - Component life cycles
 
 ## 2.0 - Relay startup
 
-The relay startup process is straightforward, and it all starts on a call to `Open`. The
-startup process is as follows:
+A call to `Open` builds the relay. It starts no goroutines. The steps are as follows:
 
 1. Create a new tapper and create a channel for it to receive demands on. We're going to
    pass this channel to any new streamers we create. When the tapper first gets opened,
-   it will have no demands and no taps open.
+   it will have no demands, and its tap filters in no channels.
 
 2. Create a new delta and create a channel for it to receive frames on. We'll pass this
-   channel to our tapper, so it can forward writes from taps to the delta. It's
-   important to note that all taps push data into this single channel that the delta
-   reads from. Blocking sends and receives on this channel are a major source for
-   deadlocks in the relay pipeline. We'll discuss this in more detail in
-   [Section 3](#3---avoiding-deadlocks).
+   channel to our tapper, so it can forward writes from the tap to the delta. The tap
+   pushes data into this single channel that the delta reads from. Blocking sends and
+   receives on this channel are a major source for deadlocks in the relay pipeline.
+   We'll discuss this in more detail in [Section 3](#3---avoiding-deadlocks).
 
-3. Start the delta and tapper under a single `signal.Context`.
+3. A call to `Run` starts the delta and the tapper under one `signal.Context`.
 
 ## 2.1 - Streamer startup
 
@@ -119,7 +114,7 @@ is as follows:
    caller. This process results in excess allocations, and is a big performance hit. See
    [Section 4](#4---performance-considerations) for more details.
 3. Requests containing updated key sets to stream. We push these requests through the
-   demand channel so the tapper can update its taps. If the caller closes this channel,
+   demand channel so the tapper can update its tap. If the caller closes this channel,
    we shut down the streamer.
 
 ## 2.2 - Streamer shutdown
@@ -133,17 +128,13 @@ channel closure, and is as follows:
    point, the goroutine we started will exit, and we've safely disconnected from the
    delta.
 2. Send a demand to the tapper telling it to release the streamers demands.
-3. Close the demands channel, reducing its counter (this is used to signal that all
-   streamers have been shutdown and the relay can be closed).
 
 ## 2.3 - Relay shutdown
 
-Once a call to `Close` is made, the relay will begin its shutdown process. The first
-step is waiting for all streamers to close. The responsibility for ensuring all
-streamers are closed is on the caller. Once all streamers are closed, the tapper will
-close the `demand` channel that is the inlet to the tapper. This will cause the tapper
-to shut down, which will close the channel connected to the delta, which will cause the
-delta to shut down.
+The relay stops when the context given to `Run` ends. `Run` then stops the tap, drops
+every streamer, and returns. A streamer that runs after this fails. A `Close` before
+`Run` fails the streamers that wait and makes a later `Run` fail. A `Close` while `Run`
+runs returns an error.
 
 # 3 - Avoiding deadlocks
 

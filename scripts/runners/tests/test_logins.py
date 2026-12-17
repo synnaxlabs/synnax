@@ -16,14 +16,24 @@ from logins import LIFETIME, MAX_HOLDERS, PREFIX, Login, Logins
 
 NOW = 1_800_000_000
 YEAR = 365 * 24 * 3600
+NAME = f"{PREFIX}login-ada"
 
 
 def logins(secrets: Secrets) -> Logins:
     return Logins(secrets=secrets, role="AROAROLE")
 
 
+def stored() -> tuple[Secrets, Logins, Login]:
+    """Returns the secrets that hold login login-ada, the logins that read them, and the
+    login."""
+    secrets = Secrets()
+    secrets.tags[NAME] = {"agent": "claude", "expires": str(NOW)}
+    logs = logins(secrets)
+    return secrets, logs, logs.read()["login-ada"]
+
+
 def login(**fields: Any) -> Login:
-    return Login(**{"name": "claude-1", "arn": "a", "agent": "claude"} | fields)
+    return Login(**{"name": "login-ada", "arn": "a", "agent": "claude"} | fields)
 
 
 class TestLogin:
@@ -56,28 +66,28 @@ class TestLogins:
 
     def test_should_list_the_logins_from_their_tags(self) -> None:
         secrets = Secrets()
-        secrets.tags[f"{PREFIX}claude-1"] = {
+        secrets.tags[f"{PREFIX}login-ada"] = {
             "agent": "claude",
             "expires": str(NOW),
             "limited-until": "5",
             "broken": "",
             "holders": "AROAROLE:i-1 AROAROLE:i-2",
         }
-        secrets.tags[f"{PREFIX}claude-2"] = {"agent": "claude", "expires": str(NOW)}
+        secrets.tags[f"{PREFIX}login-bo"] = {"agent": "claude", "expires": str(NOW)}
         secrets.tags["other"] = {}
         assert logins(secrets).read() == {
-            "claude-1": Login(
-                name="claude-1",
-                arn=f"arn:{PREFIX}claude-1",
+            "login-ada": Login(
+                name="login-ada",
+                arn=f"arn:{PREFIX}login-ada",
                 agent="claude",
                 expires=NOW,
                 limited_until=5,
                 broken=True,
                 holders=["AROAROLE:i-1", "AROAROLE:i-2"],
             ),
-            "claude-2": Login(
-                name="claude-2",
-                arn=f"arn:{PREFIX}claude-2",
+            "login-bo": Login(
+                name="login-bo",
+                arn=f"arn:{PREFIX}login-bo",
                 agent="claude",
                 expires=NOW,
             ),
@@ -85,21 +95,21 @@ class TestLogins:
 
     def test_should_skip_a_login_deleted_after_the_list(self) -> None:
         secrets = Secrets()
-        for name in ("claude-1", "claude-2", "claude-3"):
+        for name in ("login-ada", "login-bo", "login-cy"):
             secrets.tags[f"{PREFIX}{name}"] = {"agent": "claude", "expires": str(NOW)}
-        secrets.deleted.add(f"{PREFIX}claude-1")
-        secrets.gone.add(f"{PREFIX}claude-2")
-        assert list(logins(secrets).read()) == ["claude-3"]
+        secrets.deleted.add(f"{PREFIX}login-ada")
+        secrets.gone.add(f"{PREFIX}login-bo")
+        assert list(logins(secrets).read()) == ["login-cy"]
 
     def test_should_fail_on_a_login_without_an_expiry(self) -> None:
         secrets = Secrets()
-        secrets.tags[f"{PREFIX}claude-1"] = {"agent": "claude"}
+        secrets.tags[f"{PREFIX}login-ada"] = {"agent": "claude"}
         with pytest.raises(KeyError):
             logins(secrets).read()
 
     def test_should_fail_on_a_login_with_an_expiry_that_is_not_whole(self) -> None:
         secrets = Secrets()
-        secrets.tags[f"{PREFIX}claude-1"] = {"agent": "claude", "expires": "1.5"}
+        secrets.tags[f"{PREFIX}login-ada"] = {"agent": "claude", "expires": "1.5"}
         with pytest.raises(ValueError, match="invalid literal"):
             logins(secrets).read()
 
@@ -107,42 +117,27 @@ class TestLogins:
         assert logins(Secrets()).holder("i-1") == "AROAROLE:i-1"
 
     def test_should_write_and_clear_the_holders(self) -> None:
-        secrets = Secrets()
-        name = f"{PREFIX}claude-1"
-        secrets.tags[name] = {"agent": "claude", "expires": str(NOW)}
-        logs = logins(secrets)
-        found = logs.read()["claude-1"]
+        secrets, logs, found = stored()
         logs.hold(found, holders=["AROAROLE:i-1", "AROAROLE:i-2"])
-        assert secrets.tags[name]["holders"] == "AROAROLE:i-1 AROAROLE:i-2"
+        assert secrets.tags[NAME]["holders"] == "AROAROLE:i-1 AROAROLE:i-2"
         logs.hold(found, holders=[])
-        assert "holders" not in secrets.tags[name]
+        assert "holders" not in secrets.tags[NAME]
         assert found.holders == []
 
     def test_should_record_a_usage_limit(self) -> None:
-        secrets = Secrets()
-        name = f"{PREFIX}claude-1"
-        secrets.tags[name] = {"agent": "claude", "expires": str(NOW)}
-        logs = logins(secrets)
-        found = logs.read()["claude-1"]
+        secrets, logs, found = stored()
         logs.limit(found, until=NOW + 60)
-        assert secrets.tags[name]["limited-until"] == str(NOW + 60)
+        assert secrets.tags[NAME]["limited-until"] == str(NOW + 60)
         assert found.limited_until == NOW + 60
 
     def test_should_record_a_rejected_token(self) -> None:
-        secrets = Secrets()
-        name = f"{PREFIX}claude-1"
-        secrets.tags[name] = {"agent": "claude", "expires": str(NOW)}
-        logs = logins(secrets)
-        found = logs.read()["claude-1"]
+        secrets, logs, found = stored()
         logs.reject(found, at=NOW - 60)
-        assert secrets.tags[name]["broken"] == str(NOW - 60)
+        assert secrets.tags[NAME]["broken"] == str(NOW - 60)
         assert found.broken
 
     def test_should_keep_the_login_when_a_write_fails(self) -> None:
-        secrets = Secrets()
-        secrets.tags[f"{PREFIX}claude-1"] = {"agent": "claude", "expires": str(NOW)}
-        logs = logins(secrets)
-        found = logs.read()["claude-1"]
+        secrets, logs, found = stored()
         secrets.failing = True
         with pytest.raises(PermissionError):
             logs.hold(found, holders=["AROAROLE:i-1"])

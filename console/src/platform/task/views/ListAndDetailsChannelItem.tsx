@@ -56,6 +56,8 @@ export interface ListAndDetailsChannelItemProps<
   stateDefaultName?: string;
   /** Deploying the task does not create the channels, because they are disabled. */
   skipped?: boolean;
+  /** Deploying the task binds an existing channel with the default name. */
+  reused?: boolean;
   /** Marks the channel with a warning, which its details explain. */
   warned?: boolean;
   path: deep.Target<ItemChannel>;
@@ -89,6 +91,7 @@ export const ListAndDetailsChannelItem = <K extends string>({
   stateChannel,
   stateDefaultName,
   skipped,
+  reused,
   warned = false,
   nameDirection = "x",
   ...rest
@@ -159,6 +162,7 @@ export const ListAndDetailsChannelItem = <K extends string>({
             defaultName={defaultName}
             suffix={suffix}
             skipped={skipped}
+            reused={reused}
             namePath={item.name}
             id={getChannelNameID(itemKey)}
           />

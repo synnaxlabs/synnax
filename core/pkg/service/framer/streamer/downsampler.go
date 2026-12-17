@@ -36,5 +36,8 @@ func (d *downsampler) transform(
 		in.Frame.SetSeriesAt(i, s.Downsample(d.cfg.DownsampleFactor))
 	}
 	// A frame whose samples all lie off the downsampling grid carries nothing to send.
-	return in, !hadData || in.Frame.HasData(), nil
+	if hadData && !in.Frame.HasData() {
+		return in, false, nil
+	}
+	return in, true, nil
 }

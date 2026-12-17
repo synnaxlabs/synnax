@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Reducer, UnknownAction } from "@reduxjs/toolkit";
 import { describe, expect, it } from "vitest";
 
-import { MAIN_WINDOW, setWindowTitle, type StoreState } from "@/index";
+import { MAIN_WINDOW, reducer, setWindowTitle, type StoreState } from "@/index";
 import { configureMockStore, MockRuntime } from "@/testutil";
 
 const title = (
@@ -54,5 +55,34 @@ describe("sugar", () => {
     await expect
       .poll(() => runtime.emissions.map((e) => e.action?.type))
       .toContain(action.type);
+  });
+
+  describe("action types that hold the prefix splitter", () => {
+    const TYPE = "link/open://item";
+    const configure = async (seen: string[]) => {
+      const runtime = new MockRuntime<StoreState>(true, { key: MAIN_WINDOW });
+      const record: Reducer<null> = (s = null, a: UnknownAction) => {
+        seen.push(a.type);
+        return s;
+      };
+      const store = await configureMockStore(runtime, {
+        reducer: { drift: reducer, record } as never,
+      });
+      return { runtime, store };
+    };
+
+    it("should keep the type of a local action", async () => {
+      const seen: string[] = [];
+      const { store } = await configure(seen);
+      store.dispatch({ type: TYPE });
+      expect(seen).toContain(TYPE);
+    });
+
+    it("should keep the type of an action that another window emits", async () => {
+      const seen: string[] = [];
+      const { runtime } = await configure(seen);
+      runtime.subscribeCallback({ action: { type: TYPE }, emitter: "b" });
+      expect(seen).toContain(TYPE);
+    });
   });
 });

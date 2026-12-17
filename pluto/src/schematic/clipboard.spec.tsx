@@ -10,18 +10,16 @@
 import type { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid, xy } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type {
   ClipboardEvent as ReactClipboardEvent,
   FC,
   PropsWithChildren,
-  ReactElement,
 } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 
-import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 
 // preventDefault is a vi.fn() mock here, so passing it to expect() loses no
 // `this` binding — the unbound-method warning does not apply.
@@ -51,51 +49,43 @@ const client = createTestClient();
 
 const tank = (label: string) => ({ variant: "tank" as const, label: { label } });
 
-const createSchematicWithGraph = async (): Promise<schematic.Schematic> => {
-  const proj = await client.projects.create({
-    name: `project_${uuid.create()}`,
-  });
+const pipe = (
+  key: string,
+  source: string,
+  target: string,
+): NonNullable<schematic.New["edges"]>[number] => ({
+  key,
+  source: { node: source, param: "out" },
+  target: { node: target, param: "in" },
+  config: { variant: "pipe" },
+});
+
+const GRAPH: Pick<schematic.New, "nodes" | "edges"> = {
+  nodes: [
+    { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump") },
+    { key: "n2", position: { x: 100, y: 100 }, config: tank("Valve") },
+    { key: "n3", position: { x: 200, y: 200 }, config: tank("Tank") },
+  ],
+  edges: [pipe("e1", "n1", "n2")],
+};
+
+const createSchematic = async (
+  graph: Pick<schematic.New, "nodes" | "edges"> = GRAPH,
+): Promise<schematic.Schematic> => {
+  const proj = await client.projects.create({ name: `project_${uuid.create()}` });
   return await client.schematics.create({
     project: proj.key,
     name: `schem_${uuid.create()}`,
-    nodes: [
-      { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump") },
-      { key: "n2", position: { x: 100, y: 100 }, config: tank("Valve") },
-      { key: "n3", position: { x: 200, y: 200 }, config: tank("Tank") },
-    ],
-    edges: [
-      {
-        key: "e1",
-        source: { node: "n1", param: "out" },
-        target: { node: "n2", param: "in" },
-        config: { variant: "pipe" },
-      },
-    ],
+    ...graph,
   });
 };
 
-// Populates the Flux store with the schematic at `key`. Uses a single-hook
-// bootstrap component so the suspending `useEnsure` is not followed by
-// additional hooks — that shape trips a React 19 concurrent-replay warning.
+// Populates the Flux store with the schematic at `key`.
 const loadSchematic = async (
   Wrapper: FC<PropsWithChildren>,
   key: string,
 ): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    Schematic.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Wrapper>
-        <Errors.SuspenseBoundary loading={null}>
-          <Bootstrap />
-        </Errors.SuspenseBoundary>
-      </Wrapper>,
-    );
-  });
-  await utils.findByTestId("loaded");
+  await renderResolved(() => Schematic.useEnsure({ key }), Wrapper);
 };
 
 const scoped = (Wrapper: FC<PropsWithChildren>, key: string): FC<PropsWithChildren> => {
@@ -106,6 +96,34 @@ const scoped = (Wrapper: FC<PropsWithChildren>, key: string): FC<PropsWithChildr
   );
   Scoped.displayName = "ScopedWrapper";
   return Scoped;
+};
+
+// Loads the schematic and renders its clipboard with its nodes and edges.
+const renderClipboard = async (
+  schem: schematic.Schematic,
+  params: Schematic.UseClipboardParams,
+) => {
+  const Wrapper = await createAsyncSynnaxWrapper({ client });
+  await loadSchematic(Wrapper, schem.key);
+  return renderHook(
+    () => ({
+      clipboard: Schematic.useClipboard(params),
+      nodes: Schematic.useAllNodes({ key: schem.key }),
+      edges: Schematic.useAllEdges({ key: schem.key }),
+    }),
+    { wrapper: scoped(Wrapper, schem.key) },
+  ).result;
+};
+
+const cut = async (
+  clipboard: ReturnType<typeof Schematic.useClipboard>,
+): Promise<{ data: DataTransfer; event: ReactClipboardEvent<HTMLDivElement> }> => {
+  const data = createDataTransfer();
+  const event = createClipboardEvent(data);
+  await act(async () => {
+    clipboard.onCut(event, xy.ZERO);
+  });
+  return { data, event };
 };
 
 const copyAndPaste = async (
@@ -122,18 +140,12 @@ const copyAndPaste = async (
 describe("schematic clipboard", () => {
   describe("useClipboard", () => {
     it("writes the selected nodes and edges with their configs on copy", async () => {
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      const schem = await createSchematicWithGraph();
-      await loadSchematic(Wrapper, schem.key);
-
-      const { result } = renderHook(
-        () => Schematic.useClipboard({ selected: ["n1", "n2", "e1"] }),
-        { wrapper: scoped(Wrapper, schem.key) },
-      );
-
+      const result = await renderClipboard(await createSchematic(), {
+        selected: ["n1", "n2", "e1"],
+      });
       const data = createDataTransfer();
       const event = createClipboardEvent(data);
-      act(() => result.current.onCopy(event, xy.ZERO));
+      act(() => result.current.clipboard.onCopy(event, xy.ZERO));
 
       const raw = data.getData(MIME);
       expect(raw).not.toBe("");
@@ -147,8 +159,10 @@ describe("schematic clipboard", () => {
       expect(n1.config).toMatchObject(tank("Pump"));
       expect(payload.edges[0].config).toEqual({
         variant: "pipe",
+        bends: [],
         segments: [],
         strokeWidth: 2,
+        label: { text: "", level: "small", positions: [] },
       });
       // Centroid of n1 (0,0) and n2 (100,100) = (50,50).
       expect(payload.anchor).toEqual({ x: 50, y: 50 });
@@ -156,41 +170,21 @@ describe("schematic clipboard", () => {
     });
 
     it("does nothing on copy when nothing is selected", async () => {
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      const schem = await createSchematicWithGraph();
-      await loadSchematic(Wrapper, schem.key);
-
-      const { result } = renderHook(() => Schematic.useClipboard({ selected: [] }), {
-        wrapper: scoped(Wrapper, schem.key),
-      });
-
+      const result = await renderClipboard(await createSchematic(), { selected: [] });
       const data = createDataTransfer();
       const event = createClipboardEvent(data);
-      act(() => result.current.onCopy(event, xy.ZERO));
+      act(() => result.current.clipboard.onCopy(event, xy.ZERO));
 
       expect(data.getData(MIME)).toBe("");
       expect(event.preventDefault).not.toHaveBeenCalled();
     });
 
     it("removes the cut nodes and edges from the schematic on cut", async () => {
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      const schem = await createSchematicWithGraph();
-      await loadSchematic(Wrapper, schem.key);
-
-      const { result } = renderHook(
-        () => ({
-          clipboard: Schematic.useClipboard({ selected: ["n1", "n2", "e1"] }),
-          nodes: Schematic.useAllNodes({ key: schem.key }),
-          edges: Schematic.useAllEdges({ key: schem.key }),
-        }),
-        { wrapper: scoped(Wrapper, schem.key) },
-      );
-
-      const data = createDataTransfer();
-      const event = createClipboardEvent(data);
-      await act(async () => {
-        result.current.clipboard.onCut(event, xy.ZERO);
+      const result = await renderClipboard(await createSchematic(), {
+        selected: ["n1", "n2", "e1"],
       });
+
+      const { data, event } = await cut(result.current.clipboard);
 
       expect(data.getData(MIME)).not.toBe("");
       await waitFor(() =>
@@ -201,17 +195,7 @@ describe("schematic clipboard", () => {
     });
 
     it("does nothing on cut when nothing is selected", async () => {
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      const schem = await createSchematicWithGraph();
-      await loadSchematic(Wrapper, schem.key);
-
-      const { result } = renderHook(
-        () => ({
-          clipboard: Schematic.useClipboard({ selected: [] }),
-          nodes: Schematic.useAllNodes({ key: schem.key }),
-        }),
-        { wrapper: scoped(Wrapper, schem.key) },
-      );
+      const result = await renderClipboard(await createSchematic(), { selected: [] });
 
       const data = createDataTransfer();
       const event = createClipboardEvent(data);
@@ -224,58 +208,19 @@ describe("schematic clipboard", () => {
 
     // Chain n1 -e1-> n2 -e2-> n3 for cut tests that leave connected edges
     // unselected. Cut must remove those edges so no dangling edge persists.
-    const createChainSchematic = async (): Promise<schematic.Schematic> => {
-      const proj = await client.projects.create({
-        name: `project_${uuid.create()}`,
-      });
-      return await client.schematics.create({
-        project: proj.key,
-        name: `schem_${uuid.create()}`,
-        nodes: [
-          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump") },
-          { key: "n2", position: { x: 100, y: 100 }, config: tank("Valve") },
-          { key: "n3", position: { x: 200, y: 200 }, config: tank("Tank") },
-        ],
-        edges: [
-          {
-            key: "e1",
-            source: { node: "n1", param: "out" },
-            target: { node: "n2", param: "in" },
-            config: { variant: "pipe" },
-          },
-          {
-            key: "e2",
-            source: { node: "n2", param: "out" },
-            target: { node: "n3", param: "in" },
-            config: { variant: "pipe" },
-          },
-        ],
-      });
-    };
-
-    const setupChain = async (selected: string[], onCut?: (keys: string[]) => void) => {
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      const schem = await createChainSchematic();
-      await loadSchematic(Wrapper, schem.key);
-      const { result } = renderHook(
-        () => ({
-          clipboard: Schematic.useClipboard({ selected, onCut }),
-          nodes: Schematic.useAllNodes({ key: schem.key }),
-          edges: Schematic.useAllEdges({ key: schem.key }),
+    const setupChain = async (selected: string[], onCut?: (keys: string[]) => void) =>
+      await renderClipboard(
+        await createSchematic({
+          nodes: GRAPH.nodes,
+          edges: [pipe("e1", "n1", "n2"), pipe("e2", "n2", "n3")],
         }),
-        { wrapper: scoped(Wrapper, schem.key) },
+        { selected, onCut },
       );
-      return result;
-    };
 
-    it("removes both unselected connected edges when cutting a middle node", async () => {
+    it("closes up the line through a cut middle node", async () => {
       const result = await setupChain(["n2"]);
 
-      const data = createDataTransfer();
-      const event = createClipboardEvent(data);
-      await act(async () => {
-        result.current.clipboard.onCut(event, xy.ZERO);
-      });
+      const { data } = await cut(result.current.clipboard);
 
       // The clipboard payload carries only the selection.
       const payload = JSON.parse(data.getData(MIME));
@@ -284,17 +229,15 @@ describe("schematic clipboard", () => {
       await waitFor(() =>
         expect(result.current.nodes.map((n) => n.key).sort()).toEqual(["n1", "n3"]),
       );
-      expect(result.current.edges).toHaveLength(0);
+      expect(result.current.edges).toMatchObject([
+        { key: "e1", source: { node: "n1", param: "out" }, target: { node: "n3" } },
+      ]);
     });
 
     it("keeps edges not connected to the cut node", async () => {
       const result = await setupChain(["n1"]);
 
-      const data = createDataTransfer();
-      const event = createClipboardEvent(data);
-      await act(async () => {
-        result.current.clipboard.onCut(event, xy.ZERO);
-      });
+      await cut(result.current.clipboard);
 
       await waitFor(() =>
         expect(result.current.nodes.map((n) => n.key).sort()).toEqual(["n2", "n3"]),
@@ -306,11 +249,7 @@ describe("schematic clipboard", () => {
       const onCut = vi.fn();
       const result = await setupChain(["n2"], onCut);
 
-      const data = createDataTransfer();
-      const event = createClipboardEvent(data);
-      await act(async () => {
-        result.current.clipboard.onCut(event, xy.ZERO);
-      });
+      await cut(result.current.clipboard);
 
       expect(onCut).toHaveBeenCalledWith([]);
     });
@@ -318,11 +257,7 @@ describe("schematic clipboard", () => {
     it("cuts an edge alone without touching its endpoint nodes", async () => {
       const result = await setupChain(["e1"]);
 
-      const data = createDataTransfer();
-      const event = createClipboardEvent(data);
-      await act(async () => {
-        result.current.clipboard.onCut(event, xy.ZERO);
-      });
+      await cut(result.current.clipboard);
 
       await waitFor(() =>
         expect(result.current.edges.map((e) => e.key)).toEqual(["e2"]),
@@ -331,22 +266,11 @@ describe("schematic clipboard", () => {
     });
 
     it("pastes copied nodes and edges with fresh keys at the cursor offset", async () => {
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      const schem = await createSchematicWithGraph();
-      await loadSchematic(Wrapper, schem.key);
-
       const onPaste = vi.fn();
-      const { result } = renderHook(
-        () => ({
-          clipboard: Schematic.useClipboard({
-            selected: ["n1", "n2", "e1"],
-            onPaste,
-          }),
-          nodes: Schematic.useAllNodes({ key: schem.key }),
-          edges: Schematic.useAllEdges({ key: schem.key }),
-        }),
-        { wrapper: scoped(Wrapper, schem.key) },
-      );
+      const result = await renderClipboard(await createSchematic(), {
+        selected: ["n1", "n2", "e1"],
+        onPaste,
+      });
 
       const copyData = createDataTransfer();
       act(() =>
@@ -374,21 +298,85 @@ describe("schematic clipboard", () => {
         .sort();
       expect(newPositions).toEqual(["150,150", "250,250"]);
 
-      expect(result.current.edges.filter((e) => e.key !== "e1")).toHaveLength(1);
+      const pastedEdges = result.current.edges.filter((e) => e.key !== "e1");
+      expect(pastedEdges).toHaveLength(1);
 
       expect(onPaste).toHaveBeenCalledTimes(1);
-      expect(onPaste.mock.calls[0][0] as string[]).toHaveLength(2);
+      expect([...(onPaste.mock.calls[0][0] as string[])].sort()).toEqual(
+        [...newNodes.map((n) => n.key), pastedEdges[0].key].sort(),
+      );
       expect(pasteEvent.preventDefault).toHaveBeenCalled();
     });
 
-    it("remaps a pasted node's parent onto the pasted group", async () => {
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      const proj = await client.projects.create({
-        name: `project_${uuid.create()}`,
+    it("pastes a copy of a locked node unlocked", async () => {
+      const schem = await createSchematic({
+        nodes: [
+          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump"), locked: true },
+        ],
+        edges: [],
       });
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: `schem_${uuid.create()}`,
+      const result = await renderClipboard(schem, { selected: ["n1"] });
+      await copyAndPaste(result.current.clipboard);
+      await waitFor(() => expect(result.current.nodes).toHaveLength(2));
+      expect(result.current.nodes.map((n) => n.locked)).toEqual([true, false]);
+    });
+
+    it("copies the items a lock holds on cut but leaves them in place", async () => {
+      const schem = await createSchematic({
+        nodes: [
+          {
+            key: "g1",
+            position: { x: -20, y: -40 },
+            locked: true,
+            config: { variant: "group_box" },
+          },
+          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump"), parent: "g1" },
+          {
+            key: "n2",
+            position: { x: 100, y: 0 },
+            config: tank("Valve"),
+            parent: "g1",
+          },
+          { key: "n3", position: { x: 300, y: 0 }, config: tank("Tank") },
+        ],
+        edges: [pipe("e1", "n1", "n2")],
+      });
+      const result = await renderClipboard(schem, {
+        selected: ["g1", "n1", "n2", "e1", "n3"],
+      });
+
+      const { data } = await cut(result.current.clipboard);
+
+      expect(JSON.parse(data.getData(MIME)).nodes).toHaveLength(4);
+      await waitFor(() =>
+        expect(result.current.nodes.map((n) => n.key)).toEqual(["g1", "n1", "n2"]),
+      );
+      expect(result.current.edges.map((e) => e.key)).toEqual(["e1"]);
+    });
+
+    it("moves the corners of a pasted pipe by the paste offset", async () => {
+      const schem = await createSchematic({
+        nodes: [
+          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump") },
+          { key: "n2", position: { x: 100, y: 100 }, config: tank("Valve") },
+        ],
+        edges: [
+          {
+            ...pipe("e1", "n1", "n2"),
+            config: { variant: "pipe", bends: [{ x: 60, y: 20 }] },
+          },
+        ],
+      });
+      const result = await renderClipboard(schem, { selected: ["n1", "n2", "e1"] });
+      // The centroid is (50, 50), so a paste at (500, 500) moves by (450, 450).
+      await copyAndPaste(result.current.clipboard);
+      await waitFor(() => expect(result.current.edges).toHaveLength(2));
+      const pasted = result.current.edges.find((e) => e.key !== "e1");
+      expect(pasted?.config.bends).toEqual([{ x: 510, y: 470 }]);
+    });
+
+    it("remaps a pasted node's parent onto the pasted group", async () => {
+      const schem = await createSchematic({
         nodes: [
           {
             key: "g1",
@@ -406,15 +394,7 @@ describe("schematic clipboard", () => {
         ],
         edges: [],
       });
-      await loadSchematic(Wrapper, schem.key);
-
-      const { result } = renderHook(
-        () => ({
-          clipboard: Schematic.useClipboard({ selected: ["g1", "n1", "n2"] }),
-          nodes: Schematic.useAllNodes({ key: schem.key }),
-        }),
-        { wrapper: scoped(Wrapper, schem.key) },
-      );
+      const result = await renderClipboard(schem, { selected: ["g1", "n1", "n2"] });
       await copyAndPaste(result.current.clipboard);
       await waitFor(() => expect(result.current.nodes).toHaveLength(6));
 
@@ -427,31 +407,94 @@ describe("schematic clipboard", () => {
     });
 
     it("clears the parent of a node pasted without its group", async () => {
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      const proj = await client.projects.create({
-        name: `project_${uuid.create()}`,
-      });
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: `schem_${uuid.create()}`,
+      const schem = await createSchematic({
         nodes: [
           { key: "g1", position: { x: 0, y: 0 }, config: { variant: "group_box" } },
           { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump"), parent: "g1" },
         ],
         edges: [],
       });
-      await loadSchematic(Wrapper, schem.key);
-
-      const { result } = renderHook(
-        () => ({
-          clipboard: Schematic.useClipboard({ selected: ["n1"] }),
-          nodes: Schematic.useAllNodes({ key: schem.key }),
-        }),
-        { wrapper: scoped(Wrapper, schem.key) },
-      );
+      const result = await renderClipboard(schem, { selected: ["n1"] });
       await copyAndPaste(result.current.clipboard);
       await waitFor(() => expect(result.current.nodes).toHaveLength(3));
       expect(result.current.nodes[2]).not.toHaveProperty("parent");
+    });
+
+    describe("in a container", () => {
+      const CONTAINER: NonNullable<schematic.New["nodes"]>[number] = {
+        key: "c",
+        position: { x: 0, y: 0 },
+        zIndex: -1,
+        config: {
+          variant: "group_box",
+          wall: {
+            kind: "sealed",
+            outline: { type: "builtin", name: "outline_can" },
+            dimensions: { width: 300, height: 200 },
+          },
+        },
+      };
+      const sizeOf = () => ({ width: 20, height: 20 });
+
+      it.each([
+        {
+          name: "in the container whose wall holds it",
+          offset: { x: 30, y: 30 },
+          parent: "c",
+        },
+        {
+          name: "in no container when it lands outside every wall",
+          offset: { x: 400, y: 0 },
+          parent: undefined,
+        },
+      ])("should put a duplicate $name", async ({ offset, parent }) => {
+        const schem = await createSchematic({
+          nodes: [
+            CONTAINER,
+            {
+              key: "n1",
+              position: { x: 40, y: 40 },
+              config: tank("Pump"),
+              parent: "c",
+            },
+          ],
+          edges: [],
+        });
+        const result = await renderClipboard(schem, { selected: ["n1"], sizeOf });
+        act(() => {
+          result.current.clipboard.duplicate(offset);
+        });
+        await waitFor(() => expect(result.current.nodes).toHaveLength(3));
+        expect(result.current.nodes[2].parent).toBe(parent);
+      });
+
+      it("should put a pasted node with no size in the container that holds its top left", async () => {
+        const wide = {
+          ...CONTAINER,
+          config: {
+            ...CONTAINER.config,
+            wall: {
+              kind: "sealed" as const,
+              outline: { type: "builtin" as const, name: "outline_can" },
+              dimensions: { width: 1000, height: 1000 },
+            },
+          },
+        };
+        const schem = await createSchematic({
+          nodes: [
+            wide,
+            { key: "n1", position: { x: 40, y: 40 }, config: tank("Pump") },
+          ],
+          edges: [],
+        });
+        const result = await renderClipboard(schem, {
+          selected: ["n1"],
+          sizeOf: () => null,
+        });
+        await copyAndPaste(result.current.clipboard);
+        await waitFor(() => expect(result.current.nodes).toHaveLength(3));
+        expect(result.current.nodes[2].parent).toBe("c");
+      });
     });
 
     it("drops a named color that the Core no longer holds from a pasted node", async () => {
@@ -459,10 +502,7 @@ describe("schematic clipboard", () => {
         { name: `kept_${uuid.create()}`, light: "#00ff00" },
         { name: `deleted_${uuid.create()}`, light: "#ff0000" },
       ]);
-      const proj = await client.projects.create({ name: `project_${uuid.create()}` });
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: `schem_${uuid.create()}`,
+      const schem = await createSchematic({
         nodes: [
           {
             key: "n1",
@@ -476,15 +516,7 @@ describe("schematic clipboard", () => {
         ],
         edges: [],
       });
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      await loadSchematic(Wrapper, schem.key);
-      const { result } = renderHook(
-        () => ({
-          clipboard: Schematic.useClipboard({ selected: ["n1"] }),
-          nodes: Schematic.useAllNodes({ key: schem.key }),
-        }),
-        { wrapper: scoped(Wrapper, schem.key) },
-      );
+      const result = await renderClipboard(schem, { selected: ["n1"] });
       const copyData = createDataTransfer();
       act(() =>
         result.current.clipboard.onCopy(createClipboardEvent(copyData), xy.ZERO),
@@ -502,17 +534,7 @@ describe("schematic clipboard", () => {
     });
 
     it("does nothing when the clipboard has no Synnax payload", async () => {
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      const schem = await createSchematicWithGraph();
-      await loadSchematic(Wrapper, schem.key);
-
-      const { result } = renderHook(
-        () => ({
-          clipboard: Schematic.useClipboard({ selected: [] }),
-          nodes: Schematic.useAllNodes({ key: schem.key }),
-        }),
-        { wrapper: scoped(Wrapper, schem.key) },
-      );
+      const result = await renderClipboard(await createSchematic(), { selected: [] });
 
       const event = createClipboardEvent(createDataTransfer());
       await act(async () => {
@@ -523,17 +545,7 @@ describe("schematic clipboard", () => {
     });
 
     it("ignores a payload from a Console that kept configs apart", async () => {
-      const Wrapper = await createAsyncSynnaxWrapper({ client });
-      const schem = await createSchematicWithGraph();
-      await loadSchematic(Wrapper, schem.key);
-
-      const { result } = renderHook(
-        () => ({
-          clipboard: Schematic.useClipboard({ selected: [] }),
-          nodes: Schematic.useAllNodes({ key: schem.key }),
-        }),
-        { wrapper: scoped(Wrapper, schem.key) },
-      );
+      const result = await renderClipboard(await createSchematic(), { selected: [] });
 
       const event = createClipboardEvent(
         createDataTransfer({

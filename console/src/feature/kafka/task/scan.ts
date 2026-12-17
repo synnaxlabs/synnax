@@ -10,9 +10,13 @@
 import { kafka, status, type Synnax } from "@synnaxlabs/client";
 import { type record, TimeSpan } from "@synnaxlabs/x";
 
-import { Device } from "@/feature/kafka/device";
+import { Cluster } from "@/feature/kafka/cluster";
+import type { ICD } from "@/platform/icd";
 
 const TIMEOUT = TimeSpan.seconds(25);
+
+/** The cluster that a command of the Kafka scan task reads. */
+export type Target = Pick<kafka.cluster.Cluster, "key" | "rack">;
 
 /**
  * @returns the data that answers a command of the Kafka scan task.
@@ -20,15 +24,15 @@ const TIMEOUT = TimeSpan.seconds(25);
  */
 const execute = async (
   client: Synnax,
-  device: Device.Device,
+  cluster: Target,
   type: string,
   args: record.Unknown,
 ): Promise<unknown> => {
   const scanTask = await client.tasks.retrieve({
-    type: Device.SCAN_TYPE,
-    rack: device.rack,
+    type: Cluster.SCAN_TYPE,
+    rack: cluster.rack,
     one: true,
-    schemas: Device.SCAN_SCHEMAS,
+    schemas: Cluster.SCAN_SCHEMAS,
   });
   const res = await scanTask.executeCommandSync({ type, timeout: TIMEOUT, args });
   if (res.variant !== "success") throw status.toError(res);
@@ -41,11 +45,27 @@ const execute = async (
  */
 export const browseTopics = async (
   client: Synnax,
-  device: Device.Device,
+  cluster: Target,
 ): Promise<kafka.BrowseResult> =>
   kafka.browseResultZ.parse(
-    await execute(client, device, "browse", { device: device.key }),
+    await execute(client, cluster, "browse", { cluster: cluster.key }),
   );
+
+/** The most records that the Core reads in a sample of a topic. */
+const MAX_SAMPLE_COUNT = 1000;
+
+/**
+ * @returns the sample that the Kafka scan task reads from a cluster.
+ * @throws when the scan task fails the command.
+ */
+const sample = async (
+  client: Synnax,
+  cluster: Target,
+  args: Omit<kafka.SampleArgs, "cluster">,
+): Promise<kafka.SampleResult> => {
+  const parsed = kafka.sampleArgsZ.parse({ ...args, cluster: cluster.key });
+  return kafka.sampleResultZ.parse(await execute(client, cluster, "sample", parsed));
+};
 
 /**
  * @returns the records that the Kafka scan task reads from a topic of a cluster, and
@@ -55,10 +75,53 @@ export const browseTopics = async (
  */
 export const sampleTopic = async (
   client: Synnax,
-  device: Device.Device,
+  cluster: Target,
   topic: string,
-): Promise<kafka.SampledTopic> => {
-  const args = kafka.sampleArgsZ.parse({ device: device.key, topics: [topic] });
-  const data = await execute(client, device, "sample", args);
-  return kafka.sampleResultZ.parse(data).topics[0];
+): Promise<kafka.SampledTopic> =>
+  (await sample(client, cluster, { topics: [topic] })).topics[0];
+
+/**
+ * @returns the newest record with key in a sample of the newest records of topic, or
+ * null when the topic holds none. An empty key matches each record whose key is not in
+ * claimed, as the read task routes records.
+ * @param claimed - The record keys that the other enabled records of topic read.
+ * @throws when the topic does not exist, when the sample could not read it, or when the
+ * answer left out records that could hold the key.
+ */
+export const lastRecord = async (
+  client: Synnax,
+  cluster: Target,
+  topic: string,
+  key: string,
+  claimed: readonly string[] = [],
+): Promise<ICD.Sample | null> => {
+  const {
+    topics: [{ records, missing, error }],
+    truncated,
+  } = await sample(client, cluster, {
+    topics: [topic],
+    newest: true,
+    count: MAX_SAMPLE_COUNT,
+  });
+  const last = records.find((r) =>
+    key === "" ? !claimed.includes(r.key) : r.key === key,
+  );
+  if (last != null)
+    return {
+      time: last.time,
+      // A schema registry value comes as hex, as a binary one does.
+      format: last.format === "schema_registry" ? "binary" : last.format,
+      payload: last.payload,
+      truncated: last.truncated,
+    };
+  if (missing) throw new Error(`Topic ${topic} does not exist.`);
+  if (error !== "") throw new Error(error);
+  if (!truncated) return null;
+  if (records.length === 0)
+    throw new Error(`The newest record of ${topic} does not fit.`);
+  throw new Error(
+    key === ""
+      ? `Other records read each of the newest records of ${topic} that a sample reads.`
+      : `Key ${key} is not in the newest records of ${topic} that a sample reads.`,
+  );
 };

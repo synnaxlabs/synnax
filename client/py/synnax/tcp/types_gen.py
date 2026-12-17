@@ -13,21 +13,10 @@ from __future__ import annotations
 
 from typing import override as _override
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from synnax import device as device_, icd, task
-
-
-class Properties(BaseModel):
-    """Configures the server that a TCP device connects to.
-
-    Attributes:
-        host: Is the host name or IP address of the server.
-        port: Is the TCP port of the server.
-    """
-
-    host: str = Field(min_length=1)
-    port: int = Field(ge=1, le=65535)
+from synnax import bus, task
+from synnax.tcp import server
 
 
 class ReadConfig(task.PersistConfig):
@@ -35,12 +24,12 @@ class ReadConfig(task.PersistConfig):
     messages and writes their fields to channels.
 
     Attributes:
-        device: Is the key of the TCP device to read from.
+        device: Is the key of the TCP server to read from, if any.
         entries: Contains the devices on the connection and the messages they send.
     """
 
-    device: device_.Key = ""
-    entries: list[icd.ReadEntry] = Field(default_factory=list)
+    device: server.Key | None = None
+    entries: list[bus.ReadEntry] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
@@ -52,12 +41,12 @@ class WriteConfig(task.StartConfig):
     the commands of channels.
 
     Attributes:
-        device: Is the key of the TCP device to write to.
+        device: Is the key of the TCP server to write to, if any.
         targets: Contains the messages the task sends on the connection.
     """
 
-    device: device_.Key = ""
-    targets: list[icd.WriteTarget] = Field(default_factory=list)
+    device: server.Key | None = None
+    targets: list[bus.WriteTarget] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

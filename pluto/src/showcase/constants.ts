@@ -27,3 +27,17 @@ export const DISPLAY = [
   "nav",
   "header",
 ];
+
+/** Keys the showcase prints beside its buttons and menu items. No command runs them. */
+export const SHORTCUT_BINDINGS: Record<string, string[]> = {
+  auto: ["T"],
+  cancel: ["Escape"],
+  confirm: ["Enter"],
+  delete: ["Mod+D"],
+  new: ["Mod+N"],
+  open: ["Mod+O"],
+  quit: ["Mod+Q"],
+  refresh: ["F5"],
+  save: ["Mod+S"],
+  save_as: ["Mod+Shift+S"],
+};

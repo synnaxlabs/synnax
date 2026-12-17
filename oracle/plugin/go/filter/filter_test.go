@@ -192,6 +192,57 @@ var _ = Describe("Go Filter Plugin", func() {
 				ToNotContain(`"regexp"`, `/x/go/errors"`)
 		})
 
+		It("Should match only the entries that hold an optional field", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@go output "core/pkg/service/device"
+
+				Device struct {
+					key    uuid    { @key }
+					serial string?
+					count  int32?
+					@retrieve
+				}
+				Where filter Device {
+					serial
+					count
+					serial_set bool {
+						@go match MatchHasSerial
+					}
+				}
+			`, "device", loader, p)
+			ExpectContent(resp, "where.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"fs = append(fs, MatchSerials(*l.Eq))",
+					"return e.Serial != nil && match(*e.Serial), nil",
+					"return e.Count != nil && *e.Count > v, nil",
+					"fs = append(fs, MatchHasSerial(*l))",
+				)
+		})
+
+		It("Should refuse a typed line that calls the presence matcher", func() {
+			req := MustGenerateRequest(`
+				import "schemas/x/filter"
+
+				@go output "core/pkg/service/device"
+
+				Device struct {
+					key    uuid    { @key }
+					serial string?
+					@retrieve
+				}
+				Where filter Device {
+					serial
+					has_serial bool
+				}
+			`, "device", loader)
+			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+				"typed line has_serial calls MatchHasSerial",
+			)))
+		})
+
 		It("Should match an in on a scalar text line through x/filter", func() {
 			resp := MustGenerate(thing+`
 				Where filter Thing {
@@ -223,6 +274,19 @@ var _ = Describe("Go Filter Plugin", func() {
 					`errors.Wrapf(validate.ErrValidation, "invalid kind %q", v)`,
 					`"in",`,
 				)
+		})
+
+		It("Should match an enum list through any with no enum check", func() {
+			resp := MustGenerate(strings.Replace(thing, "tags   string[]",
+				"tags   Kind[]", 1)+`
+				Where filter Thing {
+					tags
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.go").
+				ToBeValidGoSource().
+				ToContain("anyOf[i] = MatchTag(v)").
+				ToNotContain("IsValid", `"github.com/synnaxlabs/x/errors"`)
 		})
 
 		It("Should compare ordered members in closures", func() {
@@ -278,6 +342,79 @@ var _ = Describe("Go Filter Plugin", func() {
 					"fs = append(fs, MatchFirst(*l))",
 				)
 		})
+
+		It("Should validate the enum values of a typed line of a list alias", func() {
+			resp := MustGenerate(thing+`
+				Kinds = Kind[]
+				Where filter Thing {
+					kinds Kinds
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"for i, v := range l {",
+					`errors.Wrapf(validate.ErrValidation, "invalid kinds %q", v),`,
+					"fs = append(fs, MatchKinds(l...))",
+				)
+		})
+
+		It(
+			"Should validate the enum values of a typed line of a generic list alias",
+			func() {
+				resp := MustGenerate(thing+`
+				List<T> = T[]
+				Where filter Thing {
+					kinds List<Kind>
+				}
+			`, "thing", loader, p)
+				ExpectContent(resp, "where.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"for i, v := range l {",
+						`errors.Wrapf(validate.ErrValidation, "invalid kinds %q", v),`,
+						"fs = append(fs, MatchKinds(l...))",
+					)
+			},
+		)
+
+		It(
+			"Should pass every value of an in to one call of a typed operator line",
+			func() {
+				resp := MustGenerate(thing+`
+				Where filter Thing {
+					builtIn filter.Bool
+					owners  filter.Set<uuid> { @go match MatchHolders }
+				}
+			`, "thing", loader, p)
+				ExpectContent(resp, "where.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						`return nil, validate.PathedError(filter.ErrNoOperator, "builtIn")`,
+						"fs = append(fs, MatchBuiltIn(*l.Eq))",
+						"fs = append(fs, MatchHolders(*l.Eq))",
+						"fs = append(fs, MatchHolders(l.In...))",
+					).
+					ToNotContain("MatchBuiltIn(*l)", "in[i] = MatchHolders(v)", "Or(in...)")
+			},
+		)
+
+		DescribeTable(
+			"Should reject a typed line of an operator a hand matcher cannot read",
+			func(line, op string) {
+				req := MustGenerateRequest(thing+`
+				Where filter Thing {
+					label `+line+`
+				}
+			`, "thing", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"filter thing.Where: line label: a hand-written matcher cannot " +
+						"interpret the operator " + op,
+				)))
+			},
+			Entry("text", "filter.String", "filter.String"),
+			Entry("ordered values", "filter.Ordered<int32>", "filter.Ordered"),
+		)
 
 		It("Should call the matcher that a typed line names", func() {
 			resp := MustGenerate(thing+`
@@ -406,7 +543,7 @@ var _ = Describe("Go Filter Plugin", func() {
 					`"a search cannot resume after a position",`,
 					"q = q.After(r.After.Key)",
 				).
-				ToNotContain("r.Order", "func (r RetrieveRequest) order()", "errors.New(").
+				ToNotContain("r.Order", "retrieveOrder(", "errors.New(").
 				ToPreserveOrder("r.Where", "r.SearchTerm", "r.After", "r.Limit")
 		})
 
@@ -440,10 +577,10 @@ var _ = Describe("Go Filter Plugin", func() {
 					ToBeValidGoSource().
 					ToContain(
 						`errors.Wrap(validate.ErrValidation, "a search sorts by relevance")`,
-						"o, err := r.order()",
+						"o, err := retrieveOrder(r)",
 						"q = q.OrderBy(o)",
 						"} else if r.After != nil {",
-						"func (r RetrieveRequest) order() (Order, error) {",
+						"func retrieveOrder(r RetrieveRequest) (Order, error) {",
 						"case OrderFieldName:",
 						"return OrderByName(dir), nil",
 						"if r.After.Name == nil {",
@@ -454,7 +591,7 @@ var _ = Describe("Go Filter Plugin", func() {
 						"return OrderBySpanStartAfter(",
 						`"%q is not a field to sort by",`,
 					).
-					ToNotContain("errors.New(")
+					ToNotContain("errors.New(", ") order(")
 			},
 		)
 
@@ -469,7 +606,7 @@ var _ = Describe("Go Filter Plugin", func() {
 				ToContain(
 					"\treturn q, nil\n}\n\n// UnmarshalJSONFrom decodes the request",
 				).
-				ToNotContain("func (r RetrieveRequest) order()")
+				ToNotContain("func retrieveOrder(")
 		})
 
 		It("Should take no cursor for a target with no key", func() {

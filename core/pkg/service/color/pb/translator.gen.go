@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	colorpb "github.com/synnaxlabs/x/color/pb"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // NamedRefToPB converts NamedRef to RefNamedPayload.
@@ -69,12 +70,8 @@ func NamedRefsFromPB(pbs []*RefNamedPayload) ([]color.NamedRef, error) {
 
 // FixedRefToPB converts FixedRef to RefFixedPayload.
 func FixedRefToPB(r color.FixedRef) (*RefFixedPayload, error) {
-	valueVal, err := colorpb.ColorToPB(r.Value)
-	if err != nil {
-		return nil, err
-	}
 	pb := &RefFixedPayload{
-		Value: valueVal,
+		Value: colorpb.ColorToPB(r.Value),
 	}
 	return pb, nil
 }
@@ -85,11 +82,7 @@ func FixedRefFromPB(pb *RefFixedPayload) (color.FixedRef, error) {
 	if pb == nil {
 		return r, nil
 	}
-	var err error
-	r.Value, err = colorpb.ColorFromPB(pb.Value)
-	if err != nil {
-		return color.FixedRef{}, err
-	}
+	r.Value = colorpb.ColorFromPB(pb.Value)
 	return r, nil
 }
 
@@ -165,6 +158,8 @@ func RefFromPB(pb *Ref) (color.Ref, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Ref: no variant set")
 	}
 	return r, nil
 }

@@ -18,8 +18,8 @@ import (
 	"strconv"
 
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	cluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
-	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v1"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -95,7 +95,7 @@ type InlineRecord struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineRecord) Validate() error {
-	v := validate.New("InlineRecord")
+	v := validate.New()
 	for i := range in.Fields {
 		v.Exec(func() error { return validate.PathedError(in.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
 	}
@@ -113,7 +113,7 @@ type InlineRead struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineRead) Validate() error {
-	v := validate.New("InlineRead")
+	v := validate.New()
 	for i := range in.Records {
 		v.Exec(func() error { return validate.PathedError(in.Records[i].Validate(), "records", strconv.Itoa(i)) })
 	}
@@ -124,8 +124,8 @@ func (in InlineRead) Validate() error {
 // of ICD messages into channels.
 type ReadConfig struct {
 	task.PersistConfig
-	// Device is the key of the Kafka cluster device to consume from.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the Kafka cluster to consume from, if any.
+	Device *cluster.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Group is the consumer group the task joins. Empty derives the group from the task
 	// key.
 	Group string `json:"group" msgpack:"group"`
@@ -165,7 +165,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.Ternaryf("start_offset", !r.StartOffset.IsValid(), "invalid start_offset: %v", r.StartOffset)
 	if r.Inline != nil {
 		v.Exec(func() error { return validate.PathedError(r.Inline.Validate(), "inline") })
@@ -179,7 +179,8 @@ type WriteChannel = v0.WriteChannel
 // Record is the shape of every record a write task produces.
 type Record = v0.Record
 
-// WriteTarget produces the JSON documents of one ICD message as records of a topic.
+// WriteTarget produces the JSON, text, or binary payloads of one ICD message as records
+// of a topic.
 type WriteTarget struct {
 	// Key uniquely identifies the target within the task.
 	Key string `json:"key" msgpack:"key"`
@@ -199,7 +200,7 @@ type WriteTarget struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteTarget) Validate() error {
-	v := validate.New("WriteTarget")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(w.Message.Validate(), "message") })
 	return v.Error()
 }
@@ -244,7 +245,7 @@ func (in *InlineWrite) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineWrite) Validate() error {
-	v := validate.New("InlineWrite")
+	v := validate.New()
 	v.Ternaryf("record_key", !in.RecordKey.IsValid(), "invalid record_key: %v", in.RecordKey)
 	v.Exec(func() error { return validate.PathedError(in.Record.Validate(), "record") })
 	for i := range in.Channels {
@@ -257,8 +258,8 @@ func (in InlineWrite) Validate() error {
 // target to its topic.
 type WriteConfig struct {
 	task.StartConfig
-	// Device is the key of the Kafka cluster device to produce to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the Kafka cluster to produce to, if any.
+	Device *cluster.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Targets contains the topics and ICD messages to produce.
 	Targets []WriteTarget `json:"targets" msgpack:"targets"`
 	// Inline holds the channels of a config from before ICDs. A write moves them into a
@@ -269,7 +270,7 @@ type WriteConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	for i := range w.Targets {
 		v.Exec(func() error { return validate.PathedError(w.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}

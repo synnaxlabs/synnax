@@ -73,7 +73,7 @@ jobs:
     uses: ./.github/workflows/build.synnax.yaml
     with:
       windows: true
-      # The NI Linux Real-Time Driver builds on the Ubuntu bots.
+      # The Linux and NI Linux Real-Time Drivers build on the Ubuntu bots.
       ubuntu: true
       driver: true
       nilinuxrt: true
@@ -95,8 +95,8 @@ jobs:
       actions: read
       contents: read
     env:
-      # The station's address on the instrument subnet, where the cRIO reaches the Core.
-      CORE_HOST: 192.168.50.10
+      # The station's office network address, where the cRIO and the CX reach the Core.
+      CORE_HOST: 10.1.10.200
       CORE_PORT: 9190
     steps:
       - name: Checkout repository
@@ -176,23 +176,25 @@ jobs:
           REF_RUN_ID: ${{ github.run_id }}
         run: integration/scripts/DownloadArtifacts.ps1
 
-      - name: Download NI Linux Real-Time Driver
+      # The cRIO runs the NI Linux Real-Time Driver, and the CX runs the Linux Driver.
+      - name: Download Linux Drivers
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          & "$env:ProgramFiles\Git\bin\bash.exe" .github/scripts/download_run_artifacts.sh `
-            $env:GITHUB_RUN_ID synnax-driver-nilinuxrt nilinuxrt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Move-Item -Force `
-            (Get-Item nilinuxrt\synnax-driver-nilinuxrt\synnax-driver-v*-nilinuxrt) `
-            "$env:USERPROFILE\synnax-binaries\synnax-driver-nilinuxrt"
+          foreach ($os in "nilinuxrt", "linux") {
+            & "$env:ProgramFiles\Git\bin\bash.exe" `
+              .github/scripts/download_run_artifacts.sh `
+              $env:GITHUB_RUN_ID synnax-driver-$os $os
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Move-Item -Force `
+              (Get-Item $os\synnax-driver-$os\synnax-driver-v*-$os) `
+              "$env:USERPROFILE\synnax-binaries\synnax-driver-$os"
+          }
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Start Core
         id: core
@@ -203,28 +205,67 @@ jobs:
         run:
           integration/scripts/StartCore.ps1 -Listen "${env:CORE_HOST}:${env:CORE_PORT}"
 
+      # A missing device skips only the cases that need it, so the rest still run. The
+      # last step fails the job for it, and for a check that could not finish.
+      - name: Check the station's hardware
+        id: station
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: powershell
+        working-directory: integration
+        env:
+          PYTHONIOENCODING: utf-8
+        run: >-
+          uv run python -m tests.hitl.station --server $env:CORE_HOST --port
+          $env:CORE_PORT
+
+      # Windows PowerShell drops an empty argument, so -x goes in only with a value. A
+      # suite with no case left does not run, as tc stops with an error for it.
       - name: Correctness tests
+        if: steps.station.outputs.hitl != 'false'
         timeout-minutes: 45
         shell: powershell
         working-directory: integration
         env:
           PYTHONIOENCODING: utf-8
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-        run: >-
-          uv run test-conductor --name tc_hitl --server $env:CORE_HOST --port
-          $env:CORE_PORT hitl
+          EXCLUDE: ${{ steps.station.outputs.exclude }}
+        run: |
+          $skip = @(); if ($env:EXCLUDE) { $skip = '-x', $env:EXCLUDE }
+          uv run test-conductor --name tc_hitl --server $env:CORE_HOST `
+            --port $env:CORE_PORT @skip hitl
 
       - name: Performance tests
-        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
-        timeout-minutes: 15
+        if: >-
+          !cancelled() && steps.core.outcome == 'success' &&
+          steps.station.outputs.hitl_perf != 'false'
+        timeout-minutes: 25
         shell: powershell
         working-directory: integration
         env:
           PYTHONIOENCODING: utf-8
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-        run: >-
-          uv run test-conductor --name tc_hitl_perf --server $env:CORE_HOST --port
-          $env:CORE_PORT hitl_perf
+          EXCLUDE: ${{ steps.station.outputs.exclude }}
+        run: |
+          $skip = @(); if ($env:EXCLUDE) { $skip = '-x', $env:EXCLUDE }
+          uv run test-conductor --name tc_hitl_perf --server $env:CORE_HOST `
+            --port $env:CORE_PORT @skip hitl_perf
+
+      - name: Fail for missing hardware
+        if: >-
+          !cancelled() && (steps.station.outcome == 'failure' ||
+          steps.station.outputs.missing > 0)
+        shell: powershell
+        env:
+          MISSING: ${{ steps.station.outputs.missing }}
+        run: |
+          if (-not $env:MISSING) {
+            Write-Output "::error::The hardware check did not finish. See its step."
+          } else {
+            Write-Output ("::error::Missing HITL hardware: $env:MISSING. See the " +
+              "job summary.")
+          }
+          exit 1
 
       - name: Upload test results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -258,8 +299,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      checks: read
+      contents: read
     timeout-minutes: 10
     steps:
+      # The post goes out without the job names when this fails, and goes out even when
+      # the check for an earlier post fails.
+      - name: Check out the scripts
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
       - name: Check for a post earlier today
         id: posted
         env:
@@ -271,7 +323,8 @@ jobs:
             --created ">=$(date -u +%F)" --json databaseId --jq '.[].databaseId')
           for id in $ids; do
             if [ "$id" = "$GITHUB_RUN_ID" ]; then continue; fi
-            step=$(gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs" \
+            step=$(.github/scripts/gh_api.sh --paginate \
+              "repos/$GH_REPO/actions/runs/$id/jobs" \
               --jq '.jobs[] | select(.name == "Notify Slack") | .steps[] |
                 select(.name == "Post the failure to Slack" and
                 .conclusion == "success")')
@@ -279,15 +332,17 @@ jobs:
           done
           echo "posted=$posted" >> "$GITHUB_OUTPUT"
       - name: Post the failure to Slack
-        if: steps.posted.outputs.posted != 'true'
+        if: ${{ !cancelled() && steps.posted.outputs.posted != 'true' }}
         env:
+          GH_TOKEN: ${{ github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
           HOLDERS: ${{ needs.test.outputs.holders }}
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
         run: |
-          text="HITL tests failed: $RUN_URL"
+          jobs=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || true
+          text="HITL tests failed: $RUN_URL"$'\n'"$jobs"
           if [ -n "$HOLDERS" ]; then
             text="HITL tests did not run. The hardware is in use by: $HOLDERS. $RUN_URL"
           fi

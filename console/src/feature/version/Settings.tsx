@@ -27,7 +27,7 @@ export const Settings = (): ReactElement => {
       {version != null && (
         <PlatformSettings.Entry label="Version">
           <Text.Text color={10} className={CSS.BE("version-settings", "value")}>
-            {`v${version}`}
+            {Version.format(version)}
           </Text.Text>
         </PlatformSettings.Entry>
       )}

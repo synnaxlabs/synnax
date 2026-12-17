@@ -16,10 +16,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { box } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, Suspense, useState } from "react";
 
 import { CSS } from "@/platform/css";
-import { useCardBackground } from "@/platform/page/background";
 import type { Group } from "@/platform/page/section";
 import { Session } from "@/session";
 
@@ -39,6 +38,13 @@ const useVisibleGroups = (groups: Group[]): Group[] => {
 // Below this width, the section list always shows only its icons.
 const NARROW_WIDTH = 800;
 
+/** A way out of the page, such as back to the project list. */
+export interface Back {
+  /** Where the button goes, which is its label. */
+  name: string;
+  onClick: () => void;
+}
+
 export interface FrameProps {
   /** The page that the frame renders, which keeps its own selected section. */
   page: Session.Nav.Page;
@@ -46,6 +52,8 @@ export interface FrameProps {
   name: string;
   /** A module-level constant, since each section's visibility hook runs in order. */
   groups: Group[];
+  /** Shows a back button above the sections. */
+  back?: Back;
 }
 
 /**
@@ -53,11 +61,10 @@ export interface FrameProps {
  * selected section on the right. The window keeps the selected section of each page,
  * and shows the first section the user can use when it has none or cannot use it.
  */
-export const Frame = ({ page, name, groups }: FrameProps): ReactElement => {
+export const Frame = ({ page, name, groups, back }: FrameProps): ReactElement => {
   const visible = useVisibleGroups(groups);
   const sections = visible.flatMap((group) => group.sections);
   const selected = Session.Nav.useSelectSection(page);
-  const background = useCardBackground();
   const dispatch = Session.useDispatch();
   const [narrow, setNarrow] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -83,13 +90,31 @@ export const Frame = ({ page, name, groups }: FrameProps): ReactElement => {
         empty
         bordered
         rounded={rail ? "medium" : "huge"}
-        background={background}
+        background={1}
         className={CSS.cls(
           CSS.BE("page", "nav"),
           narrow && CSS.BEM("page", "nav", "narrow"),
           rail && CSS.BEM("page", "nav", "rail"),
         )}
       >
+        {back != null && (
+          <Button.Button
+            variant="text"
+            level="p"
+            overflow="nowrap"
+            gap="medium"
+            textColor={9}
+            aria-label={back.name}
+            tooltip={back.name}
+            tooltipLocation="right"
+            hideTooltip={!rail}
+            onClick={back.onClick}
+            className={CSS.cls(CSS.BE("page", "nav-item"), CSS.BE("page", "back"))}
+          >
+            <Icon.Arrow.Left />
+            <span className={CSS.BE("page", "nav-name")}>{back.name}</span>
+          </Button.Button>
+        )}
         {!narrow && (
           <Button.Button
             variant="text"
@@ -140,7 +165,9 @@ export const Frame = ({ page, name, groups }: FrameProps): ReactElement => {
               {section.icon}
               {section.name}
             </Text.Text>
-            <section.Content />
+            <Suspense fallback={null}>
+              <section.Content />
+            </Suspense>
           </Flex.Box>
         )}
       </div>

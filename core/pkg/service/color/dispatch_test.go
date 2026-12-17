@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -35,7 +36,12 @@ var _ = Describe("Broadcasts", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		groups := MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
 		svc = MustOpen(
 			color.OpenService(ctx, color.ServiceConfig{DB: db, Group: groups}),
 		)
@@ -64,6 +70,7 @@ var _ = Describe("Broadcasts", func() {
 			Key:         n.Key,
 			DispatchKey: "dk",
 			Seq:         frames[0].Seq,
+			ID:          frames[0].ID,
 			Actions: []color.Action{
 				color.NewCreateAction(color.CreatePayload{Named: n}),
 			},
@@ -104,6 +111,7 @@ var _ = Describe("Broadcasts", func() {
 				Key:         n.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions:     acts,
 			}))
 		})

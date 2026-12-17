@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -36,7 +37,7 @@ var _ = Describe("MoveLegacy", func() {
 		legacyDB *gorp.DB
 		users    []userv0.User
 	)
-	login := func(
+	logIn := func(
 		ctx context.Context,
 		svc *password.Service,
 		username string,
@@ -53,33 +54,44 @@ var _ = Describe("MoveLegacy", func() {
 			{Key: uuid.New(), Username: "alice"},
 			{Key: uuid.New(), Username: "bob"},
 		}
-		Expect(gorp.WrapWriter[userv0.Key, userv0.User](db).Set(ctx, users...)).
+		Expect(
+			gorp.WrapWriter[userv0.Key, *userv0.User](
+				db,
+			).Set(ctx, lo.ToSlicePtr(users)...),
+		).
 			To(Succeed())
 		hash := MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost))
 		// the untagged MessagePack shape a Core before 0.59 stored
 		legacyDB = gorp.Wrap(kvDB, gorp.WithCodec(msgpack.Codec))
-		Expect(gorp.WrapWriter[string, authv0.SecureCredentials](legacyDB).Set(ctx,
-			authv0.SecureCredentials{Username: "alice", Password: hash},
-			authv0.SecureCredentials{Username: "bob", Password: hash},
-			authv0.SecureCredentials{Username: "ghost", Password: hash},
+		Expect(gorp.WrapWriter[string, *authv0.SecureCredentials](legacyDB).Set(ctx,
+			&authv0.SecureCredentials{Username: "alice", Password: hash},
+			&authv0.SecureCredentials{Username: "bob", Password: hash},
+			&authv0.SecureCredentials{Username: "ghost", Password: hash},
 		)).To(Succeed())
 	})
 	It("Should give each user its password and drop the orphan", func(ctx SpecContext) {
 		Expect(versions.MoveLegacy(ctx, db, alamos.Instrumentation{})).To(Succeed())
-		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		for _, u := range users {
-			Expect(MustSucceed(login(ctx, svc, u.Username)).Subject).
+			Expect(MustSucceed(logIn(ctx, svc, u.Username)).Subject).
 				To(Equal(u.ResourceID()))
 		}
-		Expect(login(ctx, svc, "ghost")).Error().
+		Expect(logIn(ctx, svc, "ghost")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
-		Expect(gorp.NewRetrieve[string, authv1.SecureCredentials]().Exists(ctx, db)).
+		Expect(gorp.NewRetrieve[string, *authv1.SecureCredentials]().Exists(ctx, db)).
 			To(BeFalse())
 	})
 	It("Should move credentials for users a Core before 0.59 stored", func(
 		ctx SpecContext,
 	) {
-		Expect(gorp.WrapWriter[userv0.Key, userv0.User](legacyDB).Set(ctx, users...)).
+		Expect(
+			gorp.WrapWriter[userv0.Key, *userv0.User](
+				legacyDB,
+			).Set(ctx, lo.ToSlicePtr(users)...),
+		).
 			To(Succeed())
 		Expect(versions.MoveLegacy(ctx, db, alamos.Instrumentation{})).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -87,30 +99,39 @@ var _ = Describe("MoveLegacy", func() {
 			Namespace:  "User",
 			Migrations: userversions.Migrations,
 		})).To(Succeed())
-		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		for _, u := range users {
-			Expect(MustSucceed(login(ctx, svc, u.Username)).Subject).
+			Expect(MustSucceed(logIn(ctx, svc, u.Username)).Subject).
 				To(Equal(u.ResourceID()))
 			var migrated userversions.User
-			Expect(gorp.NewRetrieve[userversions.Key, userversions.User]().
-				Where(gorp.MatchKeys[userversions.Key, userversions.User](u.Key)).
-				Entry(&migrated).
-				Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValue(gorp.NewRetrieve[userversions.Key, *userversions.User]().
+					Where(gorp.MatchKeys[userversions.Key, *userversions.User](u.Key)),
+					&migrated).
+					Exec(ctx, db),
+			).To(Succeed())
 			Expect(migrated.Name).To(Equal(u.Username))
 		}
 	})
 	It("Should run once", func(ctx SpecContext) {
 		Expect(versions.MoveLegacy(ctx, db, alamos.Instrumentation{})).To(Succeed())
 		var first []password.Password
-		Expect(gorp.NewRetrieve[password.Key, password.Password]().
-			Entries(&first).Exec(ctx, db)).To(Succeed())
-		Expect(gorp.WrapWriter[string, authv1.SecureCredentials](db).Set(ctx,
-			authv1.SecureCredentials{Username: "bob", Password: []byte("other")},
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[password.Key, *password.Password](), &first).
+				Exec(ctx, db),
+		).To(Succeed())
+		Expect(gorp.WrapWriter[string, *authv1.SecureCredentials](db).Set(ctx,
+			&authv1.SecureCredentials{Username: "bob", Password: []byte("other")},
 		)).To(Succeed())
 		Expect(versions.MoveLegacy(ctx, db, alamos.Instrumentation{})).To(Succeed())
 		var second []password.Password
-		Expect(gorp.NewRetrieve[password.Key, password.Password]().
-			Entries(&second).Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[password.Key, *password.Password](), &second).
+				Exec(ctx, db),
+		).To(Succeed())
 		Expect(second).To(ConsistOf(first))
 	})
 })

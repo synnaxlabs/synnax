@@ -12,6 +12,7 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Symbol, Valve
+from framework.utils import create_indexed_channel, create_time_index
 
 CHANNEL_NAME = "change_symbol_channel"
 INDEX_NAME = "change_symbol_index"
@@ -22,17 +23,12 @@ class ChangeSymbol(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        index_ch = self.client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        self.client.channels.create(
-            name=CHANNEL_NAME,
+        index_ch = create_time_index(self.client, INDEX_NAME)
+        create_indexed_channel(
+            self.client,
+            CHANNEL_NAME,
             data_type=sy.DataType.UINT8,
-            is_index=False,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
 
     def run(self) -> None:
@@ -74,7 +70,7 @@ class ChangeSymbol(ConsoleCase):
         self.log("Testing that a change keeps the symbol's settings")
 
         schematic.select([valve])
-        expect(schematic.symbol_name).to_have_text("Valve")
+        expect(schematic.symbol_name).to_have_text("Gate valve")
         schematic.change_symbol("Solenoid")
         expect(schematic.symbol_name).to_have_text("Solenoid")
         assert schematic.get_symbol_count() == 2, "Expected a change to add no symbol"
@@ -113,4 +109,4 @@ class ChangeSymbol(ConsoleCase):
         schematic.select([valve_a])
         expect(schematic.symbol_name).to_have_text("Solenoid")
         schematic.select([valve_b])
-        expect(schematic.symbol_name).to_have_text("Valve")
+        expect(schematic.symbol_name).to_have_text("Gate valve")

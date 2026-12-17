@@ -9,10 +9,14 @@
 
 #pragma once
 
+#include <cstdint>
 #include <random>
 #include <string>
+#include <vector>
 
 #include "client/cpp/synnax.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 
 /// @brief the task type to give a task whose type does not matter to the test. The
 /// cluster rejects a task whose type owns no configuration store, so a test cannot
@@ -32,6 +36,10 @@ extern synnax::Config test_client_config();
 
 /// @brief instantiates a new client for the Core named by test_client_config.
 extern synnax::Synnax new_test_client();
+
+/// @brief returns a frame client that sends to 127.0.0.1:port without a login, so its
+/// first request is the open under test.
+synnax::framer::Client unauthenticated_framer_client(uint16_t port);
 
 /// @returns the config of a client for the Core named by test_client_config that signs
 /// in as the rack with key, through a new API key that client creates.
@@ -54,6 +62,29 @@ synnax::channel::Channel create_virtual_channel(
 
 std::pair<synnax::channel::Channel, synnax::channel::Channel>
 create_indexed_pair(synnax::Synnax &client);
+
+/// @brief sends body to the Core's HTTP API at path as the test user, for a route that
+/// the C++ client does not have.
+/// @returns the body of the response, and an error when the Core does not answer 200.
+std::pair<x::json::json, x::errors::Error>
+post_api(const std::string &path, const x::json::json &body);
+
+/// @brief creates a calculation that returns expression, with a virtual output named
+/// name.
+/// @returns the output channel of the calculation.
+std::pair<synnax::channel::Channel, x::errors::Error> create_calculated_channel(
+    const synnax::Synnax &client,
+    const std::string &name,
+    const std::string &expression
+);
+
+/// @brief returns the config of a writer on keys that starts at start and holds
+/// absolute authority on each key, under a subject with the given name.
+synnax::framer::WriterConfig absolute_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    x::telem::Timestamp start,
+    const std::string &subject = "test_writer"
+);
 
 /// @brief asserts that actual holds the same channels and series as expected, in any
 /// channel order.

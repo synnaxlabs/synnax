@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the version 0 format of a stored LabJack device, which is the
+// current format.
 package v0
 
 import (
@@ -32,7 +34,7 @@ func (d Device) ResourceID() resource.ID {
 // ValidatePorts returns a validation error when the ports of d are for another model
 // than d.
 func (d Device) ValidatePorts() error {
-	v := validate.New("device")
+	v := validate.New()
 	v.Ternaryf(
 		"ports",
 		d.Ports.Model() != d.Model,

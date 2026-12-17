@@ -20,9 +20,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -86,6 +88,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 				SegmentedEdgeConfig: versions.SegmentedEdgeConfig{
 					Segments:    []versions.Segment{},
 					StrokeWidth: 2,
+					Label:       versions.EdgeLabel{Level: text.LevelSmall},
 				},
 			},
 		}))
@@ -146,6 +149,22 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		pipe, ok := sch.Edges[0].Config.Variant.(versions.PipeEdgeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(pipe.StrokeColor).To(HaveValue(Equal(fixed(5))))
+	})
+
+	It("Should move the lock of a group box in a v0.62 export onto its node", func(
+		ctx SpecContext,
+	) {
+		sch := decode(ctx, "../testdata/released/v0.62.0/locked_groups.json")
+		Expect(sch.Nodes).To(HaveLen(5))
+		locked := set.New[string]()
+		for _, n := range sch.Nodes {
+			if n.Locked {
+				locked.Add(n.Key)
+			}
+		}
+		Expect(locked).To(Equal(set.New("locked")))
+		Expect(nodeConfig(sch, "locked").Variant).
+			To(Equal(versions.GroupBoxNodeConfig{}))
 	})
 
 	It("Should lift a v7 envelope, dropping measured", func(ctx SpecContext) {
@@ -247,9 +266,9 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	) {
 		sch := decode(ctx, path)
 		Expect(gaugeConfig(sch, "g1").Bounds).
-			To(Equal(spatial.ClosedBounds{Lower: -10, Upper: 0}))
+			To(Equal(spatial.Endpoints{Lower: -10, Upper: 0}))
 		Expect(gaugeConfig(sch, "g2").Bounds).
-			To(Equal(spatial.ClosedBounds{Lower: 0, Upper: 100}))
+			To(Equal(spatial.Endpoints{Lower: 0, Upper: 100}))
 	},
 		Entry("current version", "testdata/import_v10_zeros.json"),
 		Entry("older version", "testdata/import_v8_zeros.json"),
@@ -263,7 +282,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			Expect(valve.Scale).To(Equal(1.0))
 			Expect(valve.StalenessTimeout).To(Equal(5 * telem.Second))
 			Expect(gaugeConfig(sch, "g1").Bounds).
-				To(Equal(spatial.ClosedBounds{Lower: -10, Upper: 0}))
+				To(Equal(spatial.Endpoints{Lower: -10, Upper: 0}))
 		},
 		Entry("current version", "testdata/import_v10_zero_scale.json"),
 		Entry("older version", "testdata/import_v8_zero_scale.json"),

@@ -1,0 +1,118 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package state
+
+import (
+	"iter"
+	"slices"
+)
+
+// Pointers are the committed ranges of a segment, in stream order. A Pointers is a
+// value that never changes, and copies share the pointers that they hold in common.
+type Pointers struct {
+	// head holds every pointer but the last. Only add writes into its array, after the
+	// end of head, which no copy of head covers. Each array has one appender: the
+	// visible view of a segment, or its durable view. A view that takes the pointers
+	// of another view clips them, so that its first add copies them.
+	head []Pointer
+	// last is the last pointer when some is true. An extend changes it and no array.
+	last Pointer
+	some bool
+}
+
+// NewPointers returns the Pointers of ps, in a new array.
+func NewPointers(ps ...Pointer) Pointers {
+	n := len(ps)
+	if n == 0 {
+		return Pointers{}
+	}
+	var head []Pointer
+	if n > 1 {
+		head = slices.Clone(ps[:n-1])
+	}
+	return Pointers{head: head, last: ps[n-1], some: true}
+}
+
+// Len returns the number of pointers in l.
+func (l Pointers) Len() int {
+	if !l.some {
+		return 0
+	}
+	return len(l.head) + 1
+}
+
+// At returns pointer i of l. It panics when l holds no pointer i.
+func (l Pointers) At(i int) Pointer {
+	if l.some && i == len(l.head) {
+		return l.last
+	}
+	return l.head[i]
+}
+
+// Last returns the last pointer of l, and false when l holds none.
+func (l Pointers) Last() (Pointer, bool) { return l.last, l.some }
+
+// All returns each index of l with its pointer, in stream order.
+func (l Pointers) All() iter.Seq2[int, Pointer] {
+	return func(yield func(int, Pointer) bool) {
+		for i, p := range l.head {
+			if !yield(i, p) {
+				return
+			}
+		}
+		if l.some {
+			yield(len(l.head), l.last)
+		}
+	}
+}
+
+// slice returns the pointers of l in a new slice, or nil when l holds none.
+func (l Pointers) slice() []Pointer {
+	if !l.some {
+		return nil
+	}
+	return append(append(make([]Pointer, 0, len(l.head)+1), l.head...), l.last)
+}
+
+// extend returns l with p in place of its last pointer, which l must hold.
+func (l Pointers) extend(p Pointer) Pointers {
+	l.last = p
+	return l
+}
+
+// add returns l with p after its last pointer. It writes into the array of l after the
+// end of l, so a copy of l that adds too must come from clip.
+func (l Pointers) add(p Pointer) Pointers {
+	if l.some {
+		l.head = append(l.head, l.last)
+	}
+	l.last, l.some = p, true
+	return l
+}
+
+// clip returns l with no room left in its array, so that its first add copies it.
+func (l Pointers) clip() Pointers {
+	l.head = slices.Clip(l.head)
+	return l
+}
+
+// ownedPointers returns the Pointers of ps, which it keeps: the caller must not use ps
+// after.
+func ownedPointers(ps []Pointer) Pointers {
+	n := len(ps)
+	if n == 0 {
+		return Pointers{}
+	}
+	var head []Pointer
+	if n > 1 {
+		head = ps[:n-1]
+	}
+	return Pointers{head: head, last: ps[n-1], some: true}
+}

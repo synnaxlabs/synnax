@@ -51,8 +51,6 @@ class Span(Protocol):
 
 
 class _Span:
-    """Base implementation of the Span protocol"""
-
     otel: OtelSpan
     key: str
 
@@ -71,8 +69,6 @@ class _Span:
 
 
 class _NoopSpan:
-    """Span that does nothing."""
-
     key: str = ""
 
     def _(self) -> Span:
@@ -190,8 +186,8 @@ class Tracer:
     def propagate(self, carrier: Carrier) -> None:
         """
         Injects metadata about the current trace into the provided carrier. This
-        metadata can be parsed on the other side of a network or IPC request using
-        allowing the trace to propagate across services.
+        metadata can be parsed on the other side of a network or IPC request, allowing
+        the trace to propagate across services.
 
         :param carrier: The carrier to set the trace metadata on.
         """

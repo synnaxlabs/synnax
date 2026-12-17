@@ -26,27 +26,27 @@ const txEnded = "[gorp] - the transaction has ended"
 var _ = Describe("An ended transaction", func() {
 	var (
 		db     *gorp.DB
-		items  *gorp.Table[int32, txItem]
-		labels *gorp.Table[string, txLabel]
-		lookup *gorp.LookupIndex[int32, txItem, string]
+		items  *gorp.Table[int32, *txItem]
+		labels *gorp.Table[string, *txLabel]
+		lookup *gorp.LookupIndex[int32, *txItem, string]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		labels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, txLabel]{
+		labels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *txLabel]{
 			DB:   db,
 			Name: "txlabel",
 		}))
-		lookup = gorp.NewLookupIndex[int32, txItem, string](
+		lookup = gorp.NewLookupIndex[int32, *txItem, string](
 			"name",
 			func(e *txItem) string { return e.Name },
 		)
-		items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, txItem]{
+		items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *txItem]{
 			DB:      db,
 			Name:    "txitem",
-			Indexes: []gorp.Index[int32, txItem]{lookup},
-			References: []gorp.Reference[int32, txItem]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[int32, txItem, string]{
+			Indexes: []gorp.Index[int32, *txItem]{lookup},
+			References: []gorp.Reference[int32, *txItem]{
+				gorp.NewKeyReference(gorp.KeyReferenceConfig[int32, *txItem, string]{
 					Name:     "labels",
 					Table:    "txlabel",
 					OnDelete: gorp.Restrict,
@@ -55,7 +55,9 @@ var _ = Describe("An ended transaction", func() {
 				}),
 			},
 		}))
-		Expect(labels.NewCreate().Entry(&txLabel{Key: "l"}).Exec(ctx, db)).To(Succeed())
+		Expect(
+			labels.NewCreate().Entry(&txLabel{Key: "l"}).Exec(ctx, db),
+		).To(Succeed())
 		Expect(items.NewCreate().Entry(&txItem{Key: 1, Name: "a"}).Exec(ctx, db)).
 			To(Succeed())
 	})
@@ -99,25 +101,25 @@ var _ = Describe("An ended transaction", func() {
 			It("Should refuse a delete", func(ctx SpecContext) {
 				tx := end(ctx)
 				Expect(labels.NewDelete().
-					Where(gorp.MatchKeys[string, txLabel]("l")).
+					Where(gorp.MatchKeys[string, *txLabel]("l")).
 					Exec(ctx, tx)).To(MatchError(txEnded))
 				Expect(labels.NewRetrieve().
-					Where(gorp.MatchKeys[string, txLabel]("l")).
+					Where(gorp.MatchKeys[string, *txLabel]("l")).
 					Exists(ctx, db)).To(BeTrue())
 			})
 
 			It("Should refuse a read by key", func(ctx SpecContext) {
 				tx := end(ctx)
-				var got []txItem
+				var got []*txItem
 				Expect(items.NewRetrieve().
-					Where(gorp.MatchKeys[int32, txItem](1)).
+					Where(gorp.MatchKeys[int32, *txItem](1)).
 					Entries(&got).
 					Exec(ctx, tx)).To(MatchError(txEnded))
 			})
 
 			It("Should refuse a read through an index filter", func(ctx SpecContext) {
 				tx := end(ctx)
-				var got []txItem
+				var got []*txItem
 				Expect(items.NewRetrieve().
 					Where(lookup.Filter("a")).
 					Entries(&got).
@@ -150,7 +152,11 @@ var _ = Describe("An ended transaction", func() {
 		func(ctx SpecContext) {
 			dead := failCommit(ctx)
 			live := db.OpenTx()
-			Expect(items.NewCreate().Entry(&txItem{Key: 2, Name: "b"}).Exec(ctx, live)).
+			Expect(
+				items.NewCreate().
+					Entry(&txItem{Key: 2, Name: "b"}).
+					Exec(ctx, live),
+			).
 				To(Succeed())
 			var deadErr error
 			Expect(func() {

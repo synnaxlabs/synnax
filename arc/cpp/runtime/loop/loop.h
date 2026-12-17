@@ -295,10 +295,8 @@ struct Loop {
     virtual void wake() = 0;
 
     /// @brief Registers an external notifier for multiplexed waiting.
-    /// When the notifier is signaled, wait() will return. This is the primary
-    /// mechanism for data notification - the caller should watch the input queue's
-    /// notifier rather than calling a separate notify method.
-    /// Cleanup is automatic when the loop is destroyed (no unwatch needed).
+    /// wait() returns when the notifier is signaled. The loop stops the watch when it
+    /// is destroyed.
     /// @param notifier The notifier to watch.
     /// @return true if registration succeeded, false if registration failed.
     virtual bool watch(x::notify::Notifier &notifier) = 0;

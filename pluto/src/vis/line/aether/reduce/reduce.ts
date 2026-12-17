@@ -19,6 +19,8 @@ import {
 } from "@synnaxlabs/x";
 
 import { type DrawOperation, touching } from "@/vis/line/aether/draw";
+import { grow, type Props } from "@/vis/line/aether/grow";
+import { render } from "@/vis/render";
 
 interface Points {
   xs: number[];
@@ -26,7 +28,7 @@ interface Points {
 }
 
 // The series a pair draws. Its span moves as a live series closes, so it never caches.
-type Drawn = Omit<DrawOperation, "span">;
+type Drawn = Omit<DrawOperation, "span" | "clock" | "stretch">;
 
 const SAMPLE_INDEX_MASK = 0xffffffffn;
 
@@ -57,7 +59,8 @@ const xBounds = ({ x, xOffset, count }: DrawOperation): bounds.Bounds =>
  * one multiple when they hold one sample more or less. Otherwise, it is the samples of
  * the ops per pixel column of the view over groupsPerColumn, rounded down to a power of
  * two. Returns 1, meaning no reduction, when that is below 2 or a span is zero or not
- * finite.
+ * finite. An op of one sample adds nothing to the density: it spans no time, and it
+ * can lie far from the other samples.
  */
 export const groupSize = (
   ops: DrawOperation[],
@@ -76,6 +79,7 @@ export const groupSize = (
         reduced = op;
       continue;
     }
+    if (op.count < 2) continue;
     count += op.count;
     const b = xBounds(op);
     lower = Math.min(lower, b.lower);
@@ -168,15 +172,24 @@ interface Link {
   count: number;
 }
 
-const axis = (s: Series, offset: number, first: Series): Axis => ({
-  data: s.glData,
+const axis = (
+  glData: render.GLData,
+  s: Series,
+  offset: number,
+  first: Series,
+): Axis => ({
+  data: glData.of(s),
   offset,
-  shift: Number(math.sub(s.glOffset, first.glOffset)),
+  shift: Number(math.sub(render.glOffset(s), render.glOffset(first))),
 });
 
-const link = (op: DrawOperation, first: DrawOperation): Link => ({
-  x: axis(op.x, op.xOffset, first.x),
-  y: axis(op.y, op.yOffset, first.y),
+const link = (
+  glData: render.GLData,
+  op: DrawOperation,
+  first: DrawOperation,
+): Link => ({
+  x: axis(glData, op.x, op.xOffset, first.x),
+  y: axis(glData, op.y, op.yOffset, first.y),
   count: op.count,
 });
 
@@ -218,6 +231,27 @@ const mean = (
   return float && n !== size ? q * (size / n) : q;
 };
 
+// Returns the GL value of chain sample i on one axis, or undefined past the chain.
+const sampleOf = (chain: Link[], key: "x" | "y", i: number): number | undefined => {
+  let base = 0;
+  for (const { [key]: a, count } of chain) {
+    if (i < base + count) return a.data[a.offset + i - base] + a.shift;
+    base += count;
+  }
+  return undefined;
+};
+
+// Returns true when chain samples [lo, hi) hold the same x and y values in a and b.
+const sameSamples = (a: Link[], b: Link[], lo: number, hi: number): boolean => {
+  for (let i = lo; i < hi; i++)
+    if (
+      !Object.is(sampleOf(a, "x", i), sampleOf(b, "x", i)) ||
+      !Object.is(sampleOf(a, "y", i), sampleOf(b, "y", i))
+    )
+      return false;
+  return true;
+};
+
 // The points that a complete series of a pair holds room for at least.
 const MIN_CAPACITY = 64;
 
@@ -232,11 +266,21 @@ const releaseReduced = (r: Reduced | null): void => {
   r?.y.release();
 };
 
+// Returns true when an op of the chain past its first is not the op there in prev.
+const replacedPast = (prev: DrawOperation[], chain: DrawOperation[]): boolean => {
+  for (let i = 1; i < prev.length; i++)
+    if (prev[i].x !== chain[i]?.x || prev[i].y !== chain[i]?.y) return true;
+  return false;
+};
+
 // The reduced form of one full-resolution op. The op draws each group that starts in
 // it, reading past its end into the ops that continue it. With no op before it, it also
 // draws the group it starts inside. Complete groups reduce once and append to series
 // that grow, so only new groups upload. A trailing partial group reduces again into a
 // separate tail, which starts at the last complete point so the two draw as one line.
+// When an op past the op is replaced with other samples where a complete group read
+// them, the pair reduces again, and from then on completes only the groups inside its
+// op.
 class Pair {
   private readonly x: Series;
   private readonly y: Series;
@@ -251,18 +295,27 @@ class Pair {
   // The op index where the last complete group ends.
   private reach = 0;
   private complete: Reduced | null = null;
+  // The props of a new series of the complete points of x and of y.
+  private readonly xProps = (): Props => this.props(this.x, this.origin);
+  private readonly yProps = (): Props => this.props(this.y, this.origin);
   // The last point of complete, as GL values.
   private last: { x: number; y: number } | null = null;
   private tail: Reduced | null = null;
   private count = 0;
   private available = 0;
   private drawn: Drawn[] | null = null;
+  // The chain at the last update, and its links.
+  private chain: DrawOperation[] = [];
+  private links: Link[] = [];
+  // Whether a group that reads past the op stays in the tail.
+  private inside = false;
 
   constructor(
     op: DrawOperation,
     private readonly aggregation: Aggregation,
     private readonly groupSize: number,
     preceded: boolean,
+    private readonly glData: render.GLData,
   ) {
     this.x = op.x;
     this.y = op.y;
@@ -288,25 +341,36 @@ class Pair {
     let available = 0;
     for (const op of chain) available += op.count;
     available = Math.min(available, end);
+    const replaced = replacedPast(this.chain, chain);
     if (
       this.drawn != null &&
+      !replaced &&
       origin === this.origin &&
       count === this.count &&
       available === this.available
     )
       return this.drawn;
-    if (origin !== this.origin || available < this.reach) this.reset(origin);
-    const links = chain.map((op) => link(op, chain[0]));
+    const links = chain.map((op) => link(this.glData, op, chain[0]));
+    const stale =
+      replaced &&
+      this.reach > this.count &&
+      available >= this.reach &&
+      !sameSamples(this.links, links, this.count, this.reach);
+    if (stale) this.inside = true;
+    if (origin !== this.origin || available < this.reach || stale) this.reset(origin);
+    this.chain = chain;
+    this.links = links;
     const complete: Points = { xs: [], ys: [] };
-    while (this.next < count && this.next + groupSize <= available) {
+    const bound = this.inside ? Math.min(available, count) : available;
+    while (this.next < count && this.next + groupSize <= bound) {
       this.reduceGroup(links, Math.max(this.next, 0), this.next + groupSize, complete);
       this.next += groupSize;
       this.reach = this.next;
     }
     if (complete.xs.length > 0) {
       this.complete = {
-        x: this.append(this.complete?.x, this.x, complete.xs),
-        y: this.append(this.complete?.y, this.y, complete.ys),
+        x: this.append(this.complete?.x, this.x, complete.xs, this.xProps),
+        y: this.append(this.complete?.y, this.y, complete.ys, this.yProps),
       };
       const i = complete.xs.length - 1;
       this.last = { x: complete.xs[i], y: complete.ys[i] };
@@ -328,7 +392,10 @@ class Pair {
     this.available = available;
     this.drawn = [this.complete, this.tail]
       .filter((r) => r != null)
-      .map(({ x, y }) => ({ x, y, xOffset: 0, yOffset: 0, count: x.length }));
+      .map((r) => {
+        const { x, y } = r;
+        return { x, y, xOffset: 0, yOffset: 0, count: x.length, tail: r === this.tail };
+      });
     return this.drawn;
   }
 
@@ -408,22 +475,15 @@ class Pair {
     }
   }
 
-  // Appends values to the complete series s, moving its points to a series with twice
-  // the room when s is full.
-  private append(s: Series | undefined, source: Series, values: number[]): Series {
-    const length = (s?.length ?? 0) + values.length;
-    if (s == null || length > s.capacity) {
-      const capacity = Math.max(2 ** Math.ceil(Math.log2(length)), MIN_CAPACITY);
-      const grown = Series.alloc({ capacity, ...this.props(source, this.origin) });
-      grown.acquire();
-      if (s != null) {
-        grown.write(s);
-        s.release();
-      }
-      s = grown;
-    }
-    s.write(new Series({ data: values, dataType: source.glDataType }));
-    return s;
+  // Appends values to the complete series s.
+  private append(
+    s: Series | undefined,
+    source: Series,
+    values: number[],
+    props: () => Props,
+  ): Series {
+    const data = new Series({ data: values, dataType: render.glDataType(source) });
+    return grow(s, data, MIN_CAPACITY, props);
   }
 
   private series(source: Series, values: number[]): Series {
@@ -435,13 +495,14 @@ class Pair {
 
   // Returns the series props of reduced points of source whose first group starts at op
   // index at.
-  private props(source: Series, at: number) {
+  private props(source: Series, at: number): Props {
     return {
-      dataType: source.glDataType,
+      dataType: render.glDataType(source),
       timeRange: source.timeRange,
-      sampleOffset: source.glOffset,
+      sampleOffset: render.glOffset(source),
       alignment: this.start + BigInt(at),
       alignmentMultiple: BigInt(this.step),
+      clock: source.clock,
     };
   }
 
@@ -452,9 +513,16 @@ class Pair {
   }
 }
 
+// Returns true when b continues a: the two touch in time and hold one x and one y data
+// type, so the ops of each pair of types reduce in those types.
+const continues = (a: DrawOperation, b: DrawOperation): boolean =>
+  touching(a, b) &&
+  a.x.dataType.equals(b.x.dataType) &&
+  a.y.dataType.equals(b.y.dataType);
+
 // Returns the op, then the ops that continue it, until they hold groupSize samples past
-// its end. The chain stops where the ops stop touching in time, since block alignment
-// goes on across a restart.
+// its end. The chain stops at the first op that does not continue the one before it,
+// since block alignment goes on across a restart and a type change.
 const chainOf = (
   op: DrawOperation,
   after: Map<bigint, DrawOperation>,
@@ -464,7 +532,7 @@ const chainOf = (
   let samples = op.count;
   let last = op;
   let next = after.get(endOf(last));
-  while (next != null && touching(last, next) && samples < op.count + groupSize) {
+  while (next != null && continues(last, next) && samples < op.count + groupSize) {
     chain.push(next);
     samples += next.count;
     last = next;
@@ -481,10 +549,11 @@ const chainOf = (
  * first sample of a group, and average keeps the mean of x and the mean of y. A group
  * only partly inside the ops reduces the samples it holds.
  *
- * Ops that continue one another in alignment and touch in time reduce as one run of
- * samples. The op a group starts in draws it, and the first op of a run also draws the
- * group it starts inside. An op that draws no group gives its span to the op before it,
- * so the two ops around it still touch.
+ * Ops that continue one another in alignment, touch in time, and hold one x and one y
+ * data type reduce as one contiguous range of alignments. The op a group starts in
+ * draws it, and the first op of such a range also draws the group it starts inside. An
+ * op that draws no group gives its span to the op before it, so the two ops around it
+ * still touch.
  *
  * A reduced pair starts at the alignment of its first group and steps groupSize / 2 per
  * point for min_max, or groupSize otherwise. It holds the GL data type, and keeps the
@@ -492,17 +561,23 @@ const chainOf = (
  * ops, their op starts elsewhere, or the aggregation or group size changes.
  */
 export class Reducer {
+  private readonly glData: render.GLData;
   private aggregation?: Aggregation;
   private groupSize = 1;
   private readonly pairs = new Map<Series, Map<Series, Pair>>();
+
+  /** @param glData - Converts each series to the GL data that its pairs reduce. */
+  constructor(glData: render.GLData) {
+    this.glData = glData;
+  }
 
   /**
    * @param groupSize - The samples per group. It must be even for min_max. An average
    * of an integer series rounds down, as the Core does.
    * @returns the ops with each full-resolution op replaced by the op of its complete
-   * groups, then the op of its partial group, or left out when it draws no group. Ops
-   * of reduced series stay the same, and so does every op when groupSize is below 2.
-   * The pairs of ops not in the list are released.
+   * groups, then the op of its partial group marked as a tail, or left out when it
+   * draws no group. Ops of reduced series stay the same, and so does every op when
+   * groupSize is below 2. The pairs of ops not in the list are released.
    */
   reduce(
     ops: DrawOperation[],
@@ -530,19 +605,21 @@ export class Reducer {
         continue;
       }
       const prev = before.get(startOf(op));
-      const preceded = prev != null && touching(prev, op);
+      const preceded = prev != null && continues(prev, op);
       const byY = map.getOrInsert(this.pairs, op.x, () => new Map());
       let pair = byY.get(op.y);
       // An op cut to the view starts elsewhere when the view crosses the cut grid.
       if (pair?.start !== startOf(op)) {
         pair?.release();
-        pair = new Pair(op, aggregation, groupSize, preceded);
+        pair = new Pair(op, aggregation, groupSize, preceded, this.glData);
         byY.set(op.y, pair);
       }
       drawn.add(pair);
       const reduced = pair.update(chainOf(op, after, groupSize), preceded);
       const last = out.at(-1);
-      if (reduced.length > 0) reduced.forEach((r) => out.push({ ...r, span: op.span }));
+      const { span, clock, stretch } = op;
+      if (reduced.length > 0)
+        reduced.forEach((r) => out.push({ ...r, span, clock, stretch }));
       else if (last != null && touching(last, op))
         out[out.length - 1] = {
           ...last,

@@ -10,6 +10,7 @@
 import { bounds, type destructor, type location, type record } from "@synnaxlabs/x";
 import {
   defaultRangeExtractor,
+  observeElementOffset,
   type Range,
   useVirtualizer,
   type Virtualizer,
@@ -32,6 +33,7 @@ import { Component } from "@/component";
 import { context } from "@/context";
 import { useCombinedRefs, useInitializerRef, useSyncedRef } from "@/hooks";
 import { type Elements, ElementsContext, ItemsContext } from "@/list/scope";
+import { scrollBehavior } from "@/util";
 
 /** Function interface for getting items from a list by key(s). */
 export interface GetItem<K extends record.Key, E extends record.Keyed<K> | undefined>
@@ -319,7 +321,6 @@ const useDataReader = <K extends record.Key>(
   };
 };
 
-// Returns the key of the mounted item that holds the focus, or null.
 const focusedKey = (elements: Map<record.Key, HTMLElement>): record.Key | null => {
   const { activeElement } = document;
   if (activeElement == null) return null;
@@ -346,6 +347,23 @@ const NO_PIN = (): void => {};
 const INITIAL_WINDOW_HEIGHT = 800;
 
 const NO_INDEXES: ReadonlySet<number> = new Set();
+
+// A browser resets the scroll offset of an element that leaves the document, such as
+// the content of a hidden tab, with no scroll event. The element's size drops to zero
+// and comes back, so a resize reads the offset again.
+const observeOffset: typeof observeElementOffset = (instance, cb) => {
+  const unobserve = observeElementOffset(instance, cb);
+  const el = instance.scrollElement;
+  if (el == null) return unobserve;
+  const resize = new ResizeObserver(() => {
+    if (el.scrollTop !== instance.scrollOffset) cb(el.scrollTop, false);
+  });
+  resize.observe(el);
+  return () => {
+    unobserve?.();
+    resize.disconnect();
+  };
+};
 
 const VirtualFrame = <
   K extends record.Key = record.Key,
@@ -457,6 +475,7 @@ const VirtualFrame = <
     // The container has no measured rect until an effect runs, and an unmeasured
     // window renders nothing. Assuming one keeps the mount commit from painting empty.
     initialRect: { width: 0, height: INITIAL_WINDOW_HEIGHT },
+    observeElementOffset: observeOffset,
     overscan,
     scrollMargin,
     rangeExtractor,
@@ -550,8 +569,11 @@ const StaticFrame = <
       scrollTo = index + dirMultiplier;
     else scrollTo = index;
     const child = container.children[scrollTo] as HTMLElement | undefined;
-    if (child != null)
-      child.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    child?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: scrollBehavior(),
+    });
   };
   const elementsRef = useInitializerRef(() => new Map<record.Key, HTMLElement>());
   const elements = useElements(elementsRef, NO_PIN);

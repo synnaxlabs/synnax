@@ -12,6 +12,8 @@
 package kv
 
 import (
+	"context"
+
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 )
@@ -21,7 +23,7 @@ import (
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	rangeVal *gorp.KeyReference[string, Pair, ranger.Key]
+	rangeVal *gorp.KeyReference[string, *Pair, ranger.Key]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -29,7 +31,7 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		rangeVal: gorp.NewKeyReference(gorp.KeyReferenceConfig[string, Pair, ranger.Key]{
+		rangeVal: gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *Pair, ranger.Key]{
 			Name:     "range",
 			Table:    "range",
 			OnDelete: gorp.Cascade,
@@ -37,10 +39,16 @@ func newIndexes() indexes {
 			Targets: func(e *Pair) []ranger.Key {
 				return []ranger.Key{e.Range}
 			},
-			Retarget: func(e *Pair, to map[ranger.Key]ranger.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Pair,
+				to map[ranger.Key]ranger.Key,
+			) error {
 				if t, ok := to[e.Range]; ok {
 					e.Range = t
 				}
+				return nil
 			},
 		}),
 	}
@@ -48,14 +56,14 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[string, Pair] {
-	return []gorp.Index[string, Pair]{}
+func (i indexes) all() []gorp.Index[string, *Pair] {
+	return []gorp.Index[string, *Pair]{}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[string, Pair] {
-	return []gorp.Reference[string, Pair]{
+func (i indexes) references() []gorp.Reference[string, *Pair] {
+	return []gorp.Reference[string, *Pair]{
 		i.rangeVal,
 	}
 }

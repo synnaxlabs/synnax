@@ -18,7 +18,7 @@ import pytest
 from x.exceptions import Error
 from x.params import deprecate_positional, require_named_params
 from x.telem import Density, MultiSeries, Rate, Series, Size, TimeRange, TimeSpan
-from x.telem.telem import convert_time_units
+from x.telem.time_span import convert_time_units
 from x.testutil import untyped
 from x.timing import Loop, poll, sleep
 
@@ -55,6 +55,17 @@ class TestRequireNamedParams:
 
         with pytest.raises(TypeError, match="unsupported operand"):
             bad(n=1)
+
+    def test_inner_positional_type_error_propagates(self) -> None:
+        def inner() -> None: ...
+
+        @require_named_params
+        def outer(*, n: int) -> None:
+            untyped(inner)(n, n)
+
+        with pytest.raises(TypeError, match="takes 0 positional") as exc:
+            outer(n=1)
+        assert not isinstance(exc.value, Error)
 
 
 RELEASED_POSITIONAL_FORMS: dict[str, Callable[[], object]] = {

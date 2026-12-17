@@ -27,6 +27,7 @@
 
 #include "x/cpp/binary/binary.h"
 #include "x/cpp/loop/loop.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/ethercat/soem/api.h"
@@ -233,10 +234,11 @@ public:
     /// missing from the map reads as zero. A write_register that reaches the slave
     /// stores its value here.
     std::map<std::pair<uint16_t, uint16_t>, int64_t> register_values;
-    /// @brief the working counter read_register returns.
-    int read_register_return = 1;
     /// @brief registers, keyed by slave and address, whose reads get no reply.
     std::set<std::pair<uint16_t, uint16_t>> unanswered_reads;
+    /// @brief registers, keyed by slave and address, whose reads return a working
+    /// counter of 0.
+    std::set<std::pair<uint16_t, uint16_t>> refused_reads;
     int configdc_count = 0;
     /// @brief the host clock that the reference clock of host_dc_offset and
     /// latch_receive_times run on.
@@ -533,7 +535,8 @@ public:
         );
         std::copy_n(bytes.begin(), data.size(), data.begin());
         if (this->unanswered_reads.contains({slave, address})) return EC_NOFRAME;
-        return this->read_register_return;
+        if (this->refused_reads.contains({slave, address})) return 0;
+        return 1;
     }
 
     /// @brief like ecx_reconfig_slave, runs the slave's PO2SOconfig hook in PRE-OP and

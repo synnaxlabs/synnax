@@ -25,7 +25,7 @@ from console.task.channels.analog_input import (
     PressureBridgeTwoPointLinear,
     Resistance,
     StrainGauge,
-    TemperatureBuiltInSensor,
+    TemperatureBuiltinSensor,
     Thermocouple,
     TorqueBridgeTable,
     TorqueBridgeTwoPointLinear,
@@ -49,7 +49,7 @@ _Channel = TypeVar(
         | Resistance
         | RTD
         | StrainGauge
-        | TemperatureBuiltInSensor
+        | TemperatureBuiltinSensor
         | Thermocouple
         | TorqueBridgeTable
         | TorqueBridgeTwoPointLinear

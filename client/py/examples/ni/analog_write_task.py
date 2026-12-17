@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from x import spatial
 
 """
 This example demonstrates how to configure and start an Analog Write Task on a National
@@ -25,7 +26,7 @@ via the NI MAX software.
 # See https://docs.synnaxlabs.com/reference/client/quick-start for more information.
 client = sy.Synnax()
 
-dev = client.devices.retrieve(model="USB-6289", one=True)
+dev = client.ni.devices.retrieve(model="USB-6289", one=True)
 
 # Create virtual command channels that will be used to send commands to the device.
 # These are virtual channels that won't store data to disk.
@@ -74,14 +75,14 @@ ao_1_state = client.channels.create(
 tsk = sy.ni.AnalogWriteTask(
     # A name to find and monitor the task via the Synnax Console.
     name="Basic Analog Write",
-    # The key of the device to execute the task on.
-    device=dev.key,
     # The rate at which the task will sample the current state of the analog
     # outputs on the device.
     state_rate=sy.Rate.HZ * 10,
     # The mapping of the analog output channels on the device to the Synnax channels.
     channels=[
         sy.ni.AOVoltageChannel(
+            # The key of the device that the output is on.
+            device=dev.key,
             # The cmd channel will be used to send commands to the device.
             cmd_channel=ao_0_cmd.key,
             # The state channel will be used to store the state of the analog output
@@ -90,15 +91,14 @@ tsk = sy.ni.AnalogWriteTask(
             # The port on the device that the analog output is connected to.
             port=0,
             # The minimum and maximum voltage values for the output.
-            min_val=-10.0,
-            max_val=10.0,
+            range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
         ),
         sy.ni.AOVoltageChannel(
+            device=dev.key,
             cmd_channel=ao_1_cmd.key,
             state_channel=ao_1_state.key,
             port=1,
-            min_val=-10.0,
-            max_val=10.0,
+            range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
         ),
     ],
 )

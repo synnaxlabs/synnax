@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the version 1 format of an Arc graph, which is the current format.
+// Its migrations upgrade version 0 graphs.
 package v1
 
 import (
@@ -24,7 +26,7 @@ func (g *Graph) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(g)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(g)); err != nil {
 		return err
 	}
 	if g.Inputs == nil {
@@ -35,7 +37,7 @@ func (g *Graph) DecodeMsgpack(dec *msgpack.Decoder) error {
 				Config xmsgpack.EncodedJSON `msgpack:"config"`
 			} `msgpack:"nodes"`
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		if len(legacy.Nodes) > 0 {

@@ -17,6 +17,7 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -32,7 +33,7 @@ const tableName = "schematic"
 // Retrieve is used to retrieve Schematic records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Schematic]
+	gorp    gorp.Retrieve[Key, *Schematic]
 	indexes indexes
 }
 
@@ -41,20 +42,27 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name                         *gorp.SortedIndex[Key, Schematic, string]
-	group                        *gorp.KeyReference[Key, Schematic, group.Key]
-	project                      *gorp.KeyReference[Key, Schematic, project.Key]
-	nodesConfigStrokeColorKey    *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigFillColorKey      *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigEnumeration       *gorp.KeyReference[Key, Schematic, enumeration.Key]
-	nodesConfigLevelColorKey     *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigAxisColorKey      *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigTextColorKey      *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigSpecKey           *gorp.KeyReference[Key, Schematic, symbol.Key]
-	nodesConfigColorKey          *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigStatesEnumeration *gorp.KeyReference[Key, Schematic, enumeration.Key]
-	edgesConfigStrokeColorKey    *gorp.KeyReference[Key, Schematic, color.Key]
-	search                       *gorp.SearchIndex[Key, Schematic]
+	name                           *gorp.SortedIndex[Key, *Schematic, string]
+	group                          *gorp.KeyReference[Key, *Schematic, group.Key]
+	project                        *gorp.KeyReference[Key, *Schematic, project.Key]
+	nodesConfigStrokeColorKey      *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigFillColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigCommandChannel      *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigChannel             *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigStateChannel        *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigEnumeration         *gorp.KeyReference[Key, *Schematic, enumeration.Key]
+	nodesConfigLevelColorKey       *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigAxisColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigTextColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigWallOutlineKey      *gorp.KeyReference[Key, *Schematic, symbol.Key]
+	nodesConfigSpecKey             *gorp.KeyReference[Key, *Schematic, symbol.Key]
+	nodesConfigColorKey            *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigStatesSourceKey     *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigStatesSourceCommand *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigStatesEnumeration   *gorp.KeyReference[Key, *Schematic, enumeration.Key]
+	nodesConfigCommandsChannel     *gorp.KeyReference[Key, *Schematic, channel.Key]
+	edgesConfigStrokeColorKey      *gorp.KeyReference[Key, *Schematic, color.Key]
+	search                         *gorp.SearchIndex[Key, *Schematic]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -62,11 +70,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Schematic, string](
+		name: gorp.NewSortedIndex[Key, *Schematic, string](
 			"name",
 			func(e *Schematic) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, group.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Detach,
@@ -78,15 +86,21 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Schematic, _ group.Key) { e.Group = nil },
-			Retarget: func(e *Schematic, to map[group.Key]group.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[group.Key]group.Key,
+			) error {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
 					}
 				}
+				return nil
 			},
 		}),
-		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, project.Key]{
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, project.Key]{
 			Name:     "project",
 			Table:    "project",
 			OnDelete: gorp.Cascade,
@@ -97,15 +111,21 @@ func newIndexes() indexes {
 				}
 				return []project.Key{*e.Project}
 			},
-			Retarget: func(e *Schematic, to map[project.Key]project.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[project.Key]project.Key,
+			) error {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
 					}
 				}
+				return nil
 			},
 		}),
-		nodesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.stroke_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -118,6 +138,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v3 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v3.Key)
 							}
 						}
@@ -125,6 +148,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v4 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v4.Key)
 							}
 						}
@@ -132,6 +158,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v5 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v5.Key)
 							}
 						}
@@ -139,6 +168,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v6 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v6.Key)
 							}
 						}
@@ -146,6 +178,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v7 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v7.Key)
 							}
 						}
@@ -153,6 +188,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v8 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v8.Key)
 							}
 						}
@@ -160,6 +198,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v9 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v9.Key)
 							}
 						}
@@ -167,6 +208,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v10 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v10.Key)
 							}
 						}
@@ -174,6 +218,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v11 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v11.Key)
 							}
 						}
@@ -181,6 +228,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v12 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v12.Key)
 							}
 						}
@@ -361,7 +411,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i37 := range e.Nodes {
 					switch v38 := e.Nodes[i37].Config.Variant.(type) {
 					case BoxNodeConfig:
@@ -476,6 +531,7 @@ func newIndexes() indexes {
 						e.Nodes[i37].Config.Variant = v38
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -484,10 +540,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i13 := range e.Nodes {
@@ -567,7 +624,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.fill_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -580,6 +637,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v3 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v3.Key)
 							}
 						}
@@ -587,6 +647,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v4 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v4.Key)
 							}
 						}
@@ -594,6 +657,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v5 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v5.Key)
 							}
 						}
@@ -601,6 +667,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v6 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v6.Key)
 							}
 						}
@@ -608,6 +677,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v7 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v7.Key)
 							}
 						}
@@ -615,6 +687,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v8 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v8.Key)
 							}
 						}
@@ -622,6 +697,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v9 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v9.Key)
 							}
 						}
@@ -629,6 +707,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v10 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v10.Key)
 							}
 						}
@@ -636,6 +717,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v11 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v11.Key)
 							}
 						}
@@ -643,6 +727,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v12 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v12.Key)
 							}
 						}
@@ -650,6 +737,9 @@ func newIndexes() indexes {
 						if v2.FillColor != nil {
 							switch v13 := v2.FillColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v13.Key)
 							}
 						}
@@ -846,7 +936,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i40 := range e.Nodes {
 					switch v41 := e.Nodes[i40].Config.Variant.(type) {
 					case BoxNodeConfig:
@@ -972,6 +1067,7 @@ func newIndexes() indexes {
 						e.Nodes[i40].Config.Variant = v41
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -980,10 +1076,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i14 := range e.Nodes {
@@ -1070,7 +1167,400 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, enumeration.Key]{
+		nodesConfigCommandChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
+			Name:     "nodes.config.command_channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Schematic) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v2.CommandChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.CommandChannel)
+						}
+					case InputNodeConfig:
+						if v2.CommandChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.CommandChannel)
+						}
+					case SelectNodeConfig:
+						if v2.CommandChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.CommandChannel)
+						}
+					case SetpointNodeConfig:
+						if v2.CommandChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.CommandChannel)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t channel.Key) []string {
+				for i7, v8 := range e.Nodes {
+					switch v9 := v8.Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v9.CommandChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "command_channel"}
+						}
+					case InputNodeConfig:
+						if v9.CommandChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "command_channel"}
+						}
+					case SelectNodeConfig:
+						if v9.CommandChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "command_channel"}
+						}
+					case SetpointNodeConfig:
+						if v9.CommandChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "command_channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t channel.Key) {
+				for i3 := range e.Nodes {
+					switch v4 := e.Nodes[i3].Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v4.CommandChannel == t {
+							v4.CommandChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case InputNodeConfig:
+						if v4.CommandChannel == t {
+							v4.CommandChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case SelectNodeConfig:
+						if v4.CommandChannel == t {
+							v4.CommandChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case SetpointNodeConfig:
+						if v4.CommandChannel == t {
+							v4.CommandChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Nodes {
+					switch v6 := e.Nodes[i5].Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if t, ok := to[v6.CommandChannel]; ok {
+							v6.CommandChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case InputNodeConfig:
+						if t, ok := to[v6.CommandChannel]; ok {
+							v6.CommandChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case SelectNodeConfig:
+						if t, ok := to[v6.CommandChannel]; ok {
+							v6.CommandChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case SetpointNodeConfig:
+						if t, ok := to[v6.CommandChannel]; ok {
+							v6.CommandChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
+			Name:     "nodes.config.channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Schematic) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case GaugeNodeConfig:
+						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.Channel)
+						}
+					case ScaleNodeConfig:
+						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.Channel)
+						}
+					case StateIndicatorNodeConfig:
+						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.Channel)
+						}
+					case StringDisplayNodeConfig:
+						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.Channel)
+						}
+					case ValueNodeConfig:
+						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.Channel)
+						}
+					case TankNodeConfig:
+						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.Channel)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t channel.Key) []string {
+				for i7, v8 := range e.Nodes {
+					switch v9 := v8.Config.Variant.(type) {
+					case GaugeNodeConfig:
+						if v9.Channel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "channel"}
+						}
+					case ScaleNodeConfig:
+						if v9.Channel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "channel"}
+						}
+					case StateIndicatorNodeConfig:
+						if v9.Channel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "channel"}
+						}
+					case StringDisplayNodeConfig:
+						if v9.Channel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "channel"}
+						}
+					case ValueNodeConfig:
+						if v9.Channel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "channel"}
+						}
+					case TankNodeConfig:
+						if v9.Channel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t channel.Key) {
+				for i3 := range e.Nodes {
+					switch v4 := e.Nodes[i3].Config.Variant.(type) {
+					case GaugeNodeConfig:
+						if v4.Channel == t {
+							v4.Channel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case ScaleNodeConfig:
+						if v4.Channel == t {
+							v4.Channel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case StateIndicatorNodeConfig:
+						if v4.Channel == t {
+							v4.Channel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case StringDisplayNodeConfig:
+						if v4.Channel == t {
+							v4.Channel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case ValueNodeConfig:
+						if v4.Channel == t {
+							v4.Channel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case TankNodeConfig:
+						if v4.Channel == t {
+							v4.Channel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Nodes {
+					switch v6 := e.Nodes[i5].Config.Variant.(type) {
+					case GaugeNodeConfig:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case ScaleNodeConfig:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case StateIndicatorNodeConfig:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case StringDisplayNodeConfig:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case ValueNodeConfig:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case TankNodeConfig:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigStateChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
+			Name:     "nodes.config.state_channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Schematic) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case InputNodeConfig:
+						if v2.StateChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.StateChannel)
+						}
+					case SelectNodeConfig:
+						if v2.StateChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.StateChannel)
+						}
+					case SetpointNodeConfig:
+						if v2.StateChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.StateChannel)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t channel.Key) []string {
+				for i7, v8 := range e.Nodes {
+					switch v9 := v8.Config.Variant.(type) {
+					case InputNodeConfig:
+						if v9.StateChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "state_channel"}
+						}
+					case SelectNodeConfig:
+						if v9.StateChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "state_channel"}
+						}
+					case SetpointNodeConfig:
+						if v9.StateChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "state_channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t channel.Key) {
+				for i3 := range e.Nodes {
+					switch v4 := e.Nodes[i3].Config.Variant.(type) {
+					case InputNodeConfig:
+						if v4.StateChannel == t {
+							v4.StateChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case SelectNodeConfig:
+						if v4.StateChannel == t {
+							v4.StateChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case SetpointNodeConfig:
+						if v4.StateChannel == t {
+							v4.StateChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Nodes {
+					switch v6 := e.Nodes[i5].Config.Variant.(type) {
+					case InputNodeConfig:
+						if t, ok := to[v6.StateChannel]; ok {
+							v6.StateChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case SelectNodeConfig:
+						if t, ok := to[v6.StateChannel]; ok {
+							v6.StateChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case SetpointNodeConfig:
+						if t, ok := to[v6.StateChannel]; ok {
+							v6.StateChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, enumeration.Key]{
 			Name:     "nodes.config.enumeration",
 			Table:    "enumeration",
 			OnDelete: gorp.Restrict,
@@ -1081,10 +1571,16 @@ func newIndexes() indexes {
 					switch v2 := v1.Config.Variant.(type) {
 					case SelectNodeConfig:
 						if v2.Enumeration != nil {
+							if targets == nil {
+								targets = make([]enumeration.Key, 0, len(e.Nodes))
+							}
 							targets = append(targets, *v2.Enumeration)
 						}
 					case StateIndicatorNodeConfig:
 						if v2.Enumeration != nil {
+							if targets == nil {
+								targets = make([]enumeration.Key, 0, len(e.Nodes))
+							}
 							targets = append(targets, *v2.Enumeration)
 						}
 					}
@@ -1122,7 +1618,27 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[enumeration.Key]enumeration.Key) {
+			Drop: func(e *Schematic, t enumeration.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v10 Node) bool {
+					switch v11 := v10.Config.Variant.(type) {
+					case SelectNodeConfig:
+						if v11.Enumeration != nil && *v11.Enumeration == t {
+							return true
+						}
+					case StateIndicatorNodeConfig:
+						if v11.Enumeration != nil && *v11.Enumeration == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[enumeration.Key]enumeration.Key,
+			) error {
 				for i5 := range e.Nodes {
 					switch v6 := e.Nodes[i5].Config.Variant.(type) {
 					case SelectNodeConfig:
@@ -1141,9 +1657,10 @@ func newIndexes() indexes {
 						e.Nodes[i5].Config.Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
-		nodesConfigLevelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigLevelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.level_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1156,6 +1673,9 @@ func newIndexes() indexes {
 						if v2.LevelColor != nil {
 							switch v3 := v2.LevelColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v3.Key)
 							}
 						}
@@ -1163,6 +1683,9 @@ func newIndexes() indexes {
 						if v2.LevelColor != nil {
 							switch v4 := v2.LevelColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v4.Key)
 							}
 						}
@@ -1215,7 +1738,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i13 := range e.Nodes {
 					switch v14 := e.Nodes[i13].Config.Variant.(type) {
 					case ScaleNodeConfig:
@@ -1242,6 +1770,7 @@ func newIndexes() indexes {
 						e.Nodes[i13].Config.Variant = v14
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -1250,10 +1779,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i5 := range e.Nodes {
@@ -1277,7 +1807,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigAxisColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigAxisColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.axis_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1290,6 +1820,9 @@ func newIndexes() indexes {
 						if v2.AxisColor != nil {
 							switch v3 := v2.AxisColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v3.Key)
 							}
 						}
@@ -1297,6 +1830,9 @@ func newIndexes() indexes {
 						if v2.AxisColor != nil {
 							switch v4 := v2.AxisColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v4.Key)
 							}
 						}
@@ -1349,7 +1885,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i13 := range e.Nodes {
 					switch v14 := e.Nodes[i13].Config.Variant.(type) {
 					case ScaleNodeConfig:
@@ -1376,6 +1917,7 @@ func newIndexes() indexes {
 						e.Nodes[i13].Config.Variant = v14
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -1384,10 +1926,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i5 := range e.Nodes {
@@ -1411,7 +1954,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.text_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1424,6 +1967,9 @@ func newIndexes() indexes {
 						if v2.TextColor != nil {
 							switch v3 := v2.TextColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v3.Key)
 							}
 						}
@@ -1431,6 +1977,9 @@ func newIndexes() indexes {
 						if v2.TextColor != nil {
 							switch v4 := v2.TextColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v4.Key)
 							}
 						}
@@ -1438,6 +1987,9 @@ func newIndexes() indexes {
 						if v2.TextColor != nil {
 							switch v5 := v2.TextColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v5.Key)
 							}
 						}
@@ -1445,6 +1997,9 @@ func newIndexes() indexes {
 						if v2.TextColor != nil {
 							switch v6 := v2.TextColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v6.Key)
 							}
 						}
@@ -1452,6 +2007,9 @@ func newIndexes() indexes {
 						if v2.TextColor != nil {
 							switch v7 := v2.TextColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v7.Key)
 							}
 						}
@@ -1552,7 +2110,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i22 := range e.Nodes {
 					switch v23 := e.Nodes[i22].Config.Variant.(type) {
 					case ScaleNodeConfig:
@@ -1612,6 +2175,7 @@ func newIndexes() indexes {
 						e.Nodes[i22].Config.Variant = v23
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -1620,10 +2184,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i8 := range e.Nodes {
@@ -1668,7 +2233,102 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigSpecKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, symbol.Key]{
+		nodesConfigWallOutlineKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, symbol.Key]{
+			Name:     "nodes.config.wall.outline.key",
+			Table:    "schematic_symbol",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Schematic) []symbol.Key {
+				var targets []symbol.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v2.Wall != nil {
+							switch v3 := v2.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if targets == nil {
+									targets = make([]symbol.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v3.Key)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t symbol.Key) []string {
+				for i10, v11 := range e.Nodes {
+					switch v12 := v11.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v12.Wall != nil {
+							switch v13 := v12.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if v13.Key == t {
+									return []string{"nodes", strconv.Itoa(i10), "config", "wall", "outline", "key"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t symbol.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v4 Node) bool {
+					switch v5 := v4.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v5.Wall != nil {
+							switch v6 := v5.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if v6.Key == t {
+									return true
+								}
+							}
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Schematic, t symbol.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v14 Node) bool {
+					switch v15 := v14.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v15.Wall != nil {
+							switch v16 := v15.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if v16.Key == t {
+									return true
+								}
+							}
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[symbol.Key]symbol.Key,
+			) error {
+				for i7 := range e.Nodes {
+					switch v8 := e.Nodes[i7].Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v8.Wall != nil {
+							switch v9 := v8.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if t, ok := to[v9.Key]; ok {
+									v9.Key = t
+								}
+								v8.Wall.Outline.Variant = v9
+							}
+						}
+						e.Nodes[i7].Config.Variant = v8
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigSpecKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, symbol.Key]{
 			Name:     "nodes.config.spec.key",
 			Table:    "schematic_symbol",
 			OnDelete: gorp.Restrict,
@@ -1680,6 +2340,9 @@ func newIndexes() indexes {
 					case SymbolNodeConfig:
 						switch v3 := v2.Spec.Variant.(type) {
 						case symbol.CustomRef:
+							if targets == nil {
+								targets = make([]symbol.Key, 0, len(e.Nodes))
+							}
 							targets = append(targets, v3.Key)
 						}
 					}
@@ -1714,7 +2377,26 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Schematic, to map[symbol.Key]symbol.Key) {
+			Drop: func(e *Schematic, t symbol.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v14 Node) bool {
+					switch v15 := v14.Config.Variant.(type) {
+					case SymbolNodeConfig:
+						switch v16 := v15.Spec.Variant.(type) {
+						case symbol.CustomRef:
+							if v16.Key == t {
+								return true
+							}
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[symbol.Key]symbol.Key,
+			) error {
 				for i7 := range e.Nodes {
 					switch v8 := e.Nodes[i7].Config.Variant.(type) {
 					case SymbolNodeConfig:
@@ -1728,9 +2410,10 @@ func newIndexes() indexes {
 						e.Nodes[i7].Config.Variant = v8
 					}
 				}
+				return nil
 			},
 		}),
-		nodesConfigColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1743,6 +2426,9 @@ func newIndexes() indexes {
 						if v2.Color != nil {
 							switch v3 := v2.Color.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, v3.Key)
 							}
 						}
@@ -1779,7 +2465,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i10 := range e.Nodes {
 					switch v11 := e.Nodes[i10].Config.Variant.(type) {
 					case SymbolNodeConfig:
@@ -1795,6 +2486,7 @@ func newIndexes() indexes {
 						e.Nodes[i10].Config.Variant = v11
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -1803,10 +2495,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i4 := range e.Nodes {
@@ -1823,7 +2516,193 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStatesEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, enumeration.Key]{
+		nodesConfigStatesSourceKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
+			Name:     "nodes.config.states.source.key",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Schematic) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for _, v3 := range v2.States {
+							if v3.Source != nil {
+								switch v4 := v3.Source.Variant.(type) {
+								case ChannelSource:
+									if v4.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Nodes))
+										}
+										targets = append(targets, *v4.Key)
+									}
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t channel.Key) []string {
+				for i13, v14 := range e.Nodes {
+					switch v15 := v14.Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for i16, v17 := range v15.States {
+							if v17.Source != nil {
+								switch v18 := v17.Source.Variant.(type) {
+								case ChannelSource:
+									if v18.Key != nil && *v18.Key == t {
+										return []string{"nodes", strconv.Itoa(i13), "config", "states", strconv.Itoa(i16), "source", "key"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t channel.Key) {
+				for i5 := range e.Nodes {
+					switch v6 := e.Nodes[i5].Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for i7 := range v6.States {
+							if v6.States[i7].Source != nil {
+								switch v8 := v6.States[i7].Source.Variant.(type) {
+								case ChannelSource:
+									if v8.Key != nil && *v8.Key == t {
+										v8.Key = nil
+									}
+									v6.States[i7].Source.Variant = v8
+								}
+							}
+						}
+						e.Nodes[i5].Config.Variant = v6
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i9 := range e.Nodes {
+					switch v10 := e.Nodes[i9].Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for i11 := range v10.States {
+							if v10.States[i11].Source != nil {
+								switch v12 := v10.States[i11].Source.Variant.(type) {
+								case ChannelSource:
+									if v12.Key != nil {
+										if t, ok := to[*v12.Key]; ok {
+											*v12.Key = t
+										}
+									}
+									v10.States[i11].Source.Variant = v12
+								}
+							}
+						}
+						e.Nodes[i9].Config.Variant = v10
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigStatesSourceCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
+			Name:     "nodes.config.states.source.command",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Schematic) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for _, v3 := range v2.States {
+							if v3.Source != nil {
+								switch v4 := v3.Source.Variant.(type) {
+								case ChannelSource:
+									if v4.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Nodes))
+										}
+										targets = append(targets, *v4.Command)
+									}
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t channel.Key) []string {
+				for i13, v14 := range e.Nodes {
+					switch v15 := v14.Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for i16, v17 := range v15.States {
+							if v17.Source != nil {
+								switch v18 := v17.Source.Variant.(type) {
+								case ChannelSource:
+									if v18.Command != nil && *v18.Command == t {
+										return []string{"nodes", strconv.Itoa(i13), "config", "states", strconv.Itoa(i16), "source", "command"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t channel.Key) {
+				for i5 := range e.Nodes {
+					switch v6 := e.Nodes[i5].Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for i7 := range v6.States {
+							if v6.States[i7].Source != nil {
+								switch v8 := v6.States[i7].Source.Variant.(type) {
+								case ChannelSource:
+									if v8.Command != nil && *v8.Command == t {
+										v8.Command = nil
+									}
+									v6.States[i7].Source.Variant = v8
+								}
+							}
+						}
+						e.Nodes[i5].Config.Variant = v6
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i9 := range e.Nodes {
+					switch v10 := e.Nodes[i9].Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for i11 := range v10.States {
+							if v10.States[i11].Source != nil {
+								switch v12 := v10.States[i11].Source.Variant.(type) {
+								case ChannelSource:
+									if v12.Command != nil {
+										if t, ok := to[*v12.Command]; ok {
+											*v12.Command = t
+										}
+									}
+									v10.States[i11].Source.Variant = v12
+								}
+							}
+						}
+						e.Nodes[i9].Config.Variant = v10
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigStatesEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, enumeration.Key]{
 			Name:     "nodes.config.states.enumeration",
 			Table:    "enumeration",
 			OnDelete: gorp.Restrict,
@@ -1835,6 +2714,9 @@ func newIndexes() indexes {
 					case SymbolNodeConfig:
 						for _, v3 := range v2.States {
 							if v3.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Nodes))
+								}
 								targets = append(targets, *v3.Enumeration)
 							}
 						}
@@ -1868,7 +2750,26 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[enumeration.Key]enumeration.Key) {
+			Drop: func(e *Schematic, t enumeration.Key) {
+				for i15 := range e.Nodes {
+					switch v16 := e.Nodes[i15].Config.Variant.(type) {
+					case SymbolNodeConfig:
+						v16.States = slices.DeleteFunc(v16.States, func(v17 StateBinding) bool {
+							if v17.Enumeration != nil && *v17.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Nodes[i15].Config.Variant = v16
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[enumeration.Key]enumeration.Key,
+			) error {
 				for i7 := range e.Nodes {
 					switch v8 := e.Nodes[i7].Config.Variant.(type) {
 					case SymbolNodeConfig:
@@ -1882,9 +2783,78 @@ func newIndexes() indexes {
 						e.Nodes[i7].Config.Variant = v8
 					}
 				}
+				return nil
 			},
 		}),
-		edgesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigCommandsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
+			Name:     "nodes.config.commands.channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Schematic) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for _, v3 := range v2.Commands {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v3.Channel)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t channel.Key) []string {
+				for i10, v11 := range e.Nodes {
+					switch v12 := v11.Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for i13, v14 := range v12.Commands {
+							if v14.Channel == t {
+								return []string{"nodes", strconv.Itoa(i10), "config", "commands", strconv.Itoa(i13), "channel"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t channel.Key) {
+				for i4 := range e.Nodes {
+					switch v5 := e.Nodes[i4].Config.Variant.(type) {
+					case SymbolNodeConfig:
+						v5.Commands = slices.DeleteFunc(v5.Commands, func(v6 CommandBinding) bool {
+							if v6.Channel == t {
+								return true
+							}
+							return false
+						})
+						e.Nodes[i4].Config.Variant = v5
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i7 := range e.Nodes {
+					switch v8 := e.Nodes[i7].Config.Variant.(type) {
+					case SymbolNodeConfig:
+						for i9 := range v8.Commands {
+							if t, ok := to[v8.Commands[i9].Channel]; ok {
+								v8.Commands[i9].Channel = t
+							}
+						}
+						e.Nodes[i7].Config.Variant = v8
+					}
+				}
+				return nil
+			},
+		}),
+		edgesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "edges.config.stroke_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1897,6 +2867,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v3 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
 								targets = append(targets, v3.Key)
 							}
 						}
@@ -1904,42 +2877,80 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v4 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
 								targets = append(targets, v4.Key)
-							}
-						}
-					case SecondaryEdgeConfig:
-						if v2.StrokeColor != nil {
-							switch v5 := v2.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								targets = append(targets, v5.Key)
 							}
 						}
 					case JacketedEdgeConfig:
 						if v2.StrokeColor != nil {
-							switch v6 := v2.StrokeColor.Variant.(type) {
+							switch v5 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								targets = append(targets, v6.Key)
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v5.Key)
 							}
 						}
 					case HydraulicEdgeConfig:
 						if v2.StrokeColor != nil {
-							switch v7 := v2.StrokeColor.Variant.(type) {
+							switch v6 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								targets = append(targets, v7.Key)
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v6.Key)
 							}
 						}
 					case PneumaticEdgeConfig:
 						if v2.StrokeColor != nil {
-							switch v8 := v2.StrokeColor.Variant.(type) {
+							switch v7 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								targets = append(targets, v8.Key)
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v7.Key)
 							}
 						}
 					case DataEdgeConfig:
 						if v2.StrokeColor != nil {
+							switch v8 := v2.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v8.Key)
+							}
+						}
+					case ConnectionEdgeConfig:
+						if v2.StrokeColor != nil {
 							switch v9 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
 								targets = append(targets, v9.Key)
+							}
+						}
+					case HoseEdgeConfig:
+						if v2.StrokeColor != nil {
+							switch v10 := v2.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v10.Key)
+							}
+						}
+					case CapillaryEdgeConfig:
+						if v2.StrokeColor != nil {
+							switch v11 := v2.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v11.Key)
 							}
 						}
 					}
@@ -1947,68 +2958,86 @@ func newIndexes() indexes {
 				return targets
 			},
 			Locate: func(e *Schematic, t color.Key) []string {
-				for i37, v38 := range e.Edges {
-					switch v39 := v38.Config.Variant.(type) {
+				for i45, v46 := range e.Edges {
+					switch v47 := v46.Config.Variant.(type) {
 					case PipeEdgeConfig:
-						if v39.StrokeColor != nil {
-							switch v40 := v39.StrokeColor.Variant.(type) {
+						if v47.StrokeColor != nil {
+							switch v48 := v47.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v40.Key == t {
-									return []string{"edges", strconv.Itoa(i37), "config", "stroke_color", "key"}
+								if v48.Key == t {
+									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case ElectricEdgeConfig:
-						if v39.StrokeColor != nil {
-							switch v41 := v39.StrokeColor.Variant.(type) {
+						if v47.StrokeColor != nil {
+							switch v49 := v47.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v41.Key == t {
-									return []string{"edges", strconv.Itoa(i37), "config", "stroke_color", "key"}
-								}
-							}
-						}
-					case SecondaryEdgeConfig:
-						if v39.StrokeColor != nil {
-							switch v42 := v39.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if v42.Key == t {
-									return []string{"edges", strconv.Itoa(i37), "config", "stroke_color", "key"}
+								if v49.Key == t {
+									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case JacketedEdgeConfig:
-						if v39.StrokeColor != nil {
-							switch v43 := v39.StrokeColor.Variant.(type) {
+						if v47.StrokeColor != nil {
+							switch v50 := v47.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v43.Key == t {
-									return []string{"edges", strconv.Itoa(i37), "config", "stroke_color", "key"}
+								if v50.Key == t {
+									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case HydraulicEdgeConfig:
-						if v39.StrokeColor != nil {
-							switch v44 := v39.StrokeColor.Variant.(type) {
+						if v47.StrokeColor != nil {
+							switch v51 := v47.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v44.Key == t {
-									return []string{"edges", strconv.Itoa(i37), "config", "stroke_color", "key"}
+								if v51.Key == t {
+									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case PneumaticEdgeConfig:
-						if v39.StrokeColor != nil {
-							switch v45 := v39.StrokeColor.Variant.(type) {
+						if v47.StrokeColor != nil {
+							switch v52 := v47.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v45.Key == t {
-									return []string{"edges", strconv.Itoa(i37), "config", "stroke_color", "key"}
+								if v52.Key == t {
+									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case DataEdgeConfig:
-						if v39.StrokeColor != nil {
-							switch v46 := v39.StrokeColor.Variant.(type) {
+						if v47.StrokeColor != nil {
+							switch v53 := v47.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v46.Key == t {
-									return []string{"edges", strconv.Itoa(i37), "config", "stroke_color", "key"}
+								if v53.Key == t {
+									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								}
+							}
+						}
+					case ConnectionEdgeConfig:
+						if v47.StrokeColor != nil {
+							switch v54 := v47.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if v54.Key == t {
+									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								}
+							}
+						}
+					case HoseEdgeConfig:
+						if v47.StrokeColor != nil {
+							switch v55 := v47.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if v55.Key == t {
+									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								}
+							}
+						}
+					case CapillaryEdgeConfig:
+						if v47.StrokeColor != nil {
+							switch v56 := v47.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if v56.Key == t {
+									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
 								}
 							}
 						}
@@ -2017,142 +3046,184 @@ func newIndexes() indexes {
 				return nil
 			},
 			Detach: func(e *Schematic, t color.Key) {
-				for i19 := range e.Edges {
-					switch v20 := e.Edges[i19].Config.Variant.(type) {
+				for i23 := range e.Edges {
+					switch v24 := e.Edges[i23].Config.Variant.(type) {
 					case PipeEdgeConfig:
-						if v20.StrokeColor != nil {
-							if v21, ok := v20.StrokeColor.Variant.(color.NamedRef); ok && v21.Key == t {
-								v20.StrokeColor = nil
+						if v24.StrokeColor != nil {
+							if v25, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v25.Key == t {
+								v24.StrokeColor = nil
 							}
 						}
-						e.Edges[i19].Config.Variant = v20
+						e.Edges[i23].Config.Variant = v24
 					case ElectricEdgeConfig:
-						if v20.StrokeColor != nil {
-							if v22, ok := v20.StrokeColor.Variant.(color.NamedRef); ok && v22.Key == t {
-								v20.StrokeColor = nil
+						if v24.StrokeColor != nil {
+							if v26, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v26.Key == t {
+								v24.StrokeColor = nil
 							}
 						}
-						e.Edges[i19].Config.Variant = v20
-					case SecondaryEdgeConfig:
-						if v20.StrokeColor != nil {
-							if v23, ok := v20.StrokeColor.Variant.(color.NamedRef); ok && v23.Key == t {
-								v20.StrokeColor = nil
-							}
-						}
-						e.Edges[i19].Config.Variant = v20
+						e.Edges[i23].Config.Variant = v24
 					case JacketedEdgeConfig:
-						if v20.StrokeColor != nil {
-							if v24, ok := v20.StrokeColor.Variant.(color.NamedRef); ok && v24.Key == t {
-								v20.StrokeColor = nil
+						if v24.StrokeColor != nil {
+							if v27, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v27.Key == t {
+								v24.StrokeColor = nil
 							}
 						}
-						e.Edges[i19].Config.Variant = v20
+						e.Edges[i23].Config.Variant = v24
 					case HydraulicEdgeConfig:
-						if v20.StrokeColor != nil {
-							if v25, ok := v20.StrokeColor.Variant.(color.NamedRef); ok && v25.Key == t {
-								v20.StrokeColor = nil
+						if v24.StrokeColor != nil {
+							if v28, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v28.Key == t {
+								v24.StrokeColor = nil
 							}
 						}
-						e.Edges[i19].Config.Variant = v20
+						e.Edges[i23].Config.Variant = v24
 					case PneumaticEdgeConfig:
-						if v20.StrokeColor != nil {
-							if v26, ok := v20.StrokeColor.Variant.(color.NamedRef); ok && v26.Key == t {
-								v20.StrokeColor = nil
+						if v24.StrokeColor != nil {
+							if v29, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v29.Key == t {
+								v24.StrokeColor = nil
 							}
 						}
-						e.Edges[i19].Config.Variant = v20
+						e.Edges[i23].Config.Variant = v24
 					case DataEdgeConfig:
-						if v20.StrokeColor != nil {
-							if v27, ok := v20.StrokeColor.Variant.(color.NamedRef); ok && v27.Key == t {
-								v20.StrokeColor = nil
+						if v24.StrokeColor != nil {
+							if v30, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v30.Key == t {
+								v24.StrokeColor = nil
 							}
 						}
-						e.Edges[i19].Config.Variant = v20
+						e.Edges[i23].Config.Variant = v24
+					case ConnectionEdgeConfig:
+						if v24.StrokeColor != nil {
+							if v31, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v31.Key == t {
+								v24.StrokeColor = nil
+							}
+						}
+						e.Edges[i23].Config.Variant = v24
+					case HoseEdgeConfig:
+						if v24.StrokeColor != nil {
+							if v32, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v32.Key == t {
+								v24.StrokeColor = nil
+							}
+						}
+						e.Edges[i23].Config.Variant = v24
+					case CapillaryEdgeConfig:
+						if v24.StrokeColor != nil {
+							if v33, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v33.Key == t {
+								v24.StrokeColor = nil
+							}
+						}
+						e.Edges[i23].Config.Variant = v24
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
-				for i28 := range e.Edges {
-					switch v29 := e.Edges[i28].Config.Variant.(type) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
+				for i34 := range e.Edges {
+					switch v35 := e.Edges[i34].Config.Variant.(type) {
 					case PipeEdgeConfig:
-						if v29.StrokeColor != nil {
-							switch v30 := v29.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v30.Key]; ok {
-									v30.Key = t
-								}
-								v29.StrokeColor.Variant = v30
-							}
-						}
-						e.Edges[i28].Config.Variant = v29
-					case ElectricEdgeConfig:
-						if v29.StrokeColor != nil {
-							switch v31 := v29.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v31.Key]; ok {
-									v31.Key = t
-								}
-								v29.StrokeColor.Variant = v31
-							}
-						}
-						e.Edges[i28].Config.Variant = v29
-					case SecondaryEdgeConfig:
-						if v29.StrokeColor != nil {
-							switch v32 := v29.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v32.Key]; ok {
-									v32.Key = t
-								}
-								v29.StrokeColor.Variant = v32
-							}
-						}
-						e.Edges[i28].Config.Variant = v29
-					case JacketedEdgeConfig:
-						if v29.StrokeColor != nil {
-							switch v33 := v29.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v33.Key]; ok {
-									v33.Key = t
-								}
-								v29.StrokeColor.Variant = v33
-							}
-						}
-						e.Edges[i28].Config.Variant = v29
-					case HydraulicEdgeConfig:
-						if v29.StrokeColor != nil {
-							switch v34 := v29.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v34.Key]; ok {
-									v34.Key = t
-								}
-								v29.StrokeColor.Variant = v34
-							}
-						}
-						e.Edges[i28].Config.Variant = v29
-					case PneumaticEdgeConfig:
-						if v29.StrokeColor != nil {
-							switch v35 := v29.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v35.Key]; ok {
-									v35.Key = t
-								}
-								v29.StrokeColor.Variant = v35
-							}
-						}
-						e.Edges[i28].Config.Variant = v29
-					case DataEdgeConfig:
-						if v29.StrokeColor != nil {
-							switch v36 := v29.StrokeColor.Variant.(type) {
+						if v35.StrokeColor != nil {
+							switch v36 := v35.StrokeColor.Variant.(type) {
 							case color.NamedRef:
 								if t, ok := to[v36.Key]; ok {
 									v36.Key = t
 								}
-								v29.StrokeColor.Variant = v36
+								v35.StrokeColor.Variant = v36
 							}
 						}
-						e.Edges[i28].Config.Variant = v29
+						e.Edges[i34].Config.Variant = v35
+					case ElectricEdgeConfig:
+						if v35.StrokeColor != nil {
+							switch v37 := v35.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v37.Key]; ok {
+									v37.Key = t
+								}
+								v35.StrokeColor.Variant = v37
+							}
+						}
+						e.Edges[i34].Config.Variant = v35
+					case JacketedEdgeConfig:
+						if v35.StrokeColor != nil {
+							switch v38 := v35.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v38.Key]; ok {
+									v38.Key = t
+								}
+								v35.StrokeColor.Variant = v38
+							}
+						}
+						e.Edges[i34].Config.Variant = v35
+					case HydraulicEdgeConfig:
+						if v35.StrokeColor != nil {
+							switch v39 := v35.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v39.Key]; ok {
+									v39.Key = t
+								}
+								v35.StrokeColor.Variant = v39
+							}
+						}
+						e.Edges[i34].Config.Variant = v35
+					case PneumaticEdgeConfig:
+						if v35.StrokeColor != nil {
+							switch v40 := v35.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v40.Key]; ok {
+									v40.Key = t
+								}
+								v35.StrokeColor.Variant = v40
+							}
+						}
+						e.Edges[i34].Config.Variant = v35
+					case DataEdgeConfig:
+						if v35.StrokeColor != nil {
+							switch v41 := v35.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v41.Key]; ok {
+									v41.Key = t
+								}
+								v35.StrokeColor.Variant = v41
+							}
+						}
+						e.Edges[i34].Config.Variant = v35
+					case ConnectionEdgeConfig:
+						if v35.StrokeColor != nil {
+							switch v42 := v35.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v42.Key]; ok {
+									v42.Key = t
+								}
+								v35.StrokeColor.Variant = v42
+							}
+						}
+						e.Edges[i34].Config.Variant = v35
+					case HoseEdgeConfig:
+						if v35.StrokeColor != nil {
+							switch v43 := v35.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v43.Key]; ok {
+									v43.Key = t
+								}
+								v35.StrokeColor.Variant = v43
+							}
+						}
+						e.Edges[i34].Config.Variant = v35
+					case CapillaryEdgeConfig:
+						if v35.StrokeColor != nil {
+							switch v44 := v35.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v44.Key]; ok {
+									v44.Key = t
+								}
+								v35.StrokeColor.Variant = v44
+							}
+						}
+						e.Edges[i34].Config.Variant = v35
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -2161,69 +3232,84 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
-				for i10 := range e.Edges {
-					switch v11 := e.Edges[i10].Config.Variant.(type) {
+				for i12 := range e.Edges {
+					switch v13 := e.Edges[i12].Config.Variant.(type) {
 					case PipeEdgeConfig:
-						if v11.StrokeColor != nil {
-							if v12, ok := v11.StrokeColor.Variant.(color.NamedRef); ok && v12.Key == t {
-								v11.StrokeColor.Variant = target.Inline()
+						if v13.StrokeColor != nil {
+							if v14, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v14.Key == t {
+								v13.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i10].Config.Variant = v11
+						e.Edges[i12].Config.Variant = v13
 					case ElectricEdgeConfig:
-						if v11.StrokeColor != nil {
-							if v13, ok := v11.StrokeColor.Variant.(color.NamedRef); ok && v13.Key == t {
-								v11.StrokeColor.Variant = target.Inline()
+						if v13.StrokeColor != nil {
+							if v15, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v15.Key == t {
+								v13.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i10].Config.Variant = v11
-					case SecondaryEdgeConfig:
-						if v11.StrokeColor != nil {
-							if v14, ok := v11.StrokeColor.Variant.(color.NamedRef); ok && v14.Key == t {
-								v11.StrokeColor.Variant = target.Inline()
-							}
-						}
-						e.Edges[i10].Config.Variant = v11
+						e.Edges[i12].Config.Variant = v13
 					case JacketedEdgeConfig:
-						if v11.StrokeColor != nil {
-							if v15, ok := v11.StrokeColor.Variant.(color.NamedRef); ok && v15.Key == t {
-								v11.StrokeColor.Variant = target.Inline()
+						if v13.StrokeColor != nil {
+							if v16, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v16.Key == t {
+								v13.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i10].Config.Variant = v11
+						e.Edges[i12].Config.Variant = v13
 					case HydraulicEdgeConfig:
-						if v11.StrokeColor != nil {
-							if v16, ok := v11.StrokeColor.Variant.(color.NamedRef); ok && v16.Key == t {
-								v11.StrokeColor.Variant = target.Inline()
+						if v13.StrokeColor != nil {
+							if v17, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v17.Key == t {
+								v13.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i10].Config.Variant = v11
+						e.Edges[i12].Config.Variant = v13
 					case PneumaticEdgeConfig:
-						if v11.StrokeColor != nil {
-							if v17, ok := v11.StrokeColor.Variant.(color.NamedRef); ok && v17.Key == t {
-								v11.StrokeColor.Variant = target.Inline()
+						if v13.StrokeColor != nil {
+							if v18, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v18.Key == t {
+								v13.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i10].Config.Variant = v11
+						e.Edges[i12].Config.Variant = v13
 					case DataEdgeConfig:
-						if v11.StrokeColor != nil {
-							if v18, ok := v11.StrokeColor.Variant.(color.NamedRef); ok && v18.Key == t {
-								v11.StrokeColor.Variant = target.Inline()
+						if v13.StrokeColor != nil {
+							if v19, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v19.Key == t {
+								v13.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i10].Config.Variant = v11
+						e.Edges[i12].Config.Variant = v13
+					case ConnectionEdgeConfig:
+						if v13.StrokeColor != nil {
+							if v20, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v20.Key == t {
+								v13.StrokeColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i12].Config.Variant = v13
+					case HoseEdgeConfig:
+						if v13.StrokeColor != nil {
+							if v21, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v21.Key == t {
+								v13.StrokeColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i12].Config.Variant = v13
+					case CapillaryEdgeConfig:
+						if v13.StrokeColor != nil {
+							if v22, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v22.Key == t {
+								v13.StrokeColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i12].Config.Variant = v13
 					}
 				}
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Schematic](
+		search: gorp.NewSearchIndex[Key, *Schematic](
 			"search",
 			func(e *Schematic) []string {
 				return []string{e.Name}
@@ -2234,8 +3320,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Schematic] {
-	return []gorp.Index[Key, Schematic]{
+func (i indexes) all() []gorp.Index[Key, *Schematic] {
+	return []gorp.Index[Key, *Schematic]{
 		i.name,
 		i.search,
 	}
@@ -2243,19 +3329,26 @@ func (i indexes) all() []gorp.Index[Key, Schematic] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Schematic] {
-	return []gorp.Reference[Key, Schematic]{
+func (i indexes) references() []gorp.Reference[Key, *Schematic] {
+	return []gorp.Reference[Key, *Schematic]{
 		i.group,
 		i.project,
 		i.nodesConfigStrokeColorKey,
 		i.nodesConfigFillColorKey,
+		i.nodesConfigCommandChannel,
+		i.nodesConfigChannel,
+		i.nodesConfigStateChannel,
 		i.nodesConfigEnumeration,
 		i.nodesConfigLevelColorKey,
 		i.nodesConfigAxisColorKey,
 		i.nodesConfigTextColorKey,
+		i.nodesConfigWallOutlineKey,
 		i.nodesConfigSpecKey,
 		i.nodesConfigColorKey,
+		i.nodesConfigStatesSourceKey,
+		i.nodesConfigStatesSourceCommand,
 		i.nodesConfigStatesEnumeration,
+		i.nodesConfigCommandsChannel,
 		i.edgesConfigStrokeColorKey,
 	}
 }
@@ -2263,13 +3356,13 @@ func (i indexes) references() []gorp.Reference[Key, Schematic] {
 // MatchSearch matches the schematics whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Schematic]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Schematic]
 
 // OrderBy walks the schematics in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -2277,9 +3370,9 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Schematic] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Schematic] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -2291,7 +3384,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Schematic] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Schematic] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -2308,27 +3401,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Schematic]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Schematic]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Schematic) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Schematic](f)
+	return gorp.MatchBound[Retrieve, Key, *Schematic](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Schematic](fs...)
+	return gorp.AndBound[Retrieve, Key, *Schematic](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Schematic](fs...)
+	return gorp.OrBound[Retrieve, Key, *Schematic](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Schematic](f)
+	return gorp.NotBound[Retrieve, Key, *Schematic](f)
 }
 
 // Search filters the schematics to those whose text matches
@@ -2346,8 +3439,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Schematic] {
-		return gorp.MatchKeys[Key, Schematic](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Schematic] {
+		return gorp.MatchKeys[Key, *Schematic](keys...)
 	}
 }
 
@@ -2355,7 +3448,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Group matches any of the provided
 // values.
 func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.group.Filter(vals...)
 	}
 }
@@ -2363,7 +3456,7 @@ func MatchGroups(vals ...group.Key) Filter {
 // MatchHasGroup returns a filter for schematics whose
 // Group holds a target when has is true, and holds none when has is false.
 func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.group.FilterHolding(has)
 	}
 }
@@ -2371,13 +3464,13 @@ func MatchHasGroup(has bool) Filter {
 // setGroup returns an update that sets the Group of the
 // schematics with keys to v.
 func setGroup(
-	table *gorp.Table[Key, Schematic],
+	table *gorp.Table[Key, *Schematic],
 	v *group.Key,
 	keys ...Key,
-) gorp.Update[Key, Schematic] {
+) gorp.Update[Key, *Schematic] {
 	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Schematic](keys...)).
-		Change(func(_ gorp.Context, e Schematic) Schematic {
+		Where(gorp.MatchKeys[Key, *Schematic](keys...)).
+		Change(func(_ gorp.Context, e *Schematic) *Schematic {
 			e.Group = v
 			return e
 		})
@@ -2387,7 +3480,7 @@ func setGroup(
 // whose Project matches any of the provided
 // values.
 func MatchProjects(vals ...project.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.project.Filter(vals...)
 	}
 }
@@ -2395,7 +3488,7 @@ func MatchProjects(vals ...project.Key) Filter {
 // MatchHasProject returns a filter for schematics whose
 // Project holds a target when has is true, and holds none when has is false.
 func MatchHasProject(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.project.FilterHolding(has)
 	}
 }
@@ -2413,22 +3506,22 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple schematics match, the first one is
 // used.
 func (r Retrieve) Entry(e *Schematic) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of schematics as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Schematic) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 
 // Limit sets the maximum number of schematics to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

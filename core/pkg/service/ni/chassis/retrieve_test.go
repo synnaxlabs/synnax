@@ -16,15 +16,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("Retrieve", func() {
@@ -34,30 +29,18 @@ var _ = Describe("Retrieve", func() {
 		breaker    chassis.Chassis
 	)
 	BeforeEach(func(ctx SpecContext) {
-		retrieveDB = DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(retrieveDB.Run)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: retrieveDB}))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: retrieveDB}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: retrieveDB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: retrieveDB}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      retrieveDB,
-			HostKey: 1,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, retrieveDB, roleSvc),
-			),
-		}))
+		env := racktestutil.OpenServices(ctx)
+		retrieveDB = env.DB
 		svc = MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
 			DB:     retrieveDB,
-			Status: stat,
+			Status: env.Status,
 		}))
 		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
 			name string,
 			_ int,
 		) chassis.Chassis {
 			return chassis.Chassis{
-				Rack:         racks.EmbeddedKey,
+				Rack:         env.Rack.EmbeddedKey,
 				Name:         name,
 				Serial:       uuid.New().String(),
 				ResourceName: uuid.New().String(),
@@ -94,32 +77,15 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	Describe("OrderBy", func() {
-		DescribeTable(
-			"Should walk the chassis by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				q := svc.NewRetrieve().OrderBy(chassis.OrderByName(dir))
-				Expect(names(ctx, q)).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"chassis",
+			chassis.OrderByName,
+			func(dir gorp.Direction) chassis.Order {
+				return chassis.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := chassis.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, svc.NewRetrieve().OrderBy(o))).To(Equal(expected))
+			func(ctx SpecContext, o chassis.Order) []string {
+				return names(ctx, svc.NewRetrieve().OrderBy(o))
 			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 		)
 	})
 })

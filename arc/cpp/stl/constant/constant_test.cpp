@@ -16,6 +16,7 @@
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/constant/constant.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::constant {
 runtime::node::Context make_context() {
@@ -28,16 +29,21 @@ runtime::node::Context make_context() {
 
 struct TestSetup {
     ir::IR ir;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
     TestSetup(const types::Kind kind, const x::json::json &value):
-        ir(build_ir(kind, value)),
-        state(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        ir(build_ir(kind, value)), state(testutil::open_state(ir)) {}
 
-    runtime::state::Node make_node() { return ASSERT_NIL_P(state.node("const")); }
+    runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("const")); }
+
+    /// @returns the node that a constant module creates from ir_node.
+    std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
+    create(const ir::Node &ir_node) {
+        Module module;
+        return module.create(
+            runtime::node::Config(this->ir, ir_node, this->make_node())
+        );
+    }
 
 private:
     static ir::IR build_ir(const types::Kind kind, const x::json::json &value) {
@@ -66,53 +72,59 @@ private:
     }
 };
 
+/// @brief expects a constant of kind with value to emit one sample of want, of
+/// data_type, on its first next().
+template<typename T>
+void expect_emits(
+    const types::Kind kind,
+    const x::json::json &value,
+    const T &want,
+    const x::telem::DataType &data_type
+) {
+    TestSetup setup(kind, value);
+    Constant node(setup.make_node(), want, data_type);
+    auto ctx = make_context();
+    ASSERT_NIL(node.next(ctx));
+    const auto checker = setup.make_node();
+    const auto &output = checker.output(0);
+    ASSERT_EQ(output->size(), 1);
+    EXPECT_EQ(output->data_type(), data_type);
+    EXPECT_EQ(output->at<T>(0), want);
+}
+
 /// @brief Test that factory returns NOT_FOUND for non-constant node types.
 TEST(ConstantModuleTest, ReturnsNotFoundForWrongType) {
     TestSetup setup(types::Kind::F32, 42.5f);
     auto ir_node = setup.ir.nodes[0];
     ir_node.type = "not_constant";
 
-    Module module;
-    ASSERT_OCCURRED_AS_P(
-        module.create(runtime::node::Config(setup.ir, ir_node, setup.make_node())),
-        x::errors::NOT_FOUND
-    );
+    ASSERT_OCCURRED_AS_P(setup.create(ir_node), x::errors::NOT_FOUND);
 }
 
 /// @brief Test that module creates a Constant node with valid configuration.
 TEST(ConstantModuleTest, CreatesConstantNode) {
     TestSetup setup(types::Kind::F32, 42.5f);
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
+    auto node = ASSERT_NIL_P(setup.create(setup.ir.nodes[0]));
     ASSERT_NE(node, nullptr);
 }
 
 /// @brief Test that create returns VALIDATION when the value parameter has no value.
 TEST(ConstantModuleTest, ErrorsWhenValueMissing) {
     TestSetup setup(types::Kind::F32, x::json::json(nullptr));
-    Module module;
-    ASSERT_OCCURRED_AS_P(
-        module.create(
-            runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-        ),
-        x::errors::VALIDATION
-    );
+    ASSERT_OCCURRED_AS_P(setup.create(setup.ir.nodes[0]), x::errors::VALIDATION);
+}
+
+/// @brief it should return VALIDATION when the output type has no data type.
+TEST(ConstantModuleTest, ErrorsWhenOutputHasNoDataType) {
+    TestSetup setup(types::Kind::F32, 42.5f);
+    auto ir_node = setup.ir.nodes[0];
+    ir_node.outputs[0].type.kind = types::Kind::Function;
+    ASSERT_OCCURRED_AS_P(setup.create(ir_node), x::errors::VALIDATION);
 }
 
 /// @brief Test that next() outputs the constant value on first call.
 TEST(ConstantTest, NextOutputsValueOnFirstCall) {
-    TestSetup setup(types::Kind::F32, 42.5f);
-    Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
-
-    auto ctx = make_context();
-    ASSERT_NIL(node.next(ctx));
-
-    auto checker = setup.make_node();
-    const auto &output = checker.output(0);
-    EXPECT_EQ(output->size(), 1);
-    EXPECT_FLOAT_EQ(output->at<float>(0), 42.5f);
+    expect_emits(types::Kind::F32, 42.5f, 42.5f, x::telem::FLOAT32_T);
 }
 
 /// @brief Test that next() re-emits the configured value on every call.
@@ -151,67 +163,27 @@ TEST(ConstantTest, StillEmitsAfterReset) {
 
 /// @brief Test that float32 values are correctly cast and output.
 TEST(ConstantTest, ValueIsCastToCorrectDataType_Float32) {
-    TestSetup setup(types::Kind::F32, 3.14f);
-    Constant node(setup.make_node(), 3.14f, x::telem::FLOAT32_T);
-
-    auto ctx = make_context();
-    node.next(ctx);
-
-    const auto checker = setup.make_node();
-    const auto &output = checker.output(0);
-    EXPECT_EQ(output->size(), 1);
-    EXPECT_FLOAT_EQ(output->at<float>(0), 3.14f);
+    expect_emits(types::Kind::F32, 3.14f, 3.14f, x::telem::FLOAT32_T);
 }
 
 /// @brief Test that int64 values are correctly cast and output.
 TEST(ConstantTest, ValueIsCastToCorrectDataType_Int64) {
-    TestSetup setup(types::Kind::I64, static_cast<int64_t>(12345));
-    Constant node(setup.make_node(), static_cast<int64_t>(12345), x::telem::INT64_T);
-
-    auto ctx = make_context();
-    node.next(ctx);
-
-    const auto checker = setup.make_node();
-    const auto &output = checker.output(0);
-    EXPECT_EQ(output->size(), 1);
-    EXPECT_EQ(output->at<int64_t>(0), 12345);
+    expect_emits(types::Kind::I64, 12345, int64_t{12345}, x::telem::INT64_T);
 }
 
 /// @brief Test that uint8 values are correctly cast and output.
 TEST(ConstantTest, ValueIsCastToCorrectDataType_U8) {
-    TestSetup setup(types::Kind::U8, static_cast<uint8_t>(255));
-    Constant node(setup.make_node(), static_cast<uint8_t>(255), x::telem::UINT8_T);
-
-    auto ctx = make_context();
-    node.next(ctx);
-
-    const auto checker = setup.make_node();
-    const auto &output = checker.output(0);
-    EXPECT_EQ(output->size(), 1);
-    EXPECT_EQ(output->at<uint8_t>(0), 255);
+    expect_emits(types::Kind::U8, 255, uint8_t{255}, x::telem::UINT8_T);
 }
 
 TEST(ConstantTest, ValueIsCastToCorrectDataType_Bool) {
-    TestSetup setup(types::Kind::Bool, true);
-    Constant node(setup.make_node(), static_cast<uint8_t>(1), x::telem::BOOLEAN_T);
-
-    auto ctx = make_context();
-    node.next(ctx);
-
-    const auto checker = setup.make_node();
-    const auto &output = checker.output(0);
-    EXPECT_EQ(output->size(), 1);
-    EXPECT_EQ(output->data_type(), x::telem::BOOLEAN_T);
-    EXPECT_EQ(output->at<uint8_t>(0), 1);
+    expect_emits(types::Kind::Bool, true, uint8_t{1}, x::telem::BOOLEAN_T);
 }
 
 /// @brief A bool constant node is created from a JSON true value and emits 1.
 TEST(ConstantModuleTest, CreatesBoolConstantFromJsonTrue) {
     TestSetup setup(types::Kind::Bool, x::json::json(true));
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
+    auto node = ASSERT_NIL_P(setup.create(setup.ir.nodes[0]));
 
     auto ctx = make_context();
     ASSERT_NIL(node->next(ctx));
@@ -272,7 +244,7 @@ TEST(ConstantTest, TimestampOutputOnFirstNext) {
     Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
 
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(5 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND);
     node.next(ctx);
 
     auto checker = setup.make_node();
@@ -283,17 +255,12 @@ TEST(ConstantTest, TimestampOutputOnFirstNext) {
 
 /// @brief Test that string values are correctly output.
 TEST(ConstantTest, StringValueIsOutput) {
-    const std::string val = "hello";
-    TestSetup setup(types::Kind::String, val);
-    Constant node(setup.make_node(), val, x::telem::STRING_T);
-
-    auto ctx = make_context();
-    ASSERT_NIL(node.next(ctx));
-
-    auto checker = setup.make_node();
-    const auto &output = checker.output(0);
-    EXPECT_EQ(output->size(), 1);
-    EXPECT_EQ(output->at<std::string>(0), val);
+    expect_emits(
+        types::Kind::String,
+        "hello",
+        std::string("hello"),
+        x::telem::STRING_T
+    );
 }
 
 /// @brief Test that reset() succeeds and the string value is still emitted.
@@ -319,14 +286,14 @@ TEST(ConstantTest, StampsEveryNextFromItsCycle) {
     Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
 
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(5 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND);
     node.next(ctx);
 
     const auto checker = setup.make_node();
     const auto &output_time = checker.output_time(0);
     const auto ts1 = output_time->at<int64_t>(0);
 
-    ctx.cycle.now = x::telem::TimeStamp(6 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(6 * x::telem::SECOND);
     node.next(ctx);
 
     const auto ts2 = output_time->at<int64_t>(0);
@@ -339,19 +306,15 @@ TEST(ConstantTest, StampsEveryNextFromItsCycle) {
 /// the node, so a VarBound must stay put for the test's duration.
 class VarBound {
     ir::IR prog;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
 public:
     std::unique_ptr<runtime::node::Node> node;
 
     VarBound(const types::Kind kind, x::json::json initial):
-        prog(build_ir(kind, std::move(initial))),
-        state(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        ) {
+        prog(build_ir(kind, std::move(initial))), state(testutil::open_state(prog)) {
         Module module;
-        auto state_node = ASSERT_NIL_P(this->state.node("n"));
+        auto state_node = ASSERT_NIL_P(this->state->node("n"));
         this->node = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->prog,
@@ -365,7 +328,7 @@ public:
     VarBound &operator=(const VarBound &) = delete;
 
     runtime::state::Node handle(const std::string &key) {
-        return ASSERT_NIL_P(this->state.node(key));
+        return ASSERT_NIL_P(this->state->node(key));
     }
 
 private:

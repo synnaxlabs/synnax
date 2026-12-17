@@ -9,15 +9,20 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "client/cpp/modbus/json.gen.h"
+#include "client/cpp/task/json.gen.h"
 
 #include "driver/common/write_task.h"
 #include "driver/modbus/block.h"
 #include "driver/modbus/channels.h"
 #include "driver/modbus/device/device.h"
+#include "driver/modbus/device/server.h"
 #include "driver/modbus/util/util.h"
 
 namespace driver::modbus {
@@ -26,16 +31,18 @@ class Writer {
 public:
     virtual ~Writer() = default;
 
-    /// @brief writes the commands in the frame to the device. Addresses with no command
-    /// in the frame are left untouched.
+    /// @brief writes the commands of a write to the device. Addresses with no command
+    /// are left untouched.
     /// @param dev the device to write to.
-    /// @param fr the frame of commands. It may hold only some of the writer's channels,
-    /// and channels of other writers, which are ignored.
-    virtual x::errors::Error
-    write(const std::shared_ptr<device::Device> &dev, const x::telem::Frame &fr) = 0;
+    /// @param commands the commands of the write. They may hold only some of the
+    /// writer's channels, and channels of other writers, which are ignored.
+    virtual x::errors::Error write(
+        const std::shared_ptr<device::Device> &dev,
+        const common::Sink::Commands &commands
+    ) = 0;
 
-    /// @returns the keys of all the command channels the writer is responsible for.
-    [[nodiscard]] virtual std::vector<synnax::channel::Key> cmd_keys() const = 0;
+    /// @returns the output of each channel the writer is responsible for.
+    [[nodiscard]] virtual std::vector<common::Sink::Output> outputs() const = 0;
 };
 
 /// @brief base class for all writer types.
@@ -48,21 +55,29 @@ struct BaseWriter : Writer {
         channel::sort_by_address(this->channels);
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Key> cmd_keys() const override {
-        std::vector<synnax::channel::Key> keys;
-        keys.reserve(channels.size());
-        for (const auto &ch: channels)
-            keys.push_back(ch.channel);
-        return keys;
+    [[nodiscard]] std::vector<common::Sink::Output> outputs() const override {
+        std::vector<common::Sink::Output> outs;
+        outs.reserve(this->channels.size());
+        for (const auto &ch: this->channels)
+            outs.push_back({ch.channel, std::nullopt, ch.command_type(), ch.name});
+        return outs;
     }
 
 protected:
-    /// @returns the channels with a command in the frame, sorted by address.
-    [[nodiscard]] std::vector<Channel> commanded(const x::telem::Frame &fr) const {
+    /// @returns the channels with a command in commands, sorted by address.
+    [[nodiscard]] std::vector<Channel>
+    commanded(const common::Sink::Commands &commands) const {
         std::vector<Channel> result;
         for (const auto &ch: this->channels)
-            if (fr.contains(ch.channel)) result.push_back(ch);
+            if (commands.find(ch.channel, ch.command_type()) != nullptr)
+                result.push_back(ch);
         return result;
+    }
+
+    /// @returns the command of ch in commands. ch must be one of commanded().
+    static const x::telem::SampleValue &
+    command(const common::Sink::Commands &commands, const Channel &ch) {
+        return *commands.find(ch.channel, ch.command_type());
     }
 
     /// @brief names the channels and addresses of a failed block write. A lost
@@ -83,18 +98,25 @@ protected:
 
 /// @brief writes to coils.
 class CoilWriter final : public BaseWriter<channel::OutputCoil> {
+    /// @brief the most coils one request writes.
+    std::size_t limit;
+
 public:
-    explicit CoilWriter(const std::vector<channel::OutputCoil> &chs): BaseWriter(chs) {}
+    explicit CoilWriter(
+        const std::vector<channel::OutputCoil> &chs,
+        const device::RequestConfig &requests = {}
+    ):
+        BaseWriter(chs), limit(requests.max_write_bits) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
-        const x::telem::Frame &fr
+        const common::Sink::Commands &commands
     ) override {
-        const auto cmds = this->commanded(fr);
-        for (const auto &b: block::plan(cmds, MODBUS_MAX_WRITE_BITS, 0)) {
+        const auto cmds = this->commanded(commands);
+        for (const auto &b: block::plan(cmds, this->limit, 0)) {
             std::vector<uint8_t> bits(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
-                const auto value = fr.at(cmds[i].channel, -1);
+                const auto &value = command(commands, cmds[i]);
                 bits[cmds[i].address - b.start] = x::telem::cast<double>(value) != 0;
             }
             if (auto err = dev->write_bits(b.start, b.count, bits.data()))
@@ -106,21 +128,27 @@ public:
 
 /// @brief writes to holding registers.
 class RegisterWriter final : public BaseWriter<channel::OutputHoldingRegister> {
+    /// @brief the most registers one request writes.
+    std::size_t limit;
+
 public:
-    explicit RegisterWriter(const std::vector<channel::OutputHoldingRegister> &chs):
-        BaseWriter(chs) {}
+    explicit RegisterWriter(
+        const std::vector<channel::OutputHoldingRegister> &chs,
+        const device::RequestConfig &requests = {}
+    ):
+        BaseWriter(chs), limit(requests.max_write_registers) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
-        const x::telem::Frame &fr
+        const common::Sink::Commands &commands
     ) override {
-        const auto cmds = this->commanded(fr);
-        for (const auto &b: block::plan(cmds, MODBUS_MAX_WRITE_REGISTERS, 0)) {
+        const auto cmds = this->commanded(commands);
+        for (const auto &b: block::plan(cmds, this->limit, 0)) {
             std::vector<uint16_t> registers(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
                 const auto &ch = cmds[i];
                 if (auto err = util::format_register(
-                        fr.at(ch.channel, -1),
+                        command(commands, ch),
                         registers.data() + (ch.address - b.start),
                         ch.value_type,
                         ch.bytes_swapped,
@@ -144,9 +172,9 @@ public:
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
-        const x::telem::Frame &fr
+        const common::Sink::Commands &commands
     ) override {
-        const auto cmds = this->commanded(fr);
+        const auto cmds = this->commanded(commands);
         for (std::size_t first = 0, last = 0; first < cmds.size(); first = last) {
             const auto address = cmds[first].address;
             std::uint16_t and_mask = 0xFFFF;
@@ -155,7 +183,7 @@ public:
                  last++) {
                 const auto bit = static_cast<std::uint16_t>(1U << cmds[last].bit);
                 and_mask &= ~bit;
-                if (x::telem::cast<double>(fr.at(cmds[last].channel, -1)) != 0)
+                if (x::telem::cast<double>(command(commands, cmds[last])) != 0)
                     or_mask |= bit;
             }
             if (auto err = dev->mask_write_register(address, and_mask, or_mask))
@@ -176,7 +204,9 @@ const Channel *find_overlap(const std::vector<Channel> &channels, const Other &c
 }
 
 /// @brief configuration for a Modbus write task.
-struct WriteTaskConfig : common::BaseWriteTaskConfig {
+struct WriteTaskConfig : ::synnax::task::PersistConfig {
+    /// @brief the key of the device to write to.
+    std::string device_key;
     /// @brief the properties of the device. Dynamically populated at configure.
     device::Properties props;
     /// @brief the list of writers to use for writing data to the device.
@@ -186,18 +216,15 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         const std::shared_ptr<synnax::Synnax> &client,
         x::json::Parser &cfg
     ):
-        common::BaseWriteTaskConfig(cfg) {
-        auto [dev_info, dev_err] = client->devices.retrieve(this->device);
-        if (dev_err) {
-            cfg.field_err("device", dev_err);
+        ::synnax::task::PersistConfig(::synnax::task::PersistConfig::parse(cfg)),
+        device_key(cfg.field<std::string>("device", "")) {
+        if (this->device_key.empty()) cfg.field_err("device", "this field is required");
+        auto [server, server_err] = device::retrieve_server(*client, this->device_key);
+        if (server_err) {
+            cfg.field_err("device", server_err);
             return;
         }
-        auto props_parser = x::json::Parser(dev_info.properties);
-        this->props = device::Properties(props_parser);
-        if (props_parser.error()) {
-            cfg.field_err("device", props_parser.error());
-            return;
-        }
+        this->props = device::from_server(server);
         std::vector<channel::OutputCoil> coils;
         std::vector<channel::OutputHoldingRegister> registers;
         std::vector<channel::OutputRegisterBit> bits;
@@ -219,6 +246,17 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
                     return;
                 }
                 const channel::OutputHoldingRegister reg(*c, this->props.connection);
+                const auto max = this->props.requests.max_write_registers;
+                if (this->props.requests.write_codes == device::WriteCodes::Multiple &&
+                    reg.width() > max) {
+                    ch.field_err(
+                        "data_type",
+                        "needs " + std::to_string(reg.width()) +
+                            " registers, but the device writes at most " +
+                            std::to_string(max) + " per request"
+                    );
+                    return;
+                }
                 if (const auto *other = find_overlap(registers, reg)) {
                     ch.field_err(
                         "address",
@@ -240,10 +278,7 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
             }
             if (const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterBitWriteChannel>(&parsed)) {
-                if (c->bit > 15) {
-                    ch.field_err("bit", "must be from 0 to 15");
-                    return;
-                }
+                if (ch.field_has_err("bit")) return;
                 const channel::OutputRegisterBit bit(*c);
                 if (const auto *other = find_overlap(registers, bit)) {
                     ch.field_err(
@@ -299,20 +334,27 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         for (auto &ch: bits)
             ch.name = names.at(ch.channel);
         if (!coils.empty())
-            writers.push_back(std::make_unique<CoilWriter>(std::move(coils)));
+            writers.push_back(
+                std::make_unique<CoilWriter>(std::move(coils), this->props.requests)
+            );
         if (!registers.empty())
-            writers.push_back(std::make_unique<RegisterWriter>(std::move(registers)));
+            writers.push_back(
+                std::make_unique<RegisterWriter>(
+                    std::move(registers),
+                    this->props.requests
+                )
+            );
         if (!bits.empty())
             writers.push_back(std::make_unique<RegisterBitWriter>(std::move(bits)));
     }
 
-    /// @returns the keys of all command channels used by the writer.
-    [[nodiscard]] std::vector<synnax::channel::Key> cmd_keys() const {
-        std::vector<synnax::channel::Key> keys;
+    /// @returns the output of each command channel of the task.
+    [[nodiscard]] std::vector<common::Sink::Output> outputs() const {
+        std::vector<common::Sink::Output> outs;
         for (const auto &writer: writers)
-            for (const auto &key: writer->cmd_keys())
-                keys.push_back(key);
-        return keys;
+            for (auto &out: writer->outputs())
+                outs.push_back(std::move(out));
+        return outs;
     }
 
     /// @brief parses the configuration for the task from its JSON representation,
@@ -342,7 +384,7 @@ class WriteTaskSink final : public common::Sink {
 
 public:
     WriteTaskSink(const std::shared_ptr<device::Manager> &devs, WriteTaskConfig cfg):
-        Sink(cfg.cmd_keys()), config(std::move(cfg)), devs(devs) {}
+        Sink(cfg.outputs()), config(std::move(cfg)), devs(devs) {}
 
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         auto [d, err] = this->devs->acquire(
@@ -360,8 +402,9 @@ public:
     }
 
     x::errors::Error write(x::telem::Frame &frame) override {
+        const auto &commands = this->convert(frame);
         for (const auto &writer: this->config.writers)
-            if (auto err = writer->write(this->dev, frame)) return err;
+            if (auto err = writer->write(this->dev, commands)) return err;
         return x::errors::NIL;
     }
 };

@@ -140,6 +140,18 @@ describe("Symbol", () => {
     );
   });
 
+  it("should show the navigation tooltip when linked", () => {
+    const { container } = renderSymbol({ type: "schematic", key: "abc" });
+    expect(container.querySelector(".pluto-arrow")?.getAttribute("title")).toBe(
+      "Double-click to navigate",
+    );
+  });
+
+  it("should show no tooltip when the page is unset", () => {
+    const { container } = renderSymbol();
+    expect(container.querySelector(".pluto-arrow")?.hasAttribute("title")).toBe(false);
+  });
+
   it("should render unlinked with no icon when the page is unset", () => {
     const { container } = renderSymbol();
     expect(container.querySelector(".lyra-icon")).toBeNull();

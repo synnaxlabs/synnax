@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { TimeStamp } from "@synnaxlabs/x";
+import { type CrudeTimeStamp, TimeStamp } from "@synnaxlabs/x";
 
 // Brands instances through the global symbol registry so matches() holds across
 // duplicated module instances (dual CJS/ESM builds), where instanceof does not.
@@ -25,9 +25,9 @@ export class Deleted<D = unknown> {
   readonly deletedAt: TimeStamp;
   protected readonly [BRAND] = true;
 
-  constructor(corpse: D, deletedAt: TimeStamp) {
+  constructor(corpse: D, deletedAt: CrudeTimeStamp) {
     this.corpse = corpse;
-    this.deletedAt = deletedAt;
+    this.deletedAt = new TimeStamp(deletedAt);
   }
 
   /** Narrows a cached answer to the deleted case, carrying its record type

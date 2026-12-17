@@ -17,8 +17,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -26,6 +28,8 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+const legacyKey = "01A2B3C4"
 
 func funcGen(frequency float64) v3.AOChannel {
 	return v3.AOChannel{Variant: v3.AOFuncGenChannel{
@@ -59,6 +63,7 @@ var _ = Describe("MigrateAnalogWriteConfig", func() {
 		}))
 		var want v4.AOVoltageChannel
 		want.Key, want.Port = "ao", 2
+		want.Range = spatial.ClosedBounds{Lower: 0, Upper: 1}
 		Expect(got.Channels[0].Variant).To(Equal(v4.AOChannelVariant(want)))
 	})
 })
@@ -68,14 +73,15 @@ var _ = Describe("AnalogWriteMigration", func() {
 		func(ctx SpecContext) {
 			stored := v3.AnalogWriteConfig{
 				Key:      uuid.New(),
+				Device:   legacyKey,
 				Channels: []v3.AOChannel{funcGen(0), funcGen(5)},
 			}
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			MustSucceed(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[uuid.UUID, v3.AnalogWriteConfig]{DB: db},
+				gorp.TableConfig[uuid.UUID, *v3.AnalogWriteConfig]{DB: db},
 			))
-			Expect(gorp.NewCreate[uuid.UUID, v3.AnalogWriteConfig]().
+			Expect(gorp.NewCreate[uuid.UUID, *v3.AnalogWriteConfig]().
 				Entry(&stored).Exec(ctx, db)).To(Succeed())
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -88,12 +94,13 @@ var _ = Describe("AnalogWriteMigration", func() {
 				Migrations:      []gorp.Migration{v4.AnalogWriteMigration},
 			})).To(Succeed())
 			var got v4.AnalogWriteConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, v4.AnalogWriteConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, v4.AnalogWriteConfig](stored.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v4.AnalogWriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *v4.AnalogWriteConfig](stored.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			first, ok := got.Channels[0].Variant.(v4.AOFuncGenChannel)
 			Expect(ok).To(BeTrue())
 			Expect(first.Frequency).To(Equal(1.0))
+			Expect(first.Device).To(HaveValue(Equal(legacy.TypedKey(legacyKey))))
 			second, ok := got.Channels[1].Variant.(v4.AOFuncGenChannel)
 			Expect(ok).To(BeTrue())
 			Expect(second.Frequency).To(Equal(5.0))
@@ -167,22 +174,28 @@ var _ = Describe("MigrateCIChannel", func() {
 var _ = Describe("CounterReadMigration", func() {
 	It("Should store each measurement time that v0.62 stored as a span",
 		func(ctx SpecContext) {
-			got, fields := runStored[v3.CounterReadConfig, v4.CounterReadConfig](
+			got, fields := runStored[*v3.CounterReadConfig, *v4.CounterReadConfig](
 				ctx,
 				"ni_counter_read_config",
 				v4.CounterReadMigration,
-				v3.CounterReadConfig{
+				&v3.CounterReadConfig{
 					Key: uuid.New(),
 					Channels: []v3.CIChannel{
 						{Variant: v3.CIFrequencyChannel{
-							BaseCIChannel: v3.BaseCIChannel{Key: "freq"},
-							CustomScale:   noScale,
-							MeasTime:      0.002,
+							BaseCIChannel: v3.BaseCIChannel{
+								Key:    "freq",
+								Device: legacyKey,
+							},
+							CustomScale: noScale,
+							MeasTime:    0.002,
 						}},
 						{Variant: v3.CIPeriodChannel{
-							BaseCIChannel: v3.BaseCIChannel{Key: "period"},
-							CustomScale:   noScale,
-							MeasTime:      0.0005,
+							BaseCIChannel: v3.BaseCIChannel{
+								Key:    "period",
+								Device: legacyKey,
+							},
+							CustomScale: noScale,
+							MeasTime:    0.0005,
 						}},
 					},
 				},
@@ -276,12 +289,43 @@ var _ = Describe("MigrateCJC", func() {
 		Expect(got.Variant).To(Equal(v4.CJCVariant(v4.ChanCJC{Port: math.MaxUint16})))
 	})
 
+	It("Should rename the built_in source to builtin", func(ctx SpecContext) {
+		got := MustSucceed(v4.MigrateCJC(ctx, v3.CJC{Variant: v3.BuiltInCJC{}}))
+		Expect(got.Variant).To(Equal(v4.CJCVariant(v4.BuiltinCJC{})))
+	})
+
 	It("Should keep a constant source", func(ctx SpecContext) {
 		got := MustSucceed(
 			v4.MigrateCJC(ctx, v3.CJC{Variant: v3.ConstValCJC{Val: 25}}),
 		)
 		Expect(got.Variant).To(Equal(v4.CJCVariant(v4.ConstValCJC{Val: 25})))
 	})
+})
+
+var _ = Describe("MigrateWriteConfig", func() {
+	It("Should keep the state rate and write each command at once",
+		func(ctx SpecContext) {
+			got := MustSucceed(
+				v4.MigrateWriteConfig(ctx, v3.WriteConfig{StateRate: 25}),
+			)
+			Expect(got).To(Equal(v4.WriteConfig{StateRate: 25}))
+		})
+})
+
+var _ = Describe("MigrateTerminal", func() {
+	DescribeTable("Should keep the terminal configuration",
+		func(ctx SpecContext, config v3.TerminalConfig) {
+			got := MustSucceed(
+				v4.MigrateTerminal(ctx, v3.Terminal{TerminalConfig: config}),
+			)
+			Expect(string(got.TerminalConfig)).To(Equal(string(config)))
+		},
+		Entry("default", v3.TerminalConfigCfgDefault),
+		Entry("RSE", v3.TerminalConfigRse),
+		Entry("NRSE", v3.TerminalConfigNrse),
+		Entry("Diff", v3.TerminalConfigDiff),
+		Entry("PseudoDiff", v3.TerminalConfigPseudoDiff),
+	)
 })
 
 var _ = Describe("MigrateAnalogReadConfig", func() {
@@ -291,7 +335,7 @@ var _ = Describe("MigrateAnalogReadConfig", func() {
 				Channels: []v3.AIChannel{
 					{Variant: v3.AIThermocoupleChannel{
 						BaseAIChannel: v3.BaseAIChannel{Key: "tc", Port: 1},
-						Cjc:           v3.CJC{Variant: v3.ChanCJC{Port: 65536}},
+						CJC:           v3.CJC{Variant: v3.ChanCJC{Port: 65536}},
 					}},
 					{Variant: v3.AIVoltageChannel{
 						BaseAIChannel: v3.BaseAIChannel{Key: "v", Port: 2},
@@ -302,7 +346,7 @@ var _ = Describe("MigrateAnalogReadConfig", func() {
 			Expect(ok).To(BeTrue())
 			Expect(tc.Disabled).To(BeTrue())
 			Expect(tc.Port).To(Equal(uint16(1)))
-			Expect(tc.Cjc.Variant).
+			Expect(tc.CJC.Variant).
 				To(Equal(v4.CJCVariant(v4.ChanCJC{Port: math.MaxUint16})))
 			v, ok := got.Channels[1].Variant.(v4.AIVoltageChannel)
 			Expect(ok).To(BeTrue())
@@ -320,7 +364,7 @@ func runStored[I, O gorp.Entry[uuid.UUID]](
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, I]{DB: db}))
-	Expect(gorp.NewCreate[uuid.UUID, I]().Entry(&old).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.NewCreate[uuid.UUID, I]().Entry(old).Exec(ctx, db)).To(Succeed())
 	core, logs := observer.New(zapcore.WarnLevel)
 	logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 		ZapLogger: zap.New(core),
@@ -348,20 +392,28 @@ var noScale = v3.CustomScale{CustomScale: v3.Scale{Variant: v3.NoneScale{}}}
 var _ = Describe("AnalogReadMigration", func() {
 	It("Should clamp stored ports, disable their channels, and log each change",
 		func(ctx SpecContext) {
-			got, fields := runStored[v3.AnalogReadConfig, v4.AnalogReadConfig](
+			got, fields := runStored[*v3.AnalogReadConfig, *v4.AnalogReadConfig](
 				ctx,
 				"ni_analog_read_config",
 				v4.AnalogReadMigration,
-				v3.AnalogReadConfig{
+				&v3.AnalogReadConfig{
 					Key: uuid.New(),
 					Channels: []v3.AIChannel{
 						{Variant: v3.AIThermocoupleChannel{
-							BaseAIChannel: v3.BaseAIChannel{Key: "tc", Port: 1},
-							Cjc:           v3.CJC{Variant: v3.ChanCJC{Port: 65536}},
+							BaseAIChannel: v3.BaseAIChannel{
+								Key:    "tc",
+								Port:   1,
+								Device: legacyKey,
+							},
+							CJC: v3.CJC{Variant: v3.ChanCJC{Port: 65536}},
 						}},
 						{Variant: v3.AIVoltageChannel{
-							BaseAIChannel: v3.BaseAIChannel{Key: "v", Port: 70000},
-							CustomScale:   noScale,
+							BaseAIChannel: v3.BaseAIChannel{
+								Key:    "v",
+								Port:   70000,
+								Device: legacyKey,
+							},
+							CustomScale: noScale,
 						}},
 					},
 				},
@@ -369,13 +421,13 @@ var _ = Describe("AnalogReadMigration", func() {
 			tc, ok := got.Channels[0].Variant.(v4.AIThermocoupleChannel)
 			Expect(ok).To(BeTrue())
 			Expect(tc.Disabled).To(BeTrue())
-			Expect(tc.Cjc.Variant).
+			Expect(tc.CJC.Variant).
 				To(Equal(v4.CJCVariant(v4.ChanCJC{Port: math.MaxUint16})))
 			v, ok := got.Channels[1].Variant.(v4.AIVoltageChannel)
 			Expect(ok).To(BeTrue())
 			Expect(v.Port).To(Equal(uint16(math.MaxUint16)))
 			Expect(v.Disabled).To(BeTrue())
-			Expect(fields).To(ConsistOf("Cjc.Port", "Disabled", "Port", "Disabled"))
+			Expect(fields).To(ConsistOf("CJC.Port", "Disabled", "Port", "Disabled"))
 		},
 	)
 })
@@ -425,16 +477,20 @@ var _ = Describe("Stored migrations", func() {
 			Expect(got.fields).To(ConsistOf("Port", "Disabled"))
 		},
 		Entry("counter read", func(ctx SpecContext) storedPort {
-			got, fields := runStored[v3.CounterReadConfig, v4.CounterReadConfig](
+			got, fields := runStored[*v3.CounterReadConfig, *v4.CounterReadConfig](
 				ctx,
 				"ni_counter_read_config",
 				v4.CounterReadMigration,
-				v3.CounterReadConfig{
+				&v3.CounterReadConfig{
 					Key: uuid.New(),
 					Channels: []v3.CIChannel{{Variant: v3.CIFrequencyChannel{
-						BaseCIChannel: v3.BaseCIChannel{Key: "ctr", Port: 70000},
-						CustomScale:   noScale,
-						Divisor:       4,
+						BaseCIChannel: v3.BaseCIChannel{
+							Key:    "ctr",
+							Port:   70000,
+							Device: legacyKey,
+						},
+						CustomScale: noScale,
+						Divisor:     4,
 					}}},
 				},
 			)
@@ -442,28 +498,31 @@ var _ = Describe("Stored migrations", func() {
 			return storedPort{base.Port, base.Disabled, fields}
 		}),
 		Entry("analog write", func(ctx SpecContext) storedPort {
-			got, fields := runStored[v3.AnalogWriteConfig, v4.AnalogWriteConfig](
+			old := v3.AnalogWriteConfig{
+				Key:    uuid.New(),
+				Device: legacyKey,
+				Channels: []v3.AOChannel{{Variant: v3.AOVoltageChannel{
+					BaseAOChannel: v3.BaseAOChannel{Key: "ao", Port: 70000},
+					CustomScale:   noScale,
+				}}},
+			}
+			got, fields := runStored[*v3.AnalogWriteConfig, *v4.AnalogWriteConfig](
 				ctx,
 				"ni_analog_write_config",
 				v4.AnalogWriteMigration,
-				v3.AnalogWriteConfig{
-					Key: uuid.New(),
-					Channels: []v3.AOChannel{{Variant: v3.AOVoltageChannel{
-						BaseAOChannel: v3.BaseAOChannel{Key: "ao", Port: 70000},
-						CustomScale:   noScale,
-					}}},
-				},
+				&old,
 			)
 			base := got.Channels[0].Base()
 			return storedPort{base.Port, base.Disabled, fields}
 		}),
 		Entry("digital read", func(ctx SpecContext) storedPort {
-			got, fields := runStored[v3.DigitalReadConfig, v4.DigitalReadConfig](
+			got, fields := runStored[*v3.DigitalReadConfig, *v4.DigitalReadConfig](
 				ctx,
 				"ni_digital_read_config",
 				v4.DigitalReadMigration,
-				v3.DigitalReadConfig{
+				&v3.DigitalReadConfig{
 					Key:      uuid.New(),
+					Device:   legacyKey,
 					Channels: []v3.DIChannel{{Key: "di", Port: 70000, Line: 4}},
 				},
 			)
@@ -471,17 +530,119 @@ var _ = Describe("Stored migrations", func() {
 			return storedPort{ch.Port, ch.Disabled, fields}
 		}),
 		Entry("digital write", func(ctx SpecContext) storedPort {
-			got, fields := runStored[v3.DigitalWriteConfig, v4.DigitalWriteConfig](
+			old := v3.DigitalWriteConfig{
+				Key:      uuid.New(),
+				Device:   legacyKey,
+				Channels: []v3.DOChannel{{Key: "do", Port: 65536, Line: 3}},
+			}
+			got, fields := runStored[*v3.DigitalWriteConfig, *v4.DigitalWriteConfig](
 				ctx,
 				"ni_digital_write_config",
 				v4.DigitalWriteMigration,
-				v3.DigitalWriteConfig{
-					Key:      uuid.New(),
-					Channels: []v3.DOChannel{{Key: "do", Port: 65536, Line: 3}},
-				},
+				&old,
 			)
 			ch := got.Channels[0]
 			return storedPort{ch.Port, ch.Disabled, fields}
 		}),
+	)
+})
+
+var _ = Describe("MigrateMinMaxVal", func() {
+	DescribeTable("Should lift the minimum and maximum into a range",
+		func(ctx SpecContext, minVal, maxVal float64, want spatial.ClosedBounds) {
+			got := MustSucceed(v4.MigrateMinMaxVal(
+				ctx,
+				v3.MinMaxVal{MinVal: minVal, MaxVal: maxVal},
+			))
+			Expect(got.Range).To(Equal(want))
+		},
+		Entry("keeping a range in order", -2.0, 2.0,
+			spatial.ClosedBounds{Lower: -2, Upper: 2}),
+		Entry("swapping a reversed range", 5.0, -5.0,
+			spatial.ClosedBounds{Lower: -5, Upper: 5}),
+		Entry("leaving an equal range zero", 3.0, 3.0, spatial.ClosedBounds{}),
+	)
+})
+
+var _ = Describe("Range defaults", func() {
+	It("Should give an equal analog input range the default of its type",
+		func(ctx SpecContext) {
+			cfg := MustSucceed(v4.MigrateAnalogReadConfig(ctx, v3.AnalogReadConfig{
+				Channels: []v3.AIChannel{
+					{Variant: v3.AITempBuiltinChannel{Key: "temp"}},
+					{Variant: v3.AIVoltageChannel{
+						MinMaxVal:   v3.MinMaxVal{MinVal: 3, MaxVal: 3},
+						CustomScale: noScale,
+					}},
+				},
+			}))
+			Expect(cfg.Channels[1].Variant).To(HaveField(
+				"MinMaxVal.Range",
+				spatial.ClosedBounds{Lower: 0, Upper: 1},
+			))
+		},
+	)
+
+	It("Should give an equal counter input range the default of its type",
+		func(ctx SpecContext) {
+			cfg := MustSucceed(v4.MigrateCounterReadConfig(ctx, v3.CounterReadConfig{
+				Channels: []v3.CIChannel{{Variant: v3.CIFrequencyChannel{
+					MinMaxVal:   v3.MinMaxVal{MinVal: 50, MaxVal: 50},
+					CustomScale: noScale,
+				}}},
+			}))
+			Expect(cfg.Channels[0].Variant).To(HaveField(
+				"MinMaxVal.Range",
+				spatial.ClosedBounds{Lower: 2, Upper: 100},
+			))
+		},
+	)
+
+	It("Should keep a counter input with no variant", func(ctx SpecContext) {
+		cfg := MustSucceed(v4.MigrateCounterReadConfig(ctx, v3.CounterReadConfig{
+			Channels: []v3.CIChannel{{}},
+		}))
+		Expect(cfg.Channels[0].Variant).To(BeNil())
+	})
+
+	It("Should swap a reversed analog output range", func(ctx SpecContext) {
+		cfg := MustSucceed(v4.MigrateAnalogWriteConfig(ctx, v3.AnalogWriteConfig{
+			Channels: []v3.AOChannel{{Variant: v3.AOVoltageChannel{
+				MinMaxVal:   v3.MinMaxVal{MinVal: 10, MaxVal: -10},
+				CustomScale: noScale,
+			}}},
+		}))
+		Expect(cfg.Channels[0].Variant).To(HaveField(
+			"MinMaxVal.Range",
+			spatial.ClosedBounds{Lower: -10, Upper: 10},
+		))
+	})
+})
+
+var _ = Describe("Range logs", func() {
+	DescribeTable("Should log a stored range that the migration changes",
+		func(ctx SpecContext, minVal, maxVal float64, logged bool) {
+			_, fields := runStored[*v3.AnalogWriteConfig, *v4.AnalogWriteConfig](
+				ctx,
+				"ni_analog_write_config",
+				v4.AnalogWriteMigration,
+				&v3.AnalogWriteConfig{
+					Key: uuid.New(),
+					Channels: []v3.AOChannel{{Variant: v3.AOVoltageChannel{
+						BaseAOChannel: v3.BaseAOChannel{Key: "ao"},
+						MinMaxVal:     v3.MinMaxVal{MinVal: minVal, MaxVal: maxVal},
+						CustomScale:   noScale,
+					}}},
+				},
+			)
+			if logged {
+				Expect(fields).To(ContainElement("Range"))
+			} else {
+				Expect(fields).ToNot(ContainElement("Range"))
+			}
+		},
+		Entry("a reversed range", 10.0, -10.0, true),
+		Entry("an equal range", 10.0, 10.0, true),
+		Entry("a range in order", -10.0, 10.0, false),
 	)
 })

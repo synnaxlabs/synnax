@@ -8,10 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.opcua import server
+from synnax.opcua.client import Client
 from synnax.opcua.types import (
     MAKE,
     MODEL,
-    Device,
     ReadTask,
     SecurityMode,
     SecurityPolicy,
@@ -34,7 +34,7 @@ __all__ = [
     "MODEL",
     "ArraySampling",
     "BaseChannel",
-    "Device",
+    "Client",
     "ReadChannel",
     "ReadConfig",
     "ReadTask",

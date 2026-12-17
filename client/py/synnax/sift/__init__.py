@@ -7,13 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.sift import environment
+from synnax.sift.client import Client
 from synnax.sift.types import (
     INTEGRATION,
     MAKE,
-    MODEL,
     SCAN_TYPE,
     UPLOAD_COMMAND_TYPE,
-    Device,
     StreamTask,
     upload,
 )
@@ -30,11 +30,10 @@ from synnax.sift.types_gen import (
 __all__ = [
     "INTEGRATION",
     "MAKE",
-    "MODEL",
     "SCAN_TYPE",
     "UPLOAD_COMMAND_TYPE",
     "ChannelPosition",
-    "Device",
+    "Client",
     "Position",
     "Properties",
     "ScanConfig",
@@ -42,5 +41,6 @@ __all__ = [
     "StreamDetails",
     "StreamTask",
     "UploadDetails",
+    "environment",
     "upload",
 ]

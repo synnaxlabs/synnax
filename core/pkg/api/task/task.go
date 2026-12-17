@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package task exposes tasks to clients of the Core API.
 package task
 
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -66,7 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.task")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)
@@ -104,18 +106,63 @@ type (
 
 type (
 	CreateRequest struct {
-		Tasks []task.Task `json:"tasks" msgpack:"tasks"`
+		Tasks []task.Task `json:"tasks"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Tasks []task.Task `json:"tasks" msgpack:"tasks"`
+		Tasks []task.Task `json:"tasks"`
 	}
 )
 
-// Create creates the tasks. It returns an error wrapping validate.ErrValidation when a
-// task with the key of one exists.
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Tasks, func(t task.Task, _ int) resource.ID {
+		return task.ResourceID(t.Key)
+	})
+}
+
+// Replay reads back the tasks of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, task.Key] {
+	return bind.Replay[CreateResponse, task.Key]{
+		Index: s.task.Idempotency(),
+		Keys: func(res CreateResponse) []task.Key {
+			return lo.Map(res.Tasks, func(t task.Task, _ int) task.Key { return t.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[task.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.task.NewRetrieve().
+				Where(task.MatchKeys(rec.Keys...)).
+				Entries(&res.Tasks).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			statuses, err := s.status.Join[task.StatusDetails](
+				ctx,
+				tx,
+				task.ResourceIDsFromTasks(res.Tasks),
+			)
+			if err != nil {
+				return CreateResponse{}, err
+			}
+			for i, st := range statuses {
+				res.Tasks[i].Status = st
+			}
+			return res, nil
+		},
+	}
+}
+
+// Create creates the tasks, each on the rack of the devices that its config uses. It
+// returns an error wrapping validate.ErrValidation when a task with the key of one
+// exists or when the devices of one are on more than one rack.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -134,8 +181,10 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[task.Key, task.Action]
 
-// DispatchResponse carries the actions the Core added to a dispatch: a set of the new
-// config hash, after a set of the stored config when storing changed it.
+// DispatchResponse carries the actions the Core added to a dispatch: a set of the
+// stored config when storing changed it, then a set of the new config hash, then a set
+// of the rack when the edited config moves the task to the rack of its devices.
+// Dispatch returns a validation error when those devices are on more than one rack.
 type DispatchResponse = actions.DispatchResponse[task.Action]
 
 // Dispatch applies the action sequence to the target task in tx. Subscribers to the
@@ -181,7 +230,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.task.NewRetrieve().Entries(&res.Tasks))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -206,7 +255,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []task.Key `json:"keys" msgpack:"keys"`
+	Keys []task.Key `json:"keys"`
 }
 
 // PrepareDelete stops the running tasks in req and waits for them to stop, for at most
@@ -243,32 +292,4 @@ func (s *Service) Delete(
 		}
 	}
 	return struct{}{}, nil
-}
-
-type (
-	CopyRequest struct {
-		Name string   `json:"name" msgpack:"name"`
-		Key  task.Key `json:"key"  msgpack:"key"`
-	}
-	CopyResponse struct {
-		Task task.Task `json:"task" msgpack:"task"`
-	}
-)
-
-// Sources implements bind.Copy.
-func (r CopyRequest) Sources() []resource.ID {
-	return []resource.ID{task.ResourceID(r.Key)}
-}
-
-// Copy copies a task.
-func (s *Service) Copy(
-	ctx context.Context,
-	tx gorp.Tx,
-	req CopyRequest,
-) (CopyResponse, error) {
-	t, err := s.task.NewWriter(tx).Copy(ctx, req.Key, req.Name)
-	if err != nil {
-		return CopyResponse{}, err
-	}
-	return CopyResponse{Task: t}, nil
 }

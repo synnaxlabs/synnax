@@ -21,6 +21,7 @@
 #include "driver/modbus/block.h"
 #include "driver/modbus/channels.h"
 #include "driver/modbus/device/device.h"
+#include "driver/modbus/device/server.h"
 #include "driver/modbus/util/util.h"
 
 namespace driver::modbus {
@@ -156,7 +157,7 @@ public:
     ):
         BaseReader(channels),
         bit_type(bit_type),
-        blocks(block::plan(this->channels, MODBUS_MAX_READ_BITS, requests.max_gap)),
+        blocks(block::plan(this->channels, requests.max_read_bits, requests.max_gap)),
         buffer(max_count(this->blocks)) {}
 
     x::errors::Error read(
@@ -196,26 +197,6 @@ valid_value(x::json::Parser &ch, const ::synnax::modbus::RegisterValue &value) {
     return false;
 }
 
-/// @brief checks the length of a register string channel.
-/// @returns false and records a field error on ch if the length is out of range.
-inline bool
-valid_string(x::json::Parser &ch, const ::synnax::modbus::RegisterString &str) {
-    if (str.length > 0 && str.length <= channel::MAX_STRING_LENGTH) return true;
-    ch.field_err(
-        "length",
-        "must be from 1 to " + std::to_string(channel::MAX_STRING_LENGTH)
-    );
-    return false;
-}
-
-/// @brief checks the bit index of a register bit channel.
-/// @returns false and records a field error on ch if the bit is past 15.
-inline bool valid_bit(x::json::Parser &ch, const ::synnax::modbus::RegisterBit &bit) {
-    if (bit.bit < 16) return true;
-    ch.field_err("bit", "must be from 0 to 15");
-    return false;
-}
-
 /// @brief configuration for a Modbus read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief the total number of data channels in the task.
@@ -251,27 +232,18 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     ):
         BaseReadTaskConfig(cfg),
         device_key(cfg.field<std::string>("device")),
-        samples_per_chan(sample_rate / stream_rate) {
+        samples_per_chan(this->chan_samples_per_read()) {
         std::vector<channel::InputRegister> holding_registers;
         std::vector<channel::InputRegister> input_registers;
         std::vector<channel::InputDiscrete> coils;
         std::vector<channel::InputDiscrete> discrete_inputs;
 
-        auto [dev, dev_err] = client->devices.retrieve(this->device_key);
-        if (dev_err) {
-            cfg.field_err("device", dev_err.data());
+        auto [server, server_err] = device::retrieve_server(*client, this->device_key);
+        if (server_err) {
+            cfg.field_err("device", server_err.data());
             return;
         }
-
-        auto props_parser = x::json::Parser(dev.properties);
-        this->props = device::Properties(props_parser);
-        if (props_parser.error()) {
-            cfg.field_err(
-                "device",
-                common::config_err_description(props_parser.error())
-            );
-            return;
-        }
+        this->props = device::from_server(server);
 
         std::set<synnax::channel::Key> keys;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> bindings;
@@ -320,7 +292,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterStringReadChannel>(&parsed)
             ) {
-                if (!valid_string(ch, *c)) return;
+                if (ch.field_has_err("length")) return;
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
                 bound = &strings;
@@ -329,7 +301,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 const auto *c = std::get_if<
                     ::synnax::modbus::InputRegisterStringReadChannel>(&parsed)
             ) {
-                if (!valid_string(ch, *c)) return;
+                if (ch.field_has_err("length")) return;
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
                 bound = &strings;
@@ -338,13 +310,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterBitReadChannel>(&parsed)
             ) {
-                if (!valid_bit(ch, *c)) return;
+                if (ch.field_has_err("bit")) return;
                 holding_registers.emplace_back(*c);
             } else if (
                 const auto *c = std::get_if<
                     ::synnax::modbus::InputRegisterBitReadChannel>(&parsed)
             ) {
-                if (!valid_bit(ch, *c)) return;
+                if (ch.field_has_err("bit")) return;
                 input_registers.emplace_back(*c);
             } else if (
                 const auto *c = std::get_if<::synnax::modbus::CoilReadChannel>(&parsed)
@@ -361,6 +333,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
+        check_read_size(cfg, this->samples_per_chan, keys.size());
 
         auto [synnax_channels, err] = client->channels.retrieve(
             std::vector(keys.begin(), keys.end())
@@ -528,7 +501,7 @@ public:
                 }
             const auto end = this->sample_clock.end();
             for (size_t j = offset; j < this->config.indexes.size() + offset; ++j)
-                fr.series->at(j).write(x::telem::TimeStamp(end - (end - start) / 2));
+                fr.series->at(j).write(x::telem::Timestamp(end - (end - start) / 2));
         }
         return res;
     }

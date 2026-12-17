@@ -7,20 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device } from "@synnaxlabs/client";
+import { type channel, rack } from "@synnaxlabs/client";
 import { bounds, type record } from "@synnaxlabs/x";
-import { z } from "zod";
 
-import { Device } from "@/platform/device";
+import type { Device } from "@/platform/device";
 
 export const MAKE = "LabJack";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
-export const INTEGRATION_KEY = "labjack";
+export const INTEGRATION_KEY = rack.integrationZ.enum.labjack;
 
 export const SCAN_TYPE = "labjack_scan";
-
-export const makeZ = z.literal(MAKE);
 
 export const T4_MODEL = "LJM_dtT4";
 export type T4Model = typeof T4_MODEL;
@@ -32,7 +29,6 @@ export const T8_MODEL = "LJM_dtT8";
 export type T8Model = typeof T8_MODEL;
 
 export type Model = T4Model | T7Model | T8Model;
-export const modelZ = z.enum([T4_MODEL, T7_MODEL, T8_MODEL]);
 
 /** A connector on an accessory board, such as X3 of a Mux80. */
 export interface Connector {
@@ -160,13 +156,11 @@ const T4_DI_PORTS: DIPort[] = [
   ...diFactory({ lower: 4, upper: 7 }, { prefix: "FIO", offset: 0 }),
   ...diFactory({ lower: 8, upper: 15 }, { prefix: "EIO", offset: 8 }),
   ...diFactory({ lower: 16, upper: 19 }, { prefix: "CIO", offset: 16 }),
-  ...diFactory({ lower: 20, upper: 22 }, { prefix: "MIO", offset: 20 }),
 ];
 const T4_DO_PORTS: DOPort[] = [
   ...doFactory({ lower: 4, upper: 7 }, { prefix: "FIO", offset: 0 }),
   ...doFactory({ lower: 8, upper: 15 }, { prefix: "EIO", offset: 8 }),
   ...doFactory({ lower: 16, upper: 19 }, { prefix: "CIO", offset: 16 }),
-  ...doFactory({ lower: 20, upper: 22 }, { prefix: "MIO", offset: 20 }),
 ];
 const T4_PORTS: PortsInfo = {
   [AI_PORT_TYPE]: T4_AI_PORTS,
@@ -182,6 +176,13 @@ const MUX80_CONNECTORS: [string, bounds.Bounds][] = [
   ["X5", { lower: 96, upper: 119 }],
   ["X2", { lower: 120, upper: 127 }],
 ];
+
+/** Whether the analog input port is one that a Mux80 adds to a T7. */
+export const isMux80Port = (port: string): boolean =>
+  Number(port.replace("AIN", "")) >= MUX80_CONNECTORS[0][1].lower;
+
+/** The T7 pins that address an attached Mux80. */
+export const MUX80_ADDRESS_LINES = ["DIO20", "DIO21", "DIO22"];
 
 const T7_AI_PORTS: AIPort[] = [
   ...aiFactory({ lower: 0, upper: 13 }),
@@ -235,53 +236,17 @@ export const PORTS: Ports = {
   [T8_MODEL]: T8_PORTS,
 };
 
-export const propertiesZ = z.object({
-  identifier: Device.identifierZ.catch(""),
-  readIndex: channel.keyZ.catch(0),
-  thermocoupleIndex: channel.keyZ.catch(0),
-  writeStateIndex: channel.keyZ.catch(0),
-  [AI_PORT_TYPE]: z
-    .object({ channels: z.record(z.string(), channel.keyZ).default(() => ({})) })
-    .default(() => ({ channels: {} })),
-  [AO_PORT_TYPE]: z
-    .object({
-      channels: z.record(z.string(), Device.commandStatePairZ).default(() => ({})),
-    })
-    .default(() => ({ channels: {} })),
-  [DI_PORT_TYPE]: z
-    .object({ channels: z.record(z.string(), channel.keyZ).default(() => ({})) })
-    .default(() => ({ channels: {} })),
-  [DO_PORT_TYPE]: z
-    .object({
-      channels: z.record(z.string(), Device.commandStatePairZ).default(() => ({})),
-    })
-    .default(() => ({ channels: {} })),
-});
-export type Properties = z.infer<typeof propertiesZ>;
+interface Channels<V> {
+  channels: Record<string, V>;
+}
 
-export const ZERO_PROPERTIES: Properties = {
-  identifier: "",
-  readIndex: 0,
-  thermocoupleIndex: 0,
-  writeStateIndex: 0,
-  [AI_PORT_TYPE]: { channels: {} },
-  [AO_PORT_TYPE]: { channels: {} },
-  [DI_PORT_TYPE]: { channels: {} },
-  [DO_PORT_TYPE]: { channels: {} },
-};
-
-export interface Device extends device.Device<
-  typeof propertiesZ,
-  typeof makeZ,
-  typeof modelZ
-> {}
-
-export const SCHEMAS = {
-  properties: propertiesZ,
-  make: makeZ,
-  model: modelZ,
-} as const satisfies device.DeviceSchemas<
-  typeof propertiesZ,
-  typeof makeZ,
-  typeof modelZ
->;
+export interface Properties {
+  identifier: string;
+  readIndex: channel.Key;
+  thermocoupleIndex: channel.Key;
+  writeStateIndex: channel.Key;
+  [AI_PORT_TYPE]: Channels<channel.Key>;
+  [AO_PORT_TYPE]: Channels<Device.CommandStatePair>;
+  [DI_PORT_TYPE]: Channels<channel.Key>;
+  [DO_PORT_TYPE]: Channels<Device.CommandStatePair>;
+}

@@ -58,9 +58,9 @@ func migrateSeed(ctx SpecContext, seed v0.Schematic) v7.Schematic {
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	MustSucceed(gorp.OpenTable(
-		ctx, gorp.TableConfig[v0.Key, v0.Schematic]{DB: db},
+		ctx, gorp.TableConfig[v0.Key, *v0.Schematic]{DB: db},
 	))
-	Expect(gorp.NewCreate[v0.Key, v0.Schematic]().
+	Expect(gorp.NewCreate[v0.Key, *v0.Schematic]().
 		Entry(&seed).Exec(ctx, db)).To(Succeed())
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:         db,
@@ -68,9 +68,9 @@ func migrateSeed(ctx SpecContext, seed v0.Schematic) v7.Schematic {
 		Migrations: []gorp.Migration{v0.Migration, v7.Migration},
 	})).To(Succeed())
 	var got v7.Schematic
-	Expect(gorp.NewRetrieve[v7.Key, v7.Schematic]().
-		Where(gorp.MatchKeys[v7.Key, v7.Schematic](seed.Key)).
-		Entry(&got).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.BindValue(gorp.NewRetrieve[v7.Key, *v7.Schematic]().
+		Where(gorp.MatchKeys[v7.Key, *v7.Schematic](seed.Key)),
+		&got).Exec(ctx, db)).To(Succeed())
 	return got
 }
 
@@ -393,15 +393,19 @@ var _ = Describe("MigrateData", func() {
 			"Should walk the chain to legacy.Data, preserving edge.data and dropping orphans",
 			func(fixture string, expectNodes, expectEdges, expectInputOrphans int) {
 				blob, raw := loadFixture(fixture)
-				rawNodes, _ := raw["nodes"].([]any)
-				rawEdges, _ := raw["edges"].([]any)
+				rawNodes, ok := raw["nodes"].([]any)
+				Expect(ok).To(BeTrue())
+				rawEdges, ok := raw["edges"].([]any)
+				Expect(ok).To(BeTrue())
 				Expect(rawNodes).To(HaveLen(expectNodes))
 				Expect(rawEdges).To(HaveLen(expectEdges))
 
 				validRawEdges := make([]map[string]any, 0, len(rawEdges))
 				for _, re := range rawEdges {
-					em, _ := re.(map[string]any)
-					if stringOr(em["source"]) == "" || stringOr(em["target"]) == "" {
+					em, ok := re.(map[string]any)
+					if !ok ||
+						stringOr(em["source"]) == "" ||
+						stringOr(em["target"]) == "" {
 						continue
 					}
 					validRawEdges = append(validRawEdges, em)

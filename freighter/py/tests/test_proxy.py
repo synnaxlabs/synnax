@@ -19,10 +19,15 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from freighter import EOF, URL, AsyncWebsocketClient, HTTPClient, WebsocketClient
-from x.codec import JSONCodec
+from freighter import EOF, URL
+from freighter.proxy import resolve
 
-from .interface import Message, create_registry
+from .interface import (
+    Message,
+    create_async_ws_client,
+    create_http_client,
+    create_ws_client,
+)
 
 _PROXY_VARIABLES = (
     "HTTP_PROXY",
@@ -137,23 +142,17 @@ def client_ctx(tls: bool, trusted_ctx: ssl.SSLContext) -> ssl.SSLContext | None:
 
 
 def _send(url: URL, ctx: ssl.SSLContext | None) -> Message:
-    client = HTTPClient(
-        url=url, codec=JSONCodec(), registry=create_registry(), ssl_context=ctx
-    )
+    client = create_http_client(url, ssl_context=ctx)
     return client.send("/echo", Message(id=1, message="hi"), Message)
 
 
 def _stream(url: URL, ctx: ssl.SSLContext | None) -> None:
-    client = WebsocketClient(
-        encoder=JSONCodec(), registry=create_registry(), base_url=url, ssl_context=ctx
-    )
+    client = create_ws_client(url, ssl_context=ctx)
     client.stream("/stream", Message, Message).close_send()
 
 
 async def _stream_async(url: URL, ctx: ssl.SSLContext | None) -> None:
-    client = AsyncWebsocketClient(
-        encoder=JSONCodec(), registry=create_registry(), base_url=url, ssl_context=ctx
-    )
+    client = create_async_ws_client(url, ssl_context=ctx)
     stream = await client.stream("/stream", Message, Message)
     await stream.close_send()
     # Reads to EOF so the client answers the server's close before its loop stops.
@@ -253,16 +252,16 @@ class TestProxy:
         monkeypatch.setenv(name, f"socks5h://{proxy.address}")
         url = URL(host="example.com", port=9090)
         with pytest.raises(ValueError, match=f"{name} has scheme 'socks5h'"):
-            HTTPClient(
-                url=url,
-                codec=JSONCodec(),
-                registry=create_registry(),
-                ssl_context=client_ctx,
-            )
+            create_http_client(url, ssl_context=client_ctx)
         with pytest.raises(ValueError, match=f"{name} has scheme 'socks5h'"):
-            WebsocketClient(
-                encoder=JSONCodec(),
-                registry=create_registry(),
-                base_url=url,
-                ssl_context=client_ctx,
-            )
+            create_ws_client(url, ssl_context=client_ctx)
+
+
+class TestResolve:
+    def test_no_proxy_ipv6(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should bypass the proxy for an IPv6 host that NO_PROXY names."""
+        for name in _PROXY_VARIABLES:
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("HTTP_PROXY", "http://proxy.example.com:3128")
+        monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+        assert resolve(URL(host="::1", port=9090), secure=False) is None

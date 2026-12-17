@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { schematic, type Synnax } from "@synnaxlabs/client";
+import { type channel, DataType, schematic, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
   SyntheticCore,
 } from "@synnaxlabs/client/testutil";
-import { Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren } from "react";
@@ -96,6 +96,22 @@ const createCustomSymbol = async (
   return { key, client, Wrapper };
 };
 
+// A node reads a channel that the Core does not hold as deleted, so a node that a
+// client renders binds channels that exist.
+const createChannels = async (
+  client: Synnax,
+  count: number,
+): Promise<channel.Key[]> => {
+  const created = await client.channels.create(
+    Array.from({ length: count }, () => ({
+      name: `symbol_${id.create()}`,
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    })),
+  );
+  return created.map(({ key }) => key);
+};
+
 const MARKUP =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
   '<rect class="body" width="10" height="10" /></svg>';
@@ -168,7 +184,7 @@ describe("Symbol node", () => {
 
   it("should write a command with no state to the channel of its binding", async () => {
     const { sinks, factory } = createChannelTelem();
-    const { key, Wrapper } = await createCustomSymbol(
+    const { key, client, Wrapper } = await createCustomSymbol(
       MARKUP,
       {
         commands: [{ key: "vent", name: "Vent", value: { type: "fixed", value: 1 } }],
@@ -176,14 +192,15 @@ describe("Symbol node", () => {
       },
       [factory],
     );
+    const [vent] = await createChannels(client, 1);
     const { container } = renderNode(
-      { spec: { type: "custom", key }, commands: [{ key: "vent", channel: 9 }] },
+      { spec: { type: "custom", key }, commands: [{ key: "vent", channel: vent }] },
       Wrapper,
     );
     const button = await vi.waitUntil(() => queryButton(container));
-    await vi.waitUntil(() => sinks.has(9));
+    await vi.waitUntil(() => sinks.has(vent));
     fireEvent.click(button);
-    await expect.poll(() => sinks.get(9)?.values).toEqual([1]);
+    await expect.poll(() => sinks.get(vent)?.values).toEqual([1]);
   });
 
   it("should acquire control of every command channel through one chip", async () => {
@@ -218,18 +235,22 @@ describe("Symbol node", () => {
       },
       telemFactories: [createChannelTelem().factory],
     });
+    const [a, b, vent] = await createChannels(client, 3);
     renderNode(
       {
         spec: { type: "custom", key },
         states: [
-          { key: "a", source: { type: "channel", command: 2 } },
-          { key: "b", source: { type: "channel", command: 4 } },
+          { key: "a", source: { type: "channel", command: a } },
+          { key: "b", source: { type: "channel", command: b } },
         ],
-        commands: [{ key: "vent", channel: 5 }],
+        commands: [{ key: "vent", channel: vent }],
       },
       Wrapper,
     );
-    const all = control.acquireChannelControl({ channels: [2, 4, 5], authority: 255 });
+    const all = control.acquireChannelControl({
+      channels: [a, b, vent],
+      authority: 255,
+    });
     await vi.waitFor(() => expect(chipSinks).toHaveBeenCalledWith(all));
     for (const [sink] of chipSinks.mock.calls) expect(sink).toEqual(all);
   });
@@ -464,9 +485,12 @@ describe("Symbol node", () => {
 
     it("should change no class of a part shape on a value update", async () => {
       const { sources, factory } = createChannelTelem();
+      const [level, command] = await createChannels(createTestClient(), 2);
       const { queryByRole, shape } = await renderParts(
         PART_CLICKS,
-        { states: [{ key: "level", source: { type: "channel", key: 5, command: 7 } }] },
+        {
+          states: [{ key: "level", source: { type: "channel", key: level, command } }],
+        },
         [factory],
       );
       const drawing = (await shape(".pluto-symbol__part--clickable")).closest("svg");
@@ -475,7 +499,7 @@ describe("Symbol node", () => {
       const changes: MutationRecord[] = [];
       const observer = new MutationObserver((records) => changes.push(...records));
       observer.observe(drawing, { subtree: true, attributeFilter: ["class"] });
-      act(() => sources.get(5)?.setValue(1));
+      act(() => sources.get(level)?.setValue(1));
       await vi.waitFor(() =>
         expect(queryByRole("img", { name: "Unknown" })).toBeNull(),
       );
@@ -504,24 +528,21 @@ describe("Symbol node", () => {
     });
   });
 
-  it.each(["filter", "light", "thruster"])(
-    "should stroke the built-in %s in the node color",
-    async (name) => {
-      const { container } = renderNode({
-        spec: { type: "builtin", name },
-        color: COLOR,
-      });
-      await vi.waitFor(() =>
-        expect(container.querySelector<SVGElement>("path, circle")?.style.stroke).toBe(
-          STROKED,
-        ),
-      );
-    },
-  );
+  it("should stroke the built-in nozzle in the node color", async () => {
+    const { container } = renderNode({
+      spec: { type: "builtin", name: "nozzle" },
+      color: COLOR,
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector<SVGElement>("path, circle")?.style.stroke).toBe(
+        STROKED,
+      ),
+    );
+  });
 
   it.each([
     ["t_junction", "path.pluto--solid"],
-    ["flowmeter_orifice", "text"],
+    ["filter", 'path[fill="var(--pluto-gray-l0)"]'],
   ])(
     "should not stroke a shape of %s with no stroke of its own in a colored node",
     async (name, selector) => {
@@ -536,18 +557,17 @@ describe("Symbol node", () => {
     },
   );
 
-  it("should keep the contrast detail lines of a running pump in a colored node", async () => {
+  it("should draw the rotor of a running pump in the theme's ink, not its node color", async () => {
     const { container } = renderNode({
       spec: { type: "builtin", name: "pump" },
       color: COLOR,
       states: [{ key: "active", source: { type: "local", value: 1 } }],
     });
+    // The light theme shows the white of a running rotor as black.
     await vi.waitFor(() => {
-      const details = container.querySelectorAll<SVGElement>(".pluto--detail");
-      expect(details.length).toBeGreaterThan(0);
-      details.forEach((el) =>
-        expect(el.style.stroke).not.toMatch(/^$|^rgb\(160, 194, 227\)$/),
-      );
+      const rotor = container.querySelectorAll<SVGElement>(".pluto-pump__rotor path");
+      expect(rotor.length).toBeGreaterThan(0);
+      rotor.forEach((el) => expect(el.style.stroke).toBe("rgb(0, 0, 0)"));
     });
   });
 
@@ -647,6 +667,32 @@ describe("Symbol node", () => {
       states: [{ key: "active", default: 1 }],
     });
     await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+  });
+
+  it.each(["valve", "normally_open_solenoid_valve"])(
+    "should draw a %s with no source and no default of its own hollow",
+    async (name) => {
+      const { container } = renderNode({
+        spec: { type: "builtin", name },
+        color: COLOR,
+        states: [{ key: "active" }],
+      });
+      await vi.waitFor(() =>
+        expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+      );
+      expect(container.querySelector(FILLED)).toBeNull();
+    },
+  );
+
+  it("should draw an unbound normally open valve at its node's default", async () => {
+    const { container } = renderNode({
+      spec: { type: "builtin", name: "normally_open_solenoid_valve" },
+      color: COLOR,
+      states: [{ key: "active", default: 0 }],
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector(`.pluto-valve__body${FILLED}`)).not.toBeNull(),
+    );
   });
 
   it("should fill a built-in symbol while its channel reads active", async () => {
@@ -888,6 +934,48 @@ describe("Symbol node", () => {
     expect(parse.mock.calls.length).toBe(parsed);
   });
 
+  it("should parse the markup of a valve in a frame once while its channel reads", async () => {
+    const now = TimeStamp.now();
+    const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
+    const [reading] = core.data;
+    const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
+    const { container } = renderNode(
+      {
+        spec: { type: "builtin", name: "solenoid_valve" },
+        color: COLOR,
+        states: [
+          {
+            key: "active",
+            source: { type: "channel", key: reading.key },
+            match: WITHIN,
+          },
+        ],
+      },
+      createCoreWrapper(core),
+    );
+    await act(
+      async () => await vi.waitFor(() => expect(core.streams(reading.key)).toBe(true)),
+    );
+    await vi.waitFor(() => expect(container.querySelector("path")).not.toBeNull());
+    const parsed = parse.mock.calls.length;
+    await act(async () => core.advance(TimeSpan.seconds(1)));
+    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    expect(parse.mock.calls.length).toBe(parsed);
+  });
+
+  it("should draw a thruster inside the box it had before it drew from code", async () => {
+    const { container } = renderNode({ spec: { type: "builtin", name: "thruster" } });
+    const frame = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".pluto-custom-drawing__frame"),
+    );
+    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-width")).toBe(
+      "64.8px",
+    );
+    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-height")).toBe(
+      "33.6px",
+    );
+  });
+
   it("should warn for a custom symbol whose markup does not parse", async () => {
     const { key, Wrapper } = await createCustomSymbol("<svg><rect></svg>");
     const { findByText } = renderNode({ spec: { type: "custom", key } }, Wrapper);
@@ -926,11 +1014,74 @@ describe("Symbol node", () => {
     await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
   });
 
+  it("should draw the preview of a valve with no source in its color, not muted", async () => {
+    const { container } = render(
+      <LocalWrapper>
+        <Node.REGISTRY.symbol.Preview
+          {...schematic.symbolNodeConfigZ.parse({
+            variant: "symbol",
+            spec: { type: "builtin", name: "solenoid_valve" },
+            color: COLOR,
+          })}
+        />
+      </LocalWrapper>,
+    );
+    await vi.waitFor(() =>
+      expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+    );
+    expect(container.querySelector(FILLED)).toBeNull();
+  });
+
   it.each([
     ["a built-in symbol that does not exist", { type: "builtin", name: "nope" }],
     ["a missing symbol", { type: "missing", key: "deleted" }],
   ] as const)("should warn for %s", async (_, spec) => {
     const { findByText } = renderNode({ spec });
     await findByText("Missing symbol");
+  });
+
+  describe("deleted channel", () => {
+    const client = createTestClient();
+
+    // The control chip is hidden, as it needs a schematic's controller.
+    const renderValve = async (state: channel.Key, command: channel.Key) => {
+      const Wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: REGISTRY,
+        telemFactories: [],
+      });
+      return renderNode(
+        {
+          spec: { type: "builtin", name: "valve" },
+          control: { hidden: true },
+          states: [{ key: "active", source: { type: "channel", key: state, command } }],
+        },
+        Wrapper,
+      );
+    };
+
+    it("should disable and badge a valve whose state channel was deleted", async () => {
+      const [state, command] = await createChannels(client, 2);
+      await client.channels.delete(state);
+      const { container, findByText } = await renderValve(state, command);
+      await findByText("Deleted channel");
+      expect(queryButton(container)?.disabled).toBe(true);
+    });
+
+    it("should disable and badge a valve whose command channel was deleted", async () => {
+      const [state, command] = await createChannels(client, 2);
+      await client.channels.delete(command);
+      const { container, findByText } = await renderValve(state, command);
+      await findByText("Deleted channel");
+      expect(queryButton(container)?.disabled).toBe(true);
+    });
+
+    it("should leave a valve whose channels exist enabled and unbadged", async () => {
+      const [state, command] = await createChannels(client, 2);
+      const { container, queryByText } = await renderValve(state, command);
+      const button = await vi.waitUntil(() => queryButton(container));
+      expect(queryByText("Deleted channel")).toBeNull();
+      expect(button.disabled).toBe(false);
+    });
   });
 });

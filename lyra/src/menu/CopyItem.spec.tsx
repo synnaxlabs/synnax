@@ -51,10 +51,10 @@ describe("CopyItem", () => {
     expect(c.getByRole("menuitem")).toBeTruthy();
   });
 
-  it("should copy text to the clipboard when clicked", async () => {
+  const clickCopy = async (text: Menu.CopyItemProps["text"]): Promise<void> => {
     const c = render(
       <Menu.Menu>
-        <Menu.CopyItem itemKey="copy" text="copied content">
+        <Menu.CopyItem itemKey="copy" text={text}>
           Copy
         </Menu.CopyItem>
       </Menu.Menu>,
@@ -62,37 +62,23 @@ describe("CopyItem", () => {
     await act(async () => {
       fireEvent.click(c.getByText("Copy"));
     });
+  };
+
+  it("should copy text to the clipboard when clicked", async () => {
+    await clickCopy("copied content");
     expect(writeText).toHaveBeenCalledWith("copied content");
   });
 
   it("should copy the result of a function", async () => {
     const getText = vi.fn(() => "dynamic content");
-    const c = render(
-      <Menu.Menu>
-        <Menu.CopyItem itemKey="copy" text={getText}>
-          Copy
-        </Menu.CopyItem>
-      </Menu.Menu>,
-    );
-    await act(async () => {
-      fireEvent.click(c.getByText("Copy"));
-    });
+    await clickCopy(getText);
     expect(getText).toHaveBeenCalled();
     expect(writeText).toHaveBeenCalledWith("dynamic content");
   });
 
   it("should copy the result of an async function", async () => {
     const getText = vi.fn(async () => "async content");
-    const c = render(
-      <Menu.Menu>
-        <Menu.CopyItem itemKey="copy" text={getText}>
-          Copy
-        </Menu.CopyItem>
-      </Menu.Menu>,
-    );
-    await act(async () => {
-      fireEvent.click(c.getByText("Copy"));
-    });
+    await clickCopy(getText);
     expect(getText).toHaveBeenCalled();
     expect(writeText).toHaveBeenCalledWith("async content");
   });
@@ -110,6 +96,22 @@ describe("CopyItem", () => {
       fireEvent.click(c.getByText("Copy Diagnostics"));
     });
     expect(onChange).toHaveBeenCalledWith("copyDiag");
+  });
+
+  it("should call its own onClick when clicked", async () => {
+    const onClick = vi.fn();
+    const c = render(
+      <Menu.Menu>
+        <Menu.CopyItem itemKey="copy" text="hello" onClick={onClick}>
+          Copy
+        </Menu.CopyItem>
+      </Menu.Menu>,
+    );
+    await act(async () => {
+      fireEvent.click(c.getByText("Copy"));
+    });
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(writeText).toHaveBeenCalledWith("hello");
   });
 
   it("should apply the menu-item class", () => {

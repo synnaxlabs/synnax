@@ -22,6 +22,10 @@ export const STANDARD_LIBRARY_NAV: Nav.PageNavNode = {
       name: "`math`",
     },
     {
+      href: "/reference/control/arc/standard-library/program",
+      name: "`program`",
+    },
+    {
       href: "/reference/control/arc/standard-library/ranges",
       name: "`ranges`",
     },

@@ -67,11 +67,17 @@ func (s *script) open(_ context.Context, fs xfs.FS) (crash.Engine, error) {
 	e := &scripted{fs: fs, script: s, image: s.began}
 	if !s.began {
 		s.began = true
-		return e, s.begin(fs)
+		if err := s.begin(fs); err != nil {
+			return nil, err
+		}
+		return e, nil
 	}
 	exists, err := fs.Exists("log")
-	if err != nil || !exists {
-		return e, err
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return e, nil
 	}
 	data, err := xfs.ReadFile(fs, "log")
 	if err != nil {
@@ -115,7 +121,7 @@ func (e *scripted) Recovered(context.Context) ([]crash.Record, error) {
 	return []crash.Record{*e.record}, nil
 }
 
-func (e *scripted) Close() error {
+func (e *scripted) Close(context.Context) error {
 	if e.image || e.end == nil {
 		return nil
 	}
@@ -146,7 +152,7 @@ func (w *wide) Recovered(
 	return w.records, nil
 }
 
-func (w *wide) Close() error { return w.f.Close() }
+func (w *wide) Close(context.Context) error { return w.f.Close() }
 
 // put writes data to the end of f and syncs f.
 func put(f xfs.File, data []byte) error {
@@ -281,11 +287,17 @@ var _ = Describe("Targets of lasting corruption", func() {
 			}
 			e := &wide{f: f}
 			if _, image := fs.(*fault.FS); !image {
-				return e, fs.SyncDir("")
+				if err = fs.SyncDir(""); err != nil {
+					return nil, errors.Combine(err, f.Close())
+				}
+				return e, nil
 			}
 			data, err := xfs.ReadFile(fs, "log")
-			if err != nil || len(data) == 0 {
-				return e, err
+			if err != nil {
+				return nil, errors.Combine(err, f.Close())
+			}
+			if len(data) == 0 {
+				return e, nil
 			}
 			zero := make([]byte, blockSize)
 			for block := range 3 {
@@ -495,7 +507,7 @@ func (l *headedLog) Recovered(context.Context) ([]crash.Record, error) {
 	return l.records, nil
 }
 
-func (l *headedLog) Close() error { return l.f.Close() }
+func (l *headedLog) Close(context.Context) error { return l.f.Close() }
 
 var _ = DescribeTable("Should bound a loss by the written range of the stale block",
 	func(ctx SpecContext, dropped bool, caught types.GomegaMatcher) {

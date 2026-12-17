@@ -14,12 +14,11 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { Pane } from "@/feature/schematic/symbol/edit/pane";
 import { useValues } from "@/feature/schematic/symbol/edit/useValues";
-import { CSS } from "@/platform/css";
 
 const path = Schematic.Symbol.formPath;
 
@@ -96,82 +95,95 @@ export const CommandInspector = ({
   // useValues lists no values for a number state, with no state, or while one loads.
   const listed = values.list.length > 0;
   return (
-    <Flex.Box y gap="medium" className={CSS.B("schematic-inspector")}>
-      <Text.Text level="h5">{command.name}</Text.Text>
-      <Divider.Divider x />
-      <Input.Item label="State">
-        <Select.Simple<string>
-          resourceName="state"
-          value={command.state ?? NONE}
-          onChange={handleStateChange}
-          allowNone={false}
-          triggerProps={{ "aria-label": "State" }}
-          footer={
-            !toggled && (
-              <>
-                <Divider.Divider x />
-                <Select.Item<string> itemKey={NONE} textValue="No state">
-                  <Icon.None />
-                  No state
-                </Select.Item>
-              </>
-            )
-          }
-        >
-          {(toggled ? states.filter((s) => s.key === command.state) : states).map(
-            (s) => (
-              <Select.Item<string> key={s.key} itemKey={s.key}>
-                {s.name}
-              </Select.Item>
-            ),
-          )}
-        </Select.Simple>
-      </Input.Item>
-      <Input.Item
-        label="Value"
-        status={sendsTaken ? "error" : undefined}
-        helpText={sendsTaken ? TAKEN : undefined}
-      >
-        <Select.Buttons<schematic.symbol.CommandValueType>
-          value={command.value.type}
-          onChange={(type: schematic.symbol.CommandValueType) =>
-            update({
-              value: type === "ask" ? { type } : { type, value: start(command.state) },
-            })
-          }
-        >
-          <Select.Item<schematic.symbol.CommandValueType> itemKey="fixed">
-            Fixed
-          </Select.Item>
-          <Select.Item<schematic.symbol.CommandValueType>
-            itemKey="ask"
-            disabled={command.state == null || toggled}
-            tooltip={
-              toggled ? TOGGLED : command.state == null ? ASK_NEEDS_STATE : undefined
-            }
-          >
-            Ask
-          </Select.Item>
-        </Select.Buttons>
-        {command.value.type === "fixed" &&
-          (listed ? (
-            <Select.Simple<number>
-              resourceName="value"
-              value={command.value.value}
-              onChange={handleValueChange}
+    <Pane.Pane>
+      <Pane.Header title={command.name} detail="A click sends its value to a channel" />
+      <Pane.Body>
+        <Form.Section title="Sends">
+          <Input.Item label="State">
+            <Select.Simple<string>
+              resourceName="state"
+              value={command.state ?? NONE}
+              onChange={handleStateChange}
               allowNone={false}
-              triggerProps={{ "aria-label": "Fixed value" }}
+              triggerProps={{ "aria-label": "State" }}
+              footer={
+                !toggled && (
+                  <>
+                    <Divider.Divider x />
+                    <Select.Item<string> itemKey={NONE} textValue="No state">
+                      <Icon.None />
+                      No state
+                    </Select.Item>
+                  </>
+                )
+              }
             >
-              {choices.map((v) => (
-                <Select.Item<number> key={v.value} itemKey={v.value}>
-                  {v.name}
-                </Select.Item>
-              ))}
+              {(toggled ? states.filter((s) => s.key === command.state) : states).map(
+                (s) => (
+                  <Select.Item<string> key={s.key} itemKey={s.key}>
+                    {s.name}
+                  </Select.Item>
+                ),
+              )}
             </Select.Simple>
-          ) : (
-            <Input.Numeric value={command.value.value} onChange={handleValueChange} />
-          ))}
-      </Input.Item>
-    </Flex.Box>
+          </Input.Item>
+          <Input.Item
+            label="Value"
+            status={sendsTaken ? "error" : undefined}
+            helpText={sendsTaken ? TAKEN : undefined}
+          >
+            <Flex.Box y gap="small">
+              <Select.Buttons<schematic.symbol.CommandValueType>
+                value={command.value.type}
+                onChange={(type: schematic.symbol.CommandValueType) =>
+                  update({
+                    value:
+                      type === "ask" ? { type } : { type, value: start(command.state) },
+                  })
+                }
+              >
+                <Select.Item<schematic.symbol.CommandValueType> itemKey="fixed">
+                  Fixed
+                </Select.Item>
+                <Select.Item<schematic.symbol.CommandValueType>
+                  itemKey="ask"
+                  disabled={command.state == null || toggled}
+                  tooltip={
+                    toggled
+                      ? TOGGLED
+                      : command.state == null
+                        ? ASK_NEEDS_STATE
+                        : undefined
+                  }
+                >
+                  Ask
+                </Select.Item>
+              </Select.Buttons>
+              {command.value.type === "fixed" &&
+                (listed ? (
+                  <Select.Simple<number>
+                    resourceName="value"
+                    value={command.value.value}
+                    onChange={handleValueChange}
+                    allowNone={false}
+                    triggerProps={{ "aria-label": "Fixed value" }}
+                  >
+                    {choices.map((v) => (
+                      <Select.Item<number> key={v.value} itemKey={v.value}>
+                        {v.name}
+                      </Select.Item>
+                    ))}
+                  </Select.Simple>
+                ) : (
+                  <Input.Numeric
+                    value={command.value.value}
+                    onChange={handleValueChange}
+                  />
+                ))}
+            </Flex.Box>
+          </Input.Item>
+        </Form.Section>
+      </Pane.Body>
+    </Pane.Pane>
   );
 };

@@ -45,20 +45,21 @@ class TestRunScripts:
     def test_should_forward_output_before_the_script_exits(self) -> None:
         assert run(SynnaxConnection()) == [
             f"{SCRIPT}: ca_cert=None",
-            f"{SCRIPT}: secure=False",
+            f"{SCRIPT}: insecure=True",
         ]
 
     def test_should_pass_secure_and_ca_cert(self) -> None:
         assert run(SynnaxConnection(secure=True, ca_cert="/certs/ca.crt")) == [
             f"{SCRIPT}: ca_cert=/certs/ca.crt",
-            f"{SCRIPT}: secure=True",
+            f"{SCRIPT}: insecure=False",
         ]
 
+    @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_CA_CERT", "SYNNAX_CA_CERT"])
     def test_should_not_inherit_the_ca_cert_of_the_parent(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, name: str
     ) -> None:
-        monkeypatch.setenv("SYNNAX_CA_CERT", "/parent/ca.crt")
+        monkeypatch.setenv(name, "/parent/ca.crt")
         assert run(SynnaxConnection()) == [
             f"{SCRIPT}: ca_cert=None",
-            f"{SCRIPT}: secure=False",
+            f"{SCRIPT}: insecure=True",
         ]

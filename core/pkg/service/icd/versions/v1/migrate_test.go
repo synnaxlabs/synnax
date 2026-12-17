@@ -12,6 +12,7 @@ package v1_test
 import (
 	"encoding/json/v2"
 	"io/fs"
+	"math"
 	"os"
 	"strings"
 	"uuid"
@@ -21,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
@@ -87,26 +89,45 @@ var jsonBase = v0.JSONBaseField{
 	Pointer: "/value",
 }
 
-var _ = Describe("Migration", func() {
+// migrate opens the v1 table on db, which runs the v0 to v1 migration through ins with
+// the interner of a real enumeration service.
+func migrate(
+	ctx SpecContext,
+	db *gorp.DB,
+	ins alamos.Instrumentation,
+) *enumeration.Service {
+	GinkgoHelper()
+	enums := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.ICD]{
+		DB: db,
+		Migrations: []gorp.Migration{v1.NewMigration(v1.MigrationConfig{
+			Intern: func(tx gorp.Tx) v1.Intern {
+				return enums.NewWriter(tx).NewInterner().Intern
+			},
+		})},
+		Instrumentation: ins,
+	}))
+	return enums
+}
+
+var _ = Describe("NewMigration", func() {
 	It("Should lift each stored ICD", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 		field := v0Binary(payload.KindUnsigned)
 		old := v0.ICD{
 			Key:      uuid.New(),
 			Name:     "engine",
 			Messages: []v0.Message{binaryMessage(field)},
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
-			DB: db, Migrations: []gorp.Migration{v1.Migration},
-		}))
+		migrate(ctx, db, alamos.Instrumentation{})
 		var got v1.ICD
-		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v1.ICD{
 			Key:  old.Key,
 			Name: "engine",
@@ -123,12 +144,48 @@ var _ = Describe("Migration", func() {
 		}))
 	})
 
+	It("Should lift the value of a stored field identifier", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
+		field := v0Binary(payload.KindInteger)
+		m := binaryMessage(field)
+		m.Payload.Variant = v0.BinaryPayload{
+			Length: new(uint16(4)),
+			Identifier: &v0.Identifier{Variant: v0.FieldIdentifier{
+				Field: field.Key,
+				Value: -3,
+			}},
+			Fields: []v0.BinaryField{field},
+		}
+		old := v0.ICD{Key: uuid.New(), Name: "engine", Messages: []v0.Message{m}}
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
+			To(Succeed())
+		migrate(ctx, db, alamos.Instrumentation{})
+		var got v1.ICD
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
+		Expect(got.Messages[0].Payload).To(Equal(v1.Payload{
+			Variant: v1.BinaryPayload{
+				Length: new(uint16(4)),
+				Identifier: &v1.Identifier{Variant: v1.FieldIdentifier{
+					Field: field.Key,
+					Value: v1.RawValue{Variant: v1.IntegerRawValue{Value: -3}},
+				}},
+				Fields: []v1.BinaryField{{Variant: v1.IntegerBinaryField{
+					BinaryBaseField: v1BinaryBase(field),
+				}}},
+			},
+		}))
+	})
+
 	DescribeTable(
 		"Should lift a stored binary field that is not a number to unsigned and log it",
 		func(ctx SpecContext, kind payload.Kind, bitLength uint8) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 			field := v0Binary(kind)
 			field.BitLength = bitLength
 			old := v0.ICD{
@@ -136,21 +193,17 @@ var _ = Describe("Migration", func() {
 				Name:     "engine",
 				Messages: []v0.Message{binaryMessage(field)},
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 				To(Succeed())
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
 			}))
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
-				DB:              db,
-				Migrations:      []gorp.Migration{v1.Migration},
-				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
-			}))
+			migrate(ctx, db, alamos.New("test", alamos.WithLogger(logger)))
 			var got v1.ICD
-			Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-				Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+				Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Messages[0].Payload).To(Equal(v1.Payload{
 				Variant: v1.BinaryPayload{
 					Length: new(uint16(4)),
@@ -197,7 +250,7 @@ var _ = Describe("MigrateICD", func() {
 			}
 			Expect(json.Unmarshal(MustSucceed(fs.ReadFile(v0Fixtures, path)), &f)).
 				To(Succeed())
-			Expect(icd.Check(MustSucceed(v1.MigrateICD(ctx, f.ICD)))).To(BeEmpty())
+			Expect(icd.Check(MustSucceed(v1.MigrateICD(ctx, f.ICD)), nil)).To(BeEmpty())
 		},
 		v0FixtureEntries(),
 	)
@@ -262,6 +315,41 @@ var _ = Describe("MigrateMessage", func() {
 			Variant: v1.UnsignedBinaryField{},
 		}),
 	)
+})
+
+var _ = Describe("MigrateIdentifier", func() {
+	DescribeTable(
+		"Should make the value of a field identifier the same signed integer",
+		func(ctx SpecContext, value int32) {
+			field := uuid.New()
+			old := v0.Identifier{
+				Variant: v0.FieldIdentifier{Field: field, Value: value},
+			}
+			Expect(MustSucceed(v1.MigrateIdentifier(ctx, old))).To(Equal(v1.Identifier{
+				Variant: v1.FieldIdentifier{
+					Field: field,
+					Value: v1.RawValue{
+						Variant: v1.IntegerRawValue{Value: payload.Integer(value)},
+					},
+				},
+			}))
+		},
+		Entry("the lowest int32", int32(math.MinInt32)),
+		Entry("zero", int32(0)),
+		Entry("the highest int32", int32(math.MaxInt32)),
+	)
+
+	It("Should keep each part of a CAN identifier", func(ctx SpecContext) {
+		can := v0.CANIdentifier{
+			ID:              0x18FEF100,
+			Extended:        true,
+			Fd:              true,
+			BitrateSwitched: true,
+			Mask:            new(uint32(0x1FFFFF00)),
+		}
+		Expect(MustSucceed(v1.MigrateIdentifier(ctx, v0.Identifier{Variant: can}))).
+			To(Equal(v1.Identifier{Variant: v1.CANIdentifier(can)}))
+	})
 })
 
 var _ = Describe("MigrateTextField", func() {
@@ -333,12 +421,40 @@ var _ = Describe("MigrateJSONField", func() {
 			v1.JSONField{Variant: v1.JSONJSONField{JSONBaseField: jsonBase}},
 		),
 		Entry("uuid",
-			v0.JSONField{Variant: v0.UuidJSONField{JSONBaseField: jsonBase}},
-			v1.JSONField{Variant: v1.UuidJSONField{JSONBaseField: jsonBase}},
+			v0.JSONField{Variant: v0.UUIDJSONField{JSONBaseField: jsonBase}},
+			v1.JSONField{Variant: v1.UUIDJSONField{JSONBaseField: jsonBase}},
 		),
 		Entry("bytes",
 			v0.JSONField{Variant: v0.BytesJSONField{JSONBaseField: jsonBase}},
 			v1.JSONField{Variant: v1.BytesJSONField{JSONBaseField: jsonBase}},
 		),
+	)
+})
+
+var _ = Describe("MigrateReadMessage", func() {
+	It(
+		"Should keep each part and drop an empty binding data type",
+		func(ctx SpecContext) {
+			index := uuid.New()
+			old := v0.ReadMessage{
+				Message: uuid.New(),
+				Index:   &index,
+				Bindings: []v0.ReadBinding{
+					{Field: index, Channel: 3},
+					{
+						Field:    uuid.New(),
+						Channel:  4,
+						DataType: telem.Int32T,
+					},
+				},
+			}
+			m := MustSucceed(v1.MigrateReadMessage(ctx, old))
+			Expect(m.Message).To(Equal(old.Message))
+			Expect(m.Index).To(Equal(old.Index))
+			Expect(m.Bindings).To(Equal([]v1.ReadBinding{
+				{Field: index, Channel: 3},
+				{Field: old.Bindings[1].Field, Channel: 4, DataType: new(telem.Int32T)},
+			}))
+		},
 	)
 })

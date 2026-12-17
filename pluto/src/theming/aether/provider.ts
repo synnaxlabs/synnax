@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";
@@ -28,6 +28,8 @@ export const fontSpecZ = z.object({
   url: z.string(),
   /** If true, the face draws digits at one width. */
   tabular: z.boolean().default(false),
+  /** Pins a variable font to one weight, as if it were that static weight. */
+  weight: z.number().optional(),
 });
 export interface FontSpec extends z.input<typeof fontSpecZ> {}
 
@@ -42,8 +44,11 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   override schema = Provider.z;
 
   override afterUpdate(ctx: aether.Context): void {
-    const v = ctx.getOptional<theme.Theme>(CONTEXT_KEY);
-    if (v != null && this.state.theme.key === this.prevState.theme.key) return;
+    if (
+      ctx.wasSetPreviously(CONTEXT_KEY) &&
+      this.state.theme.key === this.prevState.theme.key
+    )
+      return;
     ctx.set(CONTEXT_KEY, this.state.theme);
     const runAsync = status.useErrorHandler(ctx);
     runAsync(async () => {
@@ -57,8 +62,9 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     if (typeof FontFace === "undefined" || this.state.fontURLs.length === 0) return;
     const fonts = fontSet();
     await Promise.all(
-      this.state.fontURLs.map(async ({ name, url, tabular }) => {
-        const descriptors = tabular ? TABULAR_DESCRIPTORS : DESCRIPTORS;
+      this.state.fontURLs.map(async ({ name, url, tabular, weight }) => {
+        let descriptors = tabular ? TABULAR_DESCRIPTORS : DESCRIPTORS;
+        if (weight != null) descriptors = { ...descriptors, weight: weight.toString() };
         const face = new FontFace(name, `url(${url})`, descriptors);
         try {
           await face.load();

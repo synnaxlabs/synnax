@@ -19,7 +19,8 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/api/arc/pb";
 
 // OrderField is a field that arcs can be sorted by.
 enum OrderField {
-  ORDER_FIELD_NAME = 0;
+  ORDER_FIELD_UNSPECIFIED = 0;
+  ORDER_FIELD_NAME = 1;
 }
 
 // Cursor is a position in an order of arcs: the sort value and the key of a arc.
@@ -32,7 +33,7 @@ message Cursor {
 
 // Order is a sort of arcs.
 message Order {
-  // field is the field to sort by. Records with equal values sort by key.
+  // field is the field to sort by. Records with equal values sort in storage order.
   OrderField field = 1;
   // descending sorts from the greatest value to the least.
   bool descending = 2;
@@ -44,7 +45,7 @@ message RetrieveRequest {
   optional .service.arc.pb.Where where = 1;
   // search_term keeps the arcs that match the term, closest match first.
   string search_term = 2;
-  // order sorts the arcs. An absent order sorts them by key.
+  // order sorts the arcs. An absent order returns them in no set order.
   optional Order order = 3;
   // after starts the arcs strictly past this position in their order.
   optional Cursor after = 4;
@@ -62,4 +63,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // arcs are the arcs the request selects.
   repeated .service.arc.pb.Arc arcs = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

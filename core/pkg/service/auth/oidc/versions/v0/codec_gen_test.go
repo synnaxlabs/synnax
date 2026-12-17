@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -39,14 +40,20 @@ var _ = Describe("Codec", func() {
 				User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 				Issuer:  "test_3",
 				Account: "test_4",
+				Label:   "test_5",
 			}),
 			Entry("zero values", v0.Link{
 				Key:     uuid.Nil(),
 				User:    uuid.Nil(),
 				Issuer:  "",
 				Account: "",
+				Label:   "",
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Link]()).To(Equal("Link"))
+			Expect(types.Name[*v0.Link]()).To(Equal("Link"))
+		})
 	})
 })
 
@@ -56,6 +63,7 @@ func BenchmarkEncodeDecodeLink(b *testing.B) {
 		User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 		Issuer:  "test_3",
 		Account: "test_4",
+		Label:   "test_5",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -79,6 +87,7 @@ func FuzzDecodeLink(f *testing.F) {
 			User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 			Issuer:  "test_3",
 			Account: "test_4",
+			Label:   "test_5",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -92,6 +101,7 @@ func FuzzDecodeLink(f *testing.F) {
 			User:    uuid.Nil(),
 			Issuer:  "",
 			Account: "",
+			Label:   "",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

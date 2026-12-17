@@ -21,11 +21,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -64,6 +68,25 @@ var _ = Describe("Writer", func() {
 		return idxCh, dataCh
 	}
 
+	// openStreamer streams keys until the spec ends and returns its responses after the
+	// open acknowledgement.
+	openStreamer := func(
+		ctx SpecContext,
+		keys channel.Keys,
+	) confluence.Outlet[framer.StreamerResponse] {
+		GinkgoHelper()
+		streamer := MustSucceed(mockNode.Framer.NewStreamer(framer.StreamerConfig{
+			Keys:        keys,
+			SendOpenAck: new(true),
+		}))
+		_, out := confluencetestutil.Attach(streamer, 10)
+		sCtx, cancel := signal.WithCancel(ctx)
+		DeferCleanup(cancel)
+		streamer.Flow(sCtx)
+		Eventually(out.Outlet()).Should(Receive())
+		return out
+	}
+
 	createVirtual := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
@@ -94,11 +117,13 @@ var _ = Describe("Writer", func() {
 			series[i] = telem.NewSeriesSecondsTSV(1, 30)
 		}
 		live := MustSucceed(writerSvc.Open(ctx, writer.Config{
-			Keys:  keys[:1],
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			ControlSubject: control.Subject{Key: "live", Name: "Live"},
+			Keys:           keys[:1],
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
 		}))
 		fill := MustSucceed(writerSvc.Open(ctx, writer.Config{
+			ControlSubject:   testSubject,
 			Keys:             keys,
 			Start:            1 * telem.SecondTS,
 			Mode:             writer.ModePersistOnly,
@@ -109,6 +134,7 @@ var _ = Describe("Writer", func() {
 		Expect(fill.Commit()).Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("cannot write to time range")),
+			MatchError(ContainSubstring("because writer [Live]<live> holds it")),
 		))
 		Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 		Expect(live.Close()).To(Succeed())
@@ -119,6 +145,7 @@ var _ = Describe("Writer", func() {
 			idxCh, dataCh := createIndexed(ctx, telem.Float64T)
 			keys := channel.Keys{idxCh.Key(), dataCh.Key()}
 			cfg := writer.Config{
+				ControlSubject:    testSubject,
 				Keys:              keys,
 				Start:             telem.SecondTS,
 				Authorities:       []control.Authority{control.AuthorityAbsolute},
@@ -165,7 +192,7 @@ var _ = Describe("Writer", func() {
 			})).To(Succeed())
 			keys := channel.Keys{ch.Key()}
 			w := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				ControlSubject:   control.Subject{Key: "low"},
+				ControlSubject:   control.Subject{Key: "low", Name: "low"},
 				Keys:             keys,
 				Start:            10 * telem.SecondTS,
 				Authorities:      []control.Authority{1},
@@ -177,7 +204,7 @@ var _ = Describe("Writer", func() {
 				telem.NewSeriesSecondsTSV(10),
 			))).To(BeTrue())
 			holder := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				ControlSubject: control.Subject{Key: "high"},
+				ControlSubject: control.Subject{Key: "high", Name: "high"},
 				Keys:           keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{control.AuthorityAbsolute},
@@ -215,6 +242,7 @@ var _ = Describe("Writer", func() {
 			"Should return an error when opening with a nonexistent channel",
 			func(ctx SpecContext) {
 				Expect(writerSvc.Open(ctx, writer.Config{
+					ControlSubject: testSubject,
 					Keys: channel.Keys{
 						distchannel.NewKey(mockNode.Identity.HostKey, 9999),
 					},
@@ -226,6 +254,7 @@ var _ = Describe("Writer", func() {
 			"Should return an error when opening a stream with a nonexistent channel",
 			func(ctx SpecContext) {
 				Expect(writerSvc.NewStream(ctx, writer.Config{
+					ControlSubject: testSubject,
 					Keys: channel.Keys{
 						distchannel.NewKey(mockNode.Identity.HostKey, 9999),
 					},
@@ -237,7 +266,10 @@ var _ = Describe("Writer", func() {
 			"Should return an error when opening with a nonexistent free channel",
 			func(ctx SpecContext) {
 				Expect(writerSvc.Open(ctx, writer.Config{
-					Keys:  channel.Keys{distchannel.NewKey(node.KeyFree, 9999)},
+					ControlSubject: testSubject,
+					Keys: channel.Keys{
+						distchannel.NewKey(node.KeyFree, 9999),
+					},
 					Start: telem.SecondTS,
 				})).Error().To(MatchError(query.ErrNotFound))
 			},
@@ -247,6 +279,7 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				ch := createVirtual(ctx)
 				Expect(writerSvc.NewStream(ctx, writer.Config{
+					ControlSubject: testSubject,
 					Keys: channel.Keys{
 						ch.Key(),
 						distchannel.NewKey(node.KeyFree, 9999),
@@ -267,8 +300,9 @@ var _ = Describe("Writer", func() {
 				Reserved: func(k channel.Key) bool { return k == ch.Key() },
 			}))
 			Expect(svc.NewStream(ctx, writer.Config{
-				Keys:  channel.Keys{ch.Key()},
-				Start: telem.SecondTS,
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{ch.Key()},
+				Start:          telem.SecondTS,
 			})).Error().To(MatchError(fmt.Sprintf(
 				"channel %d holds changes that only the Core writes: validation error",
 				ch.Key(),
@@ -282,9 +316,10 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				ch, other := createVirtual(ctx), createVirtual(ctx)
 				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
-					Keys:  channel.Keys{ch.Key()},
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{ch.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
 				}))
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{ch.Key(), other.Key()},
@@ -294,7 +329,10 @@ var _ = Describe("Writer", func() {
 					},
 				))).Error().To(And(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("invalid key")),
+					MatchError(fmt.Sprintf(
+						"channel <%d>: not opened by the writer: validation error",
+						other.Key(),
+					)),
 				))
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
@@ -302,12 +340,13 @@ var _ = Describe("Writer", func() {
 		It("Should reject an out-of-bounds command", func(ctx SpecContext) {
 			ch := createVirtual(ctx)
 			s := MustSucceed(writerSvc.NewStream(ctx, writer.Config{
-				Keys:  channel.Keys{ch.Key()},
-				Start: 10 * telem.SecondTS,
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{ch.Key()},
+				Start:          10 * telem.SecondTS,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(
 				sCtx,
 				confluence.CloseOutputInletsOnExit(),
@@ -316,6 +355,206 @@ var _ = Describe("Writer", func() {
 			inlet.Inlet() <- writer.Request{Command: writer.CommandEndDomain + 1}
 			Eventually(outlet.Outlet()).Should(BeClosed())
 			Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("The clock of a written channel", func() {
+		// open opens a node, on the pointer log when pointerLog is true, an index and a
+		// data channel on it, and a writer of the data channel alone. The config of the
+		// writer names the index as a clock when named is true.
+		open := func(
+			ctx SpecContext,
+			pointerLog, named bool,
+		) (testutil.Node, channel.Channel, channel.Channel, *writer.Writer) {
+			GinkgoHelper()
+			n, channels, writers := openServices(ctx, pointerLog)
+			idx := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &idx)
+			})).To(Succeed())
+			data := channel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				LocalIndex: idx.LocalKey,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &data)
+			})).To(Succeed())
+			var clocks channel.Keys
+			if named {
+				clocks = channel.Keys{idx.Key()}
+			}
+			w := MustSucceed(writers.Open(ctx, writer.Config{
+				ControlSubject:   testSubject,
+				Keys:             channel.Keys{data.Key()},
+				Clocks:           clocks,
+				Start:            10 * telem.SecondTS,
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			}))
+			return n, idx, data, w
+		}
+		stamped := func(idx, data channel.Channel) frame.Frame {
+			return frame.NewMulti(
+				[]channel.Key{idx.Key(), data.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			)
+		}
+		It("Should write the clock of a written channel on the pointer log",
+			func(ctx SpecContext) {
+				n, idx, data, w := open(ctx, true, true)
+				Expect(w.Write(stamped(idx, data))).To(BeTrue())
+				MustCommit(w)
+				Expect(w.Close()).To(Succeed())
+				stored := MustSucceed(n.Storage.TS.Read(
+					ctx,
+					telem.TimeRangeMax,
+					cesium.ChannelKey(idx.Key()),
+				))
+				Expect(stored.Get(cesium.ChannelKey(idx.Key())).Data()).
+					To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
+			},
+		)
+		It("Should refuse a series of the clock of the wrong data type on the "+
+			"pointer log", func(ctx SpecContext) {
+			_, idx, data, w := open(ctx, true, true)
+			Expect(w.Write(frame.NewMulti(
+				[]channel.Key{idx.Key(), data.Key()},
+				[]telem.Series{telem.NewSeriesV(10.0), telem.NewSeriesV[int64](1)},
+			))).Error().To(MatchError(fmt.Sprintf(
+				"channel <%d>: expected data type timestamp, got float64: "+
+					"validation error",
+				idx.Key(),
+			)))
+			Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		})
+		It("Should refuse the clock of a written channel on the old layout",
+			func(ctx SpecContext) {
+				_, idx, data, w := open(ctx, false, true)
+				Expect(w.Write(stamped(idx, data))).Error().To(MatchError(fmt.Sprintf(
+					"channel <%d>: not opened by the writer: validation error",
+					idx.Key(),
+				)))
+				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			},
+		)
+		It("Should end the domain of the clock of a written channel before the "+
+			"writer takes the clock on the pointer log", func(ctx SpecContext) {
+			n, idx, data, w := open(ctx, true, true)
+			Expect(w.EndDomain(channel.Keys{idx.Key()})).To(BeTrue())
+			Expect(w.Write(stamped(idx, data))).To(BeTrue())
+			MustCommit(w)
+			Expect(w.Close()).To(Succeed())
+			stored := MustSucceed(n.Storage.TS.Read(
+				ctx,
+				telem.TimeRangeMax,
+				cesium.ChannelKey(idx.Key()),
+			))
+			Expect(stored.Get(cesium.ChannelKey(idx.Key())).Data()).
+				To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
+		})
+		DescribeTable("Should refuse the index of a virtual channel of the writer on "+
+			"the pointer log",
+			func(
+				ctx SpecContext,
+				call func(w *writer.Writer, idx, data channel.Channel) (bool, error),
+			) {
+				n, channels, writers := openServices(ctx, true)
+				idx := channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				}
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Create(ctx, &idx)
+				})).To(Succeed())
+				data := channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.Int64T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+					LocalIndex:  idx.LocalKey,
+				}
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Create(ctx, &data)
+				})).To(Succeed())
+				w := MustSucceed(writers.Open(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{data.Key()},
+					Clocks:         channel.Keys{idx.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				}))
+				Expect(call(w, idx, data)).Error().To(MatchError(fmt.Sprintf(
+					"channel <%d>: not opened by the writer: validation error",
+					idx.Key(),
+				)))
+				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			},
+			Entry("in a write", func(w *writer.Writer, idx, data channel.Channel) (
+				bool,
+				error,
+			) {
+				return w.Write(stamped(idx, data))
+			}),
+			Entry("in an end of its domain", func(
+				w *writer.Writer,
+				idx, _ channel.Channel,
+			) (bool, error) {
+				return w.EndDomain(channel.Keys{idx.Key()})
+			}),
+		)
+		DescribeTable(
+			"Should stop a writer at the clock of a written channel that its "+
+				"config does not name on the pointer log",
+			func(
+				ctx SpecContext,
+				call func(w *writer.Writer, idx, data channel.Channel) (bool, error),
+			) {
+				_, idx, data, w := open(ctx, true, false)
+				Expect(call(w, idx, data)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(fmt.Sprintf(
+						"channel <%d>: writer may not write the index: %s",
+						idx.Key(),
+						access.ErrDenied,
+					)),
+				))
+				Expect(w.Close()).To(MatchError(access.ErrDenied))
+			},
+			Entry("in a write", func(w *writer.Writer, idx, data channel.Channel) (
+				bool,
+				error,
+			) {
+				return w.Write(stamped(idx, data))
+			}),
+			Entry("in an end of its domain", func(
+				w *writer.Writer,
+				idx, _ channel.Channel,
+			) (bool, error) {
+				return w.EndDomain(channel.Keys{idx.Key()})
+			}),
+		)
+		It("Should refuse an end of the domain of the clock of a written channel on "+
+			"the old layout", func(ctx SpecContext) {
+			_, idx, _, w := open(ctx, false, true)
+			Expect(
+				w.EndDomain(channel.Keys{idx.Key()}),
+			).Error().
+				To(MatchError(fmt.Sprintf(
+					"channel <%d>: not opened by the writer: validation error",
+					idx.Key(),
+				)))
+			Expect(w.Close()).To(MatchError(validate.ErrValidation))
 		})
 	})
 
@@ -335,9 +574,10 @@ var _ = Describe("Writer", func() {
 		openWriter := func(ctx SpecContext, keys channel.Keys) *writer.Writer {
 			GinkgoHelper()
 			return MustSucceed(writerSvc.Open(ctx, writer.Config{
-				Keys:  keys,
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				ControlSubject: testSubject,
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
 			}))
 		}
 		It("Should free the time between two domains", func(ctx SpecContext) {
@@ -350,10 +590,11 @@ var _ = Describe("Writer", func() {
 			Expect(w.Write(frameAt(keys, 20, 21))).To(BeTrue())
 			MustCommit(w)
 			fill := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				Keys:  keys,
-				Start: 12 * telem.SecondTS,
-				Mode:  cesium.WriterModePersistOnly,
-				Sync:  new(true),
+				ControlSubject: testSubject,
+				Keys:           keys,
+				Start:          12 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+				Sync:           new(true),
 			}))
 			Expect(fill.Write(frameAt(keys, 12, 13))).To(BeTrue())
 			MustCommit(fill)
@@ -376,9 +617,10 @@ var _ = Describe("Writer", func() {
 			keys := channel.Keys{idx.Key(), data.Key()}
 			live := openWriter(ctx, keys)
 			fill := MustSucceed(writerSvc.Open(ctx, writer.Config{
+				ControlSubject:   testSubject,
 				Keys:             keys,
 				Start:            1 * telem.SecondTS,
-				Mode:             cesium.WriterModePersistOnly,
+				Mode:             writer.ModePersistOnly,
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
 			}))
@@ -386,6 +628,7 @@ var _ = Describe("Writer", func() {
 			Expect(fill.EndDomain(channel.Keys{idx.Key()})).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("cannot write to time range")),
+				MatchError(ContainSubstring("because writer ")),
 			))
 			Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 			Expect(live.Close()).To(Succeed())
@@ -395,14 +638,14 @@ var _ = Describe("Writer", func() {
 			func(
 				ctx SpecContext,
 				indexes func(data, other channel.Channel) channel.Keys,
-				message string,
+				message func(data, other channel.Channel) string,
 			) {
 				idx, data := createIndexed(ctx, telem.Int64T)
 				other, _ := createIndexed(ctx, telem.Int64T)
 				w := openWriter(ctx, channel.Keys{idx.Key(), data.Key()})
 				Expect(w.EndDomain(indexes(data, other))).Error().To(And(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
+					MatchError(ContainSubstring(message(data, other))),
 				))
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
@@ -411,31 +654,67 @@ var _ = Describe("Writer", func() {
 				func(data, _ channel.Channel) channel.Keys {
 					return channel.Keys{data.Key()}
 				},
-				"is not an index",
+				func(data, _ channel.Channel) string {
+					return fmt.Sprintf(
+						"channel <%d>: not an index: validation error",
+						data.Key(),
+					)
+				},
 			),
 			Entry(
 				"a key the writer was not opened with",
 				func(_, other channel.Channel) channel.Keys {
 					return channel.Keys{other.Key()}
 				},
-				"invalid key",
+				func(_, other channel.Channel) string {
+					return fmt.Sprintf(
+						"channel <%d>: not opened by the writer: validation error",
+						other.Key(),
+					)
+				},
 			),
 			Entry(
 				"no keys",
 				func(_, _ channel.Channel) channel.Keys { return nil },
-				"no indexes",
+				func(_, _ channel.Channel) string { return "no indexes" },
 			),
 		)
 	})
 
 	Describe("Series Validation", func() {
+		It("Should name the channel of a series with the wrong data type by its key",
+			func(ctx SpecContext) {
+				idxCh, dataCh := createIndexed(ctx, telem.Int64T)
+				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{idxCh.Key(), dataCh.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				}))
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{idxCh.Key(), dataCh.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10),
+						telem.NewSeriesV(1.0),
+					},
+				))).Error().To(MatchError(fmt.Sprintf(
+					"channel <%d>: expected data type int64, got float64: "+
+						"validation error",
+					dataCh.Key(),
+				)))
+				Expect(MustBeOk(errors.AsType[distchannel.Error](w.Close())).Key).
+					To(Equal(dataCh.Key()))
+			},
+		)
+
 		DescribeTable("Should reject series that are invalid for their channel",
 			func(ctx SpecContext, dataType telem.DataType, series telem.Series) {
 				idxCh, dataCh := createIndexed(ctx, dataType)
 				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
-					Keys:  channel.Keys{idxCh.Key(), dataCh.Key()},
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{idxCh.Key(), dataCh.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
 				}))
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{idxCh.Key(), dataCh.Key()},
@@ -477,9 +756,10 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				idxCh, dataCh := createIndexed(ctx, telem.Int64T)
 				w := MustOpen(writerSvc.Open(ctx, writer.Config{
-					Keys:  channel.Keys{idxCh.Key(), dataCh.Key()},
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{idxCh.Key(), dataCh.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
 				}))
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{idxCh.Key(), dataCh.Key()},
@@ -494,6 +774,59 @@ var _ = Describe("Writer", func() {
 			},
 		)
 	})
+
+	It("Should set the clock of each written series to its channel's index", func(
+		ctx SpecContext,
+	) {
+		idxCh, dataCh := createIndexed(ctx, telem.Float32T)
+		virtualCh := createVirtual(ctx)
+		keys := channel.Keys{idxCh.Key(), dataCh.Key(), virtualCh.Key()}
+		out := openStreamer(ctx, keys)
+		var res framer.StreamerResponse
+		w := MustOpen(writerSvc.Open(ctx, writer.Config{
+			ControlSubject: testSubject,
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+		}))
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11),
+			telem.NewSeriesV[float32](1, 2),
+			telem.NewSeriesV[int64](3, 4),
+		}))).To(BeTrue())
+		// The session relays the stored channels and the leased virtual channel in one
+		// frame.
+		Eventually(out.Outlet()).Should(Receive(&res))
+		written := res.Frame
+		Expect(written.Count()).To(Equal(len(keys)))
+		clock := uint32(idxCh.Key())
+		Expect(written.Get(idxCh.Key()).Series[0].Clock).To(Equal(clock))
+		Expect(written.Get(dataCh.Key()).Series[0].Clock).To(Equal(clock))
+		Expect(written.Get(virtualCh.Key()).Series[0].Clock).To(BeZero())
+	})
+
+	It("Should replace a clock that a written series brings with its channel's index",
+		func(ctx SpecContext) {
+			idxCh, dataCh := createIndexed(ctx, telem.Float32T)
+			keys := channel.Keys{idxCh.Key(), dataCh.Key()}
+			out := openStreamer(ctx, keys)
+			var res framer.StreamerResponse
+			w := MustOpen(writerSvc.Open(ctx, writer.Config{
+				ControlSubject: testSubject,
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+			}))
+			stamps := telem.NewSeriesSecondsTSV(10, 11)
+			stamps.Clock = 999
+			values := telem.NewSeriesV[float32](1, 2)
+			values.Clock = 999
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{stamps, values}))).
+				To(BeTrue())
+			Eventually(out.Outlet()).Should(Receive(&res))
+			clock := uint32(idxCh.Key())
+			Expect(res.Frame.Get(idxCh.Key()).Series[0].Clock).To(Equal(clock))
+			Expect(res.Frame.Get(dataCh.Key()).Series[0].Clock).To(Equal(clock))
+		},
+	)
 
 	Describe("Free Channel Writes", func() {
 		It(
@@ -521,23 +854,14 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 				keys := channel.Keys{idxCh.Key(), dataCh.Key()}
 
-				streamer := MustSucceed(
-					mockNode.Framer.NewStreamer(framer.StreamerConfig{
-						Keys:        keys,
-						SendOpenAck: new(true),
-					}),
-				)
-				_, out := confluence.Attach(streamer, 10)
-				sCtx, cancel := signal.WithCancel(ctx)
-				defer cancel()
-				streamer.Flow(sCtx)
+				out := openStreamer(ctx, keys)
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
 
 				w := MustOpen(writerSvc.Open(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					ControlSubject: testSubject,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
 				}))
 				data := telem.NewSeriesV[float32](1, 2)
 				idx := telem.NewSeriesSecondsTSV(10, 11)

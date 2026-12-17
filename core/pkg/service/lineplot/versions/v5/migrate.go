@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds the frozen version 5 format of a line plot. Migrations read it to
+// upgrade stored and imported line plots.
 package v5
 
 import (
 	"context"
+	"encoding/json/v2"
 	"math"
 
 	"github.com/samber/lo"
@@ -31,12 +34,16 @@ import (
 // dropped; they live on the Console slice and never reach the server. v0 is the last
 // snapshot in which LinePlot.Data is untyped; future migrations transform one typed
 // snapshot into another and never need this blob handling.
-func MigrateLinePlot(ctx context.Context, old v0.LinePlot) (LinePlot, error) {
+func MigrateLinePlot(
+	ctx context.Context,
+	old v0.LinePlot,
+	opts ...json.Options,
+) (LinePlot, error) {
 	out, err := autoMigrateLinePlot(ctx, old)
 	if err != nil {
 		return LinePlot{}, err
 	}
-	d, err := legacy.MigrateData(old.Data)
+	d, err := legacy.MigrateData(old.Data, opts...)
 	if err != nil {
 		return LinePlot{}, err
 	}
@@ -158,4 +165,9 @@ func migrateRules(in []legacy.Rule) []Rule {
 }
 
 // Migration lifts stored line plots from the v0 blob layout to the typed v5 shape.
-var Migration = migrate.NewEntry("v55_lift_typed_lineplot", MigrateLinePlot)
+var Migration = migrate.NewEntry(
+	"v55_lift_typed_lineplot",
+	func(ctx context.Context, old v0.LinePlot) (LinePlot, error) {
+		return MigrateLinePlot(ctx, old)
+	},
+)

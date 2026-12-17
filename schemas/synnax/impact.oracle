@@ -1,0 +1,112 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/resource"
+
+@go output "core/pkg/service/impact"
+@py output "client/py/synnax/impact"
+@ts output "client/ts/src/impact"
+
+Effect enum {
+    restrict    = "restrict"
+    cascade     = "cascade"
+    detach      = "detach"
+    rename      = "rename"
+    cancel      = "cancel"
+    delete      = "delete"
+    drop        = "drop"
+    retarget    = "retarget"
+    keep        = "keep"
+    update_text = "update_text"
+
+    @doc value """
+        is what a change does to a record that it touches, and what a pick asks it to
+        do. Restrict, cascade, detach, rename, and update_text are only effects. Cancel,
+        which stops the whole change, is only a pick. Delete, drop, retarget, and keep
+        are both.
+    """
+}
+
+Note enum {
+    unreadable_path = "unreadable_path" {
+        @doc value "is a site whose edit Arc cannot read, so the plan does not edit it."
+    }
+    bare_rebind     = "bare_rebind" {
+        @doc value """
+            is a bare name of a channel at a path Arc cannot read, which can bind
+            another channel at the next compile.
+        """
+    }
+    format_split    = "format_split" {
+        @doc value "is a site whose edit would break the split of its format string."
+    }
+    unparsed        = "unparsed" {
+        @doc value "is text that does not parse, which the plan edits by lexer tokens."
+    }
+
+    @doc value """
+        is what a plan notes about a record that it touches. A note does not set the
+        effect. Clients word each kind.
+    """
+}
+
+Entry struct {
+    record  resource.ID {
+        @doc value """
+            is the record that the change touches. A pick names it in text form.
+        """
+    }
+    effect  Effect      {
+        @doc value "is what the change does to the record."
+    }
+    choices Effect[]    {
+        @doc value "are the picks the caller may make, empty when it has none."
+    }
+    default Effect?     {
+        @doc value "is the pick that applies when the caller makes none."
+    }
+    path    string?     {
+        @doc value """
+            is the path of the channel that a tombstone entry or an import entry names,
+            with its segments joined by a dot. Absent on other entries, and on an import
+            entry whose path passes a group that the caller cannot retrieve.
+        """
+    }
+    notes   Note[]      {
+        @doc value "are what the plan notes about the record, empty when none."
+    }
+
+    @doc value "is one record that a change touches."
+}
+
+Plan struct {
+    entries Entry[]       {
+        @doc value "are the records that the change touches, sorted by record."
+    }
+    kept    uint32        {
+        @doc value """
+            is the number of records that hold a deleted record and keep it with no
+            change. They need no pick, so they are not entries.
+        """
+    }
+    token   string        {
+        @doc value """
+            is the hex form of a hash of the change and each entry, with the caller's
+            picks. Apply refuses a token that no longer matches.
+        """
+    }
+    records resource.ID[] {
+        @doc value """
+            are the records that the change names, and after the apply of an import, the
+            record that it made.
+        """
+    }
+
+    @doc value "is every record that a change touches, with the picks for each."
+}

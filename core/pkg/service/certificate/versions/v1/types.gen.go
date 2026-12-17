@@ -43,7 +43,7 @@ type Base struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Base) Validate() error {
-	v := validate.New("Base")
+	v := validate.New()
 	v.NotEmptyString("name", b.Name)
 	return v.Error()
 }
@@ -69,7 +69,7 @@ func (StoredCertificate) isCertificateVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StoredCertificate) Validate() error {
-	v := validate.New("StoredCertificate")
+	v := validate.New()
 	v.Exec(s.Base.Validate)
 	return v.Error()
 }
@@ -77,8 +77,6 @@ func (s StoredCertificate) Validate() error {
 // FileCertificate is a certificate in files on the computer that uses it.
 type FileCertificate struct {
 	Base
-	// CertificatePath is the path of the certificate on the computer that uses it.
-	CertificatePath string `json:"certificate_path" msgpack:"certificate_path"`
 	// PrivateKeyFile is the name of the private key file in the secrets folder of the
 	// rack, when there is one.
 	PrivateKeyFile *string `json:"private_key_file,omitzero" msgpack:"private_key_file,omitempty"`
@@ -86,6 +84,8 @@ type FileCertificate struct {
 	Details *Details `json:"details,omitzero" msgpack:"details,omitempty"`
 	// Rack is the rack that reads the files.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
+	// Path is the path of the certificate on the computer that uses it.
+	Path string `json:"path" msgpack:"path"`
 }
 
 func (FileCertificate) isCertificateVariant() {}
@@ -93,7 +93,7 @@ func (FileCertificate) isCertificateVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FileCertificate) Validate() error {
-	v := validate.New("FileCertificate")
+	v := validate.New()
 	v.NonZero("rack", f.Rack)
 	v.Exec(f.Base.Validate)
 	return v.Error()
@@ -188,7 +188,7 @@ func (u Certificate) Source() secret.Source {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Certificate) Validate() error {
-	v := validate.New("Certificate")
+	v := validate.New()
 	v.Ternary("source", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case StoredCertificate:

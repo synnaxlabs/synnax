@@ -23,7 +23,7 @@ import (
 var _ = Describe("Attachment", func() {
 	var (
 		db      *gorp.DB
-		records *gorp.Table[int32, entry]
+		records *gorp.Table[int32, *entry]
 		notes   *gorp.Attachment[string]
 		create  = func(ctx context.Context, tx gorp.Tx, key int32) error {
 			return records.NewCreate().
@@ -41,7 +41,7 @@ var _ = Describe("Attachment", func() {
 
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
-		records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+		records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 			DB:   db,
 			Name: "record",
 		}))
@@ -138,48 +138,6 @@ var _ = Describe("Attachment", func() {
 			Expect((*commits)[2].Seq).To(Equal(uint64(3)))
 		},
 	)
-
-	Describe("Pending", func() {
-		It(
-			"Should return the values attached to a transaction so far",
-			func(ctx SpecContext) {
-				other := gorp.NewAttachment[string]()
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					Expect(notes.Pending(tx)).To(BeEmpty())
-					notes.Add(tx, "first")
-					Expect(notes.Pending(tx)).To(Equal([]string{"first"}))
-					other.Add(tx, "other")
-					notes.Add(tx, "second", "third")
-					Expect(notes.Pending(tx)).
-						To(Equal([]string{"first", "second", "third"}))
-					Expect(other.Pending(tx)).To(Equal([]string{"other"}))
-					return nil
-				})).To(Succeed())
-			},
-		)
-
-		It(
-			"Should give work registered before a value is added every value",
-			func(ctx SpecContext) {
-				var pending []string
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					notes.Add(tx, "first")
-					gorp.BeforeCommit(tx, func(context.Context) error {
-						pending = notes.Pending(tx)
-						return nil
-					})
-					notes.Add(tx, "second")
-					return nil
-				})).To(Succeed())
-				Expect(pending).To(Equal([]string{"first", "second"}))
-			},
-		)
-
-		It("Should panic when reading through a DB", func() {
-			Expect(func() { notes.Pending(db) }).
-				To(PanicWith("[gorp] - Attachment.Pending needs a transaction, not a DB"))
-		})
-	})
 
 	It("Should panic when adding through a DB", func() {
 		Expect(func() { notes.Add(db, "value") }).

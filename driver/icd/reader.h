@@ -89,6 +89,14 @@ private:
     /// @brief failed holds the failures of the last read.
     std::vector<Failure> failed;
 
+    /// @brief adds to fr the samples of the last decode of message msg, as read does.
+    void
+    add(std::size_t msg,
+        x::telem::Timestamp received,
+        x::telem::Frame &fr,
+        std::size_t cap,
+        bool nan_filled);
+
     /// @brief sets the channels, the index groups, and the index field of m from the
     /// bindings of rm, which reads msg, and returns the codec binding of each.
     static std::pair<std::vector<codec::Binding>, x::errors::Error> bind(
@@ -112,6 +120,7 @@ public:
     /// ICD.
     /// @param sources the messages to read, by ICD.
     /// @param channels the channels of the bindings of sources.
+    /// @param enumerations the enumerations that the fields of sources link.
     /// @returns CONFIGURATION_ERROR when an ICD has no message that a read names, two
     /// reads name one message, two messages have different formats, a message binds no
     /// fields, channels has no channel that a binding names, the index field does not
@@ -121,7 +130,8 @@ public:
     /// or the decoder rejects the messages.
     static std::pair<Reader, x::errors::Error> create(
         const std::vector<Source> &sources,
-        const std::map<synnax::channel::Key, synnax::channel::Channel> &channels
+        const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+        const codec::Enumerations &enumerations
     );
 
     /// @brief returns each channel that the reader writes, index channels last.
@@ -145,7 +155,26 @@ public:
     /// payload cannot match one, such as a document that is not JSON.
     std::pair<std::optional<std::size_t>, x::errors::Error> read(
         std::span<const std::uint8_t> payload,
-        x::telem::TimeStamp received,
+        x::telem::Timestamp received,
+        x::telem::Frame &fr,
+        std::size_t cap = 1,
+        bool nan_filled = false
+    );
+
+    /// @brief reads the payload of a CAN frame as the message whose CAN identifier
+    /// matches the arbitration identifier of the frame, and adds its samples to fr as
+    /// the read of a payload does. A message with a field identifier never matches.
+    /// @param id the arbitration identifier of the frame.
+    /// @param extended true when id is a 29-bit extended identifier.
+    /// @returns the position of the message, or nothing when the frame matches no
+    /// message, as the read of a payload does.
+    /// @returns VALIDATION, adding nothing, when the messages of the reader are not
+    /// binary, or the decoder cannot decode payload.
+    std::pair<std::optional<std::size_t>, x::errors::Error> read(
+        std::uint32_t id,
+        bool extended,
+        std::span<const std::uint8_t> payload,
+        x::telem::Timestamp received,
         x::telem::Frame &fr,
         std::size_t cap = 1,
         bool nan_filled = false

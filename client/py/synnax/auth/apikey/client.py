@@ -11,13 +11,31 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import resource
-from synnax.auth.apikey.types_gen import APIKey, Key
-from synnax.util.send_required import send_required
+from synnax.auth.apikey.types_gen import (
+    APIKey,
+    AtExpiry,
+    Expiry,
+    Key,
+    LifetimeExpiry,
+    LongestExpiry,
+)
+from synnax.telem import TimeSpan, Timestamp
 
 
 class _CreateRequest(BaseModel):
     subject: resource.ID | None = None
     name: str
+    expiry: Expiry = LongestExpiry()
+
+
+def _resolve(expiry: Expiry | TimeSpan | Timestamp | None) -> Expiry:
+    if expiry is None:
+        return LongestExpiry()
+    if isinstance(expiry, Timestamp):
+        return AtExpiry(value=expiry)
+    if isinstance(expiry, TimeSpan):
+        return LifetimeExpiry(value=expiry)
+    return expiry
 
 
 class _CreateResponse(BaseModel):
@@ -37,9 +55,14 @@ class _DeleteRequest(BaseModel):
     keys: list[Key] = []
 
 
+class _MethodsResponse(BaseModel):
+    api_key_max_lifetime: TimeSpan = TimeSpan.ZERO
+
+
 _CREATE_ENDPOINT = "/auth/api-key/create"
 _RETRIEVE_ENDPOINT = "/auth/api-key/retrieve"
 _DELETE_ENDPOINT = "/auth/api-key/delete"
+_METHODS_ENDPOINT = "/auth/methods"
 
 
 class Client:
@@ -51,28 +74,46 @@ class Client:
         self._client = transport
 
     def create(
-        self, name: str, subject: resource.ID | None = None
+        self,
+        name: str,
+        subject: resource.ID | None = None,
+        expiry: Expiry | TimeSpan | Timestamp | None = None,
     ) -> tuple[str, APIKey]:
         """Creates an API key for the subject, or for the caller when none is given.
 
+        :param expiry: when the key stops logging in: a TimeSpan lifetime, a Timestamp,
+            or an Expiry. Defaults to the longest the Core allows: its lifetime limit
+            from now, or never when it sets no limit.
         :returns: the token to log in with, the only copy of its secret, and the key.
         :raises AccessDenied: if the caller may not create a key for the subject.
         :raises NotFoundError: if the subject does not exist.
+        :raises ValidationError: if the name is empty, a lifetime is not positive, a
+            time is not in the future, or either is past the Core's lifetime limit.
         """
-        res = send_required(
-            self._client,
+        res = self._client.send(
             _CREATE_ENDPOINT,
-            _CreateRequest(subject=subject, name=name),
+            _CreateRequest(
+                subject=subject,
+                name=name,
+                expiry=_resolve(expiry),
+            ),
             _CreateResponse,
         )
         return res.token, res.key
+
+    def retrieve_max_lifetime(self) -> TimeSpan | None:
+        """Retrieves the Core's limit on the lifetime of a new API key.
+
+        :returns: The limit, or None when the Core sets none.
+        """
+        res = self._client.send(_METHODS_ENDPOINT, Empty(), _MethodsResponse)
+        return None if res.api_key_max_lifetime == 0 else res.api_key_max_lifetime
 
     def retrieve(self, subjects: list[resource.ID] | None = None) -> list[APIKey]:
         """Lists the caller's API keys, or those of the given subjects when the caller
         may retrieve them.
         """
-        res = send_required(
-            self._client,
+        res = self._client.send(
             _RETRIEVE_ENDPOINT,
             _RetrieveRequest(subjects=subjects or []),
             _RetrieveResponse,
@@ -81,6 +122,4 @@ class Client:
 
     def delete(self, *keys: Key) -> None:
         """Deletes API keys and ends their sessions. Unknown keys are ignored."""
-        send_required(
-            self._client, _DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty
-        )
+        self._client.send(_DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty)

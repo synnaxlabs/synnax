@@ -13,6 +13,7 @@ import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Core } from "@/platform/core";
+import { Link } from "@/platform/link";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import { renderHookWithConsole } from "@/testutil";
 
@@ -39,7 +40,7 @@ describe("useCopyLinkToClipboard", () => {
       result.current({ name: "My Channel", resourceID: id });
     });
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(writeText.mock.calls[0][0]).toBe("synnax://cluster/cluster-1/channel/42");
+    expect(writeText.mock.calls[0][0]).toBe(Link.create("cluster-1", id));
   });
 
   it("should not copy anything when there is no active Core", async () => {

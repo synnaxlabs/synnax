@@ -45,10 +45,10 @@ type disk struct {
 	// none.
 	open map[*node]int
 	cfg  Config
-	// capacity is the size of the disk in bytes when capped is true: the Capacity of
-	// cfg, or the size that a Fill set. A Fill can set zero, which caps the disk.
-	capacity int64
-	capped   bool
+	// room is the bytes that the files can still grow by while filled is true: the
+	// room of a Fill, less each growth since. A remove or a shrink gives none back.
+	room   int64
+	filled bool
 	// clock counts the changes to the disk. It gives each one a later mod time.
 	clock int64
 	// ids counts the files that the disk made. It gives each one its ID.
@@ -62,7 +62,7 @@ type node struct {
 	// entries and data are what a call sees. durableEntries and durable are what a
 	// crash keeps.
 	entries, durableEntries map[string]*node
-	data, durable           []byte
+	data, durable           content
 	// dirty holds each block whose bytes or length changed since the last Sync.
 	dirty blocks
 	// written holds the ranges that writes and changes of the length put in the file
@@ -138,7 +138,7 @@ func (i info) Mode() os.FileMode {
 func (n *node) info(name string) info {
 	return info{
 		name:    name,
-		size:    int64(len(n.data)),
+		size:    n.data.size,
 		modTime: n.modTime,
 		stat:    Stat{ID: n.id, Syncs: n.syncs, Synced: slices.Clone(n.synced)},
 		dir:     n.dir,
@@ -253,15 +253,13 @@ type call struct {
 
 func newDisk(cfg Config, root *node, clock int64, ids ID) *disk {
 	return &disk{
-		cfg:      cfg,
-		capacity: cfg.Capacity,
-		capped:   cfg.Capacity > 0,
-		root:     root,
-		clock:    clock,
-		ids:      ids,
-		calls:    map[call]uint64{},
-		open:     map[*node]int{},
-		reads:    map[place]uint64{},
+		cfg:   cfg,
+		root:  root,
+		clock: clock,
+		ids:   ids,
+		calls: map[call]uint64{},
+		open:  map[*node]int{},
+		reads: map[place]uint64{},
 	}
 }
 

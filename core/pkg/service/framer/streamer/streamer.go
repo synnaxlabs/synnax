@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package streamer streams live telemetry frames to clients, with calculated and
+// downsampled channels.
 package streamer
 
 import (
@@ -20,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -38,47 +41,84 @@ const MinKeepAlive = 2 * telem.Second
 
 type Config struct {
 	// Keys are the channels to stream live samples from.
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
+	// UntimedKeys are the keys among Keys whose samples the streamer needs with no
+	// time. A frame holds the time series of a clock only beside a series of a key
+	// outside them that names the clock.
+	UntimedKeys channel.Keys `json:"untimed_keys"`
 	// SendOpenAck sets whether an empty readiness response is sent once the relay has
 	// applied the streamer's demands.
-	SendOpenAck bool `json:"send_open_ack" msgpack:"send_open_ack"`
+	SendOpenAck bool `json:"send_open_ack"`
 	// AckRequested asks for a response with Ack set once the relay applies this
 	// request's Keys. A write issued after the ack is delivered, except on channels
 	// leased to another node. Ignored on the open request; see SendOpenAck.
-	AckRequested bool `json:"ack_requested" msgpack:"ack_requested"`
+	AckRequested bool `json:"ack_requested"`
 	// MissedRequested asks for a response with Missed set after the Core drops frames
-	// because the streamer fell behind. Applied at open; ignored on later requests.
-	MissedRequested bool `json:"missed_requested" msgpack:"missed_requested"`
+	// because the streamer fell behind, or after the subject's access changes. Applied
+	// at open; ignored on later requests.
+	MissedRequested bool `json:"missed_requested"`
 	// DownsampleFactor keeps the samples whose alignment is a multiple of n, and drops
 	// a frame left with no samples. Values below 2 keep every sample.
-	DownsampleFactor uint32 `json:"downsample_factor" msgpack:"downsample_factor"`
+	DownsampleFactor uint32 `json:"downsample_factor"`
 	// ThrottleRate caps the rate at which frames are delivered. Zero disables
 	// throttling.
-	ThrottleRate telem.Rate `json:"throttle_rate" msgpack:"throttle_rate"`
+	ThrottleRate telem.Rate `json:"throttle_rate"`
 	// ExcludeGroups are writer group IDs whose frames are filtered out before delivery
 	// (see relay ExcludeGroups).
-	ExcludeGroups []uint32 `json:"exclude_groups" msgpack:"exclude_groups"`
+	ExcludeGroups []uint32 `json:"exclude_groups"`
 	// KeepAlive is the interval at which the wire sender emits empty keep-alive
 	// responses so the client can detect a silently dead connection. Zero disables
 	// them. Applied at open; ignored on later requests.
-	KeepAlive telem.TimeSpan `json:"keep_alive" msgpack:"keep_alive"`
+	KeepAlive telem.TimeSpan `json:"keep_alive"`
 }
 
 var _ config.Config[Config] = Config{}
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("streamer.config")
-	v.GreaterThanEq("throttle_rate", c.ThrottleRate, 0)
+	v := validate.New()
+	v.Exec(func() error { return throttleRateError(c.ThrottleRate) })
 	if c.KeepAlive != 0 {
 		v.GreaterThanEq("keep_alive", c.KeepAlive, MinKeepAlive)
 	}
+	validateUntimed(v, c.Keys, c.UntimedKeys)
 	return v.Error()
+}
+
+// throttleRateError returns an error when rate is negative, is above telem.MaxRate, or
+// has a period longer than telem.TimeSpanMax.
+func throttleRateError(rate telem.Rate) error {
+	v := validate.New()
+	if v.GreaterThanEq("throttle_rate", rate, 0) || rate == 0 {
+		return v.Error()
+	}
+	if !v.LessThanEq("throttle_rate", rate, telem.MaxRate) {
+		v.Ternaryf(
+			"throttle_rate",
+			float64(telem.Second)/float64(rate) > float64(telem.TimeSpanMax),
+			"must have a period of at most %s",
+			telem.TimeSpanMax,
+		)
+	}
+	return v.Error()
+}
+
+// validateUntimed adds an error to v for each key of untimed that keys does not hold.
+func validateUntimed(v *validate.Validator, keys, untimed channel.Keys) {
+	for _, key := range untimed {
+		v.Ternaryf(
+			"untimed_keys",
+			!keys.Contains(key),
+			"channel %d is not requested",
+			key,
+		)
+	}
 }
 
 // Override implements config.Config.
 func (c Config) Override(other Config) Config {
 	c.Keys = override.Slice(c.Keys, other.Keys)
+	c.UntimedKeys = override.Slice(c.UntimedKeys, other.UntimedKeys)
 	c.SendOpenAck = other.SendOpenAck
 	c.MissedRequested = other.MissedRequested
 	c.DownsampleFactor = override.Numeric(c.DownsampleFactor, other.DownsampleFactor)
@@ -91,6 +131,7 @@ func (c Config) Override(other Config) Config {
 func (c Config) distribution() framer.StreamerConfig {
 	return framer.StreamerConfig{
 		Keys:            c.Keys,
+		UntimedKeys:     c.UntimedKeys,
 		SendOpenAck:     &c.SendOpenAck,
 		ExcludeGroups:   c.ExcludeGroups,
 		MissedRequested: &c.MissedRequested,
@@ -99,12 +140,11 @@ func (c Config) distribution() framer.StreamerConfig {
 
 // ServiceConfig is the configuration for opening a new streamer service.
 type ServiceConfig struct {
-	// Calculation is used to update the calculation request manager with the provided
-	// keys.
+	// Calculation updates the calculation request manager with the requested keys.
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
-	// Channel is used to retrieve channel information.
+	// Channel retrieves channels.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -129,7 +169,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 }
 
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("streamer")
+	v := validate.New()
 	v.NotNil("calculation", cfg.Calculation)
 	v.NotNil("channel", cfg.Channel)
 	v.NotNil("framer", cfg.Framer)
@@ -156,8 +196,14 @@ var (
 )
 
 const (
-	responseBufferSize = 200
-	requestBufferSize  = 10
+	// ResponseBufferSize is the most responses that each stage of a streamer buffers,
+	// and that a reader of a streamer buffers.
+	ResponseBufferSize = 200
+	// BufferSize is the most responses that a streamer and its reader buffer: one
+	// ResponseBufferSize each for the downsample stage, the throttle stage, and the
+	// reader.
+	BufferSize        = 3 * ResponseBufferSize
+	requestBufferSize = 10
 )
 
 func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
@@ -180,12 +226,12 @@ func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
 	routeOutletFrom := distAddr
 	if cfg.DownsampleFactor > 1 {
 		p.SetSegment(downsampleAddr, newDownsampler(cfg))
-		p.MustConnect[Response](routeOutletFrom, downsampleAddr, responseBufferSize)
+		p.MustConnect[Response](routeOutletFrom, downsampleAddr, ResponseBufferSize)
 		routeOutletFrom = downsampleAddr
 	}
 	if cfg.ThrottleRate > 0 {
 		p.SetSegment(throttleAddr, newThrottle(cfg))
-		p.MustConnect[Response](routeOutletFrom, throttleAddr, responseBufferSize)
+		p.MustConnect[Response](routeOutletFrom, throttleAddr, ResponseBufferSize)
 		routeOutletFrom = throttleAddr
 	}
 	return &plumber.Segment[Request, Response]{
@@ -205,5 +251,8 @@ func (s *Service) newCalculationUpdaterTransform(
 		channelSvc:      s.cfg.Channel,
 	}
 	ut.Transform = ut.transform
-	return ut, ut.calcManager.Set(ctx, cfg.Keys)
+	if err := ut.calcManager.Set(ctx, cfg.Keys); err != nil {
+		return nil, errors.Join(err, ut.calcManager.Close())
+	}
+	return ut, nil
 }

@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -24,10 +25,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/notation"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // recordingImporter captures the ImportOptions the API layer hands to the registry so
@@ -61,6 +66,8 @@ func (*recordingImporter) Match(body map[string]any) bool {
 	return ok
 }
 
+func (*recordingImporter) RequiresLinks() bool { return false }
+
 // namingExporter exports a channel as an envelope named by the key of the channel.
 type namingExporter struct{}
 
@@ -71,7 +78,11 @@ func (namingExporter) Export(
 	_ gorp.Snapshot,
 	id resource.ID,
 ) (imex.Envelope, error) {
-	return imex.Envelope{Version: 1, Type: string(id.Type), Name: id.Key}, nil
+	env := imex.Envelope{Version: 1, Type: string(id.Type), Name: id.Key}
+	if err := env.Encode(map[string]any{}); err != nil {
+		return imex.Envelope{}, err
+	}
+	return env, nil
 }
 
 func testEnvelope(name string) apiimex.ImportRequest {
@@ -85,19 +96,19 @@ func testEnvelope(name string) apiimex.ImportRequest {
 
 var _ = Describe("Import", func() {
 	It(
-		"Should hand the file_name, parent, and group params to the importer",
+		"Should hand the filename, parent, and group params to the importer",
 		func(ctx SpecContext) {
 			key := uuid.New()
 			groupKey := uuid.New()
 			fctx := rootCtx(ctx)
 			fctx.Set("params", fmt.Sprintf(
-				`{"file_name":"Metrics Log.json","parent":"project:%s","group":%q}`,
+				`{"filename":"Metrics Log.json","parent":"project:%s","group":%q}`,
 				key,
 				groupKey,
 			))
 			id := MustSucceed(importEnvelope(fctx, testEnvelope("with-options")))
 			Expect(id.Key).To(Equal("with-options"))
-			Expect(importer.opts.FileName).To(Equal("Metrics Log.json"))
+			Expect(importer.opts.Filename).To(Equal("Metrics Log.json"))
 			Expect(importer.opts.Parent).To(Equal(resource.ID{
 				Type: resource.TypeProject, Key: key.String(),
 			}))
@@ -105,11 +116,20 @@ var _ = Describe("Import", func() {
 		},
 	)
 
+	It("Should read the filename from the legacy file_name param", func(
+		ctx SpecContext,
+	) {
+		fctx := rootCtx(ctx)
+		fctx.Set("params", `{"file_name":"Legacy.json"}`)
+		MustSucceed(importEnvelope(fctx, testEnvelope("legacy")))
+		Expect(importer.opts.Filename).To(Equal("Legacy.json"))
+	})
+
 	It(
 		"Should hand no parent and no group to the importer when params omit them",
 		func(ctx SpecContext) {
 			fctx := rootCtx(ctx)
-			fctx.Set("params", `{"file_name":"Metrics Log.json"}`)
+			fctx.Set("params", `{"filename":"Metrics Log.json"}`)
 			MustSucceed(importEnvelope(fctx, testEnvelope("no-parent")))
 			Expect(importer.opts.Parent.IsZero()).To(BeTrue())
 			Expect(importer.opts.Group).To(BeNil())
@@ -132,7 +152,7 @@ var _ = Describe("Import", func() {
 			seen,
 		))
 		fctx := subjectCtx(ctx, u)
-		fctx.Set("params", `{"file_name":"Metrics Log.json"}`)
+		fctx.Set("params", `{"filename":"Metrics Log.json"}`)
 		MustSucceed(importEnvelope(fctx, testEnvelope("retrievable")))
 		Expect(importer.opts.Retrievable(seen)).To(BeTrue())
 		Expect(importer.opts.Retrievable(hidden)).To(BeFalse())
@@ -147,7 +167,7 @@ var _ = Describe("Import", func() {
 			)).To(Succeed())
 			fctx := rootCtx(ctx)
 			fctx.Set("params", fmt.Sprintf(
-				`{"file_name":"Legacy State.json","parent":"project:%s"}`, uuid.New(),
+				`{"filename":"Legacy State.json","parent":"project:%s"}`, uuid.New(),
 			))
 			id := MustSucceed(
 				importEnvelope(fctx, env),
@@ -166,7 +186,7 @@ var _ = Describe("Import", func() {
 			)
 			fctx := subjectCtx(ctx, u)
 			fctx.Set("params", fmt.Sprintf(
-				`{"file_name":"Metrics Log.json","parent":"project:%s"}`,
+				`{"filename":"Metrics Log.json","parent":"project:%s"}`,
 				uuid.New(),
 			))
 			id := MustSucceed(importEnvelope(fctx, testEnvelope("ignored-parent")))
@@ -181,7 +201,7 @@ var _ = Describe("Import", func() {
 		)).To(Succeed())
 		fctx := rootCtx(ctx)
 		fctx.Set("params", fmt.Sprintf(
-			`{"file_name":"Mystery.json","parent":"project:%s"}`, uuid.New(),
+			`{"filename":"Mystery.json","parent":"project:%s"}`, uuid.New(),
 		))
 		Expect(importEnvelope(fctx, env)).Error().To(
 			MatchError(ContainSubstring("does not match any known resource format")),
@@ -206,19 +226,19 @@ var _ = Describe("Import", func() {
 			))
 	})
 
-	It("Should reject params without a file_name", func(ctx SpecContext) {
+	It("Should reject params without a filename", func(ctx SpecContext) {
 		fctx := rootCtx(ctx)
 		fctx.Set("params", fmt.Sprintf(`{"parent":"project:%s"}`, uuid.New()))
 		Expect(importEnvelope(fctx, testEnvelope("no-file-name"))).Error().
 			To(SatisfyAll(
-				MatchError(ContainSubstring("file_name")),
+				MatchError(ContainSubstring("filename")),
 				MatchError(ContainSubstring("required")),
 			))
 	})
 
 	It("Should reject a parent with an empty key", func(ctx SpecContext) {
 		fctx := rootCtx(ctx)
-		fctx.Set("params", `{"file_name":"Metrics Log.json","parent":"project:"}`)
+		fctx.Set("params", `{"filename":"Metrics Log.json","parent":"project:"}`)
 		Expect(importEnvelope(fctx, testEnvelope("empty-parent-key"))).Error().
 			To(SatisfyAll(
 				MatchError(ContainSubstring("parent")),
@@ -228,7 +248,7 @@ var _ = Describe("Import", func() {
 
 	It("Should reject a parent that is not a valid resource ID", func(ctx SpecContext) {
 		fctx := rootCtx(ctx)
-		fctx.Set("params", `{"file_name":"Metrics Log.json","parent":"no-colon"}`)
+		fctx.Set("params", `{"filename":"Metrics Log.json","parent":"no-colon"}`)
 		Expect(importEnvelope(fctx, testEnvelope("bad-parent"))).Error().
 			To(SatisfyAll(
 				MatchError(ContainSubstring("failed to parse id: no-colon")),
@@ -276,23 +296,13 @@ var _ = Describe("Import", func() {
 			), &env)).To(Succeed())
 			fctx := subjectCtx(ctx, u)
 			fctx.Set("params", fmt.Sprintf(
-				`{"file_name":"Inlet.json","group":%q}`, g.Key,
+				`{"filename":"Inlet.json","group":%q}`, g.Key,
 			))
 			return importEnvelope(fctx, env)
 		}
 		symbolType := resource.ID{Type: resource.TypeSchematicSymbol}
-		importLog := func(ctx SpecContext) (resource.ID, error) {
-			var env imex.Envelope
-			Expect(json.Unmarshal(fmt.Appendf(nil,
-				`{"version":2,"type":"log","name":"Pressures",`+
-					`"channels":[{"channel":%d}]}`,
-				ch,
-			), &env)).To(Succeed())
-			fctx := subjectCtx(ctx, u)
-			fctx.Set("params", fmt.Sprintf(
-				`{"file_name":"Pressures.json","parent":"project:%s"}`, proj.Key,
-			))
-			return importEnvelope(fctx, env)
+		importLog := func(ctx SpecContext, link string) (resource.ID, error) {
+			return importLogAs(subjectCtx(ctx, u), link)
 		}
 		grantLogImport := func(ctx SpecContext) {
 			GinkgoHelper()
@@ -340,13 +350,14 @@ var _ = Describe("Import", func() {
 		) {
 			grantLogImport(ctx)
 			grant(ctx, access.ActionRetrieve, channel.ResourceID(ch))
-			Expect(MustSucceed(importLog(ctx)).Type).To(Equal(resource.TypeLog))
+			Expect(MustSucceed(importLog(ctx, fmt.Sprint(ch))).Type).
+				To(Equal(resource.TypeLog))
 		})
-		It("Should reject a log without retrieve on the channel it uses", func(
+		It("Should reject a log by key without retrieve on the channel it uses", func(
 			ctx SpecContext,
 		) {
 			grantLogImport(ctx)
-			Expect(importLog(ctx)).Error().To(SatisfyAll(
+			Expect(importLog(ctx, fmt.Sprint(ch))).Error().To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(
 					"%s cannot retrieve %s",
@@ -355,6 +366,136 @@ var _ = Describe("Import", func() {
 				)),
 			))
 		})
+		It("Should not resolve a path to a channel the importer cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			grantLogImport(ctx)
+			Expect(importLog(ctx, fmt.Sprintf("%q", chName))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("no channel is at %q", chName)),
+				Not(MatchError(access.ErrDenied)),
+				Not(MatchError(ContainSubstring(channel.ResourceID(ch).String()))),
+			))
+		})
+	})
+})
+
+// importLogAs imports a log in proj whose one entry holds link, the JSON value of its
+// channel field, with fctx as the request.
+func importLogAs(fctx freighter.Context, link string) (resource.ID, error) {
+	GinkgoHelper()
+	var env imex.Envelope
+	Expect(json.Unmarshal(fmt.Appendf(nil,
+		`{"version":2,"type":"log","name":"Pressures","channels":[{"channel":%s}]}`,
+		link,
+	), &env)).To(Succeed())
+	fctx.Set("params", fmt.Sprintf(
+		`{"filename":"Pressures.json","parent":"project:%s"}`, proj.Key,
+	))
+	return importEnvelope(fctx, env)
+}
+
+// logChannels returns the channels of the entries of the log at id.
+func logChannels(ctx SpecContext, id resource.ID) []channel.Key {
+	GinkgoHelper()
+	var l log.Log
+	Expect(logSvc.NewRetrieve().
+		Where(log.MatchKeys(uuid.MustParse(id.Key))).
+		Entry(&l).
+		Exec(ctx, db)).To(Succeed())
+	keys := make([]channel.Key, len(l.Channels))
+	for i, e := range l.Channels {
+		keys[i] = e.Channel
+	}
+	return keys
+}
+
+var _ = Describe("Channel links", func() {
+	// exportedChannels creates a log in proj whose entry holds ch, exports it as the
+	// subject that subject returns for it, and returns the channel of each entry.
+	exportedChannels := func(
+		ctx SpecContext,
+		subject func(log.Log) freighter.Context,
+	) []any {
+		GinkgoHelper()
+		l := defaults.Fill(log.Log{
+			Name:    "Links",
+			Project: new(proj.Key),
+			Channels: []log.ChannelEntry{defaults.Fill(log.ChannelEntry{
+				Channel:  ch,
+				Notation: notation.NotationStandard,
+			})},
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return logSvc.NewWriter(tx).Create(ctx, &l)
+		})).To(Succeed())
+		req := apiimex.ExportRequest(log.ResourceID(l.Key))
+		env := MustSucceed(export(subject(l), req))
+		var body struct {
+			Channels []struct {
+				Channel any `json:"channel"`
+			} `json:"channels"`
+		}
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(env)), &body)).To(Succeed())
+		channels := make([]any, len(body.Channels))
+		for i, e := range body.Channels {
+			channels[i] = e.Channel
+		}
+		return channels
+	}
+
+	It("Should export each channel of a log as its path", func(ctx SpecContext) {
+		Expect(exportedChannels(ctx, func(log.Log) freighter.Context {
+			return rootCtx(ctx)
+		})).To(Equal([]any{chName}))
+	})
+
+	It("Should export the raw key of a channel the subject cannot retrieve", func(
+		ctx SpecContext,
+	) {
+		u := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
+			Name: "exporter-" + uuid.New().String(),
+		}))
+		Expect(exportedChannels(ctx, func(l log.Log) freighter.Context {
+			MustSucceed(rbactestutil.Grant(
+				ctx,
+				db,
+				rbacSvc,
+				userSvc,
+				u.Key,
+				[]access.Action{access.ActionRetrieve},
+				log.ResourceID(l.Key),
+			))
+			return subjectCtx(ctx, u)
+		})).To(ConsistOf(BeNumerically("==", ch)))
+	})
+
+	It("Should import a log that names its channel by path", func(ctx SpecContext) {
+		id := MustSucceed(importLogAs(rootCtx(ctx), fmt.Sprintf("%q", chName)))
+		Expect(logChannels(ctx, id)).To(Equal([]channel.Key{ch}))
+	})
+
+	It("Should import a log that holds a raw key", func(ctx SpecContext) {
+		id := MustSucceed(importLogAs(rootCtx(ctx), fmt.Sprint(ch)))
+		Expect(logChannels(ctx, id)).To(Equal([]channel.Key{ch}))
+	})
+
+	It("Should list each missing path and write nothing", func(ctx SpecContext) {
+		count := func() int {
+			GinkgoHelper()
+			var logs []log.Log
+			Expect(logSvc.NewRetrieve().Entries(&logs).Exec(ctx, db)).To(Succeed())
+			return len(logs)
+		}
+		before := count()
+		Expect(importLogAs(
+			rootCtx(ctx),
+			`"plant.b"},{"channel":"plant.a"`,
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(`no channel is at "plant.a", "plant.b"`)),
+		))
+		Expect(count()).To(Equal(before))
 	})
 })
 

@@ -86,7 +86,7 @@ class Client:
         """
         single = key if key is not None else name
         if single is not None:
-            resolved = self.retriever.retrieve_one(single)
+            resolved = self.retriever.look_up(single)[0]
             states = self._exec_retrieve([resolved.key])
             return states[0] if len(states) > 0 else None
         if keys is None and names is not None:
@@ -116,15 +116,13 @@ class Client:
 
         :param name: A human-readable name for the controller to identify it across
         Synnax.
-        :param read: A list of channels that the controller will need to read from in
-        order to execute its sequences. Any channels not on this list will not be
-        available to make control decisions.
+        :param read: The channels that the controller reads to make control decisions.
+        The controller cannot read any other channel.
         :param write: A list of channels that the controller will need to write to
         during operation. Any channels not on this list will not be writable by the
         controller.
-        :param write_authorities: A single or list of authorities that the controller
-        defines when writing to the channels. This can be a single authority or a list
-        of authorities corresponding to the channels passed in the write parameter.
+        :param write_authorities: The authority that the controller holds on each
+        channel of write: one authority for all of them, or one for each channel.
         """
         return Controller(
             name=name,

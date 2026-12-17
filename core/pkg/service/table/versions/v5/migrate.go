@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds the frozen version 5 format of a table. Migrations read it to
+// upgrade stored and imported tables.
 package v5
 
 import (
@@ -26,11 +28,11 @@ func MigrateTable(ctx context.Context, old v4.Table) (Table, error) {
 // RangeMigration deletes each stored v4 table that a range owns, and logs a warning
 // for each.
 var RangeMigration = projectv3.NewDeleteMigration(
-	projectv3.DeleteConfig[v4.Key, v4.Table]{
+	projectv3.DeleteConfig[v4.Key, *v4.Table]{
 		Name:   "v62_table_delete_range_owned",
 		Type:   resource.TypeTable,
-		NameOf: func(e v4.Table) string { return e.Name },
-		Reason: func(e v4.Table) string {
+		NameOf: func(e *v4.Table) string { return e.Name },
+		Reason: func(e *v4.Table) string {
 			if e.Range != nil {
 				return "owned by a range"
 			}

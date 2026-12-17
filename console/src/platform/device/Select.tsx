@@ -9,29 +9,37 @@
 
 import "@/platform/device/Select.css";
 
-import { device } from "@synnaxlabs/client";
+import type { resource } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Device } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import type { Input } from "@synnaxlabs/lyra/input";
+import type { Select as LyraSelect } from "@synnaxlabs/lyra/select";
+import { Access } from "@synnaxlabs/pluto";
+import { deep, type record } from "@synnaxlabs/x";
+import { type ComponentType, type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
-import { useHandleChange } from "@/platform/device/useHandleChange";
+import { SCOPE_RESOURCE_ID } from "@/platform/device/scope";
+import {
+  type RetrieveSelected,
+  useHandleChange,
+} from "@/platform/device/useHandleChange";
 
-const root = deep.path<{ config: { device: device.Key } }>();
+const root = deep.path<{ config: { device: string } }>();
 
 export interface SelectConnect {
   /** What the action connects, such as "OPC UA server". */
   title: string;
   /** Opens the connect flow. Resolves with the device to select, or null. */
-  open: () => Promise<device.Key | null>;
+  open: () => Promise<string | null>;
+  /** The type that the connect flow creates. Devices when absent. */
+  resource?: resource.ID;
 }
 
 interface ConnectButtonProps extends SelectConnect {
-  onChange: (key: device.Key) => void;
+  onChange: (key: string) => void;
 }
 
 const ConnectButton = ({ title, open, onChange }: ConnectButtonProps): ReactElement => {
@@ -48,40 +56,69 @@ const ConnectButton = ({ title, open, onChange }: ConnectButtonProps): ReactElem
   );
 };
 
-export interface SelectProps extends Pick<Device.SelectSingleProps, "filter"> {
-  onConfigure: (deviceKey: device.Key) => void;
+/** The props that a select gives the list of devices it selects from. */
+export interface SelectListProps extends Pick<
+  LyraSelect.SingleProps<string, record.Keyed<string> | undefined>,
+  | "value"
+  | "onChange"
+  | "preview"
+  | "visible"
+  | "onVisibleChange"
+  | "footer"
+  | "grow"
+  | "emptyContent"
+  | "icon"
+  | "triggerProps"
+> {
+  /** What the select calls a device, such as "connection". */
+  resourceName?: string;
+}
+
+/** Where a select lists and reads its devices. */
+export interface SelectSource {
+  /** Lists the devices to select from. */
+  List: ComponentType<SelectListProps>;
+  /** Reads the rack and configured state of the selected device. */
+  retrieve: RetrieveSelected;
+}
+
+export interface SelectProps extends Pick<
+  Input.ItemProps,
+  "showLabel" | "showHelpText"
+> {
+  onConfigure: (deviceKey: string) => void;
   emptyContent?: string;
   label?: string;
   /** What the select calls a device, such as "connection". */
   resourceName?: string;
-  make: string;
-  model?: string;
-  path?: deep.Target<device.Key>;
+  path?: deep.Target<string | undefined>;
   icon: Icon.ReactElement;
-  /** How the location of each listed device reads. */
-  locationFormat?: Device.LocationFormat;
   /** Adds an action below the list that connects a device and selects it. */
   connect?: SelectConnect;
   /** Runs after the task form handles a change of device. */
-  onChange?: (key: device.Key, ctx: Form.ContextValue) => void;
+  onChange?: (key: string, ctx: Form.ContextValue) => void;
+  /** Lists and reads the devices to select from. */
+  source: SelectSource;
+  /** How the trigger looks, such as "shadow" in a table cell. */
+  variant?: Input.Variant;
 }
 
 export const Select = ({
   onConfigure,
   emptyContent = "No devices connected",
-  filter: filterProp,
   label = "Device",
   resourceName,
-  make,
-  model,
   path = root.config.device,
   icon,
-  locationFormat,
   connect,
   onChange,
+  source,
+  showLabel,
+  showHelpText,
+  variant,
 }: SelectProps) => {
-  const canConnect = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
-  const handleChange = useHandleChange(onConfigure);
+  const canConnect = Access.useCreateGranted(connect?.resource ?? SCOPE_RESOURCE_ID);
+  const handleChange = useHandleChange(onConfigure, path, source.retrieve);
   const [visible, setVisible] = useState(false);
   Form.useFocusHandler(path, () => setVisible(true));
   return (
@@ -89,37 +126,35 @@ export const Select = ({
       className={CSS.B("device-select")}
       grow
       label={label}
+      showLabel={showLabel}
+      showHelpText={showHelpText}
       onChange={(key, ctx) => {
+        // A cleared device has nothing to configure.
+        if (key == null) return;
         handleChange(key, ctx);
         onChange?.(key, ctx);
       }}
       path={path}
     >
-      {({ value, onChange, preview }) => (
-        <Device.SelectSingle
-          value={value}
-          onChange={onChange}
-          query={{
-            where: {
-              make: { eq: make },
-              ...(model != null && { model: { eq: model } }),
-            },
-          }}
-          filter={filterProp}
-          emptyContent={emptyContent}
-          resourceName={resourceName}
-          grow
-          icon={icon}
-          locationFormat={locationFormat}
-          preview={preview}
-          visible={visible}
-          onVisibleChange={setVisible}
-          footer={
-            connect != null &&
-            canConnect && <ConnectButton {...connect} onChange={onChange} />
-          }
-        />
-      )}
+      {({ value, onChange, preview }) => {
+        const footer = connect != null && canConnect && (
+          <ConnectButton {...connect} onChange={onChange} />
+        );
+        const shared = {
+          value,
+          onChange,
+          preview,
+          visible,
+          onVisibleChange: setVisible,
+          footer,
+          grow: true,
+          emptyContent,
+          resourceName,
+          icon,
+          triggerProps: { variant },
+        };
+        return <source.List {...shared} />;
+      }}
     </Form.Field>
   );
 };

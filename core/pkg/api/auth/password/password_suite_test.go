@@ -13,7 +13,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -30,12 +29,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestPassword(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Auth Password Suite", SuiteConfig())
 }
 
@@ -51,13 +53,12 @@ var (
 	userSvc     *user.Service
 	apiSvc      *apipassword.Service
 	// These handlers run their routes as the API layer binds them.
-	changePassword freighter.UnaryHandler[apipassword.ChangeRequest, struct{}]
-	setPassword    freighter.UnaryHandler[
+	setPassword freighter.UnaryHandler[
 		apipassword.SetRequest,
 		apipassword.SetResponse,
 	]
 	createPassword    freighter.UnaryHandler[apipassword.CreateRequest, struct{}]
-	dispatchPassword  freighter.UnaryHandler[apipassword.DispatchRequest, struct{}]
+	dispatchPassword  freighter.UnaryHandler[apipassword.DispatchRequest, apipassword.DispatchResponse]
 	retrievePasswords freighter.UnaryHandler[
 		apipassword.RetrieveRequest,
 		apipassword.RetrieveResponse,
@@ -70,7 +71,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = disttestutil.NewNode(ctx)
 	db = node.DB
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))
@@ -93,18 +97,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	rbacSvc = fixture.RBAC
 	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
+		Authenticators: auth.Authenticators{
+			Password: passwordSvc,
+			APIKey:   apiKeySvc,
 		},
 	}))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
-	changePassword = bind.WritePrepared(binder, apiSvc.PrepareChange, apiSvc.Change)
 	setPassword = bind.WritePrepared(binder, apiSvc.PrepareSet, apiSvc.Set)
 	createPassword = bind.WritePrepared(binder, apiSvc.PrepareCreate, apiSvc.Create)
 	dispatchPassword = bind.Write(binder, apiSvc.Dispatch)
@@ -117,21 +122,24 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	})
 })
 
+// configuredRoot is the root username of the test Core, which no user holds.
+const configuredRoot = "configured-root"
+
 func newService(svc *auth.Service) *apipassword.Service {
 	GinkgoHelper()
 	return MustSucceed(apipassword.NewService(apipassword.ServiceConfig{
-		DB:       db,
-		Auth:     svc,
-		Password: passwordSvc,
-		User:     userSvc,
-		RBAC:     rbacSvc,
+		DB:           db,
+		Auth:         svc,
+		Password:     passwordSvc,
+		User:         userSvc,
+		RBAC:         rbacSvc,
+		RootUsername: configuredRoot,
 	}))
 }
 
-// login opens a session with proof and returns its token.
-func login(ctx context.Context, proof auth.Proof) string {
+func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
-	_, token := MustSucceed2(authSvc.Login(ctx, proof))
+	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
 	return token
 }
 
@@ -143,7 +151,7 @@ func authed(ctx context.Context, token string) freighter.Context {
 	GinkgoHelper()
 	fctx := requestCtx(ctx)
 	fctx.Variant = freighter.VariantUnary
-	fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
+	fctx.Set("Authorization", "Bearer "+token)
 	var seen freighter.Context
 	MustSucceed(apiauth.Middleware(authSvc).Exec(fctx, freighter.FinalizerFunc(
 		func(c freighter.Context) (freighter.Context, error) {
@@ -175,7 +183,7 @@ func createKey(ctx context.Context, subject resource.ID) string {
 	GinkgoHelper()
 	var token string
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec")
+		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec", 0)
 		return err
 	})).To(Succeed())
 	return token

@@ -13,9 +13,6 @@ version = "0.0.0"
 description = "Synnax Python Workspace"
 requires-python = ">=3.13,<4"
 
-[dependency-groups]
-dev = ["vermin>=1.9.2,<2"]
-
 [tool.uv]
 required-version = ">=0.13"
 

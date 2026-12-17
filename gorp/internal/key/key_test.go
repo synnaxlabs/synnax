@@ -60,6 +60,22 @@ var _ = Describe("Key", func() {
 		})
 	})
 
+	Describe("Idempotency", func() {
+		It(
+			"Should put the type name, scope length, scope, and key after the prefix",
+			func() {
+				Expect(key.Idempotency("label", "user:a", "k")).To(Equal(
+					[]byte("gorp.idempotency.label\x00\x06user:ak"),
+				))
+			},
+		)
+
+		It("Should keep a scope apart from a key that shares its bytes", func() {
+			Expect(key.Idempotency("label", "ab", "c")).
+				ToNot(Equal(key.Idempotency("label", "a", "bc")))
+		})
+	})
+
 	Describe("LegacyPrefix", func() {
 		It("Should encode the type name with msgpack", func() {
 			Expect(key.LegacyPrefix("Widget")).
@@ -68,7 +84,10 @@ var _ = Describe("Key", func() {
 	})
 
 	Describe("Codec", func() {
-		prefix := []byte("gorp.widget")
+		var prefix []byte
+		BeforeEach(func() {
+			prefix = []byte("gorp.widget")
+		})
 
 		It("Should return the table prefix", func() {
 			c := key.NewCodec[uint32](prefix)

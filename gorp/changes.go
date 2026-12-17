@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 )
 
 // ChangeKind is what a transaction did to a record. The zero value is invalid.
@@ -34,8 +35,8 @@ type Change struct {
 	Record Target
 	// Kind is what the transaction did to the record.
 	Kind ChangeKind
-	// Derived is true when Gorp made every write to the record by a cascade, a detach,
-	// or a Retarget.
+	// Derived is true when every write to the record was a cascade, a detach, or a
+	// Retarget that Gorp made, or a write inside Derive.
 	Derived bool
 	// Value is a copy of the encoded record at the last set. It is nil for a delete.
 	Value []byte
@@ -63,8 +64,36 @@ func ChangesOf(tx Tx) Changes {
 	return state.changes.list()
 }
 
+// Derive runs f and records each typed write through tx while f runs as derived, as
+// Gorp records a cascade, a detach, or a Retarget: a write that a change of another
+// record causes, such as an edit of text that names a renamed record. A record that tx
+// also writes outside f is not derived. Derive returns the error of f. Call it on the
+// goroutine that writes through tx. It panics when tx is a DB.
+func Derive(tx Tx, f func() error) error {
+	state := tx.txIdentity()
+	if state == nil {
+		panic("[gorp] - Derive needs a transaction, not a DB")
+	}
+	state.deriving++
+	defer func() { state.deriving-- }()
+	return f()
+}
+
+// ChangesIn returns what the typed writes of the transaction that snap reads through
+// have changed so far, as ChangesOf does. It returns nothing when snap is a DB or a
+// snapshot, which hold no writes of their own.
+func ChangesIn(snap Snapshot) Changes {
+	state := snap.txIdentity()
+	if state == nil {
+		return nil
+	}
+	return state.changes.list()
+}
+
 // changeList merges the writes of one transaction into one entry per record.
 type changeList struct {
+	// seq is the number of writes the transaction made.
+	seq uint64
 	// at maps each record the transaction wrote to its position in entries.
 	at      map[Target]int
 	entries []changeEntry
@@ -76,14 +105,16 @@ type changeEntry struct {
 	existed bool
 	// present is true when the last write to the record was a set.
 	present bool
-	// derived is true when every write to the record was a cascade, a detach, or a
-	// retarget.
+	// derived is true when every write to the record was a cascade, a detach, a
+	// retarget, or a write inside Derive.
 	derived bool
 	value   []byte
 	// before holds the links of the record at the first write to it.
 	before []Link
 	// after holds the links of the record at the last set.
 	after []Link
+	// seq is the changeList.seq of the last write to the record.
+	seq uint64
 }
 
 // slot is the place of one write in a changeList. at is -1 on the first write to
@@ -128,6 +159,24 @@ func (l *changeList) find(
 	return s, nil
 }
 
+// findExisting returns the slot of a write to record, which exists in the transaction.
+// On the first write to record, held returns the links of record and whether the index
+// of every reference gave them. Unlike find, it reads nothing.
+func (l *changeList) findExisting(
+	record Target,
+	held func() ([]Link, bool, error),
+) (slot, error) {
+	if at, ok := l.at[record]; ok {
+		return slot{at: at}, nil
+	}
+	s := slot{at: -1, record: record, existed: true}
+	var err error
+	if s.before, s.indexed, err = held(); err != nil {
+		return slot{}, err
+	}
+	return s, nil
+}
+
 // indexedBefore returns the links of the record of s before the transaction, when s is
 // the first write to the record and the indexes gave them. A write that the indexes
 // report current holds the same links.
@@ -144,7 +193,7 @@ func (l *changeList) present(s slot) bool {
 }
 
 // set merges a set of the record of s to value, which holds links. derived is true when
-// the set is a detach or a retarget.
+// the set is a detach, a retarget, or a write inside Derive.
 func (l *changeList) set(s slot, value []byte, links []Link, derived bool) {
 	e := l.entry(s, derived)
 	e.present = true
@@ -153,7 +202,7 @@ func (l *changeList) set(s slot, value []byte, links []Link, derived bool) {
 }
 
 // delete merges a delete of the record of s. derived is true when the delete is a
-// cascade.
+// cascade or a write inside Derive.
 func (l *changeList) delete(s slot, derived bool) {
 	e := l.entry(s, derived)
 	e.present = false
@@ -177,6 +226,8 @@ func (l *changeList) entry(s slot, derived bool) *changeEntry {
 	}
 	e := &l.entries[s.at]
 	e.derived = e.derived && derived
+	l.seq++
+	e.seq = l.seq
 	return e
 }
 
@@ -225,13 +276,36 @@ func (e changeEntry) kind() ChangeKind {
 	return 0
 }
 
-// subtract returns the distinct links in links that are not in minus.
+// linearSubtractLimit is the most comparisons for which subtract scans instead of
+// building a set. A scan of a small record allocates nothing.
+const linearSubtractLimit = 1024
+
+// subtract returns the distinct links in links that are not in minus, in the order of
+// links.
 func subtract(links, minus []Link) []Link {
 	var out []Link
+	if len(links)*(len(links)+len(minus)) <= linearSubtractLimit {
+		for _, l := range links {
+			if !slices.Contains(minus, l) && !slices.Contains(out, l) {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	seen := make(set.Set[Link], len(links)+len(minus))
+	seen.Add(minus...)
 	for _, l := range links {
-		if !slices.Contains(minus, l) && !slices.Contains(out, l) {
+		if !seen.Contains(l) {
+			seen.Add(l)
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+// deletedIn reports whether the last write of tx to target deleted it.
+func deletedIn(tx Tx, target Target) bool {
+	changes := &tx.txIdentity().changes
+	at, written := changes.at[target]
+	return written && !changes.entries[at].present
 }

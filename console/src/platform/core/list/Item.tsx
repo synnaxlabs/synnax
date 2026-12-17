@@ -18,11 +18,13 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Synnax } from "@synnaxlabs/pluto";
-import { primitive } from "@synnaxlabs/x";
+import { primitive, url } from "@synnaxlabs/x";
 import { type DragEvent, memo, type ReactElement, useState } from "react";
 
 import { Connection } from "@/platform/connection";
+import { ProxyReason } from "@/platform/core/ProxyReason";
 import { CSS } from "@/platform/css";
+import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
 /** DOM id of a row's editable name, so {@link Text.edit} can target it. */
@@ -61,7 +63,7 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
         <Haul.Preview
           icon={<Icon.Core />}
           name={item.name}
-          facts={[`${item.host}:${item.port}`]}
+          facts={[url.formatAddress(item.host, item.port)]}
         />
       ),
     });
@@ -69,11 +71,12 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
     dispatch(Session.Core.rename({ key: item.key, name: value }));
     return true;
   };
-  const status = Synnax.useCheckConnection({
-    host: item.host,
-    port: item.port,
-    secure: item.secure,
-  });
+  const reason = Session.Core.proxyReasonOf(item.cnsa2);
+  const stopped = Session.Core.proxyStatusOf(item.cnsa2);
+  const checked = Synnax.useCheckConnection(
+    stopped == null ? Session.Core.reachParamsOf(item) : null,
+  );
+  const status = stopped ?? checked;
   let statusVariant = status?.variant ?? "disabled";
   let statusMessage =
     status == null ? Connection.VARIANT_LABELS.disabled : Connection.label(status);
@@ -111,10 +114,16 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
         <Tooltip.Dialog>
           <Flex.Box y gap="tiny">
             <Text.Text level="h5">{status?.message}</Text.Text>
-            {primitive.isNonZero(status?.description) && (
-              <Text.Text level="small" color={9}>
-                {status.description}
+            {reason != null ? (
+              <Text.Text level="small" color={9} flow>
+                <ProxyReason parts={reason} />
               </Text.Text>
+            ) : (
+              primitive.isNonZero(status?.description) && (
+                <Status.Description level="small" color={9}>
+                  {status.description}
+                </Status.Description>
+              )
             )}
           </Flex.Box>
           <Status.Summary variant={statusVariant} message={statusMessage} />
@@ -123,7 +132,7 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
       <Flex.Box x>
         {status?.details.nodeVersion != null && (
           <Text.Text size="tiny" color={9}>
-            v{status.details.nodeVersion}
+            {Version.format(status.details.nodeVersion)}
           </Text.Text>
         )}
         <Text.Text size="tiny" color={9} overflow="fade" grow>

@@ -10,6 +10,7 @@
 import { label, query, status } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -228,7 +229,9 @@ describe("queries", () => {
         ).toBe(false);
       });
       expect(result.current.variant).toEqual("error");
-      expect(result.current.status.description).toContain("a label cannot have labels");
+      expect(result.current.status.description).toContain(
+        "cannot label a resource of type label",
+      );
     });
   });
 
@@ -346,7 +349,7 @@ describe("useForm", () => {
     const send = spyOnSend(formClient);
     act(() => result.current.form.set(path.name, "Anomaly"));
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(send.mock.calls.map(([target]) => target)).toContain("/label/dispatch");
+    expect(dispatchesTo(send, "/label/dispatch", lbl.key)).not.toHaveLength(0);
     expect((await createTestClient().labels.retrieve(lbl.key)).name).toBe("Anomaly");
   });
 

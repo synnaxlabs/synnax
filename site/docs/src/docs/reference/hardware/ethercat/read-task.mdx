@@ -59,7 +59,7 @@ late, and its timestamp shows the delay. See [timing](/reference/hardware/tasks#
    configures each module that is not configured yet. To remove a channel, right-click
    it and select **Remove**.
 2. Set **Sample rate** and **Stream rate**.
-3. Click <Icon.Play /> (**Start**).
+3. Click <Icon.Play /> (**Deploy and start**).
 
 To add a channel, click **Add channel**, select the module in **Device**, and select an
 entry in **Entry**. A new channel starts with the module of the last channel, and **Data
@@ -115,7 +115,7 @@ Python does not create channels. Create them first.
 import synnax as sy
 from synnax import ethercat
 
-module = client.devices.retrieve(key="<module key>")
+module = client.ethercat.slaves.retrieve("<module key>")
 time = client.channels.create(
     name="ai1_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -165,7 +165,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { ethercat } from "@synnaxlabs/client";
 
-const module = await client.devices.retrieve({ key: "<module key>" });
+const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
 const time = await client.channels.create({
   name: "ai1_time",
   isIndex: true,
@@ -200,9 +200,9 @@ await task.start();
 ```
 
 To find an entry by its name, use `ethercat.findEntry(inputs, "<name>")`, where `inputs`
-is `pdos.inputs` of the device properties. It throws `NotFoundError` if no entry has the
-name, and `MultipleFoundError` if entries at more than one address have it. To select
-one of them, pass the name of the PDO that holds the entry as the third argument.
+is `module.pdos.inputs`. It throws `NotFoundError` if no entry has the name, and
+`MultipleFoundError` if entries at more than one address have it. To select one of them,
+pass the name of the PDO that holds the entry as the third argument.
 
   </Fragment>
 </Client.Tabs>
@@ -222,23 +222,20 @@ Tare sets the current value of a `float32` or `float64` channel to zero, such as
 
 ## Task options
 
-| Setting                                           | Default | Notes                                                     |
-| ------------------------------------------------- | ------- | --------------------------------------------------------- |
-| Sample rate <small>`sample_rate`</small>          | 10 Hz   | Up to 10 kHz. A whole multiple of the stream rate.        |
-| Stream rate <small>`stream_rate`</small>          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
-| Data saving <small>`data_saving_disabled`</small> | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start <small>`auto_start`</small>            | Off     | Starts the task each time the Driver starts.              |
-| <small>`startup_parameters`</small>               | None    | CoE settings that the task writes when it starts.         |
-
-TypeScript uses the same fields in camel case, such as `sampleRate`.
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `sample_rate`          | 10 Hz   | Up to 10 kHz. A whole multiple of the stream rate.        |
+| `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
+| `startup_parameters`   | `[]`    | CoE settings that the task writes when it starts.         |
 
 <Divider.Divider x />
 
 ## Channel reference
 
 Each channel has a `device`, the key of the module (**Device**), and a `channel`, the
-Synnax channel that records the value. Each table shows the Console label of a setting,
-with its Python field under it.
+Synnax channel that records the value.
 
 <Channel.Types>
 
@@ -250,12 +247,12 @@ with its Python field under it.
 
 Reads one input entry at its CoE address.
 
-| Setting                                   | Default | Notes                                                                                           |
-| ----------------------------------------- | ------- | ----------------------------------------------------------------------------------------------- |
-| Entry <small>`index`, `sub_index`</small> |         | The CoE address, such as `0x3101:02`.                                                           |
-| Data type <small>`data_type`</small>      |         | A number type of the same size as the entry.                                                    |
-| <small>`calibrated`</small>               | `false` | Records physical values. See [Dewesoft](/reference/hardware/ethercat/dewesoft#physical-values). |
-| Scale <small>`scale`</small>              | None    | Converts raw values into engineering units. See [scales](#scales).                              |
+| Field                | Default            | Notes                                                                                           |
+| -------------------- | ------------------ | ----------------------------------------------------------------------------------------------- |
+| `index`, `sub_index` |                    | **Entry** in the Console. The CoE address, such as `0x3101:02`.                                 |
+| `data_type`          |                    | A number type of the same size as the entry.                                                    |
+| `calibrated`         | `false`            | Records physical values. See [Dewesoft](/reference/hardware/ethercat/dewesoft#physical-values). |
+| `scale`              | `{"type": "none"}` | Converts raw values into engineering units. See [scales](#scales).                              |
 
 </Channel.Type>
 
@@ -296,7 +293,7 @@ scale.
      max**.
    - **Polynomial** -> the **Coefficients**, from c0 up.
    - **Table** -> the pairs of raw and scaled values.
-3. Click <Icon.Play /> (**Start**).
+3. Click <Icon.Play /> (**Deploy and start**).
 
   </Fragment>
   <Fragment slot="python">

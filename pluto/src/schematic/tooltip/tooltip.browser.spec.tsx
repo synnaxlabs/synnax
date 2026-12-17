@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, connection, DataType, schematic } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
@@ -70,12 +70,7 @@ const createVirtual = async (): Promise<channel.Channel> =>
 
 const createCalculated = async (): Promise<channel.Channel> => {
   const source = await createVirtual();
-  return await client.channels.create({
-    name: id.create(),
-    dataType: DataType.FLOAT32,
-    virtual: true,
-    expression: `return ${source.name} * 2`,
-  });
+  return await newCalculatedChannel(client, `return ${source.name} * 2`);
 };
 
 const STREAM_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
@@ -90,7 +85,7 @@ class StampFactory implements telem.Factory {
   stamp(key: channel.Key, at: TimeStamp): void {
     this.stamps.set(key, at);
     this.sources.get(key)?.forEach((s) => {
-      s.time = at;
+      s.end = at;
       s.setValue(s.value().data + 1);
     });
   }
@@ -99,7 +94,7 @@ class StampFactory implements telem.Factory {
     if (spec.type !== STREAM_VALUE_TYPE) return null;
     const key = spec.props.channel as channel.Key;
     const source = telemTest.source<number>(1);
-    source.time = this.stamps.get(key);
+    source.end = this.stamps.get(key);
     this.sources.set(key, [...(this.sources.get(key) ?? []), source]);
     return source;
   }
@@ -180,6 +175,22 @@ describe("Tooltip.Panel", () => {
       const stateLabel = labelOf(tooltip, state.name);
       expect(stateLabel.querySelector(".lyra-icon--channel")).not.toBeNull();
       expect(within(tooltip).getAllByText("f32")).toHaveLength(2);
+    });
+
+    it("should mark a deleted channel under its role icon", async () => {
+      const [command, state] = await Promise.all([createChannel(), createChannel()]);
+      await client.channels.delete(state.key);
+      renderTooltip(
+        schematic.nodeConfigZ.parse({
+          variant: "setpoint",
+          commandChannel: command.key,
+          stateChannel: state.key,
+        }),
+      );
+      const tooltip = await findTooltip();
+      const deleted = labelOf(tooltip, "Deleted channel");
+      expect(deleted.querySelector(".lyra-icon--channel")).not.toBeNull();
+      expect(within(tooltip).getByText(command.name)).not.toBeNull();
     });
 
     it("should stay hidden until the channel names have loaded", async () => {

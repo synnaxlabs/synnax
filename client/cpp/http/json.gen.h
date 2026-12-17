@@ -11,57 +11,34 @@
 
 #pragma once
 
+#include <cmath>
 #include <string>
 #include <vector>
 
-#include "client/cpp/device/key.h"
+#include "client/cpp/http/server/json.gen.h"
 #include "client/cpp/http/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/task/json.gen.h"
+#include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::http {
-
-inline Header Header::parse(x::json::Parser parser) {
-    return Header{
-        .name = parser.field<std::string>("name", ""),
-        .value = parser.field<std::string>("value", ""),
-    };
-}
-
-inline x::json::json Header::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["name"] = this->name;
-    j["value"] = this->value;
-    return j;
-}
-
-inline QueryParam QueryParam::parse(x::json::Parser parser) {
-    return QueryParam{
-        .parameter = parser.field<std::string>("parameter", ""),
-        .value = parser.field<std::string>("value", ""),
-    };
-}
-
-inline x::json::json QueryParam::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["parameter"] = this->parameter;
-    j["value"] = this->value;
-    return j;
-}
 
 inline ReadEndpoint ReadEndpoint::parse(x::json::Parser parser) {
     return ReadEndpoint{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "GET"),
-        .path = parser.field<std::string>("path", ""),
-        .headers = parser.field<std::vector<Header>>("headers", std::vector<Header>{}),
-        .query_params = parser.field<std::vector<QueryParam>>(
+        .path = parser.field<::x::http::Path>("path", ""),
+        .headers = parser.field<std::vector<::x::http::Header>>(
+            "headers",
+            std::vector<::x::http::Header>{}
+        ),
+        .query_params = parser.field<std::vector<::x::http::QueryParam>>(
             "query_params",
-            std::vector<QueryParam>{}
+            std::vector<::x::http::QueryParam>{}
         ),
         .body = parser.field<std::string>("body", ""),
         .icd = parser.field<std::optional<::synnax::icd::Key>>("icd"),
@@ -91,13 +68,19 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::PersistConfig &>(
         result
     ) = ::synnax::task::PersistConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::http::server::Key>>("device");
     result.rate = parser.field<::x::telem::Rate>("rate", ::x::telem::Rate(1));
     result.endpoints = parser.field<std::vector<ReadEndpoint>>(
         "endpoints",
         std::vector<ReadEndpoint>{}
     );
     result.nan_fill_enabled = parser.field<bool>("nan_fill_enabled", false);
+    if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");
+    if (!parser.field_has_err("rate") && result.rate.hz() > 10000)
+        parser.field_err("rate", "must be less than or equal to 10000");
+    if (!parser.field_has_err("rate") && !std::isfinite(result.rate.hz()))
+        parser.field_err("rate", "must be finite");
     return result;
 }
 
@@ -106,7 +89,7 @@ inline x::json::json ReadConfig::to_json() const {
     if (const auto parent = ::synnax::task::PersistConfig::to_json();
         parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["rate"] = this->rate;
     j["endpoints"] = x::json::to_array(this->endpoints);
     j["nan_fill_enabled"] = this->nan_fill_enabled;
@@ -118,11 +101,14 @@ inline WriteEndpoint WriteEndpoint::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "POST"),
-        .path = parser.field<std::string>("path", ""),
-        .headers = parser.field<std::vector<Header>>("headers", std::vector<Header>{}),
-        .query_params = parser.field<std::vector<QueryParam>>(
+        .path = parser.field<::x::http::Path>("path", ""),
+        .headers = parser.field<std::vector<::x::http::Header>>(
+            "headers",
+            std::vector<::x::http::Header>{}
+        ),
+        .query_params = parser.field<std::vector<::x::http::QueryParam>>(
             "query_params",
-            std::vector<QueryParam>{}
+            std::vector<::x::http::QueryParam>{}
         ),
         .icd = parser.field<std::optional<::synnax::icd::Key>>("icd"),
         .message = parser.field<std::optional<::synnax::icd::WriteMessage>>("message"),
@@ -147,7 +133,7 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::StartConfig &>(
         result
     ) = ::synnax::task::StartConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::http::server::Key>>("device");
     result.endpoints = parser.field<std::vector<WriteEndpoint>>(
         "endpoints",
         std::vector<WriteEndpoint>{}
@@ -159,7 +145,7 @@ inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = ::synnax::task::StartConfig::to_json(); parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["endpoints"] = x::json::to_array(this->endpoints);
     return j;
 }

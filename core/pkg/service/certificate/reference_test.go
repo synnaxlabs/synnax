@@ -27,8 +27,8 @@ import (
 
 // device is an entry that names one certificate.
 type device struct {
-	Key         string          `json:"key"         msgpack:"key"`
-	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	Key         string          `json:"key"`
+	Certificate certificate.Key `json:"certificate"`
 }
 
 func (d device) GorpKey() string { return d.Key }
@@ -50,20 +50,20 @@ func (d *device) DecodeOrc(r *orc.Reader) (err error) {
 var _ = Describe("Reference", func() {
 	var (
 		e       *env
-		devices *gorp.Table[string, device]
+		devices *gorp.Table[string, *device]
 		pemText string
 	)
 	BeforeEach(func(ctx SpecContext) {
 		e = newEnv(ctx, 0)
 		pemText = newCertificate(newKey(), "plant", 24*time.Hour)
 		// Each device runs on the Core's rack.
-		devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, device]{
+		devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *device]{
 			DB:   e.db,
 			Name: "device",
-			References: []gorp.Reference[string, device]{
+			References: []gorp.Reference[string, *device]{
 				certificate.NewReference(
 					e.svc,
-					certificate.ReferenceConfig[string, device]{
+					certificate.ReferenceConfig[string, *device]{
 						Name: "certificate",
 						Targets: func(d *device) []certificate.Key {
 							return []certificate.Key{d.Certificate}

@@ -25,7 +25,8 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
-        "//client/cpp/device",
+        "//client/cpp/channel",
+        "//client/cpp/errors",
         "//client/cpp/rack:key",
         "//client/cpp/status",
         "//client/cpp/task",
@@ -35,10 +36,13 @@ cc_library(
         "//driver/task",
         "//driver/transform",
         "//x/cpp/breaker",
+        "//x/cpp/defer",
         "//x/cpp/errors",
         "//x/cpp/filter",
         "//x/cpp/json",
+        "//x/cpp/log",
         "//x/cpp/loop",
+        "//x/cpp/patch",
         "//x/cpp/strings",
         "//x/cpp/telem",
         "//x/cpp/thread",
@@ -51,6 +55,7 @@ cc_binary(
     srcs = ["write_task_bench.cpp"],
     deps = [
         "//driver/common",
+        "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark_main",
     ],
 )
@@ -64,22 +69,33 @@ cc_test(
         "scan_task_test.cpp",
         "status_test.cpp",
         "sync_test.cpp",
-        "testutil.h",
+        "write_task_check_test.cpp",
         "write_task_test.cpp",
     ],
     deps = [
+        ":testutil",
         "//client/cpp/testutil",
         "//driver/common",
+        "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/defer",
         "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "testutil",
+    testonly = True,
+    hdrs = ["testutil.h"],
+    visibility = ["//visibility:public"],
+    deps = [
         "@abseil-cpp//absl/base:log_severity",
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
-        "@googletest//:gtest_main",
     ],
 )
 
@@ -90,7 +106,9 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/common",
+        "//driver/outbox/testutil",
         "//driver/task",
+        "//x/cpp/defer",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
@@ -104,6 +122,7 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/common",
+        "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/sync",
         "//x/cpp/testutil",

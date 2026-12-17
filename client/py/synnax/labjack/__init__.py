@@ -8,13 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.labjack import device
+from synnax.labjack.client import Client
 from synnax.labjack.types import (
     MAKE,
     SUPPORTED_MODELS,
     T4,
     T7,
     T8,
-    Device,
     ReadTask,
     WriteTask,
 )
@@ -53,7 +53,7 @@ __all__ = [
     "AnalogWriteChannel",
     "BaseReadChannel",
     "BaseWriteChannel",
-    "Device",
+    "Client",
     "DigitalReadChannel",
     "DigitalWriteChannel",
     "LinearScale",

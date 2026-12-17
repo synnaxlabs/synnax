@@ -10,7 +10,7 @@
 import { alamos } from "@synnaxlabs/alamos";
 import { TimeStamp } from "@synnaxlabs/x";
 import { test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 
@@ -94,7 +94,6 @@ class SparseLeaf extends aether.Leaf<typeof complexSchema, { computedValue: numb
   }
 }
 
-// Add this function before the benchmark
 function createBenchmarkTree() {
   const root = new BenchRoot({
     path: ["root"],

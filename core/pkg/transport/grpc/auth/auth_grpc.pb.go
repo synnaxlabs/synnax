@@ -29,206 +29,6 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AuthLoginService_Exec_FullMethodName = "/grpc.auth.AuthLoginService/Exec"
-)
-
-// AuthLoginServiceClient is the client API for AuthLoginService service.
-//
-// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type AuthLoginServiceClient interface {
-	Exec(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*LoginResponse, error)
-}
-
-type authLoginServiceClient struct {
-	cc grpc.ClientConnInterface
-}
-
-func NewAuthLoginServiceClient(cc grpc.ClientConnInterface) AuthLoginServiceClient {
-	return &authLoginServiceClient{cc}
-}
-
-func (c *authLoginServiceClient) Exec(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*LoginResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(LoginResponse)
-	err := c.cc.Invoke(ctx, AuthLoginService_Exec_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// AuthLoginServiceServer is the server API for AuthLoginService service.
-// All implementations should embed UnimplementedAuthLoginServiceServer
-// for forward compatibility.
-type AuthLoginServiceServer interface {
-	Exec(context.Context, *LoginRequest) (*LoginResponse, error)
-}
-
-// UnimplementedAuthLoginServiceServer should be embedded to have
-// forward compatible implementations.
-//
-// NOTE: this should be embedded by value instead of pointer to avoid a nil
-// pointer dereference when methods are called.
-type UnimplementedAuthLoginServiceServer struct{}
-
-func (UnimplementedAuthLoginServiceServer) Exec(context.Context, *LoginRequest) (*LoginResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
-}
-func (UnimplementedAuthLoginServiceServer) testEmbeddedByValue() {}
-
-// UnsafeAuthLoginServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to AuthLoginServiceServer will
-// result in compilation errors.
-type UnsafeAuthLoginServiceServer interface {
-	mustEmbedUnimplementedAuthLoginServiceServer()
-}
-
-func RegisterAuthLoginServiceServer(s grpc.ServiceRegistrar, srv AuthLoginServiceServer) {
-	// If the following call panics, it indicates UnimplementedAuthLoginServiceServer was
-	// embedded by pointer and is nil.  This will cause panics if an
-	// unimplemented method is ever invoked, so we test this at initialization
-	// time to prevent it from happening at runtime later due to I/O.
-	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
-		t.testEmbeddedByValue()
-	}
-	s.RegisterService(&AuthLoginService_ServiceDesc, srv)
-}
-
-func _AuthLoginService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(LoginRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AuthLoginServiceServer).Exec(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AuthLoginService_Exec_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AuthLoginServiceServer).Exec(ctx, req.(*LoginRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-// AuthLoginService_ServiceDesc is the grpc.ServiceDesc for AuthLoginService service.
-// It's only intended for direct use with grpc.RegisterService,
-// and not to be introspected or modified (even as a copy)
-var AuthLoginService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "grpc.auth.AuthLoginService",
-	HandlerType: (*AuthLoginServiceServer)(nil),
-	Methods: []grpc.MethodDesc{
-		{
-			MethodName: "Exec",
-			Handler:    _AuthLoginService_Exec_Handler,
-		},
-	},
-	Streams:  []grpc.StreamDesc{},
-	Metadata: "core/pkg/transport/grpc/auth/auth.proto",
-}
-
-const (
-	AuthMethodsService_Exec_FullMethodName = "/grpc.auth.AuthMethodsService/Exec"
-)
-
-// AuthMethodsServiceClient is the client API for AuthMethodsService service.
-//
-// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type AuthMethodsServiceClient interface {
-	Exec(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*MethodsResponse, error)
-}
-
-type authMethodsServiceClient struct {
-	cc grpc.ClientConnInterface
-}
-
-func NewAuthMethodsServiceClient(cc grpc.ClientConnInterface) AuthMethodsServiceClient {
-	return &authMethodsServiceClient{cc}
-}
-
-func (c *authMethodsServiceClient) Exec(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*MethodsResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(MethodsResponse)
-	err := c.cc.Invoke(ctx, AuthMethodsService_Exec_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// AuthMethodsServiceServer is the server API for AuthMethodsService service.
-// All implementations should embed UnimplementedAuthMethodsServiceServer
-// for forward compatibility.
-type AuthMethodsServiceServer interface {
-	Exec(context.Context, *emptypb.Empty) (*MethodsResponse, error)
-}
-
-// UnimplementedAuthMethodsServiceServer should be embedded to have
-// forward compatible implementations.
-//
-// NOTE: this should be embedded by value instead of pointer to avoid a nil
-// pointer dereference when methods are called.
-type UnimplementedAuthMethodsServiceServer struct{}
-
-func (UnimplementedAuthMethodsServiceServer) Exec(context.Context, *emptypb.Empty) (*MethodsResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
-}
-func (UnimplementedAuthMethodsServiceServer) testEmbeddedByValue() {}
-
-// UnsafeAuthMethodsServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to AuthMethodsServiceServer will
-// result in compilation errors.
-type UnsafeAuthMethodsServiceServer interface {
-	mustEmbedUnimplementedAuthMethodsServiceServer()
-}
-
-func RegisterAuthMethodsServiceServer(s grpc.ServiceRegistrar, srv AuthMethodsServiceServer) {
-	// If the following call panics, it indicates UnimplementedAuthMethodsServiceServer was
-	// embedded by pointer and is nil.  This will cause panics if an
-	// unimplemented method is ever invoked, so we test this at initialization
-	// time to prevent it from happening at runtime later due to I/O.
-	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
-		t.testEmbeddedByValue()
-	}
-	s.RegisterService(&AuthMethodsService_ServiceDesc, srv)
-}
-
-func _AuthMethodsService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AuthMethodsServiceServer).Exec(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AuthMethodsService_Exec_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AuthMethodsServiceServer).Exec(ctx, req.(*emptypb.Empty))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-// AuthMethodsService_ServiceDesc is the grpc.ServiceDesc for AuthMethodsService service.
-// It's only intended for direct use with grpc.RegisterService,
-// and not to be introspected or modified (even as a copy)
-var AuthMethodsService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "grpc.auth.AuthMethodsService",
-	HandlerType: (*AuthMethodsServiceServer)(nil),
-	Methods: []grpc.MethodDesc{
-		{
-			MethodName: "Exec",
-			Handler:    _AuthMethodsService_Exec_Handler,
-		},
-	},
-	Streams:  []grpc.StreamDesc{},
-	Metadata: "core/pkg/transport/grpc/auth/auth.proto",
-}
-
-const (
 	AuthSessionCreateService_Exec_FullMethodName = "/grpc.auth.AuthSessionCreateService/Exec"
 )
 
@@ -322,206 +122,6 @@ var AuthSessionCreateService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Exec",
 			Handler:    _AuthSessionCreateService_Exec_Handler,
-		},
-	},
-	Streams:  []grpc.StreamDesc{},
-	Metadata: "core/pkg/transport/grpc/auth/auth.proto",
-}
-
-const (
-	AuthSessionRenewService_Exec_FullMethodName = "/grpc.auth.AuthSessionRenewService/Exec"
-)
-
-// AuthSessionRenewServiceClient is the client API for AuthSessionRenewService service.
-//
-// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type AuthSessionRenewServiceClient interface {
-	Exec(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*SessionRenewResponse, error)
-}
-
-type authSessionRenewServiceClient struct {
-	cc grpc.ClientConnInterface
-}
-
-func NewAuthSessionRenewServiceClient(cc grpc.ClientConnInterface) AuthSessionRenewServiceClient {
-	return &authSessionRenewServiceClient{cc}
-}
-
-func (c *authSessionRenewServiceClient) Exec(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*SessionRenewResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(SessionRenewResponse)
-	err := c.cc.Invoke(ctx, AuthSessionRenewService_Exec_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// AuthSessionRenewServiceServer is the server API for AuthSessionRenewService service.
-// All implementations should embed UnimplementedAuthSessionRenewServiceServer
-// for forward compatibility.
-type AuthSessionRenewServiceServer interface {
-	Exec(context.Context, *emptypb.Empty) (*SessionRenewResponse, error)
-}
-
-// UnimplementedAuthSessionRenewServiceServer should be embedded to have
-// forward compatible implementations.
-//
-// NOTE: this should be embedded by value instead of pointer to avoid a nil
-// pointer dereference when methods are called.
-type UnimplementedAuthSessionRenewServiceServer struct{}
-
-func (UnimplementedAuthSessionRenewServiceServer) Exec(context.Context, *emptypb.Empty) (*SessionRenewResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
-}
-func (UnimplementedAuthSessionRenewServiceServer) testEmbeddedByValue() {}
-
-// UnsafeAuthSessionRenewServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to AuthSessionRenewServiceServer will
-// result in compilation errors.
-type UnsafeAuthSessionRenewServiceServer interface {
-	mustEmbedUnimplementedAuthSessionRenewServiceServer()
-}
-
-func RegisterAuthSessionRenewServiceServer(s grpc.ServiceRegistrar, srv AuthSessionRenewServiceServer) {
-	// If the following call panics, it indicates UnimplementedAuthSessionRenewServiceServer was
-	// embedded by pointer and is nil.  This will cause panics if an
-	// unimplemented method is ever invoked, so we test this at initialization
-	// time to prevent it from happening at runtime later due to I/O.
-	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
-		t.testEmbeddedByValue()
-	}
-	s.RegisterService(&AuthSessionRenewService_ServiceDesc, srv)
-}
-
-func _AuthSessionRenewService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AuthSessionRenewServiceServer).Exec(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AuthSessionRenewService_Exec_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AuthSessionRenewServiceServer).Exec(ctx, req.(*emptypb.Empty))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-// AuthSessionRenewService_ServiceDesc is the grpc.ServiceDesc for AuthSessionRenewService service.
-// It's only intended for direct use with grpc.RegisterService,
-// and not to be introspected or modified (even as a copy)
-var AuthSessionRenewService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "grpc.auth.AuthSessionRenewService",
-	HandlerType: (*AuthSessionRenewServiceServer)(nil),
-	Methods: []grpc.MethodDesc{
-		{
-			MethodName: "Exec",
-			Handler:    _AuthSessionRenewService_Exec_Handler,
-		},
-	},
-	Streams:  []grpc.StreamDesc{},
-	Metadata: "core/pkg/transport/grpc/auth/auth.proto",
-}
-
-const (
-	AuthSessionRetrieveService_Exec_FullMethodName = "/grpc.auth.AuthSessionRetrieveService/Exec"
-)
-
-// AuthSessionRetrieveServiceClient is the client API for AuthSessionRetrieveService service.
-//
-// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type AuthSessionRetrieveServiceClient interface {
-	Exec(ctx context.Context, in *SessionRetrieveRequest, opts ...grpc.CallOption) (*SessionRetrieveResponse, error)
-}
-
-type authSessionRetrieveServiceClient struct {
-	cc grpc.ClientConnInterface
-}
-
-func NewAuthSessionRetrieveServiceClient(cc grpc.ClientConnInterface) AuthSessionRetrieveServiceClient {
-	return &authSessionRetrieveServiceClient{cc}
-}
-
-func (c *authSessionRetrieveServiceClient) Exec(ctx context.Context, in *SessionRetrieveRequest, opts ...grpc.CallOption) (*SessionRetrieveResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(SessionRetrieveResponse)
-	err := c.cc.Invoke(ctx, AuthSessionRetrieveService_Exec_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// AuthSessionRetrieveServiceServer is the server API for AuthSessionRetrieveService service.
-// All implementations should embed UnimplementedAuthSessionRetrieveServiceServer
-// for forward compatibility.
-type AuthSessionRetrieveServiceServer interface {
-	Exec(context.Context, *SessionRetrieveRequest) (*SessionRetrieveResponse, error)
-}
-
-// UnimplementedAuthSessionRetrieveServiceServer should be embedded to have
-// forward compatible implementations.
-//
-// NOTE: this should be embedded by value instead of pointer to avoid a nil
-// pointer dereference when methods are called.
-type UnimplementedAuthSessionRetrieveServiceServer struct{}
-
-func (UnimplementedAuthSessionRetrieveServiceServer) Exec(context.Context, *SessionRetrieveRequest) (*SessionRetrieveResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
-}
-func (UnimplementedAuthSessionRetrieveServiceServer) testEmbeddedByValue() {}
-
-// UnsafeAuthSessionRetrieveServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to AuthSessionRetrieveServiceServer will
-// result in compilation errors.
-type UnsafeAuthSessionRetrieveServiceServer interface {
-	mustEmbedUnimplementedAuthSessionRetrieveServiceServer()
-}
-
-func RegisterAuthSessionRetrieveServiceServer(s grpc.ServiceRegistrar, srv AuthSessionRetrieveServiceServer) {
-	// If the following call panics, it indicates UnimplementedAuthSessionRetrieveServiceServer was
-	// embedded by pointer and is nil.  This will cause panics if an
-	// unimplemented method is ever invoked, so we test this at initialization
-	// time to prevent it from happening at runtime later due to I/O.
-	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
-		t.testEmbeddedByValue()
-	}
-	s.RegisterService(&AuthSessionRetrieveService_ServiceDesc, srv)
-}
-
-func _AuthSessionRetrieveService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(SessionRetrieveRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AuthSessionRetrieveServiceServer).Exec(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AuthSessionRetrieveService_Exec_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AuthSessionRetrieveServiceServer).Exec(ctx, req.(*SessionRetrieveRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-// AuthSessionRetrieveService_ServiceDesc is the grpc.ServiceDesc for AuthSessionRetrieveService service.
-// It's only intended for direct use with grpc.RegisterService,
-// and not to be introspected or modified (even as a copy)
-var AuthSessionRetrieveService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "grpc.auth.AuthSessionRetrieveService",
-	HandlerType: (*AuthSessionRetrieveServiceServer)(nil),
-	Methods: []grpc.MethodDesc{
-		{
-			MethodName: "Exec",
-			Handler:    _AuthSessionRetrieveService_Exec_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
@@ -922,6 +522,106 @@ var AuthAPIKeyDeleteService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Exec",
 			Handler:    _AuthAPIKeyDeleteService_Exec_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "core/pkg/transport/grpc/auth/auth.proto",
+}
+
+const (
+	AuthAPIKeyRotateService_Exec_FullMethodName = "/grpc.auth.AuthAPIKeyRotateService/Exec"
+)
+
+// AuthAPIKeyRotateServiceClient is the client API for AuthAPIKeyRotateService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type AuthAPIKeyRotateServiceClient interface {
+	Exec(ctx context.Context, in *APIKeyRotateRequest, opts ...grpc.CallOption) (*APIKeyCreateResponse, error)
+}
+
+type authAPIKeyRotateServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewAuthAPIKeyRotateServiceClient(cc grpc.ClientConnInterface) AuthAPIKeyRotateServiceClient {
+	return &authAPIKeyRotateServiceClient{cc}
+}
+
+func (c *authAPIKeyRotateServiceClient) Exec(ctx context.Context, in *APIKeyRotateRequest, opts ...grpc.CallOption) (*APIKeyCreateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(APIKeyCreateResponse)
+	err := c.cc.Invoke(ctx, AuthAPIKeyRotateService_Exec_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AuthAPIKeyRotateServiceServer is the server API for AuthAPIKeyRotateService service.
+// All implementations should embed UnimplementedAuthAPIKeyRotateServiceServer
+// for forward compatibility.
+type AuthAPIKeyRotateServiceServer interface {
+	Exec(context.Context, *APIKeyRotateRequest) (*APIKeyCreateResponse, error)
+}
+
+// UnimplementedAuthAPIKeyRotateServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedAuthAPIKeyRotateServiceServer struct{}
+
+func (UnimplementedAuthAPIKeyRotateServiceServer) Exec(context.Context, *APIKeyRotateRequest) (*APIKeyCreateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
+}
+func (UnimplementedAuthAPIKeyRotateServiceServer) testEmbeddedByValue() {}
+
+// UnsafeAuthAPIKeyRotateServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to AuthAPIKeyRotateServiceServer will
+// result in compilation errors.
+type UnsafeAuthAPIKeyRotateServiceServer interface {
+	mustEmbedUnimplementedAuthAPIKeyRotateServiceServer()
+}
+
+func RegisterAuthAPIKeyRotateServiceServer(s grpc.ServiceRegistrar, srv AuthAPIKeyRotateServiceServer) {
+	// If the following call panics, it indicates UnimplementedAuthAPIKeyRotateServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&AuthAPIKeyRotateService_ServiceDesc, srv)
+}
+
+func _AuthAPIKeyRotateService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(APIKeyRotateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthAPIKeyRotateServiceServer).Exec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthAPIKeyRotateService_Exec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthAPIKeyRotateServiceServer).Exec(ctx, req.(*APIKeyRotateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// AuthAPIKeyRotateService_ServiceDesc is the grpc.ServiceDesc for AuthAPIKeyRotateService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var AuthAPIKeyRotateService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.auth.AuthAPIKeyRotateService",
+	HandlerType: (*AuthAPIKeyRotateServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Exec",
+			Handler:    _AuthAPIKeyRotateService_Exec_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
