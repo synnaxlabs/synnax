@@ -43,7 +43,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	xaddress "github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/filter"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -927,7 +926,7 @@ var _ = Describe("Service", func() {
 				filepath.Join(dir, "node.crt"),
 				filepath.Join(dir, "node.key"),
 			))
-			return certificate.Listener{Address: xaddress.Address(address), Source: src}
+			return certificate.Listener{Address: address, Source: src}
 		}
 
 		It("Should report the expiry of each CA in the CA file", func(ctx SpecContext) {

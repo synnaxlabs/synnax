@@ -15,7 +15,6 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -23,12 +22,12 @@ import (
 )
 
 // demand represents a demand for streaming data from a specific entity. This entity
-// should generate a unique address (preferably through address.Rand) and use it
+// should generate a unique address (preferably through uuid.New) and use it
 // throughout its lifecycle. To update the requested keys, the entity sends a demand
 // with its keys. To remove the demand, it sends one with removed set.
 type demand struct {
 	// addr is the address of the entity.
-	addr address.Address
+	addr string
 	// keys are the channels that the entity demands.
 	keys channel.Keys
 	// removed is true when the entity no longer demands any channels.
@@ -73,7 +72,7 @@ type tapper struct {
 	confluence.AbstractUnarySource[Response]
 	writes confluence.Outlet[Response]
 	// demands track the current channels demanded by each entity.
-	demands map[address.Address]channel.Keys
+	demands map[string]channel.Keys
 	// tap is the always-open tap of writes. sink applies key updates to it
 	// synchronously and lock-free (see writeTap.keys).
 	tap      *writeTap
@@ -84,7 +83,7 @@ type tapper struct {
 func newTapper(config Config) confluence.Segment[demand, Response] {
 	t := &tapper{
 		Config:  config,
-		demands: make(map[address.Address]channel.Keys),
+		demands: make(map[string]channel.Keys),
 		writes:  config.Writes,
 	}
 	return t
@@ -157,7 +156,7 @@ func (t *tapper) startTap(
 	seg.Flow(
 		sCtx,
 		confluence.RecoverWithErrOnPanic(),
-		confluence.WithAddress(address.Address(tapKey)),
+		confluence.WithAddress(tapKey),
 	)
 	return requests, signal.NewHardShutdown(sCtx, cancel)
 }

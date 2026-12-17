@@ -7,15 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package address
+package confluence
 
 import "github.com/synnaxlabs/x/errors"
 
-// ErrNotFound is a general error used when an address is not found.
-var ErrNotFound = errors.New("[address] - not found")
+// ErrTargetNotFound is returned when no inlet or server exists at a target.
+var ErrTargetNotFound = errors.New("[address] - not found")
 
-// NewTargetNotFoundError returns an error indicating that the target at the given
-// address could not be located.
-func NewTargetNotFoundError(target Address) error {
-	return errors.Wrapf(ErrNotFound, "target %s not found", target)
+// NewTargetNotFoundError returns an error indicating that the given target could not
+// be located.
+func NewTargetNotFoundError(target string) error {
+	return errors.Wrapf(ErrTargetNotFound, "target %s not found", target)
 }

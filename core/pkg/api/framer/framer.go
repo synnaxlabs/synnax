@@ -39,7 +39,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
@@ -56,12 +55,12 @@ import (
 type Frame = framer.Frame
 
 const (
-	frameSenderAddr    address.Address = "sender"
-	frameReceiverAddr  address.Address = "receiver"
-	frameIteratorAddr  address.Address = "iterator"
-	framerStreamerAddr address.Address = "streamer"
-	frameWriterAddr    address.Address = "writer"
-	recordFilterAddr   address.Address = "record_filter"
+	frameSenderAddr    string = "sender"
+	frameReceiverAddr  string = "receiver"
+	frameIteratorAddr  string = "iterator"
+	framerStreamerAddr string = "streamer"
+	frameWriterAddr    string = "writer"
+	recordFilterAddr   string = "record_filter"
 )
 
 // ServiceConfig is the configuration for the framer API service.

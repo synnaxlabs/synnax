@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/confluence"
 )
 
 var _ = Describe("Unary", func() {
@@ -45,7 +45,7 @@ var _ = Describe("Unary", func() {
 		).
 			To(Equal(testutil.Response{ID: 2, Message: "Hello"}))
 		Expect(net.Entries()).To(HaveLen(1))
-		Expect(net.Entries()[0].Target).To(Equal(address.Address("localhost:1")))
+		Expect(net.Entries()[0].Target).To(Equal("localhost:1"))
 	})
 
 	It("Should return the handler error to the caller", func(ctx SpecContext) {
@@ -92,20 +92,20 @@ var _ = Describe("Unary", func() {
 
 	DescribeTable(
 		"Should report the address the network assigned to the server",
-		func(host address.Address, match OmegaMatcher) {
+		func(host string, match OmegaMatcher) {
 			Expect(net.UnaryServer(host).Address()).To(match)
 		},
 		Entry(
 			"named host",
-			address.Address("localhost:1"),
-			Equal(address.Address("localhost:1")),
+			"localhost:1",
+			Equal("localhost:1"),
 		),
-		Entry("empty host", address.Address(""), Not(BeEmpty())),
+		Entry("empty host", "", Not(BeEmpty())),
 	)
 
 	DescribeTable(
 		"Should return a target not found error",
-		func(ctx SpecContext, target address.Address, bind bool) {
+		func(ctx SpecContext, target string, bind bool) {
 			server := net.UnaryServer("localhost:1")
 			if bind {
 				server.BindHandler(func(
@@ -118,11 +118,11 @@ var _ = Describe("Unary", func() {
 			Expect(client.Send(ctx, target, testutil.Request{})).
 				Error().
 				To(SatisfyAll(
-					MatchError(address.ErrNotFound),
+					MatchError(confluence.ErrTargetNotFound),
 					MatchError(ContainSubstring(target.String())),
 				))
 		},
-		Entry("when no server hosts the target", address.Address("localhost:2"), true),
-		Entry("when the server has no handler", address.Address("localhost:1"), false),
+		Entry("when no server hosts the target", "localhost:2", true),
+		Entry("when the server has no handler", "localhost:1", false),
 	)
 })

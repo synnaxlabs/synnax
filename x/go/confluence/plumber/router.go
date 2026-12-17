@@ -11,7 +11,6 @@ package plumber
 
 import (
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/x/address"
 	cfs "github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/set"
 )
@@ -33,8 +32,8 @@ const (
 )
 
 type UnaryRouter[V cfs.Value] struct {
-	SourceTarget address.Address
-	SinkTarget   address.Address
+	SourceTarget string
+	SinkTarget   string
 	Capacity     int
 }
 
@@ -47,7 +46,7 @@ func (u UnaryRouter[V]) MustRoute(p *Pipeline) {
 }
 
 func (p *Pipeline) MustConnect[V cfs.Value](
-	source, sink address.Address,
+	source, sink string,
 	capacity int,
 ) {
 	UnaryRouter[V]{
@@ -58,8 +57,8 @@ func (p *Pipeline) MustConnect[V cfs.Value](
 }
 
 type MultiRouter[V cfs.Value] struct {
-	SourceTargets []address.Address
-	SinkTargets   []address.Address
+	SourceTargets []string
+	SinkTargets   []string
 	Capacity      int
 	Stitch        Stitch
 }
@@ -83,37 +82,37 @@ func (m MultiRouter[V]) MustRoute(p *Pipeline) {
 
 func (m MultiRouter[V]) linear(p *Pipeline) error {
 	stream := cfs.NewStream[V](m.Capacity)
-	return m.iterAddresses(func(from, to address.Address) error {
+	return m.iterAddresses(func(from, to string) error {
 		return p.route(from, to, stream)
 	})
 }
 
 func (m MultiRouter[V]) weave(p *Pipeline) error {
-	return m.iterAddresses(func(from, to address.Address) error {
+	return m.iterAddresses(func(from, to string) error {
 		return UnaryRouter[V]{from, to, m.Capacity}.Route(p)
 	})
 }
 
 func (m MultiRouter[V]) convergent(p *Pipeline) error {
-	return iter(m.SinkTargets, func(to address.Address) error {
+	return iter(m.SinkTargets, func(to string) error {
 		stream := cfs.NewStream[V](m.Capacity)
-		return iter(m.SourceTargets, func(from address.Address) error {
+		return iter(m.SourceTargets, func(from string) error {
 			return p.route(from, to, stream)
 		})
 	})
 }
 
 func (m MultiRouter[V]) iterAddresses(
-	f func(source, sink address.Address) error,
+	f func(source, sink string) error,
 ) error {
-	return iter(m.SourceTargets, func(source address.Address) error {
-		return iter(m.SinkTargets, func(sink address.Address) error {
+	return iter(m.SourceTargets, func(source string) error {
+		return iter(m.SinkTargets, func(sink string) error {
 			return f(source, sink)
 		})
 	})
 }
 
-func iter(targets []address.Address, f func(to address.Address) error) error {
+func iter(targets []string, f func(to string) error) error {
 	for _, toAddr := range targets {
 		if err := f(toAddr); err != nil {
 			return err
@@ -123,7 +122,7 @@ func iter(targets []address.Address, f func(to address.Address) error) error {
 }
 
 func (p *Pipeline) route[V cfs.Value](
-	sourceTarget, sinkTarget address.Address,
+	sourceTarget, sinkTarget string,
 	stream *cfs.Stream[V],
 ) error {
 	source, err := p.GetSource[V](sourceTarget)
@@ -137,7 +136,7 @@ func (p *Pipeline) route[V cfs.Value](
 	stream.SetInletAddress(sinkTarget)
 	source.OutTo(stream)
 	if p.sources[stream] == nil {
-		p.sources[stream] = set.New[address.Address]()
+		p.sources[stream] = set.New[string]()
 	}
 	p.sources[stream].Add(sourceTarget)
 	stream.SetOutletAddress(sourceTarget)

@@ -21,7 +21,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 )
 
 const (
@@ -62,13 +61,13 @@ func subprotocolToken(header string) (string, bool) {
 // sets its Context.
 func parseRequest(
 	r *http.Request,
-	target address.Address,
+	target string,
 	stream bool,
 ) freighter.Context {
 	ctx := freighter.Context{
 		Protocol: lo.Ternary(stream, streamProtocol, unaryProtocol),
 		Target:   target,
-		Remote:   address.Address(r.RemoteAddr),
+		Remote:   r.RemoteAddr,
 		Sec:      requestSecurityInfo(r),
 		Role:     freighter.RoleServer,
 		Variant:  lo.Ternary(stream, freighter.VariantStream, freighter.VariantUnary),

@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
@@ -41,7 +40,7 @@ import (
 // Listener is a listener of the Core and the source of the certificate it presents.
 type Listener struct {
 	// Address is the address that the listener binds.
-	Address address.Address
+	Address string
 	// Source gives the certificate that the listener presents.
 	Source cert.Source
 }

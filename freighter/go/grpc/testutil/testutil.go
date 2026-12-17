@@ -19,7 +19,6 @@ import (
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
@@ -77,10 +76,10 @@ func (h connBeginHandler) HandleConn(_ context.Context, s stats.ConnStats) {
 func StartServer(
 	bind func(grpc.ServiceRegistrar, *fgrpc.Pool),
 	opts ...grpc.ServerOption,
-) address.Address {
+) string {
 	ginkgo.GinkgoHelper()
 	lis := testutil.MustSucceed(net.Listen("tcp", "localhost:0"))
-	addr := address.Address(lis.Addr().String())
+	addr := lis.Addr().String()
 	var began atomic.Bool
 	srv := grpc.NewServer(
 		append(opts, grpc.StatsHandler(connBeginHandler{began: &began}))...,

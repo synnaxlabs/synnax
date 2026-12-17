@@ -11,6 +11,7 @@ package freightfluence_test
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,7 +19,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/freightfluence"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
@@ -236,7 +236,7 @@ var _ = Describe("Sender", func() {
 			sCtx            signal.Context
 			cancel          context.CancelFunc
 			senderStream    *confluence.Stream[int]
-			receiverStreams map[address.Address]*confluence.Stream[int]
+			receiverStreams map[string]*confluence.Stream[int]
 			clientSender    freightfluence.MapTargetedSender[int]
 		)
 		BeforeEach(func() {
@@ -244,11 +244,11 @@ var _ = Describe("Sender", func() {
 			senderStream = confluence.NewStream[int](nStreams)
 			clientTransport := net.StreamClient(1)
 			clientSender = make(
-				map[address.Address]freighter.StreamSenderCloser[int],
+				map[string]freighter.StreamSenderCloser[int],
 				nStreams,
 			)
 			receiverStreams = make(
-				map[address.Address]*confluence.Stream[int],
+				map[string]*confluence.Stream[int],
 				nStreams,
 			)
 			for range nStreams {
@@ -277,10 +277,10 @@ var _ = Describe("Sender", func() {
 			It("Should route values to the correct stream", func() {
 				sender := &freightfluence.BatchSwitchSender[int, int]{}
 				sender.Senders = clientSender
-				sender.Switch = func(ctx context.Context, v int, o map[address.Address]int) error {
-					addr := address.Newf("localhost:%v", v)
+				sender.Switch = func(ctx context.Context, v int, o map[string]int) error {
+					addr := fmt.Sprintf("localhost:%v", v)
 					o[addr] = v
-					addr2 := address.Newf("localhost:%v", v+1)
+					addr2 := fmt.Sprintf("localhost:%v", v+1)
 					o[addr2] = v + 1
 					return nil
 				}
@@ -297,8 +297,8 @@ var _ = Describe("Sender", func() {
 			It("Should send each value only to the targets of its own batch", func() {
 				sender := &freightfluence.BatchSwitchSender[int, int]{}
 				sender.Senders = clientSender
-				sender.Switch = func(ctx context.Context, v int, o map[address.Address]int) error {
-					o[address.Newf("localhost:%v", v)] = v
+				sender.Switch = func(ctx context.Context, v int, o map[string]int) error {
+					o[fmt.Sprintf("localhost:%v", v)] = v
 					return nil
 				}
 				sender.InFrom(senderStream)
@@ -319,8 +319,8 @@ var _ = Describe("Sender", func() {
 		It("Should exit when the context is canceled", func() {
 			sender := &freightfluence.BatchSwitchSender[int, int]{}
 			sender.Senders = clientSender
-			sender.Switch = func(ctx context.Context, v int, o map[address.Address]int) error {
-				addr := address.Newf("localhost:%v", v)
+			sender.Switch = func(ctx context.Context, v int, o map[string]int) error {
+				addr := fmt.Sprintf("localhost:%v", v)
 				o[addr] = v
 				return nil
 			}
@@ -333,7 +333,7 @@ var _ = Describe("Sender", func() {
 		It("Should exit when the switch returns an error", func() {
 			sender := &freightfluence.BatchSwitchSender[int, int]{}
 			sender.Senders = clientSender
-			sender.Switch = func(ctx context.Context, v int, o map[address.Address]int) error {
+			sender.Switch = func(ctx context.Context, v int, o map[string]int) error {
 				return errors.New("error")
 			}
 			sender.InFrom(senderStream)

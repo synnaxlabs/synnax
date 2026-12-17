@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
@@ -137,16 +136,16 @@ o:
 	return err
 }
 
-type MapTargetedSender[M freighter.Payload] map[address.Address]freighter.StreamSenderCloser[M]
+type MapTargetedSender[M freighter.Payload] map[string]freighter.StreamSenderCloser[M]
 
 func (s MapTargetedSender[M]) Send(
 	_ context.Context,
-	target address.Address,
+	target string,
 	msg M,
 ) error {
 	sender, ok := s[target]
 	if !ok {
-		return address.NewTargetNotFoundError(target)
+		return confluence.NewTargetNotFoundError(target)
 	}
 	return sender.Send(msg)
 }
@@ -177,7 +176,7 @@ func (bsw *BatchSwitchSender[I, O]) Flow(
 }
 
 func (bsw *BatchSwitchSender[I, O]) send(ctx context.Context) (err error) {
-	addrMap := make(map[address.Address]O)
+	addrMap := make(map[string]O)
 	defer func() {
 		err = errors.Combine(bsw.Senders.Close(), err)
 	}()

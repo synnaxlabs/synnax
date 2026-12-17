@@ -49,7 +49,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
@@ -64,9 +63,9 @@ import (
 )
 
 const (
-	writerAddr          address.Address = "writer"
-	writerResponsesAddr address.Address = "writer_responses"
-	runtimeAddr         address.Address = "runtime"
+	writerAddr          string = "writer"
+	writerResponsesAddr string = "writer_responses"
+	runtimeAddr         string = "runtime"
 )
 
 // impl implements the driver.Task interface and manages Arc program execution.

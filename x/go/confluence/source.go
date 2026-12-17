@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/signal"
 )
 
@@ -71,7 +70,7 @@ func (aus *AbstractUnarySource[O]) CloseInlets() { aus.Out.Close() }
 // an Inlet is relevant to the routing of the value (such as a Switch).
 type AbstractAddressableSource[O Value] struct {
 	// Out is an address map of all Inlets reachable by the Source.
-	Out                     map[address.Address]Inlet[O]
+	Out                     map[string]Inlet[O]
 	PanicOnDuplicateAddress bool
 }
 
@@ -80,7 +79,7 @@ type AbstractAddressableSource[O Value] struct {
 // override the previous one.
 func (aas *AbstractAddressableSource[O]) OutTo(inlets ...Inlet[O]) {
 	if aas.Out == nil {
-		aas.Out = make(map[address.Address]Inlet[O])
+		aas.Out = make(map[string]Inlet[O])
 	}
 	for _, inlet := range inlets {
 		if inlet.InletAddress() == "" {
@@ -103,12 +102,12 @@ func (aas *AbstractAddressableSource[O]) OutTo(inlets ...Inlet[O]) {
 // Send sends a value to the target address.
 func (aas *AbstractAddressableSource[O]) Send(
 	ctx context.Context,
-	target address.Address,
+	target string,
 	v O,
 ) error {
 	inlet, ok := aas.Out[target]
 	if !ok {
-		return address.NewTargetNotFoundError(target)
+		return NewTargetNotFoundError(target)
 	}
 	return signal.SendUnderContext(ctx, inlet.Inlet(), v)
 }

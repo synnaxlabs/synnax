@@ -18,14 +18,13 @@ import (
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
 type unaryDeps = func() (
 	freighter.UnaryServer[Request, Response],
 	freighter.UnaryClient[Request, Response],
-	address.Address,
+	string,
 )
 
 func UnarySuite(deps unaryDeps) {
@@ -186,7 +185,7 @@ func callUnaryMiddleware(deps unaryDeps) func(ctx ginkgo.SpecContext) {
 func passRemoteToUnaryMiddleware(deps unaryDeps) func(ctx ginkgo.SpecContext) {
 	return func(ctx ginkgo.SpecContext) {
 		server, client, addr := deps()
-		var remote address.Address
+		var remote string
 		server.Use(freighter.MiddlewareFunc(func(
 			ctx freighter.Context,
 			next freighter.Next,

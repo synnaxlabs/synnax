@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
@@ -189,10 +188,10 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 var (
-	distAddr       address.Address = "distribution"
-	utAddr         address.Address = "updater_transform"
-	downsampleAddr address.Address = "downsample"
-	throttleAddr   address.Address = "throttle"
+	distAddr       string = "distribution"
+	utAddr         string = "updater_transform"
+	downsampleAddr string = "downsample"
+	throttleAddr   string = "throttle"
 )
 
 const (
@@ -236,8 +235,8 @@ func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
 	}
 	return &plumber.Segment[Request, Response]{
 		Pipeline:         p,
-		RouteInletsTo:    []address.Address{utAddr},
-		RouteOutletsFrom: []address.Address{routeOutletFrom},
+		RouteInletsTo:    []string{utAddr},
+		RouteOutletsFrom: []string{routeOutletFrom},
 	}, nil
 }
 

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
@@ -34,7 +33,7 @@ var _ = Describe("Stream", Ordered, func() {
 	var (
 		server freighter.StreamServer[testutil.Request, testutil.Response]
 		client freighter.StreamClient[testutil.Request, testutil.Response]
-		addr   address.Address
+		addr   string
 	)
 
 	BeforeAll(func() {
@@ -51,7 +50,7 @@ var _ = Describe("Stream", Ordered, func() {
 	testutil.StreamSuite(func() (
 		freighter.StreamServer[testutil.Request, testutil.Response],
 		freighter.StreamClient[testutil.Request, testutil.Response],
-		address.Address,
+		string,
 	) {
 		return server, client, addr
 	})
@@ -363,7 +362,7 @@ var _ = Describe("Stream", Ordered, func() {
 
 	Describe("Subprotocol token", func() {
 		var (
-			ownAddr address.Address
+			ownAddr string
 			params  chan freighter.Params
 		)
 		BeforeEach(func(ctx SpecContext) {
@@ -450,7 +449,7 @@ var _ = Describe("Stream", Ordered, func() {
 // Each spec serves its own router, so the specs can run in parallel.
 var _ = Describe("Stream", func() {
 	Describe("Keep-alive", func() {
-		var ownAddr address.Address
+		var ownAddr string
 		BeforeEach(func() {
 			// The router outlives this setup node, so it cannot take its context.
 			life, cancel := context.WithCancel(context.Background())
@@ -637,7 +636,7 @@ var _ = Describe("Stream", func() {
 				context.Context,
 				freighter.ServerStream[testutil.Request, testutil.Response],
 			) error,
-		) address.Address {
+		) string {
 			GinkgoHelper()
 			// The router outlives this node, so it cannot take its context.
 			life, cancel := context.WithCancel(context.Background())
@@ -656,7 +655,7 @@ var _ = Describe("Stream", func() {
 		serve := func(
 			cfg fhttp.RouterConfig,
 			msgs ...testutil.Response,
-		) address.Address {
+		) string {
 			GinkgoHelper()
 			return serveHandler(cfg, func(
 				_ context.Context,
@@ -672,7 +671,7 @@ var _ = Describe("Stream", func() {
 			})
 		}
 
-		dial := func(ctx context.Context, addr address.Address, query string) *ws.Conn {
+		dial := func(ctx context.Context, addr, query string) *ws.Conn {
 			GinkgoHelper()
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")

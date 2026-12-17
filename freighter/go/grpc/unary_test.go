@@ -21,7 +21,6 @@ import (
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	v1 "github.com/synnaxlabs/freighter/grpc/v1"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
 )
@@ -69,7 +68,7 @@ var _ = Describe("Unary", Ordered, Serial, func() {
 	var (
 		server freighter.UnaryServer[testutil.Request, testutil.Response]
 		client freighter.UnaryClient[testutil.Request, testutil.Response]
-		addr   address.Address
+		addr   string
 	)
 
 	BeforeAll(func() {
@@ -86,7 +85,7 @@ var _ = Describe("Unary", Ordered, Serial, func() {
 	testutil.UnarySuite(func() (
 		freighter.UnaryServer[testutil.Request, testutil.Response],
 		freighter.UnaryClient[testutil.Request, testutil.Response],
-		address.Address,
+		string,
 	) {
 		return server, client, addr
 	})

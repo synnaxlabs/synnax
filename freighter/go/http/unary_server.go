@@ -22,7 +22,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/http"
@@ -159,7 +158,7 @@ func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Req
 		return
 	}
 	call := &unaryCall[RQ, RS]{server: s, w: w, r: r, decoder: decoder}
-	fCtx := parseRequest(r, address.Address(r.URL.Path), false)
+	fCtx := parseRequest(r, r.URL.Path, false)
 	fCtx.Context = r.Context()
 	oCtx, err := s.Exec(fCtx, call)
 	res := call.res

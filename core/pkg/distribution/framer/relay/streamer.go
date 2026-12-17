@@ -14,10 +14,10 @@ import (
 	"maps"
 	"slices"
 	"sync/atomic"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/override"
@@ -32,7 +32,7 @@ type Streamer = confluence.Segment[Request, Response]
 type streamer struct {
 	confluence.AbstractLinear[Request, Response]
 	relay           *Relay
-	addr            address.Address
+	addr            string
 	sendOpenAck     bool
 	missedRequested bool
 	excludeGroups   []uint32
@@ -111,7 +111,7 @@ func (r *Relay) NewStreamer(cfgs ...StreamerConfig) (Streamer, error) {
 		sendOpenAck:     *cfg.SendOpenAck,
 		missedRequested: *cfg.MissedRequested,
 		excludeGroups:   cfg.ExcludeGroups,
-		addr:            address.Rand(),
+		addr:            uuid.New().String(),
 		relay:           r,
 	}
 	s.setKeys(cfg.Keys, cfg.UntimedKeys)

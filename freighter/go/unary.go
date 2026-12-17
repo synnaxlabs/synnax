@@ -11,8 +11,6 @@ package freighter
 
 import (
 	"context"
-
-	"github.com/synnaxlabs/x/address"
 )
 
 // UnaryClient is the client side interface of a transport that executes a single
@@ -22,7 +20,7 @@ type UnaryClient[RQ, RS Payload] interface {
 	// Send sends a request to the target server using the given context. The context
 	// should be canceled if the client expects the server to discard the request and
 	// return an error upon receiving it.
-	Send(ctx context.Context, target address.Address, req RQ) (RS, error)
+	Send(ctx context.Context, target string, req RQ) (RS, error)
 }
 
 // UnaryHandler is a function that handles a request and returns a response.

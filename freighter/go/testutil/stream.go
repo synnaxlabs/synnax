@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/types"
 )
@@ -73,7 +73,7 @@ func NewStreams[RQ, RS freighter.Payload](
 type StreamServer[RQ, RS freighter.Payload] struct {
 	mu      sync.RWMutex
 	handler func(context.Context, freighter.ServerStream[RQ, RS]) error
-	address address.Address
+	address string
 	reporter
 	freighter.MiddlewareCollector
 	bufferSize int
@@ -92,7 +92,7 @@ func (ss *StreamServer[RQ, RS]) BindHandler(handler func(
 // Address returns where the server is reachable on its Network. It is empty for a
 // server built by NewStreamPair. Callers need it when they let Network.StreamServer
 // assign an address instead of naming one.
-func (ss *StreamServer[RQ, RS]) Address() address.Address { return ss.address }
+func (ss *StreamServer[RQ, RS]) Address() string { return ss.address }
 
 func (ss *StreamServer[RQ, RS]) boundHandler() func(
 	context.Context,
@@ -161,7 +161,7 @@ type StreamClient[RQ, RS freighter.Payload] struct {
 // Stream implements the freighter.StreamClient interface.
 func (sc *StreamClient[RQ, RS]) Stream(
 	ctx context.Context,
-	target address.Address,
+	target string,
 ) (stream freighter.ClientStream[RQ, RS], err error) {
 	_, err = sc.Exec(
 		freighter.Context{
@@ -187,7 +187,7 @@ func (sc *StreamClient[RQ, RS]) Stream(
 				} else if sc.network != nil {
 					srv, ok := sc.network.resolveStreamTarget(target)
 					if !ok || srv.boundHandler() == nil {
-						return oCtx, address.NewTargetNotFoundError(target)
+						return oCtx, confluence.NewTargetNotFoundError(target)
 					}
 					server = srv
 					targetBufferSize = srv.bufferSize
