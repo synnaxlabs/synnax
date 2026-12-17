@@ -307,15 +307,14 @@ const ContextMenuContent = ({
   const name = Base.useName({});
   const { undo, canUndo } = Base.useUndo({});
   const { redo, canRedo } = Base.useRedo({});
-  const { box: selection } = Session.LinePlot.useSelectSelection();
+  const { box: selection, timeRange } = Session.LinePlot.useSelectSelection();
   const openCreateRange = Range.useCreateModal();
   const hasRangeCreatePermission = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const handleError = Status.useErrorHandler();
   const downloadAsCSV = CSV.useDownload();
   const getTimeRange = async (): Promise<TimeRange> => {
-    const bounds = await linePlotRef.current?.getXBounds(box.xBounds(selection));
-    if (bounds == null) throw new Error("No bounds available");
-    return new TimeRange(bounds.x1.lower, bounds.x1.upper);
+    if (timeRange == null) throw new Error("No time range selected");
+    return new TimeRange(timeRange);
   };
   const copyText = (fmt: (tr: TimeRange) => string) => async () =>
     fmt(await getTimeRange());
@@ -477,10 +476,25 @@ const Internal = (): ReactElement => {
 
   Zoom.useResetOnRangeChange({ key });
 
+  const handleError = Status.useErrorHandler();
+
+  const handleSelect = (b: box.Box) => {
+    if (box.areaIsZero(b)) {
+      dispatch(Session.LinePlot.setSelection({ key, box: b, timeRange: null }));
+      return;
+    }
+    handleError(async () => {
+      const bounds = await linePlotRef.current?.getXBounds(box.xBounds(b));
+      if (bounds == null) return;
+      const timeRange = { start: bounds.x1.lower, end: bounds.x1.upper };
+      dispatch(Session.LinePlot.setSelection({ key, box: b, timeRange }));
+    }, "Failed to select a time range");
+  };
+
   const handleViewportChange = useDebouncedCallback(
     ({ box: b, stage, mode }: Viewport.UseEvent) => {
       if (stage !== "end") return;
-      if (mode === "select") dispatch(Session.LinePlot.setSelection({ key, box: b }));
+      if (mode === "select") handleSelect(b);
       else
         dispatch(
           Session.LinePlot.storeViewport({
@@ -491,7 +505,7 @@ const Internal = (): ReactElement => {
         );
     },
     VIEWPORT_DEBOUNCE,
-    [dispatch, key],
+    [dispatch, key, handleError],
   );
 
   const handleOpenBreaksChange = ({

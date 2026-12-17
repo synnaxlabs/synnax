@@ -12,7 +12,7 @@ import { lineplot } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { Viewport } from "@synnaxlabs/pluto";
 import { lineplot as etherLineplot } from "@synnaxlabs/pluto/ether";
-import { array, box, deep, dimensions, xy } from "@synnaxlabs/x";
+import { array, box, deep, dimensions, numericTimeRangeZ, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
@@ -24,7 +24,12 @@ const viewportZ = z.object({
 });
 export interface ViewportState extends z.infer<typeof viewportZ> {}
 
-const selectionZ = z.object({ box: box.box.default(box.ZERO) });
+// The time range holds the X edges of the box as they were when the drag ended, so it
+// stays on the selected data while the plot moves.
+const selectionZ = z.object({
+  box: box.box.default(box.ZERO),
+  timeRange: numericTimeRangeZ.nullable().default(null),
+});
 export interface SelectionState extends z.infer<typeof selectionZ> {}
 
 export const toolbarTabZ = z.enum([
@@ -225,7 +230,7 @@ export const { actions, reducer } = createSlice({
       (state, { payload: { open, pan, zoom, selection } }) => {
         state.breaks.open = open;
         state.viewport = { ...state.viewport, pan, zoom };
-        state.selection = { box: selection };
+        state.selection.box = selection;
       },
     ),
     setActiveToolbarTab: withSelectedState<SetActiveToolbarTabPayload, SliceState>(
@@ -323,6 +328,7 @@ export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
 
 const purgeState = (state: State): State => {
   state.selectedRules = [];
+  state.selection = deep.copy(ZERO_STATE.selection);
   return state;
 };
 

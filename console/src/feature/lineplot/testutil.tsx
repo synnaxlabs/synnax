@@ -126,6 +126,13 @@ export const pickNamedColor = async (
   fireEvent.click(await screen.findByRole("button", { name }));
 };
 
+/** Opens the context menu of the plot in container. */
+export const openPlotContextMenu = (container: HTMLElement): void => {
+  const plot = container.querySelector<HTMLElement>(".pluto-line-plot");
+  if (plot == null) throw new Error("no line plot rendered");
+  fireEvent.contextMenu(plot);
+};
+
 /**
  * Creates a line plot on the Core, and a Console wrapper with the plot loaded into the
  * Flux cache.

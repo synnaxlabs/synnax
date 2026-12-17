@@ -196,7 +196,11 @@ describe("LinePlot Slice", () => {
         store.dispatch(LinePlot.setViewport({ key: KEY, pan: { x: 1, y: 1 } }));
         store.dispatch(LinePlot.storeViewport({ key: KEY, ...ZERO_VIEWPORT }));
         store.dispatch(
-          LinePlot.setSelection({ key: KEY, box: box.construct(0, 0, 1, 1) }),
+          LinePlot.setSelection({
+            key: KEY,
+            box: box.construct(0, 0, 1, 1),
+            timeRange: null,
+          }),
         );
       });
       const doc = docOf();
@@ -227,6 +231,15 @@ describe("LinePlot Slice", () => {
       expect(doc?.viewport.pan).toEqual({ x: 0.2, y: 0 });
       expect(doc?.viewport.zoom).toEqual({ width: 0.5, height: 1 });
       expect(doc?.selection.box).toEqual(SELECTION);
+    });
+
+    it("should keep the time range of the selection", () => {
+      const timeRange = { start: 100, end: 200 };
+      act(() => {
+        store.dispatch(LinePlot.setSelection({ key: KEY, box: SELECTION, timeRange }));
+        storeBreaks();
+      });
+      expect(docOf()?.selection.timeRange).toEqual(timeRange);
     });
 
     it("should close every break on setViewport", () => {
@@ -379,6 +392,36 @@ describe("persistence", () => {
   // session that made it.
   it("should clear the selection on the way to disk", () => {
     expect(purge({ selectedRules: ["r1", "r2"] })?.selectedRules).toEqual([]);
+  });
+
+  it("should clear the selection box and its time range on the way to disk", () => {
+    const selection = {
+      box: box.construct(0, 0, 1, 1),
+      timeRange: { start: 100, end: 200 },
+    };
+    expect(purge({ selection })?.selection).toEqual(LinePlot.ZERO_STATE.selection);
+  });
+
+  it("should parse a document that Console 0.62.2 stored", () => {
+    const stored = {
+      version: 0,
+      windows: {
+        main: {
+          [KEY]: {
+            selection: {
+              box: {
+                one: { x: 0.1, y: 0 },
+                two: { x: 0.3, y: 1 },
+                root: { x: "left", y: "top" },
+              },
+            },
+          },
+        },
+      },
+    };
+    const doc = LinePlot.sliceStateZ.parse(stored).windows.main[KEY];
+    expect(doc.selection.timeRange).toBeNull();
+    expect(doc.selection.box.two).toEqual({ x: 0.3, y: 1 });
   });
 
   it("should parse a stored slice that has no plots of tasks", () => {
