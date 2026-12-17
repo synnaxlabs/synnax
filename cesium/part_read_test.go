@@ -910,7 +910,7 @@ var _ = Describe("Frozen part keep", func() {
 	})
 
 	It("Should read every sample of a frozen key after two switches drop the part "+
-		"that its load read", func() {
+		"that its load read", func(ctx SpecContext) {
 		// The load that froze key 2 read the records of part 1, so the switch that
 		// drops the part removes it.
 		Eventually(func() (bool, error) { return mem.Exists(partFile) }).
