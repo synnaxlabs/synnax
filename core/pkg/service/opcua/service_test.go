@@ -96,6 +96,31 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	DescribeTable(
+		"Should lower a stream rate above the sample rate to the sample rate",
+		func(in msgpack.EncodedJSON, want telem.Rate) {
+			var parsed opcua.ReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).
+				To(Succeed())
+			Expect(parsed.StreamRate).To(Equal(want))
+		},
+		Entry(
+			"default stream rate",
+			msgpack.EncodedJSON{"sample_rate": 2},
+			telem.Rate(2),
+		),
+		Entry(
+			"stream rate",
+			msgpack.EncodedJSON{"sample_rate": 2, "stream_rate": 40},
+			telem.Rate(2),
+		),
+		Entry(
+			"lower stream rate",
+			msgpack.EncodedJSON{"sample_rate": 100},
+			telem.Rate(25),
+		),
+	)
+
 	It("Should bound the samples that one read holds", func(ctx SpecContext) {
 		in := msgpack.EncodedJSON{
 			"sample_rate": 1e9,
@@ -296,7 +321,7 @@ var _ = Describe("Service", func() {
 		),
 		Entry(
 			"stream rate above 1 GHz",
-			10.0,
+			2e9,
 			2e9,
 			"stream_rate: must be less than or equal to 1e+09",
 		),
