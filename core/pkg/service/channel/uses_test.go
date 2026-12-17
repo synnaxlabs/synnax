@@ -38,12 +38,12 @@ var _ = Describe("Uses", func() {
 		StartRun(db.Run)
 		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
 		freshSvc := MustOpen(channel.OpenService(ctx, cfg))
-		holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, taggedHolder]{
+		holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *taggedHolder]{
 			DB:   db,
 			Name: "tagged_holder",
-			References: []gorp.Reference[string, taggedHolder]{
+			References: []gorp.Reference[string, *taggedHolder]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, taggedHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *taggedHolder, channel.Key]{
 						Name:     "channel",
 						Table:    "channel",
 						OnDelete: gorp.Weak,

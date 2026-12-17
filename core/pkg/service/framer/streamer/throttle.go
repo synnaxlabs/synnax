@@ -20,7 +20,7 @@ import (
 )
 
 type throttle struct {
-	confluence.LinearTransform[Response, Response]
+	confluence.AbstractLinear[Response, Response]
 	fr   frame.Frame
 	rate telem.Rate
 	// applied is the Applied of the responses that fr buffers, which all carry the same

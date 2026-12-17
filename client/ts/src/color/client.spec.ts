@@ -22,6 +22,7 @@ import {
   expectLive,
   requestsTo,
   spyOnSend,
+  waitForStreamLive,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -152,6 +153,27 @@ describe("color.Client", () => {
           return query.isLive(cached) ? cached.name : undefined;
         })
         .toBe(named.name);
+    });
+
+    it("should set and clear the position in both sessions", async () => {
+      const named = await createNamed();
+      await remote.colors.retrieve(named.key);
+      await waitForStreamLive(remote.connection);
+      const local = client.colors.watch(named.key);
+      const other = remote.colors.watch(named.key);
+      const setPosition = async (value: string | null | undefined): Promise<void> => {
+        await client.colors.dispatch(
+          named.key,
+          color.set({ path: ["position"], value }),
+        );
+        const expected = value ?? undefined;
+        expect(expectLive(local.getCached()).position).toBe(expected);
+        await expect.poll(() => expectLive(other.getCached()).position).toBe(expected);
+      };
+      await setPosition("a0");
+      await setPosition(undefined);
+      await setPosition("a1");
+      await setPosition(null);
     });
   });
 

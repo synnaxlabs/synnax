@@ -16,6 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include "absl/log/log.h"
+
+#include "client/cpp/errors/errors.h"
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/tcp/server/server.h"
@@ -57,7 +60,31 @@ x::errors::Error StatusCache::set(synnax::task::Status &status) {
     if (entry->dropped) return x::errors::NIL;
     entry->status = status;
     entry->status.details.cmd.clear();
-    return this->write(status);
+    const auto err = this->write(status);
+    if (!err)
+        entry->cut.clear();
+    else if (err.matches(x::errors::CANCELLED))
+        entry->cut.push_back(status);
+    return err;
+}
+
+void StatusCache::send_cut(const synnax::status::Client &client) {
+    std::vector<std::shared_ptr<Entry>> entries;
+    {
+        std::lock_guard lock{this->mu};
+        for (const auto &[_, entry]: this->entries)
+            entries.push_back(entry);
+    }
+    for (const auto &entry: entries) {
+        std::lock_guard lock{entry->mu};
+        if (entry->dropped) continue;
+        for (auto &status: std::exchange(entry->cut, {})) {
+            const auto err = client.set<synnax::task::StatusDetails>(status);
+            if (!err) continue;
+            LOG(WARNING) << "failed to write the last status of a task: " << err;
+            if (synnax::errors::classify(err) != synnax::errors::Kind::REJECTED) return;
+        }
+    }
 }
 
 x::errors::Error StatusCache::resend() {
@@ -77,7 +104,9 @@ x::errors::Error StatusCache::resend() {
         if (entry->dropped) continue;
         auto status = entry->status;
         status.time = x::telem::Timestamp::now();
-        if (const auto err = this->write(status); err && !first_err) first_err = err;
+        const auto err = this->write(status);
+        if (!err) entry->cut.clear();
+        if (err && !first_err) first_err = err;
     }
     return first_err;
 }

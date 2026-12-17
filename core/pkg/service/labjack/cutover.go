@@ -42,15 +42,16 @@ func (s *Service) legacyMigration(
 		"v63_labjack_typed_devices",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []legacy.Device
-			if err := devices.NewRetrieve().
-				Where(gorp.Match[legacy.Key, legacy.Device](func(
-					_ gorp.Context,
-					d *legacy.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, "LabJack"), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				devices.NewRetrieve().
+					Where(gorp.Match[legacy.Key, *legacy.Device](func(
+						_ gorp.Context,
+						d *legacy.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, "LabJack"), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			for _, d := range rows {

@@ -119,7 +119,7 @@ var _ = Describe("ReadTask", func() {
 			Task:     t,
 			Breaker:  brk,
 		}))
-		DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(rt.Stop(ctx)).To(Succeed()) })
 		StartRun(rt.Run)
 		return rt
 	}
@@ -267,7 +267,7 @@ var _ = Describe("ReadTask", func() {
 				held.heldUntilStop = true
 				src.results <- held
 				Eventually(src.results).Should(BeEmpty())
-				Expect(rt.Stop()).To(Succeed())
+				Expect(rt.Stop(ctx)).To(Succeed())
 				Expect(written(ctx, framerSvc, dataCh)).
 					To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
 			},
@@ -303,7 +303,9 @@ var _ = Describe("ReadTask", func() {
 					Channels: keys,
 					Task:     t,
 				}))
-				DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(rt.Stop(ctx)).To(Succeed()) },
+				)
 				StartRun(rt.Run)
 				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 				src.results <- readResult{frame: frame.NewMulti(keys, []telem.Series{
@@ -313,7 +315,7 @@ var _ = Describe("ReadTask", func() {
 					telem.NewSeriesV[float32](1, 2),
 				})}
 				Eventually(src.results).Should(BeEmpty())
-				Expect(rt.Stop()).To(Succeed())
+				Expect(rt.Stop(ctx)).To(Succeed())
 				Expect(written(ctx, framerSvc, dataCh)).
 					To(MatchWrittenSeries(telem.NewSeriesV[float32](5, 6)))
 				Expect(written(ctx, framerSvc, earlyData)).
@@ -358,7 +360,9 @@ var _ = Describe("ReadTask", func() {
 					Channels: keys,
 					Task:     t,
 				}))
-				DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(rt.Stop(ctx)).To(Succeed()) },
+				)
 				StartRun(rt.Run)
 				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 				src.results <- readResult{frame: frame.NewMulti(keys, []telem.Series{
@@ -368,7 +372,7 @@ var _ = Describe("ReadTask", func() {
 					telem.NewSeriesV[float32](5, 6),
 				})}
 				Eventually(src.results).Should(BeEmpty())
-				Expect(rt.Stop()).To(Succeed())
+				Expect(rt.Stop(ctx)).To(Succeed())
 				Expect(written(ctx, framerSvc, dataCh)).
 					To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 10, 20, 21)))
 				Expect(written(ctx, framerSvc, behindData)).
@@ -380,13 +384,15 @@ var _ = Describe("ReadTask", func() {
 			"Should end domains after it writes the frame of their batch",
 			func(ctx SpecContext, results func() []readResult) {
 				rt := open(0)
-				DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(rt.Stop(ctx)).To(Succeed()) },
+				)
 				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 				for _, r := range results() {
 					src.results <- r
 				}
 				Eventually(src.results).Should(BeEmpty())
-				Expect(rt.Stop()).To(Succeed())
+				Expect(rt.Stop(ctx)).To(Succeed())
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:              channel.Keys{idxCh.Key(), dataCh.Key()},
 					Start:             5 * telem.SecondTS,
@@ -472,7 +478,7 @@ var _ = Describe("ReadTask", func() {
 		It("Should write no status when stopped", func(ctx SpecContext) {
 			rt := open(breaker.InfiniteRetries)
 			Expect(rt.Start(ctx, "cmd-6")).To(Succeed())
-			Expect(rt.Stop()).To(Succeed())
+			Expect(rt.Stop(ctx)).To(Succeed())
 			Expect(src.closes.Load()).To(BeEquivalentTo(1))
 			stat := retrieve(ctx)
 			Expect(stat.Message).To(Equal("Started task"))
@@ -525,7 +531,7 @@ var _ = Describe("ReadTask", func() {
 				Eventually(func(g Gomega) {
 					g.Expect(retrieve(ctx).Variant).To(Equal(status.VariantSuccess))
 				}).Should(Succeed())
-				Expect(rt.Stop()).To(Succeed())
+				Expect(rt.Stop(ctx)).To(Succeed())
 				Expect(written(ctx, framerSvc, dataCh)).
 					To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
 			},

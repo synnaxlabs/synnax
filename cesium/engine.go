@@ -83,9 +83,11 @@ type engine struct {
 		sync.RWMutex
 		m map[ChannelKey]map[uint64]*segmentHandles
 	}
-	// switched is the generation of a log that recovery made live, whose head the
-	// checkpointer writes once it runs, or zero.
-	switched uint64
+	// switched is the generation of a log that recovery made live, or zero, and
+	// switchedHead is the state before the first entry of that log, until run gives it
+	// to the checkpointer to write as the head of the log.
+	switched     uint64
+	switchedHead *state.Snapshot
 	// ready is closed once the orphan pass is done. A writer waits for it before its
 	// first segment file write, new or taken over, so it never writes to a file that
 	// the pass cuts. Delete waits for it before it logs its intents, and
@@ -102,9 +104,8 @@ type engine struct {
 	deletes  chan struct{}
 	shutdown sync.Once
 	closeErr error
-	// appends holds the writer syncs, writer closes, and range deletes in progress,
-	// which close waits for. A writer that closes after close starts only closes its
-	// own files.
+	// appends tracks active seeks, reads, writer syncs, writer closes and range
+	// deletes. After shutdown starts, a writer closes only its own files.
 	appends *appendGate
 }
 
@@ -230,13 +231,13 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err != nil {
 		return err
 	}
+	if switched {
+		e.switched, e.switchedHead = r.gen, e.state.Replayed()
+	}
 	if records != nil {
 		if err = e.state.Replay(sequence, records); err != nil {
 			return err
 		}
-	}
-	if switched {
-		e.switched = r.gen
 	}
 	cfg := log.Config{
 		FS:            e.fs,
@@ -498,7 +499,8 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	owners.Go(e.log.Run, signal.CancelOnFail())
 	owners.Go(e.ckpt.Run, signal.CancelOnFail())
 	if e.switched != 0 {
-		e.switchedTo(e.switched)
+		e.onHead(e.switched, e.switchedHead)
+		e.switchedHead = nil
 	}
 	snapshot, err := e.state.Snapshot()
 	if err == nil {
@@ -551,12 +553,11 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 	return e.state.Replay(sequence, records)
 }
 
-// close closes the owners once. It waits for the writer syncs, writer closes, and range
-// deletes in progress, then closes the state, so no Seal reaches the log after its
-// Close starts, then the log, so that its queued entries and its mark reach the file,
-// then the checkpointer. It then stops cover from removing files, and waits for the
-// unlinks in flight, so no file goes after it returns. The next Open removes the files
-// that a read still held.
+// close waits for active seeks, reads, writer syncs, writer closes and range deletes.
+// It waits for all chunks of Next or Prev. It closes the state before the log so no
+// Seal reaches a closing log. The log writes its queued entries and mark before the
+// checkpointer stops. Then close stops new file removals and waits for those in
+// progress. The next Open removes the files that a read still held.
 func (e *engine) close() error {
 	e.shutdown.Do(func() {
 		e.appends.close()
@@ -566,12 +567,8 @@ func (e *engine) close() error {
 		e.cover.Lock()
 		e.cover.closed = true
 		e.cover.Unlock()
-		e.closeErr = errors.Join(
-			logErr,
-			stateErr,
-			e.cover.waitAll(context.Background()),
-			e.closeAllHandles(),
-		)
+		e.cover.waitAll()
+		e.closeErr = errors.Join(logErr, stateErr, e.closeAllHandles())
 	})
 	return e.closeErr
 }

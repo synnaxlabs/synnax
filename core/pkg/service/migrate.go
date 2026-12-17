@@ -127,8 +127,7 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 		"v63_rename_arc_channels",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var channels []channel.Channel
-			if err := gorp.NewRetrieve[channel.Key, channel.Channel]().
-				Entries(&channels).
+			if err := gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel](), &channels).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -149,8 +148,7 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 				Ambient: storedArcSymbols(),
 			}
 			var arcs []arc.Arc
-			if err = gorp.NewRetrieve[arc.Key, arc.Arc]().
-				Entries(&arcs).
+			if err = gorp.BindValues(gorp.NewRetrieve[arc.Key, *arc.Arc](), &arcs).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -175,7 +173,9 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 					changed = append(changed, a)
 				}
 			}
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, changed...)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(changed)...)
 		},
 	)
 }
@@ -228,7 +228,9 @@ func newModuleClashMigration(cfg parser.Config) gorp.Migration {
 				f.Name = name
 				renamed = append(renamed, f)
 			}
-			return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, renamed...)
+			return gorp.WrapWriter[group.Key, *group.Group](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(renamed)...)
 		},
 	)
 }
@@ -243,17 +245,15 @@ type topLevel struct {
 
 func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
 	var channels []channel.Channel
-	if err := gorp.NewRetrieve[channel.Key, channel.Channel]().
-		Entries(&channels).
+	if err := gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel](), &channels).
 		Exec(ctx, tx); err != nil {
 		return topLevel{}, err
 	}
 	var top topLevel
-	if err := gorp.NewRetrieve[group.Key, group.Group]().
+	if err := gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
 		Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {
 			return g.Scope == resource.TypeChannel && g.Parent == nil, nil
-		})).
-		Entries(&top.folders).
+		})), &top.folders).
 		Exec(ctx, tx); err != nil {
 		return topLevel{}, err
 	}
@@ -286,8 +286,7 @@ func moduleReads(
 	cfg parser.Config,
 ) (map[string]set.Set[string], error) {
 	var arcs []arc.Arc
-	if err := gorp.NewRetrieve[arc.Key, arc.Arc]().
-		Entries(&arcs).
+	if err := gorp.BindValues(gorp.NewRetrieve[arc.Key, *arc.Arc](), &arcs).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}

@@ -13,8 +13,12 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-import { APIKeyUnavailableError, Synnax, TimeSpan } from "@synnaxlabs/client";
-import { Unreachable } from "@synnaxlabs/freighter";
+import {
+  APIKeyUnavailableError,
+  Synnax,
+  TimeSpan,
+  Unreachable,
+} from "@synnaxlabs/client";
 
 // offline.sh sets SMOKE_HOME as the home folder, so the test never writes to the real
 // one.

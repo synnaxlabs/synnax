@@ -206,10 +206,10 @@ func (c ServiceConfig) Validate() error {
 
 // Service is the primary service for retrieving and modifying arcs from Synnax.
 type Service struct {
-	table   *gorp.Table[Key, Arc]
+	table   *gorp.Table[Key, *Arc]
 	indexes indexes
 	// drifts stores what changed in each deployed automation since its deploy.
-	drifts *gorp.Table[drift.Key, drift.Record]
+	drifts *gorp.Table[drift.Key, *drift.Record]
 	// params returns the channel params of each standard flow function.
 	params func() channelParams
 	closer xio.MultiCloser
@@ -357,24 +357,24 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 			return cfg.Rename(ctx, channel.Key(sym.ID), newName)
 		},
 		OnExternalChange: observe.Merge[struct{}](
-			observe.Translator[gorp.TxReader[channel.Key, channel.Channel], struct{}]{
+			observe.Translator[gorp.TxReader[channel.Key, *channel.Channel], struct{}]{
 				Observable: s.cfg.Channel.Observe(),
 				Translate: func(
 					context.Context,
-					gorp.TxReader[channel.Key, channel.Channel],
+					gorp.TxReader[channel.Key, *channel.Channel],
 				) (struct{}, bool) {
 					return struct{}{}, true
 				},
 			},
-			observe.Translator[gorp.TxReader[Key, Arc], struct{}]{
+			observe.Translator[gorp.TxReader[Key, *Arc], struct{}]{
 				Observable: s.table.Observe(),
 				Translate:  moduleChanged,
 			},
-			observe.Translator[gorp.TxReader[directory.Key, directory.Directory], struct{}]{
+			observe.Translator[gorp.TxReader[directory.Key, *directory.Directory], struct{}]{
 				Observable: s.directories.Observe(),
 				Translate: func(
 					context.Context,
-					gorp.TxReader[directory.Key, directory.Directory],
+					gorp.TxReader[directory.Key, *directory.Directory],
 				) (struct{}, bool) {
 					return struct{}{}, true
 				},
@@ -403,7 +403,7 @@ func (s *Service) channelFolderUpdated(
 
 // moduleChanged reports whether any change in r touches a module, whose importers'
 // diagnostics may now differ.
-func moduleChanged(_ context.Context, r gorp.TxReader[Key, Arc]) (struct{}, bool) {
+func moduleChanged(_ context.Context, r gorp.TxReader[Key, *Arc]) (struct{}, bool) {
 	for c := range r {
 		if c.Kind == gorp.ChangeDelete || c.Value.Type() == TypeModule {
 			return struct{}{}, true
@@ -719,9 +719,8 @@ func (s *Service) recordDeploy(
 		return nil
 	}
 	var a Arc
-	if err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	if err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -1017,9 +1016,8 @@ func (s *Service) retrieveHashed(
 	key Key,
 ) (Arc, string, error) {
 	var a Arc
-	if err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	if err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, snap); err != nil {
 		return Arc{}, "", err
 	}
@@ -1231,7 +1229,7 @@ func (s *Service) publishSignals(ctx context.Context, ok opener) error {
 	}); !ok(err, nil) {
 		return err
 	}
-	if err := s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Arc]{
+	if err := s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Arc]{
 		Changes:     s.table.Changes,
 		Resource:    ResourceID,
 		SetDisabled: new(true),
@@ -1240,7 +1238,7 @@ func (s *Service) publishSignals(ctx context.Context, ok opener) error {
 	}
 	if err := s.cfg.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[directory.Key, directory.Directory]{
+		signals.TableConfig[directory.Key, *directory.Directory]{
 			Changes:    s.directories.Changes,
 			Resource:   directory.ResourceID,
 			SetName:    directory.SetChannelName,

@@ -58,9 +58,10 @@ func keptGuard(name string, top bool, absent ...string) OmegaMatcher {
 func expectKept(ctx SpecContext, n testutil.Node, count int, absent string) {
 	GinkgoHelper()
 	var statuses []status.Status[any]
-	Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-		Entries(&statuses).
-		Exec(ctx, n.DB)).To(Succeed())
+	Expect(
+		gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &statuses).
+			Exec(ctx, n.DB),
+	).To(Succeed())
 	var kept []string
 	for _, st := range statuses {
 		if st.Message == "Kept a channel name in text" {
@@ -148,9 +149,10 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			owner := calculation.ResourceID(c.Key)
 			statusText := func() string {
 				var statuses []status.Status[any]
-				Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-					Entries(&statuses).
-					Exec(ctx, n.DB)).To(Succeed())
+				Expect(
+					gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &statuses).
+						Exec(ctx, n.DB),
+				).To(Succeed())
 				for _, st := range statuses {
 					if st.Owner != nil && *st.Owner == owner {
 						return st.Message + "\n" + st.Description

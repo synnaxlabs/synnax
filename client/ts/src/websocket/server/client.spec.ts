@@ -199,6 +199,44 @@ describe("WebSocket server", async () => {
   });
 
   describe("dispatch", () => {
+    it("should set and clear the port of the address in both sessions", async () => {
+      const s = await create();
+      await other.websocket.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const local = client.websocket.servers.watch(s.key);
+      const remote = other.websocket.servers.watch(s.key);
+      const setPort = async (port: number | null | undefined): Promise<void> => {
+        await client.websocket.servers.dispatch(
+          s.key,
+          websocket.server.set({ path: ["address", "port"], value: port }),
+        );
+        const expected = { host: s.address.host, port: port ?? undefined };
+        expect(expectLive(local.getCached()).address).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).address)
+          .toEqual(expected);
+      };
+      await setPort(8443);
+      await setPort(undefined);
+      await setPort(9443);
+      await setPort(null);
+    });
+
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const s = await create();
+        const live = client.websocket.servers.watch(s.key);
+        const sent = client.websocket.servers.dispatch(
+          s.key,
+          websocket.server.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+      },
+    );
+
     it("should apply the actions to the cached server before the Core replies", async () => {
       const s = await create();
       await client.websocket.servers.retrieve({ key: s.key });

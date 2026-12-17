@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -133,41 +132,8 @@ func named(c Change) []resource.ID {
 			ids = append(ids, group.ResourceID(*v.Parent))
 		}
 		return ids
-	case ImportChange:
-		var ids []resource.ID
-		// importFile refuses a parent with an empty key for every subject.
-		if v.Parent != nil && v.Parent.Key != "" {
-			ids = append(ids, *v.Parent)
-		}
-		if v.Group != nil {
-			ids = append(ids, group.ResourceID(*v.Group))
-		}
-		return ids
 	}
 	return nil
-}
-
-// importFile returns the file of c to import with the retrieve access of allowed. An
-// empty filename, or a parent with an empty key, fails with a validation error.
-func importFile(c ImportChange, allowed bind.Retrievable) (session.File, error) {
-	if c.Filename == "" {
-		return session.File{}, validate.PathedError(validate.ErrRequired, "filename")
-	}
-	opts := imex.ImportOptions{
-		Filename:    c.Filename,
-		Group:       c.Group,
-		Retrievable: allowed,
-	}
-	if c.Parent != nil {
-		if c.Parent.Key == "" {
-			return session.File{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, "must carry a non-empty key"),
-				"parent",
-			)
-		}
-		opts.Parent = *c.Parent
-	}
-	return session.File{Text: c.File, Options: opts}, nil
 }
 
 // noPicks fails with a validation error when the request of a folder delete or ungroup
@@ -197,8 +163,6 @@ func respond(c Change, plan impact.Plan) Response {
 		return Response{Variant: RenameGroupResponse{Plan: plan}}
 	case MoveGroupsChange:
 		return Response{Variant: MoveGroupsResponse{Plan: plan}}
-	case ImportChange:
-		return Response{Variant: ImportResponse{Plan: plan}}
 	}
 	return Response{Variant: DeleteResponse{Plan: plan}}
 }
@@ -249,13 +213,48 @@ func deleted(c Change) ([]resource.ID, error) {
 	return d.Records, nil
 }
 
-// refuse returns a denial that names no record when p, the plan of c, holds an entry
-// whose record the subject of ctx cannot read by allowed (resource.Service.Refuse), or
-// a folder that it cannot retrieve on the path of a tombstone entry or, when c changes
-// the channel tree, on the current path of a record of p. Else it returns nil. It reads
-// the records, channels, tombstones, and folders from snap. An import checks only the
-// record of each entry, also a key of no live channel, so that a denial does not show
-// which keys hold a channel.
+// visible returns a check that accepts a record only when the subject of ctx can read
+// it by allowed, as resource.Service.Refuse checks it through snap.
+func (s *Service) visible(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	allowed bind.Retrievable,
+) func(resource.ID) (bool, error) {
+	return func(id resource.ID) (bool, error) {
+		err := s.cfg.Resource.Refuse(ctx, snap, allowed, []resource.ID{id})
+		if _, ok := errors.AsType[resource.DeniedError](err); ok {
+			return false, nil
+		}
+		return err == nil, err
+	}
+}
+
+// refuseEntries returns a denial that names no record when p holds an entry whose
+// record the subject of ctx cannot read by allowed (resource.Service.Refuse), also a
+// key of no live channel, so that a denial does not show which keys hold a channel.
+// Else it returns nil. It reads the records from snap.
+func (s *Service) refuseEntries(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p impact.Plan,
+	allowed bind.Retrievable,
+) error {
+	records := make([]resource.ID, len(p.Entries))
+	for i, e := range p.Entries {
+		records[i] = e.Record
+	}
+	err := s.cfg.Resource.Refuse(ctx, snap, allowed, records)
+	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
+		return deny(ctx, denied.Refused, allowed)
+	}
+	return err
+}
+
+// refuse returns the denial of refuseEntries, or a denial that names no record when p,
+// the plan of c, holds a folder that the subject cannot retrieve on the path of a
+// tombstone entry or, when c changes the channel tree, on the current path of a record
+// of p. Else it returns nil. It reads the records, channels, tombstones, and folders
+// from snap.
 func (s *Service) refuse(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -263,23 +262,14 @@ func (s *Service) refuse(
 	p impact.Plan,
 	allowed bind.Retrievable,
 ) error {
-	records := make([]resource.ID, len(p.Entries))
+	if err := s.refuseEntries(ctx, snap, p, allowed); err != nil {
+		return err
+	}
 	var dead []resource.ID
-	for i, e := range p.Entries {
-		records[i] = e.Record
+	for _, e := range p.Entries {
 		if e.Path != nil {
 			dead = append(dead, e.Record)
 		}
-	}
-	err := s.cfg.Resource.Refuse(ctx, snap, allowed, records)
-	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
-		return deny(ctx, denied.Refused, allowed)
-	}
-	if err != nil {
-		return err
-	}
-	if _, ok := c.Variant.(ImportChange); ok {
-		return nil
 	}
 	groups, err := s.tombstoneFolders(ctx, snap, dead)
 	if err != nil {
@@ -479,13 +469,19 @@ func (s *Service) planOf(
 		if err := noPicks(req.Picks); err != nil {
 			return impact.Plan{}, err
 		}
-		return s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups, pass)
+		return s.cfg.Tree.PlanUngroup(
+			ctx,
+			snap,
+			v.Groups,
+			pass,
+			s.visible(ctx, snap, allowed),
+		)
 	}
 	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	opts := impact.PlanOptions{Picks: picks}
+	opts := impact.PlanOptions{Picks: picks, Allowed: s.visible(ctx, snap, allowed)}
 	switch v := req.Change.Variant.(type) {
 	case MoveChannelsChange:
 		return s.cfg.Tree.PlanMove(ctx, snap, v.Channels, v.Group, pass, opts)
@@ -495,12 +491,6 @@ func (s *Service) planOf(
 		return s.cfg.Tree.PlanRenameGroup(ctx, snap, v.Group, v.Name, pass, opts)
 	case MoveGroupsChange:
 		return s.cfg.Tree.PlanMoveGroups(ctx, snap, v.Groups, v.Parent, pass, opts)
-	case ImportChange:
-		f, err := importFile(v, allowed)
-		if err != nil {
-			return impact.Plan{}, err
-		}
-		return session.PlanImport(ctx, s.cfg.ImEx, s.cfg.Channel, snap, f, opts)
 	}
 	records, err := deleted(req.Change)
 	if err != nil {
@@ -609,13 +599,24 @@ func (s *Service) applyOf(
 		if err := noPicks(req.Picks); err != nil {
 			return impact.Plan{}, err
 		}
-		return s.cfg.Tree.ApplyUngroup(ctx, tx, v.Groups, pass, req.Token)
+		return s.cfg.Tree.ApplyUngroup(
+			ctx,
+			tx,
+			v.Groups,
+			pass,
+			s.visible(ctx, tx, allowed),
+			req.Token,
+		)
 	}
 	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	opts := impact.ApplyOptions{Token: req.Token, Picks: picks}
+	opts := impact.ApplyOptions{
+		Token:   req.Token,
+		Picks:   picks,
+		Allowed: s.visible(ctx, tx, allowed),
+	}
 	switch v := req.Change.Variant.(type) {
 	case MoveChannelsChange:
 		return s.cfg.Tree.ApplyMove(ctx, tx, v.Channels, v.Group, pass, opts)
@@ -625,12 +626,6 @@ func (s *Service) applyOf(
 		return s.cfg.Tree.ApplyRenameGroup(ctx, tx, v.Group, v.Name, pass, opts)
 	case MoveGroupsChange:
 		return s.cfg.Tree.ApplyMoveGroups(ctx, tx, v.Groups, v.Parent, pass, opts)
-	case ImportChange:
-		f, err := importFile(v, allowed)
-		if err != nil {
-			return impact.Plan{}, err
-		}
-		return session.ApplyImport(ctx, s.cfg.ImEx, s.cfg.Channel, tx, f, opts)
 	}
 	records, err := deleted(req.Change)
 	if err != nil {
@@ -648,7 +643,7 @@ func (s *Service) stopping(
 ) ([]resource.ID, error) {
 	switch req.Change.Variant.(type) {
 	case DeleteGroupsChange, UngroupGroupsChange, MoveChannelsChange,
-		RenameChannelChange, RenameGroupChange, MoveGroupsChange, ImportChange:
+		RenameChannelChange, RenameGroupChange, MoveGroupsChange:
 		return nil, nil
 	}
 	records, err := deleted(req.Change)

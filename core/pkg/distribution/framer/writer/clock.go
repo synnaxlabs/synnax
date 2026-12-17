@@ -126,7 +126,10 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 	}
 	if leader == nil {
 		if e.w != nil && !e.member(e.owner) {
-			e.warn(e.w.Close(), "failed to close the writer of a clock with no leader")
+			e.warn(
+				e.w.Close(ctx),
+				"failed to close the writer of a clock with no leader",
+			)
 			e.w, e.owner = nil, nil
 		}
 		return
@@ -190,7 +193,7 @@ func (e *clockEntry) settle(ctx context.Context) {
 func (e *clockEntry) release(ctx context.Context) error {
 	if e.w != nil {
 		e.settle(ctx)
-		err := e.w.Close()
+		err := e.w.Close(ctx)
 		if err != nil {
 			e.loseMarked(nil, err)
 		}
@@ -264,11 +267,11 @@ func (e *clockEntry) handTo(
 	w, err := ts.OpenWriter(ctx, inheriting)
 	if err == nil {
 		if err = ts.Handoff(ctx, old, w); err != nil {
-			err = errors.Join(err, w.Close())
+			err = errors.Join(err, w.Close(ctx))
 			w = nil
 		}
 	}
-	closeErr := old.Close()
+	closeErr := old.Close(ctx)
 	e.w, e.owner = w, leader
 	if err == nil {
 		e.warn(closeErr, "failed to close the writer of a clock after its handoff")
@@ -606,7 +609,7 @@ func (c *clockWriter) takeClock(
 	if err != nil {
 		// A failed write can keep the claim of the clock, which the next leader needs
 		// at the close of the session.
-		err = errors.Join(err, c.own.Close())
+		err = errors.Join(err, c.own.Close(ctx))
 		c.own = nil
 		return written, skipped, err
 	}

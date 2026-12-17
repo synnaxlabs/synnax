@@ -240,7 +240,17 @@ export const move = ({
   if (zone === "inside" && !isBox(byKey.get(target)?.config)) return [];
   const dest =
     zone === "inside" ? target : target === LINES ? undefined : parentOf.get(target);
-  if (dest != null && pinned.has(dest)) return [];
+  if (dest != null) {
+    if (pinned.has(dest)) return [];
+    // Only Add accessory can attach a new part. Members can still change order.
+    const config = byKey.get(dest)?.config;
+    if (
+      config?.variant === "group_box" &&
+      config.assembly &&
+      units.some((k) => parentOf.get(k) !== dest)
+    )
+      return [];
+  }
   for (let p = dest; p != null; p = parentOf.get(p)) if (movingSet.has(p)) return [];
 
   const children = Group.childrenOf(parentOf);

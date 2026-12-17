@@ -64,7 +64,7 @@ var _ = Describe("Service", func() {
 			Name:      "EtherCAT eth0",
 			Interface: "eth0",
 		}
-		Expect(gorp.NewCreate[master.Key, master.Master]().Entry(&m).Exec(ctx, tx)).
+		Expect(gorp.NewCreate[master.Key, *master.Master]().Entry(&m).Exec(ctx, tx)).
 			To(Succeed())
 	})
 
@@ -79,7 +79,7 @@ var _ = Describe("Service", func() {
 			ProductCode: 0x0C1E3052,
 			Master:      m.Key,
 		}
-		Expect(gorp.NewCreate[slave.Key, slave.Slave]().Entry(&s).Exec(ctx, tx)).
+		Expect(gorp.NewCreate[slave.Key, *slave.Slave]().Entry(&s).Exec(ctx, tx)).
 			To(Succeed())
 		return s
 	}
@@ -162,7 +162,7 @@ var _ = Describe("Service", func() {
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
 			s := create(ctx, 1007)
 			s.Rack = r.Key
-			Expect(gorp.NewCreate[slave.Key, slave.Slave]().Entry(&s).Exec(ctx, tx)).
+			Expect(gorp.NewCreate[slave.Key, *slave.Slave]().Entry(&s).Exec(ctx, tx)).
 				To(Succeed())
 			Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, r.Key)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),

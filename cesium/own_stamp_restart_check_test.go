@@ -51,12 +51,14 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 				mu.Unlock()
 				fs = openFS()
 				db = openDBOnFS(ctx, fs, handle)
-				DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
+				)
 				createWithIndex(ctx, db, idx, data, telem.Int64T)
 			})
 			reopen := func(ctx SpecContext) {
 				GinkgoHelper()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				db = openDBOnFS(ctx, fs, handle)
 			}
 			read := func(
@@ -77,7 +79,7 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 			// channel at 1 ns. The caller registers the Close of the second writer.
 			openBoth := func(ctx SpecContext) (a, b *cesium.Writer) {
 				GinkgoHelper()
-				a = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				a = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{data},
 					Clock:    idx,
 					Start:    5 * telem.SecondTS,
@@ -109,7 +111,7 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 				"Should store the write at its own stamp, with no error and no report",
 				func(ctx SpecContext, s telem.TimeStamp) {
 					a, b := openBoth(ctx)
-					DeferClose(b)
+					DeferCloseContext(b)
 					MustSucceed2(b.Write(ctx, stampedAt(s), nil))
 					Expect(MustSucceed2(b.Commit(ctx, nil))).To(Equal(s + 1))
 					check := func(when string) {
@@ -123,8 +125,8 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 					}
 					check("while open")
 					Expect(reports()).To(BeEmpty())
-					Expect(a.Close()).To(Succeed())
-					Expect(b.Close()).To(Succeed())
+					Expect(a.Close(ctx)).To(Succeed())
+					Expect(b.Close(ctx)).To(Succeed())
 					check("after both Closes")
 					Consistently(reports, 250*time.Millisecond).Should(BeEmpty())
 					reopen(ctx)
@@ -147,7 +149,7 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 				) {
 					a, b := openBoth(ctx)
 					DeferCleanup(func() {
-						Expect(b.Close()).To(MatchError(index.ErrDiscontinuous))
+						Expect(b.Close(ctx)).To(MatchError(index.ErrDiscontinuous))
 					})
 					Expect(b.Write(ctx, stampedAt(5*telem.SecondTS), nil)).
 						Error().To(MatchError(index.ErrDiscontinuous))
@@ -159,8 +161,8 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 						Expect(read(ctx, telem.TimeRangeMax, idx)).To(BeEmpty(), when)
 					}
 					check("while open")
-					Expect(a.Close()).To(Succeed())
-					Expect(b.Close()).To(MatchError(index.ErrDiscontinuous))
+					Expect(a.Close(ctx)).To(Succeed())
+					Expect(b.Close(ctx)).To(MatchError(index.ErrDiscontinuous))
 					check("after both Closes")
 					reopen(ctx)
 					check("after a reopen")

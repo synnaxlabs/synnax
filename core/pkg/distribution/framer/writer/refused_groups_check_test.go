@@ -47,7 +47,7 @@ var _ = Describe("Refused writes across index groups", func() {
 	setup := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
 		fs = xfs.NewMem()
-		db = MustOpen(cesium.Open(ctx, "db", append(opts, cesium.WithFS(fs))...))
+		db = MustOpenContext(cesium.Open(ctx, "db", append(opts, cesium.WithFS(fs))...))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
