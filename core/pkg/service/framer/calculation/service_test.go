@@ -2619,7 +2619,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			)
 			DeferCleanup(cancel)
 			calc := calcs[0]
-			expectMax := func(values []int64, max int64) {
+			expectMax := func(values []int64, want int64) {
 				GinkgoHelper()
 				Expect(w.Write(frame.NewUnary(
 					bases[0].Key(),
@@ -2628,7 +2628,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				var res framer.StreamerResponse
 				Eventually(out.Outlet()).Should(Receive(&res))
 				Expect(res.Frame.Get(calc.Key()).Series[0]).
-					To(MatchSeriesDataV(max))
+					To(MatchSeriesDataV(want))
 			}
 			expectMax([]int64{10, 30, 20}, 30)
 			// A rename compiles the calculation again with an equal window in a new
