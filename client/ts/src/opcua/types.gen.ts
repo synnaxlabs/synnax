@@ -109,9 +109,6 @@ const readConfigZSchema = task.readConfigZ
     channels: readChannelZ.array().default(() => []),
     nanFillEnabled: z.boolean().default(false),
   })
-  .overwrite((v) =>
-    v.streamRate > v.sampleRate ? { ...v, streamRate: v.sampleRate } : v,
-  )
   .refine(
     (v) =>
       v.streamRate <= 0 ||

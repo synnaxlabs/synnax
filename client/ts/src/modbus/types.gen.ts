@@ -353,9 +353,6 @@ const readConfigZSchema = task.readConfigZ
     device: zod.nullToUndefined(modbusServer.keyZ),
     channels: readChannelZ.array().default(() => []),
   })
-  .overwrite((v) =>
-    v.streamRate > v.sampleRate ? { ...v, streamRate: v.sampleRate } : v,
-  )
   .refine(
     (v) =>
       v.streamRate <= 0 ||

@@ -10,6 +10,8 @@
 package types_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/ts/types"
@@ -1234,16 +1236,10 @@ var _ = Describe("Validation Rules", func() {
 		ExpectContent(resp, "types.gen.ts").ToContain(
 			`streamRate: z.number().default(5),
 })`+clamp+`;`,
-			`const childZSchema = baseZ
-  .safeExtend({
-    sampleRate: z.number().default(50),
-    streamRate: z.number().default(25),
-  })`+clamp+`;`,
-			`const otherZSchema = baseZ
-  .extend({
-    name: z.string(),
-  })`+clamp+`;`,
+			"const childZSchema = baseZ\n  .safeExtend({",
+			"const otherZSchema = baseZ\n  .extend({",
 		).ToNotContain(".omit(")
+		Expect(strings.Count(string(resp.Files[0].Content), ".overwrite(")).To(Equal(1))
 	})
 
 	Describe("Restated fields", func() {

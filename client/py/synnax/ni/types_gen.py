@@ -837,12 +837,6 @@ class DigitalReadConfig(task.ReadConfig):
         return hash(self.key)
 
     @model_validator(mode="after")
-    def _clamp_stream_rate(self) -> Self:
-        if self.stream_rate > self.sample_rate:
-            self.stream_rate = self.sample_rate
-        return self
-
-    @model_validator(mode="after")
     def _check_max_samples_per_read(self) -> Self:
         if self.stream_rate <= 0:
             return self
@@ -1406,12 +1400,6 @@ class AnalogReadConfig(task.ReadConfig):
         return hash(self.key)
 
     @model_validator(mode="after")
-    def _clamp_stream_rate(self) -> Self:
-        if self.stream_rate > self.sample_rate:
-            self.stream_rate = self.sample_rate
-        return self
-
-    @model_validator(mode="after")
     def _check_max_samples_per_read(self) -> Self:
         if self.stream_rate <= 0:
             return self
@@ -1438,12 +1426,6 @@ class CounterReadConfig(task.ReadConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
-
-    @model_validator(mode="after")
-    def _clamp_stream_rate(self) -> Self:
-        if self.stream_rate > self.sample_rate:
-            self.stream_rate = self.sample_rate
-        return self
 
     @model_validator(mode="after")
     def _check_max_samples_per_read(self) -> Self:

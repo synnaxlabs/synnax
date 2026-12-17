@@ -677,15 +677,28 @@ func hashableKey(field resolution.Field) bool {
 }
 
 // addClampValidators appends to sd a Pydantic validator for each clamp_max rule on
-// the fields of typ, inherited fields included. Each takes the name of the validator
-// that a parent class emits for the same rule, so it replaces that validator.
+// the fields of typ, inherited fields included. It skips a rule of a parent class,
+// whose validator runs on the class too, after the class fills its own defaults.
 func addClampValidators(
 	typ resolution.Type,
 	sd *structData,
 	table *resolution.Table,
 	data *templateData,
 ) {
+	inherited := make(map[validation.Clamp]bool)
+	if sd.HasExtends {
+		for _, ref := range resolution.MustForm[resolution.StructForm](typ).Extends {
+			if parent, _, ok := resolution.Dealias(ref, table); ok {
+				for _, c := range validation.Clamps(parent, table) {
+					inherited[c] = true
+				}
+			}
+		}
+	}
 	for _, c := range validation.Clamps(typ, table) {
+		if inherited[c] {
+			continue
+		}
 		data.imports.addPydantic("model_validator")
 		data.imports.addTyping("Self")
 		if sd.Validators != "" {

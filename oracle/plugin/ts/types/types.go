@@ -822,7 +822,7 @@ func (p *Plugin) processStruct(
 	} else {
 		p.processFlatFields(&sd, entry, form, table, data)
 	}
-	sd.Refines = refines(entry, table)
+	sd.Refines = refines(entry, table, sd.HasExtends)
 	// Zod refuses to omit from a schema with refinements, so a struct that overrides
 	// a field of such a parent replaces the field in place.
 	sd.SafeExtend = sd.HasExtends && len(sd.OmittedFields) > 0 &&
@@ -843,8 +843,10 @@ func (p *Plugin) processStruct(
 
 // refines returns the Zod refinements and overwrites of the struct t, appended to its
 // object schema. A clamp comes first, so the checks after it see the clamped value.
-func refines(t resolution.Type, table *resolution.Table) string {
-	return clampOverwrites(t, table) + lessThanRefines(t, table) +
+// When t extends the schemas of its parents, it skips the clamps that they hold, which
+// Zod keeps through the extension.
+func refines(t resolution.Type, table *resolution.Table, extends bool) string {
+	return clampOverwrites(t, table, extends) + lessThanRefines(t, table) +
 		samplesPerReadRefine(t)
 }
 
@@ -855,7 +857,7 @@ func refined(t resolution.Type, table *resolution.Table) bool {
 	if !ok {
 		return false
 	}
-	return refines(t, table) != "" ||
+	return refines(t, table, false) != "" ||
 		lo.SomeBy(form.Extends, func(ref resolution.TypeRef) bool {
 			parent, _, ok := resolution.Dealias(ref, table)
 			return ok && refined(parent, table)
@@ -863,10 +865,24 @@ func refined(t resolution.Type, table *resolution.Table) bool {
 }
 
 // clampOverwrites returns the Zod overwrites of the clamp_max rules on the fields of
-// t, inherited fields included.
-func clampOverwrites(t resolution.Type, table *resolution.Table) string {
+// t, inherited fields included. When extends is true, it skips the rules of t's
+// parents.
+func clampOverwrites(t resolution.Type, table *resolution.Table, extends bool) string {
+	inherited := make(map[validation.Clamp]bool)
+	if form, ok := t.Form.(resolution.StructForm); ok && extends {
+		for _, ref := range form.Extends {
+			if parent, _, ok := resolution.Dealias(ref, table); ok {
+				for _, c := range validation.Clamps(parent, table) {
+					inherited[c] = true
+				}
+			}
+		}
+	}
 	var b strings.Builder
 	for _, c := range validation.Clamps(t, table) {
+		if inherited[c] {
+			continue
+		}
 		field, max := FieldName(c.Field), FieldName(c.Max)
 		fmt.Fprintf(
 			&b,

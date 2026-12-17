@@ -238,9 +238,6 @@ const readConfigZSchema = task.readConfigZ
     deviceScanBacklogWarnOnCount: zod.nullToUndefined(z.uint32().min(1)),
     ljmScanBacklogWarnOnCount: zod.nullToUndefined(z.uint32().min(1)),
   })
-  .overwrite((v) =>
-    v.streamRate > v.sampleRate ? { ...v, streamRate: v.sampleRate } : v,
-  )
   .refine(
     (v) =>
       v.streamRate <= 0 ||

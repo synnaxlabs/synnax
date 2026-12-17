@@ -4774,10 +4774,11 @@ var _ = Describe("Collection type aliases and maps", func() {
 			`    stream_rate: float = 5
 
 `+clamp,
-			`    stream_rate: float = 25
-
-`+clamp,
+			"class Child(Base):",
 		)
+		Expect(strings.Count(
+			string(resp.Files[0].Content), "def _clamp_stream_rate",
+		)).To(Equal(1))
 	})
 
 	It("Should validate a struct with a max_samples_per_read rule", func() {

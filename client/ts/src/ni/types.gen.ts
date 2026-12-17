@@ -782,9 +782,6 @@ const digitalReadConfigZSchema = task.readConfigZ
   .extend({
     channels: diChannelZ.array().default(() => []),
   })
-  .overwrite((v) =>
-    v.streamRate > v.sampleRate ? { ...v, streamRate: v.sampleRate } : v,
-  )
   .refine(
     (v) =>
       v.streamRate <= 0 ||
@@ -1920,9 +1917,6 @@ const analogReadConfigZSchema = task.readConfigZ
   .extend({
     channels: aiChannelZ.array().default(() => []),
   })
-  .overwrite((v) =>
-    v.streamRate > v.sampleRate ? { ...v, streamRate: v.sampleRate } : v,
-  )
   .refine(
     (v) =>
       v.streamRate <= 0 ||
@@ -1944,9 +1938,6 @@ const counterReadConfigZSchema = task.readConfigZ
   .extend({
     channels: ciChannelZ.array().default(() => []),
   })
-  .overwrite((v) =>
-    v.streamRate > v.sampleRate ? { ...v, streamRate: v.sampleRate } : v,
-  )
   .refine(
     (v) =>
       v.streamRate <= 0 ||
