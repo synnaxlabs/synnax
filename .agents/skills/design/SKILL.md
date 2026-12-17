@@ -182,12 +182,12 @@ engineer (review and analysis after a test), automation engineer (writes Arc, bu
 schematics), admin and IT.
 
 Sources, in order of trust: the user's rulings on record (`docs/agents/ux/`, memory, RFC
-decisions); the docs site; the integration tests (real workflows); demo schematics; then
-tools users already know (Ignition, TIA Portal, LabVIEW, Grafana, VS Code), for what
-users expect and how those tools serve them, never as the bar for the look. You MUST NOT
-name customers. Customer evidence: weight paying users higher, name the segment of each
-finding, flag a finding from one segment, and mark ideas users could not yet see as "no
-ask yet", never as weak.
+decisions, never an `Open:` sentence); the docs site; the integration tests (real
+workflows); demo schematics; then tools users already know (Ignition, TIA Portal,
+LabVIEW, Grafana, VS Code), for what users expect and how those tools serve them, never
+as the bar for the look. You MUST NOT name customers. Customer evidence: weight paying
+users higher, name the segment of each finding, flag a finding from one segment, and
+mark ideas users could not yet see as "no ask yet", never as weak.
 
 <!-- R-e2ff35 ruled Q2149 Q2158 -->
 
@@ -313,7 +313,8 @@ when the user asks for those in place of an RFC.
   `Implementation phases`. No `Resolved decisions` or `Open questions` section.
 - State each decision in the Design subsection it governs, in one sentence. Name a
   rejected alternative in one clause only when a reader would ask about it. An open item
-  goes there too, as its default and what stays open.
+  goes there too, as one sentence that starts with `Open:` and gives its default. An
+  `Open:` sentence is not a decision.
 - State only what gets built. No future-work section. The scope exclusion goes in its
   own section and names where that work belongs.
 - Claims cite code (file:line) and sibling RFCs by number. Code comments never cite
