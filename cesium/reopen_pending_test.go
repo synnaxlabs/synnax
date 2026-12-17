@@ -42,6 +42,7 @@ func (c retryClock) RunAt(_ time.Time, fn func()) xtime.Timer {
 
 type reopenFault struct {
 	beforeWrite      func([]byte, int64) error
+	refusedClose     func() error
 	next             bool
 	offset           int64
 	writes           atomic.Int32
@@ -91,11 +92,13 @@ type reopenFile struct {
 	xfs.File
 	fault         *reopenFault
 	live, written bool
+	refused       bool
 }
 
 func (f *reopenFile) WriteAt(b []byte, off int64) (int, error) {
 	if f.live && f.fault.beforeWrite != nil {
 		if err := f.fault.beforeWrite(b, off); err != nil {
+			f.refused = true
 			return 0, err
 		}
 	}
@@ -106,6 +109,16 @@ func (f *reopenFile) WriteAt(b []byte, off int64) (int, error) {
 		f.written = true
 	}
 	return f.File.WriteAt(b, off)
+}
+
+func (f *reopenFile) Close() error {
+	if err := f.File.Close(); err != nil {
+		return err
+	}
+	if f.refused && f.fault.refusedClose != nil {
+		return f.fault.refusedClose()
+	}
+	return nil
 }
 
 func (f *reopenFile) Sync() error {
@@ -362,6 +375,55 @@ var _ = Describe("Pending pointer log recovery", func() {
 			stop()
 			Eventually(done).Should(Receive(BeNil()))
 			Expect(fault.writes.Load()).To(Equal(int32(3)))
+		},
+	)
+
+	It(
+		"adds and clears a second refusal cause without repeating an equal pair",
+		func(ctx SpecContext) {
+			fault.beforeWrite = func(_ []byte, off int64) error {
+				if off == fault.offset {
+					fault.writes.Add(1)
+					return &os.PathError{
+						Op:   "write",
+						Path: log.Name(1),
+						Err:  syscall.ENOSPC,
+					}
+				}
+				return nil
+			}
+			fault.refusedClose = func() error {
+				if n := fault.writes.Load(); n == 2 || n == 3 {
+					return &os.PathError{
+						Op:   "close",
+						Path: log.Name(1),
+						Err:  syscall.EIO,
+					}
+				}
+				return nil
+			}
+			db := MustOpenContext(cesium.Open(ctx, "db", opts...))
+			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
+			work, stop := context.WithCancel(ctx)
+			defer stop()
+			done := run(work, db)
+			tick()
+			var pair error
+			Eventually(notices).Should(Receive(&pair))
+			Expect(pair).To(MatchError(syscall.ENOSPC))
+			Expect(pair).To(MatchError(syscall.EIO))
+			Expect(db.Delete(keys)).To(MatchError(syscall.EIO))
+			tick()
+			tick()
+			var single error
+			Eventually(notices).Should(Receive(&single))
+			Expect(single).To(MatchError(syscall.ENOSPC))
+			Expect(single).NotTo(MatchError(syscall.EIO))
+			Expect(db.Delete(keys)).NotTo(MatchError(syscall.EIO))
+			Expect(fault.writes.Load()).To(Equal(int32(4)))
+			stop()
+			Eventually(done).Should(Receive(BeNil()))
+			Expect(notices).To(BeEmpty())
 		},
 	)
 

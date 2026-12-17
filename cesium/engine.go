@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -342,9 +343,14 @@ func sameRefusal(prev, err error) bool {
 	if errors.Is(err, log.ErrSyncFailed) {
 		return false
 	}
-	if path, ok := errors.AsType[*os.PathError](err); ok {
-		old, found := errors.AsType[*os.PathError](prev)
-		return found && old.Op == path.Op && old.Path == path.Path &&
+	a, b := errors.UnwrapMulti(prev), errors.UnwrapMulti(err)
+	if a != nil || b != nil {
+		return slices.EqualFunc(a, b, sameRefusal)
+	}
+	old, wasPath := errors.AsType[*os.PathError](prev)
+	path, isPath := errors.AsType[*os.PathError](err)
+	if wasPath || isPath {
+		return wasPath && isPath && old.Op == path.Op && old.Path == path.Path &&
 			errors.Is(old.Err, path.Err)
 	}
 	return errors.Is(prev, err)
