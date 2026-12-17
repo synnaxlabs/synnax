@@ -678,6 +678,31 @@ describe("lineplot/toolbar/Data", () => {
     expect(screen.queryByText(bytes.name)).toBeNull();
   });
 
+  it("plots against the values of a channel picked for X", async () => {
+    const prefix = uniqueName("x_pick");
+    const index = await client.channels.create({
+      name: `${prefix}_time`,
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    });
+    const data = await client.channels.create({
+      name: `${prefix}_data`,
+      dataType: DataType.FLOAT32,
+      index: index.key,
+    });
+    const { key } = await renderData();
+    fireEvent.click(within(getInputItem("X1")).getByRole("button"));
+    fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
+      target: { value: data.name },
+    });
+    fireEvent.click(await screen.findByText(data.name));
+    await waitFor(async () => {
+      const plot = await reader.lineplots.retrieve(key);
+      expect(plot.channels.x1).toBe(data.key);
+      expect(plot.axes.x1.kind).toEqual({ type: "value" });
+    });
+  });
+
   it("returns the X channel to time with the pinned time option", async () => {
     const index = await client.channels.create({
       name: uniqueName("x_index"),
