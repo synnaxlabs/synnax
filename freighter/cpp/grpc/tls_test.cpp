@@ -291,8 +291,8 @@ TEST(testTLS, emptyCACertIsError) {
     }
 }
 
-/// @brief a trust anchor whose name holds invalid UTF-8 is an error that names the
-/// cause.
+/// @brief it should return an error that names the cause when a trust anchor's name
+/// holds invalid UTF-8.
 TEST(testTLS, invalidUTF8NameInTrustAnchorIsError) {
     const auto [creds, err] = ssl_credentials(INVALID_UTF8_CERT_PATH);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
