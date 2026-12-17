@@ -10,7 +10,8 @@
 # Reports every exported Go identifier that no other package uses, in every Go module
 # for three GOOS values. CI fails a change only on the findings it adds, for Linux and
 # Windows. It fails when the caller of an entry in .github/exports-go/ is no open branch
-# or pull request, because that caller never lands and the entry hides its identifiers.
+# or pull request of this repository, because that caller never lands and the entry
+# hides its identifiers.
 
 name: Check - Go exports
 
@@ -87,7 +88,10 @@ jobs:
                 git ls-remote --exit-code --heads origin "refs/heads/$caller" \
                   >/dev/null || rc=$?
                 case $rc in
-                  0) open=true ;;
+                  # A branch with no pull request yet is open, and one whose pull
+                  # requests all closed or merged is not.
+                  0) open=$(gh pr list --head "$caller" --state all --json state \
+                    --jq 'length == 0 or any(.state == "OPEN")') ;;
                   2) open=false ;;
                   *) exit "$rc" ;;
                 esac
