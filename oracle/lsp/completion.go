@@ -275,6 +275,11 @@ var (
 			Detail: protocol.NewOptional("Maximum string length"),
 		},
 		{
+			Label:  "max_samples_per_read",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Most samples in one read of a read config"),
+		},
+		{
 			Label:  "max_bytes",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Maximum UTF-8 byte length of a string"),

@@ -324,7 +324,7 @@ export const READ_TYPE = `${PREFIX}_read`;
 const readConfigZ = modbus.readConfigZ;
 
 export const deployReadConfigZ = modbus.readConfigZ
-  .extend({
+  .safeExtend({
     device: Task.deviceKeyZ,
     channels: modbus.readConfigZ.shape.channels.check(validateReadChannels),
     sampleRate: z.number().positive().max(50000),

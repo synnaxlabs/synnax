@@ -822,7 +822,7 @@ func (p *Plugin) processStruct(
 	} else {
 		p.processFlatFields(&sd, entry, form, table, data)
 	}
-	sd.Refines = lessThanRefines(entry, table)
+	sd.Refines = lessThanRefines(entry, table) + samplesPerReadRefine(entry)
 	if sd.CoalesceTypeParams {
 		computeCoalescedTypes(&sd)
 	}
@@ -856,6 +856,30 @@ func lessThanRefines(t resolution.Type, table *resolution.Table) string {
 		)
 	}
 	return b.String()
+}
+
+// samplesPerReadRefine returns the Zod refinement of the max_samples_per_read rule of
+// t, or "" when t has none.
+func samplesPerReadRefine(t resolution.Type) string {
+	rule := validation.SamplesPerReadOf(t)
+	if rule == nil {
+		return ""
+	}
+	items := "v." + FieldName(rule.Items)
+	if rule.Flag != "" {
+		not := "!"
+		if rule.Counted {
+			not = ""
+		}
+		items += fmt.Sprintf(".filter((c) => %sc.%s)", not, FieldName(rule.Flag))
+	}
+	sampleRate, streamRate := FieldName(rule.SampleRate), FieldName(rule.StreamRate)
+	return fmt.Sprintf(
+		".refine((v) => v.%s <= 0 || Math.floor(v.%s / v.%s) * "+
+			"Math.max(%s.length, 1) <= %d, { path: [%q], message: %s })",
+		streamRate, sampleRate, streamRate, items, rule.Max, sampleRate,
+		strconv.Quote(rule.Message()),
+	)
 }
 
 func (p *Plugin) processAlias(
