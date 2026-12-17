@@ -75,12 +75,14 @@ export const SelectionContextMenu: Tree.ContextMenu = (props) => {
       const failures = batches.flatMap(({ count }, i) => {
         const result = results[i];
         if (result.status === "fulfilled") return [];
-        return [{ count, message: errors.fromUnknown(result.reason).message }];
+        return [{ count, reason: errors.fromUnknown(result.reason) }];
       });
       if (failures.length === 0) return;
+      const reasons = failures.map(({ reason }) => reason);
       handleError(
         new Error(
-          failures.map(({ count, message }) => `${count}: ${message}`).join("\n"),
+          failures.map(({ count, reason }) => `${count}: ${reason.message}`).join("\n"),
+          { cause: reasons.length === 1 ? reasons[0] : reasons },
         ),
         `Failed to delete ${failures.map(({ count }) => count).join(", ")}`,
       );

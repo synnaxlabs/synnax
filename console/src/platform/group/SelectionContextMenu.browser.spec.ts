@@ -255,7 +255,9 @@ describe("Group.SelectionContextMenu delete", () => {
     await confirmDelete();
     await waitFor(() => expect(reports).toHaveLength(1));
     expect(reports[0].heading).toBe("Failed to delete 1 log");
-    expect((reports[0].error as Error).message).toBe("1 log: refused");
+    const { message, cause } = reports[0].error as Error;
+    expect(message).toBe("1 log: refused");
+    expect(cause).toEqual(new Error("refused"));
     await expect(client.schematics.retrieve(schem.key)).rejects.toThrow(NotFoundError);
   });
 
