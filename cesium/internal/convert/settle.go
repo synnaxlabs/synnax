@@ -116,7 +116,10 @@ func (s *splitter) fromZero(d pointer) (_ pointer, ok bool, err error) {
 		return pointer{}, false, err
 	}
 	p, ok, err := s.after(d, d.start, d.offset)
-	return p, ok && p.offset == d.offset, err
+	if err != nil {
+		return pointer{}, false, err
+	}
+	return p, ok && p.offset == d.offset, nil
 }
 
 // single returns d, a whole record with an end of 1 ns, which an old delete can store

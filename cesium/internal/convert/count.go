@@ -169,8 +169,11 @@ func (s *splitter) before(
 	// The bytes end first, so d ends at the stamp of its last sample.
 	k, pos, _ = s.c.at(from.k, from.pos, got-1)
 	last, err := s.stampAt(k, pos)
+	if err != nil {
+		return pointer{}, false, err
+	}
 	d.end = max(last, d.start) + 1
-	return d, true, err
+	return d, true, nil
 }
 
 // after returns d with only its samples from time t and from offset off of its old file
@@ -210,9 +213,11 @@ func (s *splitter) after(
 	if err != nil || got == 0 || first >= d.end {
 		return pointer{}, false, err
 	}
-	_, size, err = s.span(d.file, d.offset, end, skip+n-got)
+	if _, size, err = s.span(d.file, d.offset, end, skip+n-got); err != nil {
+		return pointer{}, false, err
+	}
 	d.start, d.offset, d.size = first, d.offset+size, d.size-size
-	return d, d.size > 0, err
+	return d, d.size > 0, nil
 }
 
 // back returns the first of the n stamps up to position pos of pointer k, that one

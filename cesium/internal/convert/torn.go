@@ -140,25 +140,33 @@ func (s *splitter) repair(d pointer) (p pointer, ok bool, err error) {
 // a proof, by a stamp or by a pointer that is not stale, and a hole always stops d.
 func (s *splitter) repairWhole(d pointer) (_ pointer, ok bool, err error) {
 	from, err := s.start(d.start)
-	if err != nil || from.k == len(s.c.ptrs) {
-		return d, true, err
+	if err != nil {
+		return pointer{}, false, err
+	}
+	if from.k == len(s.c.ptrs) {
+		return d, true, nil
 	}
 	covered := from.first == d.start || s.c.covered(d.start, from)
 	stop, holed := s.c.hole(from.k, d.end)
 	stale := s.c.staleIn(d.timeRange())
 	if covered && !holed && !stale {
-		d, err = s.shifted(d, from)
-		return d, true, err
+		if d, err = s.shifted(d, from); err != nil {
+			return pointer{}, false, err
+		}
+		return d, true, nil
 	}
 	lead, ok, err := s.lead(d, from)
-	if err != nil || !ok {
+	if err != nil {
+		return pointer{}, false, err
+	}
+	if !ok {
 		// split drops a pointer that nothing places.
-		return d, true, err
+		return d, true, nil
 	}
 	from.pos, from.lost = from.pos-lead, 0
 	_, how, err := s.compare(d, from)
 	if err != nil {
-		return d, false, err
+		return pointer{}, false, err
 	}
 	_, gap := s.c.gap(d.timeRange())
 	counted := !gap && how == equal
@@ -175,8 +183,11 @@ func (s *splitter) repairWhole(d pointer) (_ pointer, ok bool, err error) {
 		d.end, d.cut = min(d.end, s.c.ptrs[stop].end), true
 		return d, true, nil
 	}
-	if ok, err = s.endsAt(d.end); err != nil || !ok {
-		return d, false, err
+	if ok, err = s.endsAt(d.end); err != nil {
+		return pointer{}, false, err
+	}
+	if !ok {
+		return d, false, nil
 	}
 	return s.after(d, d.start, d.offset)
 }
@@ -371,7 +382,10 @@ func (s *splitter) matches(d pointer) (from spot, n uint32, ok bool, err error) 
 		return spot{}, 0, false, err
 	}
 	n, how, err := s.compare(d, from)
-	return from, n, how == equal, err
+	if err != nil {
+		return spot{}, 0, false, err
+	}
+	return from, n, how == equal, nil
 }
 
 // room returns the time and the offset up to which no whole record holds the time of d
