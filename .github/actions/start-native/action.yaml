@@ -94,10 +94,11 @@ runs:
           nohup "$DIR/freighter" > "$RUNNER_TEMP/freighter.log" 2>&1 &
         fi
 
-    # A process that Git Bash starts can end with its step on Windows.
+    # A process that Git Bash starts can end with its step on Windows. Windows
+    # PowerShell is on every Windows runner, the build bots too.
     - name: Start the services on Windows
       if: runner.os == 'Windows'
-      shell: pwsh
+      shell: powershell
       env:
         CORE: ${{ inputs.core }}
         DIR: ${{ steps.name.outputs.dir }}

@@ -986,13 +986,16 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
+  # Runs when core-cross is skipped or fails, as only the Windows row of a full run
+  # needs it. That row then skips the tests that need a Core.
   driver:
     name: Driver
-    needs: [changes, core-image]
+    needs: [changes, core-cross, core-image]
     if:
-      inputs.full || needs.changes.outputs.driver == 'true' || ((github.event_name !=
-      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
-      'true') || contains(fromJSON(needs.changes.outputs.ci), 'driver')
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.driver == 'true' || ((github.event_name != 'pull_request' ||
+      github.base_ref != 'main') && needs.changes.outputs.core == 'true') ||
+      contains(fromJSON(needs.changes.outputs.ci), 'driver')) }}
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
@@ -1001,6 +1004,9 @@ jobs:
       directories: driver
       lint_inputs_moved: *lint
       macos: *full
+      native_artifact:
+        ${{ inputs.full && needs.core-cross.result == 'success' &&
+        needs.core-cross.outputs.artifact || '' }}
       targets: //driver/... //vendor/open62541:patch_test //vendor/open62541:parse_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
