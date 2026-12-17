@@ -17,8 +17,8 @@ import (
 	"golang.org/x/text/secure/precis"
 )
 
-// maxUsernameLength is the most Unicode characters a username may hold after its case
-// is folded.
+// maxUsernameLength is the most Unicode characters a username may hold as given, the
+// count the clients check.
 const maxUsernameLength = 64
 
 // enforceUsername returns name as the Core stores it: with the width, normalization,
@@ -28,15 +28,15 @@ func enforceUsername(name string) (string, error) {
 	if name == "" {
 		return "", usernameError("required")
 	}
+	if utf8.RuneCountInString(name) > maxUsernameLength {
+		return "", usernameError(
+			fmt.Sprintf("must be at most %d characters", maxUsernameLength),
+		)
+	}
 	enforced, err := precis.UsernameCasePreserved.String(name)
 	if err != nil {
 		return "", usernameError(
 			"must not contain spaces, control characters, or other forbidden characters",
-		)
-	}
-	if utf8.RuneCountInString(foldUsername(enforced)) > maxUsernameLength {
-		return "", usernameError(
-			fmt.Sprintf("must be at most %d characters", maxUsernameLength),
 		)
 	}
 	return enforced, nil

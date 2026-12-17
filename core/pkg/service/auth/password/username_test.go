@@ -82,6 +82,11 @@ var _ = Describe("Username", func() {
 		Entry("with a control character", "ali\x07ce", "must not contain spaces"),
 		Entry("with a zero-width space", "ali\u200bce", "must not contain spaces"),
 		Entry("over 64 characters", strings.Repeat("é", 65), "at most 64 characters"),
+		Entry(
+			"over 64 characters as given",
+			strings.Repeat("e\u0301", 33),
+			"at most 64 characters",
+		),
 	)
 	It("Should accept a username of 64 characters", func(ctx SpecContext) {
 		username := strings.Repeat("é", 28) + id

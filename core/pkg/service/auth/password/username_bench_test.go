@@ -19,8 +19,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
@@ -40,6 +42,12 @@ func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
 	msgpack.RegisterUUID()
 	db := gorp.Wrap(memkv.New())
 	closeOnCleanup(b, db)
+	stop := testutil.GoRun(ctx, db.Run)
+	b.Cleanup(func() {
+		if err := stop(); err != nil {
+			b.Error(err)
+		}
+	})
 	users, err := gorp.OpenTable(ctx, gorp.TableConfig[user.Key, *user.User]{
 		DB:   db,
 		Name: string(resource.TypeUser),
@@ -49,7 +57,7 @@ func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
 	}
 	closeOnCleanup(b, users)
 	svc, err := password.OpenService(ctx, password.ServiceConfig{
-		Cipher:     aead,
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	})
