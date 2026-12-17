@@ -594,6 +594,7 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		Version:              b.cfg.Version,
 		UpdateBackupDisabled: b.cfg.updateBackupDisabled,
 		ErrorHandler:         b.faults.Handle,
+		ClearHandler:         b.faults.Clear,
 	})
 	if err != nil {
 		return err

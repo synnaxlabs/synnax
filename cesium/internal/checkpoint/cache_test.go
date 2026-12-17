@@ -86,7 +86,13 @@ var _ = Describe("Part cache", func() {
 			Executor:   goExec,
 			PartSize:   1,
 			CacheSize:  size,
-			OnParted: func(t []state.Tag, d []uint64) {
+			OnParted: func(
+				_ uint64,
+				t []state.Tag,
+				_ []state.PartRange,
+				_ []state.Part,
+				d []uint64,
+			) {
 				mu.Lock()
 				defer mu.Unlock()
 				tags, dropped = append(tags, t), append(dropped, d)
@@ -358,7 +364,7 @@ var _ = Describe("Part cache", func() {
 			"heads, and read it until it is forgotten", func() {
 			switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
 			// Two of the three records are dead, so the part is written again.
-			switchTo(3, withSealed(sealed(1, 10)))
+			switchTo(3, withKills(withSealed(sealed(1, 10)), 2, 2, 3))
 			Expect(c.Cache().Records(1, 5)).To(HaveLen(3))
 			Expect(c.Cache().Records(2, 5)).To(HaveLen(1))
 			switchTo(4, withSealed(sealed(1, 10)))
@@ -384,7 +390,7 @@ var _ = Describe("Part cache", func() {
 				create(log.Name(g))
 			}
 			switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
-			switchTo(3, withSealed(sealed(1, 10)))
+			switchTo(3, withKills(withSealed(sealed(1, 10)), 2, 2, 3))
 			// A head that Read refuses leaves head 2 as the one that recovery opens.
 			Expect(fs.Remove(checkpoint.Name(3))).To(Succeed())
 			create(checkpoint.Name(3))
@@ -407,7 +413,7 @@ var _ = Describe("Part cache", func() {
 				}))
 				switchTo(3, withSealed(one, two, three))
 				Expect(handed(3)).To(BeEmpty())
-				switchTo(4, withSealed(one))
+				switchTo(4, withKills(withSealed(one), 3, 2, 3))
 				Expect(handed(4)).To(Equal([]state.Tag{{Part: 2, Segment: one}}))
 			})
 	})
@@ -425,7 +431,7 @@ var _ = Describe("Part cache", func() {
 				Expect(log.Prepare(fs, g, logSize)).To(Succeed())
 			}
 			switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
-			switchTo(3, withSealed(sealed(1, 10)))
+			switchTo(3, withKills(withSealed(sealed(1, 10)), 2, 2, 3))
 			// A failed read of head 3 stops the clean before it removes head 2.
 			fs.mu.Lock()
 			fs.failRead = checkpoint.Name(3)

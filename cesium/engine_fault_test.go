@@ -42,7 +42,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		next    telem.TimeStamp
 		handled struct {
 			sync.Mutex
-			errs []error
+			errs, cleared []error
 		}
 	)
 	open := func(ctx context.Context) {
@@ -57,6 +57,11 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			cesium.WithErrorHandler(func(err error) {
 				handled.Lock()
 				handled.errs = append(handled.errs, err)
+				handled.Unlock()
+			}),
+			cesium.WithClearHandler(func(marker error) {
+				handled.Lock()
+				handled.cleared = append(handled.cleared, marker)
 				handled.Unlock()
 			}),
 		))
@@ -78,9 +83,14 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		defer handled.Unlock()
 		return append([]error(nil), handled.errs...)
 	}
+	cleared := func() []error {
+		handled.Lock()
+		defer handled.Unlock()
+		return append([]error(nil), handled.cleared...)
+	}
 	BeforeEach(func(ctx SpecContext) {
 		faults = &syncFaults{}
-		handled.errs = nil
+		handled.errs, handled.cleared = nil, nil
 		mem = xfs.NewMem()
 		open(ctx)
 		DeferCleanup(func(ctx SpecContext) { Expect(shut(ctx)).To(Succeed()) })
@@ -111,11 +121,15 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		}
 		return xerrors.Join(w.Sync(ctx), w.Close(ctx))
 	}
-	// commitUntil commits one stamp of idx at a time until the error handler gets an
-	// error that matches fault. A log switches only at a frame that passes three
-	// quarters of its file once the next file is ready, so a fixed count of commits
-	// cannot be sure to switch it.
-	commitUntil := func(ctx context.Context, fault types.GomegaMatcher) {
+	// commitUntil commits one stamp of idx at a time until got holds an error that
+	// matches want. A log switches only at a frame that passes three quarters of its
+	// file once the next file is ready, so a fixed count of commits cannot be sure to
+	// switch it.
+	commitUntil := func(
+		ctx context.Context,
+		got func() []error,
+		want types.GomegaMatcher,
+	) {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
@@ -131,9 +145,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 				next += telem.SecondTS
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			return errs()
+			return got()
 		}).WithTimeout(time.Minute).WithPolling(time.Millisecond).
-			Should(ContainElement(fault))
+			Should(ContainElement(want))
 		Expect(xerrors.Join(w.Sync(ctx), w.Close(ctx))).To(Succeed())
 	}
 
@@ -147,13 +161,13 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 	headFails := func(ctx context.Context) {
 		GinkgoHelper()
 		faults.headSyncs.Store(true)
-		commitUntil(ctx, MatchError(ContainSubstring("head of log")))
+		commitUntil(ctx, errs, MatchError(ContainSubstring("head of log")))
 		faults.headSyncs.Store(false)
 	}
 	cleanFails := func(ctx context.Context) {
 		GinkgoHelper()
 		faults.logRemoves.Store(true)
-		commitUntil(ctx, MatchError(errRemoveFault))
+		commitUntil(ctx, errs, MatchError(errRemoveFault))
 		faults.logRemoves.Store(false)
 	}
 	// unlinkFails leaves an open segment with no commit and opens on an image of the
@@ -169,7 +183,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		mem = image
 		faults.segmentRemoves.Store(true)
 		open(ctx)
-		commitUntil(ctx, MatchError(ContainSubstring("dead segment")))
+		commitUntil(ctx, errs, MatchError(ContainSubstring("dead segment")))
 		faults.segmentRemoves.Store(false)
 	}
 	// tailsMissing commits to idx and to a data channel on it, then opens on an image
@@ -366,6 +380,30 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(MustSucceed(db.RetrieveChannel(ctx, idx)).Key).To(Equal(idx))
 	})
 
+	It("Should keep writes and reads going after a failed head write, and hand the "+
+		"fault to the clear handler only at the next head that commits", func(
+		ctx SpecContext,
+	) {
+		// The heads of cleanFails commit, and only the first one of an open clears.
+		cleanFails(ctx)
+		Expect(cleared()).To(ConsistOf(beMarked(cesium.ErrCheckpointFailed)))
+		later := func() []error { return cleared()[1:] }
+		faults.headSyncs.Store(true)
+		commitUntil(ctx, errs, beMarked(cesium.ErrCheckpointFailed))
+		// No head can commit until the fault goes.
+		Expect(later()).To(BeEmpty())
+		faults.headSyncs.Store(false)
+		Expect(write(ctx, true)).To(Succeed())
+		var samples int64
+		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
+		for _, s := range frame.Get(idx).Series {
+			samples += s.Len()
+		}
+		Expect(samples).To(Equal(int64(next/telem.SecondTS) - 1))
+		commitUntil(ctx, later, beMarked(cesium.ErrCheckpointFailed))
+		Expect(later()).To(HaveLen(1))
+	})
+
 	DescribeTable("Should hand each storage fault that it survives to the error "+
 		"handler", func(
 		ctx SpecContext,
@@ -394,6 +432,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			SatisfyAll(
 				MatchError(errSyncFault),
 				MatchError(ContainSubstring("failed to write the head of log 2")),
+				beMarked(cesium.ErrCheckpointFailed),
 				Not(beMarked(cesium.ErrCleanFailed)),
 			),
 			Succeed(),
@@ -408,6 +447,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 					"failed to remove the heads, logs, and parts that log 3 no longer needs",
 				)),
 				Not(MatchError(ContainSubstring("failed to write the head"))),
+				Not(beMarked(cesium.ErrCheckpointFailed)),
 			),
 			Succeed(),
 		),

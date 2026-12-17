@@ -58,6 +58,11 @@ var (
 	// live data or an old log. The next Open tries again, and so does each later log
 	// switch for an old log.
 	ErrCleanFailed = checkpoint.ErrCleanFailed
+	// ErrCheckpointFailed marks an error of the error handler: a log switch failed to
+	// write the checkpoint of the log. Writes go on, and the logs grow until a later
+	// switch writes one, when the clear handler gets ErrCheckpointFailed. Once the root
+	// holds 16 logs, the log stops switching, and writes fail when it fills.
+	ErrCheckpointFailed = checkpoint.ErrWriteFailed
 	// ErrHandoffRefused marks an error of Handoff that refused the move of its keys: on
 	// the old layout, when a writer failed or closed, when the first writer held
 	// uncommitted samples, or when the move cannot keep a key or a segment. Handoff

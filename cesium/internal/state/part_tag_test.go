@@ -40,9 +40,9 @@ var _ = Describe("Part tags", func() {
 		return MustBeOk(s.Channel(6).At(0))
 	}
 
-	// parted hands tags to s as the tags of a head.
+	// parted hands tags to s as the tags of the head of generation 1.
 	parted := func(tags ...state.Tag) error {
-		return s.Parted(tags, func(uint64) {})
+		return s.Parted(1, tags, nil, nil, func(uint64) {})
 	}
 
 	It("Should tag a sealed segment whose record its part holds", func() {

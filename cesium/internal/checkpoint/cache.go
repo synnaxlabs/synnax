@@ -74,7 +74,7 @@ type packedPart struct {
 }
 
 func (p *packedPart) size() int {
-	size := 128 + 32*cap(p.channels)
+	size := 128 + 48*cap(p.channels)
 	for _, ch := range p.channels {
 		size += 112 * cap(ch.segs)
 		for _, seg := range ch.segs {
@@ -349,7 +349,7 @@ func (c *Cache) loadPacked(p *namedPart) (_ []channel, err error) {
 	if cap(buf.ptrs) < n {
 		buf.ptrs = make([]state.Pointer, n)
 	}
-	return partFormat.parseChannels(b, secs, buf.ptrs[:n])
+	return partFormat.parseChannels(b, secs, nil, buf.ptrs[:n])
 }
 
 func (c *Cache) loadLayout(p *namedPart) (l *partLayout, err error) {

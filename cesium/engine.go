@@ -52,14 +52,20 @@ const (
 type engine struct {
 	// errorHandler gets each error that the engine survives and no call returns.
 	errorHandler func(error)
-	fs           xfs.FS
-	clock        xtime.Clock
-	db           uint64
-	exec         func(f func())
-	state        *state.State
-	log          *log.Log
-	ckpt         *checkpoint.Owner
-	budget       *segment.Budget
+	// clearHandler gets the marker of each fault of errorHandler that cleared.
+	clearHandler func(error)
+	// clearDue reports whether the next head that commits calls clearHandler: the first
+	// head of an Open, since an earlier one may have failed a head write, and the first
+	// after each failed head write.
+	clearDue atomic.Bool
+	fs       xfs.FS
+	clock    xtime.Clock
+	db       uint64
+	exec     func(f func())
+	state    *state.State
+	log      *log.Log
+	ckpt     *checkpoint.Owner
+	budget   *segment.Budget
 	// bounds are the bounds at which an open segment seals.
 	bounds state.Bounds
 	// reserve is the delete reserve of the log.
@@ -142,6 +148,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	}
 	e := &engine{
 		errorHandler: o.errorHandler,
+		clearHandler: o.clearHandler,
 		fs:           o.fs,
 		clock:        o.clock,
 		partSize:     int(o.partSize),
@@ -178,15 +185,16 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		e.stored.Add(ch.Key)
 	}
 	if e.state, err = state.Open(state.Config{
-		Versions: set.New[uint16](segmentVersion),
-		Version:  segmentVersion,
-		Append:   e.append,
-		Executor: e.exec,
-		OnHead:   e.onHead,
-		OnDead:   e.pushDead,
-		Bounds:   state.Bounds{Length: int64(o.fileSize)},
-		Now:      func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
-		After:    e.drained,
+		Versions:   set.New[uint16](segmentVersion),
+		Version:    segmentVersion,
+		Append:     e.append,
+		Executor:   e.exec,
+		OnHead:     e.onHead,
+		OnDead:     e.pushDead,
+		Bounds:     state.Bounds{Length: int64(o.fileSize)},
+		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
+		After:      e.drained,
+		Generation: r.head.Generation,
 	}, snapshot); err != nil {
 		return nil, nil, err
 	}
@@ -250,15 +258,13 @@ func (e *engine) recover(r *recovery) (err error) {
 		return e.resume(r)
 	}
 	var (
-		checks   tails
-		snapshot *state.Snapshot
-		records  []log.Record
+		checks  tails
+		records []log.Record
 	)
 	if !r.clean || r.frameStart()+log.FrameHeaderSize > r.size {
 		checks = e.scanTails()
 		if len(checks.damaged) > 0 {
-			snapshot = e.state.Replayed()
-			records = e.repairTails(snapshot, &checks)
+			records = e.repairTails(e.state.Replayed(), &checks)
 		}
 		records = append(records, &log.Restart{})
 	}
@@ -270,10 +276,7 @@ func (e *engine) recover(r *recovery) (err error) {
 		return nil
 	}
 	if r.switched {
-		if snapshot == nil {
-			snapshot = e.state.Replayed()
-		}
-		e.switched, e.switchedHead = r.gen, snapshot
+		e.switched, e.switchedHead = r.gen, e.state.ReplaySwitch(r.gen)
 	}
 	if len(records) > 0 {
 		if err = e.state.Replay(r.pos.Sequence-1, records); err != nil {
@@ -313,7 +316,7 @@ func (e *engine) resume(r *recovery) (err error) {
 		DB:             r.db,
 		LogSize:        r.logSize,
 		OnPrepared:     e.log.Prepared,
-		OnFailed:       func(_ uint64, err error) { e.errorHandler(err) },
+		OnFailed:       e.checkpointFault,
 		Executor:       e.exec,
 		SwitchInterval: logSwitchInterval,
 		Clock:          e.clock,
@@ -324,13 +327,39 @@ func (e *engine) resume(r *recovery) (err error) {
 		After:          e.log.Done(),
 		OnParted:       e.parted,
 	})
+	// New hands the head of recovery to parted, which is no new head.
+	e.clearDue.Store(true)
 	return err
 }
 
-// parted hands the state the tags of the records in the parts of a head. As the state
-// publishes the tags, cover takes the parts that the head dropped, which reads
-// registered before then, or frozen keys that name them, may still use.
-func (e *engine) parted(tags []state.Tag, dropped []uint64) {
+// checkpointFault hands err, the fault of the switch of a head, to the error handler,
+// and makes a clear due after a failed head write.
+func (e *engine) checkpointFault(_ uint64, err error) {
+	if errors.Is(err, ErrCheckpointFailed) {
+		e.clearDue.Store(true)
+	}
+	e.errorHandler(err)
+}
+
+// checkpointed hands ErrCheckpointFailed to the clear handler when a clear is due.
+func (e *engine) checkpointed() {
+	if e.clearDue.Swap(false) {
+		e.clearHandler(ErrCheckpointFailed)
+	}
+}
+
+// parted hands the state what a head holds: the tags of the records in its parts, the
+// part range of each key, and its parts. As the state publishes them, cover takes the
+// parts that the head dropped, which reads registered before then may still use. The
+// checkpoint owner calls it at each head that commits, so it also calls checkpointed.
+func (e *engine) parted(
+	generation uint64,
+	tags []state.Tag,
+	ranges []state.PartRange,
+	parts []state.Part,
+	dropped []uint64,
+) {
+	e.checkpointed()
 	retire := func(count uint64) {
 		e.cover.Lock()
 		for _, id := range dropped {
@@ -340,8 +369,9 @@ func (e *engine) parted(tags []state.Tag, dropped []uint64) {
 		e.cover.Unlock()
 		e.unlinkLater(free)
 	}
-	if err := e.state.Parted(tags, retire); err != nil && !e.appends.closingStarted() {
-		e.errorHandler(errors.Wrap(err, "state refused the part tags of a head"))
+	if err := e.state.Parted(generation, tags, ranges, parts, retire); err != nil &&
+		!e.appends.closingStarted() {
+		e.errorHandler(errors.Wrap(err, "state refused what a head holds"))
 	}
 }
 
@@ -400,7 +430,7 @@ func (e *engine) retryRestart(ctx context.Context) error {
 			continue
 		}
 		if p.r.switched {
-			e.switched, e.switchedHead = p.r.gen, e.orphanHead
+			e.switched, e.switchedHead = p.r.gen, e.state.ReplaySwitch(p.r.gen)
 		}
 		if len(p.records) > 0 {
 			if err := e.state.FinishRestart(p.r.pos.Sequence-1, p.records); err != nil {

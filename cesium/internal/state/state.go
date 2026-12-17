@@ -64,6 +64,15 @@ type Channel struct {
 	// the key: its Tombstones and the take backs of its samples. Only a Channel that
 	// the state publishes carries it.
 	Cuts uint64
+	// Oldest and Newest are the identities of the oldest and newest part of Parts that
+	// hold live records of the key, or 0 when no part does.
+	Oldest, Newest uint64
+	// Parts holds the parts of the head that Oldest and Newest name, in rising order of
+	// identity. Published Channels share it, and the caller must not change it.
+	Parts []Part
+	// Kills are the kills of segments of the key that no head holds as dead marks yet.
+	// The caller must not change them.
+	Kills []Kill
 	// sealed holds the sealed segments and open the others, each in rising order of
 	// identity. Published Channels share sealed.
 	sealed, open []Segment
@@ -257,6 +266,31 @@ func (c *Channel) segment(id uint64) *Segment {
 	return &c.sealed[i]
 }
 
+// Kill marks dead the record of a segment of Key, or of every segment of Key when All
+// is set, in each part that the switch of Generation or an older one wrote. The state
+// logs a kill when a cut or a Drop changes a sealed segment that a part may hold.
+type Kill struct {
+	Key     uint32
+	All     bool
+	Segment uint64
+	// Generation is the generation of the log that holds the record of the change.
+	Generation uint64
+}
+
+// PartRange names the oldest and newest part that hold live records of Key.
+type PartRange struct {
+	Key            uint32
+	Oldest, Newest uint64
+}
+
+// Part is a part that a head names, with the dead marks of its records in that head.
+type Part struct {
+	// ID is the identity of the part.
+	ID uint64
+	// Dead is the bitmap of the dead records of the part, or nil when none is.
+	Dead []byte
+}
+
 // Limits are the values below which the database gives out identities and numbers.
 type Limits struct {
 	// Segments is the segment identity limit.
@@ -276,4 +310,6 @@ type Snapshot struct {
 	Channels []*Channel
 	// Intents are the keys of the live delete intents, in rising order.
 	Intents []uint32
+	// Kills lists the deletes that no head holds as dead marks yet.
+	Kills []Kill
 }
