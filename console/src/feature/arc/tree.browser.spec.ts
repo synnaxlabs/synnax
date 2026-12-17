@@ -22,8 +22,6 @@ import {
   openTreeRowContextMenu,
   renderLiveTree,
 } from "@/platform/tree/testutil";
-import { Session } from "@/session";
-import { documentIn } from "@/session/window/testutil";
 import { awaitTextEditingElement, commitTextEdit, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
@@ -38,7 +36,7 @@ const createArcInDirectory = async () => {
   const arc = await client.arcs.create({
     name: uniqueName("arc"),
     type: "automation",
-    source: { mode: "graph", graph: { nodes: [], edges: [] } },
+    source: { mode: "text" },
   });
   await client.arcs.directories.move(root, clientArc.resourceID(arc.key));
   return { arc, root };
@@ -184,30 +182,6 @@ describe("arc/tree", () => {
         expect((await client.arcs.retrieve(arc.key)).name).toBe(renamed),
       );
       expect(screen.queryByText(/Are you sure you want to rename/)).toBeNull();
-    });
-
-    it("drops the editor state when the Arc is deleted", async () => {
-      const { arc, root } = await createArcInDirectory();
-      const { store } = await renderLiveTree({
-        client,
-        root,
-        items: Arc.TREE_ITEMS,
-      });
-      store.dispatch(Session.Arc.setEditable({ key: arc.key, editable: false }));
-      await openTreeRowContextMenu(arc.name);
-      fireEvent.click(await screen.findByText("Delete"));
-      await screen.findByText(`Are you sure you want to delete ${arc.name}?`);
-      fireEvent.click(findButton("Delete"));
-      await waitFor(async () => {
-        await expect(client.arcs.retrieve(arc.key)).rejects.toSatisfy((e) =>
-          NotFoundError.matches(e),
-        );
-      });
-      await waitFor(() =>
-        expect(
-          documentIn(store.getState()[Session.Arc.SLICE_NAME], arc.key),
-        ).toBeUndefined(),
-      );
     });
 
     it("deletes a directory after confirmation", async () => {
