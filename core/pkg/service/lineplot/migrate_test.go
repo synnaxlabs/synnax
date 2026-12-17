@@ -58,7 +58,7 @@ func openSynced(
 	db *gorp.DB,
 	chs *channel.Service,
 	changed ...channel.Key,
-) *lineplot.Service {
+) {
 	GinkgoHelper()
 	svc := MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
@@ -70,7 +70,6 @@ func openSynced(
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.NewWriter(tx).SyncAllKinds(ctx, changed...)
 	})).To(Succeed())
-	return svc
 }
 
 var _ = Describe("Stored v7 line plots", func() {

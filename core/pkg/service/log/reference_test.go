@@ -75,7 +75,7 @@ var _ = Describe("Channel references", func() {
 				return channelSvc.NewWriter(tx).Delete(ctx, gone, false)
 			})).To(Succeed())
 			res := retrieve(ctx, db, l.Key)
-			Expect(channelsOf(res)).To(Equal(keys))
+			Expect(channelsOf(res)).To(Equal([]channel.Key(keys)))
 			Expect(res.Channels[1].Alias).To(Equal("gone"))
 			Expect(rec.Snapshot()).To(BeEmpty())
 			Expect(dispatch(ctx, l.Key, "", []log.Action{
@@ -85,7 +85,7 @@ var _ = Describe("Channel references", func() {
 			})).To(Succeed())
 			res = retrieve(ctx, db, l.Key)
 			Expect(res.Name).To(Equal("after"))
-			Expect(channelsOf(res)).To(Equal(keys))
+			Expect(channelsOf(res)).To(Equal([]channel.Key(keys)))
 		},
 	)
 

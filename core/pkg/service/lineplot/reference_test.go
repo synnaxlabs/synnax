@@ -111,7 +111,7 @@ var _ = Describe("Channel references", func() {
 		})).To(Succeed())
 		res := retrieve(ctx, plot.Key)
 		Expect(res.Name).To(Equal("after"))
-		Expect(res.Channels.Y1).To(Equal(keys))
+		Expect(res.Channels.Y1).To(Equal([]channel.Key(keys)))
 	})
 
 	Describe("A deleted x1 channel", func() {
