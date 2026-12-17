@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, Series } from "@synnaxlabs/x";
+import { binary, DataType, Series } from "@synnaxlabs/x";
 import { describe, expect, it, test } from "vitest";
 
 import { table } from "@/table";
@@ -45,7 +45,9 @@ describe("table action wire decode", () => {
     new DataView(buf).setUint32(0, raw.byteLength, true);
     new Uint8Array(buf).set(raw, 4);
     const s = new Series({ data: buf, dataType: DataType.JSON });
-    const [parsed] = s.parseJSON(table.scopedActionZ);
+    const [parsed] = s
+      .toStrings()
+      .map((str) => binary.JSON_CODEC.decodeString(str, table.scopedActionZ));
     const action = parsed.actions[0];
     expect(action.type).toEqual("create");
     if (action.type !== "create") return;

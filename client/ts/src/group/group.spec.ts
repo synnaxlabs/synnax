@@ -16,7 +16,12 @@ import { NotFoundError, ValidationError } from "@/index";
 import { project } from "@/project";
 import { query } from "@/query";
 import type { resource } from "@/resource";
-import { createTestClient, expectLive, newVirtualChannel } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  newVirtualChannel,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -196,6 +201,7 @@ describe("Group", () => {
       const handler = vi.fn();
       const stop = list.onChange(handler);
       expect((await list.retrieve()).records).toEqual([]);
+      await waitForStreamLive(client.connection);
       const child = await client.groups.create({
         name: "child",
         parent: group.resourceID(parent.key),

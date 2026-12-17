@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import {
+  binary,
   errors,
   id,
+  type MultiSeries,
   sleep,
   type timer,
   TimeSpan,
@@ -52,6 +54,9 @@ import {
 
 const client = createTestClient();
 const writer = createTestClient();
+
+const parseCommands = (series: MultiSeries): task.Command[] =>
+  series.toStrings().map((s) => binary.JSON_CODEC.decodeString(s, task.commandZ));
 
 const statusKeyOf = (owner: resource.ID): status.Key => {
   const held = client.statuses.ownedBy(owner);
@@ -795,8 +800,8 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ task: t.key, type: "start" });
       streamer.close();
@@ -813,8 +818,8 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ task: t.key, type: "stop" });
       streamer.close();
@@ -841,8 +846,7 @@ describe("Task", async () => {
         .poll(async () => {
           try {
             const fr = await streamer.read();
-            const samples = fr.get(task.COMMAND_CHANNEL_NAME);
-            for (const sample of samples) commands.push(task.commandZ.parse(sample));
+            commands.push(...parseCommands(fr.get(task.COMMAND_CHANNEL_NAME)));
 
             return (
               commands.some((c) => c.task === t.key && c.type === "start") &&
@@ -877,11 +881,10 @@ describe("Task", async () => {
         .poll(async () => {
           try {
             const fr = await streamer.read();
-            const samples = fr.get(task.COMMAND_CHANNEL_NAME);
-            for (const sample of samples) {
-              const cmd = task.commandZ.parse(sample);
+            const cmds = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+            for (const cmd of cmds)
               if (cmd.task === t.key && cmd.type === "stop") stopCommands.push(cmd);
-            }
+
             return stopCommands.length > 0;
           } catch {
             return false;
@@ -911,10 +914,43 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, type, args });
+      streamer.close();
+    });
+    it("should send every key in snake_case", async () => {
+      const t = await testRack.createTask({
+        name: "test",
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      const key = await client.tasks.executeCommand({
+        task: t.key,
+        type: "testCmd",
+        args: { serverConnection: { nodeId: "a" } },
+        configHash: "seen",
+      });
+      const readCommand = async (): Promise<unknown> => {
+        while (true) {
+          const fr = await streamer.read();
+          const samples = Array.from(
+            fr.get(task.COMMAND_CHANNEL_NAME) as Iterable<unknown>,
+          );
+          const sample = samples.find((s) => (s as { key: string }).key === key);
+          if (sample != null) return sample;
+        }
+      };
+      expect(await readCommand()).toEqual({
+        key,
+        task: t.key,
+        type: "testCmd",
+        args: { server_connection: { node_id: "a" } },
+        config_hash: "seen",
+        pinned: false,
+      });
       streamer.close();
     });
     it("should stamp the config hash from the task instance", async () => {
@@ -929,8 +965,8 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, configHash: t.configHash });
       streamer.close();
@@ -947,8 +983,8 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, configHash: t.configHash });
       streamer.close();
@@ -969,8 +1005,8 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, configHash: "seen", pinned: true });
       streamer.close();
@@ -1370,7 +1406,7 @@ describe("Task", async () => {
     ): Promise<task.Command> => {
       while (true) {
         const fr = await streamer.read();
-        const commands = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+        const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
         const cmd = commands.find((c) => c.task === key);
         if (cmd != null) return cmd;
       }

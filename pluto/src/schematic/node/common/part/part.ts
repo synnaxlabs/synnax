@@ -30,22 +30,7 @@ export const OUT = 3;
 /** LIGHT is the strength of the lighter marks inside a part, such as its vanes. */
 const LIGHT = 0.6;
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-
-/** box is a rectangle from x0 to x1 and y0 to y1 with corners of radius r. */
-const box = (x0: number, x1: number, y0: number, y1: number, r: number = 0): string => {
-  const k = Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2);
-  if (k <= 0) return `M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`;
-  const a = `A${n(k)} ${n(k)} 0 0 1`;
-  return (
-    `M${n(x0 + k)} ${n(y0)}H${n(x1 - k)}${a} ${n(x1)} ${n(y0 + k)}V${n(y1 - k)}` +
-    `${a} ${n(x1 - k)} ${n(y1)}H${n(x0 + k)}${a} ${n(x0)} ${n(y1 - k)}V${n(y0 + k)}` +
-    `${a} ${n(x0 + k)} ${n(y0)}Z`
-  );
-};
-
-const poly = (points: Array<[number, number]>): string =>
-  `M${points.map(([x, y]) => `${n(x)} ${n(y)}`).join("L")}Z`;
+const { round: n, box, polygon: poly, dot } = Sketch;
 
 const bar = (x: number, y0: number, y1: number): string => `M${n(x)} ${n(y0)}V${n(y1)}`;
 
@@ -60,10 +45,6 @@ const capsule = (x0: number, y0: number, x1: number, y1: number, r: number): str
     `${arc} ${n(x0 + nx)} ${n(y0 + ny)}Z`
   );
 };
-
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
 
 /** fill fills d in the part's color, or in the ground when ground is true. */
 const fill = (d: string, ground: boolean = false): string =>

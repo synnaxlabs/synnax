@@ -208,12 +208,37 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
   }),
 );
 
+const PIPE_SIZED: ReadonlySet<string> = new Set([
+  "vent",
+  "cap",
+  "blind_flange",
+  "drain",
+  "flange",
+  "instrument_tap",
+  "union",
+]);
+
+/** The pipe sets the size of a fitting. A tank sets the size of its fitted coil. */
+export const scalable = (
+  { spec }: schematic.SymbolNodeConfig,
+  fitted = false,
+): boolean =>
+  spec.type !== "builtin" ||
+  (!fitted && !Vessels.JUNCTIONS.has(spec.name) && !PIPE_SIZED.has(spec.name));
+
 const agitator = (name: string): boolean => Agitators.MOUNTED.has(name);
 const coil = (name: string): boolean => name === "immersion_coil";
 
 export const DIMENSIONS = {
   shaftLength: agitator,
   impellerDiameter: agitator,
+  impellerHeight: (name: string) => Agitators.HAS_BLADE_HEIGHT.has(name),
+  mountingHeight: (name: string) =>
+    Sensors.isMountable(name) || name === "differential_pressure_transmitter",
+  portSpacing: (name: string) => name === "differential_pressure_transmitter",
+  stackHeight: (name: string) => name === "vent_stack" || name === "flare_stack",
+  coilDepth: coil,
+  coilSpan: coil,
   impellerSpacing: (name: string) => name === "two_impeller_agitator",
   probeDepth: Sensors.isProbe,
   turns: coil,
@@ -223,6 +248,7 @@ export const DIMENSION_KEYS = record.keys(DIMENSIONS);
 
 export const dropUnusedDimensions = (config: schematic.SymbolNodeConfig): void => {
   const { spec } = config;
+  if (!scalable(config)) config.scale = 1;
   for (const key of DIMENSION_KEYS)
     if (spec.type !== "builtin" || !DIMENSIONS[key](spec.name)) delete config[key];
 };
