@@ -127,7 +127,7 @@ in the Core, a [calculated channel](/reference/channels/calculated) needs no cod
 
 | Operation                                           | Python                                                        | TypeScript                           | Use it to                           |
 | --------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------ | ----------------------------------- |
-| [Write](/reference/client/write-data)               | `open_writer`, `write`                                        | `openWriter`, `write`                | Store samples and stream them live. |
+| [Write](/reference/client/write-data)               | `open_writer`, `open_async_writer`, `write`                   | `openWriter`, `write`                | Store samples and stream them live. |
 | [Read](/reference/client/read-data)                 | `read`, `read_latest`, `open_iterator`, `open_async_iterator` | `read`, `readLatest`, `openIterator` | Get samples that the Core stored.   |
 | [Stream](/reference/client/stream-data)             | `open_streamer`, `open_async_streamer`                        | `openStreamer`                       | Get samples as they arrive.         |
 | [Delete](/reference/client/delete-data)             | `delete`                                                      | `delete`                             | Remove the samples in a time range. |
