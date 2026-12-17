@@ -342,40 +342,58 @@ ScanConfig struct extends task.ScanConfig {
     @patch
 }
 
+EdgeCommand union on type {
+    none {
+        @doc value "rejects writes to the tag."
+    }
+    channel {
+        channel channel.Key {
+            @doc value     "is the Synnax channel that takes values written to the tag."
+            @ref direction write
+            @ref kind      use
+            @ref on_delete restrict
+        }
+
+        @doc value "writes values written to the tag to an existing channel."
+    }
+    create {
+        name string {
+            @doc value "is the name of the command channel to create."
+        }
+
+        @doc value """
+            names a command channel that does not exist yet. The Console creates it at
+            configure and stores its key in a channel command. The Core refuses to
+            configure a tag that still holds this command.
+        """
+    }
+
+    @doc value  "is how an edge tag takes values written to it."
+    @go marshal
+}
+
 EdgeTag struct {
-    key                  string = create {
+    key      string = create {
         @doc value "uniquely identifies the tag within the task."
         @key
     }
-    disabled             bool = false {
+    disabled bool = false {
         @doc value "is true when the tag is excluded from the task."
     }
-    name                 string = "" {
+    name     string = "" {
         @doc value "is the Sparkplug B name of the tag."
     }
-    channel              channel.Key = 0 {
+    channel  channel.Key = 0 {
         @doc value     "is the Synnax channel whose value the tag publishes."
         @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
-    tag_type             SparkplugDataType = double {
+    tag_type SparkplugDataType = double {
         @doc value "is the Sparkplug B data type the tag is published as."
     }
-    command_channel      channel.Key = 0 {
-        @doc value     """
-            is the Synnax channel that takes values written to the tag. Zero when the
-            tag rejects writes.
-        """
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    command_channel_name string?           {
-        @doc value """
-            is the name of the command channel that the Console creates at configure
-            when the tag has none. Absent when the tag rejects writes.
-        """
+    command  EdgeCommand = none {
+        @doc value "is how the tag takes values written to it."
     }
 
     @doc value  "is a single tag published by a Sparkplug B edge node task."

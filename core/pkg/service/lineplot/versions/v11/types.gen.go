@@ -17,10 +17,13 @@ import (
 	"reflect"
 	"strconv"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
+	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -29,16 +32,6 @@ import (
 
 // Key is a unique identifier for a line plot, represented as a UUID.
 type Key = v10.Key
-
-// TickType selects how an axis renders its tick labels.
-type TickType = v10.TickType
-
-const (
-	// TickTypeLinear labels ticks with numeric values.
-	TickTypeLinear TickType = v10.TickTypeLinear
-	// TickTypeTime labels ticks with timestamps.
-	TickTypeTime TickType = v10.TickTypeTime
-)
 
 // Aggregation selects how a line reduces the samples of one pixel group. min_max draws
 // the lowest and highest sample, and average draws the mean.
@@ -64,15 +57,22 @@ const (
 	DetailHigh Detail = v10.DetailHigh
 )
 
-// XAxisKey names one of the two x-axes. X-axes carry a single channel each.
-type XAxisKey = v10.XAxisKey
+// XAxisKey names the x-axis. The x-axis carries a single channel.
+type XAxisKey string
 
-const (
-	// XAxisKeyX1 is the x-axis at the bottom of the plot.
-	XAxisKeyX1 XAxisKey = v10.XAxisKeyX1
-	// XAxisKeyX2 is the x-axis at the top of the plot.
-	XAxisKeyX2 XAxisKey = v10.XAxisKeyX2
-)
+// XAxisKeyX1 is the x-axis at the bottom of the plot.
+const XAxisKeyX1 XAxisKey = "x1"
+
+// IsValid reports whether x is one of the defined XAxisKey
+// values.
+func (x XAxisKey) IsValid() bool {
+	switch x {
+	case XAxisKeyX1:
+		return true
+	default:
+		return false
+	}
+}
 
 // YAxisKey names one of the four y-axes. Y-axes carry zero or more channels each.
 type YAxisKey = v10.YAxisKey
@@ -88,23 +88,32 @@ const (
 	YAxisKeyY4 YAxisKey = v10.YAxisKeyY4
 )
 
-// AxisKey names one of the six fixed plot axes.
-type AxisKey = v10.AxisKey
+// AxisKey names one of the five fixed plot axes.
+type AxisKey string
 
 const (
 	// AxisKeyX1 is the x-axis at the bottom of the plot.
-	AxisKeyX1 AxisKey = v10.AxisKeyX1
-	// AxisKeyX2 is the x-axis at the top of the plot.
-	AxisKeyX2 AxisKey = v10.AxisKeyX2
+	AxisKeyX1 AxisKey = "x1"
 	// AxisKeyY1 is a y-axis on the left of the plot.
-	AxisKeyY1 AxisKey = v10.AxisKeyY1
+	AxisKeyY1 AxisKey = "y1"
 	// AxisKeyY2 is a y-axis on the right of the plot.
-	AxisKeyY2 AxisKey = v10.AxisKeyY2
+	AxisKeyY2 AxisKey = "y2"
 	// AxisKeyY3 is a second y-axis on the left of the plot.
-	AxisKeyY3 AxisKey = v10.AxisKeyY3
+	AxisKeyY3 AxisKey = "y3"
 	// AxisKeyY4 is a second y-axis on the right of the plot.
-	AxisKeyY4 AxisKey = v10.AxisKeyY4
+	AxisKeyY4 AxisKey = "y4"
 )
+
+// IsValid reports whether a is one of the defined AxisKey
+// values.
+func (a AxisKey) IsValid() bool {
+	switch a {
+	case AxisKeyX1, AxisKeyY1, AxisKeyY2, AxisKeyY3, AxisKeyY4:
+		return true
+	default:
+		return false
+	}
+}
 
 // Title is the plot title configuration.
 type Title = v10.Title
@@ -112,9 +121,30 @@ type Title = v10.Title
 // Legend is the plot legend configuration.
 type Legend = v10.Legend
 
-// Channels binds channel keys to each axis. x1 and x2 are single-channel; y1 through y4
+// Channels binds channel keys to each axis. x1 holds a single channel; y1 through y4
 // carry zero or more channels each.
-type Channels = v10.Channels
+type Channels struct {
+	// X1 is the channel rendered on the x1 axis. Absent to plot the lines against time.
+	X1 *channel.Key `json:"x1,omitzero" msgpack:"x1,omitempty"`
+	// Y1 are the channels rendered on the y1 axis.
+	Y1 []channel.Key `json:"y1" msgpack:"y1"`
+	// Y2 are the channels rendered on the y2 axis.
+	Y2 []channel.Key `json:"y2" msgpack:"y2"`
+	// Y3 are the channels rendered on the y3 axis.
+	Y3 []channel.Key `json:"y3" msgpack:"y3"`
+	// Y4 are the channels rendered on the y4 axis.
+	Y4 []channel.Key `json:"y4" msgpack:"y4"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Channels) Validate() error {
+	v := validate.New()
+	if c.X1 != nil {
+		v.GreaterThanEq("x1", *c.X1, 1)
+	}
+	return v.Error()
+}
 
 // ManualBounds controls whether an axis uses a manually-set bound on each side
 // independently. When a side is false (the default), the corresponding entry in
@@ -122,7 +152,7 @@ type Channels = v10.Channels
 // to the server; when true, Axis.bounds holds the user-set value.
 type ManualBounds = v10.ManualBounds
 
-// TimeMode selects where an x axis draws the ranges of a line plot.
+// TimeMode selects where a time x-axis draws the ranges of a line plot.
 type TimeMode string
 
 const (
@@ -143,10 +173,154 @@ func (t TimeMode) IsValid() bool {
 	}
 }
 
-// Axis is the configuration for a single plot axis.
-type Axis struct {
-	// Key identifies which of the six axes this configuration applies to.
-	Key AxisKey `json:"key" msgpack:"key"`
+// XAxisKindType is the "type" value that selects a variant of XAxisKind.
+type XAxisKindType string
+
+const (
+	// TimeXAxisKindType plots the lines against time. The x channel is absent or a
+	// timestamp channel.
+	TimeXAxisKindType XAxisKindType = "time"
+	// ValueXAxisKindType plots the lines against the values of the x channel, which is
+	// not a timestamp channel.
+	ValueXAxisKindType XAxisKindType = "value"
+)
+
+// XAxisKindVariant is implemented by every XAxisKind variant.
+type XAxisKindVariant interface {
+	isXAxisKindVariant()
+}
+
+// TimeXAxisKind plots the lines against time. The x channel is absent or a timestamp
+// channel.
+type TimeXAxisKind struct {
+	// Mode selects where the axis draws the ranges.
+	Mode TimeMode `json:"mode" msgpack:"mode"`
+}
+
+func (TimeXAxisKind) isXAxisKindVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (t *TimeXAxisKind) SetDefaults() {
+	t.Mode = TimeModeAbsolute
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t TimeXAxisKind) Validate() error {
+	v := validate.New()
+	v.Ternaryf("mode", !t.Mode.IsValid(), "invalid mode: %v", t.Mode)
+	return v.Error()
+}
+
+// ValueXAxisKind plots the lines against the values of the x channel, which is not a
+// timestamp channel.
+type ValueXAxisKind struct {
+}
+
+func (ValueXAxisKind) isXAxisKindVariant() {}
+
+// XAxisKind is what the x-axis plots against. The Core keeps it in step with the data
+// type of the x channel.
+type XAxisKind struct {
+	Variant XAxisKindVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u XAxisKind) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case TimeXAxisKind:
+		return json.MarshalEncode(enc, struct {
+			Type XAxisKindType `json:"type"`
+			TimeXAxisKind
+		}{Type: TimeXAxisKindType, TimeXAxisKind: v})
+	case ValueXAxisKind:
+		return json.MarshalEncode(enc, struct {
+			Type XAxisKindType `json:"type"`
+			ValueXAxisKind
+		}{Type: ValueXAxisKindType, ValueXAxisKind: v})
+	default:
+		return errors.Newf("XAxisKind: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *XAxisKind) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type XAxisKindType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case TimeXAxisKindType:
+		var v struct {
+			Type XAxisKindType `json:"type"`
+			TimeXAxisKind
+		}
+		v.TimeXAxisKind.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.TimeXAxisKind
+	case ValueXAxisKindType:
+		var v struct {
+			Type XAxisKindType `json:"type"`
+			ValueXAxisKind
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ValueXAxisKind
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"XAxisKind: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u XAxisKind) Type() XAxisKindType {
+	switch u.Variant.(type) {
+	case TimeXAxisKind:
+		return TimeXAxisKindType
+	case ValueXAxisKind:
+		return ValueXAxisKindType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u XAxisKind) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case TimeXAxisKind:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
+// XAxis is the configuration of the x-axis.
+type XAxis struct {
+	// Key identifies the x-axis.
+	Key XAxisKey `json:"key" msgpack:"key"`
 	// Label is the human-readable label rendered along the axis.
 	Label string `json:"label" msgpack:"label"`
 	// LabelDirection is the orientation in which the label text is laid out.
@@ -161,92 +335,140 @@ type Axis struct {
 	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
 	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
-	// Type selects the tick label style. Null means default (linear). X-axes typically
-	// carry "time" when bound to a timestamp channel.
-	Type *TickType `json:"type,omitzero" msgpack:"type,omitempty"`
-	// TimeMode selects where an x axis draws the ranges. Null is absolute.
-	TimeMode *TimeMode `json:"time_mode,omitzero" msgpack:"time_mode,omitempty"`
+	// Kind is what the axis plots against.
+	Kind XAxisKind `json:"kind" msgpack:"kind"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
-func (a *Axis) SetDefaults() {
-	a.LabelDirection = spatial.DirectionX
-	a.LabelLevel = text.LevelSmall
-	a.TickSpacing = 75
+func (x *XAxis) SetDefaults() {
+	x.LabelDirection = spatial.DirectionX
+	x.LabelLevel = text.LevelSmall
+	x.TickSpacing = 75
+	{
+		v0 := TimeXAxisKind{}
+		v0.SetDefaults()
+		x.Kind.Variant = v0
+	}
 }
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
-func (a *Axis) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain Axis
-	if reflect.ValueOf(*a).IsZero() {
-		a.SetDefaults()
+func (x *XAxis) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain XAxis
+	if reflect.ValueOf(*x).IsZero() {
+		x.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(a))
+	return json.UnmarshalDecode(dec, (*plain)(x))
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (a *Axis) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain Axis
-	if reflect.ValueOf(*a).IsZero() {
-		a.SetDefaults()
+func (x *XAxis) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain XAxis
+	if reflect.ValueOf(*x).IsZero() {
+		x.SetDefaults()
 	}
-	return dec.Decode((*plain)(a))
+	return dec.Decode((*plain)(x))
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (a Axis) Validate() error {
+func (x XAxis) Validate() error {
 	v := validate.New()
-	v.Ternaryf("key", !a.Key.IsValid(), "invalid key: %v", a.Key)
-	v.Ternaryf("label_direction", !a.LabelDirection.IsValid(), "invalid label_direction: %v", a.LabelDirection)
-	v.Ternaryf("label_level", !a.LabelLevel.IsValid(), "invalid label_level: %v", a.LabelLevel)
-	if a.Type != nil {
-		v.Ternaryf("type", !a.Type.IsValid(), "invalid type: %v", *a.Type)
+	v.Ternaryf("key", !x.Key.IsValid(), "invalid key: %v", x.Key)
+	v.Ternaryf("label_direction", !x.LabelDirection.IsValid(), "invalid label_direction: %v", x.LabelDirection)
+	v.Ternaryf("label_level", !x.LabelLevel.IsValid(), "invalid label_level: %v", x.LabelLevel)
+	if x.Bounds != nil {
+		v.Exec(func() error { return validate.PathedError(x.Bounds.Validate(), "bounds") })
 	}
-	if a.TimeMode != nil {
-		v.Ternaryf("time_mode", !a.TimeMode.IsValid(), "invalid time_mode: %v", *a.TimeMode)
+	v.Exec(func() error { return validate.PathedError(x.Kind.Validate(), "kind") })
+	return v.Error()
+}
+
+// YAxis is the configuration of one y-axis.
+type YAxis struct {
+	// Key identifies which of the four y-axes this configuration applies to.
+	Key YAxisKey `json:"key" msgpack:"key"`
+	// Label is the human-readable label rendered along the axis.
+	Label string `json:"label" msgpack:"label"`
+	// LabelDirection is the orientation in which the label text is laid out.
+	LabelDirection spatial.Direction `json:"label_direction" msgpack:"label_direction"`
+	// LabelLevel is the typography level of the label.
+	LabelLevel text.Level `json:"label_level" msgpack:"label_level"`
+	// Bounds is the value-space window of the axis. Absent while both edges are auto.
+	// An edge whose matching entry in manual_bounds is false is overwritten locally on
+	// every render; a manual edge is the user-set bound.
+	Bounds *spatial.ClosedBounds `json:"bounds,omitzero" msgpack:"bounds,omitempty"`
+	// ManualBounds controls per-edge manual bound override.
+	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
+	// TickSpacing is the target pixel distance between adjacent tick marks.
+	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (y *YAxis) SetDefaults() {
+	y.LabelDirection = spatial.DirectionY
+	y.LabelLevel = text.LevelSmall
+	y.TickSpacing = 75
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (y *YAxis) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain YAxis
+	if reflect.ValueOf(*y).IsZero() {
+		y.SetDefaults()
 	}
-	if a.Bounds != nil {
-		v.Exec(func() error { return validate.PathedError(a.Bounds.Validate(), "bounds") })
+	return json.UnmarshalDecode(dec, (*plain)(y))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (y *YAxis) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain YAxis
+	if reflect.ValueOf(*y).IsZero() {
+		y.SetDefaults()
+	}
+	return dec.Decode((*plain)(y))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (y YAxis) Validate() error {
+	v := validate.New()
+	v.Ternaryf("key", !y.Key.IsValid(), "invalid key: %v", y.Key)
+	v.Ternaryf("label_direction", !y.LabelDirection.IsValid(), "invalid label_direction: %v", y.LabelDirection)
+	v.Ternaryf("label_level", !y.LabelLevel.IsValid(), "invalid label_level: %v", y.LabelLevel)
+	if y.Bounds != nil {
+		v.Exec(func() error { return validate.PathedError(y.Bounds.Validate(), "bounds") })
 	}
 	return v.Error()
 }
 
-// Axes bundles configuration for all six fixed plot axes.
+// Axes bundles configuration for all five fixed plot axes.
 type Axes struct {
 	// X1 is the x1 axis configuration.
-	X1 Axis `json:"x1" msgpack:"x1"`
-	// X2 is the x2 axis configuration.
-	X2 Axis `json:"x2" msgpack:"x2"`
+	X1 XAxis `json:"x1" msgpack:"x1"`
 	// Y1 is the y1 axis configuration.
-	Y1 Axis `json:"y1" msgpack:"y1"`
+	Y1 YAxis `json:"y1" msgpack:"y1"`
 	// Y2 is the y2 axis configuration.
-	Y2 Axis `json:"y2" msgpack:"y2"`
+	Y2 YAxis `json:"y2" msgpack:"y2"`
 	// Y3 is the y3 axis configuration.
-	Y3 Axis `json:"y3" msgpack:"y3"`
+	Y3 YAxis `json:"y3" msgpack:"y3"`
 	// Y4 is the y4 axis configuration.
-	Y4 Axis `json:"y4" msgpack:"y4"`
+	Y4 YAxis `json:"y4" msgpack:"y4"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (a *Axes) SetDefaults() {
 	a.X1.SetDefaults()
-	a.X2.SetDefaults()
 	a.Y1.SetDefaults()
 	a.Y2.SetDefaults()
 	a.Y3.SetDefaults()
 	a.Y4.SetDefaults()
-	a.X1.Key = AxisKeyX1
-	a.X2.Key = AxisKeyX2
-	a.Y1.Key = AxisKeyY1
-	a.Y1.LabelDirection = spatial.DirectionY
-	a.Y2.Key = AxisKeyY2
-	a.Y2.LabelDirection = spatial.DirectionY
-	a.Y3.Key = AxisKeyY3
-	a.Y3.LabelDirection = spatial.DirectionY
-	a.Y4.Key = AxisKeyY4
-	a.Y4.LabelDirection = spatial.DirectionY
+	a.X1.Key = XAxisKeyX1
+	a.Y1.Key = YAxisKeyY1
+	a.Y2.Key = YAxisKeyY2
+	a.Y3.Key = YAxisKeyY3
+	a.Y4.Key = YAxisKeyY4
 }
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
@@ -273,7 +495,6 @@ func (a *Axes) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (a Axes) Validate() error {
 	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(a.X1.Validate(), "x1") })
-	v.Exec(func() error { return validate.PathedError(a.X2.Validate(), "x2") })
 	v.Exec(func() error { return validate.PathedError(a.Y1.Validate(), "y1") })
 	v.Exec(func() error { return validate.PathedError(a.Y2.Validate(), "y2") })
 	v.Exec(func() error { return validate.PathedError(a.Y3.Validate(), "y3") })
@@ -282,10 +503,126 @@ func (a Axes) Validate() error {
 }
 
 // Line is the per-line styling and reduction configuration.
-type Line = v10.Line
+type Line struct {
+	// Key is the line's stable identity, a UUID string. It is a function of the plot's
+	// key, the line's y-axis and y-channel, and the x1 channel, so the Core and the
+	// Console derive the same key for the same line.
+	Key string `json:"key" msgpack:"key"`
+	// YAxis is the y-axis the line is drawn against.
+	YAxis YAxisKey `json:"y_axis" msgpack:"y_axis"`
+	// YChannel is the channel plotted on the y-axis.
+	YChannel channel.Key `json:"y_channel" msgpack:"y_channel"`
+	// Label is the user-specified line label. Null means derive from the channel name
+	// at render time; non-null is an override.
+	Label *string `json:"label,omitzero" msgpack:"label,omitempty"`
+	// Color is the line color, a named color or a fixed color. A write with no color
+	// gets the series color that the fewest other lines use, and a tie goes to the
+	// first.
+	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	// StrokeWidth is the line stroke width in pixels.
+	StrokeWidth float64 `json:"stroke_width" msgpack:"stroke_width"`
+	// Aggregation selects how the line reduces the samples of one pixel group.
+	Aggregation Aggregation `json:"aggregation" msgpack:"aggregation"`
+	// Detail selects how many sample groups the line draws per pixel column.
+	Detail Detail `json:"detail" msgpack:"detail"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (l *Line) SetDefaults() {
+	l.StrokeWidth = 2
+	l.Aggregation = AggregationMinMax
+	l.Detail = DetailMedium
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (l *Line) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Line
+	if reflect.ValueOf(*l).IsZero() {
+		l.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(l))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (l *Line) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Line
+	if reflect.ValueOf(*l).IsZero() {
+		l.SetDefaults()
+	}
+	return dec.Decode((*plain)(l))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (l Line) Validate() error {
+	v := validate.New()
+	v.Ternaryf("y_axis", !l.YAxis.IsValid(), "invalid y_axis: %v", l.YAxis)
+	v.Ternaryf("aggregation", !l.Aggregation.IsValid(), "invalid aggregation: %v", l.Aggregation)
+	v.Ternaryf("detail", !l.Detail.IsValid(), "invalid detail: %v", l.Detail)
+	v.GreaterThanEq("stroke_width", l.StrokeWidth, 1)
+	if l.Color != nil {
+		v.Exec(func() error { return validate.PathedError(l.Color.Validate(), "color") })
+	}
+	return v.Error()
+}
 
 // Rule is a horizontal or vertical annotation line drawn over the plot.
-type Rule = v10.Rule
+type Rule struct {
+	// Key is the unique rule identifier within the line plot.
+	Key string `json:"key" msgpack:"key"`
+	// Label is the human-readable label rendered alongside the rule.
+	Label string `json:"label" msgpack:"label"`
+	// Color is the display color of the rule, a named color or a fixed color. A write
+	// with no color gets the series color that the fewest other rules use, and a tie
+	// goes to the first.
+	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	// Axis is the axis the rule is anchored to.
+	Axis AxisKey `json:"axis" msgpack:"axis"`
+	// LineWidth is the rule line width in pixels.
+	LineWidth float64 `json:"line_width" msgpack:"line_width"`
+	// LineDash is the dash length in pixels; 0 renders a solid line.
+	LineDash float64 `json:"line_dash" msgpack:"line_dash"`
+	// Units is the unit label displayed next to the position value.
+	Units string `json:"units" msgpack:"units"`
+	// Position is the value-space position of the rule along its anchored axis.
+	Position float64 `json:"position" msgpack:"position"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (r *Rule) SetDefaults() {
+	r.LineWidth = 1
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (r *Rule) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Rule
+	if reflect.ValueOf(*r).IsZero() {
+		r.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(r))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (r *Rule) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Rule
+	if reflect.ValueOf(*r).IsZero() {
+		r.SetDefaults()
+	}
+	return dec.Decode((*plain)(r))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r Rule) Validate() error {
+	v := validate.New()
+	v.Ternaryf("axis", !r.Axis.IsValid(), "invalid axis: %v", r.Axis)
+	if r.Color != nil {
+		v.Exec(func() error { return validate.PathedError(r.Color.Validate(), "color") })
+	}
+	return v.Error()
+}
 
 // LinePlot is a time-series visualization component for plotting telemetry data. Line
 // plots support multiple channels, real-time streaming, and historical data display
@@ -350,6 +687,7 @@ func (l LinePlot) Validate() error {
 	v.NotEmptyString("name", l.Name)
 	v.Exec(func() error { return validate.PathedError(l.Title.Validate(), "title") })
 	v.Exec(func() error { return validate.PathedError(l.Legend.Validate(), "legend") })
+	v.Exec(func() error { return validate.PathedError(l.Channels.Validate(), "channels") })
 	for i := range l.Ranges {
 		v.Exec(func() error { return validate.PathedError(l.Ranges[i].Validate(), "ranges", strconv.Itoa(i)) })
 	}

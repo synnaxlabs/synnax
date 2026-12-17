@@ -16,8 +16,6 @@ const PLOT = "11111111-2222-4333-8444-555555555555";
 const emptyChannels = (
   overrides: Partial<lineplot.Channels> = {},
 ): lineplot.Channels => ({
-  x1: 0,
-  x2: 0,
   y1: [],
   y2: [],
   y3: [],
@@ -29,19 +27,25 @@ describe("line", () => {
   describe("lineKey", () => {
     it("should derive the same name-based UUID as the Core", () => {
       // Matches v7.LineKey(plot, "y1", 5, 10) in the Core's lineplot v7 specs.
-      expect(
-        lineplot.lineKey(PLOT, { yAxis: "y1", yChannel: 5, xChannel: 10 }),
-      ).toEqual("9a828c1e-611f-5db4-bc47-9bdc99c8f1ab");
+      expect(lineplot.lineKey(PLOT, { yAxis: "y1", yChannel: 5 }, 10)).toEqual(
+        "9a828c1e-611f-5db4-bc47-9bdc99c8f1ab",
+      );
     });
 
     it("should encode distinct identities to distinct keys", () => {
-      const base: lineplot.LineIdentity = { yAxis: "y1", yChannel: 5, xChannel: 10 };
-      const key = lineplot.lineKey(PLOT, base);
-      expect(key).not.toEqual(lineplot.lineKey(PLOT, { ...base, yChannel: 6 }));
-      expect(key).not.toEqual(lineplot.lineKey(PLOT, { ...base, xChannel: 0 }));
-      expect(key).not.toEqual(lineplot.lineKey(PLOT, { ...base, yAxis: "y2" }));
+      const base: lineplot.LineIdentity = { yAxis: "y1", yChannel: 5 };
+      const key = lineplot.lineKey(PLOT, base, 10);
+      expect(key).not.toEqual(lineplot.lineKey(PLOT, { ...base, yChannel: 6 }, 10));
+      expect(key).not.toEqual(lineplot.lineKey(PLOT, base));
+      expect(key).not.toEqual(lineplot.lineKey(PLOT, { ...base, yAxis: "y2" }, 10));
       expect(key).not.toEqual(
-        lineplot.lineKey("22222222-2222-4222-8222-222222222222", base),
+        lineplot.lineKey("22222222-2222-4222-8222-222222222222", base, 10),
+      );
+    });
+
+    it("should key a line with no x channel as one against channel 0", () => {
+      expect(lineplot.lineKey(PLOT, { yAxis: "y1", yChannel: 5 })).toEqual(
+        lineplot.lineKey(PLOT, { yAxis: "y1", yChannel: 5 }, 0),
       );
     });
   });
@@ -50,15 +54,13 @@ describe("line", () => {
     it("should create one line per bound y-channel against the x1 channel", () => {
       const channels = emptyChannels({ x1: 10, y1: [1, 2], y2: [3] });
       const { lines, dropped } = lineplot.reconcileLines(PLOT, channels, []);
-      expect(
-        lines.map(({ yAxis, yChannel, xChannel }) => [yAxis, yChannel, xChannel]),
-      ).toEqual([
-        ["y1", 1, 10],
-        ["y1", 2, 10],
-        ["y2", 3, 10],
+      expect(lines.map(({ yAxis, yChannel }) => [yAxis, yChannel])).toEqual([
+        ["y1", 1],
+        ["y1", 2],
+        ["y2", 3],
       ]);
       expect(lines[0].key).toEqual(
-        lineplot.lineKey(PLOT, { yAxis: "y1", yChannel: 1, xChannel: 10 }),
+        lineplot.lineKey(PLOT, { yAxis: "y1", yChannel: 1 }, 10),
       );
       expect(dropped).toHaveLength(0);
     });
@@ -78,7 +80,6 @@ describe("line", () => {
         key: "old",
         yAxis: "y1",
         yChannel: 1,
-        xChannel: 10,
         label: "custom",
         color: { type: "fixed", value: [255, 0, 0, 255] },
         strokeWidth: 5,
@@ -93,7 +94,7 @@ describe("line", () => {
       expect(lines).toEqual([
         {
           ...styled,
-          key: lineplot.lineKey(PLOT, { yAxis: "y1", yChannel: 1, xChannel: 10 }),
+          key: lineplot.lineKey(PLOT, { yAxis: "y1", yChannel: 1 }, 10),
         },
       ]);
       expect(dropped).toHaveLength(0);
@@ -104,7 +105,6 @@ describe("line", () => {
         key: "s",
         yAxis: "y1",
         yChannel: 99,
-        xChannel: 10,
       });
       const { lines, dropped } = lineplot.reconcileLines(
         PLOT,
@@ -113,6 +113,21 @@ describe("line", () => {
       );
       expect(dropped).toEqual([stale]);
       expect(lines.map((l) => l.yChannel)).toEqual([1]);
+    });
+
+    it("should keep a line's styling and re-key it when the x channel changes", () => {
+      const before = lineplot
+        .reconcileLines(PLOT, emptyChannels({ x1: 10, y1: [1] }), [])
+        .lines.map((l) => ({ ...l, strokeWidth: 5 }));
+      const { lines, dropped } = lineplot.reconcileLines(
+        PLOT,
+        emptyChannels({ y1: [1] }),
+        before,
+      );
+      expect(lines).toEqual([
+        { ...before[0], key: lineplot.lineKey(PLOT, { yAxis: "y1", yChannel: 1 }) },
+      ]);
+      expect(dropped).toHaveLength(0);
     });
 
     it("should produce no lines when there are no y-channels", () => {
