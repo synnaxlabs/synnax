@@ -28,14 +28,14 @@ const textCell = (): table.Cell => ({
   config: Cell.defaultConfig("text"),
 });
 
-// newRow returns a row whose value cell sits in the column of the last row's first
-// value cell, or in the first column.
-const newRow = (t: table.Table, ch: channel.Key): table.Row => {
+// valueColumn returns the column of the last row's first value cell, or the first
+// column.
+const valueColumn = (t: table.Table): number =>
+  Math.max(0, t.rows.at(-1)?.cells.findIndex((c) => c.config.variant === "value") ?? 0);
+
+// newRow returns a row whose value cell, bound to the channel, sits in the column.
+const newRow = (t: table.Table, ch: channel.Key, at: number): table.Row => {
   const last = t.rows.at(-1);
-  const at = Math.max(
-    0,
-    last?.cells.findIndex((c) => c.config.variant === "value") ?? 0,
-  );
   const count = Math.max(1, t.columns.length);
   const cells = Array.from({ length: count }, (_, x) =>
     x === at ? valueCell(ch) : textCell(),
@@ -46,7 +46,8 @@ const newRow = (t: table.Table, ch: channel.Key): table.Row => {
 /**
  * Drops channels on the table. On a cell, the first channel binds it, and a text cell
  * becomes a value cell. Each other channel adds a row at the end with a value cell
- * bound to it. The drop is one undo step, and it selects the cells it binds.
+ * bound to it, in the column of the bound cell or else of the last row's first value
+ * cell. The drop is one undo step, and it selects the cells it binds.
  * @param target - The key of the cell under the pointer, if any.
  */
 export type DropChannels = (keys: channel.Key[], target?: string) => void;
@@ -74,6 +75,7 @@ export const useDropChannels = ({
       const base = row?.cells.find((c) => c.key === target)?.config;
       const actions: table.Action[] = [];
       const selected: string[] = [];
+      let column = valueColumn(t);
       if (row != null && target != null && base != null) {
         if (base.variant === "value") {
           const next = { ...base, channel: keys[0] };
@@ -83,9 +85,10 @@ export const useDropChannels = ({
           actions.push(table.setCell({ cell: { key: target, config } }));
         }
         selected.push(target);
+        column = row.cells.findIndex((c) => c.key === target);
       }
       for (const ch of selected.length > 0 ? keys.slice(1) : keys) {
-        const { key: rowKey, size, cells } = newRow(t, ch);
+        const { key: rowKey, size, cells } = newRow(t, ch, column);
         actions.push(
           table.addRow({ index: math.MAX_UINT32, key: rowKey, size, cells }),
         );

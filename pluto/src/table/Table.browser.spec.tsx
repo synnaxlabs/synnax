@@ -238,6 +238,32 @@ describe("Table", () => {
       });
     });
 
+    it("should add the rows for the other channels in the column of the bound cell", async () => {
+      const { channels, cell, configs } = await renderTable({
+        rows: [
+          {
+            key: "r0",
+            size: 40,
+            cells: [
+              { key: "a", config: TEXT },
+              { key: "b", config: TEXT },
+            ],
+          },
+        ],
+        channelCount: 3,
+      });
+      fireEvent.drop(cell("b"), DRAG);
+      await waitFor(async () => {
+        const got = await configs();
+        expect(got).toHaveLength(3);
+        expect(got[0][1]).toMatchObject({ ...VALUE, channel: channels[0] });
+        expect(got.slice(1)).toEqual([
+          [BLANK, { ...VALUE, channel: channels[1] }],
+          [BLANK, { ...VALUE, channel: channels[2] }],
+        ]);
+      });
+    });
+
     it("should put the value cell in the first column when the last row has none", async () => {
       const { channels, surface, configs } = await renderTable({
         rows: [
