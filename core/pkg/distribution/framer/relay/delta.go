@@ -185,10 +185,7 @@ func (d *delta) send(res Response) {
 			}
 			if !s.dropping {
 				s.dropping = true
-				d.ins.L.Warn(fmt.Sprintf(
-					"relay: dropping frames for slow streamer %s",
-					s.addr,
-				))
+				d.ins.L.Warn("relay: dropping frames for slow streamer " + s.addr)
 			}
 		}
 	}
