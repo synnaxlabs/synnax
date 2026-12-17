@@ -274,4 +274,7 @@ type Snapshot struct {
 	Channels []*Channel
 	// Intents are the keys of the live delete intents, in rising order.
 	Intents []uint32
+	// Candidates are the segments that pass the candidate test of a rewrite, in rising
+	// order. The head holds each one.
+	Candidates []uint64
 }

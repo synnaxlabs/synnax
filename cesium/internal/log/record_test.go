@@ -444,6 +444,29 @@ var _ = Describe("Record", func() {
 		Expect(decodeAll(e.Bytes())).To(Equal([]any{log.Drop{Key: 3}}))
 	})
 
+	DescribeTable(
+		"Should fit a Create and a Replace in an entry limit only up to the most "+
+			"Replace pointers of the limit",
+		func(limit int64, extra int, fits bool) {
+			var e log.Entry
+			e.Add(&log.Create{Segment: 9, Key: 1, Clock: 1, Version: 1})
+			e.Add(&log.Replace{
+				Old:      2,
+				New:      9,
+				Pointers: make([]log.Pointer, log.ReplacePointers(limit)+extra),
+			})
+			Expect(int64(len(e.Bytes())) <= limit).To(Equal(fits))
+		},
+		Entry("at the most of the smallest log file",
+			log.EntryLimitAt(log.MinDeleteReserve), 0, true),
+		Entry("past the most of the smallest log file",
+			log.EntryLimitAt(log.MinDeleteReserve), 1, false),
+		Entry("at the most of the largest entry",
+			log.EntryLimitAt(log.MaxDeleteReserve), 0, true),
+		Entry("past the most of the largest entry",
+			log.EntryLimitAt(log.MaxDeleteReserve), 1, false),
+	)
+
 	It("Should skip a record of an unknown type that an older binary may skip", func() {
 		b := rawEntry(
 			raw{1<<15 | 40, []byte{1, 2, 3, 4, 5, 6, 7, 8}},

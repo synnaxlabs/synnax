@@ -218,6 +218,33 @@ var _ = Describe("Parts", func() {
 			Expect(segs[1].Pointers.Len()).To(BeZero())
 		})
 
+	It("Should keep a candidate of a rewrite in the head at a switch", func() {
+		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+		s.Candidates = []uint64{2}
+		switchTo(2, s, partFile)
+		_, head := MustSucceed2(checkpoint.Read(fs, 2))
+		Expect(ids(head)).To(Equal([]uint64{2, 100}))
+		Expect(ids(load(2))).To(Equal([]uint64{1, 2, 3, 100}))
+	})
+
+	It("Should kill the part record of a segment that turns into a candidate, and "+
+		"keep the segment in the head", func() {
+		switchTo(
+			2,
+			withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
+			partFile,
+		)
+		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+		s.Candidates = []uint64{2}
+		switchTo(3, s, partFile)
+		b := fileBytes(fs, checkpoint.Name(3))
+		off, n := section(b, sectionDead)
+		Expect(b[off : off+n]).To(Equal([]byte{0b010}))
+		_, head := MustSucceed2(checkpoint.Read(fs, 3))
+		Expect(ids(head)).To(Equal([]uint64{2, 100}))
+		Expect(ids(load(3))).To(Equal([]uint64{1, 2, 3, 100}))
+	})
+
 	It("Should drop a part whose segments are all dead", func() {
 		switchTo(2, withSealed(sealed(1, 10)), partFile)
 		switchTo(3, withSealed())
