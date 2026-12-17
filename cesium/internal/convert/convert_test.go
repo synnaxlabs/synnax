@@ -949,7 +949,7 @@ var _ = Describe("Read", func() {
 				samples := func(key uint32) uint32 {
 					var n uint32
 					for _, ch := range s.Channels {
-						if uint32(ch.Key) != key {
+						if ch.Key != key {
 							continue
 						}
 						for _, seg := range segmentsOf(ch) {
@@ -1010,10 +1010,12 @@ var _ = Describe("Read", func() {
 			var cut uint32
 			for _, seg := range segmentsOf(s.Channels[1]) {
 				for _, q := range seg.Pointers.All() {
-					Expect(q.First < 61).To(Equal(q.Last < 61))
-					if q.First < 61 {
-						cut += q.Samples
+					if q.First >= 61 {
+						Expect(q.Last).To(BeNumerically(">=", 61))
+						continue
 					}
+					Expect(q.Last).To(BeNumerically("<", 61))
+					cut += q.Samples
 				}
 			}
 			Expect(cut).To(BeNumerically("<=", 3))
