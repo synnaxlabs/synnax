@@ -327,6 +327,28 @@ TEST(Sender, ReturnsClosedErrorForTargetWithNoPeriod) {
     ASSERT_EQ(t.writes, (Writes{"5,0\n", "5,2\n"}));
 }
 
+/// @brief it should drop each command of a first message that fails, and give back the
+/// ones that waited for it.
+TEST(Sender, GivesBackWaitingCommandsOfFailedMessage) {
+    Config cfg;
+    cfg.bind_text(0, 2);
+    cfg.bind_text(1, 3);
+    auto s = ASSERT_NIL_P(cfg.create());
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS_P(
+        s.write({nullptr, CLOSED}, frame(3, x::telem::Series(5.0)), &taken),
+        transport::UNREACHABLE_ERROR
+    );
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 1.0);
+    ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(6.0))));
+    EXPECT_TRUE(t.writes.empty());
+    ASSERT_NIL_P(s.write(open(t), taken));
+    EXPECT_EQ(t.writes, (Writes{"1,6\n"}));
+}
+
 /// @brief it should send the default of a field and make a target due at once after a
 /// reset.
 TEST(Sender, SendsDefaultAfterReset) {

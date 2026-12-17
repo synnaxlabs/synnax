@@ -326,15 +326,34 @@ bool Writer::apply(const std::size_t row, x::errors::Error &refused) {
     return good;
 }
 
-Writer::Result Writer::write(const x::telem::Frame &fr, const Send &send) {
+Writer::Result
+Writer::write(const x::telem::Frame &fr, const Send &send, x::telem::Frame *taken) {
     const auto rows = this->gather(fr);
     Result result;
     for (std::size_t row = 0; row < rows && !result.error; row++) {
         if (!this->apply(row, result.refused)) continue;
-        result.error = this->encode(send);
-        if (result.error) std::swap(this->last, this->previous);
+        if (!this->ready()) {
+            for (std::size_t b = 0; b < this->channels.size(); b++)
+                if (this->updated[b])
+                    this->waiting.try_emplace(b, this->previous[b].deep_copy());
+            continue;
+        }
+        result.error = this->send_ready(send);
+        if (result.error) this->take_back(taken);
+        this->waiting.clear();
     }
     return result;
+}
+
+void Writer::take_back(x::telem::Frame *taken) {
+    std::swap(this->last, this->previous);
+    for (auto &[b, before]: this->waiting) {
+        if (taken != nullptr && !this->updated[b] &&
+            !taken->contains(this->channels[b]))
+            taken->emplace(this->channels[b], this->last[b].deep_copy());
+        this->last[b] = std::move(before);
+        this->updated[b] = true;
+    }
 }
 
 x::errors::Error Writer::keep(const x::telem::Frame &fr) {
@@ -353,10 +372,18 @@ Writer::Fields Writer::fields() const {
     return fields;
 }
 
+Writer::Fields Writer::sent_fields() const {
+    auto fields = this->fields();
+    for (const auto &[b, before]: this->waiting)
+        fields[b] = before.deep_copy();
+    return fields;
+}
+
 std::set<synnax::channel::Key> Writer::commanded() const {
     std::set<synnax::channel::Key> keys;
     for (std::size_t b = 0; b < this->channels.size(); b++)
-        if (this->updated[b]) keys.insert(this->channels[b]);
+        if (this->updated[b] || this->waiting.contains(b))
+            keys.insert(this->channels[b]);
     return keys;
 }
 
@@ -369,17 +396,26 @@ bool Writer::binds(const x::telem::Frame &fr) const {
 void Writer::restore(Fields fields) {
     this->last = std::move(fields);
     this->updated.assign(this->updated.size(), true);
+    this->waiting.clear();
 }
 
 void Writer::reset() {
     for (auto &l: this->last)
         l.clear();
     this->updated.assign(this->updated.size(), true);
+    this->waiting.clear();
+}
+
+bool Writer::ready() {
+    return std::visit([this](auto &e) { return e.ready(this->last); }, this->encoder);
 }
 
 x::errors::Error Writer::encode(const Send &send) {
-    if (!std::visit([this](auto &e) { return e.ready(this->last); }, this->encoder))
-        return x::errors::NIL;
+    if (!this->ready()) return x::errors::NIL;
+    return this->send_ready(send);
+}
+
+x::errors::Error Writer::send_ready(const Send &send) {
     if (auto err = std::visit(
             [&](auto &e) { return e.encode(this->last, this->payload); },
             this->encoder

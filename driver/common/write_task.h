@@ -95,6 +95,8 @@ private:
     std::vector<Output> outputs;
     /// @brief the commands of the current write.
     Commands commands;
+    /// @brief the names of the command channels that commands does not hold.
+    std::unordered_map<synnax::channel::Key, std::string> names;
     /// @brief the keys of the state channels.
     std::set<synnax::channel::Key> state_channels;
     /// @brief the index keys of the state channels.
@@ -176,6 +178,16 @@ public:
         data_saving_disabled(false),
         state_rate(0) {}
 
+    /// @brief constructs a sink that takes commands from cmd_channels. Warnings show
+    /// their names.
+    explicit Sink(const std::vector<synnax::channel::Channel> &cmd_channels):
+        Sink(std::vector<synnax::channel::Key>{}) {
+        for (const auto &ch: cmd_channels) {
+            this->cmd_channels.push_back(ch.key);
+            this->names[ch.key] = ch.name;
+        }
+    }
+
     /// @brief constructs a sink whose outputs write no state.
     /// @throws std::invalid_argument when an output has no data type.
     explicit Sink(const std::vector<Output> &outputs):
@@ -243,6 +255,20 @@ public:
 
     [[nodiscard]] synnax::framer::StreamerConfig streamer_config() const {
         return synnax::framer::StreamerConfig{.channels = this->cmd_channels};
+    }
+
+    /// @returns the name of the command channel with key, or text with its key when the
+    /// sink has no name for it. Nothing when the sink takes no commands from the
+    /// channel, such as the index that the Core streams with a command.
+    [[nodiscard]] std::optional<std::string>
+    command_name(const synnax::channel::Key key) const {
+        if (!std::ranges::contains(this->cmd_channels, key)) return std::nullopt;
+        if (const auto it = this->commands.channels.find(key);
+            it != this->commands.channels.end() && !it->second.name.empty())
+            return it->second.name;
+        if (const auto it = this->names.find(key); it != this->names.end())
+            return it->second;
+        return "channel " + std::to_string(key);
     }
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {

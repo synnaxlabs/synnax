@@ -110,13 +110,17 @@ public:
     /// @param t the open transport, or the error that closed it, as
     /// transport::Connection::Guard::transport returns them. A closed transport sends
     /// nothing, and a target with no period then keeps no command of fr.
+    /// @param taken when not null, gets each command from before fr that the write
+    /// dropped with a failed message: one that waited for the first command of another
+    /// field and went out in no message before.
     /// @returns a warning about the first command that a field refused, and the error
     /// that closes t, after which the write sends nothing more, or else the first error
     /// of an encode, of the transport bytes, or of a write that t refuses. The error of
     /// a closed t returns only when a target with no period has a message to send.
     std::pair<common::Warning, x::errors::Error> write(
         const std::pair<transport::Transport *, x::errors::Error> &t,
-        const x::telem::Frame &fr
+        const x::telem::Frame &fr,
+        x::telem::Frame *taken = nullptr
     );
 
     /// @brief sends on t the message of each target with a period that is due. A target

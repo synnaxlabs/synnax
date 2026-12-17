@@ -113,7 +113,8 @@ Sender::frame(const Delivery &d, const std::span<const std::uint8_t> payload) {
 
 std::pair<common::Warning, x::errors::Error> Sender::write(
     const std::pair<transport::Transport *, x::errors::Error> &t,
-    const x::telem::Frame &fr
+    const x::telem::Frame &fr,
+    x::telem::Frame *taken
 ) {
     const auto &[transport, closed] = t;
     x::errors::Error transport_err;
@@ -124,12 +125,16 @@ std::pair<common::Warning, x::errors::Error> Sender::write(
         if (d.period.has_value())
             res.refused = d.writer.keep(fr);
         else if (!transport_err)
-            res = d.writer.write(fr, [&](const auto payload) {
-                if (closed) return closed;
-                const auto [bytes, err] = this->frame(d, payload);
-                if (err) return err;
-                return transport->write(bytes, d.kind, transport::WRITE_TIMEOUT);
-            });
+            res = d.writer.write(
+                fr,
+                [&](const auto payload) {
+                    if (closed) return closed;
+                    const auto [bytes, err] = this->frame(d, payload);
+                    if (err) return err;
+                    return transport->write(bytes, d.kind, transport::WRITE_TIMEOUT);
+                },
+                taken
+            );
         if (!refused) refused = res.refused;
         if (transport::closes(res.error))
             transport_err = res.error;

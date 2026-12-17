@@ -121,13 +121,13 @@ class WriteTaskSink final : public common::Sink {
     void drop_retries(std::unique_lock<std::mutex> &lock);
 
 public:
-    /// @param cmd_keys the command channels of the enabled endpoints.
+    /// @param commands the command channels of the enabled endpoints.
     /// @param processor the shared HTTP processor for executing requests.
     /// @param requests the request of each enabled endpoint, parallel to writers.
     /// @param writers the message writer of each enabled endpoint.
     /// @param retry_cfg how the sink sends a command again after a temporary failure.
     WriteTaskSink(
-        std::vector<synnax::channel::Key> cmd_keys,
+        const std::vector<synnax::channel::Channel> &commands,
         std::shared_ptr<Processor> processor,
         std::vector<Request> requests,
         std::vector<driver::icd::Writer> writers,

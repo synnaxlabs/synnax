@@ -92,13 +92,13 @@ WriteTaskConfig::parse(const synnax::task::Task &task) {
 }
 
 WriteTaskSink::WriteTaskSink(
-    std::vector<synnax::channel::Key> cmd_keys,
+    const std::vector<synnax::channel::Channel> &commands,
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
     std::vector<driver::icd::Writer> writers,
     RetryConfig retry_cfg
 ):
-    Sink(std::move(cmd_keys)), processor(std::move(processor)), retry_cfg(retry_cfg) {
+    Sink(commands), processor(std::move(processor)), retry_cfg(retry_cfg) {
     for (std::size_t i = 0; i < writers.size(); i++)
         this->endpoints.push_back(
             {.request = std::move(requests[i]), .writer = std::move(writers[i])}
@@ -162,19 +162,26 @@ common::Warning WriteTaskSink::held_warning() {
             .description = common::error_sentence(this->held_err),
         };
     std::vector<std::string> dropped;
+    std::set<synnax::channel::Key> channels;
     std::vector<std::string> waiting;
     for (const auto &e: this->endpoints)
-        if (!e.dropped.empty())
+        if (!e.dropped.empty()) {
             dropped.push_back(common::error_sentence(e.drop_err));
-        else if (e.retry)
+            channels.insert(e.dropped.begin(), e.dropped.end());
+        } else if (e.retry)
             waiting.push_back(common::error_sentence(e.retry->err));
     std::vector<std::string> description;
-    if (!dropped.empty())
+    if (!dropped.empty()) {
+        std::vector<std::string> names;
+        for (const auto channel: channels)
+            names.push_back(this->command_name(channel).value());
+        const std::string commands = names.size() == 1 ? "command" : "commands";
         description.push_back(
-            x::strings::join(dropped, " ") +
-            " The task stopped sending the command. Check the device, then send the "
-            "command again."
+            x::strings::join(dropped, " ") + " The task stopped sending the last " +
+            commands + " on " + x::strings::join(names, ", ") +
+            ". Check the device, then send the " + commands + " again."
         );
+    }
     if (!waiting.empty())
         description.push_back(
             x::strings::join(waiting, " ") +
@@ -251,7 +258,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     std::string first_error_type;
     const auto build = [&](Endpoint &e) {
         if (e.retry && Clock::now() >= e.retry->deadline) e.drop();
-        auto &q = queues.emplace_back(&e, std::deque<Message>(), e.writer.fields());
+        auto &q = queues
+                      .emplace_back(&e, std::deque<Message>(), e.writer.sent_fields());
         // A newer message also holds the commands that still wait.
         if (e.retry) e.writer.restore(std::move(e.retry->message.fields));
         const auto result = e.writer.write(
@@ -393,10 +401,15 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     );
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 
-    auto requests = build_requests(conn, cfg.endpoints, writers);
     const auto keys = command_keys(cfg.endpoints);
+    const auto [commands, commands_err] = ctx->client->channels.retrieve(
+        std::vector(keys.begin(), keys.end())
+    );
+    if (commands_err) return {common::ConfigureResult{}, commands_err};
+
+    auto requests = build_requests(conn, cfg.endpoints, writers);
     auto sink = std::make_unique<WriteTaskSink>(
-        std::vector(keys.begin(), keys.end()),
+        commands,
         processor,
         std::move(requests),
         std::move(writers)

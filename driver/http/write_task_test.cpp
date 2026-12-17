@@ -119,7 +119,7 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
         .tls = {.verification_disabled = true},
     };
 
-    std::vector<synnax::channel::Key> cmd_keys;
+    std::vector<synnax::channel::Channel> commands;
     std::vector<driver::icd::Writer> writers;
     for (const auto &ep: cfg.endpoints) {
         if (ep.disabled) continue;
@@ -127,8 +127,12 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
         std::map<synnax::channel::Key, synnax::channel::Channel> channels;
         for (const auto &b: wm.bindings) {
             const auto ch = std::get<synnax::icd::ChannelWriteBinding>(b).channel;
-            cmd_keys.push_back(ch);
-            channels[ch] = {.key = ch, .data_type = x::telem::FLOAT64_T};
+            channels[ch] = {
+                .key = ch,
+                .name = "cmd_" + std::to_string(ch),
+                .data_type = x::telem::FLOAT64_T,
+            };
+            commands.push_back(channels[ch]);
         }
         writers.push_back(
             ASSERT_NIL_P(driver::icd::Writer::create(wm, ic, channels, {}))
@@ -139,7 +143,7 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     auto processor = std::make_shared<Processor>();
     return {
         std::make_unique<WriteTaskSink>(
-            std::move(cmd_keys),
+            commands,
             processor,
             std::move(requests),
             std::move(writers),
@@ -1616,22 +1620,54 @@ TEST(HTTPWriteTask, FatalFailureEndsWindow) {
     EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":6})");
 }
 
-/// @brief a command should wait for the first command of the other fields of its
-/// message, and stay in the message after a drop.
-TEST(HTTPWriteTask, KeepsCommandUntilMessageIsComplete) {
+/// @returns the ICD of heater_pump with no defaults, so that its message waits for the
+/// first command of each field.
+synnax::icd::ICD heater_pump_without_defaults() {
     auto ic = heater_pump_icd();
     for (auto &f: std::get<synnax::icd::JSONPayload>(ic.messages[0].payload).fields)
         std::get<synnax::icd::FloatJSONField>(f).default_ = std::nullopt;
-    const HeaterPump t(SHORT_WINDOW, ic);
+    return ic;
+}
+
+/// @brief a drop of the first message of an endpoint should drop each command in it, so
+/// that each of its fields waits for a new command again.
+TEST(HTTPWriteTask, DropsEachCommandOfFirstMessage) {
+    const HeaterPump t(SHORT_WINDOW, heater_pump_without_defaults());
     *t.answer = 503;
     t.heater(1);
     EXPECT_TRUE(t.bodies().empty());
+    EXPECT_EQ(t.warning(), "");
     t.pump(5);
     EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":5})");
     t.await_warning("Dropped command");
+    EXPECT_TRUE(t.sink->held_warning().description.ends_with(
+        " The task stopped sending the last commands on cmd_1, cmd_2. Check the "
+        "device, then send the commands again."
+    ));
     *t.answer = 200;
+    const auto sent = t.bodies().size();
+    t.pump(6);
+    EXPECT_EQ(t.bodies().size(), sent);
+    EXPECT_EQ(t.warning(), "Dropped command");
+    t.heater(2);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":6})");
+    EXPECT_EQ(t.warning(), "");
+}
+
+/// @brief a newer message should hold each command of a first message that waits for a
+/// retry, since the task has dropped none of them yet.
+TEST(HTTPWriteTask, RetryKeepsEachCommandOfFirstMessage) {
+    const HeaterPump t(NO_RETRY, heater_pump_without_defaults());
+    *t.answer = 503;
+    t.heater(1);
+    t.pump(5);
     t.pump(6);
     EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":6})");
+    EXPECT_EQ(t.warning(), "Retrying command");
+    *t.answer = 200;
+    t.pump(7);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":7})");
+    EXPECT_EQ(t.warning(), "");
 }
 
 /// @brief newer commands of another channel should not keep a command that waits for a
@@ -1960,8 +1996,8 @@ TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
     const auto prefix = "POST " + server.base_url() + "/api/control: ";
     EXPECT_EQ(dropped.description.rfind(prefix, 0), 0) << dropped.description;
     EXPECT_TRUE(dropped.description.ends_with(
-        " The task stopped sending the command. Check the device, then send the "
-        "command again."
+        " The task stopped sending the last command on cmd_1. Check the device, then "
+        "send the command again."
     )) << dropped.description;
     ASSERT_TRUE(write_task.stop("stop", true));
 }
