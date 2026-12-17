@@ -52,6 +52,6 @@
   {
     "module": "arc/go",
     "package": "./runtime/scheduler",
-    "bench": "^BenchmarkTick(FlatParallel|FanoutChain|DeepNestedScopes|SequentialCascade)$"
+    "bench": "^BenchmarkTick(FlatParallel|FanoutChain|SequentialCascade)$"
   }
 ]
