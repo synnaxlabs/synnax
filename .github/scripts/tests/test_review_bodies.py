@@ -102,7 +102,7 @@ class TestReviewBodies:
             "id": 1,
             "author": "someone",
             "state": "COMMENTED",
-            "submitted_at": SUBMITTED,
+            "changed": SUBMITTED,
             "url": "https://github.com/synnaxlabs/synnax/pull/7#review-1",
             "body": "1. A bug.",
         }
@@ -127,22 +127,38 @@ class TestReviewBodies:
     def test_should_skip_a_review_an_agent_answered(self, gh: Harness) -> None:
         gh.reviews(review(1), review(2), review(3))
         gh.comments(
-            comment("<!-- agent:outside-diff -->\n<!-- agent:review 1 -->\n"),
-            comment("Fixed.\n<!-- agent:review 3 -->"),
+            comment(
+                f"<!-- agent:outside-diff -->\n<!-- agent:review 1 {SUBMITTED} -->\n"
+            ),
+            comment(f"Fixed.\n<!-- agent:review 3 {SUBMITTED} -->"),
         )
         assert gh.run() == [2]
 
     def test_should_ignore_an_answer_from_a_person(self, gh: Harness) -> None:
         gh.reviews(review(1))
-        gh.comments(comment("<!-- agent:review 1 -->", kind="User"))
+        gh.comments(comment(f"<!-- agent:review 1 {SUBMITTED} -->", kind="User"))
         assert gh.run() == [1]
 
     def test_should_print_a_body_edited_after_the_answer(self, gh: Harness) -> None:
         gh.reviews(review(1, edited="2026-01-03T00:00:00Z"))
-        gh.comments(comment("<!-- agent:review 1 -->"))
+        gh.comments(comment(f"<!-- agent:review 1 {SUBMITTED} -->"))
         assert gh.run() == [1]
 
-    def test_should_skip_a_body_edited_before_the_answer(self, gh: Harness) -> None:
+    def test_should_print_a_body_edited_while_the_agent_worked(
+        self, gh: Harness
+    ) -> None:
         gh.reviews(review(1, edited="2026-01-01T12:00:00Z"))
-        gh.comments(comment("<!-- agent:review 1 -->"))
+        gh.comments(
+            comment(f"<!-- agent:review 1 {SUBMITTED} -->", at="2026-01-02T00:00:00Z")
+        )
+        assert gh.run() == [1]
+
+    def test_should_skip_a_body_answered_at_its_last_edit(self, gh: Harness) -> None:
+        gh.reviews(review(1, edited="2026-01-01T12:00:00Z"))
+        gh.comments(comment("<!-- agent:review 1 2026-01-01T12:00:00Z -->"))
         assert gh.run() == []
+
+    def test_should_ignore_a_marker_without_a_time(self, gh: Harness) -> None:
+        gh.reviews(review(1))
+        gh.comments(comment("<!-- agent:review 1 -->"))
+        assert gh.run() == [1]

@@ -15,8 +15,9 @@
 # for each open alert that blocks a merge when the CodeQL check or the CodeQL gate
 # failed, "queue [<run id>]" for a merge queue removal after the head commit, with the
 # failed merge group run when found, "threads <count>" for review threads that need
-# action, "review <id> <url>" for each review body from a person that needs action,
-# and "outside-diff" for open Sedosaur findings outside the diff.
+# action, "review <id> <changed> <url>" for each review body from a person that needs
+# action, with the time of its last change, and "outside-diff" for open Sedosaur
+# findings outside the diff.
 
 set -euo pipefail
 
@@ -127,7 +128,7 @@ fi
 
 # The agent runs on the pull request branch, which can predate review_bodies.sh, so
 # each line names the review for it.
-"$HERE/review_bodies.sh" "$PR" | jq -r '"review \(.id) \(.url)"'
+"$HERE/review_bodies.sh" "$PR" | jq -r '"review \(.id) \(.changed) \(.url)"'
 
 OUTSIDE=$("$HERE/outside_diff.sh" "$PR")
 if [ -n "$OUTSIDE" ]; then

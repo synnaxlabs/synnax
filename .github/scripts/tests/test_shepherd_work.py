@@ -20,6 +20,12 @@ SCRIPT = Path(__file__).resolve().parents[1] / "shepherd_work.sh"
 
 FINDINGS = "<!-- sedosaur_outside_diff -->\n\n- **Bug** `a.go:1`\n"
 COMMITTED = "2026-01-01T12:00:00Z"
+
+
+def review_lines(*ids: int) -> list[str]:
+    return [f"review {i} {COMMITTED} u{i}" for i in ids]
+
+
 QUEUE_BRANCH = "gh-readonly-queue/main/pr-7-base"
 URL = "https://github.com/synnaxlabs/synnax/security/code-scanning/"
 
@@ -343,7 +349,7 @@ class TestShepherdWork:
 
     def test_should_report_review_bodies_that_need_action(self, gh: Harness) -> None:
         gh.reviews(count=2)
-        assert gh.run() == ["review 1 u1", "review 2 u2"]
+        assert gh.run() == review_lines(1, 2)
 
     def test_should_report_findings_outside_the_diff(self, gh: Harness) -> None:
         gh.comments(outside=True)
@@ -363,6 +369,6 @@ class TestShepherdWork:
             "codeql a.go:3 go/x Bad cast.",
             "queue 9",
             "threads 1",
-            "review 1 u1",
+            f"review 1 {COMMITTED} u1",
             "outside-diff",
         ]

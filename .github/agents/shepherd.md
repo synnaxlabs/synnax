@@ -80,8 +80,8 @@ and style findings included, gets a fix or a reply that gives the reason.
 
 - `.github/scripts/review_threads.sh <number>` prints each review thread that needs
   action as one JSON line.
-- Each `review <id> <url>` line of the work is a review body from a person that nobody
-  answered yet. Read it with
+- Each `review <id> <changed> <url>` line of the work is a review body from a person
+  that nobody answered yet. Read it with
   `gh api repos/synnaxlabs/synnax/pulls/<number>/reviews/<id> --jq .body`. A body can
   hold many findings. Each one needs a fix or a reply.
 - `.github/scripts/outside_diff.sh <number>` prints Sedosaur's "Comments Outside Diff"
@@ -120,8 +120,9 @@ You deliver the work yourself, as your GitHub App.
    each one with its fix or the reason you left it. When one is wrong, give the evidence
    and mention `@sedosaur`. The review of your push may have read the comments already,
    so ask a person in the comment to run a `repeat=true` review. For each review body
-   you answer, add the line `<!-- agent:review <id> -->` and name each of its findings
-   with its fix or the reason you left it. Keep it short: what you merged, fixed, and
-   answered, and the decisions a person must make.
+   you answer, add the line `<!-- agent:review <id> <changed> -->`, with the values of
+   its work line, and name each of its findings with its fix or the reason you left it.
+   Keep it short: what you merged, fixed, and answered, and the decisions a person must
+   make.
 
 Your last message is the run report. Keep it to a few lines.
