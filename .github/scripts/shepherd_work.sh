@@ -14,7 +14,8 @@
 # <run id>" for a failed CI run on the head, "codeql <path>:<line> <rule> <message>"
 # for each open alert that blocks a merge when the CodeQL check or the CodeQL gate
 # failed, "queue [<run id>]" for a merge queue removal after the head commit, with the
-# failed merge group run when found, "threads <count>" for review threads that need
+# failed merge group run when found, "queue-gate" for such a removal when only the
+# Review gate of the merge group failed, "threads <count>" for review threads that need
 # action, "review <id> <changed> <url>" for each review body from a person that needs
 # action, with the time of its last change, and "outside-diff" for open Sedosaur
 # findings outside the diff.
@@ -112,14 +113,29 @@ query($o: String!, $r: String!, $p: Int!) {
         and $removal.actor.__typename == "Bot")) and $removal.createdAt > $head)
     | "\($head)..\($removal.createdAt)"')
 # The removal cancels the runs of its merge group, so a failed run can end cancelled.
+# When no run failed and the Review gate of a group failed, the pull request needs only
+# its gate judged again, and no change of code.
 if [ -n "$SPAN" ]; then
     GROUPS_API="repos/${REPO}/actions/runs?event=merge_group&created=${SPAN}"
     GROUP_RUNS=$("$GH_API" "$GROUPS_API" --paginate --jq ".workflow_runs[]
             | select(.head_branch | test(\"^gh-readonly-queue/.+/pr-${PR}-\"))
-            | \"\(.conclusion) \(.id)\"")
-    GROUP=$(grep -m1 '^failure ' <<< "$GROUP_RUNS" \
-        || grep -m1 '^cancelled ' <<< "$GROUP_RUNS" || true)
-    echo "queue${GROUP:+ ${GROUP#* }}"
+            | \"\(.conclusion) \(.id) \(.head_sha)\"")
+    GROUP=$(grep -m1 '^failure ' <<< "$GROUP_RUNS" || true)
+    GATE=
+    if [ -z "$GROUP" ]; then
+        GROUP=$(grep -m1 '^cancelled ' <<< "$GROUP_RUNS" || true)
+        while read -r sha; do
+            GATE=$("$GH_API" "repos/${REPO}/commits/${sha}/status" --jq '.statuses[]
+                | select(.context == "Review gate" and .state == "failure") | .state')
+            [ -z "$GATE" ] || break
+        done < <(awk 'NF { print $3 }' <<< "$GROUP_RUNS" | sort -u)
+    fi
+    if [ -n "$GATE" ]; then
+        echo queue-gate
+    else
+        read -r _ GROUP _ <<< "$GROUP"
+        echo "queue${GROUP:+ ${GROUP}}"
+    fi
 fi
 
 THREADS=$("$HERE/review_threads.sh" "$PR" | wc -l | tr -d ' ')

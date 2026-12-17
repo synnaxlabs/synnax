@@ -70,6 +70,7 @@ class Harness:
         self.ok()
         self.runs()
         self.gate("success")
+        self.group_gate("success")
         self.codeql(check="success")
         self.graphql()
         self.comments()
@@ -96,7 +97,12 @@ class Harness:
             for i, c in enumerate(conclusions)
         ]
         runs += [
-            {"id": 9 + i, "conclusion": c, "head_branch": QUEUE_BRANCH}
+            {
+                "id": 9 + i,
+                "conclusion": c,
+                "head_branch": QUEUE_BRANCH,
+                "head_sha": "group",
+            }
             for i, c in enumerate(groups)
         ]
         self.gh.serve("api */actions/*", {"workflow_runs": runs})
@@ -137,6 +143,12 @@ class Harness:
         for ref, numbers in (("refs/pull/7/merge", pull), ("refs/heads/main", main)):
             alerts = [gate_alert(n) for n in numbers]
             self.gh.serve(f"api *ref={ref}*tool_name=CodeQL*", [alerts])
+
+    def group_gate(self, state: str) -> None:
+        """Serves the Review gate status of the merge group commit. It must be served
+        before the CodeQL check, whose pattern also matches."""
+        status = {"context": "Review gate", "state": state}
+        self.gh.serve("api */commits/group/status", {"statuses": [status]})
 
     def ok(self, conclusion: str | None = None) -> None:
         jobs = [{"name": "OK", "conclusion": conclusion}]
@@ -313,6 +325,22 @@ class TestShepherdWork:
 
     def test_should_prefer_a_failed_merge_group_run(self, gh: Harness) -> None:
         gh.runs("success", groups=("cancelled", "failure"))
+        gh.removed(at="2026-01-01T13:00:00Z")
+        assert gh.run() == ["queue 10"]
+
+    def test_should_report_a_removal_by_the_review_gate_alone(
+        self, gh: Harness
+    ) -> None:
+        gh.runs("success", groups=("cancelled",))
+        gh.group_gate("failure")
+        gh.removed(at="2026-01-01T13:00:00Z")
+        assert gh.run() == ["queue-gate"]
+
+    def test_should_report_a_failed_run_over_a_failed_review_gate(
+        self, gh: Harness
+    ) -> None:
+        gh.runs("success", groups=("cancelled", "failure"))
+        gh.group_gate("failure")
         gh.removed(at="2026-01-01T13:00:00Z")
         assert gh.run() == ["queue 10"]
 

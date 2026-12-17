@@ -72,9 +72,6 @@ run when it found one. The removal cancels the run, so it can show as cancelled.
    For any other pull request, also name the flake in your last message so a person can
    queue it again. Never remove a `hold` label: a person put it there, and only a person
    removes it. For a break on the base branch, follow the base branch case of section 2.
-5. When only the `Review gate` of the merge group failed, and the work has a `review`
-   line, the gate waited for your answer to that review body. Answer it as in section 5,
-   and change no code for the removal. The workflow then turns auto-merge on again.
 
 ## 5. Address every review finding
 

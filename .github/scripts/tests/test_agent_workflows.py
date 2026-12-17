@@ -319,6 +319,25 @@ class TestShepherdMergeAuto:
     def test_should_flag_merge_auto_when_the_agents_stop(self, tmp_path: Path) -> None:
         assert self.outputs(tmp_path, "stop", self.REVIEW) == ["merge=true"]
 
+    def test_should_flag_merge_auto_when_the_agents_stop_on_other_work(
+        self, tmp_path: Path
+    ) -> None:
+        assert self.outputs(tmp_path, "stop", "threads 2\\n") == ["merge=true"]
+
+    def test_should_start_no_agent_for_a_removal_by_the_review_gate(
+        self, tmp_path: Path
+    ) -> None:
+        assert self.outputs(tmp_path, "run 1", "queue-gate\\n") == ["merge=true"]
+
+    def test_should_give_the_agent_no_removal_by_the_review_gate(
+        self, tmp_path: Path
+    ) -> None:
+        outputs = self.outputs(tmp_path, "run 1", "queue-gate\\n" + self.REVIEW)
+        assert outputs[:2] == ["merge=true", "run=true"]
+        prompt = (tmp_path / "output").read_text()
+        assert "queue-gate" not in prompt
+        assert "review 1 " in prompt
+
     def test_should_not_flag_merge_auto_without_review_work(
         self, tmp_path: Path
     ) -> None:
