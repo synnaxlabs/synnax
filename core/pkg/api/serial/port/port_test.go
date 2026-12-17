@@ -61,12 +61,26 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any serial port, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, testutil.Writes(), portType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), portType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, portType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			portType,
+		)
 	}
 	deletePort := func(ctx SpecContext, key port.Key) {
 		GinkgoHelper()

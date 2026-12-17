@@ -36,11 +36,6 @@ import (
 var (
 	brokerType = resource.ID{Type: resource.TypeMqttBroker}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -73,7 +68,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any MQTT broker, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, brokerType, statusType)
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), brokerType, statusType)
 		testutil.Grant(
 			ctx,
 			db,
@@ -473,7 +468,7 @@ var _ = Describe("Service", func() {
 		It("Should reject the request without update access on the rack", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, allWrites, brokerType, statusType)
+			testutil.Grant(ctx, db, svc, u, testutil.Writes(), brokerType, statusType)
 			s := newBroker()
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
