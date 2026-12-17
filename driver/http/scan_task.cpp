@@ -90,6 +90,7 @@ health_check_request(const srv::Server &server, const secret::Reader &reader) {
         cfg.headers[h.name] = h.value;
     for (const auto &q: hc.query_params)
         cfg.query_params[q.parameter] = q.value;
+    if (!hc.body.empty()) cfg.request_content_type = "application/json";
     auto request = device::build_request(conn, cfg);
     request.body = hc.body;
     return {std::move(request), x::errors::NIL};

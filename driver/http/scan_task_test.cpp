@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <future>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -330,6 +333,65 @@ TEST(HTTPScanTask, CheckSendsHealthCheckRequest) {
     EXPECT_EQ(received[0].headers.find("X-Probe")->second, "1");
     EXPECT_EQ(received[0].query_params.find("deep")->second, "true");
     mock.stop();
+}
+
+namespace {
+/// @returns the Content-Type headers that a mock server got from the health check
+/// of a POST with body and headers.
+std::vector<std::string> health_check_content_types(
+    const std::string &body,
+    const std::vector<::x::http::Header> &headers
+) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/ping",
+                .response_body = "{}",
+            }},
+        }
+    );
+    EXPECT_NIL(mock.start());
+    auto server = make_server(mock.base_url());
+    server.health_check = {
+        .method = "POST",
+        .path = "/ping",
+        .headers = headers,
+        .body = body,
+    };
+    EXPECT_EQ(check(server).variant, synnax::status::VARIANT_SUCCESS);
+    const auto received = mock.received_requests();
+    mock.stop();
+    std::vector<std::string> types;
+    if (received.size() != 1) return types;
+    constexpr std::string_view CONTENT_TYPE = "content-type";
+    for (const auto &[k, v]: received[0].headers)
+        if (std::ranges::equal(k, CONTENT_TYPE, [](const char a, const char b) {
+                return std::tolower(static_cast<unsigned char>(a)) == b;
+            }))
+            types.push_back(v);
+    return types;
+}
+}
+
+/// @brief it should send a health check body as JSON.
+TEST(HTTPScanTask, CheckSendsBodyAsJSON) {
+    EXPECT_EQ(
+        health_check_content_types(R"({"check": "heartbeat"})", {}),
+        std::vector<std::string>{"application/json"}
+    );
+}
+
+/// @brief it should keep a Content-Type header of the health check, in any letter
+/// case.
+TEST(HTTPScanTask, CheckKeepsHeaderContentType) {
+    EXPECT_EQ(
+        health_check_content_types(
+            "check=heartbeat",
+            {{.name = "content-type", .value = "text/plain"}}
+        ),
+        std::vector<std::string>{"text/plain"}
+    );
 }
 
 /// @brief it should warn about a health check that it cannot build, and check the
