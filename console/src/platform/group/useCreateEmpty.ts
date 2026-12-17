@@ -9,6 +9,7 @@
 
 import { group, resource } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type Flux, Group } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
@@ -41,6 +42,7 @@ export const useCreateEmpty = ({
   root,
   state: { addDraft, expand },
 }: UseCreateEmptyProps): (() => void) => {
+  const handleError = Status.useErrorHandler();
   const { updateAsync } = Group.useCreate({ beforeUpdate });
   return () => {
     const id = group.resourceID(uuid.create());
@@ -48,9 +50,9 @@ export const useCreateEmpty = ({
     const parentKey = resource.idToString(parent);
     if (!resource.idsEqual(parent, root)) expand(parentKey);
     const done = addDraft({ resource: { key, id, name: "" }, parent: parentKey });
-    void (async () => {
+    handleError(async () => {
       await updateAsync({ key: id.key, name: "", ...placement(parent, root) });
       done();
-    })();
+    }, "Failed to create group");
   };
 };

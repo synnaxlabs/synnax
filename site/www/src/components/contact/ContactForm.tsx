@@ -41,7 +41,7 @@ export const ContactForm = (): ReactElement => {
   });
 
   const handleSubmit = (): void => {
-    void (async () => {
+    const post = async (): Promise<void> => {
       if (!methods.validate()) return;
       const value = methods.value();
       const data = new FormData();
@@ -55,7 +55,8 @@ export const ContactForm = (): ReactElement => {
         capture("contact_form_submitted");
       } else window.alert("Something went wrong. Please try again later.");
       setLoading(false);
-    })();
+    };
+    post().catch(console.error);
   };
 
   return (

@@ -9,6 +9,7 @@
 
 import { arc, resource } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, Flux } from "@synnaxlabs/pluto";
 import { uuid, verbs } from "@synnaxlabs/x";
@@ -50,6 +51,7 @@ const beforeUpdate = async ({ data }: Flux.BeforeUpdateParams<CreateParams>) => 
  * where the selection shows, and creates the directory once the user names it.
  */
 export const useCreateDirectoryFromSelection = () => {
+  const handleError = Status.useErrorHandler();
   const { updateAsync } = base.useUpdate({ beforeUpdate });
   return (props: Tree.ContextMenuProps) => {
     const {
@@ -64,9 +66,9 @@ export const useCreateDirectoryFromSelection = () => {
     if (parent == null) throw new Error(`${children[0]} does not show in the tree`);
     const done = addDraft({ resource: { key, id, name: "" }, parent, children });
     setSelection([key]);
-    void (async () => {
+    handleError(async () => {
       await updateAsync({ ...props, directory: { key: directoryKey, name: "" } });
       done();
-    })();
+    }, "Failed to create directory");
   };
 };
