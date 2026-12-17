@@ -61,7 +61,7 @@ func low_for_50() {v f64} bool {
 func is_low() {v f64} bool {
     return v < 300.0
 }
-sequence main {
+sequence main() {
     stage startup {
         600 -> %step%
         time.wait(250ms) => next
@@ -77,7 +77,7 @@ sequence main {
         900 -> %step%
     }
 }
-1 => main)";
+1 => main())";
 }
 
 /// @brief compiles the program for one check and runs it under a fake wall clock.

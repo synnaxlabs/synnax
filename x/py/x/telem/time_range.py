@@ -155,6 +155,11 @@ class TimeRange(BaseModel):
         """
         return self.span >= TimeSpan.ZERO
 
+    @property
+    def is_open_ended(self) -> bool:
+        """:returns: True if the TimeRange end is Timestamp.MAX."""
+        return self.end.is_max
+
     @override
     def __str__(self) -> str:
         return str(self.start) + " - " + str(self.end)

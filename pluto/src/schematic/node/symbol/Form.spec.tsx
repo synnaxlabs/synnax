@@ -327,13 +327,16 @@ describe("Symbol form", () => {
   });
 
   describe("style tab", () => {
-    it("should show the pipe ends of a tee", async () => {
-      const { findByText } = await render(
-        { spec: { type: "builtin", name: "t_junction" } },
-        "style",
-      );
-      expect(await findByText("Pipe ends")).toBeDefined();
-    });
+    it.each(["t_junction", "cryopump", "cold_trap"])(
+      "should show the pipe ends of %s",
+      async (name) => {
+        const { findByText } = await render(
+          { spec: { type: "builtin", name } },
+          "style",
+        );
+        expect(await findByText("Pipe ends")).toBeDefined();
+      },
+    );
 
     it("should show no pipe ends for a tee that draws a body", async () => {
       const { findByText, queryByText } = await render(

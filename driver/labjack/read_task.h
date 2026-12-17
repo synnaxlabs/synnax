@@ -452,7 +452,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     ):
         common::BaseReadTaskConfig(parser, timing_cfg),
         device(parser.field<std::optional<synnax::labjack::device::Key>>("device")),
-        samples_per_chan(sample_rate / stream_rate),
+        samples_per_chan(this->chan_samples_per_read()),
         channels(parser.map<std::unique_ptr<InputChan>>(
             "channels",
             [&](x::json::Parser &ch_cfg)
@@ -537,6 +537,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 "sample_rate",
                 "A T8 task with thermocouples samples at 250 Hz or less"
             );
+        check_read_size(parser, this->samples_per_chan, this->registers.size());
         auto scale_transform = std::make_unique<transform::Scale>();
         for (const auto &ch: this->channels)
             if (const auto *scale = ch->scale())
