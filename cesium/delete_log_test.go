@@ -1395,7 +1395,7 @@ func (f gapSyncFS) Sub(name string) (xfs.FS, error) {
 
 func (f gapSyncFS) SyncDir(name string) error {
 	if path.Join(f.dir, name) == "" && f.armed.Load() {
-		if exists, err := f.FS.Exists(f.target); err == nil && !exists {
+		if exists, err := f.Exists(f.target); err == nil && !exists {
 			select {
 			case f.held <- struct{}{}:
 			default:
