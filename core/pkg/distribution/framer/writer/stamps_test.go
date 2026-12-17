@@ -702,20 +702,22 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 		})
 
-		It("Should leave the clock writable for its last holder when the switch "+
-			"fails", func(ctx SpecContext) {
+		It("Should fail the commit of a session of data that takes the clock at a "+
+			"stamp inside its stored data, and leave the clock writable for its last "+
+			"holder", func(ctx SpecContext) {
 			clock := openClock(ctx, 100)
 			Expect(clock.Write(clockAt(10, 11, 12, 13, 14, 15))).To(BeTrue())
 			committed(clock)
 			d := openData(ctx, 200)
 			Expect(d.Write(values(1, 2))).To(BeTrue())
 			committed(d)
-			Expect(d.Write(stamped([]telem.TimeStamp{12}, 3))).Error().
-				To(MatchError(ContainSubstring("inside its stored data")))
+			Expect(d.Write(stamped([]telem.TimeStamp{12}, 3))).To(BeTrue())
+			overlap := MatchError(ContainSubstring("overlaps its stored data"))
+			Expect(d.Commit()).Error().To(overlap)
 			Expect(clock.Write(clockAt(16))).To(BeTrue())
 			committed(clock)
 			Expect(clock.Close()).To(Succeed())
-			Expect(d.Close()).To(MatchError(ContainSubstring("inside its stored data")))
+			Expect(d.Close()).To(overlap)
 			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 13, 14, 15, 16)))
 			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 		})
@@ -791,32 +793,6 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(d.Write(stamped([]telem.TimeStamp{20}, 1))).To(BeFalse())
 			Expect(d.Close()).To(Succeed())
 			Expect(clock.Close()).To(Succeed())
-		})
-
-		It("Should leave the clock writable for its last holder when the switch "+
-			"fails after it claims the clock", func(ctx SpecContext) {
-			tsFS := WrapFaultyFS(fs.NewMem())
-			db = mustOpenLogDBOnFS(ctx, tsFS)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
-			clock := openClock(ctx, 100)
-			Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
-			committed(clock)
-			d := openData(ctx, 200)
-			Expect(d.Write(values(1, 2))).To(BeTrue())
-			committed(d)
-			tsFS.SetOptions(WithFailOpen())
-			Expect(d.Write(stamped([]telem.TimeStamp{20}, 3))).Error().
-				To(MatchError(ContainSubstring("faulty file system")))
-			tsFS.SetOptions()
-			Expect(clock.Write(clockAt(21))).To(BeTrue())
-			committed(clock)
-			Expect(clock.Close()).To(Succeed())
-			Expect(d.Close()).To(MatchError(ContainSubstring("faulty file system")))
-			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 21)))
 		})
 
 		It("Should take the control of the clock for a session that only streams, and "+

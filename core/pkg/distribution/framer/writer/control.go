@@ -323,6 +323,12 @@ func (g *gates) join(index cesium.Channel, transfers []transfer) ([]transfer, er
 	return transfers, err
 }
 
+// leads reports whether the session leads the control of key, or holds no gate of key.
+func (g *gates) leads(key cesium.ChannelKey) bool {
+	gt, ok := g.byKey[channel.Key(key)]
+	return !ok || gt.Leads()
+}
+
 // lacks reports whether the session lacks control of key. It takes only the read lock
 // of the channel's region, which no caller holds while it calls Cesium, so Cesium can
 // call it under a claim lock.

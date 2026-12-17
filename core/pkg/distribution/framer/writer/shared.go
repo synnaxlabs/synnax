@@ -19,29 +19,27 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// writeShared writes st through the shared writer of the session, and returns st
-// without the series that it skipped. It reads control of each clock and waits as
-// readWrite does, then writes under the read locks of the clocks' entries. A write of a
-// key that another member holds moves the key to the session, and runs again.
+// writeShared writes st, the series of the clock of c, through the shared writer of the
+// session, and returns st without the series that it skipped. It reads control of the
+// clock and waits as readWrite does, then writes under the read lock of the clock's
+// entry only. A write of a key that another member holds moves the key to the session,
+// and runs again.
 func (s *session) writeShared(
 	ctx context.Context,
+	c *clockWriter,
 	st cesium.Frame,
 ) (cesium.Frame, bool, error) {
-	for _, c := range s.ws {
-		if c.deferred != nil && holdsSamples(st, c.clock) {
-			if err := s.lockedJoin(c); err != nil {
-				return st, false, err
-			}
-		}
-	}
-	for _, c := range s.ws {
-		if _, err := c.readWrite(ctx, s.gates.skipWrite, s.gates.drain); err != nil {
+	if c.deferred != nil && holdsSamples(st, c.clock) {
+		if err := s.lockedJoin(c); err != nil {
 			return st, false, err
 		}
 	}
+	if _, err := c.readWrite(ctx, s.gates.skipWrite, s.gates.drain); err != nil {
+		return st, false, err
+	}
 	// Each round moves at least one key, or fails.
 	for range len(s.route) + 1 {
-		unlock := readLockEntries(s.ws)
+		unlock := readLockEntries([]*clockWriter{c})
 		written, skipped, err := s.w.Write(ctx, st, s.skipLacked)
 		if err == nil {
 			s.wrote(written)
@@ -92,7 +90,7 @@ func (s *session) explain(st cesium.Frame, err error) error {
 }
 
 // handOff moves to the session the keys of the clock that held, the refusal err of a
-// write of st, names, as far as st holds them and the session controls them. It
+// write of st, names, as far as st holds them and the session leads them. It
 // returns true when the write runs again, and otherwise the error that the write
 // returns.
 func (s *session) handOff(
@@ -110,10 +108,21 @@ func (s *session) handOff(
 		return false, err
 	}
 	keys := make([]cesium.ChannelKey, 0, len(c.member.keys))
+	var led bool
 	for _, k := range c.member.keys {
-		if holds(st, []cesium.ChannelKey{k}) && !c.lackedAtRead(k) {
-			keys = append(keys, k)
+		if !holds(st, []cesium.ChannelKey{k}) || c.lackedAtRead(k) {
+			continue
 		}
+		// Of the sessions with control of a key, only the one that leads it takes the
+		// key. The write skips the others, and so is refused.
+		if !s.gates.leads(k) {
+			c.lacked, led = append(c.lacked, k), true
+			continue
+		}
+		keys = append(keys, k)
+	}
+	if len(keys) == 0 && led {
+		return true, nil
 	}
 	c.entry.mu.Lock()
 	wait, members, hErr := c.entry.handOff(ctx, s.ts, c.member, held, keys)

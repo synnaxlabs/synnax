@@ -267,7 +267,8 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 // each clock. First it commits, with no skip, the samples of each clock that the
 // session writes and lacks control of, and drops its other uncommitted samples. lacks
 // is nil for a session that did not finish its open. The close makes the records of w
-// durable, also those that a handoff of a whole clock gave to it. The caller holds the
+// durable, also those that a handoff of a whole clock gave to it, and syncs the writer
+// that a handoff of a whole clock took records of the session to. The caller holds the
 // entries' locks, so the claims of w are free once the session leaves.
 func closeShared(
 	ctx context.Context,
@@ -295,6 +296,7 @@ func closeShared(
 	closeErr := w.Close(ctx)
 	err = errors.Combine(closeErr, err)
 	for _, c := range ws {
+		c.entry.coverMoved(ctx, c.member)
 		err = errors.Join(err, c.entry.leave(c.member, closeErr))
 	}
 	return err

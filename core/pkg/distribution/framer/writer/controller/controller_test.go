@@ -1073,6 +1073,21 @@ var _ = Describe("Control", func() {
 
 			Expect(g2.Authorized()).To(BeTrue())
 		})
+
+		It("Should let only the first of the gates with equal authority lead", func() {
+			cfg1 := baseConfig()
+			cfg1.Subject.Key = "g1"
+			cfg1.Authority = control.AuthorityAbsolute
+			g1, _ := MustSucceed2(c.OpenGate(cfg1))
+			cfg2 := baseConfig()
+			cfg2.Subject.Key = "g2"
+			cfg2.Authority = control.AuthorityAbsolute
+			g2, _ := MustSucceed2(c.OpenGate(cfg2))
+			Expect(g1.Leads()).To(BeTrue())
+			Expect(g2.Leads()).To(BeFalse())
+			g1.Release()
+			Expect(g2.Leads()).To(BeTrue())
+		})
 	})
 
 	Context("Concurrent Open and Close", func() {

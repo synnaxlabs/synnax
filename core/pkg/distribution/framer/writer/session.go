@@ -96,15 +96,11 @@ func (s *Service) newSession(
 			route[key] = c
 		}
 	}
-	var clocks *clocks
-	if shared == nil {
-		clocks = newClocks(ws)
-	}
 	return &session{
 		ws:              ws,
 		w:               shared,
 		route:           route,
-		clocks:          clocks,
+		clocks:          newClocks(ws),
 		ts:              s.cfg.TS,
 		gates:           g,
 		controls:        s.controls,
@@ -265,14 +261,14 @@ func (s *session) write(
 
 // writeClocks writes st through each handle of the session in turn, and returns st
 // without the series that a handle skipped. Each handle gets only the series of its
-// clock. In an auto commit session, an own writer commits in its write, and a shared
-// one here.
+// clock, in its own call of the session's writer.
 func (s *session) writeClocks(
 	ctx context.Context,
 	st cesium.Frame,
 ) (cesium.Frame, bool, error) {
+	write := s.writeClock
 	if s.w != nil {
-		return s.writeShared(ctx, st)
+		write = s.writeShared
 	}
 	var refused bool
 	if s.clocks == nil {
@@ -281,7 +277,7 @@ func (s *session) writeClocks(
 				clockRefused bool
 				err          error
 			)
-			if st, clockRefused, err = s.writeClock(ctx, w, st); err != nil {
+			if st, clockRefused, err = write(ctx, w, st); err != nil {
 				return st, false, err
 			}
 			refused = refused || clockRefused
@@ -290,7 +286,7 @@ func (s *session) writeClocks(
 	}
 	s.clocks.split(st)
 	for i, w := range s.ws {
-		out, clockRefused, err := s.writeClock(ctx, w, s.clocks.frame(i))
+		out, clockRefused, err := write(ctx, w, s.clocks.frame(i))
 		if err != nil {
 			return st, false, err
 		}
