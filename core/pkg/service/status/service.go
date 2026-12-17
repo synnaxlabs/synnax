@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
@@ -278,9 +279,6 @@ func (s *Service) NewRetrieve[D any]() Retrieve[D] {
 	}
 }
 
-// defaulter is a type of details whose schema sets defaults.
-type defaulter interface{ SetDefaults() }
-
 // Join returns the status that each resource in ids owns, in the same order. A resource
 // that owns no status gets nil. A status that was set with no details gets the schema
 // defaults of D.
@@ -298,10 +296,9 @@ func (s *Service) Join[D any](
 	}
 	byOwner := make(map[resource.ID]*Status[D], len(statuses))
 	for i := range statuses {
-		details := &statuses[i].Details
-		if d, ok := any(details).(defaulter); ok &&
-			reflect.ValueOf(details).Elem().IsZero() {
-			d.SetDefaults()
+		if d := &statuses[i].Details; reflect.ValueOf(d).Elem().IsZero() {
+			defaults.Prefill(d)
+			defaults.FillGroups(d)
 		}
 		if owner := statuses[i].Owner; owner != nil {
 			byOwner[*owner] = &statuses[i]
