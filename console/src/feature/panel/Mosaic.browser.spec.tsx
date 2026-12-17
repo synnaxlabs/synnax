@@ -8,11 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import {
+  access,
   channel,
   DataType,
+  framer,
+  group,
+  label,
   lineplot,
   panel,
   project,
+  ranger,
   type Synnax as Client,
   user,
 } from "@synnaxlabs/client";
@@ -721,14 +726,21 @@ describe("Panel.Mosaic channel drop", () => {
     );
   };
 
+  interface RenderOptions {
+    /** A panel to select. Its project is selected too, so a non-admin user sees it. */
+    selected?: panel.Panel;
+    as?: Client;
+  }
+
   const renderWithSource = async (
     keys: channel.Key[],
-    preloadedState?: ConsolePreloadedState,
-    as: Client = client,
+    { selected, as = client }: RenderOptions = {},
   ): Promise<{ store: TestStore; drop: (target: Element) => void }> => {
-    const proj = await client.projects.create({ name: uniqueName("proj") });
+    const proj =
+      selected?.project ??
+      (await client.projects.create({ name: uniqueName("proj") })).key;
     const { wrapper, store } = await setup(
-      withSelectedProject(proj.key, preloadedState),
+      withSelectedProject(proj, selected == null ? undefined : hydrated(selected.key)),
       as,
     );
     render(
@@ -778,7 +790,7 @@ describe("Panel.Mosaic channel drop", () => {
   it("should open a plot of a channel dropped on an empty pane", async () => {
     const ch = await createChannel(DataType.FLOAT64);
     const pan = await createServerPanel(client, { variant: "leaf", tabs: [] });
-    const { drop } = await renderWithSource([ch.key], hydrated(pan.key));
+    const { drop } = await renderWithSource([ch.key], { selected: pan });
     await screen.findByText("No components open");
     const pane = getBySelector<HTMLElement>(document, ".console-mosaic__empty-content");
     drop(pane);
@@ -787,11 +799,14 @@ describe("Panel.Mosaic channel drop", () => {
   });
 
   // A refusal shows no highlight. The grants load after the drag renders, so the
-  // highlight must stay off for a while, not only at first.
+  // target must stay undroppable for a while, not only at first. The wait reads the
+  // attribute: dropHighlight adds a probe element, which reruns waitFor without end.
   const expectNoHighlight = async (target: Element): Promise<void> => {
     expect(dropHighlight(target)).toBe("none");
     await expect(
-      waitFor(() => expect(dropHighlight(target)).not.toBe("none"), { timeout: 500 }),
+      waitFor(() => expect(target.hasAttribute("data-droppable")).toBe(true), {
+        timeout: 500,
+      }),
     ).rejects.toThrow();
   };
 
@@ -811,12 +826,18 @@ describe("Panel.Mosaic channel drop", () => {
       lineplot.TYPE_RESOURCE_ID,
       project.TYPE_RESOURCE_ID,
       user.TYPE_RESOURCE_ID,
+      framer.TYPE_RESOURCE_ID,
+      access.role.TYPE_RESOURCE_ID,
+      access.policy.TYPE_RESOURCE_ID,
+      group.TYPE_RESOURCE_ID,
+      label.TYPE_RESOURCE_ID,
+      ranger.TYPE_RESOURCE_ID,
     ],
     actions: ["retrieve"],
   };
 
-  const clientWith = async (pol: TestPolicy): Promise<Client> =>
-    await createTestClientWithPolicy(client, [READ, pol]);
+  const clientWith = async (...pols: TestPolicy[]): Promise<Client> =>
+    await createTestClientWithPolicy(client, [READ, ...pols]);
 
   it("should refuse a channel that a plot cannot draw", async () => {
     const ch = await createChannel(DataType.STRING);
@@ -834,7 +855,7 @@ describe("Panel.Mosaic channel drop", () => {
       objects: [panel.TYPE_RESOURCE_ID],
       actions: ["create", "update"],
     });
-    const { store, drop } = await renderWithSource([ch.key], undefined, as);
+    const { store, drop } = await renderWithSource([ch.key], { as });
     // The panel grant has loaded once the create action shows.
     await screen.findByText("Create panel");
     const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
@@ -845,13 +866,22 @@ describe("Panel.Mosaic channel drop", () => {
 
   it("should refuse a channel on a pane the user cannot edit", async () => {
     const ch = await createChannel(DataType.FLOAT32);
-    const pan = await createServerPanel(client, { variant: "leaf", tabs: [] });
-    const as = await clientWith({
-      name: "plots",
-      objects: [lineplot.TYPE_RESOURCE_ID],
-      actions: ["create"],
+    const as = await clientWith(
+      {
+        name: "create",
+        objects: [lineplot.TYPE_RESOURCE_ID, panel.TYPE_RESOURCE_ID],
+        actions: ["create"],
+      },
+      { name: "projects", objects: [project.TYPE_RESOURCE_ID], actions: ["update"] },
+    );
+    // A shared panel has no owner, so with no update grant the user cannot edit it.
+    const pan = await as.panels.create({
+      key: uuid.create(),
+      name: uniqueName("panel"),
+      root: { variant: "leaf", tabs: [] },
+      project: await createPanelProject(client),
     });
-    const { drop } = await renderWithSource([ch.key], hydrated(pan.key), as);
+    const { drop } = await renderWithSource([ch.key], { selected: pan, as });
     await screen.findByText("No components open");
     const pane = getBySelector<HTMLElement>(document, ".console-mosaic__empty-content");
     await expectNoHighlight(pane);
