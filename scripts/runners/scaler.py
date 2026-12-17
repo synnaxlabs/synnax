@@ -127,7 +127,9 @@ class Scaler:
 
         :param queued: Queued jobs per pool, which keep the pool's idle runners up.
         :param due: The queued jobs per pool that waited past START_GRACE, which
-            start instances. Defaults to queued."""
+            start instances. Defaults to queued.
+        :param stops: Whether a queue read has landed, so queued and running hold
+            every job."""
         if due is None:
             due = queued
         self.refresh_writer(known)
@@ -189,9 +191,10 @@ class Scaler:
                 and not self.went_offline(r)
             ):
                 booting.setdefault(pool, []).append(r)
-            elif status.get(r) == BUSY and r not in running:
+            elif stops and status.get(r) == BUSY and r not in running:
                 # GitHub lists the runner busy before the delivery that takes its job
-                # off the queue lands, so the job still counts as queued.
+                # off the queue lands, so the job still counts as queued. Until the
+                # first queue read lands, running lacks the jobs from before a restart.
                 taking.setdefault(pool, []).append(r)
         commands: dict[str, bool] = {}
         for pool, waiting in queued.items():
@@ -330,8 +333,8 @@ class Scaler:
             action = "none ready to start" if spare else "none to start"
         title = POOLS[pool].title
         line = (
-            f"{title}: {queued} jobs queued, {covered} runners idle or booting, "
-            f"{spare} instances offline, {action}"
+            f"{title}: {queued} jobs queued, {covered} runners idle, booting, or "
+            f"taking a job, {spare} instances offline, {action}"
         )
         if self.announced.get(pool) != line:
             self.announced[pool] = line
