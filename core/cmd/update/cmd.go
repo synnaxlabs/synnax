@@ -45,7 +45,7 @@ func NewCmd(cfg release.Config) *cobra.Command {
 		Use:   "update [version]",
 		Short: "Update the Core, or undo an update",
 		Long: "Replaces the installed Core with Core <version>, which the command " +
-			"downloads from the Synnax releases and checks against its minisign " +
+			"downloads from the Synnax releases and checks against its Ed25519 " +
 			"and ML-DSA signatures, " +
 			"or with the Core binary that --file names. For a Core service, the " +
 			"command stops the service, replaces the binary, starts the service, " +
