@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xnet "github.com/synnaxlabs/x/net"
 )
 
 type message struct {
@@ -78,6 +79,10 @@ func run(
 	certFile string,
 	insecure bool,
 ) (err error) {
+	listenAddr, err := xnet.Parse(string(addr))
+	if err != nil {
+		return err
+	}
 	tlsConfig, err := newTLSConfig(addr, certFile, insecure)
 	if err != nil {
 		return err
@@ -100,7 +105,7 @@ func run(
 		err = errors.Combine(err, <-ran)
 	}()
 	srv, err := server.Serve(server.Config{
-		Listeners: []server.Listener{{Address: addr, TLS: tlsConfig}},
+		Listeners: []server.Listener{{Address: listenAddr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(insecure)},
 		Branches: []server.Branch{
 			&server.GRPCBranch{},

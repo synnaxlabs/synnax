@@ -53,6 +53,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/lifetime"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -560,7 +561,10 @@ func (b *boot) resolveListeners() error {
 		if l.Source != nil {
 			b.presented = append(
 				b.presented,
-				certificate.Listener{Address: l.Address, Source: l.Source},
+				certificate.Listener{
+					Address: address.Address(net.HostPort(l.Address, 0)),
+					Source:  l.Source,
+				},
 			)
 		}
 	}
@@ -603,9 +607,10 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 }
 
 func (b *boot) openDistribution(ctx context.Context) (err error) {
+	advertiseAddress := net.HostPort(b.cfg.listeners.AdvertiseAddress(), 0)
 	b.distribution, err = distribution.OpenLayer(ctx, distribution.LayerConfig{
 		Instrumentation:  b.cfg.Child("distribution"),
-		AdvertiseAddress: b.cfg.listeners.AdvertiseAddress(),
+		AdvertiseAddress: address.Address(advertiseAddress),
 		Storage:          b.storage,
 	})
 	return err
@@ -742,7 +747,9 @@ func (b *boot) listen() error {
 		return err
 	}
 	b.closer = append(b.closer, rootServer)
-	b.advertised = rootServer.Addresses()[b.cfg.listeners.AdvertiseIndex()]
+	b.advertised = address.Address(
+		net.HostPort(rootServer.Addresses()[b.cfg.listeners.AdvertiseIndex()], 0),
+	)
 	return nil
 }
 

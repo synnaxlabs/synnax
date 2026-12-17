@@ -27,6 +27,7 @@ import (
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -53,12 +54,12 @@ var _ = Describe("HTTP", func() {
 			c(branch)
 		}
 		srv := MustOpen(server.Serve(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Debug:     new(debug),
 			Branches:  []server.Branch{branch},
 		}))
-		base = "http://" + srv.Addresses()[0].String()
+		base = "http://" + xnet.HostPort(srv.Addresses()[0], 0)
 		return branch
 	}
 	do := func(ctx context.Context, method, path string, header http.Header) *http.Response {
