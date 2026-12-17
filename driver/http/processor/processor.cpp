@@ -13,6 +13,7 @@
 
 #include "absl/log/log.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 
 #include "driver/curl/curl.h"
 #include "driver/http/errors/errors.h"
@@ -56,7 +57,8 @@ std::string origin(const std::string &url) {
     return result;
 }
 
-x::errors::Error parse_curl_error(CURLcode code) {
+/// @param tls whether the transfer used TLS.
+x::errors::Error parse_curl_error(const CURLcode code, const bool tls) {
     if (code == CURLE_OK) return x::errors::NIL;
     const auto code_str = std::to_string(static_cast<int>(code));
     switch (code) {
@@ -74,9 +76,17 @@ x::errors::Error parse_curl_error(CURLcode code) {
                 curl_easy_strerror(code)
             );
         // The device was reached, so these are not unreachable: a later request to the
-        // device must still go out.
+        // device must still go out. Over TLS, a refused client certificate also fails
+        // the send or the receive, and curl gives no reliable way to tell it from a
+        // reset, so TLS keeps these critical.
         case CURLE_SEND_ERROR:
         case CURLE_RECV_ERROR:
+            if (tls)
+                return x::errors::Error(
+                    http::errors::CRITICAL_ERROR.sub(code_str),
+                    curl_easy_strerror(code)
+                );
+            [[fallthrough]];
         case CURLE_GOT_NOTHING:
             return x::errors::Error(
                 http::errors::TEMPORARY_ERROR.sub(code_str),
@@ -111,6 +121,9 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     const auto elapsed = x::telem::TimeSpan(static_cast<int64_t>(total_secs * 1e9));
     long request_size = 0;
     curl_easy_getinfo(handle, CURLINFO_REQUEST_SIZE, &request_size);
+    const char *scheme = nullptr;
+    curl_easy_getinfo(handle, CURLINFO_SCHEME, &scheme);
+    const bool tls = scheme != nullptr && absl::EqualsIgnoreCase(scheme, "https");
     if (!has_response_body(t.method)) t.response_body.clear();
 
     x::errors::Error err = x::errors::NIL;
@@ -121,7 +134,7 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
                 ", a different scheme, host, or port than " + t.origin
         );
     else if (result_code != CURLE_OK)
-        err = parse_curl_error(result_code);
+        err = parse_curl_error(result_code, tls);
     return {
         Response{
             .status_code = static_cast<int>(status_code),

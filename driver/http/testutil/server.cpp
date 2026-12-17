@@ -252,7 +252,7 @@ std::size_t content_length(std::string head) {
 }
 
 /// @brief reads one request from conn. @returns true if it read the whole request.
-bool read_request(const httplib::socket_t conn) {
+bool read_request(const socket_t conn) {
     std::string data;
     std::array<char, 4096> buf{};
     auto body_start = std::string::npos;
@@ -285,7 +285,7 @@ sockaddr_in loopback(const int port) {
 
 struct HangupServer::Impl {
     Hangup hangup = Hangup::CLOSE;
-    httplib::socket_t listener = INVALID_SOCKET;
+    socket_t listener = INVALID_SOCKET;
     int port = 0;
     std::atomic<bool> running = false;
     std::atomic<std::size_t> requests = 0;
@@ -355,8 +355,13 @@ void HangupServer::stop() {
     const auto wake = ::socket(AF_INET, SOCK_STREAM, 0);
     if (wake != INVALID_SOCKET) {
         const auto addr = loopback(this->impl->port);
-        ::connect(wake, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr));
+        const auto rc = ::connect(
+            wake,
+            reinterpret_cast<const sockaddr *>(&addr),
+            sizeof(addr)
+        );
         httplib::detail::close_socket(wake);
+        if (rc != 0) throw std::runtime_error("failed to wake the hangup server");
     }
     this->impl->thread.join();
     httplib::detail::close_socket(this->impl->listener);
