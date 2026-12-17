@@ -3,7 +3,6 @@ title: "Read data"
 description:
   "Read stored samples with the Python and TypeScript clients: a time range, the latest
   samples, fewer samples, CSV and TDMS exports, and large time ranges with an iterator."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -240,6 +239,10 @@ timestamp, in time order. A cell is empty where its channel has no sample at tha
 timestamp. An index channel that you give has no column of its own: its timestamps are
 in the `time` column. A channel named `time` takes its key after its name, as in
 `time (1048577)`. Lines end in `\n`.
+
+A channel name or a text cell that a spreadsheet would run as a formula has a `'` in
+front of it, as in `'=x` or `'-flow`. Code that reads the file must remove that `'`. See
+[Export a range](/reference/ranges/export) for the full rule.
 
 To export fewer samples, give a stride as the `reduction`. An export does not take a
 limit. A channel with no index channel, such as a virtual channel, makes the export
