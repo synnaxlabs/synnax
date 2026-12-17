@@ -177,7 +177,7 @@ func (s *Service) clockWriters(
 			ts:    s.cfg.TS,
 			member: &clockMember{
 				subject: cfg.ControlSubject,
-				keys:    keys[clock],
+				groups:  [1]cesium.Group{{Index: clock, Keys: keys[clock]}},
 				end:     cfg.Start,
 			},
 		}
@@ -197,7 +197,7 @@ func (s *Service) clockWriters(
 			c.synced = syncs && slices.Contains(keys[clock], clock)
 		} else {
 			c.shares = sharing && slices.Contains(keys[clock], clock)
-			c.lacked = make([]cesium.ChannelKey, 0, len(c.member.keys))
+			c.lacked = make([]cesium.ChannelKey, 0, len(c.member.keys()))
 			c.skipLacked = c.lackedAtRead
 		}
 		ws = append(ws, c)
@@ -220,11 +220,11 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 			Holder:           cfg.ControlSubject,
 		}
 		if *s.cfg.PointerLogEnabled {
-			wCfg.Groups = []cesium.Group{{Index: c.clock, Keys: c.member.keys}}
+			wCfg.Groups = c.member.groups[:]
 		} else {
-			wCfg.Clock, wCfg.Channels = c.clock, c.member.keys
+			wCfg.Clock, wCfg.Channels = c.clock, c.member.keys()
 		}
-		if c.entry != nil && !slices.Contains(c.member.keys, c.clock) {
+		if c.entry != nil && !slices.Contains(c.member.keys(), c.clock) {
 			wCfg.SyncClock = c.syncClock
 		}
 		w, err := s.cfg.TS.OpenWriter(ctx, wCfg)

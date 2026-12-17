@@ -152,7 +152,7 @@ func (s *session) close(ctx context.Context, cause error) error {
 func (s *session) lost() [][]cesium.ChannelKey {
 	lost := make([][]cesium.ChannelKey, len(s.ws))
 	for i, c := range s.ws {
-		for _, key := range c.member.keys {
+		for _, key := range c.member.keys() {
 			if s.lacks(key) {
 				lost[i] = append(lost[i], key)
 			}
@@ -360,7 +360,8 @@ func (s *session) joinClock(ctx context.Context, c *clockWriter) ([]transfer, er
 	}
 	transfers, err := s.gates.join(*c.deferred, nil)
 	if err == nil {
-		c.member.keys = append(c.member.keys, c.clock)
+		group := &c.member.groups[0]
+		group.Keys = append(group.Keys, c.clock)
 		c.entry.follow(ctx, s.ts)
 	}
 	return transfers, err
