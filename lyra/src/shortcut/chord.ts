@@ -10,9 +10,9 @@
 import type { runtime } from "@synnaxlabs/x";
 
 /**
- * One key plus the modifiers held with it. The key is empty for a modifier alone. Mod is ⌘ on macOS and Ctrl elsewhere.
- * Control is ⌃ on macOS. Elsewhere it is the Ctrl key, so a binding with Control
- * matches the same keys as one with Mod.
+ * One key plus the modifiers held with it. The key is empty for a modifier alone. Mod
+ * is ⌘ on macOS and Ctrl elsewhere. Control is ⌃ on macOS. Elsewhere it is the Ctrl
+ * key, so a binding with Control matches the same keys as one with Mod.
  */
 export interface Chord {
   key: string;
