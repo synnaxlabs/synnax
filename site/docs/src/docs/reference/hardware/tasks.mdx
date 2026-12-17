@@ -297,18 +297,18 @@ them with **Copy diagnostics**. For device and Driver statuses, see
 
 Each task page lists the options that its task has.
 
-| Console label     | Python field           | TypeScript field     | Default                               |
-| ----------------- | ---------------------- | -------------------- | ------------------------------------- |
-| Sample rate       | `sample_rate`          | `sampleRate`         | 10 Hz, 50 Hz (OPC UA)                 |
-| Stream rate       | `stream_rate`          | `streamRate`         | 5 Hz, 25 Hz (OPC UA)                  |
-| State update rate | `state_rate`           | `stateRate`          | 10 Hz (NI, LabJack), 25 Hz (EtherCAT) |
-| Execution rate    | `execution_rate`       | `executionRate`      | 0 Hz (NI), 1 kHz (EtherCAT)           |
-| Data saving       | `data_saving_disabled` | `dataSavingDisabled` | On (field `false`)                    |
-| Auto start        | `auto_start`           | `autoStart`          | Off                                   |
+| Field                  | Default                               |
+| ---------------------- | ------------------------------------- |
+| `sample_rate`          | 10 Hz, 50 Hz (OPC UA)                 |
+| `stream_rate`          | 5 Hz, 25 Hz (OPC UA)                  |
+| `state_rate`           | 10 Hz (NI, LabJack), 25 Hz (EtherCAT) |
+| `execution_rate`       | 0 Hz (NI), 1 kHz (EtherCAT)           |
+| `data_saving_disabled` | `false`                               |
+| `auto_start`           | `false`                               |
 
-**Data saving** and **Auto start** are toggles at the bottom of the task tab, next to
-the status. Each toggle shows an icon and **On** or **Off**. Hover over it to see its
-name.
+**Data saving** (`data_saving_disabled`) and **Auto start** (`auto_start`) are toggles
+at the bottom of the task tab, next to the status. Each toggle shows an icon and **On**
+or **Off**. Hover over it to see its name.
 
 <Divider.Divider x />
 

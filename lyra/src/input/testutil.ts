@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { scheduler } from "@synnaxlabs/x";
+import { act } from "@testing-library/react";
 import { beforeAll } from "vitest";
 
+import { loadMath } from "@/input/math";
 import { loadLanguage } from "@/input/time/suggest";
 
 /**
@@ -19,11 +22,19 @@ import { loadLanguage } from "@/input/time/suggest";
 export const preloadTimeLanguage = (): void => beforeAll(loadLanguage);
 
 /**
- * Loads mathjs before the tests of the calling suite. A numeric input loads it on the
- * first expression or unit it commits, and a cold load can outlast a wait for the
- * committed value. Call it from a setup file or a describe block.
+ * Loads the mathjs instance of the number inputs before the tests of the calling suite.
+ * Otherwise the first unit or expression a test commits waits for the load, which can
+ * take longer than a wait allows on a busy machine. Call it from a setup file or a
+ * describe block.
  */
-export const preloadMath = (): void =>
-  beforeAll(async () => {
-    await import("mathjs");
+export const preloadMath = (): void => beforeAll(loadMath);
+
+/**
+ * Waits until each number input evaluation that started has committed. Once mathjs
+ * loads, an evaluation runs in microtasks, so the next task comes after it.
+ */
+export const settleMath = async (): Promise<void> =>
+  await act(async () => {
+    await loadMath();
+    await scheduler.nextTask();
   });

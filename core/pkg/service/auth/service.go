@@ -603,7 +603,8 @@ func (s *Service) Sweep(ctx context.Context) error {
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
 // rehash stores and returns the current hash of secret for the session. It leaves the
-// session alone when its hash changed after the check.
+// session alone when its hash changed after the check, and returns [ErrInvalidToken]
+// when the session ended after the check.
 func (s *Service) rehash(
 	ctx context.Context,
 	key SessionKey,
@@ -611,7 +612,7 @@ func (s *Service) rehash(
 ) ([]byte, error) {
 	hash := HashSecret(secret)
 	return hash, s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
+		err := s.table.NewUpdate().
 			Where(gorp.MatchKeys[SessionKey, *Session](key)).
 			Change(func(_ gorp.Context, session *Session) *Session {
 				if bytes.Equal(session.Hash, checked) {
@@ -620,6 +621,10 @@ func (s *Service) rehash(
 				return session
 			}).
 			Exec(ctx, tx)
+		if errors.Is(err, query.ErrNotFound) {
+			return ErrInvalidToken
+		}
+		return err
 	})
 }
 
