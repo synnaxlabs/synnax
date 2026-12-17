@@ -176,6 +176,20 @@ var _ = Describe("Channel", func() {
 		Expect(ch.Clocks()).To(BeEmpty())
 	})
 
+	It("Should give the stamp of its last sample in time order", func() {
+		ch := state.NewChannel(
+			5,
+			state.Segment{ID: 1, Sealed: true, Pointers: state.NewPointers(
+				state.Pointer{First: 40, Last: 42, Samples: 3},
+			)},
+			state.Segment{ID: 2, Pointers: state.NewPointers(
+				state.Pointer{First: 10, Last: 12, Samples: 3},
+			)},
+		)
+		Expect(ch.Last()).To(Equal(telem.TimeStamp(42)))
+		Expect(state.NewChannel(5).Last()).To(Equal(telem.TimeStampMin))
+	})
+
 	It("Should give each clock that its segments name once, in rising order", func() {
 		ch := state.NewChannel(
 			5,

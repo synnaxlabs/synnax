@@ -353,6 +353,9 @@ var _ = Describe("Replay", func() {
 			Expect(s.ReplaySwitch(2).Channels).
 				To(ContainElement(HaveField("Key", uint32(9)), &ch))
 			Expect(segments(ch)).To(HaveLen(1))
+			Expect(s.Replayed().Channels).
+				To(ContainElement(HaveField("Key", uint32(9)), &ch))
+			Expect(segments(ch)).To(HaveLen(1))
 			Expect(s.Channel(9)).To(BeNil())
 		})
 

@@ -235,10 +235,11 @@ var _ = Describe("Window", func() {
 				switchTo(g, s)
 			}
 			// Later kills reach a read before a head takes them.
-			kills = nil
-			if r.IntN(2) == 0 {
+			later := r.IntN(5)
+			kills = make([]state.Kill, 0, later)
+			for range later {
 				id := uint64(1 + r.IntN(held))
-				kills = []state.Kill{{Key: 5, Segment: id, Generation: 5}}
+				kills = append(kills, state.Kill{Key: 5, Segment: id, Generation: 5})
 				gone = append(gone, id)
 			}
 			live := slices.DeleteFunc(slices.Clone(segs), func(s state.Segment) bool {

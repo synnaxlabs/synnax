@@ -292,7 +292,8 @@ func (i *Iterator) Close() error {
 }
 
 // reset starts a step of the read: it resets the cache and makes each view load again
-// at its next seek, since writes can change the state between steps.
+// at its next seek, since writes can change the state between steps. With seek, each
+// view also retries the part reads that failed.
 func (i *Iterator) reset(seek bool) {
 	i.cache.Reset()
 	for _, c := range i.clocks {

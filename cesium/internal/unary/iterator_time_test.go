@@ -28,19 +28,17 @@ import (
 )
 
 // failSeekSource fails each seek of a cursor that opens in bounds, as a failed part
-// read
-// does.
+// read does.
 type failSeekSource struct {
-	domain.Source
+	*domain.DB
 	bounds telem.TimeRange
 }
 
 func (s failSeekSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 	if cfg.Bounds != s.bounds {
-		return s.Source.OpenCursor(cfg)
+		return s.DB.OpenCursor(cfg)
 	}
-	it := s.Source.(*domain.DB).OpenIterator(cfg)
-	return domain.NewCursor(failSeekRanges{it}, cfg.Bounds)
+	return domain.NewCursor(failSeekRanges{s.OpenIterator(cfg)}, cfg.Bounds)
 }
 
 type failSeekRanges struct{ *domain.Iterator }
@@ -163,9 +161,11 @@ var _ = Describe("Timed iteration", func() {
 			It("Should return the error of a clock that fails after its segments load",
 				func(ctx SpecContext) {
 					idx := indexDB.Index()
+					source, ok := idx.DB.(*domain.DB)
+					Expect(ok).To(BeTrue())
 					data.SetIndex(&index.Domain{
 						DB: failSeekSource{
-							Source: idx.DB,
+							DB:     source,
 							bounds: stamps[0].Range(stamps[len(stamps)-1] + 1),
 						},
 						Channel: idx.Channel,

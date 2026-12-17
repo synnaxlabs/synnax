@@ -64,7 +64,8 @@ type decodeBuffer struct {
 }
 
 // A layout entry holds all channels when they fit in one chunk and the budget.
-// Otherwise each key has a separate entry.
+// Otherwise each key has a separate entry. A window entry has part 0 and the stamps of
+// its range.
 type cacheKey struct {
 	part        uint64
 	key         uint32
@@ -164,8 +165,8 @@ func (c *Cache) invalidate(id uint64) {
 }
 
 // A part identity never repeats. Dead marks differ between heads.
-func (c *Cache) name(parts []part, heads []state.Part) {
-	for _, p := range parts {
+func (c *Cache) name(refs []part, parts []state.Part) {
+	for _, p := range refs {
 		s := c.shardOf(p.ID)
 		s.mu.Lock()
 		if s.mu.parts[p.ID] == nil {
@@ -179,9 +180,9 @@ func (c *Cache) name(parts []part, heads []state.Part) {
 	s := c.shardOf(0)
 	var order *partOrder
 	budget := s.budget
-	if len(heads) > 0 {
-		o := newOrder(heads, parts)
-		size := o.size + 72*cap(parts) + 8*(cap(o.byFirst)+cap(o.byLast))
+	if len(parts) > 0 {
+		o := newOrder(parts, refs)
+		size := o.size + 72*cap(refs) + 8*(cap(o.byFirst)+cap(o.byLast))
 		if size <= budget {
 			order, budget = o, budget-size
 			o.available = budget
@@ -212,7 +213,7 @@ func (c *Cache) Forget(id uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if o := s.mu.order; o != nil {
-		if _, ok := slices.BinarySearchFunc(o.heads, id, byID); ok {
+		if _, ok := slices.BinarySearchFunc(o.parts, id, byID); ok {
 			s.mu.order = nil
 			s.mu.entries.SetBudget(s.budget, c.required)
 		}
@@ -247,6 +248,7 @@ func (c *Cache) Range(
 	if err != nil {
 		return nil, err
 	}
+	marked := latestKills(kills)
 	var out []state.Segment
 	for _, hp := range parts[lo:hi] {
 		e, err := c.records(hp.ID, key)
@@ -254,7 +256,7 @@ func (c *Cache) Range(
 			return nil, err
 		}
 		for i, seg := range e.segs {
-			if live(hp.Dead, e.first+i, e.generation, seg.ID, kills) {
+			if live(hp.Dead, e.first+i, e.generation, key, seg.ID, marked) {
 				out = append(out, seg)
 			}
 		}
@@ -285,7 +287,8 @@ func rangeOf(
 // byID orders p against the part id.
 func byID(p state.Part, id uint64) int { return cmp.Compare(p.ID, id) }
 
-// first is the position of segs[0] in the part, before dead marks and kills.
+// batch is the records of one key in one part. first is the position of segs[0] in the
+// part, before dead marks and kills.
 type batch struct {
 	segs       []state.Segment
 	first      int
@@ -356,6 +359,8 @@ func (c *Cache) get(k cacheKey) (cacheEntry, bool) {
 	return s.mu.entries.Get(k)
 }
 
+// required reports whether a shard keeps e even when e alone exceeds the budget. A
+// single shard keeps its newest entry, but never a window.
 func (c *Cache) required(e cacheEntry) bool {
 	return len(c.shards) == 1 && e.window == nil
 }
@@ -373,7 +378,7 @@ func (c *Cache) put(k cacheKey, e cacheEntry, size int) {
 		return
 	}
 	if e.window != nil {
-		if o == nil || !sameParts(o.heads, e.window.parts) {
+		if o == nil || !sameParts(o.parts, e.window.parts) {
 			return
 		}
 		s.mu.entries.Delete(k)
@@ -429,7 +434,10 @@ func (c *Cache) header(f xfs.File, p *namedPart, sector []byte) (Header, error) 
 	}); err != nil {
 		return Header{}, err
 	}
-	return h, p.check(h, c.db)
+	if err = p.check(h, c.db); err != nil {
+		return Header{}, err
+	}
+	return h, nil
 }
 
 func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
