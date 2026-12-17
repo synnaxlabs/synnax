@@ -123,7 +123,9 @@ func (m *handoffModel) handOff(ctx context.Context) {
 	sayf("hands off from %d to %d", last, m.next)
 	if len(m.held[0])+len(m.held[1]) > 0 {
 		m.refused++
-		Expect(m.db.Handoff(ctx, m.w, to)).To(beMarked(cesium.ErrHandoffRefused))
+		Expect(
+			m.db.Handoff(ctx, m.keys[0], m.w, to),
+		).To(beMarked(cesium.ErrHandoffRefused))
 		if m.rng.IntN(2) == 0 {
 			sayf("goes on at %d", last)
 			Expect(to.Close(ctx)).To(Succeed())
@@ -132,7 +134,7 @@ func (m *handoffModel) handOff(ctx context.Context) {
 		}
 		m.commit(ctx, false, 2)
 	}
-	err := m.db.Handoff(ctx, m.w, to)
+	err := m.db.Handoff(ctx, m.keys[0], m.w, to)
 	Expect(m.w.Close(ctx)).To(Succeed())
 	if m.next < last && err != nil {
 		// A segment that moves must end before the start of the next writer.

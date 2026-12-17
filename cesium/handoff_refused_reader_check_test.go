@@ -104,7 +104,7 @@ var _ = Describe(
 				follow("before the refused handoff", 2)
 
 				to := MustOpenContext(db.OpenWriter(ctx, config))
-				Expect(db.Handoff(ctx, from, to)).To(SatisfyAll(
+				Expect(db.Handoff(ctx, clock, from, to)).To(SatisfyAll(
 					beMarked(cesium.ErrHandoffRefused),
 					MatchError(ContainSubstring("does not move uncommitted samples")),
 				))
@@ -115,7 +115,7 @@ var _ = Describe(
 				Expect(stored(ctx, own)).To(Equal([]int64{10, 11, 12}))
 				follow("after the refused handoff", 3)
 
-				Expect(db.Handoff(ctx, from, to)).To(Succeed())
+				Expect(db.Handoff(ctx, clock, from, to)).To(Succeed())
 				live = to
 				write(ctx, to, 20, 21)
 				MustSucceed2(to.Commit(ctx, nil))

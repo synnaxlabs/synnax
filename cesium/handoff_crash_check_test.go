@@ -87,7 +87,7 @@ func (h *handoffCrash) hand(
 		Start:      telem.TimeStamp(second)*telem.SecondTS + 1,
 		Inheriting: true,
 	})
-	Expect(h.db.Handoff(ctx, from, to)).To(Succeed())
+	Expect(h.db.Handoff(ctx, h.clock, from, to)).To(Succeed())
 	return to
 }
 
@@ -249,7 +249,7 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 			false,
 			steps(
 				func(ctx SpecContext, h *handoffCrash, from, to *cesium.Writer) int64 {
-					Expect(h.db.Handoff(ctx, from, to)).Error().To(SatisfyAll(
+					Expect(h.db.Handoff(ctx, h.clock, from, to)).Error().To(SatisfyAll(
 						MatchError(ContainSubstring("does not claim channel")),
 						beMarked(cesium.ErrHandoffRefused),
 					))
@@ -277,7 +277,7 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 			Start:      13*telem.SecondTS + 1,
 			Inheriting: true,
 		})
-		Expect(h.db.Handoff(ctx, from, to)).Error().To(SatisfyAll(
+		Expect(h.db.Handoff(ctx, h.clock, from, to)).Error().To(SatisfyAll(
 			MatchError(ContainSubstring("or is bounded")),
 			beMarked(cesium.ErrHandoffRefused),
 		))
@@ -291,7 +291,9 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 			h := newHandoffCrash(ctx)
 			w := h.writer(ctx, cesium.WriterConfig{Start: 10 * telem.SecondTS})
 			h.commit(ctx, w, 10, 11)
-			Expect(h.db.Handoff(ctx, w, w)).To(beMarked(cesium.ErrHandoffRefused))
+			Expect(
+				h.db.Handoff(ctx, h.clock, w, w),
+			).To(beMarked(cesium.ErrHandoffRefused))
 			h.commit(ctx, w, 12)
 			Expect(w.Sync(ctx)).To(Succeed())
 			stamps, values := h.recovered(
