@@ -246,8 +246,8 @@ func (db *DB) removeDropped(
 }
 
 // restartError returns the error that refuses the stored writes of db while its
-// recovery
-// entry is pending, which is ErrDBClosed after Close. It returns nil when none is.
+// recovery entry is pending, which is ErrDBClosed after Close. It returns nil when none
+// is.
 func (db *DB) restartError() error {
 	err := db.engine.restartError()
 	if err != nil && db.closed.Load() {

@@ -62,10 +62,10 @@ func checkOldLayout(info []fs.FileInfo) error {
 // RestoreMeta renamed. Open finishes each delete that a crash or a Close cut short.
 // Open refuses a root of the other layout with errors.ErrUnsupported, and writes
 // nothing to it. After an unclean stop on the pointer log layout, Open drops the
-// samples
-// that a short segment file lost, from each channel on their index, and reports them.
-// When the log refuses the entry of that recovery, as on a full disk, Open reports the
-// cause and serves reads, and Run writes the entry again. ctx covers only the open.
+// samples that a short segment file lost, from each channel on their index, and reports
+// them. When the log refuses the entry of that recovery, as on a full disk, Open
+// reports the cause and serves reads, and Run writes the entry again. ctx covers only
+// the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
 	o, err := newOptions(dirname, opts...)
 	if err != nil {

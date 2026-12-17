@@ -325,11 +325,11 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 		}
 		pending := takeoverSeal{key: lk.ch.Key, id: seg.ID, issue: -1}
 		if !w.e.bounds.Reached(seg, start) {
-			err := w.resume(rd, &checks, lk, seg)
+			failed, err := w.resume(rd, &checks, lk, seg)
 			if err == nil {
 				continue
 			}
-			pending.issue = len(checks.errs)
+			pending.failed, pending.issue = failed, len(checks.errs)
 			if _, bad := checks.damaged[seg.Clock][seg.ID]; bad {
 				checks.errs = append(checks.errs, err)
 			} else {
@@ -357,8 +357,11 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 }
 
 type takeoverSeal struct {
-	key    ChannelKey
-	id     uint64
+	key ChannelKey
+	id  uint64
+	// failed is what failed, when the writer could not resume the segment.
+	failed string
+	// issue is the index of the cause in the errors of the check, or -1 with none.
 	issue  int
 	sealed bool
 }
@@ -373,7 +376,7 @@ func (t *tails) reportTakeover(e *engine, seals []takeoverSeal) {
 			action = "sealed"
 		}
 		t.errs[s.issue] = errors.Wrapf(t.errs[s.issue],
-			"%s segment %d of channel %d", action, s.id, s.key)
+			"%s segment %d of channel %d, whose %s", action, s.id, s.key, s.failed)
 	}
 	if len(t.damaged) > 0 {
 		t.report(e, nil)
@@ -384,40 +387,45 @@ func (t *tails) reportTakeover(e *engine, seals []takeoverSeal) {
 	}
 }
 
-// resume leaves the file held only when the writer can append to it.
+// resume leaves the file held only when the writer can append to it. With an error, it
+// also returns what failed.
 func (w *logWriter) resume(
 	rd *segment.Reader,
 	checks *tails,
 	lk *logKey,
 	seg state.Segment,
-) error {
+) (failed string, err error) {
 	key := lk.ch.Key
 	h, err := w.e.budget.OpenHeld(w.e.fs, segmentName(key, seg.ID))
 	if err != nil {
-		return errors.Wrap(err, "file cannot be opened")
+		return "file cannot be opened", err
 	}
 	var sw *segment.Writer
 	if seg.Length == 0 {
+		failed = "writer cannot start"
 		sw, err = segment.NewWriter(h, w.segmentConfig(lk, seg.ID))
 	} else {
 		c := w.e.committed(key, seg)
-		from, short, readErr := w.e.inspectTail(rd, h, c)
-		if short {
+		var (
+			from  int64
+			short bool
+		)
+		if from, short, err = w.e.inspectTail(rd, h, c); short {
 			checks.add(seg, from)
 		}
-		if errors.Is(readErr, place.ErrCorrupt) {
-			return errors.Wrap(errors.Join(readErr, h.Close()), "tail fails its check")
+		if err == nil {
+			sw, err = segment.Resume(rd, h, c)
 		}
-		if readErr != nil {
-			return errors.Wrap(errors.Join(readErr, h.Close()), "tail cannot be read")
+		failed = "tail fails its check"
+		if err != nil && !errors.Is(err, place.ErrCorrupt) {
+			failed = "tail cannot be read"
 		}
-		sw, err = segment.Resume(rd, h, c)
 	}
 	if err != nil {
-		return errors.Join(err, h.Close())
+		return failed, errors.Join(err, h.Close())
 	}
 	lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, int64(seg.Length)
-	return nil
+	return "", nil
 }
 
 func (w *logWriter) segmentConfig(lk *logKey, id uint64) segment.Config {
