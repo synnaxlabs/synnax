@@ -500,6 +500,9 @@ class Task final : public task::Task {
         /// open of the control pipeline retries it.
         bool failed = false;
         bool requested = false;
+        /// @brief true once a reload found a deleted calculated channel that the Arc
+        /// reads, until a reload finds them all. Used only on the reload thread.
+        bool deferred = false;
         bool running = false;
         std::thread thread;
         /// @brief the calculations last loaded.
@@ -603,19 +606,17 @@ class Task final : public task::Task {
             );
         }
 
-        /// @returns true if a calculated channel that the Arc reads was deleted, and
-        /// an error if the retrieve failed for another reason.
-        [[nodiscard]] std::pair<bool, x::errors::Error> reads_deleted() const {
+        /// @returns a NOT_FOUND error if a calculated channel that the Arc reads was
+        /// deleted.
+        [[nodiscard]] x::errors::Error check_reads() const {
             std::vector<synnax::channel::Key> keys;
             for (const auto key: this->task.runtime->read_channels)
                 if (std::ranges::any_of(this->dependencies, [&](const auto &dep) {
                         return dep.first == key;
                     }))
                     keys.push_back(key);
-            if (keys.empty()) return {false, x::errors::NIL};
-            const auto err = this->client->channels.retrieve(keys).second;
-            if (err.matches(x::errors::NOT_FOUND)) return {true, x::errors::NIL};
-            return {false, err};
+            if (keys.empty()) return x::errors::NIL;
+            return this->client->channels.retrieve(keys).second;
         }
 
         x::errors::Error reload() {
@@ -623,12 +624,19 @@ class Task final : public task::Task {
             if (err) return err;
             auto loaded = x::json::to_array(compiled.calculations);
             if (loaded == this->loaded) return x::errors::NIL;
-            // The Core compiled the Arc before the delete of a channel that it reads,
-            // so its calculations leave that channel out. The delete asks for another
-            // reload, which the Core rejects, and the Arc keeps its calculations.
-            const auto [deleted, reads_err] = this->reads_deleted();
+            const auto reads_err = this->check_reads();
+            if (!reads_err.matches(x::errors::NOT_FOUND))
+                this->deferred = false;
+            else if (!this->deferred) {
+                // The Core compiled the Arc before the delete of a channel that it
+                // reads, so its calculations leave that channel out. The next reload
+                // finds the Core's answer once it settles.
+                this->deferred = true;
+                std::lock_guard lock(this->mu);
+                this->requested = true;
+                return x::errors::NIL;
+            }
             if (reads_err) return reads_err;
-            if (deleted) return x::errors::NIL;
             auto [calc, load_err] = Calculator::load(
                 compiled.calculations,
                 this->cfg,
