@@ -480,6 +480,16 @@ describe("CounterRead disabled channels", () => {
 });
 
 describe("CounterRead range units", () => {
+  const expectRangeUnits = async (units: string) =>
+    waitFor(() => {
+      for (const label of ["Minimum value", "Maximum value"]) {
+        const input = screen.getByLabelText(label);
+        expect(
+          within(input.parentElement as HTMLElement).getByText(units),
+        ).toBeTruthy();
+      }
+    });
+
   it.each([
     ["ci_period", {}, "s"],
     ["ci_frequency", { units: "Ticks" }, "ticks"],
@@ -490,7 +500,7 @@ describe("CounterRead range units", () => {
       createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
     );
     fireEvent.click(await findChannelListItem("chan"));
-    await waitFor(() => expect(screen.getAllByText(units)).toHaveLength(2));
+    await expectRangeUnits(units);
   });
 
   it("should follow the selected units", async () => {
@@ -498,9 +508,9 @@ describe("CounterRead range units", () => {
       createConfig([createChannel("ci_period", 0, { name: "chan" })]),
     );
     fireEvent.click(await findChannelListItem("chan"));
-    await waitFor(() => expect(screen.getAllByText("s")).toHaveLength(2));
+    await expectRangeUnits("s");
     await selectFromDropdown("Seconds", "Ticks");
-    await waitFor(() => expect(screen.getAllByText("ticks")).toHaveLength(2));
+    await expectRangeUnits("ticks");
   });
 
   it("should convert a period range typed in another unit", async () => {
@@ -527,6 +537,23 @@ describe("CounterRead range units", () => {
       ]),
     );
     fireEvent.click(await findChannelListItem("chan"));
-    await waitFor(() => expect(screen.getAllByText("rpm")).toHaveLength(2));
+    await expectRangeUnits("rpm");
+  });
+
+  it("should keep a scaled duty cycle range in Hz", async () => {
+    const scale: NI.Task.Scale = {
+      type: "linear",
+      slope: 100,
+      yIntercept: 0,
+      preScaledUnits: "Hz",
+      scaledUnits: "%",
+    };
+    await renderCounterRead(
+      createConfig([
+        createChannel("ci_duty_cycle", 0, { customScale: scale, name: "chan" }),
+      ]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await expectRangeUnits("Hz");
   });
 });
