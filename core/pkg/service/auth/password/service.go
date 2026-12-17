@@ -338,7 +338,8 @@ func (s *Service) verifierFor(hash []byte) (verifier, bool) {
 	return nil, false
 }
 
-// rehash leaves the record alone when its hash changed after the check. The caller
+// rehash leaves the record alone when its hash changed after the check, and returns
+// auth.ErrInvalidCredentials when the record was deleted after the check. The caller
 // holds a hash slot.
 func (s *Service) rehash(
 	ctx context.Context,
@@ -351,7 +352,7 @@ func (s *Service) rehash(
 		return err
 	}
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
+		err := s.table.NewUpdate().
 			Where(gorp.MatchKeys[Key, *Password](key)).
 			Change(func(_ gorp.Context, p *Password) *Password {
 				if bytes.Equal(p.Hash, checked) {
@@ -360,5 +361,9 @@ func (s *Service) rehash(
 				return p
 			}).
 			Exec(ctx, tx)
+		if errors.Is(err, query.ErrNotFound) {
+			return auth.ErrInvalidCredentials
+		}
+		return err
 	})
 }

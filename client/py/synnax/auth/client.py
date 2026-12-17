@@ -26,7 +26,7 @@ from freighter import (
     UnaryClient,
 )
 from synnax import resource
-from synnax.auth import apikey, password, session
+from synnax.auth import apikey, oidc, password, session
 from synnax.auth.types_gen import APIKeyProof, PasswordProof, Proof, Session
 from synnax.exceptions import (
     AuthError,
@@ -125,6 +125,7 @@ class Client:
         # the changes that set them were lost.
         self._unanswered: list[str] = []
         self.api_keys = apikey.Client(transport)
+        self.oidc = oidc.Client(transport)
         self.sessions = session.Client(transport)
         self.passwords = password.Client(
             transport,

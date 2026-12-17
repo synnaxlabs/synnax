@@ -72,8 +72,8 @@ def _api_key_entry(key: str, host: str, port: int) -> str:
 
 class Clusters:
     """Saves connection options per cluster. The API key lives in the keyring under its
-    address and the rest in the config file. Reads a password that an older CLI saved,
-    so that connecting can replace it with a key. Never saves a key anywhere else.
+    address and the rest in the config file. Never saves a key anywhere else, and
+    deletes the password that a CLI before 0.61 saved.
 
     Methods raise ConfigurationError when this session has no usable keychain.
     """
@@ -86,6 +86,9 @@ class Clusters:
         self.keyring = keyring
 
     def get(self, key: str = "default") -> Cluster | None:
+        """Returns the saved options. Their API key is empty when a CLI before 0.61
+        saved them.
+        """
         c = self.internal.get(f"clusters.{key}")
         if c is None:
             return None
@@ -106,20 +109,16 @@ class Clusters:
         api_key = self.keyring.get_password(
             _API_KEY_SERVICE, _api_key_entry(key, opts["host"], opts["port"])
         )
-        if api_key:
-            # A saved key wins over a username left by an interrupted migration.
-            return Cluster(
-                options=Options(
-                    host=opts["host"],
-                    port=opts["port"],
-                    insecure=opts["insecure"],
-                    ca_cert=opts.get("ca_cert"),
-                    api_key=api_key,
-                ),
-                created_api_key_id=stored.get("created_api_key_id"),
-            )
-        pwd = self.keyring.get_password(_PASSWORD_SERVICE, key) or ""
-        return Cluster(options=Options(**opts, password=pwd))
+        return Cluster(
+            options=Options(
+                host=opts["host"],
+                port=opts["port"],
+                insecure=opts["insecure"],
+                ca_cert=opts.get("ca_cert"),
+                api_key=api_key or "",
+            ),
+            created_api_key_id=stored.get("created_api_key_id"),
+        )
 
     def set(self, c: Cluster, *, key: str = "default") -> None:
         """Saves the options and their API key, and deletes any saved password. A

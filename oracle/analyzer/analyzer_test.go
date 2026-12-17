@@ -2612,6 +2612,19 @@ Node union on variant {
 			Expect(diag.String()).ToNot(ContainSubstring("test.Device.Rename"))
 		})
 
+		It("Should report a problem of an aliased struct only on the struct", func() {
+			_, diag := Analyze(`
+				Named struct { name string { @validate pattern "^[^/]+$" } }
+				Device struct {
+					key uint32
+					action Rename = Named
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("test.Named.name has a pattern"))
+			Expect(diag.String()).ToNot(ContainSubstring("test.Device.Rename"))
+		})
+
 		It("Should report a type-level rule only on the type", func() {
 			_, diag := Analyze(`
 				Device struct {

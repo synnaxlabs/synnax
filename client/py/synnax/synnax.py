@@ -419,7 +419,7 @@ class Synnax(framer.Client):
 
     @_Lazy
     def users(self) -> user.Client:
-        return user.Client(self._transport.unary, self.auth)
+        return user.Client(self._transport.unary, self.auth.passwords.change_username)
 
     @_Lazy
     def ranges(self) -> ranger.Client:
@@ -634,10 +634,13 @@ class Synnax(framer.Client):
                 "cannot pickle a Synnax client that has an instrumentation argument. "
                 "Create the client in the other process."
             )
-        arguments = self._arguments
-        # The proof follows a change of the client's own username.
-        if isinstance(self.auth.proof, auth.PasswordProof):
-            arguments = {**arguments, "username": self.auth.proof.username}
+        arguments = dict(self._arguments)
+        # The proof follows a changed username, a changed password, and a rotated key.
+        proof = self.auth.proof
+        if isinstance(proof, auth.PasswordProof):
+            arguments.update(username=proof.username, password=proof.password)
+        elif isinstance(proof, auth.APIKeyProof):
+            arguments["api_key"] = proof.key
         return _Unconnected, (arguments,)
 
     def close(self) -> None:

@@ -181,9 +181,9 @@ type Config struct {
 func (c Config) format(integrations []string) map[string]any {
 	formatted := map[string]any{
 		"connection": map[string]any{
-			"host":   c.Address.Host(),
-			"port":   c.Address.Port(),
-			"secure": !*c.Insecure,
+			"host":     c.Address.Host(),
+			"port":     c.Address.Port(),
+			"insecure": *c.Insecure,
 		},
 		"retry": map[string]any{
 			"base_interval": 1,
