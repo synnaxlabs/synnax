@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <format>
@@ -898,6 +899,7 @@ public:
     /// caller to stub cluster communication during tests.
     /// @param max_command_age the longest time from the arrival of a command to its
     /// write, after which the task drops it and warns.
+    /// @param now the clock that measures the age of each command from its arrival.
     explicit WriteTask(
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
@@ -905,7 +907,9 @@ public:
         std::unique_ptr<Sink> sink,
         const std::shared_ptr<driver::pipeline::WriterFactory> &writer_factory,
         const std::shared_ptr<driver::pipeline::StreamerFactory> &streamer_factory,
-        const x::telem::TimeSpan max_command_age = MAX_COMMAND_AGE
+        const x::telem::TimeSpan max_command_age = MAX_COMMAND_AGE,
+        std::function<std::chrono::steady_clock::time_point()> now =
+            std::chrono::steady_clock::now
     ):
         state(ctx, task),
         core_warning_delay(ctx->core_warning_delay()),
@@ -920,7 +924,8 @@ public:
             this->sink,
             breaker_cfg,
             task.name,
-            max_command_age
+            max_command_age,
+            std::move(now)
         ),
         state_write_pipe(
             writer_factory,

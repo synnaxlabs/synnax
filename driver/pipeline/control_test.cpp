@@ -850,7 +850,8 @@ struct OutageTest {
                 .scale = 1,
             },
             "",
-            max_command_age
+            max_command_age,
+            this->sink->clock.now()
         ) {}
 
     /// @returns the first value that write i gave channel key, or nothing.
@@ -943,20 +944,23 @@ TEST(ControlPipeline, KeepsNewestCommandWhenAnOlderOneComesLater) {
 /// @brief it should drop and report a command that the sink did not take in time, and
 /// write the next command.
 TEST(ControlPipeline, DropsCommandPastMaxAge) {
-    OutageTest t(1, 200 * x::telem::MILLISECOND, 400 * x::telem::MILLISECOND);
+    OutageTest t(1, x::telem::MINUTE, x::telem::MILLISECOND);
+    t.sink->failure_time = 2 * x::telem::MINUTE;
     ASSERT_TRUE(t.control.start());
     x::defer::defer stop([&] { t.control.stop(); });
     t.backlog->push({{1, 1}});
     ASSERT_EVENTUALLY_EQ(t.sink->drops.size(), 1);
     EXPECT_EQ(t.sink->drops.at(0), std::vector<synnax::channel::Key>{1});
     EXPECT_EQ(t.sink->writes->size(), 1);
+    t.sink->clock.reset();
     t.backlog->push({{1, 2}});
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
     EXPECT_EQ(t.value(1, 1), 2);
 }
 
 namespace {
-/// @brief a sink whose report of a drop takes time, as one that waits on the Core does.
+/// @brief a sink whose report of a drop takes time on its clock, as one that waits on
+/// the Core does.
 class SlowReportSink final : public testutil::Sink {
 public:
     const x::telem::TimeSpan wait;
@@ -965,7 +969,7 @@ public:
 
     void dropped(const std::vector<synnax::channel::Key> &channels) override {
         Sink::dropped(channels);
-        std::this_thread::sleep_for(this->wait.chrono());
+        this->clock.advance(this->wait);
     }
 };
 }
@@ -973,7 +977,7 @@ public:
 /// @brief it should drop a command that gets too old while the sink reports another
 /// drop, and never write it.
 TEST(ControlPipeline, ChecksAgesAgainAfterADropReport) {
-    const auto max_age = 300 * x::telem::MILLISECOND;
+    const auto max_age = x::telem::MINUTE;
     const auto backlog = std::make_shared<Backlog>();
     const auto sink = std::make_shared<SlowReportSink>(max_age * 2);
     Control control(
@@ -982,9 +986,10 @@ TEST(ControlPipeline, ChecksAgesAgainAfterADropReport) {
         sink,
         x::breaker::Config{},
         "",
-        max_age
+        max_age,
+        sink->clock.now()
     );
-    backlog->push({{1, 1}}, x::telem::MINUTE);
+    backlog->push({{1, 1}}, max_age * 2);
     backlog->push({{2, 2}});
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });

@@ -205,6 +205,8 @@ class Control final : public Base {
     std::shared_ptr<freighter::Canceler> canceler;
     /// @brief the longest time that a command waits for the sink, or zero for no limit.
     x::telem::TimeSpan max_command_age;
+    /// @brief the clock that the ages of commands use.
+    std::function<std::chrono::steady_clock::time_point()> now;
 
     /// @brief runs the pipeline until it stops.
     /// @returns true when the Core was temporarily unavailable and the breaker allows
@@ -226,13 +228,16 @@ public:
     /// @param max_command_age the longest time from the arrival of a command to its
     /// write. The pipeline drops an older one and reports it to Sink::dropped(). Zero
     /// sets no limit, so that the sink gets each frame in order, however late.
+    /// @param now the clock that measures the age of each command from its arrival.
     Control(
         const std::shared_ptr<synnax::Synnax> &client,
         const synnax::framer::StreamerConfig &streamer_config,
         const std::shared_ptr<Sink> &sink,
         const x::breaker::Config &breaker_config,
         std::string thread_name = "",
-        x::telem::TimeSpan max_command_age = x::telem::TimeSpan::ZERO()
+        x::telem::TimeSpan max_command_age = x::telem::TimeSpan::ZERO(),
+        std::function<std::chrono::steady_clock::time_point()> now =
+            std::chrono::steady_clock::now
     );
 
     /// @brief constructs a new control pipeline that opens streamers using the given
@@ -247,13 +252,16 @@ public:
     /// @param max_command_age the longest time from the arrival of a command to its
     /// write. The pipeline drops an older one and reports it to Sink::dropped(). Zero
     /// sets no limit, so that the sink gets each frame in order, however late.
+    /// @param now the clock that measures the age of each command from its arrival.
     Control(
         std::shared_ptr<StreamerFactory> streamer_factory,
         synnax::framer::StreamerConfig streamer_config,
         std::shared_ptr<Sink> sink,
         const x::breaker::Config &breaker_config,
         std::string thread_name = "",
-        x::telem::TimeSpan max_command_age = x::telem::TimeSpan::ZERO()
+        x::telem::TimeSpan max_command_age = x::telem::TimeSpan::ZERO(),
+        std::function<std::chrono::steady_clock::time_point()> now =
+            std::chrono::steady_clock::now
     );
 
     /// @brief sets the channels that the streamer streams, on the open streamer and
