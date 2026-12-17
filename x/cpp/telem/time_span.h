@@ -329,6 +329,10 @@ public:
     static TimeSpan from_proto(std::int64_t pb) { return TimeSpan(pb); }
 };
 
+// These units and the units in rate.h must stay constexpr. An optimized Clang build
+// can read zero from a unit that startup code sets, while it computes a constant in
+// another file from that unit (llvm/llvm-project#116950).
+
 /// @brief a single nanosecond.
 inline constexpr TimeSpan NANOSECOND = TimeSpan(1);
 /// @brief a single microsecond.

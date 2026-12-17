@@ -76,8 +76,6 @@ cc_test(
         "convert_check_test.cpp",
         "convert_test.cpp",
         "data_type_test.cpp",
-        "file_constants.cpp",
-        "file_constants.h",
         "frame_test.cpp",
         "mono_clock_test.cpp",
         "rate_test.cpp",

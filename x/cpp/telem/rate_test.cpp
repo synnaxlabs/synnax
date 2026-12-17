@@ -11,7 +11,6 @@
 
 #include "gtest/gtest.h"
 
-#include "x/cpp/telem/file_constants.h"
 #include "x/cpp/telem/rate.h"
 
 namespace x::telem {
@@ -34,11 +33,6 @@ TEST(RateTests, testUnits) {
     static_assert(HERTZ.hz() == 1);
     static_assert(KILOHERTZ.hz() == 1'000);
     static_assert(MEGAHERTZ.hz() == 1'000'000);
-}
-
-/// @brief it should keep the value of a file constant made from a unit.
-TEST(RateTests, testFileConstant) {
-    ASSERT_EQ(file_constants::rate().hz(), 2'000);
 }
 
 /// @brief it should hold a rate with double precision.

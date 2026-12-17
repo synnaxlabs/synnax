@@ -9,7 +9,6 @@
 
 #include "gtest/gtest.h"
 
-#include "x/cpp/telem/file_constants.h"
 #include "x/cpp/telem/timestamp.h"
 
 namespace x::telem {
@@ -22,11 +21,6 @@ TEST(TimestampTests, testConstructor) {
 /// @brief it should make a timestamp from a timespan at compile time.
 TEST(TimestampTests, testConstant) {
     static_assert((Timestamp(SECOND) + MILLISECOND).nanoseconds() == 1'001'000'000);
-}
-
-/// @brief it should keep the value of a file constant made from a timespan.
-TEST(TimestampTests, testFileConstant) {
-    ASSERT_EQ(file_constants::timestamp().nanoseconds(), 86'400'000'000'000);
 }
 
 /// @brief it should add two timestamps together.
