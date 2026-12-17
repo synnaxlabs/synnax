@@ -460,14 +460,15 @@ const estimate =
   };
 
 // Whether two pipes left on a symbol close up into one when the symbol goes.
-const joinable = (node: string, [a, b]: schematic.Edge[]): boolean => {
-  if (a.config.variant !== b.config.variant) return false;
+const joinable = (node: string, pipes: schematic.Edge[]): boolean => {
+  const [a, b] = pipes;
+  if (a.config.variant !== b.config.variant || !continuous(node, pipes)) return false;
   const ends = [a, b].map((e) => (e.source.node === node ? e.target : e.source));
   return ends.every((h) => h.node !== node) && ends[0].node !== ends[1].node;
 };
 
-// Joining removes one set of bindings and can reverse one pipe. Keep the junction
-// when an implicit join would change the reading or direction on either side.
+// Joining removes one set of bindings and can reverse one pipe. Neither side should
+// take the reading or direction of the other.
 const continuous = (node: string, [a, b]: schematic.Edge[]): boolean => {
   const x = a.config;
   const y = b.config;
@@ -488,8 +489,7 @@ const continuous = (node: string, [a, b]: schematic.Edge[]): boolean => {
 };
 
 const gone = (node: string, pipes: schematic.Edge[], joins: boolean): boolean =>
-  pipes.length === 0 ||
-  (joins && pipes.length === 2 && joinable(node, pipes) && continuous(node, pipes));
+  pipes.length === 0 || (joins && pipes.length === 2 && joinable(node, pipes));
 
 /** vanishes is true when the junction node goes away once the pipe with key leaving no
  * longer ends on it. joins is false for a junction that never joins its last two pipes,
@@ -510,10 +510,10 @@ export const vanishes = (
 
 /**
  * heal appends to actions what closes up each line they break. A removed symbol that
- * holds two pipes of one kind joins them into one through where it was. A junction left
- * with two pipes joins them through its center if their live settings agree, and one
- * left with none goes away. A join keeps the key of the pipe that entered the symbol
- * or junction.
+ * holds two pipes joins them only if their kinds, readings and directions agree. A
+ * junction left with two pipes joins them through its center under the same conditions,
+ * and one left with none goes away. A join keeps the key of the pipe that entered the
+ * symbol or junction.
  */
 export const heal = (
   current: schematic.Schematic,

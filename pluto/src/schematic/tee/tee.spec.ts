@@ -600,6 +600,18 @@ describe("tee", () => {
         expect(tee.heal(doc([into, wire]), [removeV])).toEqual([removeV]);
       });
 
+      it("should join only pipes with the same reading and direction", () => {
+        const a = flowing(into);
+        const b = flowing(out);
+        expect(tee.heal(doc([a, b]), [removeV])).toEqual([
+          removeV,
+          schematic.addEdge({ edge: { ...a, target: b.target } }),
+        ]);
+        const reversed = { ...b, source: b.target, target: b.source };
+        expect(tee.heal(doc([a, reversed]), [removeV])).toEqual([removeV]);
+        expect(tee.heal(doc([a, flowing(out, 10)]), [removeV])).toEqual([removeV]);
+      });
+
       it("should leave out of the join a pipe that the batch removes", () => {
         const actions = [removeV, schematic.removeEdge({ key: "q" })];
         expect(tee.heal(doc([into, out]), actions)).toEqual(actions);
