@@ -139,7 +139,7 @@ class Controller:
             self._index(dict(zip(write_lookups, write_channels, strict=True)))
             self._writer_opt = frame_client.open_writer(
                 name=name,
-                channels=list(dict.fromkeys(ch.key for ch in write_channels)),
+                channels=write_channels,
                 authorities=write_authorities,
                 auto_index=True,
             )
@@ -157,7 +157,7 @@ class Controller:
             self._channels[ch.key] = ch
             self._channels[lookup] = ch
 
-    def _commandable(self, ch: channel_.Key | str) -> channel_.Key:
+    def _command_key(self, ch: channel_.Key | str) -> channel_.Key:
         """Returns the key of the channel that ch names.
 
         :raises ValidationError: If the channel is an index channel.
@@ -236,9 +236,9 @@ class Controller:
         ... })
         """
         if isinstance(channel, dict):
-            self._writer.write({self._commandable(k): v for k, v in channel.items()})
+            self._writer.write({self._command_key(k): v for k, v in channel.items()})
             return
-        key = self._commandable(channel)
+        key = self._command_key(channel)
         assert value is not None
         self._writer.write({key: value})
 

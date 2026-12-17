@@ -883,6 +883,20 @@ class TestControllerWrite:
             held = [client.control.retrieve(key=ch.key) for ch in (data, idx)]
         assert [s.authority for s in held if s is not None] == [10, 20]
 
+    def test_set_authority_on_shared_index(self, client: sy.Synnax) -> None:
+        """Should move the index channel with one of its data channels, so that another
+        controller can take that channel."""
+        idx, a = create_indexed(client, sy.DataType.FLOAT64)
+        b = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
+        )
+        with client.control.acquire(
+            name="handoff", read=None, write=[a.key, b.key]
+        ) as ctrl:
+            ctrl.set_authority(a.key, authority=50)
+            held = [client.control.retrieve(key=ch.key) for ch in (a, b, idx)]
+        assert [s.authority for s in held if s is not None] == [50, 255, 50]
+
     def test_repeated_channel(self, client: sy.Synnax) -> None:
         """Should take a channel once when the list names it by name and by key."""
         _, data = create_indexed(client, sy.DataType.FLOAT64)
