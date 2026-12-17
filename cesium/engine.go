@@ -754,6 +754,7 @@ func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed 
 		ID:       seg.ID,
 		DataType: seg.DataType,
 		Clock:    seg.Clock,
+		Version:  seg.Version,
 		Variable: telem.DataTypeCode(seg.DataType).DataType().IsVariable(),
 		Key:      key,
 		Length:   int64(seg.Length),
