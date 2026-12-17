@@ -178,14 +178,14 @@ var _ = Describe("Parts", func() {
 
 	DescribeTable("Should return the size of the sealed segment records that no part "+
 		"holds, and whether it passes the part size", func(partSize int, oversized bool) {
-		// The records of key 5 and its 3 sealed segments take 20 + 3 * (32 + 36) bytes.
+		// The records of key 5 and its 3 sealed segments take 24 + 3 * (32 + 36) bytes.
 		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
 		size, over := MustSucceed2(checkpoint.Oversized(s, nil, partSize))
-		Expect(size).To(Equal(224))
+		Expect(size).To(Equal(228))
 		Expect(over).To(Equal(oversized))
 	},
-		Entry("a part size below their size", 223, true),
-		Entry("a part size of their size", 224, false),
+		Entry("a part size below their size", 227, true),
+		Entry("a part size of their size", 228, false),
 		Entry("a part size of zero, which means 8 MiB", 0, false),
 	)
 
@@ -194,15 +194,15 @@ var _ = Describe("Parts", func() {
 			h := switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)), partFile)
 			_, s := MustSucceed2(checkpoint.Read(fs, 2))
 			parts := MustSucceed(checkpoint.LoadParts(fs, h, s))
-			// Segment 3 alone, no part holds it: 20 + 32 + 36 bytes.
+			// Segment 3 alone, no part holds it: 24 + 32 + 36 bytes.
 			s = withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
-			size, over := MustSucceed2(checkpoint.Oversized(s, parts, 88))
-			Expect(size).To(Equal(88))
+			size, over := MustSucceed2(checkpoint.Oversized(s, parts, 92))
+			Expect(size).To(Equal(92))
 			Expect(over).To(BeFalse())
-			_, over = MustSucceed2(checkpoint.Oversized(s, parts, 87))
+			_, over = MustSucceed2(checkpoint.Oversized(s, parts, 91))
 			Expect(over).To(BeTrue())
-			size, over = MustSucceed2(checkpoint.Oversized(s, nil, 88))
-			Expect(size).To(Equal(224))
+			size, over = MustSucceed2(checkpoint.Oversized(s, nil, 92))
+			Expect(size).To(Equal(228))
 			Expect(over).To(BeTrue())
 		})
 
