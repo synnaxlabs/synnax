@@ -24,16 +24,18 @@ import {
   ValidationError,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import type { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
+import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
-import { deep, errors } from "@synnaxlabs/x";
+import { box, deep, errors } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type SubmitEvent,
@@ -321,6 +323,11 @@ export const Login = (): ReactElement => {
         ? undefined
         : noticeOf(status);
   const passwordFormRef = useRef<HTMLFormElement>(null);
+  const [contentHeight, setContentHeight] = useState(0);
+  const contentRef = useResize<HTMLDivElement>((b) => setContentHeight(box.height(b)));
+  const formStyle: PCSS.VarProperties = {
+    "--console-login-content-height": `${contentHeight}px`,
+  };
   const providersRef = useRef<HTMLDivElement>(null);
   // a retry that succeeds unmounts the focused Try again button
   const retried = useRef(false);
@@ -583,7 +590,7 @@ export const Login = (): ReactElement => {
           onChange={handleSelectedCoreChange}
         />
       ) : (
-        <Flex.Box y gap="huge" className={CSS.BE("login", "form")} grow>
+        <Flex.Box y className={CSS.BE("login", "form")} style={formStyle} grow>
           {/* a Core that serves the page has no Core list to go back to */}
           {(servingCore == null || inviteShown) && (
             <Button.Button
@@ -597,10 +604,9 @@ export const Login = (): ReactElement => {
           )}
           <Form.Form<typeof credentialsZ> {...methods}>
             <Flex.Box
+              ref={contentRef}
               y
               align="center"
-              justify="center"
-              grow
               gap="huge"
               className={CSS.BE("login", "content")}
             >

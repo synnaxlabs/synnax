@@ -9,26 +9,33 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The form sets the height, from the Shell's usual height up to the window less 8rem
-   for the islands above and 8rem below. The interpolated size keeps the height
-   transition where the browser supports it. */
+/* the form sets the height */
 .console-login.console--step-login .console-shell__card {
-    interpolate-size: allow-keywords;
     height: auto;
-    max-height: calc(100vh - 16rem);
-    min-height: min(var(--console-shell-card-height), calc(100vh - 16rem));
 }
 
+/* The content's measured height, from the Shell's usual height up to the window less
+   8rem for the islands above and 8rem below. A measured height animates, unlike
+   auto. */
 .console-login__form {
+    --console-login-max-height: calc(100vh - 16rem);
+
     width: 100%;
+    height: clamp(
+        min(var(--console-shell-card-height), var(--console-login-max-height)),
+        calc(var(--console-login-content-height, 0px) + 18rem),
+        var(--console-login-max-height)
+    );
     padding: 9rem 8rem;
     overflow-y: auto;
+    transition: height 0.25s ease;
 }
 
-/* never shrinks below its content, so a long provider list scrolls instead of being cut
-   off above and below the centered column */
+/* Auto margins center the content but, unlike centering, keep a tall top in reach of
+   the scroll. */
 .console-login__content {
     flex-shrink: 0;
+    margin: auto 0;
 }
 
 /* a window of three whole buttons that settles on a button when a scroll stops */
