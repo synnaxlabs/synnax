@@ -97,7 +97,9 @@ class TestCalculationClient:
             output=_virtual(client).key, expression="return 3"
         )
         created = client.calculations.create((second,))
+        assert isinstance(created, list)
         assert [c.key for c in created] == [second.key]
+        assert client.calculations.create(()) == []
         assert client.calculations.create([]) == []
 
     def test_create_rolls_back_mixed_outputs(self, client: sy.Synnax) -> None:
