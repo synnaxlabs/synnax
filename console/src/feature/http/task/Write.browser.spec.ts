@@ -856,10 +856,11 @@ describe("cURL", () => {
     ]);
     const itemA = await screen.findByRole("treeitem", { name: /\/a/ });
     const itemB = await screen.findByRole("treeitem", { name: /\/b/ });
-    fireEvent.click(itemA);
-    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
-    fireEvent.click(itemB, { shiftKey: true });
-    fireEvent.keyUp(window, { key: "Shift" });
+    // The form selects the first endpoint, so a click on it would clear it.
+    fireEvent.click(itemB);
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(itemA, { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     fireEvent.contextMenu(itemB);
     await screen.findByRole("menuitem", { name: "Disable" });
     expect(screen.queryByRole("menuitem", { name: "Copy as cURL" })).toBeNull();
