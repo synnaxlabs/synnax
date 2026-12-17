@@ -142,7 +142,6 @@ func (c WriterConfig) Validate() error {
 			path := fmt.Sprintf("groups.%d.", i)
 			v.Ternary(path+"index", g.Index == 0, "must be set")
 			v.NotEmptySlice(path+"keys", g.Keys)
-			v.Ternary(path+"keys", slices.Contains(g.Keys, 0), "keys must be nonzero")
 		}
 	}
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
