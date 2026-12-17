@@ -45,15 +45,25 @@ sha256() {
 }
 
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -f "$WORK/go"; rm -rf "$WORK"' EXIT
 
 # Go refuses to overlay a file beneath GOMODCACHE, where GOTOOLCHAIN puts the toolchains
-# it downloads. A link to such a toolchain gives it a path outside GOMODCACHE.
+# it downloads. A link to such a toolchain gives it a path outside GOMODCACHE. Git Bash
+# copies the target of ln -s, so Windows gets a junction.
 GO=go
 ROOT=$(native "$(go env GOROOT)")
 case $ROOT in
     "$(native "$(go env GOMODCACHE)")"/*)
-        ln -s "$(posix "$ROOT")" "$WORK/go"
+        if command -v cygpath > /dev/null; then
+            cmd //c mklink //J "$(cygpath -w "$WORK/go")" "$(cygpath -w "$ROOT")" \
+                > /dev/null
+        else
+            ln -s "$ROOT" "$WORK/go"
+        fi
+        if [ ! -L "$WORK/go" ]; then
+            echo "$0: could not link $ROOT to $WORK/go." >&2
+            exit 1
+        fi
         ROOT=$(native "$WORK/go")
         GO=$WORK/go/bin/go
         export GOROOT=$ROOT GOTOOLCHAIN=local
