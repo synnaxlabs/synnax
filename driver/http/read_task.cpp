@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <iterator>
 #include <map>
@@ -19,6 +20,7 @@
 
 #include "client/cpp/http/json.gen.h"
 #include "x/cpp/strings/strings.h"
+#include "x/cpp/telem/convert.h"
 
 #include "driver/errors/errors.h"
 #include "driver/http/device/device.h"
@@ -36,8 +38,21 @@ ReadTaskConfig::parse(const synnax::task::Task &task) {
     );
     if (!cfg.device) parser.field_err("device", "this field is required");
     std::erase_if(cfg.endpoints, [](const auto &ep) { return ep.disabled; });
-    for (const auto &ep: cfg.endpoints)
+    for (const auto &ep: cfg.endpoints) {
         validate_request(ep, parser);
+        for (const auto &h: ep.response_headers) {
+            if (h.name.empty())
+                parser.field_err(
+                    "endpoints.response_headers.name",
+                    "this field is required"
+                );
+            if (h.channel == 0)
+                parser.field_err(
+                    "endpoints.response_headers.channel",
+                    "this field is required"
+                );
+        }
+    }
     if (cfg.endpoints.empty())
         parser.field_err("endpoints", "at least one enabled endpoint is required");
     return {std::move(cfg), parser.error()};
@@ -54,6 +69,9 @@ std::pair<Readers, x::errors::Error> build_readers(
         for (const auto &rm: ep.messages)
             for (const auto &b: rm.bindings)
                 if (b.channel != 0) channel_keys.insert(b.channel);
+        if (ep.status_channel.has_value()) channel_keys.insert(*ep.status_channel);
+        for (const auto &h: ep.response_headers)
+            channel_keys.insert(h.channel);
     }
     auto [resources, retrieve_err] = driver::icd::retrieve(
         client,
@@ -63,6 +81,7 @@ std::pair<Readers, x::errors::Error> build_readers(
     if (retrieve_err) return {Readers{}, retrieve_err};
     Readers readers{.channels = std::move(resources.channels)};
     readers.endpoints.reserve(endpoints.size());
+    readers.responses.reserve(endpoints.size());
     // Every endpoint writes into one frame, so no two may write one channel.
     std::map<synnax::channel::Key, std::string> writers;
     for (const auto &ep: endpoints) {
@@ -95,18 +114,69 @@ std::pair<Readers, x::errors::Error> build_readers(
             resources.enumerations
         );
         if (err) return {Readers{}, err.wrap(name)};
-        for (const auto key: reader.channels()) {
+        const auto claim = [&](const synnax::channel::Key key) {
             const auto [other, claimed] = writers.try_emplace(key, name);
-            if (!claimed)
+            if (claimed) return x::errors::NIL;
+            return x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                other->second + " and " + name + " write to the same channel " +
+                    std::to_string(key)
+            );
+        };
+        for (const auto key: reader.channels())
+            if (auto claim_err = claim(key)) return {Readers{}, claim_err};
+        ResponseChannels response;
+        const auto add = [&](const synnax::channel::Key key, const bool number)
+            -> std::pair<synnax::channel::Channel, x::errors::Error> {
+            const auto it = readers.channels.find(key);
+            if (it == readers.channels.end())
                 return {
-                    Readers{},
+                    {},
                     x::errors::Error(
                         driver::errors::CONFIGURATION_ERROR,
-                        other->second + " and " + name + " write to the same channel " +
-                            std::to_string(key)
+                        name + ": channel " + std::to_string(key) + " does not exist"
                     ),
                 };
+            const auto &ch = it->second;
+            if (ch.is_index)
+                return {
+                    {},
+                    x::errors::Error(
+                        driver::errors::CONFIGURATION_ERROR,
+                        name + ": channel " + ch.name +
+                            " is an index channel, so it cannot hold a response value"
+                    ),
+                };
+            if (number && ch.data_type.is_variable())
+                return {
+                    {},
+                    x::errors::Error(
+                        driver::errors::CONFIGURATION_ERROR,
+                        name + ": channel " + ch.name + " holds " +
+                            ch.data_type.name() +
+                            " values, so it cannot hold a status code. Pick a "
+                            "number channel."
+                    ),
+                };
+            if (auto err = claim(key)) return {{}, err};
+            if (ch.index != 0 && std::ranges::find(response.indexes, ch.index) ==
+                                     response.indexes.end()) {
+                if (auto err = claim(ch.index)) return {{}, err};
+                response.indexes.push_back(ch.index);
+            }
+            return {ch, x::errors::NIL};
+        };
+        if (ep.status_channel.has_value()) {
+            auto [ch, err] = add(*ep.status_channel, true);
+            if (err) return {Readers{}, err};
+            response.status = std::move(ch);
         }
+        for (const auto &h: ep.response_headers) {
+            auto [ch, err] = add(h.channel, false);
+            if (err) return {Readers{}, err};
+            response.headers.emplace_back(h.name, std::move(ch));
+        }
+        readers.responses.push_back(std::move(response));
         for (const auto &rm: ep.messages) {
             const auto msg = std::ranges::find(
                 ic->messages,
@@ -133,6 +203,74 @@ std::pair<Readers, x::errors::Error> build_readers(
     return {std::move(readers), x::errors::NIL};
 }
 
+namespace {
+/// @brief writes the status code and the headers of resp to the response channels of
+/// its endpoint in fr, with the midpoint of the request as their timestamp. A value
+/// that does not convert to the data type of its channel, or a header that resp does
+/// not hold, adds a warning and writes no sample to any channel that shares the index
+/// of its channel, so that the channels of an index keep the same number of samples.
+void write_response(
+    const ResponseChannels &response,
+    const Response &resp,
+    x::telem::Frame &fr,
+    std::vector<std::string> &warnings
+) {
+    std::vector<std::pair<const synnax::channel::Channel *, x::telem::Series>> values;
+    std::set<synnax::channel::Key> skipped;
+    const auto add = [&](const synnax::channel::Channel &ch, x::telem::Series s) {
+        auto [converted, err] = x::telem::convert(s, ch.data_type);
+        if (!err) {
+            values.emplace_back(&ch, std::move(converted));
+            return;
+        }
+        warnings.push_back(
+            "Failed to convert the value for channel " + ch.name + ": " + err.data()
+        );
+        skipped.insert(ch.index);
+    };
+    const auto skip = [&](const synnax::channel::Channel &ch, std::string warning) {
+        warnings.push_back(std::move(warning));
+        skipped.insert(ch.index);
+    };
+    if (response.status)
+        add(*response.status,
+            x::telem::Series(static_cast<std::int64_t>(resp.status_code)));
+    for (const auto &[name, ch]: response.headers) {
+        const auto it = resp.headers.find(name);
+        if (it == resp.headers.end()) {
+            skip(ch, "The response has no header " + name);
+            continue;
+        }
+        const auto &text = it->second;
+        if (ch.data_type.is_variable()) {
+            add(ch, x::telem::Series(text));
+            continue;
+        }
+        double value = 0;
+        const auto *last = text.data() + text.size();
+        if (const auto [end, ec] = std::from_chars(text.data(), last, value);
+            ec != std::errc() || end != last) {
+            skip(
+                ch,
+                "Header " + name + " holds '" + excerpt(text) +
+                    "', which is not a number for channel " + ch.name
+            );
+            continue;
+        }
+        add(ch, x::telem::Series(value));
+    }
+    for (auto &[ch, s]: values)
+        if (ch->index == 0 || !skipped.contains(ch->index))
+            fr.emplace(ch->key, std::move(s));
+    const auto ts = x::telem::Timestamp::midpoint(
+        resp.time_range.start,
+        resp.time_range.end
+    );
+    for (const auto idx: response.indexes)
+        if (!skipped.contains(idx)) fr.emplace(idx, x::telem::Series(ts));
+}
+}
+
 ReadTaskSource::ReadTaskSource(
     ReadTaskConfig cfg,
     std::shared_ptr<Processor> processor,
@@ -146,6 +284,12 @@ ReadTaskSource::ReadTaskSource(
     sample_clock(this->cfg.rate) {
     for (const auto &reader: this->readers.endpoints)
         std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
+    for (const auto &response: this->readers.responses) {
+        if (response.status) this->keys.push_back(response.status->key);
+        for (const auto &[_, ch]: response.headers)
+            this->keys.push_back(ch.key);
+        std::ranges::copy(response.indexes, std::back_inserter(this->keys));
+    }
 }
 
 synnax::framer::WriterConfig ReadTaskSource::writer_config() const {
@@ -196,8 +340,13 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
             continue;
         }
 
+        const auto &response = this->readers.responses[i];
+        if (!response.empty()) write_response(response, resp, fr, warnings);
+
         if (auto status_err = errors::from_status(resp.status_code); status_err) {
-            rejected++;
+            // A response whose status code or headers the task wrote is a read, so a
+            // device that rejects every request still writes them on each poll.
+            if (response.empty()) rejected++;
             auto msg = req.describe() + " returned " + std::to_string(resp.status_code);
             if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
             warnings.push_back(msg);
@@ -290,6 +439,8 @@ std::vector<Request> build_requests(
         if (!body.empty()) req_cfg.request_content_type = "application/json";
         auto req = device::build_request(conn, req_cfg);
         req.body = body;
+        for (const auto &h: ep.response_headers)
+            req.response_headers.push_back(h.name);
         requests.push_back(std::move(req));
     }
     return requests;

@@ -16,6 +16,9 @@ import "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 // ReadField is a single value extracted from an endpoint's JSON response.
 type ReadField = v5.ReadField
 
+// ResponseHeader is a response header that a read endpoint writes to a channel.
+type ResponseHeader = v5.ResponseHeader
+
 // ReadEndpoint is a single HTTP endpoint polled by a read task.
 type ReadEndpoint = v5.ReadEndpoint
 

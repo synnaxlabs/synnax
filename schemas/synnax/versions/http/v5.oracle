@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/device/v0"
 import "schemas/synnax/versions/http_server/v0"
 import "schemas/synnax/versions/icd/v1"
@@ -15,6 +16,26 @@ import "schemas/x/versions/http/v0"
 import "schemas/x/versions/telem/v0"
 
 ReadField = v4.ReadField
+
+ResponseHeader struct {
+    name    string      {
+        @doc value   "is the name of the header, matched without regard to case."
+        @go validate pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token, with no spaces or separators"
+    }
+    channel channel.Key {
+        @doc value     """
+            is the channel that the value of the header is written to. A string channel
+            takes the text of the value, and any other channel the number that the text
+            holds.
+        """
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "is a response header that a read endpoint writes to a channel."
+    @go marshal
+}
 
 ReadEndpoint struct extends v4.ReadEndpoint {
     -fields
@@ -41,6 +62,19 @@ ReadEndpoint struct extends v4.ReadEndpoint {
     }
     messages     icd.ReadMessage[] = [] {
         @doc value "are the messages that the response body is read as."
+    }
+    status_channel   channel.Key?      {
+        @doc value      """
+            is the channel that the status code of each response is written to, as a
+            number of the data type of the channel. Absent writes no status code.
+        """
+        @ref direction  write
+        @ref kind       use
+        @ref on_delete  restrict
+        @validate min   1
+    }
+    response_headers ResponseHeader[] = [] {
+        @doc value "are the response headers whose values are written to channels."
     }
 }
 

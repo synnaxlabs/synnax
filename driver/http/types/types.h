@@ -147,6 +147,8 @@ struct Request {
     std::vector<std::string> headers;
     /// @brief request body.
     std::string body;
+    /// @brief the names of the response headers that the response holds.
+    std::vector<std::string> response_headers;
 
     /// @returns the method and public URL of the request, to name it in a status.
     [[nodiscard]] std::string describe() const {
@@ -174,6 +176,9 @@ struct Response {
     int status_code;
     /// @brief response body.
     std::string body;
+    /// @brief the value of each response header that the request names and the
+    /// response holds, by the name the request gives it.
+    std::map<std::string, std::string> headers;
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
     /// @brief true when any byte of the request reached the wire, so the server may

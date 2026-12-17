@@ -11,6 +11,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,10 +41,29 @@ struct ReadTaskConfig : ::synnax::http::ReadConfig {
     parse(const synnax::task::Task &task);
 };
 
+/// @brief ResponseChannels holds the channels that an endpoint writes from the status
+/// code and the headers of each of its responses.
+struct ResponseChannels {
+    /// @brief status holds the channel of the status code, if the endpoint has one.
+    std::optional<synnax::channel::Channel> status;
+    /// @brief headers holds the name of each header and the channel of its value.
+    std::vector<std::pair<std::string, synnax::channel::Channel>> headers;
+    /// @brief indexes holds the index channel of status and headers once each.
+    std::vector<synnax::channel::Key> indexes;
+
+    /// @returns true when the endpoint writes no status code and no header.
+    [[nodiscard]] bool empty() const {
+        return !this->status.has_value() && this->headers.empty();
+    }
+};
+
 /// @brief Readers reads the responses of the endpoints of a read task.
 struct Readers {
     /// @brief endpoints holds the reader of each endpoint, in endpoint order.
     std::vector<driver::icd::Reader> endpoints;
+    /// @brief responses holds the response channels of each endpoint, in endpoint
+    /// order.
+    std::vector<ResponseChannels> responses;
     /// @brief channels holds the channel of each binding, by key.
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
     /// @brief fields holds how warnings name the field of each binding, by the key of
@@ -102,9 +122,12 @@ public:
 /// @param client the client that retrieves the ICDs and the channels of the endpoints.
 /// @param endpoints the endpoints to build readers for.
 /// @returns CONFIGURATION_ERROR that names the endpoint when it reads no messages, when
-/// its ICD does not exist, or when driver::icd::Reader rejects its messages, and that
-/// names both endpoints when two of them write to one channel (an index channel
-/// included). Returns the error of a failed retrieve as is.
+/// its ICD does not exist, when driver::icd::Reader rejects its messages, or when its
+/// status or header channel does not exist, is an index channel, or (for the status) is
+/// not a number channel. Returns CONFIGURATION_ERROR that names both endpoints when two
+/// of them write to one channel (an index channel included). The status and header
+/// channels of one endpoint may share an index channel. Returns the error of a failed
+/// retrieve as is.
 [[nodiscard]] std::pair<Readers, x::errors::Error> build_readers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints
