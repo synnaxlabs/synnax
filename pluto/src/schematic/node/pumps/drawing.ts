@@ -773,23 +773,6 @@ const measured = (spec: schematic.symbol.Spec, value?: number): number => {
   return value == null ? NOMINAL : Flow.speed(value / rate.bounds.upper, NOMINAL);
 };
 
-/** Derive the look of a pump driven by its rate alone. Its commands still read the
- * state binding. */
-export const displayValues = (
-  spec: schematic.symbol.Spec,
-  value: ReadonlyMap<string, number>,
-): ReadonlyMap<string, number> => {
-  const rate = value.get(Flow.RATE.key);
-  if (rate == null || value.has(ACTIVE)) return value;
-  const moving = measured(spec, rate) !== 0;
-  const active = spec.states.find((s) => s.key === ACTIVE);
-  if (active?.type === "enumeration" && active.match.type === "within") {
-    const { lower, upper } = active.match.bounds;
-    return new Map(value).set(ACTIVE, moving ? lower : upper);
-  }
-  return new Map(value).set(ACTIVE, moving ? 1 : 0);
-};
-
 const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
   ease: 0.6,
   speed: (spec, readings) => {
@@ -802,10 +785,9 @@ const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
       (active != null && !Number.isFinite(active.value))
     )
       return undefined;
-    if (active != null || rate == null) {
-      const state = spec.states.find((s) => s.key === ACTIVE);
-      if (state == null || Custom.matched(state, active?.value ?? NaN) !== 1) return 0;
-    }
+    if (active == null) return 0;
+    const state = spec.states.find((s) => s.key === ACTIVE);
+    if (state == null || Custom.matched(state, active.value) !== 1) return 0;
     return measured(spec, rate?.value);
   },
   mount: (drawing) => {

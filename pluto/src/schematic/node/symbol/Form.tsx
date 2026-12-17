@@ -24,6 +24,7 @@ import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
 import { useFittedCoils } from "@/schematic/assembly/coilHosts";
+import { Flow } from "@/schematic/flow";
 import {
   changeBuiltin,
   fixedEnds,
@@ -200,6 +201,7 @@ interface StateSectionsProps {
   builtin: boolean;
   /** Whether the symbol has other states, so one section holds this whole state. */
   named: boolean;
+  motion: boolean;
 }
 
 /**
@@ -211,6 +213,7 @@ const StateSections = ({
   commanded,
   builtin,
   named,
+  motion,
 }: StateSectionsProps): ReactElement => {
   const [binding, handleChange] = NodeForm.useBinding(state.key);
   const reset = overridden(binding) && (
@@ -236,16 +239,6 @@ const StateSections = ({
     />
   );
   if (state.type === "number") {
-    if (builtin && state.key === "rate")
-      return (
-        <Base.Section title={state.name} actions={reset}>
-          <NodeForm.RateFields
-            state={state}
-            binding={binding}
-            onChange={handleChange}
-          />
-        </Base.Section>
-      );
     const format = <FormatFields binding={binding} onChange={handleChange} />;
     if (named)
       return (
@@ -280,6 +273,15 @@ const StateSections = ({
       builtin={builtin}
     />
   );
+  if (motion)
+    return (
+      <>
+        <NodeForm.MotionSources state={state} requiresState />
+        <Base.Section title="State settings" actions={reset}>
+          {fields}
+        </Base.Section>
+      </>
+    );
   if (named)
     return (
       <Base.Section title={state.name} actions={reset}>
@@ -392,18 +394,22 @@ const WarningSection = ({
 
 const TelemetryForm = (): ReactElement => {
   const { spec, builtin, missing, failed } = useSymbol();
+  const motion = builtin && spec?.states.some((s) => s.key === Flow.RATE.key) === true;
   return (
     <Base.Sections x>
       <WarningSection missing={missing} failed={failed} />
-      {spec?.states.map((state) => (
-        <StateSections
-          key={state.key}
-          state={state}
-          commanded={writes(spec, state)}
-          builtin={builtin}
-          named={spec.states.length > 1}
-        />
-      ))}
+      {spec?.states
+        .filter((s) => !motion || s.key !== Flow.RATE.key)
+        .map((state) => (
+          <StateSections
+            key={state.key}
+            state={state}
+            commanded={writes(spec, state)}
+            builtin={builtin}
+            named={spec.states.length > 1}
+            motion={motion && state.key === Flow.ACTIVE.key}
+          />
+        ))}
       <Base.Section title="Staleness">
         <Staleness.TimeoutField />
       </Base.Section>

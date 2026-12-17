@@ -51,21 +51,25 @@ export const Live = ({
   });
   const deleted = Channel.useAnyDeleted(channels);
   const values = bind.values(states, readings);
-  const source = states.find(
-    (s) => (s.key === "rate" || s.key === "messages") && bind.sourced(s),
-  );
+  const source = states.find((s) => s.key === Flow.RATE.key || s.key === "messages");
   const upper = source?.bounds?.upper ?? Flow.RATE.bounds.upper;
-  const value = source == null ? 0 : (values.get(source.key) ?? 0);
+  const rate = source == null ? undefined : values.get(source.key);
+  const active = values.get(Flow.ACTIVE.key);
+  const flowing =
+    active == null ? rate != null : Custom.matched(Flow.ACTIVE, active) === 1;
   const contents = values.get(Flow.CONTENTS.key) ?? Flow.CONTENTS.default;
-  const missing = deleted || !Number.isFinite(value) || TINT[contents] == null;
+  const missing =
+    deleted ||
+    (active != null && !Number.isFinite(active)) ||
+    (rate != null && !Number.isFinite(rate)) ||
+    TINT[contents] == null;
   const stale = bind.stale(states, readings);
   const vacuum = line.variant === "vacuum";
   const empty = contents === 0;
-  const fraction = missing || empty || upper <= 0 ? 0 : value / upper;
+  const fraction =
+    missing || empty || !flowing || upper <= 0 ? 0 : (rate ?? upper) / upper;
   const muted =
-    missing ||
-    (empty && line.variant === "capillary") ||
-    (!line.tubular && source != null && value === 0);
+    missing || (empty && line.variant === "capillary") || (!line.tubular && rate === 0);
   const color = muted ? WALL : ink;
   const light = `color-mix(in srgb, ${ink} 52%, var(--pluto-gray-l11))`;
   const pattern =

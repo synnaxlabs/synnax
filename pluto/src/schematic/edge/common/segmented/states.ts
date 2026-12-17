@@ -16,7 +16,7 @@ const MESSAGES: schematic.symbol.NumberState = {
   name: "Messages",
 };
 
-const TUBE = [Flow.CONTENTS, Flow.RATE];
+const TUBE = [Flow.ACTIVE, Flow.RATE, Flow.CONTENTS];
 const STATES = {
   pipe: TUBE,
   hose: TUBE,

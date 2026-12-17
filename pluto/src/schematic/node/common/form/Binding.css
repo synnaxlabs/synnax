@@ -24,3 +24,18 @@
 .pluto-binding__entry {
     --pluto-control-width: 64rem;
 }
+
+/* Both sources fit even when the properties panel is narrow. */
+.pluto-binding__motion .pluto-binding__source {
+    width: clamp(25rem, 50cqw - 5rem, 64rem);
+    min-width: 0;
+
+    & > :last-child {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
+.pluto-binding__motion :has(> .pluto-binding__nominal) {
+    --pluto-control-width: clamp(13rem, 50cqw - 17rem, 24rem);
+}

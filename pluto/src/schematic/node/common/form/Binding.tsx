@@ -10,8 +10,10 @@
 import "@/schematic/node/common/form/Binding.css";
 
 import { type channel, type enumeration, schematic } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { type closedBounds, deep } from "@synnaxlabs/x";
@@ -20,6 +22,7 @@ import { type ReactElement, useState } from "react";
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
+import { Flow } from "@/schematic/flow";
 
 type Binding = schematic.StateBinding;
 
@@ -61,6 +64,7 @@ interface SourceFieldProps extends BindingProps {
   /** The enumeration of the state, whose entries a local value picks from. */
   enumeration?: enumeration.Key;
   localDefault?: number;
+  placeholder?: string;
 }
 
 export const SourceField = ({
@@ -68,6 +72,7 @@ export const SourceField = ({
   onChange,
   enumeration: key,
   localDefault = 0,
+  placeholder,
 }: SourceFieldProps): ReactElement => {
   const type = source?.type ?? "channel";
   // A switch back restores the earlier source of that type, its command included.
@@ -113,6 +118,9 @@ export const SourceField = ({
       {source?.type !== "local" && (
         <Channel.SelectSingle
           allowNone
+          triggerProps={
+            placeholder == null ? undefined : { placeholder, collapsible: true }
+          }
           value={source?.key}
           onChange={(k: channel.Key | null) =>
             onChange({
@@ -176,6 +184,7 @@ interface NominalFieldProps {
 export const NominalField = ({ value, onChange }: NominalFieldProps): ReactElement => (
   <Input.Item label="Nominal" padHelpText={false}>
     <Input.Numeric
+      className={CSS.BE("binding", "nominal")}
       value={value}
       placeholder="Mixed"
       onChange={(upper) => onChange({ lower: upper === 0 ? -1 : 0, upper })}
@@ -185,7 +194,59 @@ export const NominalField = ({ value, onChange }: NominalFieldProps): ReactEleme
   </Input.Item>
 );
 
+interface MotionSourcesProps {
+  state: schematic.symbol.EnumerationState;
+  requiresState: boolean;
+}
+
+/** Keep the two sources together ahead of settings for either one. */
+export const MotionSources = ({
+  state,
+  requiresState,
+}: MotionSourcesProps): ReactElement => {
+  const [active, setActive] = useBinding(state.key);
+  const [rate, setRate] = useBinding(Flow.RATE.key);
+  const cls = CSS.BE("binding", "motion");
+  return (
+    <>
+      <Form.Section title={state.name} className={cls}>
+        <SourceField
+          binding={active}
+          onChange={setActive}
+          enumeration={active.enumeration ?? state.enumeration}
+          localDefault={state.default}
+          placeholder={requiresState ? "Select state to animate" : "Optional with rate"}
+        />
+      </Form.Section>
+      <Form.Section
+        title={Flow.RATE.name}
+        className={cls}
+        actions={
+          rate.bounds != null && (
+            <Button.Button
+              variant="text"
+              size="small"
+              onClick={() => setRate({ bounds: undefined })}
+              tooltip="Use the default nominal rate"
+            >
+              <Icon.Reset /> Reset
+            </Button.Button>
+          )
+        }
+      >
+        <RateFields
+          state={Flow.RATE}
+          binding={rate}
+          onChange={setRate}
+          placeholder={requiresState ? "Optional" : "Optional with state"}
+        />
+      </Form.Section>
+    </>
+  );
+};
+
 interface RateFieldsProps extends BindingProps {
+  placeholder?: string;
   state: schematic.symbol.NumberState;
 }
 
@@ -193,9 +254,10 @@ export const RateFields = ({
   state,
   binding,
   onChange,
+  placeholder,
 }: RateFieldsProps): ReactElement => (
   <>
-    <SourceField binding={binding} onChange={onChange} />
+    <SourceField binding={binding} onChange={onChange} placeholder={placeholder} />
     <NominalField
       value={binding.bounds?.upper ?? state.bounds.upper}
       onChange={(bounds) => onChange({ bounds })}

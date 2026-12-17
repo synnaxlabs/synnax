@@ -99,6 +99,36 @@ describe("Live lines", () => {
       ),
     );
   });
+  it.each([false, true])(
+    "should gate pipe motion on State with Rate bound = %s",
+    async (bound) => {
+      const pipe = edge("pipe");
+      if (!bound) pipe.config.states = [];
+      pipe.config.states.push(
+        schematic.stateBindingZ.parse({
+          key: "active",
+          source: { type: "channel", key: 43 },
+        }),
+      );
+      const { marks, sources, container } = await draw([pipe]);
+      const phase = () => marks.getAttribute("stroke-dashoffset");
+      const before = phase();
+      await vi.waitFor(() => expect(phase()).not.toBe(before));
+      sources.get(43)!.setValue(0);
+      await vi.waitFor(() => expect(marks.getAttribute("opacity")).toBe("0"), {
+        timeout: 3000,
+      });
+      expect(container.querySelector('[id$="-tints"]')?.getAttribute("opacity")).toBe(
+        "0.3",
+      );
+      sources.get(43)!.setValue(1);
+      await vi.waitFor(() =>
+        expect(Number(marks.getAttribute("opacity"))).toBeGreaterThan(0),
+      );
+      sources.get(43)!.setValue(NaN);
+      await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
+    },
+  );
   it("should carry a band across the join of two pipes, in either drawing order", async () => {
     const a = edge("pipe", "left");
     const b = edge("pipe", "right");

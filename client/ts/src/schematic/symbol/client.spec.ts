@@ -53,8 +53,9 @@ describe("Symbol Client", () => {
         [...schematic.EDGE_CONFIG_TYPES].sort(),
       );
       expect(lines.find((l) => l.name === "pipe")?.states.map((s) => s.key)).toEqual([
-        "contents",
+        "active",
         "rate",
+        "contents",
       ]);
       expect(lines.every((l) => l.commands.length === 0)).toBe(true);
     });

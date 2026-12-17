@@ -28,10 +28,10 @@ describe("Line states", () => {
   });
 
   it.each([
-    ["hose", ["contents", "rate"]],
-    ["jacketed", ["contents", "rate"]],
-    ["pneumatic", ["contents", "rate"]],
-    ["hydraulic", ["contents", "rate"]],
+    ["hose", ["active", "contents", "rate"]],
+    ["jacketed", ["active", "contents", "rate"]],
+    ["pneumatic", ["active", "contents", "rate"]],
+    ["hydraulic", ["active", "contents", "rate"]],
     ["capillary", ["contents"]],
     ["electric", ["rate"]],
     ["power", ["rate"]],
@@ -42,6 +42,7 @@ describe("Line states", () => {
     const config = schematic.edgeConfigZ.parse({
       variant: "pipe",
       states: [
+        { key: "active", source: { type: "local", value: 1 } },
         { key: "contents", source: { type: "local", value: 1 } },
         {
           key: "rate",

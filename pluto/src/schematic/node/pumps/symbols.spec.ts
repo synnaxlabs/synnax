@@ -184,21 +184,22 @@ describe("Pumps", () => {
         s.type === "number" ? { ...s, bounds: { lower: -50, upper: 200 } } : s,
       );
       const speed = (value: number) =>
-        cycle.speed({ ...spec, states }, { rate: { value } });
+        cycle.speed({ ...spec, states }, { active: { value: 1 }, rate: { value } });
       expect(speed(50)).toBe(0.125);
       expect(speed(-50)).toBe(-0.125);
       expect(speed(9)).toBe(0);
       expect(speed(10)).toBeGreaterThan(0);
       expect(speed(1000)).toBeCloseTo(0.25 * Math.sqrt(1.5));
     });
-    it("should light a pump driven by its rate alone without changing its bindings", () => {
-      const value = new Map([["rate", -50]]);
-      expect(Custom.matched(spec.states[0], Pumps.displayValues(spec, value))).toBe(1);
-      expect(value.has("active")).toBe(false);
-      value.set("active", 0);
-      expect(Pumps.displayValues(spec, value)).toBe(value);
+    it("should require a State source even with a rate or an active default", () => {
+      const states = spec.states.map((s) =>
+        s.type === "enumeration" ? { ...s, default: 1 } : s,
+      );
+      expect(cycle.speed(spec, { rate: { value: -50 } })).toBe(0);
+      expect(cycle.speed({ ...spec, states }, {})).toBe(0);
+      expect(cycle.speed({ ...spec, states }, { rate: { value: 100 } })).toBe(0);
     });
-    it("should honor a custom active match when only the rate remains bound", () => {
+    it("should respect a custom State match with and without a rate", () => {
       const states = spec.states.map((s) =>
         s.type === "enumeration"
           ? {
@@ -207,13 +208,12 @@ describe("Pumps", () => {
             }
           : s,
       );
-      const active = (rate: number) =>
-        Custom.matched(
-          states[0],
-          Pumps.displayValues({ ...spec, states }, new Map([["rate", rate]])),
-        );
-      expect(active(20)).toBe(1);
-      expect(active(0)).toBe(0);
+      const active = { value: -1 };
+      expect(cycle.speed({ ...spec, states }, { active })).toBe(0.25);
+      expect(cycle.speed({ ...spec, states }, { active, rate: { value: -100 } })).toBe(
+        -0.25,
+      );
+      expect(cycle.speed({ ...spec, states }, { active, rate: { value: 0 } })).toBe(0);
     });
     it("should hold the rotor when either source is stale or unknown", () => {
       for (const key of ["active", "rate"])

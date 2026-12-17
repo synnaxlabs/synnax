@@ -56,6 +56,35 @@ describe("Symbol form", () => {
       wrapper,
     );
 
+  it("keeps both pump sources visible before their settings in a narrow panel", async () => {
+    const { container, value } = await render("telemetry", {
+      type: "builtin",
+      name: "pump",
+    });
+    const state = await screen.findByText("Select state to animate");
+    const rate = screen.getByText("Optional");
+    const strip = container.querySelector<HTMLElement>(".lyra-form-sections")!;
+    strip.style.width = "62rem";
+    const right = () => strip.getBoundingClientRect().right;
+    const visible = (el: HTMLElement) => {
+      const box = el.getBoundingClientRect();
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.right).toBeLessThanOrEqual(right());
+    };
+    visible(state);
+    visible(rate);
+    const [activeLocal, rateLocal] = screen.getAllByText("Local");
+    fireEvent.click(activeLocal);
+    fireEvent.click(rateLocal);
+    await waitFor(() =>
+      expect(value(path.states)).toMatchObject([
+        { key: "active", source: { type: "local", value: 0 } },
+        { key: "rate", source: { type: "local", value: 0 } },
+      ]),
+    );
+    visible(await screen.findByLabelText("Value", { selector: "input" }));
+  });
+
   it.each([
     ["agitator", "Shaft length", path.shaftLength, 120],
     ["two_impeller_agitator", "Impeller diameter", path.impellerDiameter, 80],
