@@ -73,8 +73,8 @@ func (c *core) replace(r *log.Replace) error {
 }
 
 // checkReplace returns an error that wraps ErrRefused when r breaks a rule: its old
-// segment is sealed, its new segment is a new one of the same key, clock, and type, and
-// its pointers copy those of the old segment.
+// segment is sealed, its new segment is a new one of the same key, clock, type, and
+// version, and its pointers copy those of the old segment.
 func (c *core) checkReplace(r *log.Replace) error {
 	old, s := c.segments[r.Old], c.segments[r.New]
 	switch {
@@ -87,9 +87,10 @@ func (c *core) checkReplace(r *log.Replace) error {
 			r.New,
 		)
 	case s.key != old.key || s.vis.Clock != old.vis.Clock ||
-		s.vis.DataType != old.vis.DataType:
+		s.vis.DataType != old.vis.DataType || s.vis.Version != old.vis.Version:
 		return refuse(
-			"replace of segment %d by %d, which differs in key, clock, or type",
+			"replace of segment %d by %d, which differs in key, clock, type, or "+
+				"version",
 			r.Old,
 			r.New,
 		)
