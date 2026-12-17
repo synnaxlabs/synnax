@@ -17,7 +17,6 @@ import {
   icd,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
@@ -153,8 +152,6 @@ const SelectChannel = (p: PChannel.SelectSingleProps) => (
   <PChannel.SelectSingle {...p} location="bottom" />
 );
 
-const renderSelectChannel = Component.renderProp(SelectChannel);
-
 /** Writes the status code and chosen headers of each response to channels. */
 const ResponseSection = ({ path }: { path: deep.Path<ReadEndpoint> }) => {
   const { set, mode } = PForm.useContext();
@@ -171,13 +168,19 @@ const ResponseSection = ({ path }: { path: deep.Path<ReadEndpoint> }) => {
     );
   return (
     <PForm.Section title="Response">
-      <PForm.Field<channel.Key>
+      <PForm.Field<channel.Key | undefined>
         path={path.statusChannel}
         label="Status code channel"
         padHelpText={false}
         emptiable
       >
-        {renderSelectChannel}
+        {({ onChange, ...p }) => (
+          <SelectChannel
+            {...p}
+            allowNone
+            onChange={(key: channel.Key | null) => onChange(key ?? undefined)}
+          />
+        )}
       </PForm.Field>
       <Input.Item label="Header channels" padHelpText={false}>
         <Input.Table
@@ -190,7 +193,9 @@ const ResponseSection = ({ path }: { path: deep.Path<ReadEndpoint> }) => {
             {(p) => <Input.Text {...p} placeholder="X-Header" />}
           </Input.TableColumn>
           <Input.TableColumn<channel.Key> name="Channel" type="custom" empty={0}>
-            {({ row: _, ...p }) => <SelectChannel {...p} />}
+            {({ value, onChange, preview }) => (
+              <SelectChannel value={value} onChange={onChange} preview={preview} />
+            )}
           </Input.TableColumn>
         </Input.Table>
       </Input.Item>
