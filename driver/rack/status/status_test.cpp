@@ -480,7 +480,7 @@ TEST(stateTests, ResendsTaskStatusesUntilTheyReachTheCore) {
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 1 fails, the re-send after beat 2 fails, beat 3 re-sends, and beat 4 sends
     // nothing. Beat 5 starts once beat 4 is done.
-    await_beats(transport->beats, 5, std::chrono::seconds(10));
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, 5, std::chrono::seconds(10)));
     EXPECT_EQ(transport->task_writes.load(), 3);
 }
 
@@ -500,7 +500,9 @@ TEST(stateTests, ResendsTaskStatusesOnlyWhenTheCoreCancelsAHeartbeat) {
         Task hb(rack, state_task(), ctx);
         x::defer::defer stop([&hb]() { hb.stop(false); });
         // Beat 1 fails. Beat 3 starts once beat 2 is done.
-        await_beats(transport->beats, 3, std::chrono::seconds(10));
+        ASSERT_NO_FATAL_FAILURE(
+            await_beats(transport->beats, 3, std::chrono::seconds(10))
+        );
         EXPECT_EQ(transport->task_writes.load(), writes) << err;
     }
 }
@@ -516,7 +518,7 @@ TEST(stateTests, ResendsTaskStatusesAfterALateHeartbeat) {
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 2 is late and re-sends, and beat 3 sends nothing. Beat 4 starts once beat 3
     // is done.
-    await_beats(transport->beats, 4, std::chrono::seconds(10));
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, 4, std::chrono::seconds(10)));
     EXPECT_EQ(transport->task_writes.load(), 2);
 }
 
@@ -531,7 +533,7 @@ TEST(stateTests, ResendsTaskStatusesAfterAFailedWrite) {
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 1 re-sends the started status, and beat 2 sends nothing. Beat 3 starts once
     // beat 2 is done.
-    await_beats(transport->beats, 3, std::chrono::seconds(10));
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, 3, std::chrono::seconds(10)));
     EXPECT_EQ(transport->task_writes.load(), 2);
 }
 
@@ -546,7 +548,7 @@ TEST(stateTests, RetriesAFailedResend) {
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 1 fails its re-send, beat 2 repairs it, and beat 3 sends nothing. Beat 4
     // starts once beat 3 is done.
-    await_beats(transport->beats, 4, std::chrono::seconds(10));
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, 4, std::chrono::seconds(10)));
     EXPECT_EQ(transport->task_writes.load(), 3);
 }
 
@@ -603,7 +605,7 @@ TEST(stateTests, ReportsHealth) {
         }
     );
     x::defer::defer stop([&hb]() { hb.stop(false); });
-    await_beats(transport->beats, 1);
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, 1));
     const auto beat = transport->last_beat();
     EXPECT_EQ(beat.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(beat.message, "Driver 0.59.3 cannot work with Core 0.60.1");
@@ -629,14 +631,14 @@ TEST(stateTests, ReportsRaisedAlert) {
     );
     Task hb(rack, state_task(), ctx, Health{}, {alert});
     x::defer::defer stop([&hb]() { hb.stop(false); });
-    await_beats(transport->beats, 1);
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, 1));
     const auto raised = transport->last_beat();
     EXPECT_EQ(raised.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(raised.message, "Outbox stuck");
     EXPECT_EQ(raised.description, "The Core has not taken a set.");
     alert->clear();
     const auto beats = transport->beats.load();
-    await_beats(transport->beats, beats + 2);
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, beats + 2));
     EXPECT_EQ(transport->last_beat().message, "Driver is running");
 }
 
@@ -722,7 +724,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     const auto ctx = create_context(client, rack.key);
     Task hb(rack, state_task(), ctx);
     x::defer::defer stop([&hb]() { hb.stop(false); });
-    await_beats(transport->beats, 1);
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, 1));
     const auto warned = transport->last_beat();
     EXPECT_EQ(warned.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(warned.message, "Clock out of sync with the Core");
@@ -733,7 +735,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     skewed->skew = 0;
     client->connectivity->check();
     const auto beats = transport->beats.load();
-    await_beats(transport->beats, beats + 2);
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, beats + 2));
     const auto cleared = transport->last_beat();
     EXPECT_EQ(cleared.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(cleared.message, "Driver is running");
@@ -841,7 +843,7 @@ TEST(stateTests, WritesOnlyTheRackStatusWhileHeld) {
     );
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 3 starts once beat 2 is done.
-    await_beats(beats->beats, 3, std::chrono::seconds(10));
+    ASSERT_NO_FATAL_FAILURE(await_beats(beats->beats, 3, std::chrono::seconds(10)));
     const auto held = beats->last_beat();
     EXPECT_EQ(held.variant, ::synnax::status::VARIANT_ERROR);
     EXPECT_EQ(held.message, "Driver needs an update");
