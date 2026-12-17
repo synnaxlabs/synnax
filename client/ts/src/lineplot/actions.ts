@@ -53,7 +53,7 @@ import {
   setXChannel,
 } from "@/lineplot/actions.gen";
 import { reconcileLines } from "@/lineplot/line";
-import { type LinePlot, type XAxisKind } from "@/lineplot/types.gen";
+import type { LinePlot, XAxisKind } from "@/lineplot/types.gen";
 import { project } from "@/project";
 import type { ranger } from "@/ranger";
 
