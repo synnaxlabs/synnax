@@ -1362,6 +1362,16 @@ describe("toError", () => {
     expect(err.toStatus()).toEqual({ message: "failed", description: "" });
   });
 
+  it("should take a crude status with inline details", () => {
+    const inner = new TypeError("bad");
+    const err = status.toError({
+      variant: "error",
+      message: "failed",
+      details: { error: inner },
+    });
+    expect(err.name).toBe("TypeError");
+  });
+
   it("should give back the status message and description from toStatus", () => {
     expect(status.toError(STATUS).toStatus()).toEqual({
       message: "Failed to connect to server",
@@ -1455,12 +1465,19 @@ describe("removeVariants", () => {
 
 describe("detailsOf", () => {
   it("should read the details of a crude status", () => {
-    const crude = { variant: "error" as const, message: "failed", details: { a: 1 } };
-    expect(status.detailsOf(crude)).toEqual({ a: 1 });
+    expect(
+      status.detailsOf({ variant: "error", message: "failed", details: { a: 1 } }),
+    ).toEqual({ a: 1 });
   });
 });
 
 describe("toString", () => {
+  it("should render a crude status with inline details", () => {
+    expect(
+      status.toString({ variant: "error", message: "failed", details: { code: 7 } }),
+    ).toBe('ERROR: failed\n\nDetails:\n{\n  "code": 7\n}');
+  });
+
   it("should render a crude status with no timestamp", () => {
     expect(
       status.toString(

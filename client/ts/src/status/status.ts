@@ -41,6 +41,9 @@ export type Crude<
 > = optional.Optional<Base<V>, "key" | "time" | "name" | "labels"> &
   ([DetailsSchema] extends [z.ZodNever] ? {} : { details: z.output<DetailsSchema> });
 
+/** A crude status with or without details, for helpers that read any status. */
+type AnyCrude = Crude | Crude<z.ZodType>;
+
 /**
  * An error that implements this gives {@link fromException} richer text. Its message
  * leads the status description, and its description and details replace the defaults
@@ -238,7 +241,7 @@ export const fromException = (
 class ThrownStatus extends Error implements Custom {
   readonly description: string;
 
-  constructor(s: Crude) {
+  constructor(s: AnyCrude) {
     super(s.message, { cause: s });
     this.description = s.description ?? "";
   }
@@ -253,7 +256,7 @@ class ThrownStatus extends Error implements Custom {
  * status message and description from it, and the error's cause is the status. A status
  * built by {@link fromException} also passes on its inner error's name and stack.
  */
-export const toError = (s: Crude): Error & Custom => {
+export const toError = (s: AnyCrude): Error & Custom => {
   const err = new ThrownStatus(s);
   const inner = detailsOf(s)?.error;
   if (inner instanceof Error) {
@@ -284,7 +287,7 @@ export const create = <
  * scanning the generically-typed status table for rows belonging to a domain.
  * @returns The details, or undefined when the status carries none.
  */
-export const detailsOf = (status: Crude): record.Unknown | undefined =>
+export const detailsOf = (status: AnyCrude): record.Unknown | undefined =>
   (status as { details?: record.Unknown }).details;
 
 /** @returns the variant when it is one of the kept ones, else undefined. */
@@ -362,10 +365,7 @@ const renderDescription = (description: string): string => {
 };
 
 /** Renders a status as readable text, pretty-printing a JSON description. */
-export const toString = <Details extends z.ZodType = z.ZodNever>(
-  stat: Crude<Details>,
-  options: ToStringOptions = {},
-): string => {
+export const toString = (stat: AnyCrude, options: ToStringOptions = {}): string => {
   const opts = { ...DEFAULT_TO_STRING_OPTIONS, ...options };
   const parts: string[] = [];
   let header = stat.variant.toUpperCase();
