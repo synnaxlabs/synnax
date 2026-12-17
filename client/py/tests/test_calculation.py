@@ -138,6 +138,28 @@ class TestCalculationClient:
         assert_eventually(check)
         assert client.calculations.retrieve(key=created.key).status is None
 
+    def test_create_marks_named_primary(self, client: sy.Synnax) -> None:
+        """Should mark a primary that the create names."""
+        first, second = _virtual(client), _virtual(client)
+        created = client.calculations.create(
+            name=f"calc_{uuid4().hex[:8]}",
+            expression=f"return {first.name} + {second.name}",
+            primary=second.key,
+        )
+        assert created.primary == second.key
+        assert created.primary_named
+        assert client.calculations.retrieve(key=created.key).primary_named
+
+    def test_create_marks_picked_primary_automatic(self, client: sy.Synnax) -> None:
+        """Should mark a primary that the Core picks as automatic."""
+        source = _virtual(client)
+        created = client.calculations.create(
+            name=f"calc_{uuid4().hex[:8]}", expression=f"return {source.name} * 2"
+        )
+        assert created.primary == source.key
+        assert not created.primary_named
+        assert not client.calculations.retrieve(key=created.key).primary_named
+
     def test_create_requires_output(self, client: sy.Synnax) -> None:
         """Should reject a keyword create that names neither an output nor a name."""
         with pytest.raises(sy.ValidationError, match="name"):

@@ -1393,6 +1393,197 @@ var _ = Describe("Writer", func() {
 			Expect(repicks).To(BeEmpty())
 		})
 
+		Describe("Primary mode", func() {
+			// primaryNamedAction returns the action that sets the stored flag of a
+			// named primary to named.
+			primaryNamedAction := func(named bool) calculation.Action {
+				return calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"primary_named"},
+					Value: named,
+				})
+			}
+			// createNamed creates a calculation of "return fast + slow" with the
+			// primary slow, and returns it with the slow and fast inputs.
+			createNamed := func(ctx SpecContext) (
+				calculation.Calculation,
+				channel.Channel,
+				channel.Channel,
+			) {
+				GinkgoHelper()
+				slow := stored(ctx, "slow", every(start, telem.Second, 17))
+				fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return fast + slow",
+					Primary:    new(slow.Key()),
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				return c, slow, fast
+			}
+
+			It("Should pick again on each save of an automatic calculation", func(
+				ctx SpecContext,
+			) {
+				slow := stored(ctx, "slow", every(start, telem.Second, 17))
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return slow",
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				Expect(c.PrimaryNamed).To(BeFalse())
+				fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+				computed, _ := apply(ctx, c.Key, setExpression("return slow + fast"))
+				saved := retrieve(ctx, out.Key())[0]
+				Expect(saved.Primary).To(Equal(new(fast.Key())))
+				Expect(saved.PrimaryNamed).To(BeFalse())
+				Expect(computed).To(ContainElement(calculation.NewSetAction(
+					calculation.SetPayload{
+						Path:  []string{"primary"},
+						Value: fast.Key(),
+					},
+				)))
+			})
+
+			It("Should keep a named primary on a save that adds a faster input", func(
+				ctx SpecContext,
+			) {
+				slow := stored(ctx, "slow", every(start, telem.Second, 17))
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return slow",
+					Primary:    new(slow.Key()),
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				Expect(c.PrimaryNamed).To(BeTrue())
+				stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+				apply(ctx, c.Key, setExpression("return slow + fast"))
+				saved := retrieve(ctx, out.Key())[0]
+				Expect(saved.Primary).To(Equal(new(slow.Key())))
+				Expect(saved.PrimaryNamed).To(BeTrue())
+			})
+
+			It("Should mark the primary that a set names", func(ctx SpecContext) {
+				slow := stored(ctx, "slow", every(start, telem.Second, 17))
+				fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return fast + slow",
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				Expect(c.Primary).To(Equal(new(fast.Key())))
+				computed, _ := apply(ctx, c.Key, calculation.NewSetAction(
+					calculation.SetPayload{
+						Path:  []string{"primary"},
+						Value: new(slow.Key()),
+					},
+				))
+				saved := retrieve(ctx, out.Key())[0]
+				Expect(saved.Primary).To(Equal(new(slow.Key())))
+				Expect(saved.PrimaryNamed).To(BeTrue())
+				Expect(computed).To(ContainElement(primaryNamedAction(true)))
+			})
+
+			It("Should make a calculation automatic when a remove clears its primary",
+				func(ctx SpecContext) {
+					c, _, fast := createNamed(ctx)
+					Expect(c.PrimaryNamed).To(BeTrue())
+					computed, repicks := apply(
+						ctx,
+						c.Key,
+						calculation.NewRemoveAction(
+							calculation.RemovePayload{Key: "primary"},
+						),
+					)
+					saved := retrieve(ctx, c.Output)[0]
+					Expect(saved.Primary).To(Equal(new(fast.Key())))
+					Expect(saved.PrimaryNamed).To(BeFalse())
+					Expect(computed).To(ContainElements(
+						primaryNamedAction(false),
+						calculation.NewSetAction(calculation.SetPayload{
+							Path:  []string{"primary"},
+							Value: fast.Key(),
+						}),
+					))
+					Expect(repicks).To(BeEmpty())
+				})
+
+			It("Should make a calculation automatic when a set clears its primary",
+				func(ctx SpecContext) {
+					c, _, fast := createNamed(ctx)
+					apply(ctx, c.Key, calculation.NewSetAction(calculation.SetPayload{
+						Path:  []string{"primary"},
+						Value: nil,
+					}))
+					saved := retrieve(ctx, c.Output)[0]
+					Expect(saved.Primary).To(Equal(new(fast.Key())))
+					Expect(saved.PrimaryNamed).To(BeFalse())
+				})
+
+			It("Should make a named primary automatic when the expression stops "+
+				"reading it", func(ctx SpecContext) {
+				c, slow, fast := createNamed(ctx)
+				computed, repicks := apply(ctx, c.Key, setExpression("return fast * 2"))
+				saved := retrieve(ctx, c.Output)[0]
+				Expect(saved.Primary).To(Equal(new(fast.Key())))
+				Expect(saved.PrimaryNamed).To(BeFalse())
+				Expect(computed).To(ContainElement(primaryNamedAction(false)))
+				Expect(repicks).To(Equal([]calculation.Repick{{
+					Output: c.Output,
+					From:   slow.Key(),
+					To:     new(fast.Key()),
+				}}))
+			})
+
+			It("Should keep the flag that a client sends out of a create", func(
+				ctx SpecContext,
+			) {
+				stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:       out.Key(),
+					Expression:   "return fast",
+					PrimaryNamed: true,
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				Expect(retrieve(ctx, out.Key())[0].PrimaryNamed).To(BeFalse())
+			})
+
+			It("Should refuse an action that sets the flag", func(ctx SpecContext) {
+				c, _, _ := createNamed(ctx)
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).
+						Apply(ctx, c.Key, primaryNamedAction(false))
+					return err
+				})).To(HaveOccurred())
+				Expect(retrieve(ctx, c.Output)[0].PrimaryNamed).To(BeTrue())
+			})
+
+			It("Should mark the primary that the upgrade picks as automatic", func(
+				ctx SpecContext,
+			) {
+				fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return fast",
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				clearPrimary(ctx, c.Key)
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:         node.DB,
+					Namespace:  "primary_mode_spec",
+					Migrations: []gorp.Migration{svc.PrimaryMigration()},
+				})).To(Succeed())
+				upgraded := retrieve(ctx, out.Key())[0]
+				Expect(upgraded.Primary).To(Equal(new(fast.Key())))
+				Expect(upgraded.PrimaryNamed).To(BeFalse())
+			})
+		})
+
 		It("Should keep a named primary in the migration", func(ctx SpecContext) {
 			slow := stored(ctx, "slow", every(start, telem.Second, 17))
 			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))

@@ -23,11 +23,12 @@ import { type Calculation, operationZ } from "@/calculation/types.gen";
 import { channel } from "@/channel";
 
 // The fields that path actions edit, checked for shape only. The Core validates them,
-// and sets reads from each compile.
+// and sets reads and primaryNamed from each compile.
 const documentZ = z.object({
   expression: z.string(),
   operations: operationZ.array(),
   primary: zod.nullToUndefined(channel.keyZ),
+  primaryNamed: z.boolean(),
   reads: channel.keyZ.array(),
 });
 
@@ -47,7 +48,7 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to a calculation in order. Path actions edit the expression, the
- * operations, the primary, and the reads.
+ * operations, the primary, whether a person named the primary, and the reads.
  * @throws {Error} if the calculation cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

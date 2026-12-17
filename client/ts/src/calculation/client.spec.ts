@@ -103,6 +103,24 @@ describe("calculation", () => {
       expect(calc.reads).toEqual([source.key]);
     });
 
+    it("should mark a primary that the create names", async () => {
+      const first = await newVirtualChannel(client);
+      const second = await newVirtualChannel(client);
+      const c = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${first.name} + ${second.name}`,
+        primary: second.key,
+      });
+      expect(c).toMatchObject({ primary: second.key, primaryNamed: true });
+      expect(await storedOf(c)).toMatchObject({ primaryNamed: true });
+    });
+
+    it("should mark a primary that the Core picks as automatic", async () => {
+      const { calc, source } = await createReading();
+      expect(calc).toMatchObject({ primary: source.key, primaryNamed: false });
+      expect(await storedOf(calc)).toMatchObject({ primaryNamed: false });
+    });
+
     it("should make the output in a group", async () => {
       const folder = await createChannelGroup(client);
       const name = id.create();
@@ -306,18 +324,22 @@ describe("calculation", () => {
         const setPrimary = async (
           primary: channel.Key | null | undefined,
           expected: channel.Key,
+          named: boolean,
         ): Promise<void> => {
           await client.calculations.dispatch(
             c.key,
             calculation.set({ path: ["primary"], value: primary }),
           );
-          expect(expectLive(local.getCached()).primary).toBe(expected);
+          expect(expectLive(local.getCached())).toMatchObject({
+            primary: expected,
+            primaryNamed: named,
+          });
           await expect
-            .poll(() => expectLive(remote.getCached()).primary)
-            .toBe(expected);
+            .poll(() => expectLive(remote.getCached()))
+            .toMatchObject({ primary: expected, primaryNamed: named });
         };
-        await setPrimary(second.key, second.key);
-        await setPrimary(value, first.key);
+        await setPrimary(second.key, second.key, true);
+        await setPrimary(value, first.key, false);
       },
     );
 
