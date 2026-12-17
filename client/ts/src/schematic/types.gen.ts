@@ -1027,6 +1027,23 @@ const symbolNodeConfigZSchema = labeledConfigZ
     impellerSpacing: z.number().min(0.1).max(10000).optional(),
     /** probeDepth is the probe insertion depth in pixels at unit scale. */
     probeDepth: z.number().min(0.1).max(10000).optional(),
+    /** impellerHeight is the blade height in pixels at unit scale. */
+    impellerHeight: z.number().min(0.1).max(10000).optional(),
+    /** stackHeight is the stack height above its inlet in pixels at unit scale. */
+    stackHeight: z.number().min(0.1).max(10000).optional(),
+    /**
+     * portSpacing is the distance between the two pressure ports in pixels at unit scale.
+     */
+    portSpacing: z.number().min(0.1).max(10000).optional(),
+    /**
+     * mountingHeight is the height from the mount to the sensor head in pixels at unit
+     * scale.
+     */
+    mountingHeight: z.number().min(0.1).max(10000).optional(),
+    /** coilDepth is the depth of the coil winding in pixels at unit scale. */
+    coilDepth: z.number().min(0.1).max(10000).optional(),
+    /** coilSpan is the width of the coil winding in pixels at unit scale. */
+    coilSpan: z.number().min(0.1).max(10000).optional(),
     /** turns is the number of turns of an immersion coil. */
     turns: zod.uint8.min(1).max(12).optional(),
     /** tubeSize is the pipe size of an immersion coil. */

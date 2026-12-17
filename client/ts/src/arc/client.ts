@@ -108,7 +108,8 @@ const singleQueryZ = z.union([
 
 const updateTaskReqZ = z.object({
   key: keyZ,
-  rack: rack.keyZ.optional(),
+  rack: rack.keyZ.min(1).optional(),
+  unbind: z.boolean().optional(),
   performance: arcTask.performanceZ.optional(),
   autoStart: z.boolean().optional(),
 });
@@ -116,11 +117,13 @@ const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
 
 /** The fields of an Arc's task to change. A field left out stays as it is. */
 export interface UpdateTaskParams {
-  /**
-   * Binds the Arc to the rack, creating its task or moving the existing one. A zero
-   * rack unbinds the Arc, deleting its task.
-   */
+  /** Binds the Arc to the rack, creating its task or moving the existing one. */
   rack?: rack.Key;
+  /**
+   * Removes the Arc from its rack, deleting its task. Leave the other fields out
+   * when you set it.
+   */
+  unbind?: boolean;
   /** Sets how closely the task's runtime holds timer deadlines. */
   performance?: arcTask.Performance;
   /** Sets whether the task starts when its Driver starts. */
@@ -280,13 +283,14 @@ export class Client extends query.Retriever<
 
   /**
    * Changes the Arc's task. Returns the task, or null after an unbind.
-   * @throws {ValidationError} when unbinding while the task is running, or when
-   * setting a task setting of an Arc with no rack.
+   * @throws {ValidationError} when unbinding while the task is running, when
+   * unbinding and setting another field, or when setting a task setting of an Arc
+   * with no rack.
    */
   async updateTask(key: Key, params: UpdateTaskParams): Promise<task.Task | null> {
     // Drops an unbound task from the cache so it is not served until the delete
     // signal lands.
-    const unbound = params.rack === 0 ? await this.retrieveTask(key) : null;
+    const unbound = params.unbind === true ? await this.retrieveTask(key) : null;
     const res = await query.optimistic({
       rollbacks: this.setCachedSettings(key, params),
       commit: async () =>

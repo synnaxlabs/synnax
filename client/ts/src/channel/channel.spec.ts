@@ -1034,6 +1034,7 @@ describe("cached reads", () => {
       const off = client.channels.watch(ch.key).onChange(handler);
       try {
         await client.channels.retrieve(ch.key);
+        await waitForStreamLive(client.connection);
         const renamed = `qry_renamed_${id.create()}`;
         await remote.channels.rename(ch.key, renamed);
         await expect
@@ -1054,6 +1055,7 @@ describe("cached reads", () => {
       const off = client.channels.watch(ch.key).onChange((c) => results.push(c));
       try {
         await client.channels.retrieve(ch.key);
+        await waitForStreamLive(client.connection);
         await remote.channels.delete(ch.key);
         await expect
           .poll(() => query.Deleted.matches(client.channels.watch(ch.key).getCached()))
