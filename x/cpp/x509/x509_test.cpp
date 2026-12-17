@@ -17,8 +17,68 @@
 #include "x/cpp/x509/testutil/testutil.h"
 #include "x/cpp/x509/x509.h"
 
+#include "openssl/evp.h"
+#include "openssl/pem.h"
+#include "openssl/x509.h"
+
 namespace x::x509 {
 namespace {
+/// @brief a certificate whose subject holds a NumericString.
+const std::string CERT_NUMERIC = R"(-----BEGIN CERTIFICATE-----
+MIIBSjCB8aADAgECAgEIMAoGCCqGSM49BAMCMC8xEDAOBgNVBAMTB251bWVyaWMx
+DTALBgNVBAUSBDQyIDcxDDAKBgMqAwgSAzEyMzAeFw0yNjAxMDEwMDAwMDBaFw0y
+NzAxMDEwMDAwMDBaMC8xEDAOBgNVBAMTB251bWVyaWMxDTALBgNVBAUSBDQyIDcx
+DDAKBgMqAwgSAzEyMzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABLw4lkTtJ/T4
+PO71liCaQg46+tafvX0aW2cviMj+52AwyzDyCnTygLgGh5Q76IMApJk/WSpERDYA
+lsmhwz1QY9kwCgYIKoZIzj0EAwIDSAAwRQIgCEN+/A/qTvEOW1/LsgB3i1rmb2BJ
+hhkSnCbERKf/xM8CIQDFBenaYI7T9bTTfwDAo6a/4katmokiJn5czkoG/d7M6Q==
+-----END CERTIFICATE-----
+)";
+
+/// @brief a self-signed RSA-2048 certificate for CN=rsa and its PEM private key.
+struct RSAIdentity {
+    std::string cert;
+    std::string key;
+};
+
+/// @returns a new RSAIdentity, valid for a day.
+RSAIdentity create_rsa_identity() {
+    EVP_PKEY *pk = EVP_RSA_gen(2048);
+    X509 *crt = X509_new();
+    X509_set_version(crt, X509_VERSION_3);
+    ASN1_INTEGER_set(X509_get_serialNumber(crt), 1);
+    X509_NAME *name = X509_get_subject_name(crt);
+    X509_NAME_add_entry_by_txt(
+        name,
+        "CN",
+        MBSTRING_ASC,
+        reinterpret_cast<const unsigned char *>("rsa"),
+        -1,
+        -1,
+        0
+    );
+    X509_set_issuer_name(crt, name);
+    X509_gmtime_adj(X509_getm_notBefore(crt), 0);
+    X509_gmtime_adj(X509_getm_notAfter(crt), 86400);
+    X509_set_pubkey(crt, pk);
+    X509_sign(crt, pk, EVP_sha256());
+    BIO *cert_bio = BIO_new(BIO_s_mem());
+    PEM_write_bio_X509(cert_bio, crt);
+    BIO *key_bio = BIO_new(BIO_s_mem());
+    PEM_write_bio_PrivateKey(key_bio, pk, nullptr, nullptr, 0, nullptr, nullptr);
+    char *data = nullptr;
+    RSAIdentity id;
+    const long cert_len = BIO_get_mem_data(cert_bio, &data);
+    id.cert.assign(data, static_cast<size_t>(cert_len));
+    const long key_len = BIO_get_mem_data(key_bio, &data);
+    id.key.assign(data, static_cast<size_t>(key_len));
+    BIO_free(key_bio);
+    BIO_free(cert_bio);
+    X509_free(crt);
+    EVP_PKEY_free(pk);
+    return id;
+}
+
 /// @brief testutil::KEY, encrypted with the password "secret".
 const std::string KEY_ENCRYPTED = R"(-----BEGIN ENCRYPTED PRIVATE KEY-----
 MIHsMFcGCSqGSIb3DQEFDTBKMCkGCSqGSIb3DQEFDDAcBAh6l9s/jp0Z5gICCAAw
@@ -313,6 +373,49 @@ TEST(CertificateTest, ParseRejectsGarbage) {
         ),
         INVALID
     );
+    ASSERT_OCCURRED_AS_P(
+        Certificate::parse(
+            "-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n"
+        ),
+        INVALID
+    );
+}
+
+/// @brief it should read a NumericString name as Go does.
+TEST(CertificateTest, NumericStringName) {
+    const auto cert = ASSERT_NIL_P(Certificate::parse(CERT_NUMERIC));
+    ASSERT_EQ(cert.subject(), "SERIALNUMBER=42 7,CN=numeric,1.2.3.8=123");
+}
+
+/// @brief it should read a certificate renamed to a PrintableString that Go refuses,
+/// and match its key.
+TEST(CertificateTest, PrintableNamedMatchesKey) {
+    const auto id = create_rsa_identity();
+    const auto cert = ASSERT_NIL_P(
+        Certificate::parse(testutil::create_printable_named(id.cert, id.key, "PLC_01"))
+    );
+    ASSERT_EQ(cert.subject(), "CN=PLC_01");
+    ASSERT_EQ(cert.key_bits(), 2048);
+    ASSERT_NIL(cert.check_key(id.key));
+}
+
+/// @brief it should read a certificate that OpenSSL refuses as the Core does, and
+/// match its key.
+TEST(CertificateTest, RefusedCertificateMatchesKey) {
+    const auto id = create_rsa_identity();
+    const auto original = ASSERT_NIL_P(Certificate::parse(id.cert));
+    const auto cert = ASSERT_NIL_P(
+        Certificate::parse(testutil::create_invalid_utf8_named(id.cert, id.key))
+    );
+    ASSERT_EQ(cert.subject(), "");
+    ASSERT_EQ(cert.issuer(), "");
+    ASSERT_EQ(cert.uri(), "");
+    ASSERT_EQ(cert.key_bits(), 2048);
+    ASSERT_EQ(cert.not_before(), original.not_before());
+    ASSERT_EQ(cert.not_after(), original.not_after());
+    ASSERT_NIL(cert.check_key(id.key));
+    const auto other = create_rsa_identity();
+    ASSERT_OCCURRED_AS(cert.check_key(other.key), KEY_INVALID);
 }
 
 /// @brief it should report the validity period.
