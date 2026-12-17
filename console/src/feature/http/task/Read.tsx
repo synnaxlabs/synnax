@@ -17,15 +17,17 @@ import {
   icd,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { Channel as PChannel, ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, type http as xhttp, payload, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -146,6 +148,55 @@ const RequestSection: FC<RequestSectionProps> = ({ path, actions, children }) =>
 };
 
 const PATH_INPUT_PROPS = { placeholder: "None" } as const;
+
+const SelectChannel = (p: PChannel.SelectSingleProps) => (
+  <PChannel.SelectSingle {...p} location="bottom" />
+);
+
+const renderSelectChannel = Component.renderProp(SelectChannel);
+
+/** Writes the status code and chosen headers of each response to channels. */
+const ResponseSection = ({ path }: { path: deep.Path<ReadEndpoint> }) => {
+  const { set, mode } = PForm.useContext();
+  const preview = mode === "preview" ? true : undefined;
+  const headers = PForm.useFieldValue(path.responseHeaders, { optional: true }) ?? [];
+  const rows = headers.map(({ name, channel }) => [name, channel]);
+  const handleRowsChange = (next: Input.TableCell[][]) =>
+    set(
+      path.responseHeaders,
+      next.map(([name, channel]) => ({
+        name: String(name),
+        channel: Number(channel),
+      })),
+    );
+  return (
+    <PForm.Section title="Response">
+      <PForm.Field<channel.Key>
+        path={path.statusChannel}
+        label="Status code channel"
+        padHelpText={false}
+        emptiable
+      >
+        {renderSelectChannel}
+      </PForm.Field>
+      <Input.Item label="Header channels" padHelpText={false}>
+        <Input.Table
+          value={rows}
+          onChange={handleRowsChange}
+          preview={preview}
+          resourceName="header"
+        >
+          <Input.TableColumn name="Name" type="string">
+            {(p) => <Input.Text {...p} placeholder="X-Header" />}
+          </Input.TableColumn>
+          <Input.TableColumn<channel.Key> name="Channel" type="custom" empty={0}>
+            {({ row: _, ...p }) => <SelectChannel {...p} />}
+          </Input.TableColumn>
+        </Input.Table>
+      </Input.Item>
+    </PForm.Section>
+  );
+};
 
 const REQUEST_BODY_INPUT_PROPS = {
   placeholder: "None",
@@ -425,6 +476,7 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
             device={device}
           />
         )}
+        <ResponseSection path={path} />
       </PForm.Sections>
     </Flex.Box>
   );
