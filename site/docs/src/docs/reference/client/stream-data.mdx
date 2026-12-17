@@ -138,7 +138,15 @@ async with await client.open_async_streamer(["time", "temperature"]) as streamer
         print(frame["temperature"].to_numpy())
 ```
 
-The async streamer has no per-call timeout on `read`, and it cannot change its channels.
+The async streamer has the same options as the normal one. Await each call:
+
+```python
+frame = await streamer.read(timeout=5)
+if frame is None:
+    print("No data in 5 seconds")
+await streamer.update_channels(["time", "temperature", "pressure"])
+```
+
 Both Python streamers detect a lost connection through the
 [`keep_alive`](/reference/client/connect#python-keep-alive) and
 [`keep_alive_timeout`](/reference/client/connect#python-keep-alive-timeout) of the

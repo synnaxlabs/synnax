@@ -114,10 +114,10 @@ func main() {
 
 	Describe("Sequence and stage definitions", func() {
 		It("should give the range of the sequence name", func(ctx SpecContext) {
-			OpenArcDocument(server, ctx, uri, "sequence main {\n"+
+			OpenArcDocument(server, ctx, uri, "sequence main() {\n"+
 				"    stage first {}\n"+
 				"}\n"+
-				"1 => main")
+				"1 => main()")
 			locations := Definition(server, ctx, uri, 3, 7) // 1 => m|ain
 			Expect(locations).To(HaveLen(1))
 			Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
@@ -126,7 +126,7 @@ func main() {
 		})
 
 		It("should give the range of the stage name", func(ctx SpecContext) {
-			OpenArcDocument(server, ctx, uri, "sequence main {\n"+
+			OpenArcDocument(server, ctx, uri, "sequence main() {\n"+
 				"    stage first {\n"+
 				"        1 => second\n"+
 				"    }\n"+

@@ -50,8 +50,8 @@ class _ImportResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, deleting, exporting, and importing projects on
-    a Synnax cluster.
+    """Client for creating, retrieving, editing, deleting, exporting, and importing
+    projects on a Synnax cluster.
 
     A project is a named, persistable container that groups the panels of the Console
     application.
@@ -121,8 +121,22 @@ class Client:
         :param key: The key of the project to rename.
         :param name: The new name for the project.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a project, in order, in one transaction.
+
+        :param key: The key of the project.
+        :param actions: The actions to apply, such as ``project.set``.
+        :raises NotFoundError: If no project has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/project/dispatch", req, Empty)
 
     def export(
