@@ -468,6 +468,26 @@ export const use = ({
     });
   };
 
+  // A right click outside the mask cancels the selection before a menu opens, so the
+  // menu offers the selection only to a right click on it. The listener captures on the
+  // window, so it runs before the handlers that open the menu.
+  useEffect(() => {
+    const handler = (e: MouseEvent): void => {
+      const canvas = canvasRef.current;
+      const mask = maskBoxRef.current;
+      if (canvas == null || box.areaIsZero(mask)) return;
+      if (!(e.target instanceof Node) || !canvas.contains(e.target)) return;
+      const canvasBox = box.construct(canvas);
+      const at = xy.translate(xy.construct(e), {
+        x: -box.left(canvasBox),
+        y: -box.top(canvasBox),
+      });
+      if (!box.contains(mask, at)) cancel();
+    };
+    window.addEventListener("contextmenu", handler, { capture: true });
+    return () => window.removeEventListener("contextmenu", handler, { capture: true });
+  }, [onChange]);
+
   Cursor.useVirtualDrag({
     ref: canvasRef,
     buttons: buttonsOf(gestures),

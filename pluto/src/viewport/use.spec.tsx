@@ -466,6 +466,56 @@ describe("viewport/use", () => {
     });
   });
 
+  describe("context menu", () => {
+    const openMenu = (canvas: HTMLElement, at: xy.XY) =>
+      fireEvent.contextMenu(canvas, { button: 2, ...client(at) });
+    const INSIDE = { x: 50, y: 50 };
+    const OUTSIDE = { x: 90, y: 90 };
+
+    it("should cancel the selection on a right click outside its mask", () => {
+      const h = setup({ gestures: Viewport.SELECT_GESTURES });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 });
+      openMenu(h.canvas, OUTSIDE);
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+    });
+
+    it("should keep the selection on a right click inside its mask", () => {
+      const h = setup({ gestures: Viewport.SELECT_GESTURES });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 });
+      const mask = h.result.current.maskBox;
+      const calls = h.onChange.mock.calls.length;
+      openMenu(h.canvas, INSIDE);
+      expect(h.result.current.maskBox).toEqual(mask);
+      expect(h.onChange.mock.calls).toHaveLength(calls);
+    });
+
+    it("should cancel a selection when the menu opens before the release", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      press(h.canvas, OUTSIDE, RIGHT.button);
+      openMenu(h.canvas, OUTSIDE);
+      release(h.canvas, OUTSIDE, RIGHT.button);
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+    });
+
+    it("should cancel a selection when the menu opens after the release", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, OUTSIDE, OUTSIDE, RIGHT);
+      openMenu(h.canvas, OUTSIDE);
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+    });
+
+    it("should not emit a change on a right click with no selection", () => {
+      const h = setup({ gestures: Viewport.SELECT_GESTURES });
+      openMenu(h.canvas, OUTSIDE);
+      expect(h.onChange).not.toHaveBeenCalled();
+    });
+  });
+
   describe("zoom reset", () => {
     it("should restore the decimal viewport", () => {
       const h = setup();
