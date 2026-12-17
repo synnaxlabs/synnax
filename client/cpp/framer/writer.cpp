@@ -7,12 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <condition_variable>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "client/cpp/framer/framer.h"
 #include "x/cpp/defer/defer.h"
+
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {
 namespace {
@@ -43,8 +51,46 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     return {std::move(writer), res_exc};
 }
 
+struct Writer::Ack {
+    std::mutex mu;
+    std::condition_variable cv;
+    /// @brief the command whose response exec waits for.
+    std::optional<std::int32_t> command;
+    std::optional<grpc::framer::WriterResponse> res;
+    /// @brief true once wait() stops reading.
+    bool done = false;
+    /// @brief the responses that the Core still owes to a set_authority sent
+    /// without ack. The Core answers every set_authority, so exec and wait() skip
+    /// them.
+    std::size_t unacked = 0;
+
+    /// @brief reports whether res answers a set_authority sent without ack, and
+    /// counts it read. Requires mu.
+    bool skip(const grpc::framer::WriterResponse &res) {
+        if (this->unacked == 0 ||
+            res.command() != static_cast<std::int32_t>(WriterCommand::SetAuthority))
+            return false;
+        this->unacked--;
+        return true;
+    }
+    /// @brief true once wait() reads an error response. The Core then refuses
+    /// every later write without a response, so write returns the error.
+    std::atomic<bool> failed = false;
+};
+
+Writer::Writer(): pending(std::make_unique<Ack>()) {}
+
+Writer::~Writer() = default;
+
+Writer::Writer(Writer &&) noexcept = default;
+
+Writer &Writer::operator=(Writer &&) noexcept = default;
+
 Writer::Writer(std::unique_ptr<WriterStream> s, WriterConfig cfg, Codec codec):
-    cfg(std::move(cfg)), codec(std::move(codec)), stream(std::move(s)) {}
+    pending(std::make_unique<Ack>()),
+    cfg(std::move(cfg)),
+    codec(std::move(codec)),
+    stream(std::move(s)) {}
 
 x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     auto [pb, pb_err] = this->subject.to_proto();

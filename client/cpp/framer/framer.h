@@ -31,7 +31,15 @@
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
-#include "core/pkg/transport/grpc/framer/framer.pb.h"
+namespace grpc::framer {
+class IteratorRequest;
+class IteratorResponse;
+class StreamerRequest;
+class StreamerResponse;
+class WriterConfig;
+class WriterRequest;
+class WriterResponse;
+}
 
 namespace synnax::framer {
 /// @brief validates that the authorities vector is compatible with the keys vector.
@@ -561,7 +569,10 @@ struct CommitResult {
 /// @note The writer is not safe for concurrent use, except for wait.
 class Writer {
 public:
-    Writer() = default;
+    Writer();
+    ~Writer();
+    Writer(Writer &&) noexcept;
+    Writer &operator=(Writer &&) noexcept;
 
     /// @brief writes the given frame of telemetry to the Synnax cluster.
     /// @param fr the frame to write. This frame must adhere to a set of
@@ -648,33 +659,8 @@ private:
     std::unique_ptr<std::mutex> recv_mu = std::make_unique<std::mutex>();
 
     /// @brief hands the response of an acked command from wait() to exec.
-    struct Ack {
-        std::mutex mu;
-        std::condition_variable cv;
-        /// @brief the command whose response exec waits for.
-        std::optional<std::int32_t> command;
-        std::optional<grpc::framer::WriterResponse> res;
-        /// @brief true once wait() stops reading.
-        bool done = false;
-        /// @brief the responses that the Core still owes to a set_authority sent
-        /// without ack. The Core answers every set_authority, so exec and wait() skip
-        /// them.
-        std::size_t unacked = 0;
-
-        /// @brief reports whether res answers a set_authority sent without ack, and
-        /// counts it read. Requires mu.
-        bool skip(const grpc::framer::WriterResponse &res) {
-            if (this->unacked == 0 ||
-                res.command() != static_cast<std::int32_t>(WriterCommand::SetAuthority))
-                return false;
-            this->unacked--;
-            return true;
-        }
-        /// @brief true once wait() reads an error response. The Core then refuses
-        /// every later write without a response, so write returns the error.
-        std::atomic<bool> failed = false;
-    };
-    std::unique_ptr<Ack> pending = std::make_unique<Ack>();
+    struct Ack;
+    std::unique_ptr<Ack> pending;
     /// @brief the error that ended the stream, once read.
     x::errors::Error end_err = x::errors::NIL;
 

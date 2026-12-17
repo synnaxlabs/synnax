@@ -13,6 +13,8 @@
 
 #include "client/cpp/framer/framer.h"
 
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
+
 namespace synnax::framer {
 namespace {
 grpc::framer::IteratorRequest new_request(const IteratorCommand command) {
