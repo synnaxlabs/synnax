@@ -17,7 +17,7 @@
 
 namespace x::url {
 /// @brief Error returned when an address is not a valid URL.
-const errors::Error INVALID = errors::SY.sub("url.invalid");
+inline const errors::Error INVALID = errors::SY.sub("url.invalid");
 
 /// @brief A simple URL builder.
 struct URL {
