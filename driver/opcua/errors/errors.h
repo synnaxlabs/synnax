@@ -63,6 +63,16 @@ inline const x::errors::Error CLIENT_CERTIFICATE_REJECTED = SECURITY.sub(
 inline const x::errors::Error SERVER_CERTIFICATE_UNTRUSTED = SECURITY.sub(
     "server_certificate_untrusted"
 );
+/// @brief the configuration trusts the first server certificate, and no certificate
+/// is pinned yet. Only the health check that pins one trusts the first, so a task that
+/// gets it tries again until the pin lands.
+inline const x::errors::Error SERVER_CERTIFICATE_UNPINNED(
+    TEMPORARY.sub("server_certificate_unpinned"),
+    "Waiting for the server certificate to be trusted. The OPC UA scan task of the "
+    "Driver trusts the certificate that the server presents on its next check of the "
+    "server, so that task must run. You can also trust it in the server's connection "
+    "settings."
+);
 /// @brief the server certificate is outside its validity period.
 inline const x::errors::Error SERVER_CERTIFICATE_TIME_INVALID = SECURITY.sub(
     "server_certificate_time_invalid"

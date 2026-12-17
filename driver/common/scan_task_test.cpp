@@ -605,6 +605,27 @@ TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
     EXPECT_EQ(ctx->snapshot()[2].message, "Scan task running");
 }
 
+/// @brief it should not warn about a scan that the stop of the Driver cut.
+TEST(TestScanTask, CancelledScanSendsNoWarning) {
+    const auto ctx = create_context();
+    const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
+    const auto scan_task = new_test_task(
+        ctx,
+        new_test_task_record(),
+        {x::errors::CANCELLED, partial}
+    );
+    scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        ctx->snapshot().size(),
+        2,
+        std::chrono::seconds(4),
+        std::chrono::milliseconds(1)
+    );
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[1].description, "eth1: cannot open");
+}
+
 /// @brief it should send the data of the scanner with a scan warning, and warn again
 /// when only the data changes.
 TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {

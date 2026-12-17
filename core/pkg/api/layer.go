@@ -1571,6 +1571,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Password:        cfg.Service.Password,
 		Rack:            cfg.Service.Rack,
 		Namer:           l.namer,
+		Task:            cfg.Service.Task,
 	}); err != nil {
 		return nil, err
 	}

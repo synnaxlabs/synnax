@@ -1106,17 +1106,21 @@ clock, so no chunk holds two stretches of one number.
 
 A writer holds one claim per key it writes, its clock key included: the time range it
 may write. A live claim runs from its start to the end of time. A claim with `Bounded`
-covers one nanosecond at its start and grows to the end of each commit. Authority,
-transfers, and control state belong to the framer, which gates its own writers on them
-(`core/pkg/distribution/framer/writer`). A key holds at most one live claim. A session
-that writes a key that another session's writer holds gets no claim on it at open. At
-its first write of the key, the key moves into that session's writer through
-`DB.Handoff` (§4.2), the one path that moves a key. When the holder has closed, that
-first write takes the free claim and takes over the key's segment as an open does
-(Segments, below), with the cursor and `tail_crc` that the holder's `Close` left in the
-state owner, so it checks nothing on the frame path. `Close` releases a segment only
-after the log acks its last entry, or after step 4 seals it on a failing log (§4.2), so
-the first write takes over only durable commits.
+covers one nanosecond at its start and grows to the end of each commit. The claims of a
+writer with no start hold no time until its first write. They then start at the first
+stamp of that write, once each delete that they reach ends. The start comes before the
+write, not at its commit, so no other writer commits over samples that wait for their
+commit. Authority, transfers, and control state belong to the framer, which gates its
+own writers on them (`core/pkg/distribution/framer/writer`). A key holds at most one
+live claim. A session that writes a key that another session's writer holds gets no
+claim on it at open. At its first write of the key, the key moves into that session's
+writer through `DB.Handoff` (§4.2), the one path that moves a key. A key that moves to a
+writer with no start and no write yet is held from the first write of that writer. When
+the holder has closed, that first write takes the free claim and takes over the key's
+segment as an open does (Segments, below), with the cursor and `tail_crc` that the
+holder's `Close` left in the state owner, so it checks nothing on the frame path.
+`Close` releases a segment only after the log acks its last entry, or after step 4 seals
+it on a failing log (§4.2), so the first write takes over only durable commits.
 
 - **Continuation**: A group with an `Index` takes that key as its clock with no
   continuation (RFC 0120 §4.8). At open, for each other group, Cesium takes as
@@ -1229,17 +1233,17 @@ the first write takes over only durable commits.
   one stored stamp per sample and ends where the stretch of its first stamp ends, so the
   writer sends one Commit per stretch. Its `Sync` waits for those stamps (§5.4).
 
-| Case of RFC 0095 §4.0                                    | Decided by | How                                                                                                                                                |
-| -------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Start before every other claim: opens                    | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                  |
-| Start inside another claim, at any authority: fails      | Both       | Cesium refuses a `Bounded` claim. A second live writer joins the framer's control region and gets no Cesium writer of its own                      |
-| No start, next to a live writer: fails                   | Cesium     | The start is the open time, inside the live claim                                                                                                  |
-| A commit reaches a stored domain: write conflict         | Cesium     | The commit overlaps a stored pointer                                                                                                               |
-| A live writer opens over a persist claim: opens          | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                          |
-| A commit reaches another claim: fails, the other goes on | Cesium     | The commit rule                                                                                                                                    |
-| A live writer moves back over uncommitted time: it wins  | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                      |
-| A delete reaches committed time of an open writer: fails | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between |
-| The writer opens on a virtual channel: samples drop      | The framer | A virtual channel never reaches Cesium                                                                                                             |
+| Case of RFC 0095 §4.0                                    | Decided by | How                                                                                                                                                      |
+| -------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start before every other claim: opens                    | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                        |
+| Start inside another claim, at any authority: fails      | Both       | Cesium refuses a `Bounded` claim. A second live writer joins the framer's control region and gets no Cesium writer of its own                            |
+| No start, next to a live writer: opens                   | Cesium     | The claim of a `Bounded` writer holds no time yet. Its commit fails when it reaches the live claim. A second live writer has no Cesium writer of its own |
+| A commit reaches a stored domain: write conflict         | Cesium     | The commit overlaps a stored pointer                                                                                                                     |
+| A live writer opens over a persist claim: opens          | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                                |
+| A commit reaches another claim: fails, the other goes on | Cesium     | The commit rule                                                                                                                                          |
+| A live writer moves back over uncommitted time: it wins  | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                            |
+| A delete reaches committed time of an open writer: fails | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between       |
+| The writer opens on a virtual channel: samples drop      | The framer | A virtual channel never reaches Cesium                                                                                                                   |
 
 ### 5.9 Struct storage, designed and not built
 

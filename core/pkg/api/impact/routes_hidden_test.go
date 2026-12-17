@@ -533,7 +533,7 @@ var _ = Describe(
 						),
 					)
 				case apiimpact.UngroupGroupsChange:
-					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups, nil))
+					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups, nil, nil))
 				case apiimpact.DeleteGroupsChange:
 					p = MustSucceed(layer.Tree.PlanDelete(ctx, db, v.Groups))
 				default:
