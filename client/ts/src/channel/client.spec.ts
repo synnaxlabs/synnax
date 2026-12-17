@@ -306,7 +306,7 @@ describe("channel.Client", () => {
     const pendingReads = async () => {
       const calls: channel.RetrieveRequest[] = [];
       const reads: Array<PromiseWithResolvers<channel.Payload[]>> = [];
-      const { channels, stream, cache, miss } = await createStreamedClient({
+      const { channels, stream, cache, miss, reconnect } = await createStreamedClient({
         retrieve: async (q) => {
           calls.push(q);
           const read = Promise.withResolvers<channel.Payload[]>();
@@ -318,7 +318,7 @@ describe("channel.Client", () => {
       onTestFinished(() => {
         vi.useRealTimers();
       });
-      return { calls, reads, channels, stream, cache, miss };
+      return { calls, reads, channels, stream, cache, miss, reconnect };
     };
 
     const pendingList = async (includeUses = true, limit?: number) => {
@@ -349,44 +349,60 @@ describe("channel.Client", () => {
       };
     };
 
-    const pendingSingle = async (signal?: AbortSignal) => {
-      const { channels, stream, reads, cache } = await pendingReads();
+    const pendingSingle = async (signal?: AbortSignal, event = "link") => {
+      const { channels, stream, reads, cache, miss, reconnect } = await pendingReads();
       const watch = channels.watch({ key: RENAMED.key, used: true });
       const delivered: unknown[] = [];
       const stop = watch.onChange((ch, error) => delivered.push(error ?? ch));
       onTestFinished(stop);
       const result = watch.retrieve({ signal }).catch((error: unknown) => error);
       await vi.advanceTimersByTimeAsync(0);
-      change(stream);
+      if (event === "miss") miss();
+      else if (event === "epoch") {
+        const epoch = cache.epoch;
+        reconnect();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(cache.epoch).toBeGreaterThan(epoch);
+      } else change(stream);
       await vi.advanceTimersByTimeAsync(0);
-      return { watch, delivered, reads, result, cache, stop };
+      return { watch, delivered, reads, result, cache, stop, reconnect };
     };
 
-    it.each([
-      { event: "first link", before: [], after: [RENAMED] },
-      { event: "last unlink", before: [RENAMED], after: [] },
-    ])("should replace a single answer after the $event", async ({ before, after }) => {
-      const { watch, delivered, reads, result } = await pendingSingle();
-      reads[0].resolve(before);
-      await vi.advanceTimersByTimeAsync(99);
-      expect(delivered).toEqual([]);
-      expect(watch.getCached()).toBeUndefined();
-      expect(reads).toHaveLength(1);
-      const joined = watch.retrieve().catch((error: unknown) => error);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(reads).toHaveLength(2);
-      reads[1].resolve(after);
-      const answer = await result;
-      expect(await joined).toBe(answer);
-      if (after.length === 0) {
-        expect(answer).toBeInstanceOf(NotFoundError);
+    it.each(
+      ["link", "miss", "epoch"].flatMap((event) => [
+        { event, outcome: "first link", before: [], after: [RENAMED] },
+        { event, outcome: "last unlink", before: [RENAMED], after: [] },
+      ]),
+    )(
+      "should replace a single answer on $event after the $outcome",
+      async ({ event, before, after }) => {
+        const { watch, delivered, reads, result } = await pendingSingle(
+          undefined,
+          event,
+        );
+        reads[0].resolve(before);
+        await vi.advanceTimersByTimeAsync(99);
+        expect(delivered).toEqual([]);
         expect(watch.getCached()).toBeUndefined();
-      } else {
-        expect(answer).toMatchObject({ key: RENAMED.key });
-        expect(watch.getCached()).toBe(answer);
-        expect(delivered).toEqual([answer]);
-      }
-    });
+        expect(reads).toHaveLength(1);
+        const joined = watch.retrieve().catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(reads).toHaveLength(2);
+        reads[1].resolve(after);
+        const answer = await result;
+        expect(await joined).toBe(answer);
+        if (after.length === 0) {
+          expect(answer).toBeInstanceOf(NotFoundError);
+          expect(watch.getCached()).toBeUndefined();
+        } else {
+          expect(answer).toMatchObject({ key: RENAMED.key });
+          expect(watch.getCached()).toBe(answer);
+          expect(delivered).toEqual([answer]);
+        }
+        await vi.advanceTimersByTimeAsync(500);
+        expect(reads).toHaveLength(2);
+      },
+    );
 
     it("should keep a transport error when a link changes", async () => {
       const { reads, result } = await pendingSingle();
@@ -397,17 +413,54 @@ describe("channel.Client", () => {
       expect(reads).toHaveLength(1);
     });
 
-    it("should join the new single read after a reset during replacement", async () => {
-      const { watch, reads, result, cache } = await pendingSingle();
+    it("should recheck a single read that overlaps the new stream after reset", async () => {
+      const { watch, reads, result, cache, reconnect } = await pendingSingle();
       reads[0].resolve([]);
       await vi.advanceTimersByTimeAsync(50);
       await cache.reset();
-      const next = watch.retrieve();
+      reconnect();
+      const next = watch.retrieve().catch((error: unknown) => error);
       await vi.advanceTimersByTimeAsync(100);
+      expect(cache.epoch).toBeGreaterThan(0);
       expect(reads).toHaveLength(2);
-      reads[1].resolve([RENAMED]);
+      reads[1].resolve([]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(reads).toHaveLength(3);
+      reads[2].resolve([RENAMED]);
       expect(await result).toBe(await next);
+      expect(watch.getCached()).toMatchObject({ key: RENAMED.key });
     });
+
+    it.each([true, false])(
+      "should join a single read after reset with abort=%s",
+      async (abort) => {
+        const controller = new AbortController();
+        const { watch, reads, result, cache, stop, reconnect } = await pendingSingle(
+          controller.signal,
+        );
+        reads[0].resolve([]);
+        await vi.advanceTimersByTimeAsync(50);
+        await cache.reset();
+        stop();
+        reconnect();
+        await cache.ensureStreaming();
+        const delivered: unknown[] = [];
+        onTestFinished(watch.onChange((ch) => delivered.push(ch)));
+        const next = watch.retrieve();
+        await vi.advanceTimersByTimeAsync(100);
+        const reason = new Error("original reader left");
+        if (abort) controller.abort(reason);
+        await vi.advanceTimersByTimeAsync(0);
+        const outcome = await Promise.race([result, Promise.resolve("pending")]);
+        reads[1].resolve([RENAMED]);
+        const answer = await next;
+        expect(outcome).toBe(abort ? reason : "pending");
+        expect(await result).toBe(abort ? reason : answer);
+        expect(watch.getCached()).toBe(answer);
+        expect(delivered).toEqual([answer]);
+        expect(reads).toHaveLength(2);
+      },
+    );
 
     it.each(["delay", "transport"])(
       "should stop a single read in the %s on reset and close",
@@ -427,6 +480,25 @@ describe("channel.Client", () => {
         expect(reads).toHaveLength(1);
       },
     );
+
+    it("should stop a superseded unmaintained single read on close", async () => {
+      const { channels, reads, cache } = await pendingReads();
+      const watch = channels.watch({ key: RENAMED.key, used: true });
+      const first = watch.retrieve().catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(0);
+      const next = watch.retrieve();
+      await vi.advanceTimersByTimeAsync(0);
+      reads[1].resolve([RENAMED]);
+      expect(await next).toMatchObject({ key: RENAMED.key });
+      await cache.close();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await Promise.race([first, Promise.resolve("pending")])).toBeInstanceOf(
+        DisconnectedError,
+      );
+      reads[0].resolve([]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(reads).toHaveLength(2);
+    });
 
     it("should give an older single read the newer deletion", async () => {
       const { channels, reads, stream } = await pendingReads();

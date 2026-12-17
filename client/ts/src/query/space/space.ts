@@ -316,7 +316,7 @@ export class Space<
     const refetchMaintained = (): void =>
       this.queries.forEach((query) => {
         if (query.teardown == null) return;
-        if (query.state.variant === "loading") query.reconnected = true;
+        if (query.state.variant === "loading") this.deferReconnect(query);
         else void this.refetch(query);
       });
     this.detachEpoch = hooks.onEpoch?.((epoch) => {
@@ -327,11 +327,21 @@ export class Space<
     this.detachMissed = hooks.onMissed?.(() => this.refetchOnMiss());
   }
 
+  private deferReconnect(query: Query<P, K, D, V>): void {
+    query.reconnected = true;
+    if (query.attempt != null) query.attempt.invalid = true;
+  }
+
   // Runs one refetch round of the maintained answers at a time. A miss during a round
   // runs one more round after it, since the running one can have fetched before the
   // change that the miss reports.
   private refetchOnMiss(): void {
     if (this.missRound != null) {
+      if (this.selectionStop != null)
+        this.queries.forEach((query) => {
+          if (query.teardown != null && query.attempt != null)
+            query.attempt.invalid = true;
+        });
       this.missQueued = true;
       return;
     }
@@ -340,7 +350,7 @@ export class Space<
       // An unmaintained answer can miss a record the table never held, so its next
       // subscriber fetches again.
       if (query.teardown == null) return this.markStale(query);
-      if (query.state.variant === "loading") query.reconnected = true;
+      if (query.state.variant === "loading") this.deferReconnect(query);
       else fetches.push(this.refetch(query));
     });
     this.missRound = Promise.allSettled(fetches).then(() => {
@@ -809,6 +819,7 @@ export class Space<
     if (query.attempt != null) query.attempt.invalid = true;
     // A reset can detach a read that still has a caller waiting for its replacement.
     this.selectionStop ??= new AbortController();
+    query.reconnected = false;
     query.attempt = new Selection(false, options?.signal, this.selectionStop);
     return query.attempt;
   }
@@ -839,7 +850,10 @@ export class Space<
     const current = (): D | Promise<D> => {
       const { state } = query;
       if (state !== loading) {
-        if (state.variant === "loading") return state.promise;
+        if (state.variant === "loading")
+          return options?.signal == null
+            ? state.promise
+            : Selection.wait(state.promise, options.signal);
         if (state.variant === "error") throw state.error;
         if (state.variant === "deleted")
           throw new NotFoundError(`${this.config.name} was deleted`);
