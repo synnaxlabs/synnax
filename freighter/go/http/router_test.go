@@ -1001,10 +1001,7 @@ var _ = Describe("ConnContext", func() {
 var _ = Describe("Router.Run", func() {
 	// newEchoRouter returns a router with an echo stream server at /stream, whose
 	// handler sends each ctx it runs on to handled.
-	newEchoRouter := func(
-		ctx context.Context,
-		handled chan<- context.Context,
-	) *fhttp.Router {
+	newEchoRouter := func(handled chan<- context.Context) *fhttp.Router {
 		router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 			Errors:              errorCodec(),
 			StreamWriteDeadline: testutil.WriteDeadline,
@@ -1058,7 +1055,7 @@ var _ = Describe("Router.Run", func() {
 
 	It("should run a stream that opens before Run starts", func(ctx SpecContext) {
 		handled := make(chan context.Context, 1)
-		router := newEchoRouter(ctx, handled)
+		router := newEchoRouter(handled)
 		_, addr := serve(router, true)
 		opened := make(
 			chan freighter.ClientStream[testutil.Request, testutil.Response],
@@ -1080,7 +1077,7 @@ var _ = Describe("Router.Run", func() {
 
 	It("should fail a stream that opens after Run ends", func(ctx SpecContext) {
 		handled := make(chan context.Context, 1)
-		router := newEchoRouter(ctx, handled)
+		router := newEchoRouter(handled)
 		StartRun(router.Run)()
 		_, addr := serve(router, true)
 		Expect((&plainStreamClient{}).Stream(ctx, addr+"/stream")).Error().
@@ -1092,7 +1089,7 @@ var _ = Describe("Router.Run", func() {
 		ctx SpecContext,
 	) {
 		handled := make(chan context.Context, 1)
-		router := newEchoRouter(ctx, handled)
+		router := newEchoRouter(handled)
 		end := make(chan struct{})
 		addr := endableRequests(router, end)
 		errs := make(chan error, 1)
@@ -1109,7 +1106,7 @@ var _ = Describe("Router.Run", func() {
 
 	It("should end a stream when its request ends", func(ctx SpecContext) {
 		handled := make(chan context.Context, 1)
-		router := newEchoRouter(ctx, handled)
+		router := newEchoRouter(handled)
 		StartRun(router.Run)
 		end := make(chan struct{})
 		addr := endableRequests(router, end)
@@ -1178,7 +1175,7 @@ var _ = Describe("Router.Run", func() {
 	) {
 		ShouldNotLeakGoroutines()
 		handled := make(chan context.Context, 3)
-		router := newEchoRouter(ctx, handled)
+		router := newEchoRouter(handled)
 		stop := StartRun(router.Run)
 		_, addr := serve(router, true)
 		streams := make(

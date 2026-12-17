@@ -944,7 +944,7 @@ var _ = Describe("Unary", func() {
 			}()
 			var encodeCtx context.Context
 			Eventually(encodeContexts).Should(Receive(&encodeCtx))
-			Expect(encodeCtx.Err()).ToNot(HaveOccurred())
+			Expect(encodeCtx.Err()).To(Succeed())
 			cancel()
 			Eventually(encodeCtx.Done()).Should(BeClosed())
 			Eventually(done).Should(BeClosed())
@@ -1014,7 +1014,6 @@ var _ = Describe("Unary", func() {
 		// release to fire, then returns context.Canceled. It sends on entered when the
 		// handler starts.
 		serveCancelling := func(
-			ctx context.Context,
 			entered chan<- struct{},
 			release <-chan struct{},
 		) (*http.Server, address.Address) {
@@ -1062,7 +1061,7 @@ var _ = Describe("Unary", func() {
 		It("should encode a request that shutdown cancels as interrupted",
 			func(ctx context.Context) {
 				entered := make(chan struct{}, 1)
-				srv, addr := serveCancelling(ctx, entered, nil)
+				srv, addr := serveCancelling(entered, nil)
 				res := post(ctx, addr)
 				Eventually(entered).Should(Receive())
 				Expect(srv.Shutdown(ctx)).To(Succeed())
@@ -1078,7 +1077,7 @@ var _ = Describe("Unary", func() {
 			func(ctx context.Context) {
 				entered := make(chan struct{}, 1)
 				release := make(chan struct{})
-				_, addr := serveCancelling(ctx, entered, release)
+				_, addr := serveCancelling(entered, release)
 				res := post(ctx, addr)
 				Eventually(entered).Should(Receive())
 				close(release)
@@ -1093,7 +1092,7 @@ var _ = Describe("Unary", func() {
 			func(ctx context.Context) {
 				entered := make(chan struct{}, 1)
 				release := make(chan struct{})
-				_, addr := serveCancelling(ctx, entered, release)
+				_, addr := serveCancelling(entered, release)
 				DeferCleanup(func() { close(release) })
 				reqCtx, cancel := context.WithCancel(ctx)
 				go func() {
