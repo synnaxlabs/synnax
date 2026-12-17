@@ -1026,6 +1026,32 @@ describe("actions.Controller", () => {
         return { gate, send };
       };
 
+      it.each(["current", "skipped", "uncached"])(
+        "does not split a confirmed batch when the frame is %s",
+        async (state) => {
+          const { docs, controller, send } = setupStore();
+          if (state !== "uncached")
+            docs.ingest("k", { values: {} }, { seq: state === "skipped" ? 4 : 1 });
+          const failure = new ValidationError("rejected");
+          send
+            .mockResolvedValueOnce([])
+            .mockImplementationOnce(
+              async (key, actions, dispatchKey, onResponseError) => {
+                controller.applyRemote(key, 3, dispatchKey, actions);
+                onResponseError?.(failure);
+                throw failure;
+              },
+            );
+          const first = controller.send("k", [set("a", 1)]);
+          const two = controller.send("k", [set("b", 2)]);
+          const three = controller.send("k", [set("c", 3)]);
+          await first;
+          await expect(two).rejects.toBe(failure);
+          await expect(three).rejects.toBe(failure);
+          expect(send).toHaveBeenCalledTimes(2);
+        },
+      );
+
       it("sends each edit alone, so only the refused edit fails", async () => {
         const { gate, send } = createRefusingSend();
         const { docs, controller } = setupStore({ send });

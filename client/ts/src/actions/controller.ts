@@ -439,6 +439,7 @@ interface Member<State, Action> {
 
 /** Dispatches sent together as one, held as one pending entry. */
 interface Batch<State, Action> {
+  confirmed?: boolean;
   entry: Pending<Action>;
   members: Array<Member<State, Action>>;
 }
@@ -780,7 +781,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       } catch (e) {
         const error = errors.fromUnknown(e);
         // Middleware can fail a different request after this dispatch committed.
-        const splittable = sent == null && error === responseError && isRefusal(error);
+        const splittable =
+          sent == null &&
+          !batch.confirmed &&
+          error === responseError &&
+          isRefusal(error);
         this.fail(key, batch, queue, error, splittable);
       }
     }
@@ -1726,6 +1731,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * fails to apply reports the error and fetches the doc again.
    */
   applyRemote(key: Key, seq: number, dispatchKey: string, actions: Action[]): void {
+    const sending = this.queues.get(key)?.sending;
+    if (sending?.entry.dispatchKey === dispatchKey) sending.confirmed = true;
     this.markFetch(key);
     // Until the fetch caches the doc, there is nothing to apply the frame to.
     if (this.fetching.has(key) && this.docs.get(key) == null) return;
