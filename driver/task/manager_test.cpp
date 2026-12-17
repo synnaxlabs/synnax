@@ -35,6 +35,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/control/control.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/task/task.h"
