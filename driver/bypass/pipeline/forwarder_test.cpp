@@ -3524,6 +3524,39 @@ TEST_F(ForwarderSpoolTest, SendsWholeGroupsOfAnOutageThroughTheBacklogWriter) {
     ASSERT_EQ(this->spooled(), std::vector<float>{});
 }
 
+/// @brief it should drop and count the frames of an outage that hold only channels
+/// whose index the authority filter dropped, and open no backlog writer for them.
+TEST_F(ForwarderSpoolTest, DropsAnOutageOfOnlyChannelsWithADroppedIndex) {
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {2, 3}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = fixed_header({
+             .cluster = x::uuid::create(),
+             .channels = {2, 3},
+             .indexes = {0, 2},
+             .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+         }),
+         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
+    );
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
+    for (int i = 0; i < 2; i++) {
+        auto fr = trio_frame(static_cast<float>(i));
+        x::telem::Frame pair;
+        for (auto [key, series]: fr)
+            if (key != 1) pair.emplace(key, series.shallow_copy());
+        ASSERT_NIL(forwarder.write(pair));
+    }
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(forwarder.dropped().uncontrolled_samples, 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_TRUE(server->persist_only_configs.empty());
+    ASSERT_TRUE(server->persisted->empty());
+    ASSERT_TRUE(this->spool->segments().empty());
+}
+
 /// @brief it should spool the frames queued before an authority change with the
 /// filter from before the change.
 TEST_F(ForwarderSpoolTest, SpoolsFramesBeforeAChangeWithTheFilterBeforeIt) {
