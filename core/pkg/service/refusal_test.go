@@ -115,10 +115,10 @@ var _ = Describe("Refusals", func() {
 			var conn server.Connection
 			conn.SetDefaults()
 			conn.Endpoint = "opc.tcp://pump:4840"
+			secured := server.SecuredChannel{Policy: server.SecurityPolicyBasic256}
+			secured.SetDefaults()
 			conn.Security.Variant = server.SignAndEncryptSecurity{
-				SecuredChannel: server.SecuredChannel{
-					Policy: server.SecurityPolicyBasic256,
-				},
+				SecuredChannel: secured,
 			}
 			s := server.Server{
 				Key:        uuid.New(),
