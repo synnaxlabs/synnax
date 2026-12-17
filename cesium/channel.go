@@ -278,7 +278,7 @@ func (db *DB) writeMetaAt(ch []Channel, at []int, errs []error) {
 			defer func() { <-slots }()
 			fs, err := db.fs.Sub(keyToDirName(ch[i].Key))
 			if err == nil && db.engine != nil {
-				err = db.writeChannelFile(fs, ch[i])
+				err = writeChannelFile(fs, db.metaCodec, db.engine.db, ch[i])
 			} else if err == nil {
 				err = meta.Write(fs, ch[i], db.metaCodec)
 			}

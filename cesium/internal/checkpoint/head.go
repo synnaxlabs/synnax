@@ -282,6 +282,7 @@ func putChannels(b []byte, l *layout, channels []channel, parts []part) {
 			if seg.Sealed {
 				b[sAt+27] = flagSealed
 			}
+			binary.LittleEndian.PutUint16(b[sAt+28:], seg.File)
 			sAt += uint64(l.f.sizes[sectionSegs])
 			for _, p := range seg.Pointers.All() {
 				putLE64(b[pAt:], uint64(p.First), uint64(p.Last), uint64(p.Alignment))
