@@ -1779,6 +1779,29 @@ describe("StreamMultiChannelLog", () => {
     expect(statuses).toEqual([]);
   });
 
+  it("should drop a channel deleted while another one still resolves", async () => {
+    const core = createCore();
+    const [a, b] = core.data.map((c) => c.key);
+    const client = connect(core);
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const { retrieve } = client.channels;
+    const resolved = vi.fn();
+    vi.spyOn(client.channels, "retrieve").mockImplementation(async (key) => {
+      if (key === b) await released;
+      const ch = await retrieve(key);
+      resolved(key);
+      return ch;
+    });
+    const log = open(core, client, { channels: [a, b] });
+    log.value();
+    await expect.poll(() => resolved.mock.calls, POLL).toEqual([[a]]);
+    core.delete(a);
+    release();
+    await settle(log, HISTORY);
+    expect(valuesOf(entriesOf(log), b)).toEqual(textOf(core, b, HISTORY));
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
+  });
+
   it("should report the worst status of its channels", async () => {
     const core = createCore();
     const [a, b] = core.data.map((c) => c.key);

@@ -603,9 +603,18 @@ export class StreamMultiChannelLog
       results.forEach((r, i) => {
         const key = missing[i];
         if (r.status === "fulfilled") {
-          const unwatch = client.channels.watch(key).onChange((res) => {
-            if (query.Deleted.matches(res)) this.handleDeleted(key);
+          const live = client.channels.watch(key);
+          // The watch can report a delete before onChange returns, when no meta exists.
+          const unwatch = live.onChange((res) => {
+            if (query.Deleted.matches(res) && this.metas.has(key))
+              this.handleDeleted(key);
           });
+          // The delete can come while the other channels still resolve.
+          if (query.Deleted.matches(live.getCached())) {
+            unwatch();
+            this.unresolved.set(key, DELETED);
+            return;
+          }
           this.metas.set(key, toMeta(r.value, unwatch));
           this.unresolved.delete(key);
           return;

@@ -125,7 +125,14 @@ export class SyntheticCore {
       return ch;
     },
     /** Watches a channel. Only a {@link SyntheticCore.delete} of it changes it. */
-    watch: (key: channel.Key): Pick<query.Live<channel.Channel>, "onChange"> => ({
+    watch: (
+      key: channel.Key,
+    ): Pick<query.Live<channel.Channel>, "getCached" | "onChange"> => ({
+      getCached: () => {
+        const ch = this.all().find((c) => c.key === key);
+        if (ch == null || !this.deleted.has(key)) return ch;
+        return new query.Deleted(ch, this.clock);
+      },
       onChange: (handler) => {
         const handlers = this.watchers.get(key) ?? new Set();
         this.watchers.set(key, handlers.add(handler));
