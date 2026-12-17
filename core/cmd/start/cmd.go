@@ -246,10 +246,14 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 	if err != nil {
 		return CoreConfig{}, err
 	}
+	fips, err := fipsFromViper(ins, ServiceConfigPath())
+	if err != nil {
+		return CoreConfig{}, err
+	}
 	return defaultCoreConfig().Override(CoreConfig{
 		Instrumentation:     ins,
 		insecure:            new(viper.GetBool(FlagInsecure)),
-		fips:                new(viper.GetBool(FlagFIPS)),
+		fips:                fips,
 		debug:               new(viper.GetBool(instrumentation.FlagDebug)),
 		autoCert:            new(viper.GetBool(cert.FlagAutoCert)),
 		licenseKey:          licenseKey,
