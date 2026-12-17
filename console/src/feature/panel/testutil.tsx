@@ -12,7 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { CSSProperties, ReactElement } from "react";
 
 import { Mosaic } from "@/feature/panel/Mosaic";
 import { Panel } from "@/platform/panel";
@@ -47,9 +47,22 @@ export interface ProbeMosaicProps {
   types: (resource.Type | string)[];
 }
 
+// Fixed over the right half of the viewport, so a pointer drag can reach the layout
+// whatever the spec renders beside it.
+const LAYOUT_STYLE: CSSProperties = {
+  position: "fixed",
+  top: 0,
+  right: 0,
+  width: "50vw",
+  height: "100vh",
+  display: "flex",
+};
+
 /** Renders the layout, so a spec can drop a resource into it and see its tab open. */
 export const ProbeMosaic = ({ types }: ProbeMosaicProps): ReactElement => (
   <Panel.RendererContext value={Object.fromEntries(types.map((t) => [t, PROBE]))}>
-    <Mosaic onCreateTab={createTab} />
+    <div style={LAYOUT_STYLE}>
+      <Mosaic onCreateTab={createTab} />
+    </div>
   </Panel.RendererContext>
 );

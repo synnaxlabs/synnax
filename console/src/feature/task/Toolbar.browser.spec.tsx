@@ -49,6 +49,7 @@ import {
   it,
   onTestFinished,
 } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
@@ -598,14 +599,7 @@ describe("task/Toolbar", () => {
     const { created } = await renderToolbar({ layout: true });
     await screen.findByText(t.name);
     const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
-    await act(async () => {
-      fireEvent.dragStart(screen.getByText(t.name), {
-        dataTransfer: new DataTransfer(),
-      });
-    });
-    await act(async () => {
-      fireEvent.drop(leaf, { dataTransfer: new DataTransfer() });
-    });
+    await userEvent.dragAndDrop(screen.getByText(t.name), leaf);
     expect(await awaitTaskResourceTab(created)).toBe(t.key);
   });
 

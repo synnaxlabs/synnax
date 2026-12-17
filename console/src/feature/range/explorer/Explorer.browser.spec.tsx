@@ -32,6 +32,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
 import { Range } from "@/feature/range";
@@ -1239,7 +1240,12 @@ describe("range/explorer/Explorer drag", () => {
     await renderLazy(
       <HaulProvider>
         <div
-          style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            height: "100vh",
+            width: "50vw",
+          }}
         >
           <Explorer />
         </div>
@@ -1254,23 +1260,20 @@ describe("range/explorer/Explorer drag", () => {
 
   it("should open a range dropped on the layout as its tab", async () => {
     const rng = await createRange(uniqueName("drag"));
-    fireEvent.dragStart(await renderWithLayout(rng), {
-      dataTransfer: new DataTransfer(),
-    });
-    await act(async () => {
-      fireEvent.drop(getBySelector(document, ".pluto-mosaic__leaf"), {
-        dataTransfer: new DataTransfer(),
-      });
-    });
+    await userEvent.dragAndDrop(
+      await renderWithLayout(rng),
+      getBySelector(document, ".pluto-mosaic__leaf"),
+    );
     expect(await screen.findByText(probeText(rng.key))).toBeTruthy();
   });
 
   it("should leave a drag from the color swatch of a row to the swatch", async () => {
     const rng = await createRange(uniqueName("drag"));
     const item = await renderWithLayout(rng);
-    fireEvent.dragStart(within(item).getByLabelText("Color"), {
-      dataTransfer: new DataTransfer(),
-    });
-    expect(document.querySelector(".lyra-haul__layer .lyra-icon--range")).toBeNull();
+    await userEvent.dragAndDrop(
+      within(item).getByLabelText("Color"),
+      getBySelector(document, ".pluto-mosaic__leaf"),
+    );
+    expect(screen.queryByText(probeText(rng.key))).toBeNull();
   });
 });

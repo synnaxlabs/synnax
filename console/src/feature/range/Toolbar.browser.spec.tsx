@@ -25,6 +25,7 @@ import { color as xcolor, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxl
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
 import { Toolbar as LinePlotToolbar } from "@/feature/lineplot/toolbar";
@@ -786,12 +787,11 @@ describe("range/Toolbar", () => {
       );
       const { store } = await renderToolbar({ favorites: [rng], layout: true });
       await screen.findByText("Create panel");
-      fireEvent.dragStart(await findLine("Favorites", rng.name), {
-        dataTransfer: new DataTransfer(),
-      });
-      fireEvent.drop(getBySelector(document, ".console-mosaic--empty"), {
-        dataTransfer: new DataTransfer(),
-      });
+      // The line spans the toolbar, so the drag starts on its name.
+      await userEvent.dragAndDrop(
+        within(await findLine("Favorites", rng.name)).getByText(rng.name),
+        getBySelector(document, ".console-mosaic--empty"),
+      );
       expect(await screen.findByText(probeText(rng.key))).toBeTruthy();
       const tab = await resolveFocusedTab(store, client);
       expect(tab).toMatchObject({

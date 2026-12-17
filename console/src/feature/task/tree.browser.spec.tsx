@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { NI } from "@/feature/ni";
 import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
@@ -48,12 +49,10 @@ describe("task tree item", () => {
       extra: <ProbeMosaic types={["task"]} />,
     });
     await screen.findByText("Create panel");
-    fireEvent.dragStart(await findTreeRow(t.name), {
-      dataTransfer: new DataTransfer(),
-    });
-    fireEvent.drop(getBySelector(document, ".console-mosaic--empty"), {
-      dataTransfer: new DataTransfer(),
-    });
+    await userEvent.dragAndDrop(
+      await findTreeRow(t.name),
+      getBySelector(document, ".console-mosaic--empty"),
+    );
     expect(await screen.findByText(probeText(t.key))).toBeTruthy();
     const tab = await resolveFocusedTab(store, client);
     expect(tab).toMatchObject({
