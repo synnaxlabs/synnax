@@ -348,6 +348,66 @@ var _ = Describe("Relayed frames of several clocks", func() {
 				)
 			})
 
+			It("Should relay the series of a key outside the writer in its place", func(
+				ctx SpecContext,
+			) {
+				w := open(ctx, "w", append(clockA, clockB...), 100)
+				fr := interleaved(10)
+				outside := clockC[1]
+				keys := append(channel.Keys{outside}, fr.KeysSlice()...)
+				series := append(
+					[]telem.Series{telem.NewSeriesV[int64](7)},
+					fr.SeriesSlice()...,
+				)
+				fr = frame.NewMulti(keys, series)
+				Expect(w.Write(fr)).To(BeTrue())
+				Expect(relayed(ctx).KeysSlice()).To(Equal(fr.KeysSlice()))
+			})
+
+			It("Should not relay a series that the written frame leaves out", func(
+				ctx SpecContext,
+			) {
+				w := open(ctx, "w", append(clockA, clockB...), 100)
+				fr := interleaved(10)
+				keys := append(channel.Keys{clockC[1]}, fr.KeysSlice()...)
+				series := append(
+					[]telem.Series{telem.NewSeriesV[int64](7)},
+					fr.SeriesSlice()...,
+				)
+				masked := frame.NewMulti(keys, series).
+					ExcludeKeys(channel.Keys{clockC[1]})
+				Expect(w.Write(masked)).To(BeTrue())
+				Expect(relayed(ctx).KeysSlice()).To(Equal(fr.KeysSlice()))
+			})
+
+			if pointerLog {
+				It("Should relay the samples past the stamps of a clock after the "+
+					"series of the other clocks", func(ctx SpecContext) {
+					Expect(db.Write(ctx, 10*telem.SecondTS, telem.UnaryFrame(
+						uint32(clockA[0]),
+						telem.NewSeriesSecondsTSV(10, 11),
+					))).To(Succeed())
+					Eventually(ctx, db.writes.Outlet()).Should(Receive())
+					w := open(ctx, "w", append(clockA[1:2], clockB...), 100)
+					fr := frame.NewMulti(
+						append(channel.Keys{clockA[1]}, clockB...),
+						[]telem.Series{
+							telem.NewSeriesV[int64](1, 2, 3),
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							telem.NewSeriesV[int64](4, 5, 6),
+							telem.NewSeriesV[int64](7, 8, 9),
+						},
+					)
+					Expect(w.Write(fr)).To(BeTrue())
+					out := relayed(ctx)
+					Expect(out.KeysSlice()).To(Equal([]channel.Key{
+						clockA[1], clockB[0], clockB[1], clockB[2], clockA[1],
+					}))
+					Expect(out.SeriesSlice()[0].Len()).To(Equal(int64(2)))
+					Expect(out.SeriesSlice()[4].Len()).To(Equal(int64(1)))
+				})
+			}
+
 			It("Should relay a write without a large clock that another session "+
 				"controls", func(ctx SpecContext) {
 				open(ctx, "holder", clockC, 200)
