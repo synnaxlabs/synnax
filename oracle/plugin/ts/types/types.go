@@ -625,10 +625,10 @@ func (p *Plugin) processOverriddenTypeDef(
 	)
 	// The override replaces the schema of every type in the chain, so the type applies
 	// all of their rules.
-	rules := validation.TypeRules(validation.TypeChain(
+	rules := validation.LangTypeRules(validation.TypeChain(
 		resolution.TypeRef{Name: td.QualifiedName},
 		data.Request.Resolutions,
-	))
+	), "ts")
 	if !validation.IsEmpty(rules) {
 		result := p.applyValidation(
 			zodType,
@@ -678,13 +678,16 @@ func (p *Plugin) typeDefZod(
 	} else {
 		zodType = p.typeDefBaseToZod(&base, data)
 	}
-	validateDomain, ok := td.Domains["validate"]
-	if !ok {
+	rules := validation.WithMatch(
+		validation.Parse(td.Domains["validate"]),
+		validation.Matches(td.Domains, "ts"),
+	)
+	if validation.IsEmpty(rules) {
 		return zodType
 	}
 	return p.applyValidation(
 		zodType,
-		validation.Parse(validateDomain),
+		rules,
 		nil,
 		base,
 		td.Name,
@@ -1251,11 +1254,15 @@ func isFieldUnchanged(parent, child resolution.Field) bool {
 	return sameBaseType(parent.Type, child.Type)
 }
 
-// sameRules reports whether two fields state the same @validate rules.
+// sameRules reports whether two fields state the same @validate and @ts validate
+// rules.
 func sameRules(a, b resolution.Field) bool {
 	return reflect.DeepEqual(
 		validation.Parse(a.Domains["validate"]),
 		validation.Parse(b.Domains["validate"]),
+	) && reflect.DeepEqual(
+		validation.Matches(a.Domains, "ts"),
+		validation.Matches(b.Domains, "ts"),
 	)
 }
 
@@ -1870,7 +1877,7 @@ func (p *Plugin) overrideSchema(
 	if isArrayTypeRef(field.Type) {
 		elemDefault = nil
 	}
-	rules := validation.FieldRules(field, table)
+	rules := validation.LangFieldRules(field, table, "ts")
 	if !validation.IsEmpty(rules) || elemDefault != nil {
 		result := p.applyValidation(
 			fd.ZodType,
@@ -1937,7 +1944,10 @@ func (p *Plugin) fieldSchema(
 		elemDefault = nil
 	}
 	rules := validation.Merge(
-		validation.Parse(field.Domains["validate"]),
+		validation.WithMatch(
+			validation.Parse(field.Domains["validate"]),
+			validation.Matches(field.Domains, "ts"),
+		),
 		handTypeRules(field.Type, table),
 	)
 	if validation.IsEmpty(rules) && elemDefault == nil {
@@ -2994,7 +3004,7 @@ func handTypeRules(ref resolution.TypeRef, table *resolution.Table) *validation.
 	if i < 0 {
 		return &validation.Rules{}
 	}
-	return validation.TypeRules(chain[i:])
+	return validation.LangTypeRules(chain[i:], "ts")
 }
 
 func (p *Plugin) applyValidation(
@@ -3283,8 +3293,9 @@ func applyStringRules(
 	return zodType
 }
 
-// regexLiteral renders pattern as a JavaScript regex literal, escaping each slash and
-// line terminator that would end it.
+// regexLiteral renders pattern as a JavaScript regex literal with the u flag, so it
+// matches code points as Go and Rust do. It escapes each slash and line terminator that
+// would end it, and writes each other character that does not print as \u{...}.
 func regexLiteral(pattern string) string {
 	var b strings.Builder
 	b.WriteByte('/')
@@ -3300,10 +3311,14 @@ func regexLiteral(pattern string) string {
 		case '\r':
 			b.WriteString(`\r`)
 		default:
-			b.WriteRune(r)
+			if strconv.IsPrint(r) {
+				b.WriteRune(r)
+			} else {
+				fmt.Fprintf(&b, `\u{%X}`, r)
+			}
 		}
 	}
-	b.WriteByte('/')
+	b.WriteString("/u")
 	return b.String()
 }
 

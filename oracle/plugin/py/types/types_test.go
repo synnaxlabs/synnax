@@ -542,6 +542,34 @@ var _ = Describe("Python Types Plugin", func() {
 			Expect(content).To(ContainSubstring(`pattern="^t"`))
 		})
 
+		It("Should check a Python pattern in place of the portable one", func() {
+			source := `
+				@py output "out"
+
+				Name = string { @py validate pattern "^\\p{L}+$" }
+
+				Device struct {
+					name string {
+						@py validate pattern "^[^\\p{Z}\u200C]+$"
+						@ts validate pattern "^ts$"
+					}
+					label Name
+					tag string { @ts validate pattern "^ts$" }
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`name: str = Field(pattern="^[^\\p{Z}\u200c]+$")`,
+			))
+			Expect(content).To(ContainSubstring(`pattern="^\\p{L}+$"`))
+			Expect(content).ToNot(ContainSubstring("^ts$"))
+		})
+
 		It("Should check the pattern of a field's type", func() {
 			source := `
 				@py output "out"
