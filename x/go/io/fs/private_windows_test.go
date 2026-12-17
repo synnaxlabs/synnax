@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unsafe"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -23,17 +24,45 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// readDACL returns whether the DACL of the file at path is protected, and its entries
-// in SDDL form.
-func readDACL(path string) (protected bool, sddl string) {
+const (
+	everyoneSID = "S-1-1-0"
+	systemSID   = "S-1-5-18"
+	adminsSID   = "S-1-5-32-544"
+)
+
+func processUserSID() string {
 	GinkgoHelper()
-	sd := MustSucceed(windows.GetNamedSecurityInfo(
+	return MustSucceed(
+		windows.GetCurrentProcessToken().GetTokenUser(),
+	).User.Sid.String()
+}
+
+// aces returns whether sd has a protected DACL, and the SID and flags of each of its
+// access-allowed entries.
+func aces(
+	sd *windows.SECURITY_DESCRIPTOR,
+) (protected bool, sids []string, flags []uint8) {
+	GinkgoHelper()
+	control, _ := MustSucceed2(sd.Control())
+	dacl, _ := MustSucceed2(sd.DACL())
+	for i := range uint32(dacl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		Expect(windows.GetAce(dacl, i, &ace)).To(Succeed())
+		Expect(ace.Header.AceType).To(BeEquivalentTo(windows.ACCESS_ALLOWED_ACE_TYPE))
+		sids = append(sids, (*windows.SID)(unsafe.Pointer(&ace.SidStart)).String())
+		flags = append(flags, ace.Header.AceFlags)
+	}
+	return control&windows.SE_DACL_PROTECTED != 0, sids, flags
+}
+
+func readDACL(path string) (protected bool, sids []string) {
+	GinkgoHelper()
+	protected, sids, _ = aces(MustSucceed(windows.GetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION,
-	))
-	control, _ := MustSucceed2(sd.Control())
-	return control&windows.SE_DACL_PROTECTED != 0, sd.String()
+	)))
+	return protected, sids
 }
 
 func setDACL(path, sddl string) {
@@ -51,26 +80,58 @@ func setDACL(path, sddl string) {
 	)).To(Succeed())
 }
 
+var _ = Describe("TrustedSIDs", func() {
+	It("Should return SYSTEM, Administrators, and the process user", func() {
+		Expect(xfs.TrustedSIDs()).To(ConsistOf(systemSID, adminsSID, processUserSID()))
+	})
+
+	It("Should add each extra SID once", func() {
+		everyone := MustSucceed(windows.StringToSid(everyoneSID))
+		system := MustSucceed(windows.StringToSid(systemSID))
+		Expect(xfs.TrustedSIDs(everyone, system, everyone)).To(
+			ConsistOf(systemSID, adminsSID, processUserSID(), everyoneSID),
+		)
+	})
+})
+
+var _ = Describe("ProtectedDescriptor", func() {
+	It("Should give full access to only the SIDs, with the entry flags", func() {
+		sd := MustSucceed(
+			xfs.ProtectedDescriptor([]string{systemSID, adminsSID}, "OICI"),
+		)
+		protected, sids, flags := aces(sd)
+		Expect(protected).To(BeTrue())
+		Expect(sids).To(Equal([]string{systemSID, adminsSID}))
+		inherit := uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
+		Expect(flags).To(HaveEach(inherit))
+	})
+})
+
+var _ = Describe("SecurityAttributes", func() {
+	It("Should hold the protected descriptor", func() {
+		sa := MustSucceed(xfs.SecurityAttributes([]string{systemSID}, ""))
+		Expect(sa.Length).To(BeEquivalentTo(unsafe.Sizeof(*sa)))
+		protected, sids, flags := aces(sa.SecurityDescriptor)
+		Expect(protected).To(BeTrue())
+		Expect(sids).To(Equal([]string{systemSID}))
+		Expect(flags).To(HaveEach(uint8(0)))
+	})
+})
+
 var _ = Describe("CreatePrivateDir", func() {
 	It("Should create a folder whose files only trusted accounts can open", func() {
 		parent := GinkgoT().TempDir()
 		setDACL(parent, "D:(A;OICI;FA;;;WD)")
 		dir := filepath.Join(parent, "logs")
 		Expect(xfs.CreatePrivateDir(dir)).To(Succeed())
-		trusted := MustSucceed(xfs.TrustedSIDs())
-		protected, sddl := readDACL(dir)
+		trusted := []string{systemSID, adminsSID, processUserSID()}
+		protected, sids := readDACL(dir)
 		Expect(protected).To(BeTrue())
-		Expect(sddl).ToNot(ContainSubstring(";WD)"))
-		for _, sid := range trusted {
-			Expect(sddl).To(ContainSubstring(sid))
-		}
+		Expect(sids).To(ConsistOf(trusted))
 		file := filepath.Join(dir, "synnax.log")
 		Expect(os.WriteFile(file, []byte("entry"), xfs.UserRW)).To(Succeed())
-		_, sddl = readDACL(file)
-		Expect(sddl).ToNot(ContainSubstring(";WD)"))
-		for _, sid := range trusted {
-			Expect(sddl).To(ContainSubstring(sid))
-		}
+		_, sids = readDACL(file)
+		Expect(sids).To(ConsistOf(trusted))
 	})
 
 	It("Should create a folder with a path of 248 characters or more", func() {
@@ -85,7 +146,7 @@ var _ = Describe("CreatePrivateDir", func() {
 		dir := GinkgoT().TempDir()
 		setDACL(dir, "D:(A;OICI;FA;;;WD)")
 		Expect(xfs.CreatePrivateDir(dir)).To(Succeed())
-		_, sddl := readDACL(dir)
-		Expect(sddl).To(ContainSubstring(";WD)"))
+		_, sids := readDACL(dir)
+		Expect(sids).To(ContainElement(everyoneSID))
 	})
 })

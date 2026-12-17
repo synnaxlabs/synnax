@@ -31,7 +31,9 @@ var _ = Describe("Configure", func() {
 		path := filepath.Join(dir, "synnax.log")
 		viper.Set(instrumentation.FlagLogFilePath, path)
 		instrumentation.Configure().L.Info("entry")
-		Expect(MustSucceed(os.ReadFile(path))).To(ContainSubstring(`"msg":"entry"`))
+		Expect(
+			MustSucceed(os.ReadFile(filepath.Clean(path))),
+		).To(ContainSubstring(`"msg":"entry"`))
 		Expect(MustSucceed(os.Stat(dir)).Mode().Perm()).To(Equal(xfs.UserRWX))
 		Expect(MustSucceed(os.Stat(path)).Mode().Perm()).To(Equal(xfs.UserRW))
 	})
