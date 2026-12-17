@@ -22,6 +22,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -34,11 +35,13 @@ import (
 
 var _ = Describe("Compaction on the pointer log", func() {
 	var (
-		fs     xfs.FS
-		clock  xtime.Clock
-		gc     cesium.GCConfig
-		db     *cesium.DB
-		stop   func()
+		fs    xfs.FS
+		clock xtime.Clock
+		gc    cesium.GCConfig
+		db    *cesium.DB
+		stop  func()
+		// ended matches the error of the end of the run, and of the close after it.
+		ended  types.GomegaMatcher
 		errsMu sync.Mutex
 		errs   []error
 		idx    cesium.ChannelKey
@@ -63,12 +66,17 @@ var _ = Describe("Compaction on the pointer log", func() {
 				errs = append(errs, err)
 			}),
 		))
-		stop = StartRun(db.Run)
+		run := GoRun(GinkgoT().Context(), db.Run)
+		stop = sync.OnceFunc(func() {
+			GinkgoHelper()
+			Expect(run()).To(ended)
+		})
+		DeferCleanup(stop)
 	}
 	closeDB := func(ctx context.Context) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close(ctx)).To(Succeed())
+		Expect(db.Close(ctx)).To(ended)
 	}
 	reported := func() []error {
 		errsMu.Lock()
@@ -77,6 +85,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 	}
 	BeforeEach(func() {
 		fs, clock, gc, errs, fake = xfs.NewMem(), xtime.Real, cesium.GCConfig{}, nil, nil
+		ended = Succeed()
 	})
 	JustBeforeEach(func(ctx SpecContext) {
 		open(ctx)
@@ -609,7 +618,9 @@ var _ = Describe("Compaction on the pointer log", func() {
 						return len(files(data))
 					}, 50*time.Millisecond).Should(Equal(3))
 					faults.logSyncs.Store(false)
+					ended = MatchError(cesium.ErrLogSyncFailed)
 					closeDB(ctx)
+					ended = Succeed()
 					open(ctx)
 					Eventually(done).Should(BeTrue())
 					Expect(values(ctx)).To(Equal(append(count(n)[n/3:], -1)))
