@@ -63,6 +63,11 @@ var _ = Describe("Rewrite", func() {
 				{Key: 6, Segment: segments(s.Channel(6))[0], Reclaimable: true},
 			}))
 		})
+
+		It("Should leave out a segment whose key has a delete intent", func() {
+			Expect(a.durable([]log.Record{&log.Intent{Key: 6}})).To(Succeed())
+			Expect(s.Candidates()).To(BeEmpty())
+		})
 	})
 
 	Describe("NewID", func() {

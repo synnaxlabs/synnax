@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -123,7 +124,7 @@ func openCompactBench(b *testing.B, gc cesium.GCConfig) *compactBench {
 	}
 	stop := testutil.GoRun(b.Context(), c.db.Run)
 	b.Cleanup(func() {
-		if err := errors.Join(stop(), c.db.Close()); err != nil {
+		if err := errors.Join(stop(), c.db.Close(context.Background())); err != nil {
 			b.Error(err)
 		}
 	})
@@ -157,7 +158,7 @@ func (c *compactBench) write(start telem.TimeStamp, stamps, data telem.Series) {
 	if _, _, err = w.Commit(c.b.Context(), nil); err != nil {
 		c.b.Fatal(err)
 	}
-	if err = w.Close(); err != nil {
+	if err = w.Close(c.b.Context()); err != nil {
 		c.b.Fatal(err)
 	}
 }
@@ -304,7 +305,7 @@ func benchmarkCompactLatency(b *testing.B, shape latencyShape, rate telem.Size) 
 	b.StopTimer()
 	// The context of b ends before its cleanups, and with it the log that a close
 	// needs.
-	if err := l.w.Close(); err != nil {
+	if err := l.w.Close(b.Context()); err != nil {
 		b.Fatal(err)
 	}
 	reportLatency(b, slices.Concat(windows...))

@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -85,7 +86,7 @@ func openClockRun(
 
 func (r *clockRun) close() {
 	r.b.Helper()
-	if err := errors.Join(r.stop(), r.db.Close()); err != nil {
+	if err := errors.Join(r.stop(), r.db.Close(context.Background())); err != nil {
 		r.b.Fatal(err)
 	}
 }
@@ -158,7 +159,7 @@ func writeClock(
 		}
 		writeAndCommit(b, w, telem.MultiFrame(keys, series))
 	}
-	if err = w.Close(); err != nil {
+	if err = w.Close(b.Context()); err != nil {
 		b.Fatal(err)
 	}
 }
@@ -267,7 +268,7 @@ func readClockCases(
 		r := rand.New(rand.NewPCG(1, 2))
 		b.ReportAllocs()
 		for b.Loop() {
-			if !iter.SeekGE(stamps[r.IntN(len(stamps))]) {
+			if !iter.SeekGE(b.Context(), stamps[r.IntN(len(stamps))]) {
 				b.Fatal("seek found no sample")
 			}
 		}
@@ -348,7 +349,7 @@ func benchmarkEncodeLatency(b *testing.B, shape latencyShape, encode bool) {
 		b.StartTimer()
 	}
 	b.StopTimer()
-	if err := l.w.Close(); err != nil {
+	if err := l.w.Close(b.Context()); err != nil {
 		b.Fatal(err)
 	}
 	reportLatency(b, slices.Concat(windows...))

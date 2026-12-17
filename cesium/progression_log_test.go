@@ -40,7 +40,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -57,7 +57,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 	reopen := func(ctx context.Context) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 	}
 	reported := func() []error {
@@ -116,7 +116,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		last := stamps[len(stamps)-1] + (1<<22)*telem.SecondTS
 		w = MustSucceed(db.OpenWriter(
 			ctx,
@@ -130,7 +130,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 			},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// read returns the stamps of the clock and the values of data in tr, with the
 	// alignment of each series of data.

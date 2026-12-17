@@ -205,7 +205,7 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	case errors.Is(err, state.ErrStale) && r == nil:
 		return nil
 	case errors.Is(err, state.ErrStale):
-		return c.remove(cand.Key, id)
+		return errors.Mark(c.remove(cand.Key, id), ErrCleanFailed)
 	default:
 		return errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
 	}

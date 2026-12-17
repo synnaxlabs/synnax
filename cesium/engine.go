@@ -364,8 +364,7 @@ func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 // that may make a candidate. A refusal fails the state, whose later calls return the
 // error, so the hook only hands it to the error handler. Once the stop of run starts,
 // the state stops before the log and run returns its error, so the hooks of the log
-// hand
-// no error of the state to the error handler.
+// hand no error of the state to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil &&
 		!e.appends.closingStarted() {
@@ -520,12 +519,11 @@ func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 // of askDelete.
 //
 // The stop waits for the compactor to drop its rewrite, and for the writer syncs,
-// writer
-// closes, and range deletes in progress, then stops the state, so no Seal reaches the
-// log after it stops, then the log, so that its queued entries and its mark reach the
-// file, then the checkpointer. It then stops cover from removing files, and waits for
-// the unlinks in flight, so no file goes after run returns. The next Open removes the
-// files that a read still held.
+// writer closes, and range deletes in progress, then stops the state, so no Seal
+// reaches the log after it stops, then the log, so that its queued entries and its mark
+// reach the file, then the checkpointer. It then stops cover from removing files, and
+// waits for the unlinks in flight, so no file goes after run returns. The next Open
+// removes the files that a read still held.
 func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) error {
 	g, ctx := errgroup.WithContext(ctx)
 	var stateErr, logErr error
