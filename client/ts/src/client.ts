@@ -692,6 +692,7 @@ export default class Synnax extends framer.Client {
     });
     this.forPluto = inspector.createTools({
       cache,
+      cacheEnabled: parsedParams.cache,
       closing: this.closing.signal,
       bind: (key, changed) => this.channels[binding.selection](key, changed),
       resources: this.resources[binding.resources],

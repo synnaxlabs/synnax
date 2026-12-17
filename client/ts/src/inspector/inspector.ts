@@ -40,6 +40,7 @@ export interface Tools {
 
 export interface Config {
   cache: query.Cache;
+  cacheEnabled: boolean;
   closing: AbortSignal;
   bind: (
     key: channel.Key,
@@ -61,7 +62,7 @@ export interface Config {
 }
 
 const open = (
-  { cache, closing, bind, resources, calculation, output }: Config,
+  { cache, cacheEnabled, closing, bind, resources, calculation, output }: Config,
   key: channel.Key,
   onChange: () => void,
 ): Handle => {
@@ -174,6 +175,8 @@ const open = (
       opening = cache.epoch === 0;
       await cache.ensureStreaming();
       if (active()) opening = false;
+      if (!cacheEnabled)
+        throw new Error("Enable the client cache to inspect channel uses.");
       if (!valid()) return;
       const result = await read(valid, target);
       if (!valid() || result == null) return;
