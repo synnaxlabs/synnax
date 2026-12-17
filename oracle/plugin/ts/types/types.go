@@ -3050,7 +3050,9 @@ func (p *Plugin) applyValidation(
 	if !isNumber && tsTypeOverride != "number" &&
 		!resolution.IsPrimitive(effectiveType) &&
 		resolution.IsNumberPrimitive(resolution.PrimitiveBase(typeRef, table)) {
-		zodType = applyBoundChecks(zodType, rules, fieldName)
+		instance := tsTypeOverride == "" && (telem.IsTimeSpan(typeRef, table, "ts") ||
+			telem.IsTimeStamp(typeRef, table, "ts") || telem.IsRate(typeRef, table, "ts"))
+		zodType = applyBoundChecks(zodType, rules, fieldName, instance)
 	}
 	isPrefault := false
 	if defaultVal != nil {
@@ -3411,11 +3413,14 @@ func numberBoundCall(
 	return fmt.Sprintf("%s.%s(%s)", zodType, method, literal.Float(n.Float))
 }
 
-// applyBoundChecks appends the numeric rules of rules as zod checks.
+// applyBoundChecks appends the numeric rules of rules as zod checks. instance is true
+// when the schema outputs a telem class instance, such as a TimeSpan, which z.gt and
+// its kin cannot type, so its bounds compare its value.
 func applyBoundChecks(
 	zodType string,
 	rules *validation.Rules,
 	fieldName string,
+	instance bool,
 ) string {
 	// A TimeSpan schema outputs a TimeSpan, which is never the number 0, so the check
 	// compares its value.
@@ -3426,18 +3431,12 @@ func applyBoundChecks(
 			casing.Label(fieldName)+" is required",
 		)
 	}
-	var checks []string
-	if rules.Min != nil {
-		checks = append(checks, "z.gte("+boundLiteral(*rules.Min)+")")
-	}
-	if rules.GT != nil {
-		checks = append(checks, "z.gt("+boundLiteral(*rules.GT)+")")
-	}
-	if rules.Max != nil {
-		checks = append(checks, "z.lte("+boundLiteral(*rules.Max)+")")
-	}
-	if len(checks) > 0 {
-		zodType = fmt.Sprintf("%s.check(%s)", zodType, strings.Join(checks, ", "))
+	if instance {
+		zodType = instanceBound(zodType, rules.Min, ">=", "at least")
+		zodType = instanceBound(zodType, rules.GT, ">", "greater than")
+		zodType = instanceBound(zodType, rules.Max, "<=", "at most")
+	} else {
+		zodType = numberChecks(zodType, rules)
 	}
 	// A TimeSpan schema outputs a TimeSpan, which z.multipleOf cannot divide, so the
 	// step divides its bigint nanoseconds. A fractional number fails before BigInt,
@@ -3452,6 +3451,41 @@ func applyBoundChecks(
 		)
 	}
 	return zodType
+}
+
+// numberChecks appends the min, gt, and max rules of rules as one zod check call, or
+// returns zodType when it has none of them.
+func numberChecks(zodType string, rules *validation.Rules) string {
+	var checks []string
+	if rules.Min != nil {
+		checks = append(checks, "z.gte("+boundLiteral(*rules.Min)+")")
+	}
+	if rules.GT != nil {
+		checks = append(checks, "z.gt("+boundLiteral(*rules.GT)+")")
+	}
+	if rules.Max != nil {
+		checks = append(checks, "z.lte("+boundLiteral(*rules.Max)+")")
+	}
+	if len(checks) == 0 {
+		return zodType
+	}
+	return fmt.Sprintf("%s.check(%s)", zodType, strings.Join(checks, ", "))
+}
+
+// instanceBound appends a refine that compares the value of a telem class instance
+// with bound using op, or returns zodType when bound is nil.
+func instanceBound(zodType string, bound *validation.Number, op, words string) string {
+	if bound == nil {
+		return zodType
+	}
+	lit := boundLiteral(*bound)
+	return fmt.Sprintf(
+		"%s.refine((v) => v.valueOf() %s %s, %q)",
+		zodType,
+		op,
+		lit,
+		"must be "+words+" "+lit,
+	)
 }
 
 // applyDefault appends the default of defaultVal to zodType. It reports whether the
