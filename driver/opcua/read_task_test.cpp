@@ -883,6 +883,32 @@ TEST_F(TestReadTask, testContinuesAfterLastStoredTime) {
     EXPECT_EQ(last, stamp + x::telem::SECOND);
 }
 
+/// @brief it should take a time before that of an earlier run when the Core holds no
+/// later one, as after a user corrects the device clock and deletes its samples.
+TEST_F(TestReadTask, testForgetsTimeThatCoreDoesNotHoldOnRestart) {
+    const auto correct = UA_DateTime_fromUnixTime(1700000000);
+    ASSERT_NO_FATAL_FAILURE(
+        this->start_time_server({correct + 3600 * UA_DATETIME_SEC})
+    );
+    const auto source = this->create_source(
+        this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble")
+    );
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    ASSERT_NIL(source->read(breaker, fr).error);
+    ASSERT_EQ(samples<double>(fr, this->double_channel.key).size(), 1);
+    ASSERT_NIL(source->stop());
+    this->set_times({correct});
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    ASSERT_NIL(source->read(breaker, fr).error);
+    EXPECT_EQ(
+        samples<x::telem::Timestamp>(fr, this->index_channel.key),
+        std::vector{x::telem::Timestamp(1'700'000'000 * x::telem::SECOND.nanoseconds())}
+    );
+    ASSERT_NIL(source->stop());
+}
+
 /// @brief it should wait for a Core that is down before it reads a time from the
 /// server, unless the task stores nothing.
 TEST_F(TestReadTask, testWaitsForCoreToLoadLastTimes) {
