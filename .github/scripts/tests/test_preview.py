@@ -266,9 +266,8 @@ class TestUp:
 
     def test_should_skip_a_deploy_older_than_a_down(self, host: Host) -> None:
         host.ready()
-        assert host.run("down", "12").returncode == 0
-        at = str(int(time.time()) - 60)
-        result = host.run("up", "12", "image", "sample", "none", at)
+        assert host.run("down", "12", "200").returncode == 0
+        result = host.run("up", "12", "image", "sample", "none", "100")
         assert result.returncode != 0
         assert "removed" in result.stderr
 
@@ -568,6 +567,26 @@ class TestWorkflowSwitch:
         command = self.command(deploy, tmp_path, "true")
         assert command.endswith("-1-devices")
         assert re.fullmatch(allowed_pattern(), command), command
+
+    def test_should_send_a_down_command_the_document_admits(
+        self, jobs: dict[str, Any], tmp_path: Path
+    ) -> None:
+        sender = tmp_path / ".github" / "scripts" / "run_preview_command.sh"
+        sender.parent.mkdir(parents=True)
+        sender.write_text('#!/usr/bin/env bash\nprintf "%s" "$COMMAND"\n')
+        sender.chmod(0o755)
+        step = self.step(jobs["teardown"], "preview down")
+        env = {**os.environ, "PR": "12", "CLOSED_AT": "2026-12-17T22:00:00Z"}
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", step["run"]],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert result.stdout == "/usr/local/bin/preview down 12 1797544800"
+        assert re.fullmatch(allowed_pattern(), result.stdout)
 
     def test_should_admit_no_other_argument_after_up(self) -> None:
         image = f"{REGISTRY}:pr-12-{'a' * 40}-1-1"
@@ -967,6 +986,17 @@ class TestDown:
         ]
         assert not host.site(12).exists()
         assert not host.mark(12).exists()
+
+    def test_should_keep_a_preview_deployed_after_the_close(self, host: Host) -> None:
+        host.ready()
+        assert host.run("up", "12", "image", "sample", "none", "300").returncode == 0
+        host.site(12).write_text("route")
+        assert host.run("down", "12", "200").returncode == 0
+        assert host.site(12).exists()
+
+    def test_should_reject_an_invalid_close_time(self, host: Host) -> None:
+        assert host.run("down", "12", "soon").returncode != 0
+        assert host.docker() == []
 
 
 class TestSweep:

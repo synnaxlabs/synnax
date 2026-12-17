@@ -15,8 +15,8 @@
 #                             Starts or replaces the Core for a pull request, runs
 #                             the sample image against it, and marks it as mark does.
 #                             It fails and changes nothing when <time> is more than
-#                             25 minutes old, or older than the last up or down of
-#                             the pull request.
+#                             25 minutes old, or older than the last up or the
+#                             <time> of the last down of the pull request.
 #                             At the cap, it first removes a preview: ones not marked
 #                             human before ones marked human, and within each, the
 #                             one deployed or viewed longest ago. With a devices
@@ -33,7 +33,10 @@
 #                             recreates it without its access log mount, and applies
 #                             the CPU limit to the running previews. Memory limits
 #                             apply from the next deploy.
-#   preview down <pr>         Removes the Core for a pull request.
+#   preview down <pr> [<time>]
+#                             Removes the Core for a pull request, closed at <time>
+#                             (Unix seconds, default now). It does nothing when an up
+#                             after <time> deployed it again.
 #   preview sweep             Removes every Core marked none and not deployed or
 #                             viewed for the TTL, and renews the certificate when due.
 #   preview notices           Prints the notices of removed previews, one per line:
@@ -362,8 +365,8 @@ prune_sims() {
 # command later, when a newer run may have deployed, so the late deploy does nothing.
 STALE_SECONDS=${PREVIEW_STALE_SECONDS:-1500}
 
-# Holds the <time> of the newest up for a pull request, or the time of its down. An
-# eviction keeps it, so a late up cannot bring back an older image or a closed preview.
+# Holds the <time> of the newest up or down for a pull request. An eviction keeps it, so
+# a late up cannot bring back an older image or a closed preview.
 deployed_file() { echo "$PREVIEW_SITES/pr-$1.deployed"; }
 
 up() {
@@ -462,9 +465,16 @@ remove() {
 }
 
 down() {
+    local at=${2:-$(date +%s)}
     check_pr "$1"
+    if [[ ! $at =~ ^[0-9]+$ ]]; then
+        echo "invalid close time: $at" >&2
+        exit 1
+    fi
+    # The pull request reopened and a newer run deployed it.
+    if ((at < $(cat "$(deployed_file "$1")" 2> /dev/null || echo 0))); then return; fi
     remove "$1"
-    date +%s > "$(deployed_file "$1")"
+    echo "$at" > "$(deployed_file "$1")"
     prune_sims
     prune_images
 }
@@ -538,7 +548,7 @@ case "${1:-}" in
     up) up "$2" "$3" "${4:-}" "${5:-}" "${6:-}" "${7:-}" ;;
     mark) mark "$2" "${3:-}" "${4:-}" ;;
     upgrade) upgrade ;;
-    down) down "$2" ;;
+    down) down "$2" "${3:-}" ;;
     sweep) sweep ;;
     notices) notices ;;
     ack) ack "${@:2}" ;;
