@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_
+from synnax.ethercat.master.actions_gen import Action
 from synnax.ethercat.master.types_gen import (
     Cursor,
     Key,
@@ -23,7 +24,7 @@ from synnax.ethercat.master.types_gen import (
     Where,
 )
 from synnax.group import member as group_member
-from synnax.util import DeleteRequest, request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_ethercat_master_set"
@@ -39,7 +40,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Creates, retrieves, and deletes EtherCAT masters in a Core."""
+    """Creates, retrieves, edits, and deletes EtherCAT masters in a Core."""
 
     _client: UnaryClient
 
@@ -148,6 +149,20 @@ class Client:
         )
         res = self._client.send("/ethercat/master/retrieve", req, RetrieveResponse)
         return sole("EtherCAT master", req, res.masters) if single else res.masters
+
+    def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
+        """Applies actions to an EtherCAT master, in order, in one transaction. Each
+        action edits only its path, so fields that no action names keep their stored
+        values.
+
+        :param key: The key of the master.
+        :param actions: The actions to apply, such as ``ethercat.master.set``. Paths
+            take the snake_case form that the Core stores.
+        :raises NotFoundError: If no master has the key.
+        :raises ValidationError: If an action fails, or the result is invalid.
+        """
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
+        self._client.send("/ethercat/master/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes EtherCAT masters. The slaves on their buses are deleted with them.

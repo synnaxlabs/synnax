@@ -24,12 +24,12 @@ import time
 
 hold := 5s
 
-sequence fire {
+sequence fire() {
     time.wait(duration=hold) => next
     1 -> ign_cmd
 }
 
-true => fire
+true => fire()
 ```
 
 A literal of 0 or less gives `invalid argument value: period must be positive, got 0s`,
@@ -226,13 +226,13 @@ The time to wait.
 ```arc channels="ign_cmd, press_vlv_cmd" bodies="fire"
 import time
 
-sequence fire {
+sequence fire() {
     1 -> ign_cmd
     time.wait(duration=2s) => next
     1 -> press_vlv_cmd
 }
 
-true => fire
+true => fire()
 ```
 
 The timers follow the same rules on the Core and on a Driver. They never fire early. How

@@ -393,3 +393,23 @@ describe("Sketch", () => {
     });
   });
 });
+
+describe("Sketch.clearance", () => {
+  it("should leave a wall between adjacent pipes, ignoring empty ports", () => {
+    const ports: Sketch.Handle[] = [
+      ["1", "right", [0, 0]],
+      ["2", "right", [0, 40]],
+    ];
+    expect(Sketch.clearance(ports, [20, 20], 0.5)).toBe(21.5 / 40);
+    expect(Sketch.clearance(ports, [20, undefined], 0.5)).toBe(0.5);
+  });
+
+  it("should keep both perpendicular mouths clear around a corner", () => {
+    const ports: Sketch.Handle[] = [
+      ["1", "left", [-19, 0]],
+      ["2", "top", [-8, -18]],
+    ];
+    expect(Sketch.clearance(ports, [20, 20], 0.5)).toBe(11.5 / 18);
+    expect(Sketch.clearance(ports, [6, 10], 0.5)).toBe(0.5);
+  });
+});

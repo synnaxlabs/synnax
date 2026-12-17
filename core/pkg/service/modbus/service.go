@@ -116,6 +116,9 @@ var (
 	}
 )
 
+// ScanTaskType is the type of the task that tests and watches Modbus servers.
+const ScanTaskType = "modbus_scan"
+
 // danglingServers clears each config reference to a server that did not move into the
 // server table, such as a dropped device.
 const danglingServers = "v63_modbus_config_dangling_servers"
@@ -220,7 +223,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            "modbus_scan",
+			Type:            ScanTaskType,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,

@@ -174,8 +174,22 @@ class Client:
         :param key: The key of the symbol to rename.
         :param name: The new name for the symbol.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a symbol, in order, in one transaction.
+
+        :param key: The key of the symbol.
+        :param actions: The actions to apply, such as ``schematic.symbol.set``.
+        :raises NotFoundError: If no symbol has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/schematic/symbol/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:

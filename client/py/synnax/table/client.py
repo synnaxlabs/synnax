@@ -37,7 +37,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, renaming, and deleting tables in a Core."""
+    """Client for creating, retrieving, editing, and deleting tables in a Core."""
 
     _client: UnaryClient
 
@@ -170,8 +170,23 @@ class Client:
         :param key: The key of the table to rename.
         :param name: The new name for the table.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a table, in order, in one transaction.
+
+        :param key: The key of the table.
+        :param actions: The actions to apply, such as ``table.add_row`` and
+            ``table.set_cell``.
+        :raises NotFoundError: If no table has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/table/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:

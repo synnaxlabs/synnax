@@ -29,6 +29,7 @@ from synnax.rack.types_gen import (
 )
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
+from x.lists import normalize
 
 
 class _CreateRequest(BaseModel):
@@ -101,8 +102,22 @@ class Client:
         :param name: The new name for the rack.
         :raises NotFoundError: If no rack has the given key.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a rack, in order, in one transaction.
+
+        :param key: The key of the rack.
+        :param actions: The actions to apply, such as ``rack.set``.
+        :raises NotFoundError: If no rack has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/rack/dispatch", req, Empty)
         self._embedded_racks = {
             k: r for k, r in self._embedded_racks.items() if r.key != key

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from freighter import Empty, UnaryClient
 from synnax import group as group_
 from synnax.group import member as group_member
+from synnax.ni.device import actions_gen
 from synnax.ni.device.actions_gen import Action
 from synnax.ni.device.types_gen import (
     Cursor,
@@ -164,6 +165,17 @@ class Client:
         """
         req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/ni/device/dispatch", req, Empty)
+
+    def rename(self, key: Key, name: str) -> None:
+        """Renames an NI device.
+
+        :param key: The key of the device.
+        :param name: The new name of the device.
+        :raises NotFoundError: If no device has the key.
+        :raises ValidationError: If the name is empty.
+        """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes NI devices.
