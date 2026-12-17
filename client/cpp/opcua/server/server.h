@@ -13,8 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/opcua/server/actions.gen.h"
 #include "client/cpp/opcua/server/json.gen.h"
 #include "client/cpp/opcua/server/types.gen.h"
@@ -24,8 +22,22 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/opcua/server/pb/opcua_server.pb.h"
-#include "core/pkg/transport/grpc/opcua/server/server.pb.h"
+namespace api::opcua_server::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::opcua_server {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+class DispatchResponse;
+}
 
 namespace synnax::opcua::server {
 /// @brief the transport that creates OPC UA servers.
