@@ -28,7 +28,13 @@ from freighter import (
 from synnax import resource
 from synnax.auth import apikey, password, session
 from synnax.auth.types_gen import APIKeyProof, PasswordProof, Proof, Session
-from synnax.exceptions import AuthError, ExpiredToken, InvalidToken, SessionEnded
+from synnax.exceptions import (
+    AuthError,
+    Busy,
+    ExpiredToken,
+    InvalidToken,
+    SessionEnded,
+)
 from synnax.user.types_gen import User
 
 _API_KEY_PREFIX = "syk_"
@@ -145,8 +151,11 @@ class Client:
         """Opens a session with the proof, or else with the first unanswered password
         that the Core accepts, which then changes places with the proof's.
         """
+        # A busy Core checked no password, so the next login tries them all again.
         try:
             return self._prove(self.proof)
+        except Busy:
+            raise
         except AuthError:
             if not isinstance(self.proof, PasswordProof):
                 raise
@@ -154,6 +163,8 @@ class Client:
                 proof = self.proof.model_copy(update={"password": password})
                 try:
                     res = self._prove(proof)
+                except Busy:
+                    raise
                 except AuthError:
                     continue
                 # A change that the Core still applies can end this session later, so

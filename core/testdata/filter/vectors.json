@@ -1197,8 +1197,7 @@
         "is_index": false,
         "index": 1048578,
         "virtual": false,
-        "builtin": false,
-        "expression": ""
+        "builtin": false
       },
       "b": {
         "key": 1048578,
@@ -1208,8 +1207,7 @@
         "is_index": true,
         "index": 1048578,
         "virtual": false,
-        "builtin": false,
-        "expression": ""
+        "builtin": false
       },
       "c": {
         "key": 1048579,
@@ -1220,7 +1218,6 @@
         "index": 0,
         "virtual": true,
         "builtin": false,
-        "expression": "return pressure_1 * 2",
         "calculated": true
       },
       "d": {
@@ -1231,8 +1228,7 @@
         "is_index": false,
         "index": 0,
         "virtual": true,
-        "builtin": false,
-        "expression": ""
+        "builtin": false
       },
       "e": {
         "key": 2097153,
@@ -1242,8 +1238,7 @@
         "is_index": false,
         "index": 2097154,
         "virtual": false,
-        "builtin": true,
-        "expression": ""
+        "builtin": true
       }
     },
     "cases": [
@@ -1373,18 +1368,62 @@
         "expected": ["e"]
       },
       {
-        "name": "virtual leaves out calculated channels",
+        "name": "virtual keeps calculated channels",
         "where": {
           "virtual": true
         },
-        "expected": ["d"]
+        "expected": ["c", "d"]
       },
       {
-        "name": "not virtual keeps calculated channels",
+        "name": "not virtual leaves out calculated channels",
         "where": {
           "virtual": false
         },
+        "expected": ["a", "b", "e"]
+      },
+      {
+        "name": "calculated keeps only the outputs of calculations",
+        "where": {
+          "calculated": true
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "not calculated keeps every other channel",
+        "where": {
+          "calculated": false
+        },
+        "expected": ["a", "b", "d", "e"]
+      },
+      {
+        "name": "or of not virtual and calculated keeps the channels with data",
+        "where": {
+          "or": [
+            {
+              "virtual": false
+            },
+            {
+              "calculated": true
+            }
+          ]
+        },
         "expected": ["a", "b", "c", "e"]
+      },
+      {
+        "name": "virtual and not calculated keeps the plain virtual channels",
+        "where": {
+          "and": [
+            {
+              "virtual": true
+            },
+            {
+              "not": {
+                "calculated": true
+              }
+            }
+          ]
+        },
+        "expected": ["d"]
       },
       {
         "name": "and of data_type and virtual",
@@ -1400,7 +1439,7 @@
             }
           ]
         },
-        "expected": ["a", "c"]
+        "expected": ["a"]
       },
       {
         "name": "or of name and builtin",

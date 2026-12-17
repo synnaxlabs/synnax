@@ -18,7 +18,13 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type NumericTimeRange, type text, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type NumericTimeRange,
+  type text,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/css";
@@ -48,16 +54,11 @@ const resolutionFor = (span: TimeSpan): TimeSpan => {
  * The resolution for the labels of `range`. An open range is measured to `now`, and
  * never reads finer than the second its elapsed clock ticks by.
  */
-const rangeResolution = (
-  { start, end }: NumericTimeRange,
-  now: TimeStamp,
-): TimeSpan => {
-  const open = end >= UNSET;
-  const far = open ? now.nanoseconds : end;
-  const near = start < UNSET ? start : far;
-  const resolution = resolutionFor(
-    new TimeSpan(BigInt(Math.abs(Math.trunc(far - near)))),
-  );
+const rangeResolution = ({ start, end }: TimeRange, now: TimeStamp): TimeSpan => {
+  const open = end.equals(TimeStamp.MAX);
+  const far = open ? now : end;
+  const near = start.equals(TimeStamp.MAX) ? far : start;
+  const resolution = resolutionFor(far.span(near));
   return open && resolution.lessThan(TimeSpan.SECOND) ? TimeSpan.SECOND : resolution;
 };
 
@@ -90,11 +91,14 @@ const StageMenu = ({
 }: Input.Control<NumericTimeRange>): ReactElement => {
   const [hovered, setHovered] = useState<ranger.Stage | null>(null);
   const [openedAt] = useState(() => TimeStamp.now());
+  const range = new TimeRange(value);
   return (
     <>
       <Flex.Box y gap="tiny" className={CSS.BE("stage-button", "items")}>
-        <Menu.Menu onChange={(to) => onChange(moveToStage(value, to as ranger.Stage))}>
-          {TRANSITIONS[getStage(value, openedAt)].map(({ to, name }) => {
+        <Menu.Menu
+          onChange={(to) => onChange(moveToStage(range, to as ranger.Stage).numeric)}
+        >
+          {TRANSITIONS[getStage(range, openedAt)].map(({ to, name }) => {
             const ToIcon = STAGE_ICONS[to];
             return (
               <Menu.Item
@@ -115,8 +119,8 @@ const StageMenu = ({
       <Input.Effect className={CSS.BE("stage-button", "effect")}>
         {hovered == null ? null : (
           <TimelineEffect
-            changes={describeChanges(value, moveToStage(value, hovered, openedAt))}
-            resolution={rangeResolution(value, openedAt)}
+            changes={describeChanges(range, moveToStage(range, hovered, openedAt))}
+            resolution={rangeResolution(range, openedAt)}
           />
         )}
       </Input.Effect>
@@ -221,29 +225,27 @@ export const Timeline = ({
   preview,
   className,
 }: TimelineProps): ReactElement => {
-  const now = useClock(value);
+  const range = new TimeRange(value);
+  const now = useClock(range);
   const { start, end } = value;
-  const stage = getStage(value, now);
+  const stage = getStage(range, now);
   const scheduled = start < UNSET;
   const ended = end < UNSET;
-  const resolution = rangeResolution(value, now);
+  const resolution = rangeResolution(range, now);
 
-  const handleStart = (next: number): void => onChange(moveStart(value, next));
-  const handleEnd = (next: number): void => onChange(moveEnd(value, next));
+  const handleStart = (next: number): void => onChange(moveStart(range, next).numeric);
+  const handleEnd = (next: number): void => onChange(moveEnd(range, next).numeric);
   const handleSpan = (span: number): void => onChange({ start, end: start + span });
 
-  const effectOf = (
-    next: NumericTimeRange,
-    editing: Input.Bound,
-  ): ReactElement | null => {
-    const changes = describeChanges(value, next, editing);
+  const effectOf = (next: TimeRange, editing: Input.Bound): ReactElement | null => {
+    const changes = describeChanges(range, next, editing);
     if (changes.length === 0) return null;
     return <TimelineEffect changes={changes} resolution={resolution} />;
   };
   const startEffect = ({ candidate }: { candidate: number }): ReactElement | null =>
-    effectOf(moveStart(value, candidate), "start");
+    effectOf(moveStart(range, candidate), "start");
   const endEffect = ({ candidate }: { candidate: number }): ReactElement | null =>
-    effectOf(moveEnd(value, candidate), "end");
+    effectOf(moveEnd(range, candidate), "end");
 
   const startAnchors = { end: ended ? end : undefined, parent };
   const endAnchors = { start, parent };

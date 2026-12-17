@@ -21,6 +21,7 @@ import freighter
 import synnax as sy
 from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
+from synnax.auth.apikey.client import _MethodsResponse
 from synnax.auth.client import (
     _APIKeyRotateResponse,
     _SessionCreateRequest,
@@ -120,6 +121,7 @@ class TestAuthRetry:
             ("sy.auth.expired_token", sy.ExpiredToken),
             ("sy.auth.access_denied", sy.AccessDenied),
             ("sy.auth.session_ended", sy.SessionEnded),
+            ("sy.auth.busy", sy.Busy),
             ("sy.auth.repeated-username", sy.AuthError),
         ],
     )
@@ -181,6 +183,31 @@ class TestAuthRetry:
         assert mock_client.send("", Empty(), Empty) == Empty()
         assert auth.token == "def"
         assert len(login.requests) == 2
+
+    def test_busy_core_keeps_proof(self) -> None:
+        """Should raise Busy without trying other passwords, and send the same proof
+        on the next login.
+        """
+        session = sy.auth.Session(
+            key=uuid4(),
+            subject=sy.resource.ID(key=str(uuid4()), type="user"),
+            credential=uuid4(),
+            last_active=sy.Timestamp(0),
+        )
+        login = MockUnaryClient(
+            responses=[_SessionCreateResponse(token="abc", session=session)],
+            response_errors=[sy.Busy("too many password checks"), None],
+        )
+        proof = sy.auth.PasswordProof(username="synnax", password="seldon")
+        auth = sy.auth.Client(transport=login, proof=proof)
+        auth._on_unanswered("other", None)
+        with pytest.raises(sy.Busy):
+            auth.authenticate()
+        assert not auth.authenticated
+        auth.authenticate()
+        assert auth.token == "abc"
+        logins = [r for r in login.requests if isinstance(r, _SessionCreateRequest)]
+        assert [r.proof for r in logins] == [proof, proof]
 
 
 def _rejecting_auth(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
@@ -599,6 +626,16 @@ class TestAPIKeys:
             )
         fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
+
+    def test_retrieve_max_lifetime_none(self, fresh_client: sy.Synnax) -> None:
+        """Should return None when the Core sets no lifetime limit."""
+        assert fresh_client.auth.api_keys.retrieve_max_lifetime() is None
+
+    def test_retrieve_max_lifetime(self) -> None:
+        """Should return the lifetime limit that the Core sets."""
+        res = _MethodsResponse(api_key_max_lifetime=sy.TimeSpan.DAY)
+        keys = sy.auth.apikey.Client(MockUnaryClient(responses=[res]))
+        assert keys.retrieve_max_lifetime() == sy.TimeSpan.DAY
 
     def test_rotate(self, login_info: tuple[str, int, str, str]) -> None:
         """Should give the key a new secret, and keep the session and the lifetime."""

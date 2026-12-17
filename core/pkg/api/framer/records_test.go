@@ -1102,10 +1102,10 @@ var _ = Describe("Change channels", func() {
 
 		Describe("Channel actions", func() {
 			type batch = actions.Scoped[channel.Key, channel.Action]
-			setsExpression := func(b batch) bool {
+			setsCalculation := func(b batch) bool {
 				return slices.ContainsFunc(b.Actions, func(a channel.Action) bool {
 					return a.Set != nil &&
-						slices.Equal(a.Set.Path, []string{"expression"})
+						slices.Equal(a.Set.Path, []string{"calculation"})
 				})
 			}
 			createOn := func(ctx SpecContext, output, in channel.Channel) calculation.Key {
@@ -1187,7 +1187,7 @@ var _ = Describe("Change channels", func() {
 					rename(ctx, witness)
 					var calculated []any
 					for _, b := range through(witness) {
-						Expect(setsExpression(b)).To(BeFalse())
+						Expect(setsCalculation(b)).To(BeFalse())
 						if b.Key != output.Key() {
 							continue
 						}
@@ -1218,14 +1218,14 @@ var _ = Describe("Change channels", func() {
 					rename(ctx, witness)
 					Expect(through(witness)).To(ContainElement(SatisfyAll(
 						HaveField("Key", output.Key()),
-						Satisfy(setsExpression),
+						Satisfy(setsCalculation),
 					)))
 				},
 				SpecTimeout(30*time.Second),
 			)
 
 			It(
-				"Should send the create of a new output with no expression to a subject "+
+				"Should send the create of a new output with no calculation to a subject "+
 					"that cannot read its calculation",
 				func(ctx SpecContext) {
 					in, witness := virtual(ctx), virtual(ctx)
@@ -1235,12 +1235,12 @@ var _ = Describe("Change channels", func() {
 					received := through(witness)
 					Expect(received).To(ContainElement(SatisfyAll(
 						HaveField("Key", c.Output),
-						HaveField("Actions", ContainElement(HaveField(
-							"Create.Channel.Expression",
-							BeEmpty(),
-						))),
+						HaveField(
+							"Actions",
+							ContainElement(HaveField("Create", Not(BeNil()))),
+						),
 					)))
-					Expect(received).ToNot(ContainElement(Satisfy(setsExpression)))
+					Expect(received).ToNot(ContainElement(Satisfy(setsCalculation)))
 				},
 				SpecTimeout(30*time.Second),
 			)

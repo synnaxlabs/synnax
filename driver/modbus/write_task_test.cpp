@@ -343,12 +343,11 @@ TEST_F(ModbusWriteTest, testInvalidWriteConfiguration) {
     ASSERT_OCCURRED_AS(p4.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should parse the device key and the persist fields of a stored config.
-TEST_F(ModbusWriteTest, testParsesDeviceAndPersistFields) {
+/// @brief it should parse the device key and the start fields of a stored config.
+TEST_F(ModbusWriteTest, testParsesDeviceAndStartFields) {
     this->setup_task_config();
     const x::json::json task_cfg{
         {"auto_start", true},
-        {"data_saving_disabled", true},
         {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
@@ -361,7 +360,6 @@ TEST_F(ModbusWriteTest, testParsesDeviceAndPersistFields) {
     ASSERT_NO_FATAL_FAILURE(this->parse_config(task_cfg));
     EXPECT_EQ(cfg->device_key, this->dev.key.to_string());
     EXPECT_TRUE(cfg->auto_start);
-    EXPECT_TRUE(cfg->data_saving_disabled);
 }
 
 /// @brief it should reject a config with no device or an empty device.

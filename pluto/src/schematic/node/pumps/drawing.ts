@@ -15,7 +15,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
 import { Tube } from "@/schematic/tube";
 
-type Point = [x: number, y: number];
+type Point = Sketch.Point;
 
 const TAU = 2 * Math.PI;
 /** FILLET is the radius where a pipe wall turns into a casing wall. */
@@ -53,7 +53,7 @@ const CASING = "pluto-pump__casing";
 const ROTOR = "pluto-pump__rotor";
 const WALL_CLASS = "pluto-pump__wall";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n } = Sketch;
 const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
 const dist = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -122,6 +122,11 @@ const nearest =
     return best;
   };
 
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
 interface Fillet {
   pts: Point[];
   /** i is the index in the casing outline where the fillet meets it. */
@@ -130,7 +135,7 @@ interface Fillet {
 
 /** fillet joins a straight pipe wall at height wy to the casing outline pts, on side sx
  * (-1 for suction, 1 for discharge). */
-const fillet = (wy: number, sx: number, pts: Point[]): Fillet => {
+const fillet = (wy: number, sx: number, pts: Point[], port: number): Fillet => {
   const near = nearest(pts);
   const oy = Math.sign(wy);
   const fy = wy + oy * FILLET;
@@ -148,7 +153,19 @@ const fillet = (wy: number, sx: number, pts: Point[]): Fillet => {
   const { p: t, i } = near(f);
   const a0 = Math.atan2(-oy, 0);
   const a1 = a0 + wrap(Math.atan2(t[1] - fy, t[0] - lo) - a0);
-  return { pts: sweep(f, FILLET, a0, a1, 9), i };
+  const arc = sweep(f, FILLET, a0, a1, 9);
+  // Flatten the fillet as the pipe widens. Once it clears the casing, flare out
+  // smoothly instead of pinching back in before the pipe.
+  if (port > Math.abs(wy)) {
+    const edge = arc[arc.length - 1][1];
+    const flare = oy * port - edge;
+    arc.forEach((p, k) => {
+      const t =
+        oy * flare > 0 ? smooth(arc.length - 1, 0, k) : (p[1] - edge) / (wy - edge);
+      p[1] = edge + t * flare;
+    });
+  }
+  return { pts: arc, i };
 };
 
 /** circle is a dense closed outline of a circle, clockwise on screen. */
@@ -197,13 +214,16 @@ const box = (x0: number, y0: number, w: number, h: number, r: number): Point[] =
     r,
   );
 
-/** Mouths are the half widths of the pipe walls at each port that opens into a casing:
- * suction on the left, discharge on the right, and an ejector's stub at the bottom. The
- * walls run lap on past each port. */
-interface Mouths {
+interface Widths {
   left: number;
   right: number;
   bottom: number;
+}
+
+/** The casing holds the narrower half widths. Each wall widens to the attached pipe
+ * before overlapping it by lap. */
+interface Mouths extends Widths {
+  pipe: Widths;
   lap: number;
 }
 
@@ -212,7 +232,7 @@ interface Mouths {
  * casing outline on that side, a fillet, and the discharge pipe wall at height wr. poly
  * is a dense closed outline, clockwise, that each angle from its center crosses once.
  */
-const wall = (poly: Point[], wl: number, wr: number): Point[] => {
+const wall = (poly: Point[], wl: number, wr: number, pipe: Widths): Point[] => {
   const mean = (j: 0 | 1): number => poly.reduce((a, q) => a + q[j], 0) / poly.length;
   const c: Point = [mean(0), mean(1)];
   const far = Math.sign(wl) * (Math.PI / 2) + Math.PI;
@@ -222,8 +242,8 @@ const wall = (poly: Point[], wl: number, wr: number): Point[] => {
     if (d < best) [best, start] = [d, k];
   }
   const loop = [...poly.slice(start), ...poly.slice(0, start)];
-  const a = fillet(wl, -1, loop);
-  const b = fillet(wr, 1, loop);
+  const a = fillet(wl, -1, loop, pipe.left);
+  const b = fillet(wr, 1, loop, pipe.right);
   let arc = loop.slice(Math.min(a.i, b.i), Math.max(a.i, b.i) + 1);
   if (
     dist(arc[0], a.pts[a.pts.length - 1]) >
@@ -244,7 +264,10 @@ interface Shell {
 /** shell is a casing on the axis, with the top wall on above and the bottom wall on
  * below. Both walls start and end where the pipes meet the casing, and run on past. */
 const shell = (m: Mouths, above: Point[], below = above): Shell => {
-  const [top, bottom] = [wall(above, -m.left, -m.right), wall(below, m.left, m.right)];
+  const [top, bottom] = [
+    wall(above, -m.left, -m.right, m.pipe),
+    wall(below, m.left, m.right, m.pipe),
+  ];
   const last = (w: Point[]): Point => w[w.length - 1];
   const x0 = Math.min(top[0][0], bottom[0][0]);
   const x1 = Math.max(last(top)[0], last(bottom)[0]);
@@ -341,12 +364,22 @@ const centrifugal = (m: Mouths): Pump => {
     const r = r0 + ((r1 - r0) * t) / TAU;
     return [r * Math.sin(t), -r * Math.cos(t)];
   });
-  const [low, high] = [fillet(m.left, -1, spiral), fillet(-m.left, -1, spiral)];
+  const [low, high] = [
+    fillet(m.left, -1, spiral, m.pipe.left),
+    fillet(-m.left, -1, spiral, m.pipe.left),
+  ];
   const mouth = Math.max(...[...low.pts, ...high.pts].map(([x]) => -x));
   const x = r1 * 0.95;
   const [inlet, outlet] = [-mouth - m.lap, x + m.lap];
+  const discharge = (sign: number): Point[] => {
+    const y = -VOLUTE + sign * m.pipe.right;
+    const end: Point = [outlet, y];
+    return m.pipe.right === m.right
+      ? [end]
+      : [end, [x, y], [x - 2 * FILLET, -VOLUTE + sign * m.right]];
+  };
   const first: Point[] = [
-    [outlet, -r0],
+    ...discharge(1),
     ...spiral.slice(0, low.i + 1),
     ...[...low.pts].reverse(),
     [inlet, low.pts[0][1]],
@@ -355,7 +388,7 @@ const centrifugal = (m: Mouths): Pump => {
     [inlet, high.pts[0][1]],
     ...high.pts,
     ...spiral.slice(high.i),
-    [outlet, -r1],
+    ...discharge(-1).reverse(),
   ];
   const pivot: Point = [-0.38 * m.right, 0.49 * m.right];
   const outline = [...first, ...second];
@@ -575,11 +608,6 @@ const piston = (m: Mouths): Pump => {
 /** EJECTOR is where an ejector's suction stub sits, and how far down it reaches. */
 const EJECTOR = { x: -12, reach: 16 };
 
-const smooth = (a: number, b: number, x: number): number => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
 /**
  * ejector draws a jet pump: the motive pipe runs on as a nozzle into a chamber, which
  * draws the suction stub from below, then a throat and a diffuser. Only the jet moves.
@@ -587,9 +615,11 @@ const smooth = (a: number, b: number, x: number): number => {
 const ejector = (m: Mouths): Pump => {
   const h = (x: number): number =>
     m.left +
+    (m.pipe.left - m.left) * smooth(-29, -32, x) +
     (9 - m.left) * smooth(-29, -22, x) -
     (9 - 3.2) * smooth(-2, 6, x) +
-    (m.right - 3.2) * smooth(9, 26, x);
+    (m.right - 3.2) * smooth(9, 26, x) +
+    (m.pipe.right - m.right) * smooth(26, 30, x);
   const xs = Array.from({ length: 125 }, (_, k) => -32 + k * 0.5);
   const [x0, x1] = [xs[0], xs[xs.length - 1]];
   const { x: sx, reach } = EJECTOR;
@@ -603,10 +633,12 @@ const ejector = (m: Mouths): Pump => {
     [x0 - m.lap, h(x0)],
     ...xs.filter((x) => x <= l - FILLET).map((x): Point => [x, h(x)]),
     ...sweep([l - FILLET, 9 + FILLET], FILLET, -Math.PI / 2, 0, 9).slice(1),
-    [l, reach + m.lap],
+    [sx - m.pipe.bottom, reach],
+    [sx - m.pipe.bottom, reach + m.lap],
   ];
   const right: Point[] = [
-    [r, reach + m.lap],
+    [sx + m.pipe.bottom, reach + m.lap],
+    [sx + m.pipe.bottom, reach],
     ...sweep([r + FILLET, 9 + FILLET], FILLET, Math.PI, 1.5 * Math.PI, 9).slice(0, -1),
     ...xs.filter((x) => x >= r + FILLET).map((x): Point => [x, h(x)]),
     [x1 + m.lap, h(x1)],
@@ -777,8 +809,8 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
 /**
  * sized returns a pump of a kind that draws for the widths of its pipes, inside the
  * box the pump had before, frame units square. Its casing keeps its size, and the walls
- * of each port meet the walls of the pipe on its handle at any scale, while the casing
- * can hold them. A port that no pipe holds opens to the widest pipe the pump holds.
+ * of each port meet the pipe on its handle at any scale. A port with no pipe opens to
+ * the widest pipe on the pump.
  */
 export const sized = (name: KindName, frame: number): Custom.Sized => {
   const kind: Kind = KINDS[name];
@@ -790,18 +822,24 @@ export const sized = (name: KindName, frame: number): Custom.Sized => {
       const widest = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
       const half = (side: location.Outer): number => {
         const tube = tubes?.get(HANDLE_KEYS[side]) ?? widest;
-        return n(Math.min(kind.room, (tube / 2 - WALL / 2) / px));
+        return n((tube - WALL) / (2 * px));
       };
-      const m: Mouths = {
+      const pipe = {
         left: half("left"),
         right: half("right"),
         bottom: kind.stub === true ? half("bottom") : 0,
-        lap: n(LAP / px),
       };
-      const key = `${m.left} ${m.right} ${m.bottom} ${m.lap}`;
+      const lap = n(LAP / px);
+      const key = `${pipe.left} ${pipe.right} ${pipe.bottom} ${lap}`;
       let spec = drawn.get(key);
       if (spec == null) {
-        spec = layout(kind, m);
+        spec = layout(kind, {
+          left: Math.min(kind.room, pipe.left),
+          right: Math.min(kind.room, pipe.right),
+          bottom: Math.min(kind.room, pipe.bottom),
+          pipe,
+          lap,
+        });
         // A resize draws at each scale it passes, so the oldest drawings give way.
         for (const old of drawn.keys()) {
           if (drawn.size < KEPT) break;

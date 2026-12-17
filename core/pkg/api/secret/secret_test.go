@@ -46,6 +46,7 @@ var (
 	secretType      = resource.ID{Type: resource.TypeSecret}
 	deviceType      = resource.ID{Type: resource.TypeDevice}
 	certificateType = resource.ID{Type: resource.TypeCertificate}
+	taskType        = resource.ID{Type: resource.TypeTask}
 	rackType        = resource.ID{Type: resource.TypeRack}
 	all             = access.AllActions
 )
@@ -632,6 +633,7 @@ var _ = Describe("Service", func() {
 				[]access.Action{access.ActionRetrieve},
 				secretType,
 				certificateType,
+				taskType,
 			)
 		}
 		createFileCertificate := func(ctx SpecContext, r rack.Key) certificate.Key {
@@ -873,6 +875,29 @@ var _ = Describe("Service", func() {
 					SubjectCtx(ctx, u.ResourceID()),
 					grantReq(s.Base().Key),
 				)).Error().To(MatchError(access.ErrDenied))
+			},
+		)
+		It("Should deny a grant for a task the user cannot retrieve",
+			func(ctx SpecContext) {
+				other := rack.Rack{Name: "Other"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Rack.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				cmd.Task = createTask(ctx, other.Key).Key
+				u := createUser(ctx)
+				allow(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionCreate},
+					deviceType,
+				)
+				Expect(createGrant(
+					SubjectCtx(ctx, u.ResourceID()),
+					grantReq(),
+				)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					Not(MatchError(ContainSubstring("Scanner"))),
+				))
 			},
 		)
 		It("Should deny a grant to a rack", func(ctx SpecContext) {

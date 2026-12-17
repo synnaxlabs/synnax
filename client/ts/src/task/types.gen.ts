@@ -300,7 +300,7 @@ export const payloadZ = <
 }: Partial<PayloadSchemas<Type, Config, StatusData>> = {}) =>
   z.object({
     key: keyZ.default(uuid.create),
-    rack: rack.keyZ.min(1).optional(),
+    rack: zod.nullToUndefined(rack.keyZ.min(1)),
     name: z.string().min(1, "Name is required"),
     type: type ?? z.string(),
     config: config ?? record.unknownZ().default(() => ({})),

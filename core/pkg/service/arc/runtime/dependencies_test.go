@@ -504,12 +504,12 @@ var _ = Describe("Dependencies", Ordered, func() {
 
 				prog := arc.Text{
 					Raw: fmt.Sprintf(`
-					sequence seq {
+					sequence seq() {
 						stage claim {
 							1 -> set_authority(value=100, channel=%s)
 						}
 					}
-					%s => seq
+					%s => seq()
 				`, valveCh.Name, triggerCh.Name),
 				}
 
