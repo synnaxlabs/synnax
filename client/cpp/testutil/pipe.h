@@ -140,7 +140,7 @@ class CorePipe {
 
         /// @returns the number of HEADERS and DATA frames whose header ends in the
         /// size bytes at data.
-        size_t calls(const uint8_t *data, size_t size) {
+        size_t call_frames(const uint8_t *data, size_t size) {
             size_t found = 0;
             while (size > 0) {
                 size_t n = 0;
@@ -220,12 +220,12 @@ class CorePipe {
         while (true) {
             const auto n = recv(from, buf.data(), BUFFER_SIZE, 0);
             if (n <= 0) break;
-            const auto calls = frames.calls(
+            const auto call_frames = frames.call_frames(
                 reinterpret_cast<const uint8_t *>(buf.data()),
                 static_cast<size_t>(n)
             );
             if (this->stalled) {
-                this->lost_count += calls;
+                this->lost_count += call_frames;
                 continue;
             }
             if (send(to, buf.data(), n, 0) != n) break;
