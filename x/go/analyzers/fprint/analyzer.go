@@ -26,8 +26,7 @@ var Analyzer = &analysis.Analyzer{
 
 A write to a file, a network connection, or a pipe can fail. Check the error, or write
 through a writer that keeps the first error. A write to a *strings.Builder or a
-*bytes.Buffer cannot fail, so the analyzer skips those writers and types that only
-embed one.`,
+*bytes.Buffer cannot fail, so the analyzer skips a writer whose Write method is theirs.`,
 	Run: run,
 }
 
@@ -86,29 +85,20 @@ func check(pass *analysis.Pass, expr ast.Expr) {
 	})
 }
 
-// cannotFail reports whether t, or the type t points to, is a strings.Builder, a
-// bytes.Buffer, or a struct whose only field embeds one.
+// cannotFail reports whether the Write method of t belongs to a strings.Builder or a
+// bytes.Buffer, either directly or promoted through an embedded field.
 func cannotFail(t types.Type) bool {
-	if ptr, ok := t.(*types.Pointer); ok {
-		t = ptr.Elem()
-	}
-	named, ok := t.(*types.Named)
+	obj, _, _ := types.LookupFieldOrMethod(t, false, nil, "Write")
+	fn, ok := obj.(*types.Func)
 	if !ok {
 		return false
 	}
-	if infallible.Contains(qualifiedName(named)) {
-		return true
+	recv := fn.Signature().Recv().Type()
+	if ptr, isPtr := recv.(*types.Pointer); isPtr {
+		recv = ptr.Elem()
 	}
-	st, ok := named.Underlying().(*types.Struct)
-	if !ok || st.NumFields() != 1 || !st.Field(0).Embedded() {
-		return false
-	}
-	field := st.Field(0).Type()
-	if p, isPtr := field.(*types.Pointer); isPtr {
-		field = p.Elem()
-	}
-	inner, ok := field.(*types.Named)
-	return ok && infallible.Contains(qualifiedName(inner))
+	named, ok := recv.(*types.Named)
+	return ok && infallible.Contains(qualifiedName(named))
 }
 
 func qualifiedName(named *types.Named) string {

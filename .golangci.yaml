@@ -247,8 +247,8 @@ linters:
       fprint:
         type: "module"
         description: >
-          Forbids dropping the error of fmt.Fprint, fmt.Fprintf, and fmt.Fprintln, except
-          on a *strings.Builder or a *bytes.Buffer.
+          Forbids dropping the error of fmt.Fprint, fmt.Fprintf, and fmt.Fprintln,
+          except on a *strings.Builder or a *bytes.Buffer.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().

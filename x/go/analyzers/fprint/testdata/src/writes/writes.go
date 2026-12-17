@@ -26,6 +26,10 @@ type logged struct {
 	w io.Writer
 }
 
+type redirected struct{ strings.Builder }
+
+func (r *redirected) Write(p []byte) (int, error) { return os.Stdout.Write(p) }
+
 func Writes(w io.Writer, f *os.File, sb *strings.Builder, bb *bytes.Buffer) error {
 	fmt.Fprint(w, "x")           // want "fmt.Fprint drops its error"
 	fmt.Fprintf(f, "%d", 1)      // want "fmt.Fprintf drops its error"
@@ -34,8 +38,9 @@ func Writes(w io.Writer, f *os.File, sb *strings.Builder, bb *bytes.Buffer) erro
 	n, _ := fmt.Fprint(w, "x")   // want "fmt.Fprint drops its error"
 	defer fmt.Fprint(w, "x")     // want "fmt.Fprint drops its error"
 	(fmt.Fprint(w, "x"))         // want "fmt.Fprint drops its error"
-	var l logged
-	fmt.Fprint(&l, "x") // want "fmt.Fprint drops its error"
+	go fmt.Fprint(w, "x")        // want "fmt.Fprint drops its error"
+	var r redirected
+	fmt.Fprint(&r, "x") // want "fmt.Fprint drops its error"
 	var sw io.Writer = sb
 	fmt.Fprint(sw, "x") // want "fmt.Fprint drops its error"
 
@@ -45,6 +50,8 @@ func Writes(w io.Writer, f *os.File, sb *strings.Builder, bb *bytes.Buffer) erro
 	fmt.Fprint(&strings.Builder{}, "x")
 	var b builder
 	fmt.Fprint(&b, "x")
+	var l logged
+	fmt.Fprint(&l, "x")
 	fmt.Fprint(buffer{bb}, "x")
 	fmt.Fprint(&buffer{bb}, "x")
 	fmt.Print("x")
