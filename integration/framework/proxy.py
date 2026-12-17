@@ -51,17 +51,17 @@ class SeverableProxy:
         self.port = self._listen(0)
 
     def _spawn(self, target: Callable[..., None], *args: object) -> None:
-        def run() -> None:
-            try:
-                target(*args)
-            finally:
-                with self._lock:
-                    self._threads.discard(thread)
-
-        thread = threading.Thread(target=run, name=target.__name__, daemon=True)
+        thread = threading.Thread(
+            target=target, args=args, name=target.__name__, daemon=True
+        )
         with self._lock:
+            # Drop dead threads, so a long-lived proxy does not keep them. Only close
+            # drops a thread it has not seen exit, after it joins it.
+            self._threads = {t for t in self._threads if t.is_alive()}
+            # Start under the lock, so the set never holds a thread that did not
+            # start.
+            thread.start()
             self._threads.add(thread)
-        thread.start()
 
     def _listen(self, port: int) -> int:
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -209,3 +209,5 @@ class SeverableProxy:
                 return
             for t in threads:
                 t.join()
+            with self._lock:
+                self._threads.difference_update(threads)
