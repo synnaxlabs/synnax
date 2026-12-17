@@ -15,7 +15,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
@@ -38,10 +37,7 @@ var _ = Describe("Where", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		channeltestutil.OpenGroups(ctx, db)
 		labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: db,
 		}))
@@ -61,19 +57,11 @@ var _ = Describe("Where", Ordered, func() {
 		}
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[status.Where]) {
-			f := MustSucceed(status.MatchWhere[any](c.Where))
-			var res []status.Status[any]
-			Expect(svc.NewRetrieve[any]().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, tx)).To(Succeed())
-			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
-		},
-		v.Entries(),
+	vectors.DescribeCases(
+		v,
+		status.MatchWhere[any],
+		func() status.Retrieve[any] { return svc.NewRetrieve[any]() },
+		func() gorp.Snapshot { return tx },
 	)
 
 	DescribeTable(

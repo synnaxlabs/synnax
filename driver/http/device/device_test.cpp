@@ -46,6 +46,7 @@ bool has_header(const std::vector<std::string> &headers, const std::string &key)
 
 namespace driver::http::device {
 namespace srv = ::synnax::http::server;
+namespace http_auth = ::synnax::http::auth;
 
 namespace {
 /// @returns a plain text server at host and port with no credentials.
@@ -98,6 +99,19 @@ TEST(BaseURLTest, IPv6Host) {
     EXPECT_EQ(base_url(plaintext_server("::1", 80)), "http://[::1]:80");
 }
 
+/// @brief it should encode the base path once, and keep the escapes that it holds.
+TEST(BaseURLTest, EncodesBasePath) {
+    auto server = plaintext_server("10.0.0.1", 9090);
+    server.base_path = "/live feed/a%20b";
+    EXPECT_EQ(base_url(server), "http://10.0.0.1:9090/live%20feed/a%20b");
+    const ConnectionConfig conn{.base_url = base_url(server)};
+    RequestConfig req{.method = Method::GET, .path = "/x y"};
+    EXPECT_EQ(
+        build_request(conn, req).url,
+        "http://10.0.0.1:9090/live%20feed/a%20b/x%20y"
+    );
+}
+
 /// @brief it should copy the timeout and request cap of the server, and send no
 /// credentials for a server with none.
 TEST(ReadConnectionTest, NoAuth) {
@@ -129,29 +143,29 @@ TEST(ReadConnectionTest, ReadsAuthSecrets) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto key = secret::testutil::create_secret(*client);
     auto server = plaintext_server("example.com");
-    server.auth = srv::BearerAuth{.token = key};
+    server.auth = http_auth::BearerAuth{.token = key};
     const auto reader = store_on_rack(*client, server);
     const auto value = ASSERT_NIL_P(reader.read({key})).at(key);
-    const auto read = [&](const srv::Auth &auth) {
+    const auto read = [&](const http_auth::Auth &auth) {
         server.auth = auth;
         return ASSERT_NIL_P(read_connection(server, reader));
     };
     EXPECT_EQ(
-        read(srv::BearerAuth{.token = key}).auth_headers.at("Authorization"),
+        read(http_auth::BearerAuth{.token = key}).auth_headers.at("Authorization"),
         "Bearer " + value
     );
     EXPECT_EQ(
-        read(srv::BasicAuth{.username = "user", .password = key})
+        read(http_auth::BasicAuth{.username = "user", .password = key})
             .auth_headers.at("Authorization"),
         "Basic " + x::base64::encode("user:" + value)
     );
     EXPECT_EQ(
-        read(srv::APIKeyHeaderAuth{.key = key, .header = "X-API-Key"})
+        read(http_auth::APIKeyHeaderAuth{.key = key, .header = "X-API-Key"})
             .auth_headers.at("X-API-Key"),
         value
     );
     const auto query = read(
-        srv::APIKeyQueryParamAuth{.key = key, .parameter = "api_key"}
+        http_auth::APIKeyQueryParamAuth{.key = key, .parameter = "api_key"}
     );
     EXPECT_EQ(query.auth_query_params.at("api_key"), value);
     EXPECT_TRUE(query.auth_headers.empty());
@@ -162,7 +176,7 @@ TEST(ReadConnectionTest, MissingSecret) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto reader = store_on_rack(*client, plaintext_server("example.com"));
     auto server = plaintext_server("example.com");
-    server.auth = srv::BearerAuth{.token = x::uuid::create()};
+    server.auth = http_auth::BearerAuth{.token = x::uuid::create()};
     ASSERT_OCCURRED_AS_P(read_connection(server, reader), x::errors::NOT_FOUND);
 }
 
@@ -254,6 +268,35 @@ TEST(BuildRequestTest, InlineQueryMatchesQueryParams) {
     EXPECT_EQ(build_request(conn, inline_req).url, build_request(conn, params_req).url);
 }
 
+/// @brief it should encode a space and a non-ASCII character in the path, and keep an
+/// escape.
+TEST(BuildRequestTest, EncodesPath) {
+    const ConnectionConfig conn{.base_url = "http://example.com/v2"};
+    RequestConfig req{.method = Method::GET, .path = "/live feed/caf\xC3\xA9/a%20b"};
+    EXPECT_EQ(
+        build_request(conn, req).url,
+        "http://example.com/v2/live%20feed/caf%C3%A9/a%20b"
+    );
+}
+
+/// @brief it should send a query in the path before the query parameters, and send no
+/// fragment.
+TEST(BuildRequestTest, ReadsQueryAndFragmentOfPath) {
+    const ConnectionConfig conn{.base_url = "http://example.com"};
+    RequestConfig req{
+        .method = Method::GET,
+        .path = "/data?flag&id=1&id=2#top",
+        .query_params = {{"limit", "10"}},
+    };
+    EXPECT_EQ(
+        build_request(conn, req).url,
+        "http://example.com/data?flag&id=1&id=2&limit=10"
+    );
+    req.path = "/data#top";
+    req.query_params = {};
+    EXPECT_EQ(build_request(conn, req).url, "http://example.com/data");
+}
+
 TEST(BuildRequestTest, CarriesBaseURLAndCap) {
     const ConnectionConfig conn{
         .base_url = "http://example.com",
@@ -291,6 +334,17 @@ TEST(BuildRequestTest, IncludesRequestHeaders) {
     };
     auto r = build_request(conn, req);
     EXPECT_EQ(find_header(r.headers, "X-Request"), "X-Request: r");
+}
+
+/// @brief it should send a header with an empty value in the form that curl sends.
+TEST(BuildRequestTest, SendsHeaderWithEmptyValue) {
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
+    RequestConfig req{
+        .method = Method::GET,
+        .path = "/",
+        .headers = {{"X-Empty", ""}},
+    };
+    EXPECT_EQ(build_request(conn, req).headers, std::vector<std::string>{"X-Empty;"});
 }
 
 TEST(BuildRequestTest, IncludesRequestQueryParams) {
@@ -336,6 +390,23 @@ TEST(BuildRequestTest, SendsAuth) {
     auto r = build_request(conn, req);
     EXPECT_EQ(find_header(r.headers, "X-API-Key"), "X-API-Key: s123");
     EXPECT_EQ(r.url, "http://example.com/?api_key=q456");
+}
+
+/// @brief it should leave the credential query parameters out of the public URL and
+/// keep the query parameters of the endpoint.
+TEST(BuildRequestTest, PublicURLLeavesOutAuthQueryParams) {
+    const ConnectionConfig conn{
+        .base_url = "http://example.com",
+        .auth_query_params = {{"api_key", "q456"}, {"token", "t789"}},
+    };
+    const RequestConfig req{
+        .method = Method::GET,
+        .path = "/data",
+        .query_params = {{"sensor", "1"}, {"token", "endpoint"}},
+    };
+    const auto r = build_request(conn, req);
+    EXPECT_EQ(r.public_url, "http://example.com/data?sensor=1");
+    EXPECT_EQ(r.describe(), "GET http://example.com/data?sensor=1");
 }
 
 /// @brief it should copy the TLS settings of the connection to the request.

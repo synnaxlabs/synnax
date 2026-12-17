@@ -89,6 +89,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v1.ReadConfig]()).To(Equal("kafka_read_config"))
+			Expect(types.Name[*v1.ReadConfig]()).To(Equal("kafka_read_config"))
 		})
 	})
 	Describe("ReadRecord", func() {
@@ -237,6 +238,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v1.WriteConfig]()).To(Equal("kafka_write_config"))
+			Expect(types.Name[*v1.WriteConfig]()).To(Equal("kafka_write_config"))
 		})
 	})
 	Describe("WriteTarget", func() {

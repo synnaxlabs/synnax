@@ -256,7 +256,6 @@ func (m Moves[K, E, A, W]) createGroup(ctx context.Context, g *group.Group) {
 	})).To(gomega.Succeed())
 }
 
-// createGroupIn creates a group with the given name under the project p.
 func (m Moves[K, E, A, W]) createGroupIn(
 	ctx context.Context,
 	name string,
@@ -273,7 +272,7 @@ func (m Moves[K, E, A, W]) createEntry(ctx context.Context, name string) K {
 	ginkgo.GinkgoHelper()
 	e := m.New(name, m.Project)
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return m.NewWriter(tx).Create(ctx, &e)
+		return m.NewWriter(tx).Create(ctx, e)
 	})).To(gomega.Succeed())
 	return e.GorpKey()
 }

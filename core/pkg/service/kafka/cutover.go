@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
@@ -50,7 +51,7 @@ type legacyProperties struct {
 // cluster table, under device.TypedKey of its key. Its SASL password becomes a secret,
 // its CA becomes a stored certificate, the reads of its tasks become reads of the
 // cluster, and it keeps its status. A device whose properties do not decode, whose
-// broker does not parse, or whose cluster is invalid is quarantined. A device that
+// broker does not parse, or whose cluster is invalid is dropped. A device that
 // already has a cluster is skipped. Every Kafka device leaves legacy, and a task config
 // whose cluster did not move loses its cluster.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
@@ -58,29 +59,28 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 		"v63_kafka_typed_clusters",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, Make), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, Make), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			reads, err := s.taskReads(ctx, tx)
 			if err != nil {
 				return err
 			}
-			w := legacy.NewWriter(tx)
 			for _, d := range rows {
 				m := move{svc: s, tx: tx, ins: ins, d: d, reads: reads}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -120,14 +120,21 @@ func (m *move) run(ctx context.Context) error {
 	}
 	var p legacyProperties
 	if err = m.d.Properties.Unmarshal(&p); err != nil {
-		return m.quarantine(ctx, errors.Wrap(err, "properties do not decode"))
+		m.dropDevice(errors.Wrap(err, "properties do not decode"))
+		return nil
 	}
 	next := cluster.Cluster{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
 	if next.Brokers, err = parseBrokers(p.Brokers); err != nil {
-		return m.quarantine(ctx, err)
+		m.dropDevice(err)
+		return nil
 	}
 	if next.Reads, err = m.readsOf(ctx, key); err != nil {
+		return err
+	}
+	if next.Group, err = device.KeepGroup(
+		ctx, m.tx, m.ins, m.d, resource.TypeKafkaCluster, next.Rack.ResourceID(),
+	); err != nil {
 		return err
 	}
 	if next.Transport, err = m.transport(ctx, p); err == nil {
@@ -147,33 +154,28 @@ func (m *move) run(ctx context.Context) error {
 			Delete(ctx, m.secrets...); dErr != nil {
 			return dErr
 		}
-		return m.quarantine(ctx, err)
-	}
-	if m.d.Group != nil {
-		m.ins.L.Warn(
-			"a Kafka device left its group because typed devices have no groups",
-			zap.String("key", m.d.Key),
-			zap.String("name", m.d.Name),
-		)
+		m.dropDevice(err)
+		return nil
 	}
 	return device.CarryStatus[cluster.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
 	)
 }
 
-func (m *move) quarantine(ctx context.Context, reason error) error {
-	return device.Quarantine(ctx, m.tx, m.ins, m.d, reason.Error())
-}
+func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
 
 // parseBrokers splits each host:port at its last colon and drops repeats. An IPv6
-// address with no brackets is a host with no port.
+// address with or without brackets and no port is a host with no port.
 func parseBrokers(brokers []string) ([]net.Address, error) {
 	addrs := make([]net.Address, 0, len(brokers))
 	keys := make(set.Set[cluster.BrokerKey], len(brokers))
 	for _, b := range brokers {
 		addr := net.Address{Host: b}
+		bracketed := strings.HasPrefix(b, "[") && strings.HasSuffix(b, "]")
 		bare := !strings.HasPrefix(b, "[") && strings.Count(b, ":") > 1
-		if host, p, ok := strings.CutLast(b, ":"); ok && !bare {
+		if bracketed {
+			addr.Host = strings.Trim(b, "[]")
+		} else if host, p, ok := strings.CutLast(b, ":"); ok && !bare {
 			port, err := strconv.ParseUint(p, 10, 16)
 			if err != nil || port == 0 {
 				return nil, errors.Newf("broker %q has a bad port", b)
@@ -263,13 +265,13 @@ func (m *move) auth(ctx context.Context, s legacySASL) (cluster.Auth, error) {
 }
 
 // clearMissingClusters clears the cluster of each stored config whose cluster does not
-// exist, such as the cluster of a quarantined device, with a warning.
+// exist, such as the cluster of a dropped device, with a warning.
 func clearMissingClusters[E gorp.Entry[uuid.UUID]](
 	ctx context.Context,
 	tx gorp.Tx,
 	clusters *cluster.Service,
 	ins alamos.Instrumentation,
-	clusterOf func(*E) **cluster.Key,
+	clusterOf func(E) **cluster.Key,
 ) error {
 	var cfgs []E
 	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
@@ -278,7 +280,7 @@ func clearMissingClusters[E gorp.Entry[uuid.UUID]](
 	}
 	keys := make(set.Set[cluster.Key])
 	for i := range cfgs {
-		if k := *clusterOf(&cfgs[i]); k != nil {
+		if k := *clusterOf(cfgs[i]); k != nil {
 			keys.Add(*k)
 		}
 	}
@@ -298,7 +300,7 @@ func clearMissingClusters[E gorp.Entry[uuid.UUID]](
 	}
 	var cleared []E
 	for i := range cfgs {
-		k := clusterOf(&cfgs[i])
+		k := clusterOf(cfgs[i])
 		if *k == nil || !keys.Contains(**k) {
 			continue
 		}

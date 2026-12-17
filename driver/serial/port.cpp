@@ -149,6 +149,7 @@ Port::read(const x::telem::TimeSpan timeout) {
 
 x::errors::Error Port::write(
     const std::span<const std::uint8_t> data,
+    transport::FrameKind /*kind*/,
     const x::telem::TimeSpan timeout
 ) {
     if (this->failure) return this->failure;

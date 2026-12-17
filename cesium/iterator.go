@@ -42,15 +42,27 @@ type IteratorConfig struct {
 	// A limit reduces each channel in Bounds to about PointLimit points. Either way,
 	// every channel on one index keeps the same alignments.
 	Reduction telem.Reduction
+	// Timed are the channels whose stamps each frame also holds: for each series of a
+	// timed channel, a series of its clock with the same alignment bounds and multiple,
+	// under the key of the clock. A frame holds stamps once when a series of stamps
+	// that it holds covers them. A reduced point takes the stamp of the samples of the
+	// clock in its group within the bounds, cut at the last seek, so the points of a
+	// group take the same stamp in every channel. Each timed channel must be a data
+	// channel of Channels whose index Channels does not hold.
+	Timed []channel.Key
 }
 
 // Iterator reads the channels of a DB in time order. It is not safe for concurrent use.
 type Iterator struct {
 	internal []*unary.Iterator
 	// cache is shared by every iterator in internal, so channels on one index resolve
-	// each index lookup once. It is reset before each call and each chunk, because
-	// writes can change the index between them.
+	// each index lookup once. It is reset before each seek, Next, Prev, and chunk,
+	// because writes can change the index between them.
 	cache *index.Cache
+	// stamps is shared by every iterator in internal, so timed channels on one clock
+	// read the stamps of each segment once. It is nil when no channel is timed. Only a
+	// Next or a Prev reads it, so each of their steps resets it, and a seek does not.
+	stamps *unary.StampCache
 	// clocks holds the view and the index of each clock of a read on the pointer log.
 	// Each step loads the views again with the reset of cache. clockArr backs it for a
 	// read on one clock.
@@ -80,18 +92,30 @@ type Iterator struct {
 // iterators have different views, each reads the next span of time from its own view.
 // For example, if the iterator on channel 1 has view [00:01, 00:02) and the iterator on
 // channel 2 has view [00:03, 00:04), Next(5) reads [00:02, 00:07) and [00:04, 00:09).
-func (i *Iterator) Next(span telem.TimeSpan) bool { return i.move(span, false) }
+func (i *Iterator) Next(ctx context.Context, span telem.TimeSpan) bool {
+	return i.move(ctx, span, false)
+}
 
 // Prev reads all data occupying the previous span of time, as Next does forward.
-func (i *Iterator) Prev(span telem.TimeSpan) bool { return i.move(span, true) }
+func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) bool {
+	return i.move(ctx, span, true)
+}
 
 // move reads span as Next or Prev do, and keeps the error of a failed read.
-func (i *Iterator) move(span telem.TimeSpan, prev bool) bool {
+func (i *Iterator) move(ctx context.Context, span telem.TimeSpan, prev bool) bool {
 	i.guard.check()
 	if i.err != nil {
 		return false
 	}
-	ok, err := i.read(context.Background(), span, prev, i.collect)
+	g, err := i.enterRead()
+	if err != nil {
+		i.err = err
+		return false
+	}
+	if g != nil {
+		defer g.exit()
+	}
+	ok, err := i.read(ctx, span, prev, i.collect)
 	i.err = err
 	return ok && err == nil
 }
@@ -99,14 +123,16 @@ func (i *Iterator) move(span telem.TimeSpan, prev bool) bool {
 // NextChunks reads the next span of time as Next does, and hands the data to emit in
 // chunks, in time order, instead of keeping it as Value. WithChunkSize and
 // AutoChunkSize set the size of a chunk. It returns whether any channel moved, or false
-// and the error of emit or of an index lookup.
+// and the error of emit or of an index lookup. On the pointer log, shutdown can finish
+// during emit. If shutdown prevents the first or a later chunk, NextChunks returns
+// false and ErrDBClosed directly. A successful last emit completes the read.
 func (i *Iterator) NextChunks(
 	ctx context.Context,
 	span telem.TimeSpan,
 	emit func(Frame) error,
 ) (bool, error) {
 	i.guard.check()
-	return i.read(ctx, span, false, emit)
+	return i.chunks(ctx, span, false, emit)
 }
 
 // PrevChunks reads the previous span of time as Prev does, and hands the data to emit
@@ -117,51 +143,104 @@ func (i *Iterator) PrevChunks(
 	emit func(Frame) error,
 ) (bool, error) {
 	i.guard.check()
-	return i.read(ctx, span, true, emit)
+	return i.chunks(ctx, span, true, emit)
+}
+
+// One admission covers all keys, from the first lookup to the last segment release.
+func (i *Iterator) enterRead() (*appendGate, error) {
+	if i.closed {
+		return nil, ErrIteratorClosed
+	}
+	if len(i.clocks) == 0 {
+		return nil, nil
+	}
+	g := i.clocks[0].view.e.appends
+	if !g.enter() {
+		return nil, ErrDBClosed
+	}
+	return g, nil
+}
+
+func (i *Iterator) chunks(
+	ctx context.Context,
+	span telem.TimeSpan,
+	prev bool,
+	emit func(Frame) error,
+) (bool, error) {
+	g, err := i.enterRead()
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if g != nil {
+			g.exit()
+		}
+	}()
+	return i.read(ctx, span, prev, func(fr Frame, more bool) error {
+		// The caller can wait for Run in emit.
+		if g != nil {
+			g.exit()
+			g = nil
+		}
+		if err := emit(fr); err != nil {
+			return err
+		}
+		if !more {
+			return nil
+		}
+		g, err = i.enterRead()
+		return err
+	})
 }
 
 // SeekFirst moves the iterator to the start of its bounds, returning true if any
 // channel holds data there.
-func (i *Iterator) SeekFirst() bool {
+func (i *Iterator) SeekFirst(ctx context.Context) bool {
 	i.guard.check()
-	ctx := context.Background()
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekFirst(ctx) })
 }
 
 // SeekLast moves the iterator to the end of its bounds, returning true if any channel
 // holds data there.
-func (i *Iterator) SeekLast() bool {
+func (i *Iterator) SeekLast(ctx context.Context) bool {
 	i.guard.check()
-	ctx := context.Background()
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekLast(ctx) })
 }
 
 // SeekLE moves the iterator to the last sample at or before ts.
-func (i *Iterator) SeekLE(ts telem.TimeStamp) bool {
+func (i *Iterator) SeekLE(ctx context.Context, ts telem.TimeStamp) bool {
 	i.guard.check()
-	ctx := context.Background()
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekLE(ctx, ts) })
 }
 
 // SeekGE moves the iterator to the first sample at or after ts.
-func (i *Iterator) SeekGE(ts telem.TimeStamp) bool {
+func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	i.guard.check()
-	ctx := context.Background()
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekGE(ctx, ts) })
 }
 
-// Valid returns true if any channel's iterator points to data.
+// Valid returns true if any channel's iterator points to data. It returns false once
+// the iterator is closed.
 func (i *Iterator) Valid() bool {
-	return i.each(func(u *unary.Iterator) bool { return u.Valid() })
+	if i.closed {
+		return false
+	}
+	for _, u := range i.internal {
+		if u.Valid() {
+			return true
+		}
+	}
+	return false
 }
 
 // Error returns the error of the last Next or Prev, or else the first error of a
-// channel's iterator, or ErrIteratorClosed once the iterator is closed.
+// channel's iterator. On the pointer log, if shutdown refuses a seek, Next or Prev, the
+// call returns false and Error and Close report ErrDBClosed. NextChunks and PrevChunks
+// return that error directly. After Close, Error returns ErrIteratorClosed.
 func (i *Iterator) Error() error {
 	if i.closed {
 		return ErrIteratorClosed
 	}
-	i.frame = Frame{}
 	if i.err != nil {
 		return i.err
 	}
@@ -173,11 +252,20 @@ func (i *Iterator) Error() error {
 	return nil
 }
 
-// SetBounds sets the iterator's bounds. The iterator is invalidated, and will not be
-// valid until a seeking call is made.
+// SetBounds sets the iterator's bounds and empties its frame, so Valid returns false
+// until a Next or Prev reads data. Next and Prev read from the view, which SetBounds
+// puts at the end of the bounds.
 func (i *Iterator) SetBounds(bounds telem.TimeRange) {
 	i.guard.check()
-	i.seek(func(u *unary.Iterator) bool { u.SetBounds(bounds); return true })
+	if i.closed {
+		return
+	}
+	i.err = nil
+	i.frame = Frame{}
+	i.reset()
+	for _, u := range i.internal {
+		u.SetBounds(bounds)
+	}
 }
 
 // Value returns the data that the last Next or Prev read.
@@ -213,33 +301,33 @@ func (i *Iterator) reset() {
 	}
 }
 
-// seek runs f on the iterator of each channel as each does, and clears the error of the
-// last Next or Prev.
-func (i *Iterator) seek(f func(*unary.Iterator) bool) bool {
-	i.err = nil
-	return i.each(f)
-}
-
-// each runs f on the iterator of each channel and returns true if f returned true for
-// any of them. It returns false once the iterator is closed.
-func (i *Iterator) each(f func(*unary.Iterator) bool) (ok bool) {
-	if i.closed {
+// seek runs f on the iterator of each channel and returns true if f returned true for
+// any of them, or false once the iterator is closed. It empties the frame, clears the
+// error of the last Next or Prev, and logs the error of each channel whose seek failed.
+func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
+	g, err := i.enterRead()
+	i.err = err
+	if err != nil {
 		return false
+	}
+	if g != nil {
+		defer g.exit()
 	}
 	i.frame = Frame{}
 	i.reset()
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
+		} else {
+			i.report(u)
 		}
 	}
 	return ok
 }
 
-// report logs the read error of the iterator at index j of internal. A read skips a
-// channel whose iterator holds an error, so each error is logged once.
-func (i *Iterator) report(j int) {
-	u := i.internal[j]
+// report logs the error of the iterator u of a channel. A read skips a channel whose
+// iterator holds an error, so each error is logged once.
+func (i *Iterator) report(u *unary.Iterator) {
 	if err := u.Error(); err != nil {
 		i.ins.L.Error(
 			"read of a channel failed",
@@ -250,7 +338,7 @@ func (i *Iterator) report(j int) {
 	}
 }
 
-func (i *Iterator) collect(fr Frame) error {
+func (i *Iterator) collect(fr Frame, _ bool) error {
 	i.frame = i.frame.Extend(fr)
 	return nil
 }
@@ -261,21 +349,19 @@ func (i *Iterator) read(
 	ctx context.Context,
 	span telem.TimeSpan,
 	prev bool,
-	emit func(Frame) error,
+	emit func(Frame, bool) error,
 ) (bool, error) {
-	if i.closed {
-		return false, ErrIteratorClosed
-	}
 	i.frame = Frame{}
 	i.reset()
+	i.stamps.Reset()
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}
 	var (
-		fr Frame
-		ok bool
+		fr, stamps Frame
+		ok         bool
 	)
-	for j, u := range i.internal {
+	for _, u := range i.internal {
 		if u.Error() != nil {
 			continue
 		}
@@ -286,13 +372,19 @@ func (i *Iterator) read(
 			moved = u.Next(ctx, span)
 		}
 		if !moved {
-			i.report(j)
+			i.report(u)
 			continue
 		}
 		ok = true
 		fr = fr.Extend(u.Value())
+		if i.stamps != nil {
+			stamps = addStamps(stamps, u.Time())
+		}
 	}
-	if err := emitFrame(emit, fr); err != nil {
+	if i.stamps != nil {
+		fr = fr.Extend(stamps)
+	}
+	if err := emitFrame(emit, fr, false); err != nil {
 		return false, err
 	}
 	return ok, nil
@@ -306,31 +398,30 @@ func (i *Iterator) readInChunks(
 	ctx context.Context,
 	span telem.TimeSpan,
 	prev bool,
-	emit func(Frame) error,
+	emit func(Frame, bool) error,
 ) (ok bool, err error) {
 	var (
 		ends, last = i.startChunks(ctx, span, prev)
 		n          = max(1, i.chunkSize/int64(max(1, len(i.internal))))
-		// probed holds the indexes that the end of the chunk was found on.
+		// probed holds the clocks that the end of the chunk was found on.
 		probed = make(set.Set[channel.Key], len(i.internal))
 	)
 	for {
 		i.reset()
+		i.stamps.Reset()
 		end := last
 		clear(probed)
 		for j, u := range i.internal {
-			idx := u.Channel.Clock()
-			if u.View().End >= ends[j] || probed.Contains(idx) {
+			if u.View().End >= ends[j] {
 				continue
 			}
-			probed.Add(idx)
-			chunkEnd, err := u.EndAfter(ctx, n)
+			chunkEnd, err := i.probe(ctx, u, n, probed)
 			if err != nil {
 				return false, err
 			}
 			end = min(end, chunkEnd)
 		}
-		var chunk Frame
+		var chunk, stamps Frame
 		for j, u := range i.internal {
 			stop := min(end, ends[j])
 			if stop <= u.View().End {
@@ -338,21 +429,62 @@ func (i *Iterator) readInChunks(
 			}
 			if !u.Continue(ctx, stop) {
 				if u.Error() != nil {
-					i.report(j)
+					i.report(u)
 					ends[j] = 0
 				}
 				continue
 			}
 			ok = true
 			chunk = chunk.Extend(u.Value())
+			if i.stamps != nil {
+				stamps = addStamps(stamps, u.Time())
+			}
 		}
-		if err = emitFrame(emit, chunk); err != nil {
+		if i.stamps != nil {
+			chunk = chunk.Extend(stamps)
+		}
+		if err = emitFrame(emit, chunk, end < last); err != nil {
 			return false, err
 		}
 		if end >= last {
 			return ok, nil
 		}
 	}
+}
+
+// probe returns the earliest chunk end that holds the next n samples of u, over each
+// clock of u that probed does not hold, and adds those clocks to probed. On the pointer
+// log, the clocks of u are those of its view. It returns telem.TimeStampMax when probed
+// holds every clock of u.
+func (i *Iterator) probe(
+	ctx context.Context,
+	u *unary.Iterator,
+	n int64,
+	probed set.Set[channel.Key],
+) (telem.TimeStamp, error) {
+	home := u.Channel.Clock()
+	c := i.clock(home)
+	if c == nil {
+		if probed.Contains(home) {
+			return telem.TimeStampMax, nil
+		}
+		probed.Add(home)
+		return u.EndAfter(ctx, n)
+	}
+	end := telem.TimeStampMax
+	for k := range c.clocks() {
+		idx := c.index(k)
+		if probed.Contains(idx.Channel.Key) {
+			continue
+		}
+		probed.Add(idx.Channel.Key)
+		chunkEnd, err := idx.EndAfter(ctx, u.View().End, n)
+		if err != nil {
+			return 0, channel.Wrap(u.Channel.Key, err)
+		}
+		end = min(end, chunkEnd)
+	}
+	return end, nil
 }
 
 // startChunks moves the iterator of each channel to the start of the range of a read
@@ -380,10 +512,39 @@ func (i *Iterator) startChunks(
 	return ends, last
 }
 
+// addStamps adds to stamps each series of src that no series of the same clock in
+// stamps covers.
+func addStamps(stamps, src Frame) Frame {
+	for clock, s := range src.Entries() {
+		if !holdsStamps(stamps, clock, s) {
+			stamps = stamps.Append(clock, s)
+		}
+	}
+	return stamps
+}
+
+// holdsStamps reports whether stamps holds a series of clock that covers s.
+func holdsStamps(stamps Frame, clock channel.Key, s telem.Series) bool {
+	for key, held := range stamps.Entries() {
+		if key == clock && covers(held, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// covers reports whether held holds a sample at every alignment of s, at the same step.
+func covers(held, s telem.Series) bool {
+	h, bounds := held.AlignmentBounds(), s.AlignmentBounds()
+	return held.Multiple() == s.Multiple() &&
+		h.Lower <= bounds.Lower && h.Upper >= bounds.Upper &&
+		uint32(bounds.Lower-h.Lower)%s.Multiple() == 0
+}
+
 // emitFrame hands fr to emit unless it holds no series.
-func emitFrame(emit func(Frame) error, fr Frame) error {
+func emitFrame(emit func(Frame, bool) error, fr Frame, more bool) error {
 	if fr.Empty() {
 		return nil
 	}
-	return emit(fr)
+	return emit(fr, more)
 }

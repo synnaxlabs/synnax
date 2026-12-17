@@ -32,11 +32,6 @@ import (
 var (
 	deviceType = resource.ID{Type: resource.TypeLabjackDevice}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -68,7 +63,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any LabJack device, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, deviceType, statusType)
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), deviceType, statusType)
 		testutil.Grant(
 			ctx,
 			db,
@@ -146,6 +141,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				d := newDevice()
+				req := func() apidevice.CreateRequest {
+					return apidevice.CreateRequest{Devices: []device.Device{d}}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Devices[0].Key).To(Equal(res.Devices[0].Key))
+				Expect(res.Devices[0].Key).ToNot(Equal(uuid.Nil()))
+				deleteDevice(ctx, res.Devices[0].Key)
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(

@@ -10,6 +10,8 @@
 package arc_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl/channels"
@@ -39,8 +41,8 @@ var _ = Describe("Routing Table Runtime", func() {
 				})
 				h := newRuntimeHarness(ctx, demuxSource+`
 				sensor -> demux(threshold=50.0) -> {
-					high: 1.0 -> high_out,
-					low: 2.0 -> low_out
+					high: high_out,
+					low: low_out
 				}
 			`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
@@ -63,14 +65,12 @@ var _ = Describe("Routing Table Runtime", func() {
 				lowResult := h.Output("demux_0", 1)
 				Expect(lowResult.Len()).To(Equal(int64(0)))
 
-				// The branch only gates the entry: the write carries the entry's
-				// own constant, not the routed value.
 				out, changed := h.Flush()
 				Expect(changed).To(BeTrue())
 				Expect(out.Get(200).Series).To(HaveLen(1))
 				Expect(
 					out.Get(200).Series[0].Unmarshal[float64](),
-				).To(Equal([]float64{1.0}))
+				).To(Equal([]float64{75.0}))
 				Expect(out.Get(300).Series).To(BeEmpty())
 			},
 		)
@@ -85,8 +85,8 @@ var _ = Describe("Routing Table Runtime", func() {
 				})
 				h := newRuntimeHarness(ctx, demuxSource+`
 				sensor -> demux(threshold=50.0) -> {
-					high: 1.0 -> high_out,
-					low: 2.0 -> low_out
+					high: high_out,
+					low: low_out
 				}
 			`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
@@ -115,7 +115,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				Expect(out.Get(300).Series).To(HaveLen(1))
 				Expect(
 					out.Get(300).Series[0].Unmarshal[float64](),
-				).To(Equal([]float64{2.0}))
+				).To(Equal([]float64{25.0}))
 			},
 		)
 
@@ -129,8 +129,8 @@ var _ = Describe("Routing Table Runtime", func() {
 				})
 				h := newRuntimeHarness(ctx, demuxSource+`
 				sensor -> demux(threshold=50.0) -> {
-					high: 1.0 -> high_out,
-					low: 2.0 -> low_out
+					high: high_out,
+					low: low_out
 				}
 			`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
@@ -153,16 +153,14 @@ var _ = Describe("Routing Table Runtime", func() {
 				).To(Equal([]float64{20.0, 10.0}))
 				Expect(h.OutputTime("demux_0", 1).Len()).To(Equal(int64(2)))
 
-				// Each entry's constant fires once per trigger batch, so the
-				// writes carry one sample regardless of the batch size.
 				out, changed := h.Flush()
 				Expect(changed).To(BeTrue())
 				Expect(
 					out.Get(200).Series[0].Unmarshal[float64](),
-				).To(Equal([]float64{1.0}))
+				).To(Equal([]float64{80.0, 90.0}))
 				Expect(
 					out.Get(300).Series[0].Unmarshal[float64](),
-				).To(Equal([]float64{2.0}))
+				).To(Equal([]float64{20.0, 10.0}))
 			},
 		)
 
@@ -187,9 +185,9 @@ var _ = Describe("Routing Table Runtime", func() {
 				}
 
 				sensor -> classify() -> {
-				    negative: -1 -> neg_out,
-				    zero: 0 -> zero_out,
-				    positive: 1 -> pos_out
+				    negative: neg_out,
+				    zero: zero_out,
+				    positive: pos_out
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Int64T},
 					channels.Digest{Key: 200, DataType: telem.Int64T},
@@ -213,13 +211,13 @@ var _ = Describe("Routing Table Runtime", func() {
 				Expect(changed).To(BeTrue())
 				Expect(
 					out.Get(200).Series[0].Unmarshal[int64](),
-				).To(Equal([]int64{-1}))
+				).To(Equal([]int64{-5}))
 				Expect(
 					out.Get(300).Series[0].Unmarshal[int64](),
 				).To(Equal([]int64{0}))
 				Expect(
 					out.Get(400).Series[0].Unmarshal[int64](),
-				).To(Equal([]int64{1}))
+				).To(Equal([]int64{42}))
 			},
 		)
 
@@ -365,14 +363,14 @@ var _ = Describe("Routing Table Runtime", func() {
 				    level = 0
 				}
 
-				sequence alarm {
+				sequence alarm() {
 				    stage active {
 				        1 -> vlv_cmd
 				    }
 				}
 
 				sensor -> gate() -> {
-				    level: true => alarm
+				    level: true => alarm()
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Uint8T},
@@ -408,7 +406,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				}
 
 				sensor -> demux(threshold=50.0) -> {
-				    high: 2.0 -> amplify() -> alarm_out
+				    high: amplify() -> alarm_out
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Float64T},
@@ -422,19 +420,17 @@ var _ = Describe("Routing Table Runtime", func() {
 					demuxHigh.Unmarshal[float64](),
 				).To(Equal([]float64{80.0}))
 
-				// amplify computes from the entry's constant, not the routed
-				// value: 2.0 * 2.0.
 				amplifyResult := h.Output("amplify_0", 0)
 				Expect(
 					amplifyResult.Unmarshal[float64](),
-				).To(Equal([]float64{4.0}))
+				).To(Equal([]float64{160.0}))
 				Expect(h.OutputTime("amplify_0", 0).Len()).To(Equal(int64(1)))
 
 				out, changed := h.Flush()
 				Expect(changed).To(BeTrue())
 				Expect(
 					out.Get(200).Series[0].Unmarshal[float64](),
-				).To(Equal([]float64{4.0}))
+				).To(Equal([]float64{160.0}))
 			},
 		)
 
@@ -451,7 +447,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				}
 
 				sensor -> demux(threshold=50.0) -> {
-				    high: 2.0 -> amplify() -> alarm_out
+				    high: amplify() -> alarm_out
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Float64T},
@@ -472,7 +468,7 @@ var _ = Describe("Routing Table Runtime", func() {
 		)
 
 		It(
-			"Should fire the chained function once per multi-sample trigger batch",
+			"Should chain multiple samples through amplify preserving per-sample timestamps",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"sensor":    {types.F64(), 100},
@@ -484,7 +480,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				}
 
 				sensor -> demux(threshold=50.0) -> {
-				    high: 2.0 -> amplify() -> alarm_out
+				    high: amplify() -> alarm_out
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Float64T},
@@ -499,19 +495,17 @@ var _ = Describe("Routing Table Runtime", func() {
 				).To(Equal([]float64{80.0, 90.0}))
 				Expect(h.OutputTime("demux_0", 0).Len()).To(Equal(int64(2)))
 
-				// The entry's constant fires once for the batch, so amplify
-				// emits a single sample.
 				amplifyResult := h.Output("amplify_0", 0)
 				Expect(
 					amplifyResult.Unmarshal[float64](),
-				).To(Equal([]float64{4.0}))
-				Expect(h.OutputTime("amplify_0", 0).Len()).To(Equal(int64(1)))
+				).To(Equal([]float64{160.0, 180.0}))
+				Expect(h.OutputTime("amplify_0", 0).Len()).To(Equal(int64(2)))
 
 				out, changed := h.Flush()
 				Expect(changed).To(BeTrue())
 				Expect(
 					out.Get(200).Series[0].Unmarshal[float64](),
-				).To(Equal([]float64{4.0}))
+				).To(Equal([]float64{160.0, 180.0}))
 			},
 		)
 
@@ -565,14 +559,14 @@ var _ = Describe("Routing Table Runtime", func() {
 				    }
 				}
 
-				sequence alarm {
+				sequence alarm() {
 				    stage active {
 				        1 -> vlv_cmd
 				    }
 				}
 
 				sensor -> demux(threshold=50.0) -> {
-				    high: true => alarm
+				    high: alarm()
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Uint8T},
@@ -625,14 +619,14 @@ var _ = Describe("Routing Table Runtime", func() {
 				    }
 				}
 
-				sequence alarm {
+				sequence alarm() {
 				    stage active {
 				        1 -> vlv_cmd
 				    }
 				}
 
 				sensor -> demux(threshold=50.0) -> {
-				    high: true => alarm
+				    high: alarm()
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Uint8T},
@@ -669,21 +663,21 @@ var _ = Describe("Routing Table Runtime", func() {
 				    }
 				}
 
-				sequence open_valve {
+				sequence open_valve() {
 				    stage active {
 				        1 -> open_cmd
 				    }
 				}
 
-				sequence log_event {
+				sequence log_event() {
 				    stage active {
 				        1 -> log_cmd
 				    }
 				}
 
 				sensor -> classify(threshold=100.0) -> {
-				    above: true => open_valve,
-				    below: true => log_event
+				    above: open_valve(),
+				    below: log_event()
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Uint8T},
@@ -739,7 +733,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				    return p > 100
 				}
 
-				sequence pressurize {
+				sequence pressurize() {
 				    stage fill {
 				        1 -> vlv_cmd
 				        press_pt -> check_pressure() => next
@@ -750,7 +744,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				}
 
 				sensor -> demux(threshold=50.0) -> {
-				    high: true => pressurize
+				    high: pressurize()
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 101, DataType: telem.Float32T},
@@ -804,17 +798,17 @@ var _ = Describe("Routing Table Runtime", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				flag -> select() -> {
-				    true: true => open_valve,
-				    false: true => shut_valve
+				    true: open_valve(),
+				    false: shut_valve()
 				}
 
-				sequence open_valve {
+				sequence open_valve() {
 				    stage active {
 				        1 -> open_cmd
 				    }
 				}
 
-				sequence shut_valve {
+				sequence shut_valve() {
 				    stage active {
 				        1 -> shut_cmd
 				    }
@@ -873,17 +867,17 @@ var _ = Describe("Routing Table Runtime", func() {
 			})
 			h := newRuntimeHarness(ctx, `
 				flag -> select() -> {
-					true: true => open_valve,
-					false: true => shut_valve
+					true: open_valve(),
+					false: shut_valve()
 				}
 
-				sequence open_valve {
+				sequence open_valve() {
 					stage active {
 						1 -> open_cmd
 					}
 				}
 
-				sequence shut_valve {
+				sequence shut_valve() {
 					stage active {
 						1 -> shut_cmd
 					}
@@ -1017,12 +1011,12 @@ var _ = Describe("Routing Table Runtime", func() {
 				    }
 				}
 
-				trigger => main
+				trigger => main()
 
-				sequence main {
+				sequence main() {
 				    stage first {
 				        sensor -> demux(threshold=50.0) -> {
-				            high: true => pressurize,
+				            high: pressurize,
 				        }
 				    }
 				    stage pressurize {
@@ -1057,5 +1051,100 @@ var _ = Describe("Routing Table Runtime", func() {
 				).To(Equal([]uint8{1}))
 			},
 		)
+	})
+
+	Describe("Bare Targets", func() {
+		DescribeTable("Should start a bare target only on a true output", func(
+			ctx SpecContext,
+			target string,
+		) {
+			resolver := channelSymbols(map[string]channelDef{
+				"trigger":   {types.U8(), 50},
+				"pressure":  {types.F64(), 100},
+				"press_cmd": {types.U8(), 200},
+				"vent_cmd":  {types.U8(), 300},
+			})
+			h := newRuntimeHarness(ctx, strings.ReplaceAll(`
+				func evaluate() {p f64} (low bool, high bool) {
+				    low = p < 10.0
+				    high = p > 100.0
+				}
+
+				trigger => main()
+
+				sequence main() {
+				    stage hold {
+				        pressure -> evaluate() -> {
+				            low: press,
+				            high: TARGET
+				        }
+				    }
+				    stage vent {
+				        1 -> vent_cmd
+				    }
+				    stage press {
+				        1 -> press_cmd
+				    }
+				}`, "TARGET", target), resolver,
+				channels.Digest{Key: 50, DataType: telem.Uint8T},
+				channels.Digest{Key: 100, DataType: telem.Float64T},
+				channels.Digest{Key: 200, DataType: telem.Uint8T},
+				channels.Digest{Key: 300, DataType: telem.Uint8T},
+			)
+			defer h.Close(ctx)
+
+			h.Step(ctx, 50, telem.NewSeriesV[uint8](1))
+			_, changed := h.Flush()
+			Expect(changed).To(BeFalse())
+
+			// Both outputs are set to false, so the sequence stays in hold.
+			h.Ingest(100, telem.NewSeriesV(50.0))
+			h.Tick(ctx, 2*telem.Millisecond)
+			h.channelState.ClearReads()
+			_, changed = h.Flush()
+			Expect(changed).To(BeFalse())
+
+			h.Ingest(100, telem.NewSeriesV(150.0))
+			h.Tick(ctx, 3*telem.Millisecond)
+			h.channelState.ClearReads()
+			out, changed := h.Flush()
+			Expect(changed).To(BeTrue())
+			Expect(out.Get(200).Series).To(BeEmpty())
+			Expect(out.Get(300).Series).To(HaveLen(1))
+			Expect(out.Get(300).Series[0].Unmarshal[uint8]()).To(Equal([]uint8{1}))
+		},
+			Entry("stage", "vent"),
+			Entry("next", "next"),
+		)
+
+		It("Should pass the value of an output to a bare func", func(ctx SpecContext) {
+			resolver := channelSymbols(map[string]channelDef{
+				"sensor": {types.F64(), 100},
+			})
+			h := newRuntimeHarness(ctx, `
+				func demux() {value f64} (high f64, low f64) {
+				    if (value > 50.0) {
+				        high = value
+				    } else {
+				        low = value
+				    }
+				}
+
+				func double() {value f64} f64 {
+				    return value * 2.0
+				}
+
+				sensor -> demux() -> {
+				    high: double()
+				}`, resolver,
+				channels.Digest{Key: 100, DataType: telem.Float64T},
+			)
+			defer h.Close(ctx)
+
+			h.Step(ctx, 100, telem.NewSeriesV(75.0))
+			Expect(
+				h.Output("double_0", 0).Unmarshal[float64](),
+			).To(Equal([]float64{150.0}))
+		})
 	})
 })

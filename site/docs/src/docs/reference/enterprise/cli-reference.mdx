@@ -70,8 +70,10 @@ Turns off TLS. Users still log in. Do not use it in production.
 
 <Field.Item name="--fips" env="SYNNAX_FIPS">
 
-Restricts password hashing to PBKDF2. The Core refuses passwords stored with another
-algorithm until an administrator sets them again.
+Refuses password hashes that NIST does not approve: Argon2id and bcrypt. The Core stores
+new passwords with PBKDF2 with or without this flag. Without it, the Core stores an
+Argon2id or bcrypt password again with PBKDF2 at the user's next login. With it, an
+administrator must set such a password again.
 
 </Field.Item>
 
@@ -79,8 +81,9 @@ algorithm until an administrator sets them again.
 
 Sets the TLS key exchange groups that the Core accepts. `any` accepts the Go defaults.
 `hybrid` accepts only ML-KEM groups. `cnsa2` accepts only the ML-KEM-1024 groups,
-SecP384r1MLKEM1024 and MLKEM1024. Other clients fail the TLS handshake. `hybrid` and
-`cnsa2` are not valid with `--insecure`, and `cnsa2` needs `--no-driver`. See
+SecP384r1MLKEM1024 and MLKEM1024, and only the TLS_AES_256_GCM_SHA384 cipher suite.
+Other clients fail the TLS handshake. `hybrid` and `cnsa2` are not valid with
+`--insecure`. See
 [Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
 
 </Field.Item>
@@ -200,14 +203,16 @@ portal. When `--license-key` is also set, the key wins. See
 
 <Field.Item name="--secrets-key" type="string" env="SYNNAX_SECRETS_KEY">
 
-The base64 key that encrypts stored secrets. Prefer the environment variable.
+The base64 key that encrypts stored secrets and password hashes. Without it, the Core
+cannot log anyone in. Prefer the environment variable.
 
 </Field.Item>
 
 <Field.Item name="--secrets-key-file" type="path" env="SYNNAX_SECRETS_KEY_FILE">
 
-A file that holds the base64 key that encrypts stored secrets. Defaults to `secrets.key`
-in the data directory.
+A file that holds the base64 key that encrypts stored secrets and password hashes.
+Without it, the Core cannot log anyone in. Defaults to `secrets.key` in the data
+directory.
 
 </Field.Item>
 
@@ -242,6 +247,15 @@ Ends a login session after this long with no request from its client.
 
 </Field.Item>
 
+<Field.Item name="--idempotency-ttl" type="duration" default='"336h"' env="SYNNAX_IDEMPOTENCY_TTL">
+
+How long the Core keeps the record of a create that carried an idempotency key. A retry
+of that create with the same key in this time returns what the first call made, and
+creates nothing. The Driver uses this when it enrolls, so keep it at least as long as a
+Driver can stay offline. A value of 0 uses the default.
+
+</Field.Item>
+
 <Field.Item name="--api-key-max-lifetime" type="duration" default='"0s"' env="SYNNAX_API_KEY_MAX_LIFETIME">
 
 The longest time that a new API key can work. Zero means no limit. Keys that already
@@ -252,7 +266,10 @@ exist keep their expiry. A request for a new key asks for one of three expiries:
 - A lifetime: the Core refuses one longer than this limit.
 - A time: the Core refuses one later than this limit from now.
 
-Driver and rack keys expire at this limit, and you must then enroll the Driver again.
+A Driver renews a key that it saved in its state file before the key expires, and the
+embedded Driver does too. A Driver that reads its key from its configuration file,
+environment, or `--api-key` cannot renew it. See
+[API key renewal](/reference/enterprise/driver/configuration#api-key-renewal).
 
 </Field.Item>
 
@@ -302,16 +319,19 @@ a service, because a service has no standard input.
 
 The integrations of the embedded Driver to disable. All integrations are enabled by
 default. The options are `arc`, `can`, `ethercat`, `file`, `http`, `labjack`, `modbus`,
-`ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot use it with `--enable-integrations`.
+`ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. Only Linux has `can`, and macOS
+has no `ni`. The Core logs a warning for, and ignores, an integration that the embedded
+Driver does not have on your platform. The Core does not start when the list names a
+value that is not an integration. You cannot use it with `--enable-integrations`.
 
 </Field.Item>
 
 <Field.Item name="--enable-integrations" type="list" env="SYNNAX_ENABLE_INTEGRATIONS">
 
 The only integrations of the embedded Driver to enable, when you want only some of them.
-All integrations are enabled by default. The options are `arc`, `can`, `ethercat`,
-`file`, `http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot
-use it with `--disable-integrations`.
+All integrations are enabled by default. The options are the same as for
+`--disable-integrations`, with the same platform rule. You cannot use it with
+`--disable-integrations`.
 
 </Field.Item>
 
@@ -416,6 +436,7 @@ Example files:
   "license-file": "/usr/local/synnax/synnax.lic",
   "debug": false,
   "session-idle-timeout": "168h",
+  "idempotency-ttl": "336h",
   "slow-consumer-timeout": "2.5s",
   "no-driver": false,
   "disable-integrations": [],
@@ -451,6 +472,7 @@ password: seldon
 license-file: /usr/local/synnax/synnax.lic
 debug: false
 session-idle-timeout: 168h
+idempotency-ttl: 336h
 slow-consumer-timeout: 2.5s
 no-driver: false
 disable-integrations: []
@@ -485,6 +507,7 @@ password = "seldon"
 license-file = "/usr/local/synnax/synnax.lic"
 debug = false
 session-idle-timeout = "168h"
+idempotency-ttl = "336h"
 slow-consumer-timeout = "2.5s"
 no-driver = false
 disable-integrations = []
@@ -666,8 +689,9 @@ The `update` command updates the Core to a new version. Run it as an administrat
 <UpdateCommand os="linux" target="release" />
 
 The command downloads the Core for the computer from the Synnax releases and checks its
-signature. It does not install a file that fails the check. To update without internet
-access, download the binary on another computer and pass it with `--file`:
+Ed25519 and ML-DSA signatures. It does not install a file unless both are valid. To
+update without internet access, download the binary on another computer and pass it with
+`--file`:
 
 <Releases.Code
   lang="bash"
@@ -710,8 +734,8 @@ back. Without a name, when an earlier undo stopped before it finished, the comma
 finishes that undo instead, so it can put back an older backup and print an older Core
 version. Without a name, when the last update is already undone, the command only puts
 back the `.old` binary, and refuses when that binary is not the version before the
-update. For the Linux service, run it with `sudo`. The command gives the restored files
-to the owner of the data folder.
+update. For the Linux service, run it with `sudo`. The command restores the data as the
+owner of the data folder, so that user owns the restored files.
 
 ### update history
 
@@ -759,8 +783,8 @@ when a key is the index of a channel that keeps its data. Purge an index channel
 together with the channels that use it. A key with no data stays as it is, and the
 command names it.
 
-For the Linux service, run it with `sudo`. The command gives the files that it writes to
-the owner of the data folder.
+For the Linux service, run it with `sudo`. The command works as the owner of the data
+folder, so that user owns the files that it writes.
 
 - `--data` -> the folder where the Core keeps its data.
 

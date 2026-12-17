@@ -39,7 +39,8 @@ on it.
 import json
 import re
 import sys
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -90,8 +91,9 @@ _SOFT = (
     ),
 )
 _COLLATERAL = re.compile(r"^merge group \S+ left the queue")
-# The repository root in a runner path, such as D:/a/synnax/synnax/.
-_ROOT = re.compile(r"^.*?/synnax/synnax/")
+# The repository root in a runner path, such as D:/a/synnax/synnax/, or /synnax/ in a
+# container.
+_ROOT = re.compile(r"^(?:.*?/synnax)?/synnax/")
 _GINKGO = re.compile(r"^\s*\[(FAIL|TIMEDOUT|PANICKED|INTERRUPTED)\] (.+)$")
 _LOCATION = re.compile(r"^\s*(\S+\.go):\d+")
 _GO_TEST = re.compile(r"^\s*--- FAIL: (\S+)")
@@ -111,6 +113,16 @@ _CONDUCTOR = re.compile(r"^(?:❌|⏰|💀) (\S+)")
 _RULE = "=" * 60
 _SUMMARY = "TEST EXECUTION SUMMARY"
 _TAIL_LINES = 60
+# The line that ends the step that failed.
+_STEP_FAILED = "##[error]Process completed with exit code"
+# The end of a test's own name in its full name, such as `suite > test`.
+_NAME_END = re.compile(r"/|::| > ")
+_ERROR_WORD = re.compile(
+    r"(?i)\b(exception|error|fail(ed|ure)?|panic|assert\w*|timed? ?out)\b"
+)
+# The lines kept before and after the first error of a test.
+_BEFORE = 10
+_AFTER = 50
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -133,7 +145,11 @@ class Verdict:
     kind: Kind
     reason: str
     tests: tuple[FailedTest, ...]
+    # The last lines of the step that failed.
     tail: str
+    # The lines around the first error of each test, by its key, where the log names
+    # the test next to the error.
+    errors: dict[str, str] = field(default_factory=dict)
 
 
 def clean(log: str) -> list[str]:
@@ -186,11 +202,13 @@ def _vitest(lines: list[str]) -> list[FailedTest]:
 
 
 def _pytest(lines: list[str]) -> list[FailedTest]:
-    root = next((_repo_path(m.group(1)) for m in map(_ROOTDIR.match, lines) if m), "")
+    root = ""
     found = []
     for line in lines:
-        match = _PYTEST.match(line)
-        if match:
+        # A job can run pytest in several packages, and each run prints its own root.
+        if match := _ROOTDIR.match(line):
+            root = _repo_path(match.group(1))
+        elif match := _PYTEST.match(line):
             file = _join(root, match.group(1).replace("\\", "/"))
             found.append(FailedTest(file=file, name=match.group(2) or "(file)"))
     return found
@@ -238,13 +256,53 @@ def failed_tests(lines: list[str]) -> list[FailedTest]:
     return list(dict.fromkeys(found))
 
 
-def _tail(lines: list[str]) -> str:
+def _step(lines: list[str]) -> list[str]:
+    """Returns the lines up to the end of the last step that failed. The steps that
+    run after it, such as an upload of the results, are left out. A job can run its
+    tests after an earlier step fails, so the last failed step is the one kept."""
     end = next(
         (i for i, line in enumerate(lines) if line.startswith("Post job cleanup")),
         len(lines),
     )
-    kept = [line for line in lines[:end] if not line.startswith("##[")]
-    return "\n".join(kept[-_TAIL_LINES:]).strip()
+    end = next(
+        (i for i in range(end - 1, -1, -1) if lines[i].startswith(_STEP_FAILED)),
+        end,
+    )
+    return [line for line in lines[:end] if not line.startswith("##[")]
+
+
+def _tail(lines: list[str]) -> str:
+    return "\n".join(_step(lines)[-_TAIL_LINES:]).strip()
+
+
+def _errors(lines: list[str], tests: tuple[FailedTest, ...]) -> dict[str, str]:
+    """Returns the lines around the first line that names each test and an error. A
+    test whose short name is the same as that of another failed test gets none, since
+    the log does not tell which of them printed the error."""
+    step = _step(lines)
+    needles = {
+        test: _NAME_END.split(test.name.removeprefix("integration "))[-1]
+        for test in tests
+    }
+    counts = Counter(needles.values())
+    found = {}
+    for test, needle in needles.items():
+        if len(needle) < 4 or counts[needle] > 1:
+            continue
+        name = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+        # The error word must be outside the name, which can hold one itself.
+        at = next(
+            (
+                i
+                for i, line in enumerate(step)
+                if name.search(line) and _ERROR_WORD.search(name.sub(" ", line))
+            ),
+            None,
+        )
+        if at is not None:
+            lines_around = step[max(0, at - _BEFORE) : at + _AFTER]
+            found[test.key()] = "\n".join(lines_around).strip()
+    return found
 
 
 def _cause(causes: tuple[tuple[str, str], ...], text: str) -> str | None:
@@ -265,7 +323,13 @@ def read(log: str, annotations: str = "") -> Verdict:
         return Verdict(kind="infra", reason=hard, tests=(), tail=tail)
     tests = tuple(failed_tests(lines))
     if tests:
-        return Verdict(kind="tests", reason="tests failed", tests=tests, tail=tail)
+        return Verdict(
+            kind="tests",
+            reason="tests failed",
+            tests=tests,
+            tail=tail,
+            errors=_errors(lines, tests),
+        )
     soft = _cause(_SOFT, text)
     if soft:
         return Verdict(kind="infra", reason=soft, tests=(), tail=tail)

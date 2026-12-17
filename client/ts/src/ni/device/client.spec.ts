@@ -10,6 +10,7 @@
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
@@ -19,6 +20,7 @@ import {
   createTestClient,
   expectLive,
   RECONCILE_RETRY,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -89,6 +91,7 @@ describe("NI device", async () => {
       const list = client.ni.devices.watch({ searchTerm: token });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
+      await waitForStreamLive(client.connection);
       const d = await create(token);
       await expect
         .poll(() => list.getCached()?.records.map(({ key }) => key))
@@ -454,14 +457,36 @@ describe("NI device", async () => {
       expect(
         await client.resources.search({ searchTerm: token, types: ["ni_device"] }),
       ).toHaveLength(1);
-      const list = client.resources.watch({ searchTerm: token, types: ["ni_device"] });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, {
+        searchTerm: token,
+        types: ["ni_device"],
+      });
       await client.ni.devices.dispatch(d.key, rename(`${token} renamed`));
       const key = resource.idToString(ni.device.resourceID(d.key));
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${token} renamed`);
+    });
+  });
+
+  describe("group", () => {
+    it("should move a device into a group of its rack and back out", async () => {
+      const rackID = { type: "rack" as const, key: String(rack.key) };
+      const g = await client.groups.create({ name: "Pumps", parent: rackID });
+      const { key } = await create();
+      const id = ni.device.resourceID(key);
+      await client.batch.send(
+        client.groups.moveRequests([id], group.resourceID(g.key)),
+      );
+      expect((await client.ni.devices.retrieve({ key })).group).toEqual(g.key);
+      const grouped = await client.ni.devices.retrieve({ where: { groups: [g.key] } });
+      expect(grouped.map((r) => r.key)).toEqual([key]);
+      const loose = await client.ni.devices.retrieve({
+        where: { rack: { eq: rack.key }, grouped: false },
+      });
+      expect(loose.map((r) => r.key)).not.toContain(key);
+      await client.batch.send(client.groups.moveRequests([id], rackID));
+      expect((await client.ni.devices.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

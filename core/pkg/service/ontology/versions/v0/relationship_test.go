@@ -26,6 +26,7 @@ import (
 var _ = Describe("Relationship", func() {
 	It("Should keep the stored name", func() {
 		Expect(types.Name[v0.Relationship]()).To(Equal("Relationship"))
+		Expect(types.Name[*v0.Relationship]()).To(Equal("Relationship"))
 	})
 
 	Describe("GorpKey", func() {
@@ -60,15 +61,15 @@ var _ = Describe("RelationshipNormalizeKeys", func() {
 			)
 			table := MustOpen(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[string, v0.Relationship]{
+				gorp.TableConfig[string, *v0.Relationship]{
 					DB:         db,
 					Migrations: []gorp.Migration{v0.RelationshipNormalizeKeys},
 				},
 			))
 			var res v0.Relationship
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[string, v0.Relationship](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[string, *v0.Relationship](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

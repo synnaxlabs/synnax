@@ -18,6 +18,7 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
@@ -404,7 +405,7 @@ func (T4Ports) isPortsVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t T4Ports) Validate() error {
-	v := validate.New("T4Ports")
+	v := validate.New()
 	for key := range t.AnalogInput {
 		v.Ternaryf("analog_input", !key.IsValid(), "invalid analog_input key: %v", key)
 	}
@@ -446,7 +447,7 @@ func (T7Ports) isPortsVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t T7Ports) Validate() error {
-	v := validate.New("T7Ports")
+	v := validate.New()
 	for key := range t.AnalogInput {
 		v.Ternaryf("analog_input", !key.IsValid(), "invalid analog_input key: %v", key)
 	}
@@ -485,7 +486,7 @@ func (T8Ports) isPortsVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t T8Ports) Validate() error {
-	v := validate.New("T8Ports")
+	v := validate.New()
 	for key := range t.AnalogInput {
 		v.Ternaryf("analog_input", !key.IsValid(), "invalid analog_input key: %v", key)
 	}
@@ -611,7 +612,7 @@ func (u Ports) Model() Model {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Ports) Validate() error {
-	v := validate.New("Ports")
+	v := validate.New()
 	v.Ternary("model", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case T4Ports:
@@ -650,12 +651,14 @@ type Device struct {
 	Model Model `json:"model" msgpack:"model"`
 	// Ports holds the channel maps and the accessories of the device's model.
 	Ports Ports `json:"ports" msgpack:"ports"`
+	// Group is the group the device sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d Device) Validate() error {
-	v := validate.New("Device")
+	v := validate.New()
 	v.Ternaryf("connection", !d.Connection.IsValid(), "invalid connection: %v", d.Connection)
 	v.Ternaryf("model", !d.Model.IsValid(), "invalid model: %v", d.Model)
 	v.NotEmptyString("name", d.Name)

@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -111,21 +112,25 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		)
 
 		It(
-			"Should name the nanosecond at the time of a refused persist only open "+
-				"with no start",
+			"Should name the live writer that refuses a persist only writer with no "+
+				"start",
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-				Expect(db.OpenWriter(ctx, storageConfig{
-					ControlSubject: backfill,
-					Channels:       keys,
-					Mode:           writer.ModePersistOnly,
-				})).Error().To(SatisfyAll(
-					MatchError(control.ErrUnauthorized),
-					MatchError(ContainSubstring(
-						"(1ns) because writer "+live.String()+" holds it",
-					)),
-					ofChannel(idx),
+				holds := MatchError(ContainSubstring(
+					"(1ns) because writer " + live.String() + " holds it",
 				))
+				w := open(ctx, backfill, 0, writer.ModePersistOnly)
+				refused := SatisfyAll(
+					MatchError(validate.ErrValidation), holds, ofChannel(idx),
+				)
+				if pointerLog {
+					// The log refuses the commit of the write.
+					MustSucceed(w.Write(ctx, frame(20)))
+					Expect(w.Commit(ctx)).Error().To(refused)
+				} else {
+					Expect(w.Write(ctx, frame(20))).Error().To(refused)
+				}
+				Expect(w.Close()).To(refused)
 				Expect(l.Close()).To(Succeed())
 			},
 		)
@@ -234,7 +239,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 
 		It(
@@ -257,7 +262,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 						live,
 					))),
 				)))
-				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+				Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 				Expect(l.Close()).To(Succeed())
 			},
 		)
@@ -275,6 +280,44 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	Entry("on the old layout", false),
 	Entry("on the pointer log layout", true),
 )
+
+var _ = Describe("Service on a skipped directory", func() {
+	var (
+		db  *testDB
+		key cesium.ChannelKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		key = GenerateChannelKey()
+		fsys := xfs.NewMem()
+		MustSucceed(fsys.Sub(strconv.Itoa(int(key))))
+		db = mustOpenDBOnFS(ctx, fsys)
+	})
+	open := func(ctx SpecContext) (*writer.Writer, error) {
+		return db.svc.Open(ctx, writer.Config{
+			ControlSubject: testSubject,
+			Keys:           channel.Keys{channel.Key(key)},
+			Start:          10 * telem.SecondTS,
+		})
+	}
+
+	It("Should open a writer on a leased virtual channel", func(ctx SpecContext) {
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      key,
+			Virtual:  true,
+			DataType: telem.Int64T,
+		})).To(Succeed())
+		Expect(MustSucceed(open(ctx)).Close()).To(Succeed())
+	})
+
+	It("Should refuse a writer on a stored channel that storage skipped", func(
+		ctx SpecContext,
+	) {
+		Expect(open(ctx)).Error().To(SatisfyAll(
+			MatchError(cesium.ErrMetaInvalid),
+			Not(MatchError(cesium.ErrChannelNotFound)),
+		))
+	})
+})
 
 // afterFuncContext is a context that never ends. It counts the functions that derived
 // contexts register with AfterFunc and do not yet stop.

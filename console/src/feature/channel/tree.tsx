@@ -9,7 +9,7 @@
 
 import "@/feature/channel/tree.css";
 
-import { channel, query, status, type Synnax } from "@synnaxlabs/client";
+import { channel, impact, query, status, type Synnax } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -18,7 +18,13 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Channel as PChannel, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import {
+  Access,
+  Calculation,
+  Channel as PChannel,
+  Synnax as PSynnax,
+  Telem,
+} from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/feature/channel/ContextMenu";
@@ -26,6 +32,7 @@ import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
+import { Impact } from "@/platform/impact";
 import { Tree } from "@/platform/tree";
 
 const haulItems: Tree.HaulItems = ({ id: { key } }) => [
@@ -52,20 +59,15 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
 const toResource = (ch: channel.Channel): Tree.Resource =>
   Tree.toResource("channel")(ch.payload);
 
-const useRenameChannel = Tree.createUseRename({
-  useUpdate: PChannel.useRename,
-  resourceID: channel.resourceID,
-  convertKey: Number,
-});
-
 // A built-in channel keeps its name, so Cmd+E in the tree leaves it alone.
 const useRename = () => {
-  const rename = useRenameChannel();
+  const rename = Impact.useRename();
   const client = PSynnax.use();
   return (resource: Tree.Resource) => {
-    const ch = client?.channels.watch(Number(resource.id.key)).getCached();
+    const key = Number(resource.id.key);
+    const ch = client?.channels.watch(key).getCached();
     if (query.isLive(ch) && ch.builtin) return;
-    rename(resource);
+    rename({ resource, changeOf: (name) => impact.renameChannel(key, name) });
   };
 };
 
@@ -82,10 +84,14 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 
 const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
   const params = { key: Number(resource.id.key) };
-  const { data: chStatus } = PChannel.useResultStatus(params);
+  const { data: calculation } = PChannel.useResultCalculation(params);
+  const { data: calcStatus } = Calculation.useResultStatus(
+    calculation == null ? null : { key: calculation },
+  );
   const { data: kind } = PChannel.useResultKind(params);
+  const { data: dataType } = PChannel.useResultDataType(params);
   const DataTypeIcon = kind?.icon ?? Icon.Channel;
-  const statusVariant = status.keepVariants(chStatus?.variant, ["error", "warning"]);
+  const statusVariant = status.keepVariants(calcStatus?.variant, ["error", "warning"]);
   const highlight = Tree.useHighlight();
   return (
     <PTree.Item {...rest}>
@@ -104,26 +110,50 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
       <Tree.MatchGroup id={resource.id} />
       {statusVariant != null && (
         <Tooltip.Dialog location="right">
-          <Status.Summary variant={statusVariant} hideIcon level="small" weight={450}>
-            {chStatus?.message ?? ""}
-          </Status.Summary>
+          <Status.Summary
+            variant={statusVariant}
+            message={calcStatus?.message}
+            description={calcStatus?.description}
+            hideIcon
+            level="small"
+            weight={450}
+          />
           <Status.Indicator variant={statusVariant} />
         </Tooltip.Dialog>
       )}
       {kind?.virtual === true && <Icon.Virtual color={9} />}
+      {dataType != null && (
+        <Text.Text
+          level="small"
+          color={9}
+          className={CSS.BE("channel-tree-item", "data-type")}
+        >
+          {Telem.resolveDataTypeName(dataType)}
+        </Text.Text>
+      )}
     </PTree.Item>
   );
 };
 
-const CreateItem = ({ group }: Group.CreateItemProps): ReactElement | null => {
+const CreateItems = ({ group }: Group.CreateItemsProps): ReactElement | null => {
   const granted = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const create = Channel.useCreateModal();
+  const createCalculated = Channel.useCalculatedModal();
   if (!granted) return null;
   return (
-    <Menu.Item itemKey="createChannel" onClick={() => create({ group })}>
-      <PChannel.CreateIcon />
-      Create channel
-    </Menu.Item>
+    <>
+      <Menu.Item itemKey="createChannel" onClick={() => create({ group })}>
+        <PChannel.CreateIcon />
+        Create channel
+      </Menu.Item>
+      <Menu.Item
+        itemKey="createCalculatedChannel"
+        onClick={() => createCalculated({ group })}
+      >
+        <PChannel.CreateCalculatedIcon />
+        Create calculated channel
+      </Menu.Item>
+    </>
   );
 };
 
@@ -132,7 +162,7 @@ export const GROUP_MEMBER: Group.Member = {
   type: "channel",
   children: (client, key) =>
     Tree.createSource(client.channels, { where: { groups: [key] } }, toResource),
-  CreateItem,
+  CreateItems,
 };
 
 /** Lists the top level of the channel tree: its groups and the channels in no group. */

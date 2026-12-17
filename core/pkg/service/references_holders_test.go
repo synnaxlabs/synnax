@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
@@ -224,6 +225,79 @@ var _ = Describe("References across holders", Ordered, func() {
 		},
 	)
 
+	It("Should match the channels that a record reads or writes as used", func(
+		ctx SpecContext,
+	) {
+		read, state, command, unused := createChannel(ctx),
+			createChannel(ctx),
+			createChannel(ctx),
+			createChannel(ctx)
+		var setpoint schematic.SetpointNodeConfig
+		setpoint.SetDefaults()
+		setpoint.StateChannel, setpoint.CommandChannel = state.Key(), command.Key()
+		sch := schematic.Schematic{
+			Name:    "pid",
+			Project: &proj.Key,
+			Nodes: []schematic.Node{{
+				Key:    "setpoint",
+				Config: schematic.NodeConfig{Variant: setpoint},
+			}},
+		}
+		t := valueTable(read.Key())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
+				return err
+			}
+			return layer.Table.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		keys := []channel.Key{read.Key(), state.Key(), command.Key(), unused.Key()}
+		retrieve := func(used bool) []channel.Key {
+			GinkgoHelper()
+			var found []channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(keys...)).
+				Where(channel.MatchUsed(used)).
+				Where(channel.MatchBuiltin(false)).
+				Entries(&found).
+				Exec(ctx, db)).To(Succeed())
+			return channel.KeysFromChannels(found)
+		}
+		Expect(retrieve(true)).To(ConsistOf(read.Key(), state.Key(), command.Key()))
+		Expect(retrieve(false)).To(ConsistOf(unused.Key()))
+	})
+
+	It("Should match a channel that a task config uses as used", func(
+		ctx SpecContext,
+	) {
+		read, unused := createChannel(ctx), createChannel(ctx)
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+		tsk := task.Task{
+			Name: "modbus_read",
+			Type: "modbus_read",
+			Config: msgpack.EncodedJSON{
+				"device": dev.Key,
+				"channels": []any{map[string]any{
+					"type":    "coil",
+					"key":     "coil-1",
+					"channel": read.Key(),
+				}},
+			},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
+				return err
+			}
+			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
+		})).To(Succeed())
+		var found []channel.Channel
+		Expect(layer.Channel.NewRetrieve().
+			Where(channel.MatchKeys(read.Key(), unused.Key())).
+			Where(channel.MatchUsed(true)).
+			Entries(&found).
+			Exec(ctx, db)).To(Succeed())
+		Expect(channel.KeysFromChannels(found)).To(ConsistOf(read.Key()))
+	})
+
 	It("Should leave a built-in channel out of an Arc symbol search", func(
 		ctx SpecContext,
 	) {
@@ -245,7 +319,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			}
 			return w.Create(ctx, &user)
 		})).To(Succeed())
-		r := layer.Channel.NewArcSymbolResolver(db)
+		r := resolver.New(layer.Channel, db)
 		Eventually(func(g Gomega) {
 			g.Expect(r.Search(ctx, prefix)).
 				To(ContainElement(HaveField("ID", int(user.Key()))))

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
@@ -55,27 +56,107 @@ var _ = Describe("Runner", func() {
 		opened, runErr = 0, nil
 	})
 
-	open := func(run func(context.Context) error) *driver.Runner {
+	openGuarded := func(
+		guard fault.Guard,
+		run func(context.Context) error,
+	) *driver.Runner {
 		GinkgoHelper()
 		r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
-			Channel: channelSvc,
-			DB:      db,
-			Status:  statusSvc,
-			Task:    t,
+			Channel:    channelSvc,
+			DB:         db,
+			Status:     statusSvc,
+			Task:       t,
+			FaultGuard: guard,
 			Open: func(context.Context) (func(context.Context) error, error) {
 				opened++
 				return run, nil
 			},
 		}))
-		DeferCleanup(func() { Expect(r.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(r.Stop(ctx)).To(Succeed()) })
 		StartRun(r.Run)
 		return r
+	}
+	open := func(run func(context.Context) error) *driver.Runner {
+		GinkgoHelper()
+		return openGuarded(fault.Guard{}, run)
 	}
 
 	retrieve := func(ctx context.Context) task.Status {
 		GinkgoHelper()
 		return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 	}
+
+	Describe("EndRun", func() {
+		It("Should leave the ctx of a stopped run live", func(ctx SpecContext) {
+			var (
+				running = make(chan struct{})
+				end     = make(chan struct{})
+				ended   = make(chan error, 1)
+			)
+			r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Task:    t,
+				Open: func(context.Context) (func(context.Context) error, error) {
+					return func(ctx context.Context) error {
+						close(running)
+						<-end
+						ended <- ctx.Err()
+						return nil
+					}, nil
+				},
+				EndRun: func() { close(end) },
+			}))
+			StartRun(r.Run)
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			Eventually(running).Should(BeClosed())
+			Expect(r.Stop(ctx)).To(Succeed())
+			Expect(ended).To(Receive(BeNil()))
+		})
+	})
+
+	Describe("Fault guard", func() {
+		var exits *ExitRecorder
+		BeforeEach(func() { exits = &ExitRecorder{} })
+
+		// panicRun starts a run that panics with value and waits for the status that
+		// reports it.
+		panicRun := func(ctx context.Context, os string, value any) {
+			GinkgoHelper()
+			r := openGuarded(exits.Guard(os), func(context.Context) error {
+				panic(value)
+			})
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			Eventually(func(g Gomega) {
+				stat := retrieve(ctx)
+				g.Expect(stat.Variant).To(Equal(status.VariantError))
+				g.Expect(stat.Description).To(HavePrefix("task panicked"))
+			}).Should(Succeed())
+		}
+
+		It("Should exit on a hardware fault on Windows", func(ctx SpecContext) {
+			panicRun(ctx, "windows", HardwareFault)
+			Expect(exits.Codes()).To(Equal([]int{2}))
+		})
+
+		It(
+			"Should still recover a hardware fault on other OSes",
+			func(ctx SpecContext) {
+				panicRun(ctx, "linux", HardwareFault)
+				Expect(exits.Codes()).To(BeEmpty())
+			},
+		)
+
+		DescribeTable("Should still recover a software panic",
+			func(ctx SpecContext, os string) {
+				panicRun(ctx, os, "decoder broke")
+				Expect(exits.Codes()).To(BeEmpty())
+			},
+			Entry("on Windows", "windows"),
+			Entry("on Linux", "linux"),
+		)
+	})
 
 	Describe("Run", func() {
 		// openIdle returns a Runner whose Run the spec starts itself.
@@ -90,7 +171,7 @@ var _ = Describe("Runner", func() {
 					return run, nil
 				},
 			}))
-			DeferCleanup(func() { Expect(r.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(r.Stop(ctx)).To(Succeed()) })
 			return r
 		}
 
@@ -163,7 +244,7 @@ var _ = Describe("Runner", func() {
 				stat := retrieve(ctx)
 				Expect(stat.Message).To(Equal("Failed to start task"))
 				Expect(stat.Details.Running).To(BeFalse())
-				Expect(r.Stop()).To(Succeed())
+				Expect(r.Stop(ctx)).To(Succeed())
 			},
 		)
 
@@ -183,8 +264,8 @@ var _ = Describe("Runner", func() {
 				Eventually(stopped).Should(Receive(Succeed()))
 				Expect(released.Load()).To(BeTrue())
 			},
-			Entry("with Stop", func(_ context.Context, r *driver.Runner) error {
-				return r.Stop()
+			Entry("with Stop", func(ctx context.Context, r *driver.Runner) error {
+				return r.Stop(ctx)
 			}),
 			Entry(
 				"with a stop command",
@@ -196,6 +277,62 @@ var _ = Describe("Runner", func() {
 				},
 			),
 		)
+	})
+
+	Describe("Stop", func() {
+		errLimit := errors.New("out of time")
+		ended := func(ctx context.Context) context.Context {
+			stopCtx, cancel := context.WithCancelCause(ctx)
+			cancel(errLimit)
+			return stopCtx
+		}
+
+		It("Should not wait for a slow run past its ctx", func(ctx SpecContext) {
+			var (
+				started = make(chan struct{})
+				release = make(chan struct{})
+			)
+			r := open(func(ctx context.Context) error {
+				close(started)
+				<-ctx.Done()
+				<-release
+				return nil
+			})
+			DeferCleanup(func() { close(release) })
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			Eventually(started).Should(BeClosed())
+			stopCtx, cancel := context.WithCancelCause(ctx)
+			stopped := make(chan error, 1)
+			go func() { stopped <- r.Stop(stopCtx) }()
+			Consistently(stopped, 20*time.Millisecond).ShouldNot(Receive())
+			cancel(errLimit)
+			Eventually(stopped).Should(Receive(MatchError(errLimit)))
+		})
+
+		It("Should not wait for a slow start past its ctx", func(ctx SpecContext) {
+			var (
+				opening = make(chan struct{})
+				release = make(chan struct{})
+				started = make(chan error, 1)
+			)
+			r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Task:    t,
+				Open: func(context.Context) (func(context.Context) error, error) {
+					close(opening)
+					<-release
+					return waitRun, nil
+				},
+			}))
+			StartRun(r.Run)
+			go func() { started <- r.Start(ctx, "cmd-1") }()
+			Eventually(opening).Should(BeClosed())
+			Expect(r.Stop(ended(ctx))).To(MatchError(errLimit))
+			close(release)
+			Eventually(started).Should(Receive(Succeed()))
+		})
 	})
 
 	Describe("NewRunner", func() {
@@ -462,7 +599,7 @@ var _ = Describe("Runner", func() {
 					func(ctx SpecContext) {
 						r, started, release := failDuringAnswer(ctx)
 						stopped := make(chan error, 1)
-						go func() { stopped <- r.Stop() }()
+						go func() { stopped <- r.Stop(ctx) }()
 						Consistently(stopped).ShouldNot(Receive())
 						release()
 						Eventually(started).Should(Receive(BeNil()))

@@ -30,6 +30,7 @@ import {
 import { findButton } from "@/platform/modals/testutil";
 import {
   awaitGranted,
+  awaitOptionCount,
   awaitTextEditingElement,
   clickAndSettle,
   commitTextEdit,
@@ -109,7 +110,7 @@ describe("Enumeration.Settings", () => {
     fireEvent.change(screen.getByPlaceholderText("Search enumerations"), {
       target: { value: prefix },
     });
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    await awaitOptionCount(1);
     const { release } = holdResponses(client, "/enumeration/create");
     await clickAndSettle("Create enumeration");
     const created = `${prefix}-z`;
@@ -365,6 +366,22 @@ describe("Enumeration.Settings", () => {
     await expect
       .poll(async () => (await core.schematics.retrieve(user.key)).nodes[0].config)
       .toMatchObject({ variant: "select", enumeration: to.key });
+  });
+
+  it("should order the numbers in the names of the users by value on delete", async () => {
+    const from = await createEnumeration();
+    const base = uniqueName("user");
+    for (const n of ["10", "2", "1"]) await createSelectUser(from.key, `${base}-${n}`);
+    await renderEnumerations();
+    const dialog = await openDelete(from.name);
+    const users = within(await dialog.findByLabelText("Users"));
+    await users.findByText(`${base}-10`);
+    const listed = users.getAllByText((text) => text.startsWith(base));
+    expect(listed.map((el) => el.textContent)).toEqual([
+      `${base}-1`,
+      `${base}-2`,
+      `${base}-10`,
+    ]);
   });
 
   it("should show a missing replacement at its field and keep the dialog open", async () => {

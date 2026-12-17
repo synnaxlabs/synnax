@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/telem"
@@ -99,8 +100,8 @@ var _ = Describe(
 			}
 			return fmt.Sprintf(`func count(%s) {
 %s}
-%s => main
-sequence main {
+%s => main()
+sequence main() {
 	%s > 25.0 => count(%s)
 }`,
 				strings.Join(params, ", "),
@@ -129,22 +130,32 @@ sequence main {
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
-			calc = channel.Channel{
-				Name:       "sk_calc",
-				Virtual:    true,
-				Expression: "total $= 0.0\ntotal = total + sk_low\nreturn total",
-			}
 			src = channel.Channel{
 				Name:     "sk_src",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				for _, ch := range []*channel.Channel{&free, &low, &sink, &calc, &src} {
+				for _, ch := range []*channel.Channel{&free, &low, &sink, &src} {
 					if err := channelSvc.NewWriter(tx).Create(ctx, ch); err != nil {
 						return err
 					}
 				}
+				return nil
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				created, err := calculationSvc.NewWriter(tx).CreateOutput(
+					ctx,
+					&calculation.Calculation{
+						Expression: "total $= 0.0\ntotal = total + sk_low\n" +
+							"return total",
+					},
+					channel.Channel{Name: "sk_calc"},
+				)
+				if err != nil {
+					return err
+				}
+				calc = created[0]
 				return nil
 			})).To(Succeed())
 			Expect(free.Key().Lease()).To(Equal(node.KeyFree))
@@ -197,8 +208,8 @@ sequence main {
 				`func copy(src chan f64, dst chan f64) {
 	dst = src
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => copy(src=sk_src, dst=sk_sink)
 	}
@@ -212,8 +223,8 @@ sequence main {
 				`func bump(c chan f64) {
 	c = c + 1.0
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => bump(c=sk_sink)
 	}
@@ -229,8 +240,8 @@ sequence main {
 		sk_sink = 1.0
 	}
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => high(sensor=sk_src)
 	}
@@ -247,8 +258,8 @@ sequence main {
 func outer(d chan f64, e chan f64) {
 	e = inner(d)
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => outer(d=sk_src, e=sk_sink)
 	}
@@ -300,7 +311,7 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 				b.Reads, b.Writes = nil, nil
 				a.SetBase(b)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+					return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 				})).To(Succeed())
 				Expect(lists(ctx, key)()).To(Equal([2][]channel.Key{nil, nil}))
 				started := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
@@ -312,8 +323,10 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 					MatchTasks:       arcTaskSvc.MatchArcs,
 					Status:           statusSvc,
 					ImEx:             imex.NewService(),
+					Calculation:      calculationSvc,
 					TaskSyncDebounce: 5 * telem.Millisecond,
 				}))
+				StartRun(started.Run)
 				Expect(started.FillLists(ctx)).To(Succeed())
 				Eventually(lists(ctx, key)).Should(Equal(want))
 			},
@@ -330,7 +343,7 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 			b.Writes = []channel.Key{0}
 			a.SetBase(b)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+				return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 			})).To(Succeed())
 			deploy(ctx, key)
 			Expect(lists(ctx, key)()).To(Equal(want))

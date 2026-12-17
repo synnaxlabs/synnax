@@ -67,7 +67,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Log: svc.Log,
 	}))
 	binder := apitestutil.NewBinder(db, svc)
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
@@ -97,5 +97,4 @@ func newCreator(ctx SpecContext) user.User {
 	return u
 }
 
-// grant grants the action on the objects to the subject.
 var grant apitestutil.GrantFunc

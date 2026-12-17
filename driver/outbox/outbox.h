@@ -46,6 +46,14 @@ constexpr journal::Magic SEGMENT_MAGIC = {'S', 'Y', 'O', 'U', 'T', 'B', 'S', 'G'
 constexpr journal::Magic OFFSET_MAGIC = {'S', 'Y', 'O', 'U', 'T', 'B', 'O', 'F'};
 /// @brief the record type of a call in a segment file.
 constexpr std::uint8_t CALL_TYPE = 1;
+/// @brief the record type of the header, the first record of a segment file.
+constexpr std::uint8_t HEADER_TYPE = 2;
+/// @brief the byte size of the encoded header of a segment file.
+constexpr std::uint32_t HEADER_PAYLOAD_SIZE = 18;
+/// @brief the byte size of a segment file that holds no calls.
+constexpr std::uint64_t EMPTY_SEGMENT_SIZE = journal::HEADER_SIZE +
+                                             journal::RECORD_PREFIX_SIZE +
+                                             HEADER_PAYLOAD_SIZE;
 /// @brief the segment flag of a segment that a compaction wrote. It holds copies of the
 /// calls of the segments before it.
 constexpr std::uint16_t COMPACTED_FLAG = 0x0001;
@@ -53,7 +61,11 @@ constexpr std::uint16_t COMPACTED_FLAG = 0x0001;
 inline const x::errors::Error BASE_ERROR = x::errors::Error("outbox", "");
 /// @brief the outbox has no room for a call.
 inline const x::errors::Error FULL = BASE_ERROR.sub("full");
-/// @brief a call in a segment file passes its checksum but does not decode.
+/// @brief the outbox has no room for a call because it holds max_unwritten_bytes of
+/// calls that it has not written to the disk.
+inline const x::errors::Error BEHIND = FULL.sub("behind");
+/// @brief a record in a segment file passes its checksum but does not decode, or a
+/// segment file with calls has no cluster.
 inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a segment file has a call kind this Driver cannot send.
 inline const x::errors::Error UNKNOWN_VERSION = BASE_ERROR.sub("unknown_version");
@@ -62,6 +74,14 @@ inline const x::errors::Error UNKNOWN_VERSION = BASE_ERROR.sub("unknown_version"
 struct Config {
     /// @brief the directory that holds only the files of the outbox.
     std::filesystem::path dir;
+    /// @brief the cluster that the calls are for. open deletes the calls of any other
+    /// cluster.
+    x::uuid::UUID cluster;
+    /// @brief called on the send thread before each send. An error keeps the call, and
+    /// the outbox tries again after the retry wait. The destructor waits for it, as for
+    /// a send.
+    /// @returns an error when the Core is not reachable or is not of cluster.
+    std::function<x::errors::Error()> check_cluster = [] { return x::errors::NIL; };
     /// @brief the client that sends status sets to the Core.
     synnax::status::Client statuses;
     /// @brief the client that creates and ends ranges on the Core.
@@ -86,6 +106,10 @@ struct Config {
     std::size_t max_ends_when_full = 10000;
     /// @brief the number of calls in a segment file, after which the next starts.
     std::size_t segment_calls = 1000;
+    /// @brief the most bytes of calls that the outbox holds in memory before the write
+    /// thread writes them to a segment file. When the writes fall this far behind, the
+    /// outbox refuses calls as it does when full.
+    std::uint64_t max_unwritten_bytes = std::uint64_t{16} * 1024 * 1024;
     /// @brief how long one send waits for the Core.
     x::telem::TimeSpan send_timeout = 10 * x::telem::SECOND;
     /// @brief the backoff between sends while the Core does not take a call.
@@ -109,6 +133,16 @@ struct Config {
     /// outbox uses.
     std::function<x::errors::Error(const x::errors::Error &)> on_sync =
         [](const x::errors::Error &err) { return err; };
+    /// @brief called on the write thread with the result of each write of a call to a
+    /// segment file, after the outbox handles it.
+    std::function<void(const x::errors::Error &)> on_write =
+        [](const x::errors::Error &) {};
+    /// @brief called with the error of each segment file that fails to take a write,
+    /// and with nil once the outbox holds no call that a failed write left only in
+    /// memory. A restart loses such a call. The outbox holds its lock during the call,
+    /// so it must return at once and not call the outbox.
+    std::function<void(const x::errors::Error &)> on_write_fault =
+        [](const x::errors::Error &) {};
     /// @brief called on the send thread with the key_or_name and the key of each status
     /// set that the Core took, also a set loaded from the disk, before the done
     /// callback of the set.
@@ -142,10 +176,14 @@ using RangeDone = std::function<void(const x::errors::Error &)>;
 /// and warns through on_stuck when the retries last.
 [[nodiscard]] bool rejected(const x::errors::Error &err);
 
-/// @brief a queue of Core calls on disk, which one thread sends in order. The queue
-/// keeps its calls across process restarts. A second thread syncs the calls to the disk
+/// @brief a queue of Core calls on disk, which one thread sends in order. A push puts
+/// the call in memory, and a write thread writes it to a segment file at once. The
+/// queue keeps a written call across process restarts. A crash loses the calls that
+/// the write thread has not written: the calls of the last microseconds, or of the time
+/// that the OS holds back a write. A call whose write fails stays in memory until it is
+/// sent, so a restart before then loses it. A sync thread syncs the calls to the disk
 /// each sync_interval, so a power loss can lose the calls of the last interval. The
-/// same thread saves the send position each sync_interval, so after a crash the outbox
+/// sync thread saves the send position each sync_interval, so after a crash the outbox
 /// can send the calls of the last interval again. This is safe, because the Core does
 /// not let an older status set replace a newer one, the outbox counts a create of a
 /// range that exists as sent, and an end sets the same time again. The send thread
@@ -177,13 +215,36 @@ class Outbox {
         std::shared_ptr<journal::Writer> writer;
     };
 
+    /// @brief an encoded call that the write thread has not written to its segment.
+    struct Unwritten {
+        Segment segment;
+        std::string payload;
+    };
+
     Config cfg;
     std::unique_ptr<x::fs::Lock> dir_lock;
     mutable std::mutex mu;
     std::condition_variable cv;
     std::condition_variable sync_cv;
+    std::condition_variable write_cv;
     bool stopped = false;
     bool sync_stopped = false;
+    bool write_stopped = false;
+    /// @brief the calls that the write thread has not written, in push order.
+    std::vector<Unwritten> unwritten;
+    /// @brief the byte size of the records of unwritten and of the calls the write
+    /// thread is writing.
+    std::uint64_t unwritten_bytes = 0;
+    /// @brief the keys of the segments whose file is shorter than their calls, because
+    /// a write failed. Their writers stay in writers, so a saved offset never passes
+    /// the end of the file.
+    std::set<std::uint64_t> short_segments;
+    /// @brief the number of calls put in unwritten, and the number the write thread
+    /// took out of it and wrote.
+    std::uint64_t pushed_calls = 0;
+    std::uint64_t written_calls = 0;
+    /// @brief signals each batch that the write thread wrote.
+    std::condition_variable written_cv;
     std::deque<Call> calls;
     std::uint64_t next_seq = 0;
     /// @brief the newest queued set of a status.
@@ -248,8 +309,10 @@ class Outbox {
     std::atomic<std::uint64_t> dropped_count = 0;
     std::atomic<std::uint64_t> refused_count = 0;
     std::uint64_t cut_bytes = 0;
+    std::uint64_t deleted_count = 0;
     std::thread sender;
     std::thread syncer;
+    std::thread write_thread;
 
     explicit Outbox(Config cfg);
     [[nodiscard]] std::filesystem::path segment_path(std::uint64_t key) const;
@@ -258,7 +321,15 @@ class Outbox {
         std::uint16_t flags = 0,
         std::optional<std::uint32_t> max_payload = std::nullopt
     ) const;
-    x::errors::Error load(std::uint64_t key, std::uint64_t pos);
+    /// @brief queues the calls of a segment from pos on, or counts them as deleted when
+    /// they are for another cluster.
+    /// @param deleted_sets the statuses whose deleted sets are counted, so that a set
+    /// that a newer one replaced does not count.
+    x::errors::Error load(
+        std::uint64_t key,
+        std::uint64_t pos,
+        std::set<std::pair<x::uuid::UUID, std::string>> &deleted_sets
+    );
     /// @brief queues a call that is on the disk, and tracks its range. Requires mu.
     void enqueue(Call call);
     void open_range(const std::string &key);
@@ -272,6 +343,9 @@ class Outbox {
     x::errors::Error next_tail();
     /// @brief records a segment that failed to open with err. Requires mu.
     void fail_open(std::uint64_t key, const x::errors::Error &err);
+    /// @brief forgets that key is a short segment, and clears the write fault once no
+    /// short segment is left. Requires mu.
+    void erase_short(std::uint64_t key);
     /// @returns whether a compaction frees enough of the files to run. Requires mu.
     [[nodiscard]] bool reclaimable() const;
     /// @returns whether the outbox holds 3/4 of max_bytes or max_calls. Requires mu.
@@ -290,8 +364,12 @@ class Outbox {
     [[nodiscard]] x::errors::Error send_create(const pb::CreateRange &create) const;
     [[nodiscard]] x::errors::Error send_end(const pb::EndRange &end) const;
     /// @brief takes the call with seq off the queue once it is sent or dropped.
+    /// Requires mu.
     void commit(std::uint64_t seq);
     void run_syncs();
+    void run_writes();
+    /// @brief waits until the write thread wrote the calls pushed before the call.
+    void wait_written();
     /// @brief closes the segments that left the tail, syncs the tail, opens a spare,
     /// compacts, and saves the offset when due. stopping closes the tail and the spare.
     void sync_once(
@@ -322,26 +400,28 @@ public:
     /// starts the send and sync threads. When a crash or a power loss cut off the last
     /// call of a segment, the outbox keeps the calls before it, cuts the bytes from it
     /// on from the segment, and counts them in cut(). It removes a segment that a crash
-    /// left during a compaction after the saved offset.
+    /// left during a compaction after the saved offset. It deletes the segments of
+    /// another cluster, and counts their calls that were not sent in deleted().
     /// @returns UNKNOWN_VERSION when a segment has a call kind this Driver cannot send.
-    /// CORRUPT when a call does not decode. x::fs::LOCKED when another outbox has the
-    /// directory. journal::CORRUPT when the saved offset is past the end of its
-    /// segment. The errors of journal::Writer::open and journal::Reader::next when a
-    /// segment or the offset is not valid.
+    /// CORRUPT when a record does not decode, or when a segment with calls to send has
+    /// no cluster. x::fs::LOCKED when another outbox has the directory.
+    /// journal::CORRUPT when the saved offset is past the end of its segment. The
+    /// errors of journal::Writer::open and journal::Reader::next when a segment or the
+    /// offset is not valid.
     static std::pair<std::unique_ptr<Outbox>, x::errors::Error> open(Config cfg);
 
-    /// @brief stops the threads, waits for a send in progress, and syncs the calls and
-    /// the send position to the disk.
+    /// @brief stops the threads, waits for a send in progress, and writes and syncs the
+    /// calls and the send position to the disk.
     ~Outbox();
 
     /// @brief queues a status set without waiting for the Core or for a spare segment.
     /// A full segment takes the set when the sync thread has not opened the next.
     /// @param req the set, with its time stamped by the caller.
     /// @param done called once the Core answers the set.
-    /// @returns FULL when the outbox holds max_bytes or max_calls, and counts the set
-    /// in refused(). journal::TOO_LARGE when the encoded set is larger than
-    /// max_payload. The error of a failed write or of a failed segment open, and then
-    /// the outbox does not hold the set.
+    /// @returns FULL when the outbox holds max_bytes or max_calls, and BEHIND when it
+    /// holds max_unwritten_bytes. Both count the set in refused(). journal::TOO_LARGE
+    /// when the encoded set is larger than max_payload. The error of a failed segment
+    /// open, and then the outbox does not hold the set.
     x::errors::Error
     set_status(const ::grpc::status::SetByKeyOrNameRequest &req, SetStatusDone done);
 
@@ -351,7 +431,8 @@ public:
     /// @param range the range, with its key and time range set by the caller.
     /// @param done called once the Core answers the create.
     /// @returns FULL when the outbox has no room, and counts the create in refused().
-    /// The error of a failed write, and then the outbox does not hold the create.
+    /// The error of a failed segment open, and then the outbox does not hold the
+    /// create.
     x::errors::Error create_range(const synnax::ranger::Range &range, RangeDone done);
 
     /// @brief queues a call that sets the end of a range, and returns without waiting
@@ -363,7 +444,7 @@ public:
     /// @param end the end of the range.
     /// @param done called once the Core answers the call.
     /// @returns FULL when the outbox refuses the end, and counts it in refused(). The
-    /// error of a failed write, and then the outbox does not hold the end.
+    /// error of a failed segment open, and then the outbox does not hold the end.
     x::errors::Error
     end_range(const x::uuid::UUID &key, x::telem::Timestamp end, RangeDone done);
 
@@ -380,6 +461,10 @@ public:
     /// @returns the number of bytes open lost at the ends of segments, which a crash, a
     /// power loss, or a damaged disk left. Not 0 means the outbox lost calls.
     [[nodiscard]] std::uint64_t cut() const;
+
+    /// @returns the number of calls of another cluster that open deleted. The sets of
+    /// one status count as one call, as only the last would have been sent.
+    [[nodiscard]] std::uint64_t deleted() const;
 
     /// @returns the number of calls the outbox holds.
     [[nodiscard]] std::size_t size() const;

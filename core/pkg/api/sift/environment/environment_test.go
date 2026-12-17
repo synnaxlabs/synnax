@@ -58,7 +58,7 @@ var _ = Describe("Service", func() {
 				Variant: environment.PlaintextTransport{},
 			},
 			Address: net.Address{Host: "plc.example.com"},
-			APIKey:  apiKey,
+			APIKey:  &apiKey,
 		}
 		for _, override := range overrides {
 			override(&s)
@@ -389,6 +389,31 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				e := newEnvironment()
+				e.Key = uuid.Nil()
+				req := func() apienvironment.CreateRequest {
+					return apienvironment.CreateRequest{
+						Environments: []environment.Environment{e},
+					}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Environments[0].Key).To(Equal(res.Environments[0].Key))
+				key := res.Environments[0].Key
+				Expect(key).ToNot(Equal(uuid.Nil()))
+				Expect(
+					MustSucceed(retrieveEnvironment(ctx, key)).Name,
+				).To(Equal(e.Name))
+				deleteEnvironment(ctx, key)
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			e := newEnvironment()

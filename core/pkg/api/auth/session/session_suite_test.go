@@ -13,7 +13,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -29,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -68,6 +68,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := disttestutil.NewNode(ctx)
 	db = node.DB
 	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	}))
@@ -134,7 +135,7 @@ func authed(ctx context.Context, token string) freighter.Context {
 	GinkgoHelper()
 	fctx := requestCtx(ctx)
 	fctx.Variant = freighter.VariantUnary
-	fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
+	fctx.Set("Authorization", "Bearer "+token)
 	var seen freighter.Context
 	MustSucceed(apiauth.Middleware(authSvc).Exec(fctx, freighter.FinalizerFunc(
 		func(c freighter.Context) (freighter.Context, error) {

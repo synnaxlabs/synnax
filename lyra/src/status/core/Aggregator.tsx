@@ -128,7 +128,8 @@ export interface UseNotificationsReturn<Details extends z.ZodType = z.ZodNever> 
   silenceAll: () => void;
 }
 
-const identity = ({ variant, name, message, description }: Status): string =>
+/** @returns a string that is equal for statuses that a notification shows as one. */
+export const identity = ({ variant, name, message, description }: Status): string =>
   JSON.stringify([variant, name, message, description]);
 
 const DEFAULT_EXPIRATION = TimeSpan.seconds(7);

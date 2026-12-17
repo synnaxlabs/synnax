@@ -16,7 +16,6 @@ import {
 } from "@synnaxlabs/client";
 import { errors, primitive } from "@synnaxlabs/x";
 
-import type { Device } from "@/platform/device";
 import type { Notifications } from "@/platform/notifications";
 
 /** The scan task type of an integration and how to find its configured devices. */
@@ -25,27 +24,6 @@ export interface Scanner {
   /** Resolves whether the rack has a configured device of the integration. */
   hasConfiguredDevice: (client: Synnax, rack: rack.Key) => Promise<boolean>;
 }
-
-/**
- * Creates a scanner for each integration that has a scan task and keeps its devices in
- * the generic device table.
- */
-export const createScanners = (
-  integrations: Pick<Device.Integration, "make" | "scanType">[],
-): Scanner[] =>
-  integrations.flatMap(({ make, scanType }) =>
-    scanType == null
-      ? []
-      : [
-          {
-            scanType,
-            hasConfiguredDevice: async (client, rack) =>
-              (await client.devices.retrieve({ make, rack })).some(
-                ({ configured }) => configured,
-              ),
-          },
-        ],
-  );
 
 const commandDetailsZ = task.statusDetailsZ().pick({ cmd: true });
 

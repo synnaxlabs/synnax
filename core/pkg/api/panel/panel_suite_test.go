@@ -20,6 +20,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apipanel "github.com/synnaxlabs/synnax/pkg/api/panel"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -68,11 +70,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	}))
@@ -108,8 +108,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:                db,
 		RBAC:              rbacSvc,
 		Held:              apiauth.HeldTables(),
+		Owned:             apipanel.OwnedTables(),
+		OwnedPlaces:       apipanel.OwnedPlaces(),
 	}))
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)

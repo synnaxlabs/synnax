@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -43,11 +44,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	}))

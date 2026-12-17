@@ -26,6 +26,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -84,6 +85,17 @@ var _ = Describe("Service", func() {
 	set := func(path []string, value any) socket.Action {
 		return socket.NewSetAction(socket.SetPayload{Path: path, Value: value})
 	}
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[socket.Key]{
+				Keys: []socket.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
 
 	Describe("Create", func() {
 		It("Should mint a key, store the socket, and write an unmonitored status", func(
@@ -194,7 +206,7 @@ var _ = Describe("Service", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("local.port")),
 			))
-			Expect(retrieve(ctx, s.Key).Remote).ToNot(BeNil())
+			Expect(retrieve(ctx, s.Key).Remote).To(Equal(s.Remote))
 		})
 
 		It("Should refuse a create action", func(ctx SpecContext) {
@@ -240,31 +252,13 @@ var _ = Describe("Service", func() {
 			return lo.Map(res, func(s socket.Socket, _ int) string { return s.Name })
 		}
 
-		DescribeTable(
-			"Should walk the sockets by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, socket.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"sockets",
+			socket.OrderByName,
+			func(dir gorp.Direction) socket.Order {
+				return socket.OrderByNameAfter(dir, middle.Name, middle.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := socket.OrderByNameAfter(dir, middle.Name, middle.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 
 		DescribeTable(
@@ -330,6 +324,36 @@ var _ = Describe("Service", func() {
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"socket",
+		func() racktestutil.Groups[socket.Key, socket.Action] {
+			return racktestutil.Groups[socket.Key, socket.Action]{
+				Tx:    tx,
+				Racks: env.Rack,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (socket.Key, rack.Key, error) {
+					e := newSocket()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) socket.Action {
+					return socket.NewSetAction(
+						socket.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key socket.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })
 
 var _ = Describe("Channels", func() {
@@ -340,10 +364,7 @@ var _ = Describe("Channels", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		groups := channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))

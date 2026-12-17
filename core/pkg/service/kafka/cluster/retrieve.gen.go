@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -30,7 +31,7 @@ const tableName = "kafka_cluster"
 // Retrieve is used to retrieve Cluster records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Cluster]
+	gorp    gorp.Retrieve[Key, *Cluster]
 	indexes indexes
 }
 
@@ -39,11 +40,12 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name         *gorp.SortedIndex[Key, Cluster, string]
-	rack         *gorp.KeyReference[Key, Cluster, rack.Key]
-	readsIndex   *gorp.KeyReference[Key, Cluster, channel.Key]
-	readsChannel *gorp.KeyReference[Key, Cluster, channel.Key]
-	search       *gorp.SearchIndex[Key, Cluster]
+	name         *gorp.SortedIndex[Key, *Cluster, string]
+	rack         *gorp.KeyReference[Key, *Cluster, rack.Key]
+	group        *gorp.KeyReference[Key, *Cluster, group.Key]
+	readsIndex   *gorp.KeyReference[Key, *Cluster, channel.Key]
+	readsChannel *gorp.KeyReference[Key, *Cluster, channel.Key]
+	search       *gorp.SearchIndex[Key, *Cluster]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -51,11 +53,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Cluster, string](
+		name: gorp.NewSortedIndex[Key, *Cluster, string](
 			"name",
 			func(e *Cluster) string { return compare.TextKey(string(e.Name)) },
 		),
-		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Cluster, rack.Key]{
+		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Cluster, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Restrict,
@@ -75,7 +77,33 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Cluster, channel.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Cluster, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Cluster) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Cluster, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Cluster,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
+		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Cluster, channel.Key]{
 			Name:     "reads.index",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -129,7 +157,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Cluster, channel.Key]{
+		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Cluster, channel.Key]{
 			Name:     "reads.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -183,7 +211,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Cluster](
+		search: gorp.NewSearchIndex[Key, *Cluster](
 			"search",
 			func(e *Cluster) []string {
 				return []string{e.Name}
@@ -194,8 +222,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Cluster] {
-	return []gorp.Index[Key, Cluster]{
+func (i indexes) all() []gorp.Index[Key, *Cluster] {
+	return []gorp.Index[Key, *Cluster]{
 		i.name,
 		i.search,
 	}
@@ -203,9 +231,10 @@ func (i indexes) all() []gorp.Index[Key, Cluster] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Cluster] {
-	return []gorp.Reference[Key, Cluster]{
+func (i indexes) references() []gorp.Reference[Key, *Cluster] {
+	return []gorp.Reference[Key, *Cluster]{
 		i.rack,
+		i.group,
 		i.readsIndex,
 		i.readsChannel,
 	}
@@ -214,13 +243,13 @@ func (i indexes) references() []gorp.Reference[Key, Cluster] {
 // MatchSearch matches the clusters whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Cluster] {
+	return func(r Retrieve) gorp.Filter[Key, *Cluster] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Cluster]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Cluster]
 
 // OrderBy walks the clusters in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -230,7 +259,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Cluster] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Cluster] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -242,7 +271,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Cluster] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Cluster] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -259,27 +288,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Cluster]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Cluster]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Cluster) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Cluster](f)
+	return gorp.MatchBound[Retrieve, Key, *Cluster](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Cluster](fs...)
+	return gorp.AndBound[Retrieve, Key, *Cluster](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Cluster](fs...)
+	return gorp.OrBound[Retrieve, Key, *Cluster](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Cluster](f)
+	return gorp.NotBound[Retrieve, Key, *Cluster](f)
 }
 
 // Search filters the clusters to those whose text matches
@@ -297,8 +326,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Cluster] {
-		return gorp.MatchKeys[Key, Cluster](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Cluster] {
+		return gorp.MatchKeys[Key, *Cluster](keys...)
 	}
 }
 
@@ -306,7 +335,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Rack matches any of the provided
 // values.
 func MatchRacks(vals ...rack.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Cluster] {
+	return func(r Retrieve) gorp.Filter[Key, *Cluster] {
 		return r.indexes.rack.Filter(vals...)
 	}
 }
@@ -315,7 +344,7 @@ func MatchRacks(vals ...rack.Key) Filter {
 // clusters whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Cluster] {
+	return func(r Retrieve) gorp.Filter[Key, *Cluster] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -328,6 +357,38 @@ func MatchNames(vals ...string) Filter {
 			}),
 		)
 	}
+}
+
+// MatchGroups returns a filter for clusters
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Cluster] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for clusters whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Cluster] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// clusters with keys to v.
+func setGroup(
+	table *gorp.Table[Key, *Cluster],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, *Cluster] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Cluster](keys...)).
+		Change(func(_ gorp.Context, e *Cluster) *Cluster {
+			e.Group = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve
@@ -343,14 +404,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple clusters match, the first one is
 // used.
 func (r Retrieve) Entry(e *Cluster) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of clusters as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Cluster) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

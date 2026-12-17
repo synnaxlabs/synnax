@@ -24,10 +24,14 @@ import (
 )
 
 // New opens a new in-memory key-value store implementing the kv.DB interface.
-func New() kv.DB {
-	logger := pebblekv.NewNoopLogger()
+func New() kv.DB { return NewHooked(pebblekv.Config{}) }
+
+// NewHooked opens a new in-memory key-value store that runs the hooks of cfg. It sets
+// the Logger of cfg.
+func NewHooked(cfg pebblekv.Config) kv.DB {
+	cfg.Logger = pebblekv.NewNoopLogger()
 	return pebblekv.Wrap(lo.Must(pebble.Open("", &pebble.Options{
 		FS:     vfs.NewMem(),
-		Logger: logger,
-	})), logger)
+		Logger: cfg.Logger,
+	})), cfg)
 }

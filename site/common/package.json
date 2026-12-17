@@ -13,6 +13,7 @@
     "./Drawer.astro": "./src/Drawer.astro",
     "./Footer.astro": "./src/Footer.astro",
     "./Head.astro": "./src/Head.astro",
+    "./image": "./src/image/index.ts",
     "./LostSignal.astro": "./src/LostSignal.astro",
     "./MenuButton.astro": "./src/MenuButton.astro",
     "./PrivacyPolicy.astro": "./src/PrivacyPolicy.astro",
@@ -31,6 +32,7 @@
     "fix": "eslint --fix && stylelint --fix \"src/**/*.{css,astro}\"",
     "format": "prettier --write .",
     "format-check": "prettier --check .",
+    "image-sizes": "node src/image/measure.ts",
     "test": "vitest",
     "cov": "vitest --coverage"
   },

@@ -21,6 +21,7 @@ import (
 
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -100,7 +101,7 @@ func (UsernameAuth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UsernameAuth) Validate() error {
-	v := validate.New("UsernameAuth")
+	v := validate.New()
 	v.NotEmptyString("username", u.Username)
 	if u.Username != "" {
 		v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must contain a character that is not a space")
@@ -120,7 +121,7 @@ func (CertificateAuth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CertificateAuth) Validate() error {
-	v := validate.New("CertificateAuth")
+	v := validate.New()
 	v.NonZero("certificate", c.Certificate)
 	return v.Error()
 }
@@ -228,7 +229,7 @@ func (u Auth) Type() AuthType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Auth) Validate() error {
-	v := validate.New("Auth")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case UsernameAuth:
@@ -275,7 +276,7 @@ func (PinnedTrust) isTrustVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PinnedTrust) Validate() error {
-	v := validate.New("PinnedTrust")
+	v := validate.New()
 	v.NonZero("certificate", p.Certificate)
 	return v.Error()
 }
@@ -389,7 +390,7 @@ func (u Trust) Type() TrustType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Trust) Validate() error {
-	v := validate.New("Trust")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PinnedTrust:
@@ -417,7 +418,7 @@ func (s *SecuredChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SecuredChannel) Validate() error {
-	v := validate.New("SecuredChannel")
+	v := validate.New()
 	v.Ternaryf("policy", !s.Policy.IsValid(), "invalid policy: %v", s.Policy)
 	v.Exec(func() error { return validate.PathedError(s.ServerTrust.Validate(), "server_trust") })
 	return v.Error()
@@ -461,7 +462,7 @@ func (s *SignSecurity) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SignSecurity) Validate() error {
-	v := validate.New("SignSecurity")
+	v := validate.New()
 	v.Exec(s.SecuredChannel.Validate)
 	return v.Error()
 }
@@ -481,7 +482,7 @@ func (s *SignAndEncryptSecurity) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SignAndEncryptSecurity) Validate() error {
-	v := validate.New("SignAndEncryptSecurity")
+	v := validate.New()
 	v.Exec(s.SecuredChannel.Validate)
 	return v.Error()
 }
@@ -591,7 +592,7 @@ func (u Security) Mode() SecurityType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Security) Validate() error {
-	v := validate.New("Security")
+	v := validate.New()
 	v.Ternary("mode", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case SignSecurity:
@@ -652,7 +653,7 @@ func (c *Connection) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Connection) Validate() error {
-	v := validate.New("Connection")
+	v := validate.New()
 	v.NotEmptyString("endpoint", c.Endpoint)
 	if c.Endpoint != "" {
 		v.Ternary("endpoint", !validatePattern1.MatchString(string(c.Endpoint)), "Endpoint must be an opc.tcp:// URL with a host, an optional port from 1 to 65535, and an optional path")
@@ -689,7 +690,7 @@ type Read struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Read) Validate() error {
-	v := validate.New("Read")
+	v := validate.New()
 	v.NotEmptyString("node", r.Node)
 	if r.Node != "" {
 		v.MaxBytes("node", r.Node, 4096)
@@ -713,7 +714,7 @@ type Write struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w Write) Validate() error {
-	v := validate.New("Write")
+	v := validate.New()
 	v.NotEmptyString("node", w.Node)
 	if w.Node != "" {
 		v.MaxBytes("node", w.Node, 4096)
@@ -757,7 +758,7 @@ func (ReadUnresolved) isUnresolvedVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadUnresolved) Validate() error {
-	v := validate.New("ReadUnresolved")
+	v := validate.New()
 	v.Exec(r.Read.Validate)
 	return v.Error()
 }
@@ -772,7 +773,7 @@ func (WriteUnresolved) isUnresolvedVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteUnresolved) Validate() error {
-	v := validate.New("WriteUnresolved")
+	v := validate.New()
 	v.Exec(w.Write.Validate)
 	return v.Error()
 }
@@ -866,7 +867,7 @@ func (u Unresolved) Kind() UnresolvedType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Unresolved) Validate() error {
-	v := validate.New("Unresolved")
+	v := validate.New()
 	v.Ternary("kind", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case ReadUnresolved:
@@ -898,6 +899,8 @@ type Server struct {
 	Unresolved []Unresolved `json:"unresolved" msgpack:"unresolved"`
 	// Status is the current connection status of the server.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the server sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -927,7 +930,7 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Server) Validate() error {
-	v := validate.New("Server")
+	v := validate.New()
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
 	if s.Name != "" {

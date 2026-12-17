@@ -13,6 +13,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/mldsa"
+	"crypto/pbkdf2"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -21,6 +23,7 @@ import (
 	"net"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -174,7 +177,7 @@ var _ = Describe("License", func() {
 	}
 	BeforeEach(func() {
 		db = DeferClose(memkv.New())
-		private = MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
+		private = MustSucceed(mldsa.GenerateKey(mldsa.MLDSA87()))
 		anchors = license.Anchors{keyID: private.PublicKey()}
 		cfg = license.ServiceConfig{
 			DB:      db,
@@ -247,6 +250,87 @@ var _ = Describe("License", func() {
 				MatchError(ContainSubstring(`unsupported algorithm "EdDSA"`)),
 			))
 		})
+		DescribeTable(
+			"should verify a license key signed with each supported algorithm",
+			func(params mldsa.Parameters) {
+				key := MustSucceed(mldsa.GenerateKey(params))
+				lic := newLicense()
+				s := MustSucceed(license.Sign(key, keyID, lic))
+				header := MustSucceed(base64.RawURLEncoding.DecodeString(
+					strings.Split(s, ".")[0],
+				))
+				Expect(string(header)).To(ContainSubstring(
+					`"alg":"` + params.String() + `"`,
+				))
+				Expect(license.Verify(
+					license.Anchors{keyID: key.PublicKey()}, s,
+				)).To(Equal(lic))
+			},
+			Entry("ML-DSA-44", mldsa.MLDSA44()),
+			Entry("ML-DSA-87", mldsa.MLDSA87()),
+		)
+		DescribeTable(
+			"should reject a license key whose claims changed after signing",
+			func(params mldsa.Parameters) {
+				key := MustSucceed(mldsa.GenerateKey(params))
+				lic := newLicense()
+				parts := strings.Split(MustSucceed(license.Sign(key, keyID, lic)), ".")
+				lic.Machines = 9
+				parts[1] = base64.RawURLEncoding.EncodeToString(
+					MustSucceed(json.Marshal(lic)),
+				)
+				Expect(license.Verify(
+					license.Anchors{keyID: key.PublicKey()},
+					strings.Join(parts, "."),
+				)).Error().To(MatchError(license.ErrInvalid))
+			},
+			Entry("ML-DSA-44", mldsa.MLDSA44()),
+			Entry("ML-DSA-87", mldsa.MLDSA87()),
+		)
+		It(
+			"should reject an ML-DSA-87 license key with an ML-DSA-44 signature",
+			func() {
+				key44 := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
+				key87 := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA87()))
+				parts := strings.Split(
+					MustSucceed(license.Sign(key44, keyID, newLicense())),
+					".",
+				)
+				parts[0] = base64.RawURLEncoding.EncodeToString(
+					[]byte(`{"alg":"ML-DSA-87","typ":"JWT","kid":"test"}`),
+				)
+				input := parts[0] + "." + parts[1]
+				parts[2] = base64.RawURLEncoding.EncodeToString(
+					MustSucceed(key44.Sign(nil, []byte(input), nil)),
+				)
+				Expect(license.Verify(
+					license.Anchors{keyID: key87.PublicKey()},
+					strings.Join(parts, "."),
+				)).Error().To(MatchError(license.ErrInvalid))
+			},
+		)
+		It("should reject a header algorithm that differs from its key", func() {
+			key44 := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
+			key87 := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA87()))
+			s := MustSucceed(license.Sign(key44, keyID, newLicense()))
+			Expect(license.Verify(
+				license.Anchors{keyID: key87.PublicKey()}, s,
+			)).Error().To(And(
+				MatchError(license.ErrInvalid),
+				MatchError(ContainSubstring(
+					`key "test" verifies ML-DSA-87, not ML-DSA-44`,
+				)),
+			))
+		})
+		It("should reject a license key signed with ML-DSA-65", func() {
+			key := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA65()))
+			s := MustSucceed(license.Sign(key, keyID, newLicense()))
+			Expect(license.Verify(
+				license.Anchors{keyID: key.PublicKey()}, s,
+			)).Error().To(MatchError(
+				ContainSubstring(`unsupported algorithm "ML-DSA-65"`),
+			))
+		})
 		It("should reject a license key whose claims changed after signing", func() {
 			lic := newLicense()
 			parts := strings.Split(sign(lic), ".")
@@ -264,7 +348,7 @@ var _ = Describe("License", func() {
 			))
 		})
 		It("should reject a license key signed by another key", func() {
-			other := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
+			other := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA87()))
 			s := MustSucceed(license.Sign(other, keyID, newLicense()))
 			Expect(license.Verify(anchors, s)).Error().
 				To(MatchError(license.ErrInvalid))
@@ -312,7 +396,7 @@ var _ = Describe("License", func() {
 	})
 
 	Describe("Fingerprint", func() {
-		fingerprint := license.Fingerprint{"aaaa", "bbbb"}
+		fingerprint := license.Fingerprint{"aaaa", "bbbb", "2:cccc"}
 		DescribeTable(
 			"Covers",
 			func(scheme uint8, hashes []string, expected bool) {
@@ -326,10 +410,13 @@ var _ = Describe("License", func() {
 				true,
 			),
 			Entry("other machines only", uint8(1), []string{"0000"}, false),
-			Entry("another scheme", uint8(2), []string{"aaaa"}, false),
+			Entry("a scheme 2 hash", uint8(2), []string{"0000", "cccc"}, true),
+			Entry("a scheme 1 hash under scheme 2", uint8(2), []string{"aaaa"}, false),
+			Entry("a scheme 2 hash under scheme 1", uint8(1), []string{"cccc"}, false),
+			Entry("an unknown scheme", uint8(3), []string{"cccc"}, false),
 			Entry(
 				"unbound license with an unknown scheme is covered",
-				uint8(2),
+				uint8(3),
 				nil,
 				true,
 			),
@@ -342,14 +429,16 @@ var _ = Describe("License", func() {
 					"https://portal.synnaxlabs.com/licenses/activate",
 				))
 				Expect(u.Query()).To(Equal(url.Values{
-					"fingerprint": {"aaaa,bbbb"},
+					"fingerprint": {"aaaa,bbbb,2:cccc"},
 					"name":        {"stand 3"},
 				}))
 			})
 
 			It("Should leave out an empty name", func() {
 				u := MustSucceed(url.Parse(fingerprint.ActivationURL("")))
-				Expect(u.Query()).To(Equal(url.Values{"fingerprint": {"aaaa,bbbb"}}))
+				Expect(u.Query()).To(Equal(url.Values{
+					"fingerprint": {"aaaa,bbbb,2:cccc"},
+				}))
 			})
 		})
 	})
@@ -469,7 +558,7 @@ var _ = Describe("License", func() {
 			"should skip a stored entry that no longer verifies",
 			func(ctx SpecContext) {
 				store(ctx, newLicense())
-				other := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
+				other := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA87()))
 				svc := open(ctx, license.ServiceConfig{
 					Anchors: license.Anchors{keyID: other.PublicKey()},
 				})
@@ -835,28 +924,61 @@ var _ = Describe("License", func() {
 				Skip("this machine has no hashable network interface")
 			}
 			lic := newLicense()
-			lic.Fingerprints = []string{"0000", fingerprint[len(fingerprint)-1]}
+			lic.Fingerprints = []string{"0000", fingerprint[0]}
 			MustSucceed(svc.Activate(ctx, sign(lic)))
 		})
-		It("should hash each hardware address with Argon2id", func() {
-			var expected []string
-			for _, iface := range MustSucceed(net.Interfaces()) {
+		It("should hash each hardware address under both schemes", func() {
+			ifaces := MustSucceed(net.Interfaces())
+			addrs := make([]string, 0, len(ifaces))
+			for _, iface := range ifaces {
 				if iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 ||
 					len(iface.HardwareAddr) == 0 {
 					continue
 				}
-				sum := argon2.IDKey(
-					[]byte(iface.HardwareAddr.String()),
-					[]byte("synnax-license-fingerprint"),
-					1,
-					4*1024,
-					1,
-					32,
-				)
-				expected = append(expected, hex.EncodeToString(sum))
+				addrs = append(addrs, iface.HardwareAddr.String())
 			}
-			Expect(svc.Retrieve().Fingerprint).To(ConsistOf(lo.Uniq(expected)))
+			slices.Sort(addrs)
+			addrs = slices.Compact(addrs)
+			salt := []byte("synnax-license-fingerprint")
+			argon := make([]string, 0, len(addrs))
+			derived := make([]string, 0, len(addrs))
+			for _, addr := range addrs {
+				argon = append(argon, hex.EncodeToString(
+					argon2.IDKey([]byte(addr), salt, 1, 4*1024, 1, 32),
+				))
+				derived = append(derived, "2:"+hex.EncodeToString(
+					MustSucceed(pbkdf2.Key(sha512.New, addr, salt, 220_000, 32)),
+				))
+			}
+			Expect(svc.Retrieve().Fingerprint).
+				To(Equal(license.Fingerprint(slices.Concat(argon, derived))))
 		})
+		It(
+			"should accept a scheme 2 license key bound to this machine",
+			func(ctx SpecContext) {
+				hash, ok := lo.Find(svc.Retrieve().Fingerprint, func(t string) bool {
+					return strings.HasPrefix(t, "2:")
+				})
+				if !ok {
+					Skip("this machine has no hashable network interface")
+				}
+				lic := newLicense()
+				lic.FingerprintScheme = 2
+				lic.Fingerprints = []string{"0000", strings.TrimPrefix(hash, "2:")}
+				Expect(MustSucceed(svc.Activate(ctx, sign(lic))).State).
+					To(Equal(license.StateOk))
+			},
+		)
+		It(
+			"should refuse a scheme 2 license key bound to other machines",
+			func(ctx SpecContext) {
+				lic := newLicense()
+				lic.FingerprintScheme = 2
+				lic.Fingerprints = []string{"0000"}
+				Expect(svc.Activate(ctx, sign(lic))).Error().
+					To(MatchError(license.ErrFingerprint))
+			},
+		)
 		It("should refuse hashes from a scheme this Core does not implement", func(
 			ctx SpecContext,
 		) {
@@ -865,7 +987,7 @@ var _ = Describe("License", func() {
 				Skip("this machine has no hashable network interface")
 			}
 			lic := newLicense()
-			lic.FingerprintScheme = 2
+			lic.FingerprintScheme = 3
 			lic.Fingerprints = []string{fingerprint[0]}
 			Expect(svc.Activate(ctx, sign(lic))).Error().
 				To(MatchError(license.ErrFingerprint))

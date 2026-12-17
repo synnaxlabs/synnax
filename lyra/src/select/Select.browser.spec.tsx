@@ -34,7 +34,7 @@ import { Menu } from "@/menu";
 import type { position } from "@/position";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, placed, renderThemed, resolve } from "@/styletest";
 import { Tag } from "@/tag";
 import { Text } from "@/text";
 
@@ -58,7 +58,7 @@ const renderTwoLineOptions = async (): Promise<Element[]> => {
   );
   // The dialog caps its height once it is placed, and it shows only then.
   const dialog = getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return getByRole("option").elements();
 };
 
@@ -128,6 +128,7 @@ const CHECKABLE_COLUMNS: List.Column[] = [
 
 const renderCheckable = async (
   favorite?: ReactElement,
+  value: string[] = ["1"],
 ): Promise<(text: string) => Element> => {
   const { getByText } = await renderThemed(
     <Shortcut.Provider>
@@ -136,7 +137,7 @@ const renderCheckable = async (
         <Select.Frame<string, undefined>
           multiple
           data={["1"]}
-          value={["1"]}
+          value={value}
           onChange={() => {}}
         >
           <List.Scroll>
@@ -187,7 +188,7 @@ const renderFooter = async (): Promise<Element> => {
   await userEvent.click(getByText("Pick").element());
   const dialog = page.getByRole("dialog");
   await expect.element(dialog).toBeVisible();
-  await expect.poll(() => computed(dialog.element(), "opacity")).toBe("1");
+  await placed(dialog.element());
   return document.getElementById("footer") as Element;
 };
 
@@ -237,7 +238,7 @@ const renderChoice = async (select: ReactElement): Promise<Element> => {
 const openDialog = async (trigger: Element): Promise<Element> => {
   await userEvent.click(trigger);
   const dialog = page.getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return dialog;
 };
 
@@ -293,7 +294,7 @@ const renderPinnedOptions = async (
   );
   await userEvent.click(page.getByText("Pick"));
   const dialog = page.getByRole("dialog", { name: "Key" });
-  await expect.poll(() => computed(dialog.element(), "opacity")).toBe("1");
+  await placed(dialog.element());
   const body = document.querySelector(".lyra-select__body") as HTMLElement;
   const rect = (selector: string): DOMRect =>
     (document.querySelector(selector) as Element).getBoundingClientRect();
@@ -352,7 +353,7 @@ const renderDescribedOptions = async (
     </div>,
   );
   const dialog = getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return getByRole("option")
     .elements()
     .map((option) => {
@@ -558,7 +559,7 @@ const inWindow = (): boolean => {
 const openAt = async (tag: HTMLElement): Promise<number> => {
   await userEvent.click(tag);
   const dialog = page.getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return dialogBox().left;
 };
 
@@ -606,7 +607,7 @@ const renderSearchless = async (
   );
   await userEvent.click(getByRole("button", { name: multiple ? "Levels" : /^Level/ }));
   const dialog = getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   // The first arrow key moves on from the choice.
   await userEvent.keyboard("{ArrowDown}{Enter}");
   await expect.poll(() => onChange).toHaveBeenCalledOnce();
@@ -818,7 +819,7 @@ describe("Select", () => {
       );
       await userEvent.click(page.getByText("Stage"));
       const dialog = page.getByRole("dialog", { name: "Stage" });
-      await expect.poll(() => computed(dialog.element(), "opacity")).toBe("1");
+      await placed(dialog.element());
       return onChange;
     };
 
@@ -1609,7 +1610,7 @@ describe("Select", () => {
       await expect.poll(() => scroll.scrollHeight).toBeGreaterThan(5000);
       // The dialog scrolls to its choice a frame after it shows.
       const dialog = getByRole("dialog").element();
-      await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+      await placed(dialog);
       await scheduler.nextFrame();
       scroll.scrollTop = scroll.scrollHeight;
       await expect.poll(() => getByText("old-199").elements().length).toBe(1);
@@ -1632,6 +1633,17 @@ describe("Select", () => {
       const item = (await renderCheckable())("type-1").closest(".lyra-list__item")!;
       const box = rect(item.querySelector(".lyra-input__checkbox-indicator")!);
       expect(box.left - rect(item).left).toBeCloseTo(box.top - rect(item).top, 0);
+    });
+
+    it("should show the hidden checkbox of an unselected item while it has keyboard focus", async () => {
+      const item = (await renderCheckable(undefined, []))("type-1").closest(
+        ".lyra-list__item",
+      )!;
+      const box = item.querySelector(".lyra-input__checkbox")!;
+      expect(computed(box, "opacity")).toBe("0");
+      // WebKit leaves checkboxes out of the tab order.
+      box.querySelector("input")!.focus({ focusVisible: true });
+      await expect.poll(() => computed(box, "opacity")).toBe("1");
     });
 
     it("should keep a checkbox in the content in its place", async () => {

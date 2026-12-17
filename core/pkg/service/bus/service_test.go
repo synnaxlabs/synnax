@@ -92,7 +92,7 @@ var missing = uuid.New()
 // returns, as the generated references of a make do.
 func icdReference[C gorp.Entry[uuid.UUID]](
 	name string,
-	icds func(c *C) []icd.Key,
+	icds func(c C) []icd.Key,
 ) gorp.Reference[uuid.UUID, C] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, C, icd.Key]{
 		Name:     name,
@@ -104,7 +104,7 @@ func icdReference[C gorp.Entry[uuid.UUID]](
 }
 
 // testConfig configures a service with the stored config types of TCP tasks.
-type testConfig = bus.ServiceConfig[tcp.ReadConfig, tcp.WriteConfig]
+type testConfig = bus.ServiceConfig[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig]
 
 // newTestConfig returns a config that opens a service of the tasks of the make test,
 // which binds the channels of chs.
@@ -116,7 +116,7 @@ func newTestConfig(chs channels) testConfig {
 		Make:        "test",
 		ReadLadder:  tcpversions.ReadConfigLadder,
 		WriteLadder: tcpversions.WriteConfigLadder,
-		ReadReferences: []gorp.Reference[uuid.UUID, tcp.ReadConfig]{icdReference(
+		ReadReferences: []gorp.Reference[uuid.UUID, *tcp.ReadConfig]{icdReference(
 			"entries.icd",
 			func(c *tcp.ReadConfig) []icd.Key {
 				return lo.Map(c.Entries, func(e bus.ReadEntry, _ int) icd.Key {
@@ -124,7 +124,7 @@ func newTestConfig(chs channels) testConfig {
 				})
 			},
 		)},
-		WriteReferences: []gorp.Reference[uuid.UUID, tcp.WriteConfig]{icdReference(
+		WriteReferences: []gorp.Reference[uuid.UUID, *tcp.WriteConfig]{icdReference(
 			"targets.icd",
 			func(c *tcp.WriteConfig) []icd.Key {
 				return lo.Map(c.Targets, func(t bus.WriteTarget, _ int) icd.Key {
@@ -200,7 +200,7 @@ func taskStatus(
 
 var _ = Describe("Service", func() {
 	var (
-		svc       *bus.Service[tcp.ReadConfig, tcp.WriteConfig]
+		svc       *bus.Service[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig]
 		statusSvc *status.Service
 		tasks     *tasktestutil.Tasks
 		chs       channels
@@ -988,7 +988,7 @@ var _ = Describe("Hooks", func() {
 	open := func(
 		ctx context.Context,
 		edit func(*testConfig),
-	) (*bus.Service[tcp.ReadConfig, tcp.WriteConfig], *tasktestutil.Tasks) {
+	) (*bus.Service[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig], *tasktestutil.Tasks) {
 		GinkgoHelper()
 		cfg := newTestConfig(chs)
 		edit(&cfg)
@@ -1102,7 +1102,7 @@ var _ = Describe("Hooks", func() {
 
 	Describe("A read config that CheckRead refuses after an ICD edit", func() {
 		var (
-			svc   *bus.Service[tcp.ReadConfig, tcp.WriteConfig]
+			svc   *bus.Service[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig]
 			tasks *tasktestutil.Tasks
 			key   task.Key
 		)
@@ -1197,7 +1197,6 @@ var _ = Describe("Hooks", func() {
 	})
 
 	Describe("Unframed", func() {
-		// setFraming sets the framing of the ICD to SLIP.
 		setFraming := func(ctx context.Context) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

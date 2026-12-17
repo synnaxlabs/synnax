@@ -73,7 +73,7 @@ type License struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l License) Validate() error {
-	v := validate.New("License")
+	v := validate.New()
 	v.Ternaryf("edition", !l.Edition.IsValid(), "invalid edition: %v", l.Edition)
 	return v.Error()
 }
@@ -101,8 +101,10 @@ func (s State) IsValid() bool {
 	}
 }
 
-// Fingerprint identifies the machine the Core runs on: the sorted Argon2id hex digests
-// of the hardware addresses of its non-loopback, non-point-to-point network interfaces.
+// Fingerprint identifies the machine the Core runs on: hex digests of the hardware
+// addresses of its non-loopback, non-point-to-point network interfaces. The bare
+// Argon2id digests (scheme 1) come first, then the PBKDF2 digests after the prefix "2:"
+// (scheme 2), each list in the same order of addresses.
 type Fingerprint []string
 
 // Info is what the Core knows about its license.
@@ -120,7 +122,7 @@ type Info struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i Info) Validate() error {
-	v := validate.New("Info")
+	v := validate.New()
 	v.Ternaryf("state", !i.State.IsValid(), "invalid state: %v", i.State)
 	if i.License != nil {
 		v.Exec(func() error { return validate.PathedError(i.License.Validate(), "license") })

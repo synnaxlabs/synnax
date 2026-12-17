@@ -12,14 +12,20 @@
 from __future__ import annotations
 
 from enum import IntEnum
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, rack as rack_, status as status_
+from synnax import (
+    channel as channel_,
+    group as group_,
+    rack as rack_,
+    status as status_,
+)
 from synnax.resource import ID
 from x import filter, net, telem, validate
+from x.filter import shorthand
 
 WRITE_FUNCTION_MULTIPLE: Literal["multiple"] = "multiple"
 
@@ -186,6 +192,8 @@ class Where(BaseModel):
         key: Selects by key.
         name: Selects by name.
         rack: Selects by rack.
+        groups: Matches the servers in any of the given groups.
+        grouped: Matches the servers in a group, or in no group when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -196,6 +204,13 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -209,6 +224,8 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
     },
     total=False,
 )
@@ -398,11 +415,13 @@ class Read(BaseModel):
     """Binds a value that read tasks read to its channel.
 
     Attributes:
+        key: Uniquely identifies the binding within the server.
         location: Is the value that the channel holds.
         index: Is the index channel of the channel.
         channel: Is the channel that holds the samples of the value.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     location: Location
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
@@ -412,10 +431,12 @@ class Write(BaseModel):
     """Binds a value that write tasks write to its command channel.
 
     Attributes:
+        key: Uniquely identifies the binding within the server.
         location: Is the value that the channel commands.
         channel: Is the channel whose commands write tasks send to the value.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     location: WriteLocation
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -432,6 +453,7 @@ class Server(BaseModel):
         reads: Bind the values that read tasks read to their channels.
         writes: Bind the values that write tasks write to their command channels.
         status: Is the current connection status of the server.
+        group: Is the group the server sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -439,13 +461,18 @@ class Server(BaseModel):
     name: str = Field(min_length=1)
     connection: Connection
     request_policy: RequestPolicy = Field(default_factory=lambda: RequestPolicy())
-    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
-    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
+    reads: Annotated[
+        list[Read],
+        AfterValidator(validate.unique("channel")),
+        AfterValidator(validate.unique("key")),
+    ] = Field(default_factory=list)
+    writes: Annotated[
+        list[Write],
+        AfterValidator(validate.unique("channel")),
+        AfterValidator(validate.unique("key")),
+    ] = Field(default_factory=list)
     status: Status | None = None
+    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

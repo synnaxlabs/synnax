@@ -85,7 +85,7 @@ var _ = Describe("Migration Test", func() {
 					Expect(chInDB.IsIndex).To(Equal(ch.IsIndex))
 				}
 
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 
 				By("Asserting that the migration left the telemetry untouched")
 				after := telemetry(fs, "")
@@ -124,8 +124,8 @@ var _ = Describe("Migration Test", func() {
 					telem.NewSeriesV[int64](1, 2, 3),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				old := fmt.Sprintf(
 					`{"name":"Faraday","data_type":"int64","key":%d,"index":%d,`+
 						`"is_index":false,"virtual":false,"concurrency":0,"version":3}`,
@@ -138,9 +138,9 @@ var _ = Describe("Migration Test", func() {
 					[]byte(old),
 				)).To(Succeed())
 
-				db = DeferClose(open())
+				db = DeferCloseContext(open())
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-				Expect(frame.SeriesAt(0)).
+				Expect(SeriesAt(frame, 0)).
 					To(MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)))
 			})
 		})

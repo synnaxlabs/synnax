@@ -674,6 +674,20 @@ describe("Status", () => {
       await client.statuses.editLabels(key, { added: [l2.key] });
       expect(await labelsOf(key)).toEqual([l1.key, l2.key].toSorted());
     });
+    it("should keep labels in the order they were added", async () => {
+      const [l1, l2] = await createLabels();
+      const [l3] = await client.labels.create([
+        { name: "Label Three", color: { type: "fixed", value: "#E774D0" } },
+      ]);
+      const key = await createStatus();
+      await client.statuses.editLabels(key, { added: [l1.key] });
+      await client.statuses.editLabels(key, { added: [l2.key, l3.key] });
+      const order = [l1.key, l2.key, l3.key];
+      expect(expectLive(client.statuses.watch(key).getCached()).labels).toEqual(order);
+      expect((await createTestClient().statuses.retrieve({ key })).labels).toEqual(
+        order,
+      );
+    });
     it("should remove labels and keep the others", async () => {
       const [l1, l2] = await createLabels();
       const key = await createStatus();
@@ -836,6 +850,7 @@ describe("Status", () => {
       try {
         const initial = await list.retrieve();
         expect(initial.records.map((s) => s.key)).toEqual([member]);
+        await waitForStreamLive(client.connection);
         await client.statuses.editLabels(joiner, { added: [lbl.key] });
         await expect
           .poll(() => list.getCached()?.records.some((s) => s.key === joiner))
@@ -1357,6 +1372,21 @@ describe("toError", () => {
     expect(status.toError(STATUS).cause).toBe(STATUS);
   });
 
+  it("should take a crude status", () => {
+    const err = status.toError({ variant: "error", message: "failed" });
+    expect(err.toStatus()).toEqual({ message: "failed", description: "" });
+  });
+
+  it("should take a crude status with inline details", () => {
+    const inner = new TypeError("bad");
+    const err = status.toError({
+      variant: "error",
+      message: "failed",
+      details: { error: inner },
+    });
+    expect(err.name).toBe("TypeError");
+  });
+
   it("should give back the status message and description from toStatus", () => {
     expect(status.toError(STATUS).toStatus()).toEqual({
       message: "Failed to connect to server",
@@ -1448,7 +1478,38 @@ describe("removeVariants", () => {
   });
 });
 
+describe("detailsOf", () => {
+  it("should read the details of a crude status", () => {
+    expect(
+      status.detailsOf({ variant: "error", message: "failed", details: { a: 1 } }),
+    ).toEqual({ a: 1 });
+  });
+});
+
 describe("toString", () => {
+  it("should render a crude status with inline details", () => {
+    expect(
+      status.toString({ variant: "error", message: "failed", details: { code: 7 } }),
+    ).toBe('ERROR: failed\n\nDetails:\n{\n  "code": 7\n}');
+  });
+
+  it("should render the timestamp of a status that has one", () => {
+    const time = TimeStamp.seconds(5);
+    const s = status.create({ variant: "info", message: "connected", time });
+    expect(status.toString(s, { includeTimestamp: true })).toBe(
+      `INFO: connected (${time.toString("dateTime", "local")})`,
+    );
+  });
+
+  it("should render a crude status with no timestamp", () => {
+    expect(
+      status.toString(
+        { variant: "error", message: "failed to start" },
+        { includeTimestamp: true },
+      ),
+    ).toBe("ERROR: failed to start");
+  });
+
   it("should render the variant, name, and message as the header", () => {
     const s = status.create({
       variant: "error",

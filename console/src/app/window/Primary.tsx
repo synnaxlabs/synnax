@@ -20,7 +20,6 @@ import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
 import { Notifications } from "@/app/notifications";
 import { Guard } from "@/app/window/guard";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { LabJack } from "@/feature/labjack";
 import { NI } from "@/feature/ni";
@@ -31,7 +30,6 @@ import { CSS } from "@/platform/css";
 import { Session } from "@/session";
 
 const SideEffect = (): null => {
-  Device.useListenForChanges();
   EtherCAT.Slave.useListenForChanges();
   NI.Device.useListenForChanges();
   LabJack.Device.useListenForChanges();

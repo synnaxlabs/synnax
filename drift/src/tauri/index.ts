@@ -45,7 +45,7 @@ const tauriError = "tauri://error";
 const tauriCreated = "tauri://created";
 const notFound = (key: string): Error => new Error(`Window not found: ${key}`);
 
-//  Prevent the user or a programming error from creating a tiny window.
+// Prevent the user or a programming error from creating a tiny window.
 const MIN_DIM = 250;
 
 // On Windows and Linux, the OS does not automatically reposition windows when a monitor
@@ -77,10 +77,6 @@ const monitorBoxes = async (): Promise<box.Box[]> => {
   });
 };
 
-/**
- * @returns true whether the top-left corner of the window is visible on the user's
- * monitors.
- */
 const isPositionVisible = async (position: xy.XY): Promise<boolean> => {
   const boxes = await monitorBoxes();
   return boxes.some((b) => box.contains(b, position));
@@ -347,8 +343,7 @@ export class TauriRuntime<
   }
 
   async setResizable(value: boolean): Promise<void> {
-    // For some reason, listening to window resize events when the window is not
-    // resizable causes issues. To resolve this, we unmount the listener
+    // A resize listener on a window that is not resizable causes errors, so remove it.
     if (TauriEventKey.WINDOW_RESIZED in this.unsubscribe && !value) {
       this.unsubscribe[TauriEventKey.WINDOW_RESIZED]?.();
 
@@ -391,14 +386,16 @@ export class TauriRuntime<
 
 interface HandlerEntry {
   key: TauriEventKey;
-  debounce: number;
+  debounce: TimeSpan;
   condition?: (win: WebviewWindow | null) => Promise<boolean>;
   handler: (win: WebviewWindow) => Promise<UnknownAction | null>;
 }
 
+const PROP_CHANGE_DEBOUNCE = TimeSpan.milliseconds(200);
+
 const RESIZED_HANDLER: HandlerEntry = {
   key: TauriEventKey.WINDOW_RESIZED,
-  debounce: 200,
+  debounce: PROP_CHANGE_DEBOUNCE,
   // A window resizes as it enters and leaves fullscreen, which is the only signal
   // Tauri gives for either.
   handler: async (window) => {
@@ -421,7 +418,7 @@ const newWindowPropsHandlers = (): HandlerEntry[] => [
   RESIZED_HANDLER,
   {
     key: TauriEventKey.WINDOW_MOVED,
-    debounce: 200,
+    debounce: PROP_CHANGE_DEBOUNCE,
     handler: async (window) => {
       const scaleFactor = await window?.scaleFactor();
       if (scaleFactor == null) return null;
@@ -437,13 +434,13 @@ const newWindowPropsHandlers = (): HandlerEntry[] => [
   },
   {
     key: TauriEventKey.WINDOW_BLUR,
-    debounce: 0,
+    debounce: TimeSpan.ZERO,
     handler: async (window) =>
       runtimeSetWindowProps({ focus: false, label: window.label }),
   },
   {
     key: TauriEventKey.WINDOW_FOCUS,
-    debounce: 0,
+    debounce: TimeSpan.ZERO,
     handler: async (window) =>
       runtimeSetWindowProps({
         focus: true,

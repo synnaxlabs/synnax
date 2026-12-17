@@ -25,8 +25,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// limitLogFS fails each write to a log file other than log 1, as a full disk does, so
-// the log makes no next file and fills log 1 to its commit limit.
+// limitLogFS refuses to create a log file other than log 1, as a full disk does, so the
+// log makes no next file and fills log 1 to its commit limit. A file that the log made
+// and then removed would come and go in the background, under a copy of the files.
 type limitLogFS struct{ xfs.FS }
 
 func (f limitLogFS) Sub(name string) (xfs.FS, error) {
@@ -38,17 +39,11 @@ func (f limitLogFS) Sub(name string) (xfs.FS, error) {
 }
 
 func (f limitLogFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".log") ||
-		path.Base(name) == log.Name(1) {
-		return file, err
+	if strings.HasSuffix(name, ".log") && path.Base(name) != log.Name(1) {
+		return nil, syscall.ENOSPC
 	}
-	return noRoomFile{File: file}, nil
+	return f.FS.Open(name, flag)
 }
-
-type noRoomFile struct{ xfs.File }
-
-func (noRoomFile) WriteAt([]byte, int64) (int, error) { return 0, syscall.ENOSPC }
 
 // isLogFull matches the error of an entry that the log file has no room for.
 var isLogFull = MatchError(ContainSubstring("log file is full"))
@@ -77,7 +72,7 @@ func commitSeconds(
 	if _, _, err := w.Commit(ctx, nil); err != nil {
 		return err
 	}
-	return w.Sync()
+	return w.Sync(ctx)
 }
 
 // fillToCommitLimit fills the log of db to its commit limit with the commits of a
@@ -111,7 +106,7 @@ func fillToCommitLimit(ctx context.Context, db *cesium.DB) cesium.ChannelKey {
 		err = commitSeconds(ctx, filler, keys, s)
 	}
 	Expect(err).To(isLogFull)
-	Expect(filler.Close()).To(isLogFull)
+	Expect(filler.Close(ctx)).To(isLogFull)
 	return keys[1]
 }
 
@@ -160,7 +155,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 		for i, ch := range clocks {
 			Expect(commitSeconds(ctx, writers[i], []cesium.ChannelKey{ch.Key}, 2)).
 				To(isLogFull, "writer %d", i)
-			Expect(writers[i].Close()).To(Or(Succeed(), isLogFull), "writer %d", i)
+			Expect(writers[i].Close(ctx)).To(Or(Succeed(), isLogFull), "writer %d", i)
 		}
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRangeMax)).
 			To(Succeed())
@@ -189,7 +184,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 			fillToCommitLimit(ctx, db)
 			// The segment syncs pass, so the files hold the refused samples.
 			Expect(commitSeconds(ctx, w, keys, 4, 5, 6, 7, 8)).To(isLogFull)
-			Expect(w.Close()).To(Or(Succeed(), isLogFull))
+			Expect(w.Close(ctx)).To(Or(Succeed(), isLogFull))
 			for _, key := range keys {
 				Expect(segmentSizes(mem, key)).To(Equal([]int64{64}))
 			}
@@ -200,7 +195,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 				Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
 			}
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			re := mustOpenDBOnFS(ctx, image, cesium.WithPointerLog())
 			stamps := func() []telem.TimeStamp {
 				GinkgoHelper()
@@ -235,7 +230,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 				Start:    10 * telem.SecondTS,
 			}))
 			Expect(commitSeconds(ctx, later, keys, 10)).To(Succeed())
-			Expect(later.Close()).To(Succeed())
+			Expect(later.Close(ctx)).To(Succeed())
 			for _, key := range keys {
 				Expect(segmentSizes(image, key)).To(HaveLen(2), "key %d", key)
 			}

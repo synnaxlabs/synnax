@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/rack/types.gen.h"
 #include "x/cpp/thread/rt/rt.h"
 
 #include "driver/common/common.h"
@@ -22,7 +23,7 @@
 namespace driver::ethercat {
 
 /// @brief integration name for EtherCAT.
-const std::string INTEGRATION_NAME = "ethercat";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_ETHERCAT;
 
 /// @brief task type for read tasks.
 const std::string READ_TASK_TYPE = "ethercat_read";
@@ -61,10 +62,7 @@ public:
         x::telem::TimeSpan op_timeout = task::ManagerConfig().op_timeout
     );
 
-    /// @brief constructs a Factory with a custom manager. Each bus start reads the
-    /// settings of the slaves of the masters saved on rack through client, and stops
-    /// retrying within three quarters of op_timeout, the step limit of a task
-    /// operation, so its error shows before the start warns that it is slow.
+    /// @brief constructs a Factory with a custom manager, as the constructor above.
     Factory(
         std::unique_ptr<master::Manager> manager,
         std::shared_ptr<synnax::Synnax> client,

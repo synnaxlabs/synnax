@@ -98,7 +98,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("relay")
+	v := validate.New()
 	v.NotNil("writes", c.Writes)
 	v.Positive("streamer_buffer_size", c.StreamerBufferSize)
 	v.Positive("response_buffer_size", c.ResponseBufferSize)
@@ -176,6 +176,10 @@ func (r *Relay) Run(ctx context.Context) error {
 	)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
 }
+
+// StreamerBufferSize returns the most frames that the relay holds for each streamer
+// before it drops them.
+func (r *Relay) StreamerBufferSize() int { return r.cfg.StreamerBufferSize }
 
 // Stopped returns a channel that closes when Run returns, or at a Close with no Run.
 func (r *Relay) Stopped() <-chan struct{} { return r.stopped }

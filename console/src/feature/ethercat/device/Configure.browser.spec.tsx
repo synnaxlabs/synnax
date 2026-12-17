@@ -278,22 +278,18 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     expect(unchanged.identifier).toEqual(slave.identifier);
   });
 
-  it("should not save an identifier that gives the channel names of another slave", async () => {
-    // An identifier holds at most 12 characters.
-    const base = createIdentifier().slice(0, 10);
+  it("should not save an identifier that gives the channel names of an NI device", async () => {
+    const identifier = createIdentifier();
     const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    // Two valid slave identifiers clash only when equal, so a device holds the other.
-    const other = await client.devices.create({
-      key: id.create(),
-      name: uniqueName("ni_device"),
+    const other = await client.ni.devices.create({
       rack: rack.key,
-      location: "Dev1",
-      make: "NI",
+      name: uniqueName("ni_device"),
+      resourceName: id.create(),
       model: "USB-6000",
-      properties: { identifier: `${base}-a` },
+      identifier,
     });
     const slave = await setup();
-    fireEvent.change(identifierInput(), { target: { value: `${base}_a` } });
+    fireEvent.change(identifierInput(), { target: { value: identifier } });
     await save();
     await screen.findByText(
       `Device ${other.name} has an identifier that gives the same channel names. ` +
@@ -1296,6 +1292,21 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       expect(await screen.findByText("Left Synnax mode")).toBeTruthy();
       expect(screen.getByText(description)).toBeTruthy();
       expect(findButton("Switch to Synnax")).toBeTruthy();
+    });
+
+    it("should show code in the description of a device status as code", async () => {
+      const slave = await setup({
+        settings: createDewesoftXSettings(true),
+        inputs: [STRAIN_ENTRY],
+        switchedAt: SWITCHED_AT,
+      });
+      await createWarningStatus(
+        client,
+        slave,
+        "Waiting for a power restart",
+        "Set `0x8020:09` to 3 in Configure.",
+      );
+      expect((await screen.findByText("0x8020:09")).tagName).toBe("CODE");
     });
 
     it("should not offer the switch for a disconnected card that left Synnax mode", async () => {

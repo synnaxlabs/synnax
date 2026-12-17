@@ -17,6 +17,7 @@ import type { ReactElement, ReactNode } from "react";
 import { Connection as PlatformConnection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Island } from "@/platform/shell/Island";
+import { Session } from "@/session";
 
 /* Rejected credentials, an unlicensed Core, and an incompatible Core mean the Core
    answered, so the island stays nominal and the surface behind it carries the error. */
@@ -40,6 +41,7 @@ export interface ConnectionCore {
   host: string;
   port: number | string;
   insecure?: boolean;
+  cnsa2?: boolean;
 }
 
 export interface ConnectionProps {
@@ -63,13 +65,19 @@ export const Connection = ({ core, menu }: ConnectionProps): ReactElement | null
     client.params.host === core.host &&
     Number(client.params.port) === Number(core.port) &&
     (core.insecure ?? false) === client.params.insecure;
+  const stopped = Session.Core.proxyStatusOf(core?.cnsa2);
   const checked = Synnax.useCheckConnection(
-    isActive || core == null
+    isActive || core == null || stopped != null
       ? null
-      : { host: core.host, port: core.port, insecure: core.insecure },
+      : Session.Core.reachParamsOf({
+          host: core.host,
+          port: Number(core.port),
+          insecure: core.insecure ?? false,
+          cnsa2: core.cnsa2,
+        }),
   );
   if (core == null) return null;
-  const { variant, label } = summarize(isActive ? live : checked);
+  const { variant, label } = summarize(stopped ?? (isActive ? live : checked));
   const content = (
     <>
       <Status.Indicator

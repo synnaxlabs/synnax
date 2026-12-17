@@ -35,6 +35,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		psvc    *channel.Service
 		pstatus *status.Service
 		pgroups *group.Service
+		pcalcs  calctestutil.Creator
 		stand   group.Key
 	)
 	const standDir = "heal_stand"
@@ -42,10 +43,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		pdb = node.DB
-		pgroups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        pdb,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		pgroups = channeltestutil.OpenGroups(ctx, pdb)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: pdb}))
 		pstatus = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: pdb}))
 		psvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
@@ -57,19 +55,31 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 			Status:  pstatus,
 			Group:   pgroups,
 		}))
+		pcalcs = calctestutil.Creator{
+			DB:      pdb,
+			Channel: psvc,
+			Calculation: MustOpen(calculation.OpenService(
+				ctx,
+				calculation.ServiceConfig{
+					DB:      pdb,
+					Channel: psvc,
+					Framer:  node.Framer,
+				},
+			)),
+		}
 		g := group.Group{Name: standDir, Scope: resource.TypeChannel}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return pgroups.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())
 		stand = g.Key
 	})
-	createInStand := func(ctx SpecContext, name string) channel.Channel {
+	// create makes the channel name in the stand folder, or at the top level when
+	// inStand is false.
+	create := func(ctx SpecContext, name string, inStand bool) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     name,
-			DataType: telem.Int64T,
-			Virtual:  true,
-			Group:    &stand,
+		ch := channel.Channel{Name: name, DataType: telem.Int64T, Virtual: true}
+		if inStand {
+			ch.Group = &stand
 		}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return psvc.NewWriter(tx).Create(ctx, &ch)
@@ -84,24 +94,26 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 	}
 	hasStatus := func(ctx SpecContext, key channel.Key) bool {
 		GinkgoHelper()
+		c := MustSucceed(pcalcs.CalculationOf(ctx, key))
 		var statuses []calculation.Status
 		Expect(pstatus.NewRetrieve[struct{}]().
-			Where(status.MatchOwners[struct{}](channel.ResourceID(key))).
+			Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
 			Entries(&statuses).
 			Exec(ctx, pdb)).To(Succeed())
 		return len(statuses) > 0
 	}
 
 	DescribeTable("G1 heals a calculation when the channel at its path is made again",
-		func(ctx SpecContext, dep, ref string) {
+		func(ctx SpecContext, dep, ref string, inStand bool) {
 			MustOpen(graph.Open(ctx, graph.Config{
-				DB:      pdb,
-				Channel: psvc,
-				Status:  pstatus,
-				Group:   pgroups,
+				DB:          pdb,
+				Channel:     psvc,
+				Calculation: pcalcs.Calculation,
+				Status:      pstatus,
+				Group:       pgroups,
 			}))
-			first := createInStand(ctx, dep)
-			calc := MustSucceed(calctestutil.Creator{DB: pdb, Channel: psvc}.Create(
+			first := create(ctx, dep, inStand)
+			calc := MustSucceed(pcalcs.Create(
 				ctx,
 				calctestutil.Calculation{
 					Name:       dep + "_calc",
@@ -114,13 +126,13 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 			Eventually(func() bool { return hasStatus(ctx, calc.Key()) },
 				2*time.Second, 10*time.Millisecond).Should(BeTrue())
 			By("Making the channel again under the same path")
-			second := createInStand(ctx, dep)
+			second := create(ctx, dep, inStand)
 			Expect(second.Key()).ToNot(Equal(first.Key()))
 			Eventually(func() bool { return hasStatus(ctx, calc.Key()) },
 				2*time.Second, 10*time.Millisecond).Should(BeFalse(),
 				"the calculation that reads %s still has an error status", ref)
 		},
-		Entry("control: a bare name", "heal_name", "heal_name"),
-		Entry("a bare path", "heal_path", standDir+".heal_path"),
+		Entry("control: a bare name at the top level", "heal_name", "heal_name", false),
+		Entry("a bare path", "heal_path", standDir+".heal_path", true),
 	)
 })

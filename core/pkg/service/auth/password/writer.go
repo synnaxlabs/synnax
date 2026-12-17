@@ -46,11 +46,12 @@ func (w Writer) Set(
 	}
 	p, err := w.retrieve(ctx, subject)
 	if errors.Is(err, query.ErrNotFound) {
+		key := uuid.New()
 		return w.svc.table.NewCreate().Entry(&Password{
-			Key:      uuid.New(),
+			Key:      key,
 			Subject:  subject,
 			Username: username,
-			Hash:     h.value,
+			Hash:     w.svc.seal(key, h.value),
 			Created:  telem.Now(),
 		}).Exec(ctx, w.tx)
 	}
@@ -61,11 +62,11 @@ func (w Writer) Set(
 		return err
 	}
 	return w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Password](p.Key)).
-		Change(func(_ gorp.Context, p Password) Password {
+		Where(gorp.MatchKeys[Key, *Password](p.Key)).
+		Change(func(_ gorp.Context, p *Password) *Password {
 			p.Username = username
-			p.Hash = h.value
-			p.Created = next(p.Created)
+			p.Hash = w.svc.seal(p.Key, h.value)
+			p.Created = auth.NextVersion(p.Created, telem.Now())
 			return p
 		}).
 		Exec(ctx, w.tx)
@@ -84,10 +85,10 @@ func (w Writer) SetHash(ctx context.Context, subject resource.ID, h Hash) error 
 		return err
 	}
 	return w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Password](p.Key)).
-		Change(func(_ gorp.Context, p Password) Password {
-			p.Hash = h.value
-			p.Created = next(p.Created)
+		Where(gorp.MatchKeys[Key, *Password](p.Key)).
+		Change(func(_ gorp.Context, p *Password) *Password {
+			p.Hash = w.svc.seal(p.Key, h.value)
+			p.Created = auth.NextVersion(p.Created, telem.Now())
 			return p
 		}).
 		Exec(ctx, w.tx)
@@ -115,13 +116,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		}
 	}
 	return w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Password](key)).
-		Change(func(gorp.Context, Password) Password { return changed }).
+		Where(gorp.MatchKeys[Key, *Password](key)).
+		Change(func(gorp.Context, *Password) *Password { return &changed }).
 		Exec(ctx, w.tx)
 }
-
-// next always moves past prev, since sessions treat Created as the password's version.
-func next(prev telem.TimeStamp) telem.TimeStamp { return max(telem.Now(), prev+1) }
 
 func (w Writer) retrieve(ctx context.Context, subject resource.ID) (Password, error) {
 	var p Password

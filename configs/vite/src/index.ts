@@ -12,13 +12,18 @@ import type { PluginOption } from "vite";
 
 import { reactCompiler } from "./compiler.js";
 import { declarations } from "./declarations.js";
-import { checkExports, packageExports } from "./modules.js";
+import { checkExports, checkPublishedExports, packageExports } from "./modules.js";
 import { namespaceExports, namespaceImports } from "./namespaces.js";
 import { ENTRY, transpile } from "./transpile.js";
 
 export { reactCompiler } from "./compiler.js";
 export { type Layer, layers, lyraLayers, plutoLayers } from "./layers.js";
-export { discoverModules, moduleExports, packageExports } from "./modules.js";
+export {
+  discoverModules,
+  moduleExports,
+  packageExports,
+  publishedExports,
+} from "./modules.js";
 export { namespaceExports } from "./namespaces.js";
 
 export interface Options {
@@ -58,6 +63,13 @@ export interface Options {
    * @default false
    */
   namespaces?: boolean;
+  /**
+   * The folders under `src/` that the package exports as `./<name>` but that
+   * `src/index.ts` does not export. Each needs a `src/<name>/index.ts`. Needs
+   * `namespaces`.
+   * @default []
+   */
+  directories?: string[];
 }
 
 export const lib = ({
@@ -67,6 +79,7 @@ export const lib = ({
   transpiled = false,
   reactCompiled = false,
   namespaces = false,
+  directories = [],
 }: Options): PluginOption[] => {
   const prod = isProd();
   console.log(`\x1b[34m Synnax - ${prod ? "Production" : "Development"} mode\x1b[0m`);
@@ -93,9 +106,10 @@ export const lib = ({
           if (namespaces)
             checkExports(
               config.root,
-              namespaceExports(config.root),
+              namespaceExports(config.root, directories),
               "the namespaces of src/index.ts",
             );
+          checkPublishedExports(config.root);
         },
       },
       transpile(modules, reactCompiled),

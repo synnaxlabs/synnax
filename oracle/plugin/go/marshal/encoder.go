@@ -31,8 +31,6 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// --- Output data structures ---
-
 type concreteCodec struct {
 	GoName     string
 	Receiver   string
@@ -71,8 +69,6 @@ type encoderFileOutput struct {
 	GenericCodecs  []genericCodec
 	FlexMethods    string
 }
-
-// --- Generation entry point ---
 
 // generateEncoderCodecFile renders the codec file, then renders it again when it
 // imports two packages that derive one alias, so the aliases follow
@@ -318,7 +314,6 @@ func (b *encoderBuilder) processReceiverFields(
 	}
 }
 
-// importsName returns whether the file imports a package under name.
 func (b *encoderBuilder) importsName(name string) bool {
 	for path, alias := range b.imports {
 		if alias == name || (alias == "" && naming.AssumedImportName(path) == name) {
@@ -337,8 +332,6 @@ func tpNames(tps []typeParamData) string {
 	return strings.Join(parts, ", ")
 }
 
-// --- Encoder builder ---
-
 type encoderBuilder struct {
 	table       *resolution.Table
 	repoRoot    string
@@ -356,7 +349,10 @@ type encoderBuilder struct {
 	depth       int
 	// mapDepth counts the map loops open around the current value, so a nested map's
 	// key and value variables do not shadow the outer ones.
-	mapDepth      int
+	mapDepth int
+	// pointerDepth counts the optional pointers open around the current value, so a
+	// nested pointer's decode variable does not shadow the outer one.
+	pointerDepth  int
 	inBlock       int
 	skipNilCheck  bool
 	hasTypeParams bool
@@ -490,6 +486,9 @@ func (b *encoderBuilder) processValueByType(
 					Name:     "Array",
 					TypeArgs: typeArgs,
 				}}
+				if size, fixed := resolution.ArraySize(ref, b.table); fixed {
+					fakeField.Type.ArraySize = &size
+				}
 				return b.processArray(fakeField, getPath, setPath)
 			}
 		}
@@ -849,8 +848,9 @@ func (b *encoderBuilder) processOptional(
 
 	actual := b.unwrapType(resolved)
 
-	// Optional arrays/maps
-	if bg, ok := actual.Form.(resolution.BuiltinGenericForm); ok &&
+	// Optional arrays/maps. A fixed-size array is a value, so it takes a pointer.
+	_, fixed := resolution.ArraySize(f.Type, b.table)
+	if bg, ok := actual.Form.(resolution.BuiltinGenericForm); ok && !fixed &&
 		(bg.Name == "Array" || bg.Name == "Map") {
 		return b.processOptionalValue(
 			f,
@@ -888,18 +888,24 @@ func (b *encoderBuilder) processOptionalPointer(
 		ind+fmt.Sprintf("if %s != nil {", getPath),
 		ind+"\tw.Bool(true)",
 	)
+	hv := "hv"
+	if b.pointerDepth > 0 {
+		hv = fmt.Sprintf("hv%d", b.pointerDepth)
+	}
 	b.decodeLines = append(b.decodeLines,
 		ind+"{ present, err := r.Bool(); if err != nil { return err }",
 		ind+"if present {",
-		ind+"\tvar hv "+goType,
+		ind+"\tvar "+hv+" "+goType,
 	)
 	b.depth++
+	b.pointerDepth++
 	b.inBlock++
 	derefGet := "(*" + getPath + ")"
-	if err := b.processValueByType(resolved, f.Type, derefGet, "hv"); err != nil {
+	if err := b.processValueByType(resolved, f.Type, derefGet, hv); err != nil {
 		return err
 	}
 	b.inBlock--
+	b.pointerDepth--
 	b.depth--
 	b.encodeLines = append(
 		b.encodeLines,
@@ -908,7 +914,7 @@ func (b *encoderBuilder) processOptionalPointer(
 		ind+"}",
 	)
 	b.decodeLines = append(b.decodeLines,
-		ind+"\t"+setPath+" = &hv",
+		ind+"\t"+setPath+" = &"+hv,
 		ind+"}",
 		ind+"}",
 	)
@@ -1005,6 +1011,10 @@ func (b *encoderBuilder) processArray(
 		return err
 	}
 
+	if f.Type.ArraySize != nil {
+		return b.processFixedArray(elemType, elemRef, getPath, setPath)
+	}
+
 	// Write a presence bit to distinguish nil from empty slices.
 	// When inside a optional guard, the slice is already known non-nil.
 	known := b.openNilable(ind, getPath)
@@ -1037,7 +1047,43 @@ func (b *encoderBuilder) processArray(
 
 	b.encodeLines = append(b.encodeLines, ind+"\t}")
 	b.decodeLines = append(b.decodeLines, ind+"\t}")
+	if _, drops := resolution.DropUnknownElem(f.Type, b.table); drops {
+		b.imports["slices"] = ""
+		b.decodeLines = append(b.decodeLines, ind+fmt.Sprintf(
+			"\t%s = slices.DeleteFunc(%s, func(v %s) bool { return !v.IsValid() })",
+			setPath, setPath, goType,
+		))
+	}
 	b.closeNilable(ind, known)
+	return nil
+}
+
+// processFixedArray writes each element of a fixed-size array. The size is part of the
+// type, so the array has no length or presence bit.
+func (b *encoderBuilder) processFixedArray(
+	elemType resolution.Type,
+	elemRef resolution.TypeRef,
+	getPath, setPath string,
+) error {
+	b.takeNonNil()
+	ind := b.indent()
+	idx := b.loopIndex()
+	b.encodeLines = append(b.encodeLines,
+		ind+fmt.Sprintf("for %s := range %s {", idx, getPath))
+	b.decodeLines = append(b.decodeLines,
+		ind+fmt.Sprintf("for %s := range %s {", idx, setPath))
+	b.depth++
+	if err := b.processValueByType(
+		elemType,
+		elemRef,
+		getPath+"["+idx+"]",
+		setPath+"["+idx+"]",
+	); err != nil {
+		return err
+	}
+	b.depth--
+	b.encodeLines = append(b.encodeLines, ind+"}")
+	b.decodeLines = append(b.decodeLines, ind+"}")
 	return nil
 }
 
@@ -1332,8 +1378,6 @@ func (b *encoderBuilder) addIntLeaf(
 	}
 }
 
-// --- Helper methods for type resolution ---
-
 func (b *encoderBuilder) resolveTypeRef(
 	ref resolution.TypeRef,
 ) (resolution.Type, bool) {
@@ -1449,8 +1493,6 @@ func (b *encoderBuilder) aliasUsed(alias string) bool {
 	}
 	return false
 }
-
-// --- Template ---
 
 const encoderCodecTemplate = `// Code generated by oracle. DO NOT EDIT.
 

@@ -17,23 +17,23 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() apichannel.ServiceConfig {
 		return apichannel.ServiceConfig{
-			DB:      &gorp.DB{},
-			RBAC:    &rbac.Service{},
-			Channel: &channel.Service{},
-			Status:  &status.Service{},
-			Holders: taskconfig.NewHolders(arc.DriftTable),
-			Impact:  &impact.Service{},
-			Tree:    &tree.Service{},
+			DB:          &gorp.DB{},
+			RBAC:        &rbac.Service{},
+			Channel:     &channel.Service{},
+			Calculation: &calculation.Service{},
+			Holders:     taskconfig.NewHolders(arc.DriftTable),
+			Impact:      &impact.Service{},
+			Tree:        &tree.Service{},
 		}
 	}
 
@@ -65,9 +65,9 @@ var _ = Describe("ServiceConfig", func() {
 				"channel: must be non-nil",
 			),
 			Entry(
-				"status",
-				func(c *apichannel.ServiceConfig) { c.Status = nil },
-				"status: must be non-nil",
+				"calculation",
+				func(c *apichannel.ServiceConfig) { c.Calculation = nil },
+				"calculation: must be non-nil",
 			),
 			Entry(
 				"holders",
@@ -94,7 +94,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
-			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
+			Expect(merged.Calculation).To(BeIdenticalTo(cfg.Calculation))
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Impact).To(BeIdenticalTo(cfg.Impact))
 			Expect(merged.Tree).To(BeIdenticalTo(cfg.Tree))
@@ -106,7 +106,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
-			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
+			Expect(merged.Calculation).To(BeIdenticalTo(cfg.Calculation))
 			Expect(merged.Impact).To(BeIdenticalTo(cfg.Impact))
 			Expect(merged.Tree).To(BeIdenticalTo(cfg.Tree))
 		})

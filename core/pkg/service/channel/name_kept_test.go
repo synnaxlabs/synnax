@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -55,7 +56,7 @@ var _ = Describe("Kept names", func() {
 	storeName := func(ctx SpecContext, ch channel.Channel, name string) {
 		GinkgoHelper()
 		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, ch)).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 			To(Succeed())
 	}
 
@@ -71,7 +72,7 @@ var _ = Describe("Kept names", func() {
 			Expect(create(ctx, &higher)).To(Succeed())
 			Expect(higher.Key()).To(BeNumerically(">", lower.Key()))
 			storeName(ctx, higher, "kept_pt")
-			sym := MustSucceed(svc.NewArcSymbolResolver(db).Resolve(ctx, "kept_pt"))
+			sym := MustSucceed(resolver.New(svc, db).Resolve(ctx, "kept_pt"))
 			// v0.62 and Arc take the last match in key order.
 			Expect(channel.Key(sym.ID)).To(Equal(higher.Key()))
 			again := virtual("kept_pt")

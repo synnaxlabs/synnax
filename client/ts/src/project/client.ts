@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, record, zod } from "@synnaxlabs/x";
+import { array, type destructor, record, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import { sizeChecked } from "@/errors";
 import { group } from "@/group";
 import { imex } from "@/imex";
 import { createOf, reduceAll } from "@/project/actions";
@@ -48,10 +49,7 @@ export const DELETE_CHANNEL_NAME = "sy_project_delete";
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string() });
@@ -102,6 +100,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   private readonly dispatcher: actions.Controller<Key, Project, Action>;
   /** Builds requests that move projects between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -114,11 +114,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     const dispatcher = new actions.Controller<Key, Project, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/project/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -141,6 +137,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/project/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   async create(project: New, opts?: query.WriteOptions<Project[]>): Promise<Project>;
@@ -233,15 +230,21 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
    * @param data - the bundle as zip bytes.
    * @param options - the import options, including the source file's name.
    * @returns the created project.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
+   * because of its size.
    * @throws {ValidationError} if the manifest is missing, malformed, or of another
    * bundle kind, if two member names collide, or if a member cannot be imported.
    */
   async import(data: UploadBody, options: ImportOptions): Promise<Project> {
-    const res = await this.cfg.file.upload(
-      "/project/import",
-      data,
-      { encoding: "ZIP", params: options, paramsSchema: importParamsZ },
-      importResZ,
+    const res = await sizeChecked(
+      async () =>
+        await this.cfg.file.upload(
+          "/project/import",
+          data,
+          { encoding: "ZIP", params: options, paramsSchema: importParamsZ },
+          importResZ,
+        ),
+      "file",
     );
     this.store.set(res.project);
     return res.project;

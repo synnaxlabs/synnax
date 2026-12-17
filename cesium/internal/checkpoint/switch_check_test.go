@@ -85,7 +85,7 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 		DeleteReserve: reserve,
 	}))
 	// The owners stop, and the spec waits for them, before the leak check.
-	runOwners(errs, st.Run, l.Run, cp.Run)
+	runOwners(errs, st.Run, l.Run, runOf(cp))
 	// The log switches only once the next log is prepared.
 	Eventually(ready).WithTimeout(10 * time.Second).Should(Receive(Equal(uint64(2))))
 	return l, st
@@ -191,7 +191,7 @@ var _ = Describe("Switch check", func() {
 			Samples: 1, Alignment: uint64(number) << 32, First: at, Last: at,
 			Slots: []log.Slot{{Segment: id, Length: 8, TailCRC: 7}},
 		}
-		Expect(w.Commit(c)).To(Succeed())
+		Expect(w.Commit(nil, c)).Error().To(Succeed())
 		var e log.Entry
 		e.Add(&log.Create{Segment: id, Key: 5, Clock: 5, Version: 1, DataType: 4})
 		e.Add(c)

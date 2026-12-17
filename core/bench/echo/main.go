@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Command echo serves a Freighter unary echo route through the server package of the
-// Core, over TLS and beside a gRPC branch, in the branch order of the Core. The TLS
-// configuration and its ALPN list come from the security package. It writes the PEM
-// trust anchor to the file that -cert names, then prints "ready". With -protocols, it
-// prints the protocols it serves and exits.
+// Command echo serves a Freighter unary echo route and two stream routes through the
+// server package of the Core, over TLS and beside a gRPC branch, in the branch order of
+// the Core. The TLS configuration and its ALPN list come from the security package. It
+// writes the PEM trust anchor to the file that -cert names, then prints "ready". With
+// -insecure, it serves without TLS, as an insecure Core does. With -protocols, it
+// prints the protocols it serves and exits: alpn and h1tls over TLS, and h1 with
+// -insecure.
 package main
 
 import (
@@ -19,6 +21,7 @@ import (
 	"crypto/tls"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -44,30 +47,42 @@ func main() {
 	addr := flag.String("addr", "localhost:9443", "address to serve TLS on")
 	certFile := flag.String("cert", "cert.pem", "file to write the trust anchor to")
 	protocols := flag.Bool("protocols", false, "print the protocols served and exit")
+	insecure := flag.Bool("insecure", false, "serve without TLS")
 	flag.Parse()
 	if *protocols {
-		fmt.Println("alpn")
+		if _, err := fmt.Fprintln(os.Stdout, "alpn h1tls h1"); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
-	ctx, stop := signal.NotifyContext(
+	interrupted := make(chan os.Signal, 1)
+	signal.Notify(interrupted, os.Interrupt, syscall.SIGTERM)
+	err := run(
 		context.Background(),
-		os.Interrupt,
-		syscall.SIGTERM,
+		interrupted,
+		address.Address(*addr),
+		*certFile,
+		*insecure,
 	)
-	err := run(ctx, address.Address(*addr), *certFile)
-	stop()
+	signal.Stop(interrupted)
 	if err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, addr address.Address, certFile string) error {
-	tlsConfig, err := newTLSConfig(addr, certFile)
+// run serves until interrupted receives. The streams end after the server drains.
+func run(
+	ctx context.Context,
+	interrupted <-chan os.Signal,
+	addr address.Address,
+	certFile string,
+	insecure bool,
+) (err error) {
+	tlsConfig, err := newTLSConfig(addr, certFile, insecure)
 	if err != nil {
 		return err
 	}
 	router, err := fhttp.NewRouter(
-		ctx,
 		fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 	)
 	if err != nil {
@@ -76,25 +91,39 @@ func run(ctx context.Context, addr address.Address, certFile string) error {
 	router.NewUnaryServer[message, message]("/api/echo").BindHandler(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
+	bindStreams(router)
+	ctx, endStreams := context.WithCancel(ctx)
+	ran := make(chan error, 1)
+	go func() { ran <- router.Run(ctx) }()
+	defer func() {
+		endStreams()
+		err = errors.Combine(err, <-ran)
+	}()
 	srv, err := server.Serve(server.Config{
 		Listeners: []server.Listener{{Address: addr, TLS: tlsConfig}},
-		Security:  server.SecurityConfig{Insecure: new(false)},
+		Security:  server.SecurityConfig{Insecure: new(insecure)},
 		Branches: []server.Branch{
-			&server.SecureHTTPBranch{Transports: []fhttp.BindableTransport{router}},
 			&server.GRPCBranch{},
+			&server.SecureHTTPBranch{Router: router},
 		},
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Println("ready")
-	<-ctx.Done()
+	if _, err = fmt.Fprintln(os.Stdout, "ready"); err != nil {
+		return err
+	}
+	<-interrupted
 	return srv.Close()
 }
 
 // newTLSConfig makes a CA and a node certificate for addr in memory and writes the PEM
 // trust anchor to certFile.
-func newTLSConfig(addr address.Address, certFile string) (*tls.Config, error) {
+func newTLSConfig(
+	addr address.Address,
+	certFile string,
+	insecure bool,
+) (*tls.Config, error) {
 	fs := xfs.NewMem()
 	ca, err := cert.NewFactory(cert.FactoryConfig{
 		FS:    fs,
@@ -108,7 +137,7 @@ func newTLSConfig(addr address.Address, certFile string) (*tls.Config, error) {
 	}
 	prov, err := security.NewProvider(security.ProviderConfig{
 		FS:       fs,
-		Insecure: new(false),
+		Insecure: new(insecure),
 	})
 	if err != nil {
 		return nil, err
@@ -129,4 +158,31 @@ func newTLSConfig(addr address.Address, certFile string) (*tls.Config, error) {
 		return nil, err
 	}
 	return prov.TLSConfigFor(src), nil
+}
+
+// bindStreams binds /api/stream/echo, which sends back each message, and
+// /api/stream/write, which reads each message and sends nothing.
+func bindStreams(router *fhttp.Router) {
+	router.NewStreamServer[message, message]("/api/stream/echo").BindHandler(
+		func(_ context.Context, s freighter.ServerStream[message, message]) error {
+			for {
+				m, err := s.Receive()
+				if err != nil {
+					return errors.Skip(err, io.EOF)
+				}
+				if err = s.Send(m); err != nil {
+					return err
+				}
+			}
+		},
+	)
+	router.NewStreamServer[message, message]("/api/stream/write").BindHandler(
+		func(_ context.Context, s freighter.ServerStream[message, message]) error {
+			for {
+				if _, err := s.Receive(); err != nil {
+					return errors.Skip(err, io.EOF)
+				}
+			}
+		},
+	)
 }

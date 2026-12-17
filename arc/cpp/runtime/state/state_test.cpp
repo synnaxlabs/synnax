@@ -542,7 +542,7 @@ TEST(StateTest, InitInput_OverwrittenByRealData) {
     EXPECT_EQ(consumer_node.input(0)->at<uint8_t>(0), 1);
 }
 
-/// @brief Helper to create a minimal State for authority/node tests
+/// @brief creates a minimal State for authority and node tests.
 std::shared_ptr<State> create_minimal_state() {
     arc::ir::Node ir_node;
     ir_node.key = "test";
@@ -1020,6 +1020,27 @@ TEST(StateTest, ResetClearsBufferedAuthorityChanges) {
     s->set_authority(std::nullopt, 100);
     s->reset();
     EXPECT_TRUE(s->flush_authority_changes().empty());
+}
+
+/// @brief it should keep the literal strings that node arguments hold across a reset,
+/// since a runtime resets its state on a stop and keeps its nodes for the next start.
+TEST(StateTest, ResetKeepsLiteralStrings) {
+    auto strings = std::make_shared<stl::strings::State>();
+    const auto s = ASSERT_NIL_P(
+        State::open(
+            Config{.ir = {}, .channels = {}},
+            std::make_shared<stl::channels::State>(),
+            strings,
+            std::make_shared<stl::series::State>(),
+            std::make_shared<stl::stateful::Variables>(),
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto literal = strings->create_literal("hello");
+    const auto transient = strings->create("world");
+    s->reset();
+    EXPECT_EQ(strings->get(literal), "hello");
+    EXPECT_FALSE(strings->exists(transient));
 }
 
 /// @brief resolve_input maps an input name to its declaration-order index and

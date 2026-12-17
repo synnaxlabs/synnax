@@ -145,6 +145,19 @@ class TestStatusClient:
         stored = client.statuses.retrieve(key=created.key).labels
         assert sorted(stored) == sorted(labels[n] for n in expected)
 
+    def test_edit_labels_order(self, client: sy.Synnax) -> None:
+        """Should keep labels in the order they were added."""
+        a, b, c = (
+            client.labels.create(name=str(uuid4()), color="#FF0000").key
+            for _ in range(3)
+        )
+        created = client.statuses.set(
+            sy.Status(variant=sy.status.VARIANT_INFO, message="Ordered")
+        )
+        client.statuses.edit_labels(created.key, added=[a])
+        client.statuses.edit_labels(created.key, added=[b, c])
+        assert client.statuses.retrieve(key=created.key).labels == [a, b, c]
+
     def test_edit_labels_empty(self, client: sy.Synnax) -> None:
         """Should send nothing for an empty edit."""
         client.statuses.edit_labels(str(uuid4()))
@@ -235,7 +248,6 @@ class TestStatusClient:
         """Should be idempotent - deleting non-existent status should not error."""
         non_existent_key = str(uuid4())
 
-        # Should not raise an error
         client.statuses.delete(non_existent_key)
 
     def test_all_variants(self, client: sy.Synnax) -> None:

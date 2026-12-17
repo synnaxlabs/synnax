@@ -9,9 +9,16 @@
 
 import {
   type Context,
+  Interrupted,
+  KeyExchangeRefused,
   type Middleware,
+  NoTLS,
+  RequiresTLS,
+  Timeout,
   type UnaryClient,
+  unaryWithBreaker,
   Unreachable,
+  UntrustedCertificate,
 } from "@synnaxlabs/freighter";
 import { type breaker, observe, sleep, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -24,8 +31,10 @@ import {
   AccessDeniedError,
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   DisconnectedError,
   ExpiredLicenseError,
+  InProgressError,
   InvalidCredentialsError,
   MissingCredentialsError,
   MissingLicenseError,
@@ -532,6 +541,53 @@ describe("connection", () => {
       });
       expect(status.details.clockSkewExceeded).toBe(true);
     });
+
+    /** Folds a check for each skew and round trip, both in milliseconds. */
+    const applyChecks = (
+      config: connection.Config,
+      ...checks: [skew: number, roundTrip: number][]
+    ): connection.StatusDetails =>
+      apply(
+        config,
+        ...checks.map(([skew, roundTrip]): lifecycle.Event => ({
+          type: "check.success",
+          info: createInfo({
+            clockSkew: TimeSpan.milliseconds(skew),
+            roundTrip: TimeSpan.milliseconds(roundTrip),
+          }),
+        })),
+      ).details;
+
+    it("should keep the last skew after a stalled check", () => {
+      const details = applyChecks(createConfig(), [20, 2], [9500, 19000]);
+      expect(details.clockSkewExceeded).toBe(false);
+      expect(details.clockSkew).toEqual(TimeSpan.milliseconds(20));
+    });
+
+    it("should report no skew when the first check stalls", () => {
+      const details = applyChecks(createConfig(), [9500, 19000]);
+      expect(details.clockSkewExceeded).toBe(false);
+      expect(details.clockSkew).toEqual(TimeSpan.ZERO);
+    });
+
+    it("should keep excessive skew that a stalled check hides", () => {
+      const details = applyChecks(createConfig(), [9600, 2], [100, 19000]);
+      expect(details.clockSkewExceeded).toBe(true);
+      expect(details.clockSkew).toEqual(TimeSpan.milliseconds(9600));
+    });
+
+    it("should clear the skew of a slow link when the clocks agree again", () => {
+      const details = applyChecks(createConfig(), [3600000, 3000], [1200, 3000]);
+      expect(details.clockSkewExceeded).toBe(false);
+      expect(details.clockSkew).toEqual(TimeSpan.milliseconds(1200));
+    });
+
+    it("should flag and clear skew with a zero threshold", () => {
+      const config = createConfig({ clockSkewThreshold: TimeSpan.ZERO });
+      expect(applyChecks(config, [1, 4]).clockSkewExceeded).toBe(false);
+      expect(applyChecks(config, [10, 4]).clockSkewExceeded).toBe(true);
+      expect(applyChecks(config, [10, 4], [1, 4]).clockSkewExceeded).toBe(false);
+    });
   });
 
   describe("reduce", () => {
@@ -804,6 +860,63 @@ describe("connection", () => {
       );
       expect(reasonOf(status)).toEqual("auth");
       expect(status.description).toEqual("not running");
+    });
+
+    it("should keep checking when the Core is too busy to log in", () => {
+      const config = createConfig({ escalateAfter: 2 });
+      const error = new BusyError("too many password checks");
+      const busy = apply(config, { type: "check.failure", error, attempt: 1 });
+      expect(busy.variant).toEqual("loading");
+      expect(busy.details.error).toBe(error);
+      const parked = lifecycle.reduce(
+        busy,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(parked)).toEqual("unreachable");
+      expect(parked.message).toEqual("Core is busy");
+      expect(parked.description).toContain("too many passwords");
+    });
+
+    it("should say the Core is busy when an unreachable Core comes back busy", () => {
+      const config = createConfig({ escalateAfter: 1 });
+      const down = new Unreachable({ message: "server down" });
+      const unreachable = apply(config, {
+        type: "check.failure",
+        error: down,
+        attempt: 1,
+      });
+      expect(unreachable.message).toEqual("Cannot reach Core");
+      const error = new BusyError("too many password checks");
+      const busy = lifecycle.reduce(
+        unreachable,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(busy)).toEqual("unreachable");
+      expect(busy.message).toEqual("Core is busy");
+      expect(busy.description).toContain("too many passwords");
+      expect(busy.details.error).toBe(error);
+    });
+
+    it("should say the Core is unreachable when a busy Core goes down", () => {
+      const config = createConfig({ escalateAfter: 1 });
+      const busy = apply(config, {
+        type: "check.failure",
+        error: new BusyError("too many password checks"),
+        attempt: 1,
+      });
+      expect(busy.message).toEqual("Core is busy");
+      const error = new Unreachable({ message: "server down" });
+      const down = lifecycle.reduce(
+        busy,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(down)).toEqual("unreachable");
+      expect(down.message).toEqual("Cannot reach Core");
+      expect(down.description).toEqual("server down");
+      expect(down.details.error).toBe(error);
     });
 
     it("should store the session key on auth success", () => {
@@ -1428,6 +1541,29 @@ describe("connection", () => {
       await client.close();
     });
 
+    it.each([
+      new NoTLS("no TLS"),
+      new RequiresTLS("uses TLS"),
+      new UntrustedCertificate("not trusted"),
+      new Timeout("timed out"),
+      new DisconnectedError("disconnected"),
+    ])("should not check without auth after a connection error: %s", async (err) => {
+      const unary: UnaryClient = {
+        send: vi.fn().mockRejectedValue(err),
+        use: vi.fn(),
+      };
+      const tokenless = mockUnary(() => TimeStamp.now());
+      const client = createClient(unary, { escalateAfter: 2, tokenless });
+      const status = await observe.until(
+        client,
+        () => client.status,
+        (s) => s.variant === "error",
+      );
+      expect(reasonOf(status)).toBe("unreachable");
+      expect(tokenless.send).not.toHaveBeenCalled();
+      await client.close();
+    });
+
     it("should not check without auth when the login is rejected", async () => {
       const unary: UnaryClient = {
         send: vi.fn().mockRejectedValue(new AuthError("bad password")),
@@ -1950,6 +2086,63 @@ describe("connection", () => {
       await client.close();
     });
 
+    it.each([
+      new NoTLS("no TLS"),
+      new RequiresTLS("uses TLS"),
+      new UntrustedCertificate("not trusted"),
+      new KeyExchangeRefused("refused"),
+    ])(
+      "should short-circuit with the TLS failure as the cause: $type",
+      async (error) => {
+        const unary = createScriptedUnary();
+        vi.mocked(unary.send).mockRejectedValue(error);
+        const client = createClient(unary, { escalateAfter: 1 });
+        await observe.until(
+          client,
+          () => client.status,
+          (s) => s.variant === "error" && s.details.reason === "unreachable",
+        );
+        const next = vi.fn(async (ctx: Context) => ctx);
+        const err = await client
+          .middleware()(createUnaryContext("/channel/retrieve"), next)
+          .catch((e: unknown) => e);
+        expect(DisconnectedError.matches(err)).toBe(true);
+        expect(err).toHaveProperty("message", "Cannot reach Core at localhost:9090");
+        expect(err).toHaveProperty("cause", error);
+        expect(next).not.toHaveBeenCalled();
+        await client.close();
+      },
+    );
+
+    it("should drop the TLS failure when the connection recovers", async () => {
+      const unary = createScriptedUnary();
+      const respond = vi.mocked(unary.send).getMockImplementation();
+      if (respond == null) throw new Error("the scripted unary has no response");
+      vi.mocked(unary.send).mockRejectedValue(new UntrustedCertificate("not trusted"));
+      const client = createClient(unary, { escalateAfter: 1 });
+      const until = async (variant: connection.Status["variant"]) =>
+        await observe.until(
+          client,
+          () => client.status,
+          (s) => s.variant === variant,
+        );
+      const request = async (): Promise<unknown> =>
+        await client
+          .middleware()(createUnaryContext("/channel/retrieve"), async (ctx) => ctx)
+          .catch((e: unknown) => e);
+      await until("error");
+      expect(await request()).toHaveProperty("cause");
+      vi.mocked(unary.send).mockImplementation(respond);
+      await until("success");
+      expect(client.status.details.error).toBeUndefined();
+      unary.setFailing(true);
+      await until("error");
+      const err = await request();
+      expect(DisconnectedError.matches(err)).toBe(true);
+      expect(err).not.toHaveProperty("cause");
+      await client.close();
+    });
+
     it("should exempt the check and session endpoints so the connection can heal", async () => {
       const unary = createScriptedUnary({ failing: true });
       const client = createClient(unary, { escalateAfter: 1 });
@@ -2149,5 +2342,213 @@ describe("connection", () => {
       await expect(client.connect(TimeSpan.milliseconds(50))).rejects.toThrow();
       await client.close();
     });
+  });
+});
+
+describe("replays", () => {
+  const KEY = { "Idempotency-Key": '"8e03978e-40d5-43e8-bc93-6e0a2d1b6d4b"' };
+
+  it("should allow no request before the first check", async () => {
+    const client = createClient(failingUnary());
+    expect(client.replays("/label/retrieve")).toBe(false);
+    await client.close();
+  });
+
+  it("should follow the routes that the Core lists", async () => {
+    const client = createClient(liveUnary());
+    await client.connect();
+    expect(client.replays("/label/retrieve")).toBe(true);
+    expect(client.replays("/label/delete")).toBe(false);
+    expect(client.replays("/connectivity/check")).toBe(false);
+    await client.close();
+  });
+
+  it("should allow a keyed route only with an idempotency key", async () => {
+    const client = createClient(liveUnary());
+    await client.connect();
+    expect(client.replays("/label/create")).toBe(false);
+    expect(client.replays("/label/create", KEY)).toBe(true);
+    expect(
+      client.replays("/label/create", { "idempotency-key": KEY["Idempotency-Key"] }),
+    ).toBe(true);
+    await client.close();
+  });
+
+  it("should allow no request against a Core that leaves out the routes", async () => {
+    const client = createClient(createScriptedUnary());
+    await client.connect();
+    expect(client.replays("/channel/retrieve")).toBe(false);
+    expect(client.replays("/channel/create", KEY)).toBe(false);
+    await client.close();
+  });
+
+  const listingUnary = (): UnaryClient => ({
+    send: vi.fn().mockImplementation(async (_t, _r, _rq, resZ: z.ZodType) =>
+      resZ.parse({
+        clusterKey: "test-cluster",
+        nodeVersion: __VERSION__,
+        nodeKey: 1,
+        nodeTime: TimeStamp.now().valueOf(),
+        license: "ok",
+        replayableRoutes: [
+          { path: "/label/create", keyed: true },
+          { path: "/label/retrieve", keyed: false },
+        ],
+        replayableHash: "0123456789abcdef",
+      }),
+    ),
+    use: vi.fn(),
+  });
+
+  it("should parse the routes from a check response", async () => {
+    const client = createClient(listingUnary());
+    await client.connect();
+    expect(client.replays("/label/retrieve")).toBe(true);
+    expect(client.replays("/label/create")).toBe(false);
+    expect(client.replays("/label/create", KEY)).toBe(true);
+    await client.close();
+  });
+
+  it("should send a keyed create again through the breaker while it is in progress", async () => {
+    const client = createClient(listingUnary());
+    await client.connect();
+    const inProgress = new InProgressError("in progress");
+    const send = vi
+      .fn()
+      .mockRejectedValue(inProgress)
+      .mockRejectedValueOnce(inProgress)
+      .mockResolvedValueOnce({ ok: true });
+    const unary = unaryWithBreaker(
+      { send, use: vi.fn() },
+      { sleepFn: async () => {}, maxRetries: 2 },
+      () => {},
+      client.retries,
+    );
+    const resZ = z.object({ ok: z.boolean() });
+    await expect(
+      unary.send("/label/create", {}, z.object({}), resZ, KEY),
+    ).resolves.toEqual({ ok: true });
+    await expect(unary.send("/label/create", {}, z.object({}), resZ)).rejects.toThrow(
+      InProgressError,
+    );
+    expect(send).toHaveBeenCalledTimes(3);
+    await client.close();
+  });
+
+  it("should retry a listed request only on a lost or in-progress failure", async () => {
+    const client = createClient(listingUnary());
+    await client.connect();
+    const inProgress = new InProgressError("in progress");
+    expect(client.retries("/label/create", inProgress, KEY)).toBe(true);
+    expect(client.retries("/label/create", new Timeout("slow"), KEY)).toBe(true);
+    expect(client.retries("/label/retrieve", new Interrupted("stopped"))).toBe(true);
+    expect(client.retries("/label/create", inProgress)).toBe(false);
+    expect(client.retries("/label/create", new ValidationError("bad"), KEY)).toBe(
+      false,
+    );
+    expect(client.retries("/label/delete", new Timeout("slow"))).toBe(false);
+    await client.close();
+  });
+
+  interface Route {
+    path: string;
+    keyed: boolean;
+  }
+
+  interface FakeCore {
+    unary: UnaryClient;
+    /** The hash that each check sent, in order. */
+    hashes: string[];
+    /** Changes the routes and hash that later checks answer with. */
+    set: (hash: string | null, routes: Route[]) => void;
+  }
+
+  // Answers each check like a Core: it sends its routes only when the request holds
+  // another hash, and a null hash answers like a Core before replayable routes.
+  const fakeCore = (hash: string | null, routes: Route[]): FakeCore => {
+    const hashes: string[] = [];
+    let current = { hash, routes };
+    const unary: UnaryClient = {
+      send: vi
+        .fn()
+        .mockImplementation(
+          async (_t, req: { replayableHash: string }, _rq, resZ: z.ZodType) => {
+            hashes.push(req.replayableHash);
+            const hit = current.hash != null && req.replayableHash === current.hash;
+            return resZ.parse({
+              clusterKey: "test-cluster",
+              nodeVersion: __VERSION__,
+              nodeKey: 1,
+              nodeTime: TimeStamp.now().valueOf(),
+              license: "ok",
+              replayableHash: current.hash,
+              replayableRoutes: current.hash == null || hit ? null : current.routes,
+            });
+          },
+        ),
+      use: vi.fn(),
+    };
+    return {
+      unary,
+      hashes,
+      set: (hash, routes) => {
+        current = { hash, routes };
+      },
+    };
+  };
+
+  const RETRIEVE = { path: "/label/retrieve", keyed: false };
+  const DELETE = { path: "/label/delete", keyed: false };
+
+  it("should send the hash it holds and keep the routes on a hit", async () => {
+    const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
+    const client = createClient(core.unary);
+    await client.connect();
+    await vi.waitFor(() => expect(core.hashes.length).toBeGreaterThan(2));
+    expect(core.hashes[0]).toBe("");
+    expect(core.hashes.slice(1).every((h) => h === "aaaaaaaaaaaaaaaa")).toBe(true);
+    expect(client.replays("/label/retrieve")).toBe(true);
+    await client.close();
+  });
+
+  it("should take the routes of a Core whose hash differs", async () => {
+    const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
+    const client = createClient(core.unary);
+    await client.connect();
+    core.set("bbbbbbbbbbbbbbbb", [DELETE]);
+    await vi.waitFor(() => expect(client.replays("/label/delete")).toBe(true));
+    expect(client.replays("/label/retrieve")).toBe(false);
+    await client.close();
+  });
+
+  it("should drop the routes for a Core that sends no hash", async () => {
+    const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
+    const client = createClient(core.unary);
+    await client.connect();
+    expect(client.replays("/label/retrieve")).toBe(true);
+    core.set(null, [RETRIEVE]);
+    await vi.waitFor(() => expect(client.replays("/label/retrieve")).toBe(false));
+    await client.close();
+  });
+
+  it("should parse a new check response with the schema from before the routes", () => {
+    // The check response schema on main, from before replayable routes.
+    const oldCheckResZ = z.object({
+      clusterKey: z.string(),
+      nodeVersion: z.string(),
+      nodeKey: z.number(),
+      nodeTime: TimeStamp.z,
+      license: license.stateZ.default("ok"),
+    });
+    const res = oldCheckResZ.parse({
+      clusterKey: "test-cluster",
+      nodeVersion: __VERSION__,
+      nodeKey: 1,
+      nodeTime: TimeStamp.now().valueOf(),
+      license: "ok",
+      replayableRoutes: [{ path: "/label/create", keyed: true }],
+      replayableHash: "0123456789abcdef",
+    });
+    expect(res.clusterKey).toBe("test-cluster");
   });
 });

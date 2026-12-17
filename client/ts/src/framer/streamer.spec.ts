@@ -51,6 +51,7 @@ import {
   createProxiedTestClient,
   createTestClient,
   FAST_RETRY,
+  newCalculatedChannel,
   newIndexedPair,
   newVirtualBoolChannel,
   newVirtualChannel,
@@ -510,21 +511,8 @@ describe("Streamer", () => {
             await sleep.sleep(TimeSpan.milliseconds(5));
           }
 
-          const receivedFrames: framer.Frame[] = [];
-          const deadline = TimeStamp.now().add(TimeSpan.milliseconds(500));
-          while (TimeStamp.now().before(deadline))
-            try {
-              const frame = await Promise.race([
-                streamer.read(),
-                sleep.sleep(TimeSpan.milliseconds(100)).then(() => null),
-              ]);
-              if (frame) receivedFrames.push(frame);
-              else break;
-            } catch {
-              break;
-            }
-
-          expect(receivedFrames.length).toBeGreaterThan(0);
+          const frame = await streamer.read();
+          expect(frame.get(ch.key).length).toBeGreaterThan(0);
           // Should take at least the throttle period
           expect(TimeStamp.since(start).milliseconds).toBeGreaterThanOrEqual(16); // ~1/60Hz
         } finally {
@@ -596,12 +584,10 @@ describe("Streamer", () => {
           },
         ]);
 
-        const calcChannel = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT64,
-          virtual: true,
-          expression: `return ${channelA.name} + ${channelB.name}`,
-        });
+        const calcChannel = await newCalculatedChannel(
+          client,
+          `return ${channelA.name} + ${channelB.name}`,
+        );
 
         const streamer = await client.openStreamer(calcChannel.key);
         await sleep.sleep(TimeSpan.milliseconds(10));
@@ -643,12 +629,10 @@ describe("Streamer", () => {
           index: timeChannel.key,
         });
 
-        const calcChannel = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT64,
-          virtual: true,
-          expression: `return ${baseChannel.name} + 5`,
-        });
+        const calcChannel = await newCalculatedChannel(
+          client,
+          `return ${baseChannel.name} + 5`,
+        );
 
         const streamer = await client.openStreamer(calcChannel.key);
         await sleep.sleep(TimeSpan.milliseconds(20));
@@ -693,12 +677,10 @@ describe("Streamer", () => {
           { name: names[1], dataType: DataType.FLOAT64, index: timeChannel.key },
         ]);
 
-        const calcChannel = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT64,
-          virtual: true,
-          expression: `return (${names[0]} * 2) + (${names[1]} / 2)`,
-        });
+        const calcChannel = await newCalculatedChannel(
+          client,
+          `return (${names[0]} * 2) + (${names[1]} / 2)`,
+        );
 
         const streamer = await client.openStreamer(calcChannel.key);
         await sleep.sleep(TimeSpan.milliseconds(5));

@@ -16,7 +16,6 @@
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
-#include "client/cpp/device/device.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -39,7 +38,6 @@ struct ScanTaskConfig : common::ScanTaskConfig {
 /// @brief finds NI hardware and keeps the NI chassis and devices of the rack in step
 /// with it.
 class Scanner final : public common::Scanner {
-    /// @brief configuration for the scan task.
     const ScanTaskConfig cfg;
     const synnax::task::Task task;
     /// @brief loads the NI System Configuration library.
@@ -48,9 +46,8 @@ class Scanner final : public common::Scanner {
     std::shared_ptr<syscfg::SugaredAPI> syscfg;
     /// @brief loads the NI-DAQmx library, which reads the hardware of each device.
     std::shared_ptr<x::lib::Lazy<daqmx::SugaredAPI>> dmx;
-    /// @brief ni system configuration session handle.
     NISysCfgSessionHandle session = nullptr;
-    /// @brief ni filter we use to only find certain ni devices. Null while closed.
+    /// @brief the filter that selects the NI devices to find. Null while closed.
     NISysCfgFilterHandle filter = nullptr;
     /// @brief the comma-separated System Configuration experts that each search asks,
     /// set when the session opens.
@@ -106,9 +103,8 @@ public:
     x::errors::Error start() override { return this->resources->load(); }
 
     /// @brief finds the NI hardware and saves it as the chassis and devices of the
-    /// rack. It returns no devices, as it saves them itself.
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const common::ScannerContext &ctx) override;
+    /// rack.
+    x::errors::Error scan(const common::ScannerContext &ctx) override;
 
     void on_signal(
         const synnax::channel::Channel &ch,

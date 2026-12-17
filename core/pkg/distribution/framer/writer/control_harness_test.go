@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -75,6 +77,27 @@ var testKeys atomic.Uint32
 // GenerateChannelKey returns a channel key that no other spec uses.
 func GenerateChannelKey() cesium.ChannelKey {
 	return uint32(channel.NewKey(1, channel.LocalKey(60_000+testKeys.Add(1))))
+}
+
+// createClock creates on host an index channel named name_time and an int64 data
+// channel on it named name_data, and returns their keys.
+func createClock(
+	ctx context.Context,
+	host testutil.Node,
+	name string,
+) (index, data channel.Key) {
+	GinkgoHelper()
+	idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+		Name:     name + "_time",
+		IsIndex:  true,
+		DataType: telem.TimestampT,
+	}}))[0]
+	data = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+		Name:       name + "_data",
+		DataType:   telem.Int64T,
+		LocalIndex: idx.LocalKey,
+	}}))[0].Key()
+	return idx.Key(), data
 }
 
 // mustOpenDBOnFS opens a Cesium DB on fsys with opts, and a writer service over it. The
@@ -133,7 +156,7 @@ func openTestDBOn(
 			cesium.WithLogFileSize(logFileSize),
 		)
 	}
-	db := DeferClose(MustSucceed(cesium.Open(ctx, "", opts...)))
+	db := DeferCloseContext(MustSucceed(cesium.Open(ctx, "", opts...)))
 	StartRun(db.Run)
 	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
 		TS:                db,
@@ -210,6 +233,22 @@ func (db *testDB) CreateChannel(ctx context.Context, chs ...cesium.Channel) erro
 	return db.DB.CreateChannel(ctx, stored...)
 }
 
+// createIndexed creates an index channel and a data channel of dataType on it, and
+// returns their keys.
+func (db *testDB) createIndexed(
+	ctx context.Context,
+	dataType telem.DataType,
+) (index, data cesium.ChannelKey) {
+	GinkgoHelper()
+	index, data = GenerateChannelKey(), GenerateChannelKey()
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: data, Index: index, DataType: dataType},
+	)).To(Succeed())
+	return index, data
+}
+
 // dropRecord removes the record of the virtual channel key, as a committed delete does.
 func (db *testDB) dropRecord(key cesium.ChannelKey) {
 	db.mu.Lock()
@@ -265,6 +304,20 @@ func (db *testDB) OpenWriter(
 		streams: len(cfg.Channels) > 0 && cfg.Mode != writer.ModePersistOnly,
 		virtual: virtual == len(cfg.Channels),
 	}, nil
+}
+
+// mustOpenWriter opens a framer writer on the channels of cfg that closes when the
+// spec ends. A writer that a spec fails closes with its validation error.
+func (db *testDB) mustOpenWriter(
+	ctx context.Context,
+	cfg storageConfig,
+) *storageWriter {
+	GinkgoHelper()
+	w := MustSucceed(db.OpenWriter(ctx, cfg))
+	DeferCleanup(func() {
+		Expect(w.Close()).To(Or(Succeed(), MatchError(validate.ErrValidation)))
+	})
+	return w
 }
 
 // Write writes fr through a writer of its own that starts at start, commits it, also

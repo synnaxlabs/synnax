@@ -10,14 +10,17 @@
 package start
 
 import (
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/listener"
+	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 )
 
 // Flag names used for starting a Synnax Core.
@@ -32,12 +35,17 @@ const (
 	FlagSlowConsumerTimeout = "slow-consumer-timeout"
 	FlagStreamPartSize      = "stream-part-size"
 	FlagSessionIdleTimeout  = "session-idle-timeout"
+	FlagIdempotencyTTL      = "idempotency-ttl"
 	FlagKeyMaxLifetime      = "api-key-max-lifetime"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, and
 	// optional user-creation-disabled.
-	FlagOIDCProviders                = "oidc-providers"
+	FlagOIDCProviders = "oidc-providers"
+	// FlagConfigVersion is read from the config file only. It is the format of a
+	// service config file. A file with no version comes from an install that wrote
+	// every setting, also one that nobody set.
+	FlagConfigVersion                = "config-version"
 	FlagEnableIntegrations           = "enable-integrations"
 	FlagDisableIntegrations          = "disable-integrations"
 	FlagTaskOpTimeout                = "task-op-timeout"
@@ -54,6 +62,9 @@ const (
 
 const defaultStreamPartSize = 1 << 20
 
+// ServiceConfigVersion is the FlagConfigVersion that synnax service install writes.
+const ServiceConfigVersion = 2
+
 // AddFlags adds the start flags to the given command.
 func AddFlags(cmd *cobra.Command) {
 	cert.AddFlags(cmd)
@@ -61,14 +72,16 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSlice(
 		FlagEnableIntegrations,
 		nil,
-		"Integrations to enable on the embedded Driver (arc, can, ethercat, file, "+
-			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
+		"Integrations to enable on the embedded Driver ("+
+			strings.Join(driver.Integrations(), ", ")+"). It ignores, with a warning, "+
+			"one that it does not run on this platform",
 	)
 	cmd.Flags().StringSlice(
 		FlagDisableIntegrations,
 		nil,
-		"Integrations to disable on the embedded Driver (arc, can, ethercat, file, "+
-			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
+		"Integrations to disable on the embedded Driver ("+
+			strings.Join(driver.Integrations(), ", ")+"). It ignores, with a warning, "+
+			"one that it does not run on this platform",
 	)
 	AddDataFlag(cmd)
 	cmd.Flags().BoolP(FlagMem, "m", false, "Use in-memory storage")
@@ -81,13 +94,14 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagFIPS,
 		false,
-		"Restrict password hashing to PBKDF2, the one password hash NIST approves",
+		"Refuse password hashes that NIST does not approve: bcrypt and Argon2id",
 	)
 	cmd.Flags().String(
 		flagKeyExchange,
 		string(security.KeyExchangeAny),
 		"TLS key exchange groups the Core accepts: any (Go defaults), hybrid "+
-			"(ML-KEM groups only), or cnsa2 (ML-KEM-1024 groups only)",
+			"(ML-KEM groups only), or cnsa2 (ML-KEM-1024 groups and "+
+			"TLS_AES_256_GCM_SHA384 only)",
 	)
 	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
 	cmd.Flags().String(FlagPassword, "seldon", "Password for the admin user")
@@ -113,6 +127,13 @@ func AddFlags(cmd *cobra.Command) {
 		FlagSessionIdleTimeout,
 		auth.DefaultIdleTimeout,
 		"End a session after this long without a request from its client",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
+		FlagIdempotencyTTL,
+		idempotency.DefaultTTL,
+		"Keep the record of a create with an idempotency key for this long, so a "+
+			"retry in that time does not create again",
 	)
 	duration.AddFlag(
 		cmd.Flags(),

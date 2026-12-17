@@ -35,6 +35,7 @@ import {
   type AlertConfig,
   type AlertSchemas,
   deployAlertTaskConfigZ,
+  PREFIX,
 } from "@/feature/pagerduty/task/types";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
@@ -75,7 +76,7 @@ const SelectRack = (p: Omit<Rack.SelectSingleProps, "variant">) => (
 const selectRackRenderProp = Component.renderProp(SelectRack);
 
 const INITIAL_RACK_QUERY: rack.RetrieveMultipleParams = {
-  where: { integrations: { any: ["pagerduty"] } },
+  where: { integrations: { any: [PREFIX] } },
 };
 
 interface AlertDetailsProps {

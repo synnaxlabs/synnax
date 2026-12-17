@@ -789,6 +789,56 @@ WriteTaskConfig create_two_output_config(
     return cfg;
 }
 
+/// @brief a DAQmx API whose task holds a set number of DAQmx channels, as when a
+/// device location names a channel list.
+class ChannelCountAPI final : public daqmx::MockAPI {
+public:
+    uInt32 channels = 0;
+
+    int32 GetTaskAttributeUInt32(
+        TaskHandle task,
+        const int32 attribute,
+        uInt32 *value
+    ) override {
+        MockAPI::GetTaskAttributeUInt32(task, attribute, value);
+        if (attribute == DAQmx_Task_NumChans) *value = this->channels;
+        return 0;
+    }
+};
+
+/// @brief it should refuse an output that makes more DAQmx channels than one, since a
+/// write gives DAQmx one value for each output.
+TEST(WriteTaskConfigTest, testApplyRefusesOutputWithManyDAQmxChannels) {
+    auto api = std::make_shared<ChannelCountAPI>();
+    api->channels = 4;
+    auto cfg = create_two_output_config("ni_analog_write", x::telem::FLOAT64_T);
+    cfg.channels[1]->path = "channels.0";
+    const auto err = cfg.apply(
+        std::make_shared<daqmx::SugaredAPI>(api),
+        nullptr,
+        {0, 1}
+    );
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "channels.0");
+    EXPECT_NE(
+        fields[0]["message"].get<std::string>().find(
+            "names more than one physical channel"
+        ),
+        std::string::npos
+    );
+    EXPECT_TRUE(api->calls_to("TaskControl").empty());
+}
+
+/// @brief it should apply the outputs when DAQmx holds one channel for each.
+TEST(WriteTaskConfigTest, testApplyAcceptsOneDAQmxChannelPerOutput) {
+    auto api = std::make_shared<ChannelCountAPI>();
+    api->channels = 1;
+    ASSERT_NIL(create_two_output_config("ni_analog_write", x::telem::FLOAT64_T)
+                   .apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0}));
+}
+
 /// @returns a sink of cfg that writes to hw.
 template<typename T>
 std::unique_ptr<WriteTaskSink<T>>
@@ -1045,6 +1095,49 @@ TEST(WriteTaskSinkTest, testClockedWriteErrorShowsAtOnce) {
     ASSERT_NIL(s.stop());
     ASSERT_EQ(written->size(), 3);
     EXPECT_EQ(written->at(2), (std::vector<double>{4, 0}));
+}
+
+/// @brief it should return from flush the error of a clocked write that no later
+/// write returned, such as a safe-state command sent right before the stop.
+TEST(WriteTaskSinkTest, testClockedFlushReturnsErrorOfLastWrite) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::DEVICE_DISCONNECTED}
+    );
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto safe = command(1, 0);
+    ASSERT_NIL(s.write(safe));
+    ASSERT_OCCURRED_AS(s.flush(), daqmx::TEMPORARILY_UNREACHABLE);
+    EXPECT_TRUE(s.held_warning().empty());
+    ASSERT_NIL(s.stop());
+}
+
+/// @brief it should clear the error of a failed clocked write once a later write
+/// succeeds, so that flush does not return an error the outputs no longer have.
+TEST(WriteTaskSinkTest, testClockedWriteAfterFailedWriteClearsError) {
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>();
+    hw->wait_responses = {{.error = daqmx::DEVICE_DISCONNECTED, .blocks = true}, {}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto first = command(1, 1);
+    ASSERT_NIL(s.write(first));
+    ASSERT_TRUE(hw->wait_until_waiting(std::chrono::seconds(5)));
+    auto second = command(1, 2);
+    ASSERT_NIL(s.write(second));
+    hw->tick();
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
+    ASSERT_EVENTUALLY_TRUE(s.held_warning().empty());
+    ASSERT_NIL(s.flush());
+    ASSERT_NIL(s.stop());
+    EXPECT_EQ(state_of(s, 11), 2);
 }
 
 /// @brief it should put back the value and state of an output that a clocked write

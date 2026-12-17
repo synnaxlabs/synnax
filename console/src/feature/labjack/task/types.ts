@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack, type task } from "@synnaxlabs/client";
+import { labjack, rack, type task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Device } from "@/feature/labjack/device";
 import { Task } from "@/platform/task";
 
-export const PREFIX = "labjack";
+export const PREFIX = rack.integrationZ.enum.labjack;
 
 const NO_SCALE: task.Scale = { type: "none" };
 
@@ -42,11 +42,11 @@ export const createReadChannel = <T extends ReadChannelType>(
 
 export type WriteChannel = labjack.WriteChannel;
 export type WriteChannelType = labjack.WriteChannelType;
-const WRITE_CHANNEL_SCHEMAS = labjack.WRITE_CHANNEL_SCHEMAS;
 
 export const createWriteChannel = <T extends WriteChannelType>(
   type: T,
-): Extract<WriteChannel, { type: T }> => WRITE_CHANNEL_SCHEMAS[type].parse({ type });
+): Extract<WriteChannel, { type: T }> =>
+  labjack.WRITE_CHANNEL_SCHEMAS[type].parse({ type });
 
 export type Channel = ReadChannel | WriteChannel;
 
@@ -105,7 +105,7 @@ const deployReadChannelZ = z.discriminatedUnion("type", [
 const deviceKeyZ = Task.deviceKeyZ.pipe(labjack.device.keyZ);
 
 export const deployReadConfigZ = labjack.readConfigZ
-  .extend({
+  .safeExtend({
     device: deviceKeyZ,
     channels: z
       .array(deployReadChannelZ)

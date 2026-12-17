@@ -10,7 +10,6 @@
 package broker_test
 
 import (
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,11 +34,6 @@ import (
 var (
 	brokerType = resource.ID{Type: resource.TypeMqttBroker}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -72,7 +66,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any MQTT broker, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, brokerType, statusType)
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), brokerType, statusType)
 		testutil.Grant(
 			ctx,
 			db,
@@ -341,101 +335,73 @@ var _ = Describe("Service", func() {
 			Expect(res.Brokers).To(BeEmpty())
 		})
 
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []broker.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				byName = testutil.CreateNameOrder(prefix, func(name string) broker.Key {
+		testutil.DescribeNameOrder(func() testutil.NameOrder[broker.Key] {
+			return testutil.NameOrder[broker.Key]{
+				Create: func(ctx SpecContext, name string) broker.Key {
 					return createBroker(
 						ctx,
 						func(b *broker.Broker) { b.Name = name },
 					).Key
-				})
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apibroker.Order) []broker.Key {
-				GinkgoHelper()
-				var (
-					keys  []broker.Key
-					after *apibroker.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apibroker.RetrieveRequest{
-							Where: &broker.Where{Name: &filter.String{
-								In: testutil.OrderNames(prefix),
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Brokers) == 0 {
-						return keys
-					}
-					last := res.Brokers[len(res.Brokers)-1]
-					keys = append(keys, last.Key)
-					after = &apibroker.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apibroker.Order{Field: apibroker.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apibroker.Order{
-					Field:      apibroker.OrderFieldName,
-					Descending: true,
-				}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apibroker.RetrieveRequest, message string) {
-					Expect(
-						retrieve(testutil.AuthedCtx(ctx, u), req),
-					).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
 				},
-				Entry(
-					"that resumes an order without the order's value",
-					apibroker.RetrieveRequest{
-						Order: &apibroker.Order{Field: apibroker.OrderFieldName},
-						After: &apibroker.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apibroker.RetrieveRequest{
-						SearchTerm: "Plant",
-						Order:      &apibroker.Order{Field: apibroker.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apibroker.RetrieveRequest{
-						Order: &apibroker.Order{Field: "color"},
-					},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[broker.Key],
+				) ([]testutil.Named[broker.Key], error) {
+					req := apibroker.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &broker.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apibroker.Order{
+							Field:      apibroker.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apibroker.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[broker.Key], len(res.Brokers))
+					for i, e := range res.Brokers {
+						named[i] = testutil.Named[broker.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 	})
 
 	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				s := newBroker()
+				s.Key = uuid.Nil()
+				req := func() apibroker.CreateRequest {
+					return apibroker.CreateRequest{Brokers: []broker.Broker{s}}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Brokers[0].Key).To(Equal(res.Brokers[0].Key))
+				key := res.Brokers[0].Key
+				Expect(key).ToNot(Equal(uuid.Nil()))
+				Expect(retrieveBroker(ctx, key).Name).To(Equal(s.Name))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.MQTT.Brokers.NewWriter(tx).Delete(ctx, key)
+				})).To(Succeed())
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			s := newBroker()
@@ -493,7 +459,7 @@ var _ = Describe("Service", func() {
 		It("Should reject the request without update access on the rack", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, allWrites, brokerType, statusType)
+			testutil.Grant(ctx, db, svc, u, testutil.Writes(), brokerType, statusType)
 			s := newBroker()
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
@@ -562,7 +528,7 @@ var _ = Describe("Service", func() {
 		) {
 			other := rack.Rack{
 				Name:         "Other",
-				Integrations: []string{broker.Integration},
+				Integrations: []rack.Integration{broker.Integration},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Rack.NewWriter(tx).Create(ctx, &other)

@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -37,7 +38,7 @@ type moveBench struct {
 	channels *channel.Service
 	groups   *group.Service
 	svc      *tree.Service
-	bindings *gorp.Table[string, binding]
+	bindings *gorp.Table[string, *binding]
 }
 
 // openMoveBench opens a moveBench that closes when b ends.
@@ -49,8 +50,11 @@ func openMoveBench(b *testing.B) moveBench {
 	db := gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec))
 	stop := xtestutil.GoRun(ctx, db.Run)
 	m := moveBench{db: db}
+	services := make(io.MultiCloser, 0, 4)
 	var err error
-	closeAll := func() error { return errors.Join(stop(), db.Close(), node.Close()) }
+	closeAll := func() error {
+		return errors.Join(services.Close(), stop(), db.Close(), node.Close())
+	}
 	b.Cleanup(func() {
 		if err := closeAll(); err != nil {
 			b.Errorf("failed to close: %v", err)
@@ -62,10 +66,12 @@ func openMoveBench(b *testing.B) moveBench {
 	}); err != nil {
 		b.Fatalf("failed to open the groups: %v", err)
 	}
+	services = append(services, m.groups)
 	statuses, err := status.OpenService(ctx, status.ServiceConfig{DB: db})
 	if err != nil {
 		b.Fatalf("failed to open the statuses: %v", err)
 	}
+	services = append(services, statuses)
 	if m.channels, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Channel:   node.Channel,
 		Framer:    node.Framer,
@@ -78,10 +84,11 @@ func openMoveBench(b *testing.B) moveBench {
 	}); err != nil {
 		b.Fatalf("failed to open the channels: %v", err)
 	}
-	if m.bindings, err = gorp.OpenTable(ctx, gorp.TableConfig[string, binding]{
+	services = append(services, m.channels)
+	if m.bindings, err = gorp.OpenTable(ctx, gorp.TableConfig[string, *binding]{
 		DB:   db,
 		Name: "binding",
-		References: []gorp.Reference[string, binding]{
+		References: []gorp.Reference[string, *binding]{
 			channelReference(func(b *binding) []*channel.Key {
 				return []*channel.Key{&b.Channel}
 			}),
@@ -89,13 +96,16 @@ func openMoveBench(b *testing.B) moveBench {
 	}); err != nil {
 		b.Fatalf("failed to open the bindings: %v", err)
 	}
+	services = append(services, m.bindings)
 	if err = m.channels.Heal(ctx); err != nil {
 		b.Fatalf("failed to start healing: %v", err)
 	}
-	if m.svc, err = tree.OpenService(tree.ServiceConfig{
-		Channel:  m.channels,
-		Group:    m.groups,
-		RecordOf: recordOf,
+	if m.svc, err = tree.OpenService(ctx, tree.ServiceConfig{
+		Channel:     m.channels,
+		Group:       m.groups,
+		RecordOf:    recordOf,
+		DB:          m.db,
+		TextHolders: map[resource.Type]tree.TextHolder{},
 	}); err != nil {
 		b.Fatalf("failed to open the tree: %v", err)
 	}
@@ -190,7 +200,14 @@ func BenchmarkPlanMove(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				p, err := m.svc.PlanMove(ctx, m.db, keys, &to.Key, impact.PlanOptions{})
+				p, err := m.svc.PlanMove(
+					ctx,
+					m.db,
+					keys,
+					&to.Key,
+					nil,
+					impact.PlanOptions{},
+				)
 				if err != nil {
 					b.Fatalf("failed to plan: %v", err)
 				}

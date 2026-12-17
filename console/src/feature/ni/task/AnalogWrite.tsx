@@ -256,13 +256,21 @@ const configureDevice = async (
           isIndex: true,
         })),
       );
-      const commands = await client.channels.create(
-        commandsToCreate.map((c, i) => ({
-          name: ANALOG_OUTPUT.name(c, dev),
-          index: commandIndexes[i].key,
-          dataType: "float32",
-        })),
-      );
+      // Left in place, the new indexes would take their names from a retry.
+      const commands = await client.channels
+        .create(
+          commandsToCreate.map((c, i) => ({
+            name: ANALOG_OUTPUT.name(c, dev),
+            index: commandIndexes[i].key,
+            dataType: "float32",
+          })),
+        )
+        .catch(async (e: unknown) => {
+          await client.channels
+            .delete(commandIndexes.map(({ key }) => key))
+            .catch(console.error);
+          throw errors.fromUnknown(e);
+        });
       commands.forEach((s, i) => {
         const key = commandsToCreate[i].port.toString();
         if (!(key in ao.channels)) ao.channels[key] = { state: 0, command: s.key };

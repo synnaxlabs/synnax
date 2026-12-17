@@ -28,16 +28,16 @@ class TimeRange(BaseModel):
     start: Timestamp
     """The starting Timestamp of the TimeRange.
 
-    Note that this value is not guaranteed to be before or equal to the ending value.
-    To ensure that this is the case, call TimeRange.make_valid().
+    This value is not guaranteed to be before or equal to the ending value. To ensure
+    that this is the case, call TimeRange.make_valid().
 
     In most cases, operations should treat start as inclusive.
     """
     end: Timestamp
     """The ending Timestamp of the TimeRange.
 
-    Note that this value is not guaranteed to be after or equal to the starting value.
-    To ensure that this is the case, call TimeRange.make_valid()
+    This value is not guaranteed to be after or equal to the starting value. To ensure
+    that this is the case, call TimeRange.make_valid().
 
     In most cases, operations should treat end as exclusive.
     """
@@ -141,6 +141,11 @@ class TimeRange(BaseModel):
         """
         return self.span >= TimeSpan.ZERO
 
+    @property
+    def is_open_ended(self) -> bool:
+        """:returns: True if the TimeRange end is Timestamp.MAX."""
+        return self.end.is_max
+
     @override
     def __str__(self) -> str:
         return str(self.start) + " - " + str(self.end)
@@ -156,12 +161,12 @@ class TimeRange(BaseModel):
         return hash((self.start, self.end))
 
     MAX: ClassVar[TimeRange]
-    """The maximum possible TimeRange, starting at Timestamp.MIN and ending
-    a Timestamp.MAX
+    """The maximum possible TimeRange, starting at Timestamp.MIN and ending at
+    Timestamp.MAX.
     """
     MIN: ClassVar[TimeRange]
     """The minimum possible TimeRange, starting at Timestamp.MAX and ending at
-    Timestamp.MIN. Note that this TimeRange is invalid.
+    Timestamp.MIN. This TimeRange is invalid.
     """
     ZERO: ClassVar[TimeRange]
     """A TimeRange starting and ending at the unix epoch in UTC (Timestamp.ZERO)."""

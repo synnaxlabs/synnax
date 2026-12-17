@@ -74,6 +74,22 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 			return nil
 		})
 	}
+	// calculated returns the output of a calculation named name in the folder g, which
+	// a create with channel.FreeIndex gives a free index.
+	calculated := func(name string, g *group.Key) channel.Channel {
+		return channel.Channel{
+			Name:        name,
+			DataType:    telem.Float64T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+			Group:       g,
+		}
+	}
+	createCalculated := func(ctx context.Context, ch *channel.Channel) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, ch, channel.FreeIndex())
+		})
+	}
 	pathOf := func(err error) []string {
 		GinkgoHelper()
 		pe, ok := errors.AsType[validate.PathError](err)
@@ -109,13 +125,8 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		parent := folder(ctx, UniqueChannelName(), nil)
 		name := UniqueChannelName()
 		folder(ctx, name+"_time", &parent.Key)
-		calc := channel.Channel{
-			Name:       name,
-			DataType:   telem.Float64T,
-			Expression: "return 1.0",
-			Group:      &parent.Key,
-		}
-		err := create(ctx, &calc)
+		calc := calculated(name, &parent.Key)
+		err := createCalculated(ctx, &calc)
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(pathOf(err)[0]).To(Equal("0"), err.Error())
 	})
@@ -251,12 +262,8 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		ctx SpecContext,
 	) {
 		name := UniqueChannelName()
-		calc := channel.Channel{
-			Name:       name,
-			DataType:   telem.Float64T,
-			Expression: "return 1.0",
-		}
-		Expect(create(ctx, &calc)).To(Succeed())
+		calc := calculated(name, nil)
+		Expect(createCalculated(ctx, &calc)).To(Succeed())
 		dest := folder(ctx, UniqueChannelName(), nil)
 		folder(ctx, name+"_time", &dest.Key)
 		renamed := UniqueChannelName()
@@ -293,7 +300,9 @@ var _ = Describe("Sibling names over stored names in another form", func() {
 				Name:  "Stand A\u030A brk3",
 				Scope: resource.TypeChannel,
 			}
-			Expect(gorp.WrapWriter[group.Key, group.Group](fresh.DB).Set(ctx, stored)).
+			Expect(
+				gorp.WrapWriter[group.Key, *group.Group](fresh.DB).Set(ctx, &stored),
+			).
 				To(Succeed())
 			createV062(ctx, fresh.DB)
 			MustOpen(channel.OpenService(ctx, cfg))
@@ -338,7 +347,7 @@ var _ = Describe("Sibling names over stored names in another form", func() {
 		}
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(MatchError(ContainSubstring("channel with name")))
+		})).To(MatchError(ContainSubstring("a channel named")))
 		f := group.Group{Name: "Stand \u00C5 brk2", Scope: resource.TypeChannel}
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &f)

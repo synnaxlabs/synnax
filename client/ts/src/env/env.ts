@@ -9,7 +9,7 @@
 
 import type { ChildProcess } from "node:child_process";
 
-import { errors, TimeSpan } from "@synnaxlabs/x";
+import { errors, runtime, TimeSpan } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { ValidationError } from "@/errors";
@@ -30,6 +30,7 @@ export interface Given {
   /** The inverse of insecure. Deprecated, and removed in 0.64. */
   secure?: boolean;
   caCert?: string;
+  tlsProxy?: string;
 }
 
 /** The output of a program that ran to its end. */
@@ -58,11 +59,6 @@ export interface System {
    * signal stops the program.
    */
   run: (path: string, signal?: AbortSignal) => Promise<Run | null>;
-  /**
-   * True in Deno, where TLS trusts only the store that --cert or DENO_CERT fills, so
-   * the SYNNAX_CLIENT_CA_CERT file is not read.
-   */
-  caCertUnsupported?: boolean;
 }
 
 interface Resolved {
@@ -87,13 +83,16 @@ const TRUE = ["1", "true", "yes"];
 const FALSE = ["0", "false", "no"];
 
 const NO_HOST_MSG = "give a host, or set SYNNAX_CLIENT_HOST";
+const NO_HOST_PAGE_MSG = "give a host";
+const DENIED_MSG = "Deno has no permission to look for Synnax Desktop";
 const OLD_DESKTOP_MSG =
   "Synnax Desktop saved its API key in an older format. Update Synnax Desktop and " +
   "open it.";
 const NOT_RUNNING_MSG =
   "Synnax Desktop is not running. Open it and try again. To connect to another Core, " +
   "give a host and a port.";
-const HELPER_TIMEOUT = TimeSpan.seconds(30);
+// A locked keychain can make the key helper wait for a password.
+const HELPER_TIMEOUT = TimeSpan.seconds(60);
 
 // Synnax Desktop writes secure, the inverse of insecure.
 const desktopFileZ = z
@@ -147,11 +146,13 @@ const readBoolean = (env: Env, name: string): boolean | undefined => {
   throw new ValidationError(`${name} must be true or false, not "${raw}"`);
 };
 
-/** The deprecated secure option and its replacement, insecure. */
+/** The deprecated secure option, its replacement insecure, and the TLS proxy. */
 export interface InsecureParams {
   insecure?: boolean;
   /** The inverse of insecure. Deprecated, and removed in 0.64. */
   secure?: boolean;
+  /** The base URL of a TLS proxy to the Core, which requires TLS. */
+  tlsProxy?: string;
 }
 
 /**
@@ -159,11 +160,24 @@ export interface InsecureParams {
  * that resolves the same params again and again, such as a check loop, passes false.
  * @returns insecure, or the inverse of the deprecated secure. Undefined when neither
  * is given.
- * @throws {ValidationError} if insecure and secure are both given and disagree.
+ * @throws {ValidationError} if insecure and secure are both given and disagree, or if
+ * tlsProxy is given and either one turns TLS off.
  */
 export const resolveInsecure = (
+  params: InsecureParams,
+  options: { warn?: boolean } = {},
+): boolean | undefined => {
+  const insecure = resolveInsecureOnly(params, options);
+  if (insecure === true && params.tlsProxy != null)
+    throw new ValidationError(
+      "tlsProxy requires TLS; leave insecure out or set it to false",
+    );
+  return insecure;
+};
+
+const resolveInsecureOnly = (
   { insecure, secure }: InsecureParams,
-  { warn = true }: { warn?: boolean } = {},
+  { warn = true }: { warn?: boolean },
 ): boolean | undefined => {
   if (secure == null) return insecure;
   if (insecure === secure)
@@ -265,8 +279,8 @@ const desktopFiles = (env: Env, platform: string): string[] => {
   return [`${current}/desktop.json`, "~/.synnax/desktop.json"];
 };
 
-// Reads the file that was modified last. A missing file or a Deno permission error
-// means no Synnax Desktop that the script can see, so the message does not name it.
+// Reads the file that was modified last. A missing file means no Synnax Desktop, so the
+// message does not name it. A Deno permission error names the flag that hid it.
 const readDesktopFile = (system: System, env: Env): [string, string] => {
   // Synnax Desktop 1.1 writes only the legacy file, so the newer copy is the current
   // one. Read only the first path when 0.62 support ends.
@@ -288,7 +302,11 @@ const readDesktopFile = (system: System, env: Env): [string, string] => {
       latest = [read[0], path, read[1]];
   }
   if (latest != null) return [latest[1], latest[2]];
-  if (failed.length === 0) throw new ValidationError(NO_HOST_MSG, { cause: denied });
+  if (failed.length === 0 && denied != null)
+    throw new ValidationError(`${NO_HOST_MSG}. ${DENIED_MSG}: ${denied.message}`, {
+      cause: denied,
+    });
+  if (failed.length === 0) throw new ValidationError(NO_HOST_MSG);
   throw new ValidationError(
     failed.map(([path, err]) => `Cannot read ${path}: ${err.message}`).join(". "),
     { cause: failed[failed.length - 1][1] },
@@ -327,7 +345,7 @@ const resolveTLS = (
   desktop: Desktop | undefined,
 ): Pick<Resolved, "insecure" | "caCert"> => {
   const insecure = resolveInsecure(params);
-  if (insecure != null || params.caCert != null)
+  if (insecure != null || params.caCert != null || params.tlsProxy != null)
     return { insecure: insecure ?? false, caCert: params.caCert };
   const envInsecure = readRenamed(env, INSECURE);
   const inherited = envInsecure?.value ?? desktop?.insecure ?? false;
@@ -340,7 +358,6 @@ const resolveTLS = (
       `${path.name} requires TLS; leave ${envInsecure.name} out or set it to ${tls}`,
     );
   }
-  if (system?.caCertUnsupported === true) return { insecure: false };
   return { insecure: false, caCert: readCA(system, path) };
 };
 
@@ -400,14 +417,15 @@ const loadDesktop = (system: System | undefined, env: Env): Desktop => {
 
 /**
  * Returns the access to the operating system in Node.js, Deno, and Bun, or undefined
- * in a browser. Loads no module until a method runs.
+ * in a page, such as a browser or an Electron renderer with nodeIntegration. Loads no
+ * module until a method runs.
  * @param helperTimeout - How long the key helper of Synnax Desktop may run.
  */
 export const nodeSystem = (
   helperTimeout: TimeSpan = HELPER_TIMEOUT,
 ): System | undefined => {
   const proc = globalThis.process;
-  if (proc?.getBuiltinModule == null) return undefined;
+  if (proc?.getBuiltinModule == null || !runtime.usesNodeNetwork()) return undefined;
   const expand = (path: string): string => {
     const paths = proc.getBuiltinModule("node:path");
     const home =
@@ -419,7 +437,6 @@ export const nodeSystem = (
   return {
     platform: proc.platform,
     modified: (path) => proc.getBuiltinModule("node:fs").statSync(expand(path)).mtimeMs,
-    caCertUnsupported: "Deno" in globalThis,
     readFile: (path) => {
       try {
         return proc.getBuiltinModule("node:fs").readFileSync(expand(path), "utf8");
@@ -478,18 +495,19 @@ export const nodeSystem = (
  * comes as loadAPIKey, which runs its key helper and rejects with a ValidationError if
  * the helper is gone, fails, or does not finish in time. Insecure and the CA
  * certificate come as a pair from the first source that sets either one: the params
- * (insecure, caCert), then the variables (SYNNAX_CLIENT_INSECURE, and
- * SYNNAX_CLIENT_CA_CERT as the path of a PEM file), then Synnax Desktop. The deprecated
- * secure gives the opposite of insecure and logs a warning. Secure throws when insecure
- * disagrees. Each variable also reads its deprecated name (SYNNAX_HOST, SYNNAX_PORT,
+ * (insecure, caCert, or tlsProxy, which turns TLS on), then the variables
+ * (SYNNAX_CLIENT_INSECURE, and SYNNAX_CLIENT_CA_CERT as the path of a PEM file), then
+ * Synnax Desktop. The deprecated secure gives the opposite of insecure and logs a
+ * warning. Secure throws when insecure disagrees, and insecure true throws with
+ * tlsProxy. Each variable also reads its deprecated name (SYNNAX_HOST, SYNNAX_PORT,
  * SYNNAX_API_KEY, SYNNAX_CA_CERT, and SYNNAX_SECURE as the inverse of
  * SYNNAX_CLIENT_INSECURE), with a warning, only when the new name is unset. The one
  * exception to the order is the deprecated SYNNAX_CA_CERT: when a variable or Synnax
- * Desktop turns TLS off, the client ignores it, with no warning. When
- * system.caCertUnsupported is true, SYNNAX_CLIENT_CA_CERT turns TLS on but its file is
- * not read. Reads only the variables of missing fields. Variable values are trimmed,
- * and an empty value is unset. In Deno, a variable the script has no permission to read
- * is unset.
+ * Desktop turns TLS off, the client ignores it, with no warning. Reads only the
+ * variables of missing fields. Variable values are trimmed, and an empty value is
+ * unset. In Deno, a variable the script has no permission to read is unset.
+ * @param vars - The environment variables. Undefined in a runtime that has none, such
+ * as a page.
  * @param system - Finds Synnax Desktop and reads the SYNNAX_CLIENT_CA_CERT file.
  * Undefined in a runtime that cannot.
  * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
@@ -499,17 +517,20 @@ export const nodeSystem = (
  * PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be read, or
  * if Synnax Desktop is too old. Reads the desktop.json of the config directory of the
  * OS or of ~/.synnax that was modified last. In Deno, a missing permission to read the
- * file is the same as no file.
+ * file is the same as no file, and the message names the permission.
  */
 export const resolveParams = <P extends Given>(
   params: P,
-  env: Env = {},
+  vars?: Env,
   system?: System,
 ): Omit<Omit<P, "secure">, keyof Resolved> & Resolved => {
+  const env = vars ?? {};
   const given =
     params.host != null && params.host !== ""
       ? params.host
       : (readRenamed(env, HOST)?.value ?? "");
+  if (given === "" && vars == null && system == null)
+    throw new ValidationError(NO_HOST_PAGE_MSG);
   const desktop = given === "" ? loadDesktop(system, env) : undefined;
   const { apiKey, username, password, token, oidc } = params;
   const credentials = apiKey ?? username ?? password ?? token ?? oidc;

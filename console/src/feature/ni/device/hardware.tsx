@@ -17,24 +17,11 @@ import {
   useRetrieveMultiple,
   useSave,
 } from "@/feature/ni/device/queries";
-import {
-  INTEGRATION_KEY,
-  MAKE,
-  SCHEMAS,
-  ZERO_PROPERTIES,
-} from "@/feature/ni/device/types";
+import { INTEGRATION_KEY, MAKE } from "@/feature/ni/device/types";
 import { SCAN_TYPE } from "@/feature/ni/task/types";
 import { Device } from "@/platform/device";
 
 const ICON = <Icon.Logo.NI />;
-
-/** Binds the configure form and menu items to the generic device table. */
-export const ADAPTER = Device.createLegacyAdapter({
-  make: MAKE,
-  zeroProperties: ZERO_PROPERTIES,
-  schemas: SCHEMAS,
-  suggestIdentifiers,
-});
 
 const useConfigurable = (key: ni.device.Key): Device.Configurable => {
   const { name, identifier, alias } = use({ key });
@@ -48,8 +35,8 @@ const useConfigurable = (key: ni.device.Key): Device.Configurable => {
   };
 };
 
-/** Binds the configure form and menu items to the typed NI device table. */
-export const TYPED_ADAPTER: Device.Adapter = {
+/** Binds the configure form and menu items to the NI device table. */
+export const ADAPTER: Device.Adapter = {
   make: MAKE,
   resourceID: ni.device.resourceID,
   use: useConfigurable,
@@ -57,25 +44,9 @@ export const TYPED_ADAPTER: Device.Adapter = {
   useChangeIdentifier,
 };
 
-export const HARDWARE: Device.Hardware = {
-  key: INTEGRATION_KEY,
-  name: "NI",
-  title: "NI hardware",
-  description: "DAQ cards, cDAQ chassis, and other NI-DAQmx devices.",
-  icon: ICON,
-  make: MAKE,
-  scanType: SCAN_TYPE,
-  location: { shape: "plain" },
-  Configure: Device.createConfigure({ icon: ICON, adapter: ADAPTER }),
-  checks: [
-    "NI-DAQmx is installed on that computer. NI hardware needs Windows or Linux.",
-    "The device shows in NI MAX, and no other program reserves it.",
-  ],
-};
-
 const ALL = {};
 
-const useTypedFound = (): Device.Found[] | undefined =>
+const useFound = (): Device.Found[] | undefined =>
   useRetrieveMultiple(ALL).data?.map((d) => ({
     key: d.key,
     name: d.name,
@@ -87,11 +58,22 @@ const useTypedFound = (): Device.Found[] | undefined =>
     status: d.status,
   }));
 
-const ListFound = ({ children }: Device.ListFoundProps) => children(useTypedFound());
+const ListFound = ({ children }: Device.ListFoundProps) => children(useFound());
 
-/** The hardware integration that lists and configures typed NI devices. */
-export const TYPED_HARDWARE: Device.Hardware = {
-  ...HARDWARE,
-  Configure: Device.createConfigure({ icon: ICON, adapter: TYPED_ADAPTER }),
+/** The hardware integration that lists and configures NI devices. */
+export const HARDWARE: Device.Hardware = {
+  key: INTEGRATION_KEY,
+  name: "NI",
+  title: "NI hardware",
+  description: "DAQ cards, cDAQ chassis, and other NI-DAQmx devices.",
+  icon: ICON,
+  make: MAKE,
+  scanType: SCAN_TYPE,
+  location: { shape: "plain" },
+  Configure: Device.createConfigure({ icon: ICON, adapter: ADAPTER }),
   ListFound,
+  checks: [
+    "NI-DAQmx is installed on that computer. NI hardware needs Windows or Linux.",
+    "The device shows in NI MAX, and no other program reserves it.",
+  ],
 };

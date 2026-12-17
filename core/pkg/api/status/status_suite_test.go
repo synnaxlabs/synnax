@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -53,8 +52,7 @@ var (
 	author    user.User
 	userSvc   *user.Service
 	rackSvc   *rack.Service
-	devices   *gorp.Table[device.Key, device.Device]
-	tasks     *gorp.Table[task.Key, task.Task]
+	tasks     *gorp.Table[task.Key, *task.Task]
 	// The handlers below run their routes as the API layer binds them.
 	setStatuses freighter.UnaryHandler[apistatus.SetRequest, apistatus.SetResponse]
 	del         freighter.UnaryHandler[apistatus.DeleteRequest, struct{}]
@@ -83,10 +81,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB: db,
 	}))
 	// A status owner must exist, so the owner tables must be open.
-	devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[device.Key, device.Device]{
-		DB: db, Name: string(resource.TypeDevice),
-	}))
-	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, task.Task]{
+	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, *task.Task]{
 		DB: db, Name: string(resource.TypeTask),
 	}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
@@ -133,7 +128,6 @@ func freshUser(ctx SpecContext) user.User {
 	)
 }
 
-// grantOn grants the actions on the objects to the subject.
 func grantOn(
 	ctx SpecContext,
 	subject resource.ID,

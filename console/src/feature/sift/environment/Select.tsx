@@ -14,8 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
-import type { net } from "@synnaxlabs/x";
+import { Flux, Location, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/sift/environment/Connect";
@@ -23,9 +22,6 @@ import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 
 const EMPTY_CONTENT = "No Sift environments";
-
-const addressLabel = ({ host, port }: net.Address): string =>
-  port == null ? host : `${host}:${port}`;
 
 const ListItem = (props: List.ItemRenderProps<sift.environment.Key>) => {
   const { itemKey } = props;
@@ -44,7 +40,10 @@ const ListItem = (props: List.ItemRenderProps<sift.environment.Key>) => {
         <Text.Text el="span" overflow="fade">
           {name}
         </Text.Text>
-        <Location.Location value={addressLabel(address)} format={NETWORK.location} />
+        <Location.Location
+          value={Device.formatAddress(address.host, address.port)}
+          format={NETWORK.location}
+        />
       </Flex.Box>
       <Status.Indicator status={status} tooltipLocation="left" />
     </LSelect.Item>
@@ -59,7 +58,7 @@ const DIALOG_PROPS = { className: CSS.BE("sift-environment-select", "dialog") };
 const renderStatus = (entry: unknown): ReactElement | undefined => {
   const parsed = sift.environment.environmentZ.safeParse(entry);
   return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
+    <Status.ConnectionBadge status={parsed.data.status} />
   ) : undefined;
 };
 
@@ -134,7 +133,6 @@ export const Select = ({ onChange }: SelectProps) => {
       emptyContent={EMPTY_CONTENT}
       label="Sift environment"
       resourceName="environment"
-      make={NETWORK.make}
       icon={NETWORK.icon}
       connect={connect}
     />

@@ -11,7 +11,7 @@ import { UnexpectedError, type view } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 import { type Flux, View as PView } from "@synnaxlabs/pluto";
-import type { record } from "@synnaxlabs/x";
+import { deep, type record } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -21,8 +21,6 @@ import {
 } from "react";
 
 import { FormContext, useContext, useSearchContext } from "@/platform/view/context";
-
-const path = PView.formPath;
 
 /** The filter of the views of resource type T. */
 type WhereOf<T extends view.Type> = Extract<view.View, { type: T }>["where"];
@@ -40,7 +38,7 @@ export interface FormProps<
     > {
   /** The resource type of the enclosing frame. */
   type: T;
-  /** Called with the filter of the view each time the selected view changes it. */
+  /** Called with the filter that the chips show each time it changes. */
   onWhereChange: (where: WhereOf<T> | undefined) => void;
   /** The height of each item in pixels. The list renders only the items in view. */
   itemHeight: number;
@@ -65,13 +63,12 @@ export const Form = <
   onWhereChange,
   itemHeight,
 }: FormProps<K, E, T>): ReactElement | null => {
-  const { staticViews, getInitialView, resourceType } = useContext("View.Form");
+  const { staticViews, getInitialView, resourceType, selected } =
+    useContext("View.Form");
   if (resourceType !== type)
     throw new UnexpectedError(
       `A ${type} form cannot show the views of a ${resourceType} frame`,
     );
-  // A frame shows only the views of its resource type, which is type.
-  const changeWhere = (where: view.View["where"]) => onWhereChange(where);
   const { term } = useSearchContext("View.Form");
   // The list of a new view starts with no term.
   const searchedRef = useRef("");
@@ -80,28 +77,29 @@ export const Form = <
     searchedRef.current = term;
     search(term);
   }, [term]);
+  const isStatic = staticViews.includes(selected);
+  const initialView = getInitialView();
   const { form } = PView.useForm({
-    query: null,
-    initialValues: getInitialView(),
-    autoSave: true,
-    beforeSave: async ({
-      value,
-    }: Flux.FormBeforeSaveParams<PView.FormQuery, typeof PView.formSchema>) => {
-      const { key, where } = value();
-      // A saved view applies its where in useSetSynchronizer, which also applies remote
-      // updates. A static view is not saved, so apply it here.
-      if (key == null || !staticViews.includes(key)) return true;
-      changeWhere(where);
-      return false;
-    },
+    query: isStatic ? null : { key: selected },
+    initialValues: initialView,
+    // A static view is not stored.
+    autoSave: !isStatic,
   });
-  const { get: getField } = form;
-  const handleSet = (view: view.View) => {
-    if (view.key !== getField(path.key).value) return;
-    changeWhere(view.where);
-  };
-  PView.useSetSynchronizer(handleSet);
-  const [selected, setSelected] = useState<K[]>([]);
+  // The chips show the filter of the form, so the list reads it from the form too. The
+  // two agree while a save waits, and when the Core refuses it.
+  const where = PForm.useFieldValue<view.View["where"]>(PView.formPath.where, {
+    ctx: form,
+    optional: true,
+  });
+  const appliedRef = useRef(initialView.where);
+  useEffect(() => {
+    const next = where ?? undefined;
+    if (deep.equal(appliedRef.current, next)) return;
+    appliedRef.current = next;
+    // A frame shows only the views of its resource type, which is type.
+    onWhereChange(next as WhereOf<T> | undefined);
+  }, [where]);
+  const [selectedItems, setSelectedItems] = useState<K[]>([]);
   const contextValue = { answered };
   return (
     <PForm.Form<typeof PView.formSchema> {...form}>
@@ -110,8 +108,8 @@ export const Form = <
         data={data}
         getItem={getItem}
         subscribe={subscribe}
-        onChange={setSelected}
-        value={selected}
+        onChange={setSelectedItems}
+        value={selectedItems}
         onFetchMore={more}
         virtual
         itemHeight={itemHeight}

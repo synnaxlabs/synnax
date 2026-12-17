@@ -19,15 +19,19 @@ export const fingerprintZ = z
 export type Fingerprint = z.infer<typeof fingerprintZ>;
 
 export const EDITIONS = ["d", "e"] as const;
-export const editionZ = z.enum(EDITIONS);
+const editionZSchema = z.enum(EDITIONS);
+type EditionZSchema = typeof editionZSchema;
+export interface EditionZ extends EditionZSchema {}
+export const editionZ: EditionZ = editionZSchema;
 export type Edition = z.infer<typeof editionZ>;
 
 export const STATES = ["ok", "missing", "expired"] as const;
-export const stateZ = z.enum(STATES);
+const stateZSchema = z.enum(STATES);
+type StateZSchema = typeof stateZSchema;
+export interface StateZ extends StateZSchema {}
+export const stateZ: StateZ = stateZSchema;
 export type State = z.infer<typeof stateZ>;
-
-/** License is the signed set of claims a Core verifies. */
-export const licenseZ = z.object({
+const licenseZSchema = z.object({
   /** jti is the unique identifier of the license. */
   jti: z.uuid(),
   /** iat is when the license was issued, in seconds since the Unix epoch. */
@@ -71,10 +75,12 @@ export const licenseZ = z.object({
     .array()
     .default(() => []),
 });
+type LicenseZSchema = typeof licenseZSchema;
+export interface LicenseZ extends LicenseZSchema {}
+/** License is the signed set of claims a Core verifies. */
+export const licenseZ: LicenseZ = licenseZSchema;
 export interface License extends z.infer<typeof licenseZ> {}
-
-/** Info is what the Core knows about its license. */
-export const infoZ = z.object({
+const infoZSchema = z.object({
   /** state is whether a license covers the Core. */
   state: stateZ,
   /** warning explains a near or past expiry, or why the license is expired. */
@@ -84,4 +90,8 @@ export const infoZ = z.object({
   /** license is the license that applies, if any. */
   license: licenseZ.optional(),
 });
+type InfoZSchema = typeof infoZSchema;
+export interface InfoZ extends InfoZSchema {}
+/** Info is what the Core knows about its license. */
+export const infoZ: InfoZ = infoZSchema;
 export interface Info extends z.infer<typeof infoZ> {}

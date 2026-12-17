@@ -93,11 +93,26 @@ func (c channelParams) written(g graph.Graph) []channel.Key {
 }
 
 // eachNodeKey calls f with the inputs, param, and channel of each channel param that a
-// node of g sets. A function of g shadows a flow function of the same name, and a value
-// that is no channel key counts for nothing.
+// node of g sets, as eachNodeParam finds them. A value that is no channel key counts
+// for nothing.
 func (c channelParams) eachNodeKey(
 	g graph.Graph,
 	f func(inputs msgpack.EncodedJSON, p types.Param, k channel.Key),
+) {
+	c.eachNodeParam(g, func(_ string, inputs msgpack.EncodedJSON, p types.Param) {
+		// The zero key names no channel.
+		if k, ok := graph.ChannelKey(inputs[p.Name]); ok && k != 0 {
+			f(inputs, p, channel.Key(k))
+		}
+	})
+}
+
+// eachNodeParam calls f with the key and inputs of a node of g and each channel param
+// that the node sets, whatever its value. A function of g shadows a flow function of
+// the same name.
+func (c channelParams) eachNodeParam(
+	g graph.Graph,
+	f func(node string, inputs msgpack.EncodedJSON, p types.Param),
 ) {
 	for _, n := range g.Nodes {
 		inputs := g.Inputs[n.Key]
@@ -112,13 +127,8 @@ func (c channelParams) eachNodeKey(
 			continue
 		}
 		for _, p := range params {
-			v, set := inputs[p.Name]
-			if !set || p.Type.Kind != types.KindChan {
-				continue
-			}
-			// The zero key names no channel.
-			if k, ok := graph.ChannelKey(v); ok && k != 0 {
-				f(inputs, p, channel.Key(k))
+			if _, set := inputs[p.Name]; set && p.Type.Kind == types.KindChan {
+				f(n.Key, inputs, p)
 			}
 		}
 	}
@@ -245,8 +255,8 @@ func newChannelReference(
 	targets func(*Arc) []channel.Key,
 	detach func(*Arc, channel.Key),
 	retarget func(context.Context, gorp.Tx, *Arc, map[channel.Key]channel.Key) error,
-) gorp.Reference[Key, Arc] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Arc, channel.Key]{
+) gorp.Reference[Key, *Arc] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, channel.Key]{
 		Name:     name,
 		Table:    string(resource.TypeChannel),
 		OnDelete: gorp.Weak,
@@ -264,10 +274,10 @@ func newChannelReference(
 // that the text or functions name, so they follow a heal, as the inputs that only read
 // do. write_inputs cannot retarget, so no heal moves the output of a node. params
 // returns the channel params of the flow functions that a graph node can be.
-func newChannelReferences(params func() channelParams) []gorp.Reference[Key, Arc] {
+func newChannelReferences(params func() channelParams) []gorp.Reference[Key, *Arc] {
 	c := heldChannels{params: params}
 	read, write := channel.DirectionRead.Tag(), channel.DirectionWrite.Tag()
-	return []gorp.Reference[Key, Arc]{
+	return []gorp.Reference[Key, *Arc]{
 		newChannelReference("reads", read, c.reads, c.detach, c.retargetReads),
 		newChannelReference("writes", write, c.writes, c.detach, c.retargetWrites),
 		newChannelReference("write_inputs", write, c.writeInputs, c.detach, nil),
@@ -277,14 +287,14 @@ func newChannelReferences(params func() channelParams) []gorp.Reference[Key, Arc
 // newDeployedReferences returns the references from each drift record to the channels
 // that the program its task last ran reads and writes. A deleted channel stays in the
 // record.
-func newDeployedReferences() []gorp.Reference[drift.Key, drift.Record] {
+func newDeployedReferences() []gorp.Reference[drift.Key, *drift.Record] {
 	deployed := func(
 		name string,
 		tag uint8,
 		list func(*drift.Record) []channel.Key,
-	) gorp.Reference[drift.Key, drift.Record] {
+	) gorp.Reference[drift.Key, *drift.Record] {
 		return gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[drift.Key, drift.Record, channel.Key]{
+			gorp.KeyReferenceConfig[drift.Key, *drift.Record, channel.Key]{
 				Name:     name,
 				Table:    string(resource.TypeChannel),
 				OnDelete: gorp.Weak,
@@ -294,7 +304,7 @@ func newDeployedReferences() []gorp.Reference[drift.Key, drift.Record] {
 			},
 		)
 	}
-	return []gorp.Reference[drift.Key, drift.Record]{
+	return []gorp.Reference[drift.Key, *drift.Record]{
 		deployed(
 			"reads",
 			channel.DirectionRead.Tag(),

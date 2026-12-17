@@ -11,8 +11,8 @@ import type { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 
 import { Label } from "@/schematic/node/common/label";
-import { Primitive } from "@/schematic/node/common/primitive";
 import { CircleForm } from "@/schematic/node/general/circle/Form";
+import { radiusOfWidth } from "@/schematic/node/general/circle/Primitive";
 import { Symbol } from "@/schematic/node/general/circle/Symbol";
 import type { Spec } from "@/schematic/node/spec";
 
@@ -24,8 +24,9 @@ export const spec: Spec<"circle", schematic.CircleNodeConfig> = {
   Form: CircleForm,
   Node: Label.createLabeled<schematic.CircleNodeConfig>(Symbol, {
     grid: { allowRotate: false, keepAspectRatio: true },
-    onResize: ({ width }) => ({
-      radius: Math.round(width / (2 * Primitive.BASE_SCALE)),
+    resizeValue: ({ radius }) => ({ label: "Radius", value: radius }),
+    onResize: ({ width }, { strokeWidth }) => ({
+      radius: radiusOfWidth(width, strokeWidth),
     }),
   }),
   Preview: Component.removeProps(Symbol, ["clickable"]),

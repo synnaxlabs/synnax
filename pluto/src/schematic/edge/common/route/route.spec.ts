@@ -34,6 +34,101 @@ describe("Route.route", () => {
     ]);
   });
 
+  describe("close facing ports", () => {
+    const regulator: Route.Request = {
+      key: "pipe",
+      sourceBox: box.construct({ x: 501, y: 132 }, { width: 59, height: 97 }),
+      targetBox: box.construct({ x: 501, y: 187 }, { width: 38, height: 38 }),
+      source: { position: { x: 519.98, y: 185 }, orientation: "bottom" },
+      target: { position: { x: 520, y: 205 }, orientation: "top" },
+      width: 10,
+    };
+
+    it.each([false, true])(
+      "should join facing valves inside overlapping frames (reversed %s)",
+      (reverse) => {
+        const { source, target, sourceBox, targetBox } = regulator;
+        const req = reverse
+          ? {
+              ...regulator,
+              source: target,
+              target: source,
+              sourceBox: targetBox,
+              targetBox: sourceBox,
+            }
+          : regulator;
+        const points = Route.route({
+          requests: [req],
+          obstacles: [
+            { key: "regulator", box: sourceBox },
+            { key: "check", box: targetBox },
+            {
+              key: "drawing",
+              box: box.construct({ x: 495, y: 133 }, { width: 68, height: 70 }),
+              body: sourceBox,
+            },
+          ],
+        }).get(req.key);
+        const direct = [
+          { x: 519.98, y: 183 },
+          { x: 520, y: 207 },
+        ];
+        expect(points).toEqual(reverse ? direct.reverse() : direct);
+      },
+    );
+    const horizontal: Route.Request = {
+      key: "pipe",
+      sourceBox: box.construct({ x: 132, y: 501 }, { width: 97, height: 59 }),
+      targetBox: box.construct({ x: 187, y: 501 }, { width: 38, height: 38 }),
+      source: { position: { x: 185, y: 520 }, orientation: "right" },
+      target: { position: { x: 205, y: 520 }, orientation: "left" },
+      width: 10,
+    };
+
+    it("should reconsider a short horizontal join when an obstacle moves across it", () => {
+      const cache = Route.createCache();
+      const route = (y: number) =>
+        Route.route({
+          cache,
+          requests: [horizontal],
+          obstacles: [
+            { key: "regulator", box: horizontal.sourceBox },
+            { key: "check", box: horizontal.targetBox },
+            {
+              key: "block",
+              box: box.construct({ x: 194, y }, { width: 2, height: 18 }),
+            },
+          ],
+        }).get(horizontal.key)!;
+      const direct = [
+        { x: 183, y: 520 },
+        { x: 207, y: 520 },
+      ];
+      expect(route(600)).toEqual(direct);
+      expect(corners(route(511))).toBeGreaterThan(0);
+      expect(route(600)).toEqual(direct);
+    });
+
+    it.each([
+      ["crossed", 175, 520],
+      ["offset", 205, 525],
+    ] as const)("should keep the bends between %s ports", (_, x, y) => {
+      const req: Route.Request = {
+        ...horizontal,
+        target: { ...horizontal.target, position: { x, y } },
+        targetBox: box.construct({ x: x - 18, y: 501 }, { width: 38, height: 38 }),
+      };
+      const points = Route.route({
+        requests: [req],
+        obstacles: [
+          { key: "regulator", box: req.sourceBox },
+          { key: "check", box: req.targetBox },
+        ],
+      }).get(req.key)!;
+      expect(corners(points)).toBeGreaterThan(0);
+    });
+  });
+
   describe("centered ends", () => {
     const TEE = box.construct({ x: 184, y: 84 }, { width: 32, height: 32 });
     const VALVE = box.construct({ x: 140, y: 200 }, SIZE);
@@ -78,6 +173,27 @@ describe("Route.route", () => {
       expect(corners(points)).toBe(1);
     });
 
+    it.each([0.0125, 0.5])(
+      "should end a straight pipe at a junction offset by %d on the grid",
+      (offset) => {
+        const x = 200 - offset;
+        const req: Route.Request = {
+          key: "pipe",
+          source: { position: { x, y: 40 }, orientation: "bottom" },
+          target: { position: { x: 200, y: 116 }, orientation: "bottom" },
+          sourceBox: box.construct({ x: x - 20, y: 0 }, SIZE),
+          targetBox: TEE,
+          targetCentered: true,
+          width: 20,
+        };
+        const points = Route.route({ requests: [req], obstacles: [] }).get(req.key);
+        expect(points).toEqual([
+          { x, y: 40 - Route.TUCK },
+          { x: 200, y: 100 },
+        ]);
+      },
+    );
+
     it("should leave the center on its own line when a lane runs just beside it", () => {
       // The line placed at x = 215.68 opens a lane 16 to its left, 0.32 from the
       // center.
@@ -112,6 +228,63 @@ describe("Route.route", () => {
     expect(points[1].x - points[0].x).toBeGreaterThanOrEqual(
       Route.DEFAULT_OPTIONS.stub,
     );
+  });
+
+  describe("a handle that faces into its own symbol", () => {
+    // An agitator's mount sits at the top of its box and its neck leaves down through
+    // the box, into a nozzle just below.
+    const AGITATOR = box.construct({ x: 65, y: 100 }, { width: 70, height: 70 });
+    const neck = (gap: number): Route.Request => ({
+      key: "a",
+      source: { position: { x: 100, y: 101 }, orientation: "bottom" },
+      target: { position: { x: 100, y: 101 + gap }, orientation: "top" },
+      sourceBox: AGITATOR,
+      targetBox: box.construct({ x: 30, y: 100 + gap }, { width: 140, height: 180 }),
+    });
+
+    it.each([0, 1, 6, 12])(
+      "should leave it by the stub alone and run straight to a port %d px ahead",
+      (gap) => {
+        const points = Route.route({
+          requests: [neck(gap)],
+          obstacles: [{ key: "agitator", box: AGITATOR }],
+        }).get("a");
+        expect(points).toEqual([
+          { x: 100, y: 101 - Route.TUCK },
+          { x: 100, y: 101 + gap + Route.TUCK },
+        ]);
+      },
+    );
+
+    it("should clear its own symbol from a handle inside it that faces past its middle", () => {
+      // An angled valve's actuator port sits just left of the middle of its box and
+      // faces right, and its line ends below and to the left of the valve.
+      const VALVE = box.construct({ x: 100, y: 100 }, { width: 65.5, height: 92 });
+      const points = Route.route({
+        requests: [
+          {
+            key: "a",
+            source: { position: { x: 130.8, y: 131.6 }, orientation: "right" },
+            target: { position: { x: 60, y: 320 }, orientation: "top" },
+            sourceBox: VALVE,
+            targetBox: box.construct({ x: 60, y: 320 }, { width: 0, height: 0 }),
+          },
+        ],
+        obstacles: [{ key: "valve", box: VALVE }],
+      }).get("a")!;
+      expect(points[1].x).toBeGreaterThan(box.right(VALVE));
+      expect(points[1].y).toBe(131.6);
+    });
+
+    it("should still clear its own symbol from a handle on the face it points at", () => {
+      const points = Route.route({
+        requests: [request("a", 0, 200)],
+        obstacles: [],
+      }).get("a")!;
+      expect(points[1].x - points[0].x).toBeGreaterThanOrEqual(
+        Route.DEFAULT_OPTIONS.margin,
+      );
+    });
   });
 
   it("should take the path with fewer corners over a slightly shorter one", () => {
@@ -294,6 +467,68 @@ describe("Route.route", () => {
     });
     expect(moved.get("a")).not.toEqual(
       Route.route({ requests: [request("a", 0)], obstacles: [] }).get("a"),
+    );
+  });
+
+  it("should re-route a cached path when a fixed line beside it widens", () => {
+    const cache = Route.createCache();
+    const fixed = (width: number): Route.Fixed => ({
+      key: "f",
+      points: [
+        { x: 100, y: 32 },
+        { x: 300, y: 32 },
+      ],
+      width,
+    });
+    Route.route({
+      requests: [request("a", 0)],
+      obstacles: [],
+      fixed: [fixed(2)],
+      cache,
+    });
+    const widened = Route.route({
+      requests: [request("a", 0)],
+      obstacles: [],
+      fixed: [fixed(30)],
+      cache,
+    });
+    expect(widened.get("a")).toEqual(
+      Route.route({
+        requests: [request("a", 0)],
+        obstacles: [],
+        fixed: [fixed(30)],
+      }).get("a"),
+    );
+  });
+
+  it("should re-route a cached path when a fixed line beside it narrows", () => {
+    const cache = Route.createCache();
+    const fixed = (width: number): Route.Fixed => ({
+      key: "f",
+      points: [
+        { x: 100, y: 32 },
+        { x: 300, y: 32 },
+      ],
+      width,
+    });
+    Route.route({
+      requests: [request("a", 0)],
+      obstacles: [],
+      fixed: [fixed(30)],
+      cache,
+    });
+    const narrowed = Route.route({
+      requests: [request("a", 0)],
+      obstacles: [],
+      fixed: [fixed(2)],
+      cache,
+    });
+    expect(narrowed.get("a")).toEqual(
+      Route.route({
+        requests: [request("a", 0)],
+        obstacles: [],
+        fixed: [fixed(2)],
+      }).get("a"),
     );
   });
 

@@ -7,11 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Starts the agent and review seats, driven by controller.py's poll cycle. A seat is
-one EC2 instance whose runners share an agent login. The runners belong to the
-organization, so the repository's runner list holds none of them, and a seat is found
-by its instance tags. A seat stops itself once idle, when its login reaches a usage
-limit, and when Claude rejects the token of its login.
+"""Starts the agent, review, and issue seats, driven by controller.py's poll cycle. A
+seat is one EC2 instance whose runners share an agent login. The runners belong to the
+organization, so the repository's runner list holds none of them, and a seat is found by
+its instance tags. A seat stops itself once idle, when its login reaches a usage limit,
+and when Claude rejects the token of its login.
 
 The controller picks the login of each seat it starts (see logins.py): it tags the
 instance `login` and adds the seat to the holders of the login, which lets the seat
@@ -53,8 +53,8 @@ def seat_labels(tags: dict[str, str]) -> set[str]:
         return set()
     if pool == "agent":
         return {"agent", f"agent-{agent}", f"seat-{seat}"}
-    if pool == "review":
-        return {"review", f"seat-{seat}"}
+    if pool in ("review", "issue"):
+        return {pool, f"seat-{seat}"}
     return set()
 
 

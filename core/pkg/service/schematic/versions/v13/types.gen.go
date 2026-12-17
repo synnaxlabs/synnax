@@ -56,7 +56,7 @@ type Node struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n Node) Validate() error {
-	v := validate.New("Node")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(n.Config.Validate(), "config") })
 	return v.Error()
 }
@@ -80,7 +80,7 @@ type Edge struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Edge) Validate() error {
-	v := validate.New("Edge")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(e.Config.Validate(), "config") })
 	return v.Error()
 }
@@ -107,7 +107,7 @@ func (s *SegmentedEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SegmentedEdgeConfig) Validate() error {
-	v := validate.New("SegmentedEdgeConfig")
+	v := validate.New()
 	for i := range s.Segments {
 		v.Exec(func() error { return validate.PathedError(s.Segments[i].Validate(), "segments", strconv.Itoa(i)) })
 	}
@@ -154,7 +154,7 @@ func (p *PipeEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PipeEdgeConfig) Validate() error {
-	v := validate.New("PipeEdgeConfig")
+	v := validate.New()
 	v.Exec(p.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -174,7 +174,7 @@ func (e *ElectricEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e ElectricEdgeConfig) Validate() error {
-	v := validate.New("ElectricEdgeConfig")
+	v := validate.New()
 	v.Exec(e.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -194,7 +194,7 @@ func (s *SecondaryEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SecondaryEdgeConfig) Validate() error {
-	v := validate.New("SecondaryEdgeConfig")
+	v := validate.New()
 	v.Exec(s.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -214,7 +214,7 @@ func (j *JacketedEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (j JacketedEdgeConfig) Validate() error {
-	v := validate.New("JacketedEdgeConfig")
+	v := validate.New()
 	v.Exec(j.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -234,7 +234,7 @@ func (h *HydraulicEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HydraulicEdgeConfig) Validate() error {
-	v := validate.New("HydraulicEdgeConfig")
+	v := validate.New()
 	v.Exec(h.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -254,7 +254,7 @@ func (p *PneumaticEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PneumaticEdgeConfig) Validate() error {
-	v := validate.New("PneumaticEdgeConfig")
+	v := validate.New()
 	v.Exec(p.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -274,7 +274,7 @@ func (d *DataEdgeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DataEdgeConfig) Validate() error {
-	v := validate.New("DataEdgeConfig")
+	v := validate.New()
 	v.Exec(d.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
@@ -433,7 +433,7 @@ func (u *EdgeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u EdgeConfig) Validate() error {
-	v := validate.New("EdgeConfig")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PipeEdgeConfig:
@@ -544,7 +544,7 @@ func (l *LabelConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LabelConfig) Validate() error {
-	v := validate.New("LabelConfig")
+	v := validate.New()
 	v.Ternaryf("level", !l.Level.IsValid(), "invalid level: %v", l.Level)
 	v.Ternaryf("orientation", !l.Orientation.IsValid(), "invalid orientation: %v", l.Orientation)
 	v.Ternaryf("direction", !l.Direction.IsValid(), "invalid direction: %v", l.Direction)
@@ -570,7 +570,7 @@ func (l *LabeledConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LabeledConfig) Validate() error {
-	v := validate.New("LabeledConfig")
+	v := validate.New()
 	v.Ternaryf("orientation", !l.Orientation.IsValid(), "invalid orientation: %v", l.Orientation)
 	v.Exec(func() error { return validate.PathedError(l.Label.Validate(), "label") })
 	return v.Error()
@@ -596,7 +596,7 @@ func (s *StalenessConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StalenessConfig) Validate() error {
-	v := validate.New("StalenessConfig")
+	v := validate.New()
 	v.GreaterThanEq("staleness_timeout", s.StalenessTimeout, 1000000000)
 	v.LessThanEq("staleness_timeout", s.StalenessTimeout, 9007199254740991)
 	return v.Error()
@@ -625,7 +625,7 @@ func (n *NumericTelemConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n NumericTelemConfig) Validate() error {
-	v := validate.New("NumericTelemConfig")
+	v := validate.New()
 	v.Ternaryf("notation", !n.Notation.IsValid(), "invalid notation: %v", n.Notation)
 	v.GreaterThanEq("rolling_average", n.RollingAverage, 1)
 	if n.Precision != nil {
@@ -667,7 +667,7 @@ func (t *ToggleConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ToggleConfig) Validate() error {
-	v := validate.New("ToggleConfig")
+	v := validate.New()
 	v.GreaterThanEq("on_click_delay", t.OnClickDelay, 0)
 	v.LessThanEq("on_click_delay", t.OnClickDelay, 2147483647000000)
 	v.Exec(t.LabeledConfig.Validate)
@@ -694,7 +694,7 @@ func (s *StaticSymbolConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StaticSymbolConfig) Validate() error {
-	v := validate.New("StaticSymbolConfig")
+	v := validate.New()
 	v.Exec(s.LabeledConfig.Validate)
 	v.Exec(s.ScaledConfig.Validate)
 	return v.Error()
@@ -716,7 +716,7 @@ func (t *ToggleSymbolConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ToggleSymbolConfig) Validate() error {
-	v := validate.New("ToggleSymbolConfig")
+	v := validate.New()
 	v.Exec(t.ToggleConfig.Validate)
 	return v.Error()
 }
@@ -744,7 +744,7 @@ func (d *DummyToggleSymbolConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DummyToggleSymbolConfig) Validate() error {
-	v := validate.New("DummyToggleSymbolConfig")
+	v := validate.New()
 	v.Exec(d.LabeledConfig.Validate)
 	v.Exec(d.ScaledConfig.Validate)
 	return v.Error()
@@ -793,7 +793,7 @@ func (s *ScaleIndicatorConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScaleIndicatorConfig) Validate() error {
-	v := validate.New("ScaleIndicatorConfig")
+	v := validate.New()
 	v.Ternaryf("side", !s.Side.IsValid(), "invalid side: %v", s.Side)
 	v.Ternaryf("caret_side", !s.CaretSide.IsValid(), "invalid caret_side: %v", s.CaretSide)
 	v.Ternaryf("level", !s.Level.IsValid(), "invalid level: %v", s.Level)
@@ -1103,7 +1103,7 @@ func (c *CapNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CapNodeConfig) Validate() error {
-	v := validate.New("CapNodeConfig")
+	v := validate.New()
 	v.Exec(c.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1123,7 +1123,7 @@ func (f *FilterNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FilterNodeConfig) Validate() error {
-	v := validate.New("FilterNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1143,7 +1143,7 @@ func (f *FlowStraightenerNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowStraightenerNodeConfig) Validate() error {
-	v := validate.New("FlowStraightenerNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1163,7 +1163,7 @@ func (h *HeaterElementNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeaterElementNodeConfig) Validate() error {
-	v := validate.New("HeaterElementNodeConfig")
+	v := validate.New()
 	v.Exec(h.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1183,7 +1183,7 @@ func (i *ISOCapNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i ISOCapNodeConfig) Validate() error {
-	v := validate.New("ISOCapNodeConfig")
+	v := validate.New()
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1203,7 +1203,7 @@ func (i *ISOFilterNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i ISOFilterNodeConfig) Validate() error {
-	v := validate.New("ISOFilterNodeConfig")
+	v := validate.New()
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1223,7 +1223,7 @@ func (n *NozzleNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n NozzleNodeConfig) Validate() error {
-	v := validate.New("NozzleNodeConfig")
+	v := validate.New()
 	v.Exec(n.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1243,7 +1243,7 @@ func (o *OrificeNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OrificeNodeConfig) Validate() error {
-	v := validate.New("OrificeNodeConfig")
+	v := validate.New()
 	v.Exec(o.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1263,7 +1263,7 @@ func (o *OrificePlateNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OrificePlateNodeConfig) Validate() error {
-	v := validate.New("OrificePlateNodeConfig")
+	v := validate.New()
 	v.Exec(o.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1283,7 +1283,7 @@ func (s *StrainerNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StrainerNodeConfig) Validate() error {
-	v := validate.New("StrainerNodeConfig")
+	v := validate.New()
 	v.Exec(s.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1303,7 +1303,7 @@ func (s *StrainerConeNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StrainerConeNodeConfig) Validate() error {
-	v := validate.New("StrainerConeNodeConfig")
+	v := validate.New()
 	v.Exec(s.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1323,7 +1323,7 @@ func (t *ThrusterNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThrusterNodeConfig) Validate() error {
-	v := validate.New("ThrusterNodeConfig")
+	v := validate.New()
 	v.Exec(t.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1343,7 +1343,7 @@ func (ve *VentNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (ve VentNodeConfig) Validate() error {
-	v := validate.New("VentNodeConfig")
+	v := validate.New()
 	v.Exec(ve.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1363,7 +1363,7 @@ func (f *FlowmeterGeneralNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterGeneralNodeConfig) Validate() error {
-	v := validate.New("FlowmeterGeneralNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1384,7 +1384,7 @@ func (f *FlowmeterElectromagneticNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterElectromagneticNodeConfig) Validate() error {
-	v := validate.New("FlowmeterElectromagneticNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1405,7 +1405,7 @@ func (f *FlowmeterVariableAreaNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterVariableAreaNodeConfig) Validate() error {
-	v := validate.New("FlowmeterVariableAreaNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1425,7 +1425,7 @@ func (f *FlowmeterCoriolisNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterCoriolisNodeConfig) Validate() error {
-	v := validate.New("FlowmeterCoriolisNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1445,7 +1445,7 @@ func (f *FlowmeterNozzleNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterNozzleNodeConfig) Validate() error {
-	v := validate.New("FlowmeterNozzleNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1465,7 +1465,7 @@ func (f *FlowmeterVenturiNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterVenturiNodeConfig) Validate() error {
-	v := validate.New("FlowmeterVenturiNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1485,7 +1485,7 @@ func (f *FlowmeterRingPistonNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterRingPistonNodeConfig) Validate() error {
-	v := validate.New("FlowmeterRingPistonNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1506,7 +1506,7 @@ func (f *FlowmeterPositiveDisplacementNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterPositiveDisplacementNodeConfig) Validate() error {
-	v := validate.New("FlowmeterPositiveDisplacementNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1526,7 +1526,7 @@ func (f *FlowmeterTurbineNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterTurbineNodeConfig) Validate() error {
-	v := validate.New("FlowmeterTurbineNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1546,7 +1546,7 @@ func (f *FlowmeterPulseNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterPulseNodeConfig) Validate() error {
-	v := validate.New("FlowmeterPulseNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1567,7 +1567,7 @@ func (f *FlowmeterFloatSensorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterFloatSensorNodeConfig) Validate() error {
-	v := validate.New("FlowmeterFloatSensorNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1587,7 +1587,7 @@ func (f *FlowmeterOrificeNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterOrificeNodeConfig) Validate() error {
-	v := validate.New("FlowmeterOrificeNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -1619,7 +1619,7 @@ func (b *BoxNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BoxNodeConfig) Validate() error {
-	v := validate.New("BoxNodeConfig")
+	v := validate.New()
 	if b.StrokeWidth != nil {
 		v.LessThanEq("stroke_width", *b.StrokeWidth, 20)
 	}
@@ -1658,7 +1658,7 @@ func (b *ButtonNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButtonNodeConfig) Validate() error {
-	v := validate.New("ButtonNodeConfig")
+	v := validate.New()
 	v.Ternaryf("size", !b.Size.IsValid(), "invalid size: %v", b.Size)
 	v.Ternaryf("mode", !b.Mode.IsValid(), "invalid mode: %v", b.Mode)
 	v.GreaterThanEq("on_click_delay", b.OnClickDelay, 0)
@@ -1692,7 +1692,7 @@ func (c *CircleNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CircleNodeConfig) Validate() error {
-	v := validate.New("CircleNodeConfig")
+	v := validate.New()
 	v.GreaterThanEq("radius", c.Radius, 1)
 	if c.StrokeWidth != nil {
 		v.LessThanEq("stroke_width", *c.StrokeWidth, 20)
@@ -1739,7 +1739,7 @@ func (g *GaugeNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GaugeNodeConfig) Validate() error {
-	v := validate.New("GaugeNodeConfig")
+	v := validate.New()
 	v.Ternaryf("level", !g.Level.IsValid(), "invalid level: %v", g.Level)
 	v.GreaterThanEq("bar_width", g.BarWidth, 1)
 	v.Exec(g.LabeledConfig.Validate)
@@ -1790,7 +1790,7 @@ func (i *InputNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputNodeConfig) Validate() error {
-	v := validate.New("InputNodeConfig")
+	v := validate.New()
 	v.Ternaryf("size", !i.Size.IsValid(), "invalid size: %v", i.Size)
 	v.GreaterThanEq("inline_size", i.InlineSize, 1)
 	v.GreaterThanEq("on_click_delay", i.OnClickDelay, 0)
@@ -1829,7 +1829,7 @@ func (l *LightNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LightNodeConfig) Validate() error {
-	v := validate.New("LightNodeConfig")
+	v := validate.New()
 	v.Exec(l.LabeledConfig.Validate)
 	v.Exec(l.ScaledConfig.Validate)
 	v.Exec(l.StalenessConfig.Validate)
@@ -1859,7 +1859,7 @@ func (l *LineNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LineNodeConfig) Validate() error {
-	v := validate.New("LineNodeConfig")
+	v := validate.New()
 	v.GreaterThanEq("stroke_width", l.StrokeWidth, 1)
 	v.LessThanEq("stroke_width", l.StrokeWidth, 20)
 	return v.Error()
@@ -1890,7 +1890,7 @@ func (o *OffPageReferenceNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OffPageReferenceNodeConfig) Validate() error {
-	v := validate.New("OffPageReferenceNodeConfig")
+	v := validate.New()
 	v.Ternaryf("orientation", !o.Orientation.IsValid(), "invalid orientation: %v", o.Orientation)
 	v.Exec(o.LabeledConfig.Validate)
 	v.Exec(func() error { return validate.PathedError(o.Page.Validate(), "page") })
@@ -1928,7 +1928,7 @@ func (p *PolygonNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PolygonNodeConfig) Validate() error {
-	v := validate.New("PolygonNodeConfig")
+	v := validate.New()
 	v.GreaterThanEq("num_sides", p.NumSides, 3)
 	v.GreaterThanEq("side_length", p.SideLength, 1)
 	if p.StrokeWidth != nil {
@@ -1978,7 +1978,7 @@ func (s *SelectNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SelectNodeConfig) Validate() error {
-	v := validate.New("SelectNodeConfig")
+	v := validate.New()
 	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
 	v.GreaterThanEq("inline_size", s.InlineSize, 1)
 	v.GreaterThanEq("on_click_delay", s.OnClickDelay, 0)
@@ -2014,7 +2014,7 @@ func (s *ScaleNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScaleNodeConfig) Validate() error {
-	v := validate.New("ScaleNodeConfig")
+	v := validate.New()
 	v.Ternaryf("orientation", !s.Orientation.IsValid(), "invalid orientation: %v", s.Orientation)
 	v.Exec(s.LabeledConfig.Validate)
 	v.Exec(s.ScaleIndicatorConfig.Validate)
@@ -2064,7 +2064,7 @@ func (s *SetpointNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SetpointNodeConfig) Validate() error {
-	v := validate.New("SetpointNodeConfig")
+	v := validate.New()
 	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
 	v.GreaterThanEq("inline_size", s.InlineSize, 1)
 	v.GreaterThanEq("on_click_delay", s.OnClickDelay, 0)
@@ -2105,7 +2105,7 @@ func (s *StateIndicatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StateIndicatorNodeConfig) Validate() error {
-	v := validate.New("StateIndicatorNodeConfig")
+	v := validate.New()
 	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
 	v.GreaterThanEq("inline_size", s.InlineSize, 1)
 	v.Exec(s.LabeledConfig.Validate)
@@ -2145,7 +2145,7 @@ func (s *StringDisplayNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StringDisplayNodeConfig) Validate() error {
-	v := validate.New("StringDisplayNodeConfig")
+	v := validate.New()
 	v.Ternaryf("level", !s.Level.IsValid(), "invalid level: %v", s.Level)
 	v.GreaterThanEq("inline_size", s.InlineSize, 1)
 	v.Exec(s.LabeledConfig.Validate)
@@ -2168,7 +2168,7 @@ func (s *SwitchNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SwitchNodeConfig) Validate() error {
-	v := validate.New("SwitchNodeConfig")
+	v := validate.New()
 	v.Exec(s.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2203,7 +2203,7 @@ func (t *TextBoxNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TextBoxNodeConfig) Validate() error {
-	v := validate.New("TextBoxNodeConfig")
+	v := validate.New()
 	v.Ternaryf("align", !t.Align.IsValid(), "invalid align: %v", t.Align)
 	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
 	v.GreaterThanEq("inline_size", t.InlineSize, 1)
@@ -2255,7 +2255,7 @@ func (va *ValueNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValueNodeConfig) Validate() error {
-	v := validate.New("ValueNodeConfig")
+	v := validate.New()
 	v.Ternaryf("level", !va.Level.IsValid(), "invalid level: %v", va.Level)
 	v.GreaterThanEq("inline_size", va.InlineSize, 1)
 	v.Exec(va.LabeledConfig.Validate)
@@ -2280,7 +2280,7 @@ func (a *AgitatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AgitatorNodeConfig) Validate() error {
-	v := validate.New("AgitatorNodeConfig")
+	v := validate.New()
 	v.Exec(a.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2300,7 +2300,7 @@ func (c *CrossBeamAgitatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CrossBeamAgitatorNodeConfig) Validate() error {
-	v := validate.New("CrossBeamAgitatorNodeConfig")
+	v := validate.New()
 	v.Exec(c.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2320,7 +2320,7 @@ func (f *FlatBladeAgitatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlatBladeAgitatorNodeConfig) Validate() error {
-	v := validate.New("FlatBladeAgitatorNodeConfig")
+	v := validate.New()
 	v.Exec(f.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2341,7 +2341,7 @@ func (h *HeatExchangerGeneralNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeatExchangerGeneralNodeConfig) Validate() error {
-	v := validate.New("HeatExchangerGeneralNodeConfig")
+	v := validate.New()
 	v.Exec(h.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2361,7 +2361,7 @@ func (h *HeatExchangerMNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeatExchangerMNodeConfig) Validate() error {
-	v := validate.New("HeatExchangerMNodeConfig")
+	v := validate.New()
 	v.Exec(h.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2382,7 +2382,7 @@ func (h *HeatExchangerStraightTubeNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeatExchangerStraightTubeNodeConfig) Validate() error {
-	v := validate.New("HeatExchangerStraightTubeNodeConfig")
+	v := validate.New()
 	v.Exec(h.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2402,7 +2402,7 @@ func (h *HelicalAgitatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HelicalAgitatorNodeConfig) Validate() error {
-	v := validate.New("HelicalAgitatorNodeConfig")
+	v := validate.New()
 	v.Exec(h.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2422,7 +2422,7 @@ func (p *PaddleAgitatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PaddleAgitatorNodeConfig) Validate() error {
-	v := validate.New("PaddleAgitatorNodeConfig")
+	v := validate.New()
 	v.Exec(p.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2442,7 +2442,7 @@ func (p *PropellerAgitatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PropellerAgitatorNodeConfig) Validate() error {
-	v := validate.New("PropellerAgitatorNodeConfig")
+	v := validate.New()
 	v.Exec(p.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2462,7 +2462,7 @@ func (r *RotaryMixerNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RotaryMixerNodeConfig) Validate() error {
-	v := validate.New("RotaryMixerNodeConfig")
+	v := validate.New()
 	v.Exec(r.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2482,7 +2482,7 @@ func (s *StaticMixerNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StaticMixerNodeConfig) Validate() error {
-	v := validate.New("StaticMixerNodeConfig")
+	v := validate.New()
 	v.Exec(s.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2502,7 +2502,7 @@ func (c *CavityPumpNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CavityPumpNodeConfig) Validate() error {
-	v := validate.New("CavityPumpNodeConfig")
+	v := validate.New()
 	v.Exec(c.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2523,7 +2523,7 @@ func (c *CentrifugalCompressorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CentrifugalCompressorNodeConfig) Validate() error {
-	v := validate.New("CentrifugalCompressorNodeConfig")
+	v := validate.New()
 	v.Exec(c.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2543,7 +2543,7 @@ func (c *CompressorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CompressorNodeConfig) Validate() error {
-	v := validate.New("CompressorNodeConfig")
+	v := validate.New()
 	v.Exec(c.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2563,7 +2563,7 @@ func (d *DiaphragmPumpNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DiaphragmPumpNodeConfig) Validate() error {
-	v := validate.New("DiaphragmPumpNodeConfig")
+	v := validate.New()
 	v.Exec(d.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2583,7 +2583,7 @@ func (e *EjectionPumpNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EjectionPumpNodeConfig) Validate() error {
-	v := validate.New("EjectionPumpNodeConfig")
+	v := validate.New()
 	v.Exec(e.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2603,7 +2603,7 @@ func (e *EjectorCompressorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EjectorCompressorNodeConfig) Validate() error {
-	v := validate.New("EjectorCompressorNodeConfig")
+	v := validate.New()
 	v.Exec(e.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2624,7 +2624,7 @@ func (l *LiquidRingCompressorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LiquidRingCompressorNodeConfig) Validate() error {
-	v := validate.New("LiquidRingCompressorNodeConfig")
+	v := validate.New()
 	v.Exec(l.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2644,7 +2644,7 @@ func (p *PistonPumpNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PistonPumpNodeConfig) Validate() error {
-	v := validate.New("PistonPumpNodeConfig")
+	v := validate.New()
 	v.Exec(p.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2664,7 +2664,7 @@ func (p *PumpNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PumpNodeConfig) Validate() error {
-	v := validate.New("PumpNodeConfig")
+	v := validate.New()
 	v.Exec(p.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2685,7 +2685,7 @@ func (r *RollerVaneCompressorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RollerVaneCompressorNodeConfig) Validate() error {
-	v := validate.New("RollerVaneCompressorNodeConfig")
+	v := validate.New()
 	v.Exec(r.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2705,7 +2705,7 @@ func (s *ScrewPumpNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScrewPumpNodeConfig) Validate() error {
-	v := validate.New("ScrewPumpNodeConfig")
+	v := validate.New()
 	v.Exec(s.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2725,7 +2725,7 @@ func (t *TurboCompressorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TurboCompressorNodeConfig) Validate() error {
-	v := validate.New("TurboCompressorNodeConfig")
+	v := validate.New()
 	v.Exec(t.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2745,7 +2745,7 @@ func (va *VacuumPumpNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va VacuumPumpNodeConfig) Validate() error {
-	v := validate.New("VacuumPumpNodeConfig")
+	v := validate.New()
 	v.Exec(va.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2765,7 +2765,7 @@ func (b *BurstDiscNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BurstDiscNodeConfig) Validate() error {
-	v := validate.New("BurstDiscNodeConfig")
+	v := validate.New()
 	v.Exec(b.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2785,7 +2785,7 @@ func (f *FlameArrestorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorNodeConfig) Validate() error {
-	v := validate.New("FlameArrestorNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2806,7 +2806,7 @@ func (f *FlameArrestorDetonationNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorDetonationNodeConfig) Validate() error {
-	v := validate.New("FlameArrestorDetonationNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2827,7 +2827,7 @@ func (f *FlameArrestorExplosionNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorExplosionNodeConfig) Validate() error {
-	v := validate.New("FlameArrestorExplosionNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2848,7 +2848,7 @@ func (f *FlameArrestorFireResNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorFireResNodeConfig) Validate() error {
-	v := validate.New("FlameArrestorFireResNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2869,7 +2869,7 @@ func (f *FlameArrestorFireResDetonationNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorFireResDetonationNodeConfig) Validate() error {
-	v := validate.New("FlameArrestorFireResDetonationNodeConfig")
+	v := validate.New()
 	v.Exec(f.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2889,7 +2889,7 @@ func (i *ISOBurstDiscNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i ISOBurstDiscNodeConfig) Validate() error {
-	v := validate.New("ISOBurstDiscNodeConfig")
+	v := validate.New()
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2909,7 +2909,7 @@ func (a *AngledValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AngledValveNodeConfig) Validate() error {
-	v := validate.New("AngledValveNodeConfig")
+	v := validate.New()
 	v.Exec(a.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2929,7 +2929,7 @@ func (a *AngledReliefValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AngledReliefValveNodeConfig) Validate() error {
-	v := validate.New("AngledReliefValveNodeConfig")
+	v := validate.New()
 	v.Exec(a.DummyToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2950,7 +2950,7 @@ func (a *AngledSpringLoadedReliefValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AngledSpringLoadedReliefValveNodeConfig) Validate() error {
-	v := validate.New("AngledSpringLoadedReliefValveNodeConfig")
+	v := validate.New()
 	v.Exec(a.DummyToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2970,7 +2970,7 @@ func (b *BallValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BallValveNodeConfig) Validate() error {
-	v := validate.New("BallValveNodeConfig")
+	v := validate.New()
 	v.Exec(b.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -2990,7 +2990,7 @@ func (b *BreatherValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BreatherValveNodeConfig) Validate() error {
-	v := validate.New("BreatherValveNodeConfig")
+	v := validate.New()
 	v.Exec(b.DummyToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3010,7 +3010,7 @@ func (b *ButterflyValveOneNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButterflyValveOneNodeConfig) Validate() error {
-	v := validate.New("ButterflyValveOneNodeConfig")
+	v := validate.New()
 	v.Exec(b.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3030,7 +3030,7 @@ func (b *ButterflyValveTwoNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButterflyValveTwoNodeConfig) Validate() error {
-	v := validate.New("ButterflyValveTwoNodeConfig")
+	v := validate.New()
 	v.Exec(b.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3050,7 +3050,7 @@ func (c *CheckValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CheckValveNodeConfig) Validate() error {
-	v := validate.New("CheckValveNodeConfig")
+	v := validate.New()
 	v.Exec(c.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3071,7 +3071,7 @@ func (c *CheckValveWithArrowNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CheckValveWithArrowNodeConfig) Validate() error {
-	v := validate.New("CheckValveWithArrowNodeConfig")
+	v := validate.New()
 	v.Exec(c.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3091,7 +3091,7 @@ func (e *ElectricRegulatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e ElectricRegulatorNodeConfig) Validate() error {
-	v := validate.New("ElectricRegulatorNodeConfig")
+	v := validate.New()
 	v.Exec(e.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3112,7 +3112,7 @@ func (e *ElectricRegulatorMotorizedNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e ElectricRegulatorMotorizedNodeConfig) Validate() error {
-	v := validate.New("ElectricRegulatorMotorizedNodeConfig")
+	v := validate.New()
 	v.Exec(e.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3132,7 +3132,7 @@ func (f *FourWayValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FourWayValveNodeConfig) Validate() error {
-	v := validate.New("FourWayValveNodeConfig")
+	v := validate.New()
 	v.Exec(f.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3152,7 +3152,7 @@ func (g *GateValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GateValveNodeConfig) Validate() error {
-	v := validate.New("GateValveNodeConfig")
+	v := validate.New()
 	v.Exec(g.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3172,7 +3172,7 @@ func (i *ISOCheckValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i ISOCheckValveNodeConfig) Validate() error {
-	v := validate.New("ISOCheckValveNodeConfig")
+	v := validate.New()
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3192,7 +3192,7 @@ func (m *ManualValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m ManualValveNodeConfig) Validate() error {
-	v := validate.New("ManualValveNodeConfig")
+	v := validate.New()
 	v.Exec(m.DummyToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3212,7 +3212,7 @@ func (n *NeedleValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n NeedleValveNodeConfig) Validate() error {
-	v := validate.New("NeedleValveNodeConfig")
+	v := validate.New()
 	v.Exec(n.DummyToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3232,7 +3232,7 @@ func (r *RegulatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RegulatorNodeConfig) Validate() error {
-	v := validate.New("RegulatorNodeConfig")
+	v := validate.New()
 	v.Exec(r.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3252,7 +3252,7 @@ func (r *RegulatorManualNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RegulatorManualNodeConfig) Validate() error {
-	v := validate.New("RegulatorManualNodeConfig")
+	v := validate.New()
 	v.Exec(r.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3272,7 +3272,7 @@ func (r *ReliefValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReliefValveNodeConfig) Validate() error {
-	v := validate.New("ReliefValveNodeConfig")
+	v := validate.New()
 	v.Exec(r.DummyToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3294,7 +3294,7 @@ func (s *SolenoidValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SolenoidValveNodeConfig) Validate() error {
-	v := validate.New("SolenoidValveNodeConfig")
+	v := validate.New()
 	v.Exec(s.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3315,7 +3315,7 @@ func (s *SpringLoadedReliefValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SpringLoadedReliefValveNodeConfig) Validate() error {
-	v := validate.New("SpringLoadedReliefValveNodeConfig")
+	v := validate.New()
 	v.Exec(s.DummyToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3335,7 +3335,7 @@ func (t *ThreeWayValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThreeWayValveNodeConfig) Validate() error {
-	v := validate.New("ThreeWayValveNodeConfig")
+	v := validate.New()
 	v.Exec(t.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3355,7 +3355,7 @@ func (t *ThreeWayBallValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThreeWayBallValveNodeConfig) Validate() error {
-	v := validate.New("ThreeWayBallValveNodeConfig")
+	v := validate.New()
 	v.Exec(t.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3375,7 +3375,7 @@ func (va *ValveNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValveNodeConfig) Validate() error {
-	v := validate.New("ValveNodeConfig")
+	v := validate.New()
 	v.Exec(va.ToggleSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3395,7 +3395,7 @@ func (c *CrossJunctionNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CrossJunctionNodeConfig) Validate() error {
-	v := validate.New("CrossJunctionNodeConfig")
+	v := validate.New()
 	v.Exec(c.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3427,7 +3427,7 @@ func (c *CylinderNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CylinderNodeConfig) Validate() error {
-	v := validate.New("CylinderNodeConfig")
+	v := validate.New()
 	v.Exec(c.LabeledConfig.Validate)
 	v.Exec(c.ScaledConfig.Validate)
 	return v.Error()
@@ -3503,7 +3503,7 @@ func (t *TankNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TankNodeConfig) Validate() error {
-	v := validate.New("TankNodeConfig")
+	v := validate.New()
 	v.Ternaryf("notation", !t.Notation.IsValid(), "invalid notation: %v", t.Notation)
 	v.Ternaryf("caret_side", !t.CaretSide.IsValid(), "invalid caret_side: %v", t.CaretSide)
 	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
@@ -3533,7 +3533,7 @@ func (t *TJunctionNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TJunctionNodeConfig) Validate() error {
-	v := validate.New("TJunctionNodeConfig")
+	v := validate.New()
 	v.Exec(t.StaticSymbolConfig.Validate)
 	return v.Error()
 }
@@ -3558,7 +3558,7 @@ func (c *CustomActuatorNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CustomActuatorNodeConfig) Validate() error {
-	v := validate.New("CustomActuatorNodeConfig")
+	v := validate.New()
 	v.Exec(c.ToggleConfig.Validate)
 	return v.Error()
 }
@@ -3585,7 +3585,7 @@ func (c *CustomStaticNodeConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CustomStaticNodeConfig) Validate() error {
-	v := validate.New("CustomStaticNodeConfig")
+	v := validate.New()
 	v.Exec(c.LabeledConfig.Validate)
 	v.Exec(c.ScaledConfig.Validate)
 	return v.Error()
@@ -5208,7 +5208,7 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u NodeConfig) Validate() error {
-	v := validate.New("NodeConfig")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case CapNodeConfig:
@@ -5442,7 +5442,7 @@ type Schematic struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Schematic) Validate() error {
-	v := validate.New("Schematic")
+	v := validate.New()
 	for i := range s.Nodes {
 		v.Exec(func() error { return validate.PathedError(s.Nodes[i].Validate(), "nodes", strconv.Itoa(i)) })
 	}

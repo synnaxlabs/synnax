@@ -18,8 +18,7 @@
 #include <thread>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
+#include "client/cpp/connection/replay.h"
 #include "client/cpp/connection/versions.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
@@ -38,14 +37,16 @@ struct State {
     std::string client_version;
     bool client_server_compatible = false;
     std::string node_version;
+    /// @brief the last clock skew that a check could tell from the network delay.
     x::telem::TimeSpan clock_skew = x::telem::TimeSpan::ZERO();
     bool clock_skew_exceeded = false;
-    /// @brief the largest clock skew that does not set clock_skew_exceeded.
+    /// @brief the largest clock skew that does not set clock_skew_exceeded. A check
+    /// adds half its round trip.
     x::telem::TimeSpan clock_skew_threshold = x::telem::TimeSpan::ZERO();
 };
 
 using CheckClient = freighter::
-    UnaryClient<google::protobuf::Empty, grpc::connectivity::CheckResponse>;
+    UnaryClient<grpc::connectivity::CheckRequest, grpc::connectivity::CheckResponse>;
 
 bool versions_compatible(const std::string &v1, const std::string &v2);
 
@@ -56,6 +57,7 @@ class Checker {
     std::string client_version;
     std::string name;
     x::telem::TimeSpan clock_skew_threshold;
+    std::shared_ptr<Replayable> replayable;
 
     mutable std::mutex mu;
     State current_state;
@@ -77,8 +79,12 @@ public:
         x::telem::TimeSpan poll_freq,
         std::shared_ptr<Versions> versions,
         std::string name = "",
-        x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND
+        x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND,
+        std::shared_ptr<Replayable> replayable = std::make_shared<Replayable>()
     );
+
+    /// @brief the routes that the last answered check listed.
+    [[nodiscard]] std::shared_ptr<Replayable> routes() const;
 
     ~Checker();
 

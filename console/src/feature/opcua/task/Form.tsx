@@ -9,7 +9,13 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import { channel, DisconnectedError, status, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  DisconnectedError,
+  opcua,
+  status,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -238,7 +244,7 @@ const findVariables = async (
   folders: Device.ScannedNode[],
 ): Promise<Search> => {
   const search: Search = { nodes: [], truncated: false, skipped: [] };
-  const { args, ...grant } = await Device.targetParams(client, target);
+  const args = Device.targetArgs(target);
   // The Driver runs one scan command at a time, so a search sent before the last one
   // ends would spend its timeout in the queue.
   for (const folder of folders) {
@@ -248,7 +254,6 @@ const findVariables = async (
       {
         type: Device.BROWSE_VARIABLES_COMMAND_TYPE,
         args: { ...args, node_id: folder.nodeId },
-        ...grant,
         schema: Device.browseVariablesResponseZ,
         timeout: SEARCH_TIMEOUT,
       },
@@ -402,7 +407,7 @@ const ChannelList = <C extends Channel>({
     return [...variables, ...folders];
   };
 
-  const haulProps = Haul.useDrop({
+  const haulProps = Haul.useDropTarget({
     type: Device.HAUL_TYPE,
     canDrop,
     onDrop: handleDrop,
@@ -411,8 +416,6 @@ const ChannelList = <C extends Channel>({
   // The browser hides in preview, but a second opcua tab's browser can still source
   // drags, so the drop target goes inert too.
   const isPreview = Task.useIsPreview();
-  const draggingState = Haul.useDraggingState();
-  const isDragging = !isPreview && Device.canDropHaulItem(draggingState);
 
   const [selected, setSelected] = useState(data.length > 0 ? [data[0]] : []);
   const listItem = ({ key, ...p }: Task.ChannelListItemProps) => (
@@ -438,7 +441,6 @@ const ChannelList = <C extends Channel>({
         />
       }
       selected={selected}
-      isDragging={isDragging}
       listItem={listItem}
       grow
       {...rest}
@@ -502,6 +504,7 @@ export const createForm = <C extends Channel>(props: FormProps<C>): FC<{}> => {
   Content.displayName = "OPCTaskForm";
   return PlatformDevice.wrapTaskForm({
     use: Device.useTarget,
+    resourceID: opcua.server.resourceID,
     useConfigure: Device.useConfigure,
     useNoneSelected: Device.useNoneSelected,
     Content,

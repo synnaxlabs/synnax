@@ -10,6 +10,7 @@
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
@@ -17,10 +18,11 @@ import { resource } from "@/resource";
 import {
   countRequests,
   createTestClient,
+  dispatchesTo,
   expectLive,
   RECONCILE_RETRY,
-  requestsTo,
   spyOnSend,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -97,6 +99,7 @@ describe("NI chassis", async () => {
       const list = client.ni.chassis.watch({ searchTerm: token });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
+      await waitForStreamLive(client.connection);
       const c = await create(token);
       await expect
         .poll(() => list.getCached()?.records.map(({ key }) => key))
@@ -245,8 +248,8 @@ describe("NI chassis", async () => {
           ni.chassis.set({ path: ["key"], value: uuid.create() }),
         ),
       ).rejects.toThrow();
+      expect(dispatchesTo(send, "/ni/chassis/dispatch", c.key)).toEqual([]);
       send.mockRestore();
-      expect(requestsTo(send, "/ni/chassis/dispatch")).toEqual([]);
     });
 
     it("should rename and keep the other fields", async () => {
@@ -396,9 +399,10 @@ describe("NI chassis", async () => {
       expect(
         await client.resources.search({ searchTerm: token, types: ["ni_chassis"] }),
       ).toHaveLength(1);
-      const list = client.resources.watch({ searchTerm: token, types: ["ni_chassis"] });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, {
+        searchTerm: token,
+        types: ["ni_chassis"],
+      });
       await client.ni.chassis.dispatch(c.key, rename(`${token} renamed`));
       const key = resource.idToString(ni.chassis.resourceID(c.key));
       await expect
@@ -412,15 +416,37 @@ describe("NI chassis", async () => {
       expect(
         await client.resources.search({ searchTerm: token, types: ["ni_chassis"] }),
       ).toHaveLength(1);
-      const list = client.resources.watch({ searchTerm: token, types: ["ni_chassis"] });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, {
+        searchTerm: token,
+        types: ["ni_chassis"],
+      });
       const key = resource.idToString(ni.chassis.resourceID(c.key));
       expect(list.getCached()?.records.map((r) => r.key)).toContain(key);
       await client.ni.chassis.delete(c.key);
       await expect
         .poll(() => list.getCached()?.records.map((r) => r.key))
         .not.toContain(key);
+    });
+  });
+
+  describe("group", () => {
+    it("should move a chassis into a group of its rack and back out", async () => {
+      const rackID = { type: "rack" as const, key: String(rack.key) };
+      const g = await client.groups.create({ name: "Pumps", parent: rackID });
+      const { key } = await create();
+      const id = ni.chassis.resourceID(key);
+      await client.batch.send(
+        client.groups.moveRequests([id], group.resourceID(g.key)),
+      );
+      expect((await client.ni.chassis.retrieve({ key })).group).toEqual(g.key);
+      const grouped = await client.ni.chassis.retrieve({ where: { groups: [g.key] } });
+      expect(grouped.map((r) => r.key)).toEqual([key]);
+      const loose = await client.ni.chassis.retrieve({
+        where: { rack: { eq: rack.key }, grouped: false },
+      });
+      expect(loose.map((r) => r.key)).not.toContain(key);
+      await client.batch.send(client.groups.moveRequests([id], rackID));
+      expect((await client.ni.chassis.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

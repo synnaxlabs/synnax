@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { alamos } from "@synnaxlabs/alamos";
+import { EOF } from "@synnaxlabs/freighter";
 import {
   DataType,
   disposable,
@@ -679,6 +680,57 @@ describe("Multiplexed", () => {
       await streamer.close();
       expect(() => streamer.demand([1], () => {})).toThrow(UnexpectedError);
     });
+
+    it("should not report an update that fails because close() ran", async () => {
+      const ms1 = pendingStreamer([1]);
+      let rejectUpdate: ((err: Error) => void) | null = null;
+      ms1.update = async () =>
+        await new Promise<void>((_, reject) => (rejectUpdate = reject));
+      const origClose = ms1.close.bind(ms1);
+      ms1.close = () => {
+        rejectUpdate?.(new EOF());
+        origClose();
+      };
+      const { instrumentation, errorSpy } = createErrorSpy();
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        // The feed closes its stream when the signal aborts.
+        openStreamer: async (_, { signal }) => {
+          signal.addEventListener("abort", () => ms1.close());
+          return ms1;
+        },
+        instrumentation,
+      });
+
+      streamer.demand([1], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      const sub = streamer.demand([2], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      expect(rejectUpdate).not.toBeNull();
+      await streamer.close();
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(sub.status(2).variant).toEqual("loading");
+    });
+
+    it("should not report an open that fails because close() ran", async () => {
+      const { instrumentation, errorSpy } = createErrorSpy();
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: async (_, { signal }) =>
+          await new Promise<framer.Streamer>((_, reject) =>
+            signal.addEventListener("abort", () => reject(new EOF())),
+          ),
+        instrumentation,
+      });
+
+      const sub = streamer.demand([1], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      await streamer.close();
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(sub.status(1).variant).toEqual("loading");
+    });
   });
 
   describe("update path", () => {
@@ -1110,6 +1162,45 @@ describe("Multiplexed", () => {
       return cache;
     };
 
+    const setIndex = (store: cacheStore.Store): void =>
+      store.setChannel(
+        new channel.Channel({
+          key: 1,
+          name: "time",
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        }).payload,
+      );
+
+    // Streams one frame of the index channel 1 into an open block, and spies on the
+    // outdates of the block. outdated is the range that an outdate of the block covers.
+    const openIndexStream = async () => {
+      const cache = createJoined(1);
+      const { store, joins } = cache;
+      setIndex(store);
+      const hooks: cacheStreamer.Hooks[] = [];
+      const streamer = new cacheStreamer.Multiplexed({
+        ...cache,
+        openStreamer: createStreamOpener(
+          [oneFrameStreamer([1], new framer.Frame({ 1: createTimestamps() }))],
+          hooks,
+        ),
+      });
+      const sub = streamer.demand([1], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      const open = store.open(1);
+      expect(open).not.toBeNull();
+      return {
+        store,
+        hooks,
+        streamer,
+        sub,
+        invalidate: vi.spyOn(joins, "invalidate"),
+        restart: vi.spyOn(store, "restartSignals"),
+        outdated: new TimeRange(open?.range.start ?? TimeStamp.MIN, TimeStamp.MAX),
+      };
+    };
+
     it("should close a channel's open block when its demand ends", async () => {
       const cache = createJoined(1);
       const { store } = cache;
@@ -1135,36 +1226,12 @@ describe("Multiplexed", () => {
     });
 
     it("should outdate only open stored blocks, once per interval, on misses", async () => {
-      const cache = createJoined(1);
-      const { store, joins } = cache;
-      store.setChannel(
-        new channel.Channel({
-          key: 1,
-          name: "time",
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        }).payload,
-      );
-      const hooks: cacheStreamer.Hooks[] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...cache,
-        openStreamer: createStreamOpener(
-          [oneFrameStreamer([1], new framer.Frame({ 1: createTimestamps() }))],
-          hooks,
-        ),
-      });
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      const open = store.open(1);
-      expect(open).not.toBeNull();
-      const invalidate = vi.spyOn(joins, "invalidate");
-      const restart = vi.spyOn(store, "restartSignals");
+      const { hooks, streamer, sub, invalidate, restart, outdated } =
+        await openIndexStream();
       hooks[0].onMissed();
       hooks[0].onMissed();
       await vi.advanceTimersByTimeAsync(10);
-      expect(invalidate.mock.calls).toEqual([
-        [1, new TimeRange(open?.range.start ?? TimeStamp.MIN, TimeStamp.MAX), true],
-      ]);
+      expect(invalidate.mock.calls).toEqual([[1, outdated, true]]);
       expect(restart).toHaveBeenCalledTimes(1);
       hooks[0].onMissed();
       await vi.advanceTimersByTimeAsync(500);
@@ -1233,14 +1300,7 @@ describe("Multiplexed", () => {
     it("should outdate every channel of an index a marker names one of", async () => {
       const cache = createJoined(1, 2);
       const { store, joins } = cache;
-      store.setChannel(
-        new channel.Channel({
-          key: 1,
-          name: "time",
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        }).payload,
-      );
+      setIndex(store);
       store.setChannel(
         new channel.Channel({
           key: 2,
@@ -1280,14 +1340,7 @@ describe("Multiplexed", () => {
       const cache = createCache();
       const { store, joins } = cache;
       joins.join(2, 1);
-      store.setChannel(
-        new channel.Channel({
-          key: 1,
-          name: "time",
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        }).payload,
-      );
+      setIndex(store);
       store.setChannel(
         new channel.Channel({
           key: 2,
@@ -1317,38 +1370,14 @@ describe("Multiplexed", () => {
     });
 
     it("should outdate from the block a marker found after the block closes", async () => {
-      const cache = createJoined(1);
-      const { store, joins } = cache;
-      store.setChannel(
-        new channel.Channel({
-          key: 1,
-          name: "time",
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        }).payload,
-      );
-      const hooks: cacheStreamer.Hooks[] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...cache,
-        openStreamer: createStreamOpener(
-          [oneFrameStreamer([1], new framer.Frame({ 1: createTimestamps() }))],
-          hooks,
-        ),
-      });
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      const open = store.open(1);
-      expect(open).not.toBeNull();
-      const invalidate = vi.spyOn(joins, "invalidate");
-      const restart = vi.spyOn(store, "restartSignals");
+      const { store, hooks, streamer, sub, invalidate, restart, outdated } =
+        await openIndexStream();
       hooks[0].onMissed();
       // The stream moves past the block before the throttled outdate runs.
       store.flush(1);
       expect(store.open(1)).toBeNull();
       await vi.advanceTimersByTimeAsync(10);
-      expect(invalidate.mock.calls).toEqual([
-        [1, new TimeRange(open?.range.start ?? TimeStamp.MIN, TimeStamp.MAX), true],
-      ]);
+      expect(invalidate.mock.calls).toEqual([[1, outdated, true]]);
       expect(restart).toHaveBeenCalledTimes(1);
       expect(sub.status(1).variant).toEqual("success");
       sub.close();

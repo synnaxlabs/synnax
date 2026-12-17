@@ -11,6 +11,7 @@ import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
   binary,
+  caseconv,
   type CrudeTimeSpan,
   deep,
   type destructor,
@@ -22,11 +23,13 @@ import {
   strings,
   timer,
   TimeSpan,
+  uuid,
+  zod,
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { DisconnectedError } from "@/errors";
+import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { query } from "@/query";
 import { rack } from "@/rack";
@@ -416,11 +419,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Omit<Task, "status">, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/task/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (task, acts) => {
         const payload = task.payload;
@@ -585,6 +584,61 @@ export class Client extends query.Retriever<
         ),
     });
     drop();
+  }
+
+  /**
+   * Saves the task to the cluster. Creates the task when no task has its key, and
+   * otherwise sets its name, config, and, when given, its rack. The Driver gets the
+   * config on the next start command. A task whose config names devices goes on their
+   * rack.
+   * @returns the saved task.
+   * @throws {ValidationError} if the config names a device that does not exist, if the
+   * devices are on different racks, or if the config does not fit the task's type.
+   */
+  async configure(task: New): Promise<Task>;
+  async configure<S extends Schemas>(task: New<S>, schemas: S): Promise<Task<S>>;
+
+  async configure<S extends Schemas>(task: New<S>, schemas?: S): Promise<Task<S>> {
+    let stored = await this.retrieveStored(task.key);
+    if (stored == null)
+      try {
+        return schemas == null
+          ? ((await this.create(task as New)) as Task<S>)
+          : await this.create(task, schemas);
+      } catch (e) {
+        // A concurrent configure of the same new key can win the create.
+        if (!ValidationError.matches(e)) throw errors.fromUnknown(e);
+        stored = await this.retrieveStored(task.key);
+        if (stored == null) throw errors.fromUnknown(e);
+      }
+    const { name, rack } = task;
+    const config =
+      schemas == null ? task.config : zod.parse(schemas.config, task.config);
+    const actions: Action[] = [
+      set({ path: ["name"], value: name }),
+      set({ path: ["config"], value: config }),
+    ];
+    if (rack != null) actions.push(set({ path: ["rack"], value: rack }));
+    // A send skips the encode of a dispatch, so the actions go in the stored form.
+    const { payload } = stored;
+    await this.dispatcher.send(
+      stored.key,
+      actions.map((a) => encode(payload, a)),
+    );
+    return schemas == null
+      ? ((await this.retrieve(stored.key)) as Task<S>)
+      : await this.retrieve({ key: stored.key, schemas });
+  }
+
+  /** @returns the stored task with the key, or null when there is none. */
+  private async retrieveStored(key: Key | undefined): Promise<Task | null> {
+    if (key == null || key === uuid.ZERO) return null;
+    try {
+      return await this.retrieve(key);
+    } catch (e) {
+      if (NotFoundError.matches(e)) return null;
+      throw errors.fromUnknown(e);
+    }
   }
 
   async rename(key: Key, name: string): Promise<void> {
@@ -935,6 +989,7 @@ export class Client extends query.Retriever<
 
   /**
    * Sends commands and waits for the reply of each task.
+   * @returns the final status of each command, in the order of the commands.
    * @throws once the timeout passes, or with the status of a rack once the Driver
    * that runs one of the tasks goes down, or once the connection to the Core drops.
    */
@@ -1058,7 +1113,8 @@ const writeCommands = async (
 ): Promise<void> => {
   const w = await frameClient.openWriter(COMMAND_CHANNEL_NAME);
   try {
-    await w.write(COMMAND_CHANNEL_NAME, commands);
+    // The Driver reads snake_case keys, in args too, which commandZ would preserve.
+    await w.write(COMMAND_CHANNEL_NAME, caseconv.camelToSnake(commands));
   } catch (e) {
     // The write error is the cause; a close error would only hide it.
     await w.close().catch(() => {});
@@ -1174,6 +1230,8 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   name: taskName,
 }: ExecuteCommandsSyncInternalParams<StatusData>): Promise<Status<StatusData>[]> => {
   if (frameClient == null) throw new Error("Task not created");
+  // No reply would ever end the wait, and no timeout would start.
+  if (commands.length === 0) return [];
   const rackOwners = new Set(
     racks
       .filter((r) => primitive.isNonZero(r))
@@ -1207,7 +1265,7 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     if (acknowledged.size < cmdKeys.length || (!first && !loading)) return;
     timeOutAfter(finalTimeout);
   };
-  let states: Status<StatusData>[] = [];
+  const replies = new Map<string, Status<StatusData>>();
   // Statuses for other tasks and racks arrive too. Rack details parse as task details,
   // so the owner tells a rack status apart.
   const onStatus = (decoded: unknown): void => {
@@ -1228,8 +1286,8 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     // Any reply acknowledges its command. A loading reply is not the final one.
     acknowledge(state.details.cmd, state.variant === "loading");
     if (state.variant === "loading") return;
-    states = [...states.filter((s) => s.key !== state.key), state];
-    if (states.length === cmdKeys.length) resolve(states);
+    replies.set(state.details.cmd, state);
+    if (replies.size === cmdKeys.length) resolve(cmdKeys.map((k) => replies.get(k)!));
   };
   const close = await openStatuses({ onStatus, onError: reject });
   let ended = false;

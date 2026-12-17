@@ -21,7 +21,7 @@ FIO4 to FIO7 | Nothing. A pull-up holds a floating line at 1.
 from collections.abc import Callable
 
 import synnax as sy
-from tests.driver.task import create_channel, create_index, delete_channels
+from tests.driver.task import create_channel, create_index
 from tests.hitl.labjack import (
     LabJackAnalogLoopback,
     LabJackAnalogRead,
@@ -29,6 +29,7 @@ from tests.hitl.labjack import (
     LabJackDigitalRead,
     LabJackDigitalWrite,
 )
+from tests.hitl.loopback import open_loopback
 from tests.hitl.remote_driver import RemoteDriverCase
 from tests.hitl.server2_case import Server2
 
@@ -134,29 +135,10 @@ class T7DigitalLoopback(_T7, LabJackDigitalRead):
             device=self.tsk.config.device,
             channels=[output],
         )
-        self.client.tasks.configure(write)
-        try:
-            with (
-                self.tsk.run(timeout=self.COMMAND_TIMEOUT),
-                write.run(timeout=self.COMMAND_TIMEOUT),
-                self.client.open_streamer([input_key]) as streamer,
-                self.client.open_writer(
-                    sy.Timestamp.now(),
-                    [output.cmd_channel, cmd_idx.key],
-                    enable_auto_commit=True,
-                ) as writer,
-            ):
-
-                def command(value: int) -> None:
-                    writer.write(
-                        {output.cmd_channel: value, cmd_idx.key: sy.Timestamp.now()}
-                    )
-
-                self.drive(streamer, input_key, command)
-        finally:
-            # The Core refuses to delete a channel that a task uses.
-            self.client.tasks.delete(write.key)
-            delete_channels(self.client, [output.cmd_channel, output.state_channel])
+        with open_loopback(
+            self.client, self.tsk, write, [output], [input_key], self.COMMAND_TIMEOUT
+        ) as (streamer, command):
+            self.drive(streamer, input_key, lambda value: command([value]))
 
     def drive(
         self, streamer: sy.Streamer, key: int, command: Callable[[int], None]

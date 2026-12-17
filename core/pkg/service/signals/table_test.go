@@ -33,7 +33,7 @@ import (
 	kafkaclusterversions "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions"
 	labelversions "github.com/synnaxlabs/synnax/pkg/service/label/versions"
 	labjackdeviceversions "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions"
-	legacydeviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
+	legacydeviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
 	modbusserverversions "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions"
@@ -45,6 +45,7 @@ import (
 	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
 	rangerversions "github.com/synnaxlabs/synnax/pkg/service/ranger/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	secretversions "github.com/synnaxlabs/synnax/pkg/service/secret/versions"
 	serialportversions "github.com/synnaxlabs/synnax/pkg/service/serial/port/versions"
@@ -57,8 +58,10 @@ import (
 	udpsocketversions "github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions"
 	userversions "github.com/synnaxlabs/synnax/pkg/service/user/versions"
 	viewversions "github.com/synnaxlabs/synnax/pkg/service/view/versions"
+	websocketserverversions "github.com/synnaxlabs/synnax/pkg/service/websocket/server/versions"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -68,17 +71,30 @@ func receiveSamples(responses confluence.Outlet[framer.StreamerResponse]) [][]by
 	var res framer.StreamerResponse
 	Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 	var samples [][]byte
-	for s := range res.Frame.SeriesAt(0).Samples() {
+	for s := range SeriesAt(res.Frame, 0).Samples() {
 		samples = append(samples, s)
 	}
 	return samples
 }
 
 // defaultChannelNames returns the default set and delete channel names of the table of
-// E.
-func defaultChannelNames[K gorp.Key, E gorp.Entry[K]]() []string {
-	cfg := signals.DefaultTableConfig[K, E]()
-	return []string{cfg.SetName, cfg.DeleteName}
+// E, then those of the table of *E.
+func defaultChannelNames[
+	K gorp.Key,
+	E gorp.Entry[K],
+	P interface {
+		*E
+		gorp.Entry[K]
+	},
+]() []string {
+	value := signals.DefaultTableConfig[K, E]()
+	pointer := signals.DefaultTableConfig[K, P]()
+	return []string{
+		value.SetName,
+		value.DeleteName,
+		pointer.SetName,
+		pointer.DeleteName,
+	}
 }
 
 var _ = Describe("Table", func() {
@@ -96,20 +112,20 @@ var _ = Describe("Table", func() {
 
 	Describe("TableConfig", func() {
 		It("Should name the channels after the entry type by default", func() {
-			cfg := signals.DefaultTableConfig[uuid.UUID, testUUIDEntry]()
+			cfg := signals.DefaultTableConfig[uuid.UUID, *testUUIDEntry]()
 			Expect(cfg.SetName).To(Equal("sy_testuuidentry_set"))
 			Expect(cfg.DeleteName).To(Equal("sy_testuuidentry_delete"))
 			Expect(*cfg.SetDisabled).To(BeFalse())
 		})
 
 		It("Should fail without a function that decodes changes", func() {
-			cfg := signals.DefaultTableConfig[uuid.UUID, testUUIDEntry]()
+			cfg := signals.DefaultTableConfig[uuid.UUID, *testUUIDEntry]()
 			Expect(cfg.Validate()).To(MatchError(ContainSubstring("changes")))
 		})
 
 		It("Should fail without a function that returns the resource of a key", func() {
-			cfg := signals.DefaultTableConfig[uuid.UUID, testUUIDEntry]().Override(
-				signals.TableConfig[uuid.UUID, testUUIDEntry]{
+			cfg := signals.DefaultTableConfig[uuid.UUID, *testUUIDEntry]().Override(
+				signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 					Changes: uuidTable.Changes,
 				},
 			)
@@ -117,8 +133,8 @@ var _ = Describe("Table", func() {
 		})
 
 		It("Should fail without a function that reads the key of a set", func() {
-			cfg := signals.DefaultTableConfig[uuid.UUID, testUUIDEntry]().Override(
-				signals.TableConfig[uuid.UUID, testUUIDEntry]{
+			cfg := signals.DefaultTableConfig[uuid.UUID, *testUUIDEntry]().Override(
+				signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 					Changes:  uuidTable.Changes,
 					Resource: testResource[uuid.UUID],
 				},
@@ -128,7 +144,7 @@ var _ = Describe("Table", func() {
 		})
 
 		It("Should fail without set_disabled", func() {
-			cfg := signals.TableConfig[uuid.UUID, testUUIDEntry]{
+			cfg := signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 				Changes:    uuidTable.Changes,
 				Resource:   testResource[uuid.UUID],
 				DeleteName: "sy_testuuidentry_delete",
@@ -137,8 +153,8 @@ var _ = Describe("Table", func() {
 		})
 
 		It("Should need no set channel name when the set channel is disabled", func() {
-			cfg := signals.DefaultTableConfig[uuid.UUID, testUUIDEntry]().Override(
-				signals.TableConfig[uuid.UUID, testUUIDEntry]{
+			cfg := signals.DefaultTableConfig[uuid.UUID, *testUUIDEntry]().Override(
+				signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 					Changes:     uuidTable.Changes,
 					Resource:    testResource[uuid.UUID],
 					SetDisabled: new(true),
@@ -150,7 +166,7 @@ var _ = Describe("Table", func() {
 
 		DescribeTable("Should keep the stored channel names of each table",
 			func(names []string, set, del string) {
-				Expect(names).To(Equal([]string{set, del}))
+				Expect(names).To(Equal([]string{set, del, set, del}))
 			},
 			Entry(
 				"arc.Arc",
@@ -374,6 +390,12 @@ var _ = Describe("Table", func() {
 				"sy_udp_socket_set",
 				"sy_udp_socket_delete",
 			),
+			Entry(
+				"websocketserver.Server",
+				defaultChannelNames[websocketserverversions.Key, websocketserverversions.Server](),
+				"sy_websocket_server_set",
+				"sy_websocket_server_delete",
+			),
 		)
 	})
 
@@ -391,12 +413,14 @@ var _ = Describe("Table", func() {
 			ctx SpecContext,
 		) {
 			setName, deleteName := nextName(), nextName()
-			Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
-				Changes:    uuidTable.Changes,
-				Resource:   testResource[uuid.UUID],
-				SetName:    setName,
-				DeleteName: deleteName,
-			})).To(Succeed())
+			Expect(
+				sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
+					Changes:    uuidTable.Changes,
+					Resource:   testResource[uuid.UUID],
+					SetName:    setName,
+					DeleteName: deleteName,
+				}),
+			).To(Succeed())
 			StartRun(sigs.Run)
 			set, del := retrieveChannel(ctx, setName), retrieveChannel(ctx, deleteName)
 			Expect(set.DataType).To(Equal(telem.JSONT))
@@ -409,16 +433,55 @@ var _ = Describe("Table", func() {
 					ContainSubstring(`"name":"published"`)),
 			))
 			Expect(uuidTable.NewDelete().
-				Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
+				Where(gorp.MatchKeys[uuid.UUID, *testUUIDEntry](e.Key)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(receiveSamples(deletes)).To(Equal([][]byte{e.Key[:]}))
+		})
+
+		It("Should check a set once by the check that its commit made", func(
+			ctx SpecContext,
+		) {
+			setName := nextName()
+			marker := resource.ID{Type: "marker", Key: "set"}
+			checks := 0
+			Expect(
+				sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
+					Changes:    uuidTable.Changes,
+					Resource:   testResource[uuid.UUID],
+					SetName:    setName,
+					DeleteName: nextName(),
+					SetCheck: func(e *testUUIDEntry) func(func(resource.ID) bool) bool {
+						checks++
+						return func(allowed func(resource.ID) bool) bool {
+							return allowed(marker) && e.Name == "published"
+						}
+					},
+				}),
+			).To(Succeed())
+			StartRun(sigs.Run)
+			set := retrieveChannel(ctx, setName)
+			sets := openStreamer(ctx, set.Key())
+			e := testUUIDEntry{Key: uuid.New(), Name: "published"}
+			Expect(uuidTable.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
+			sample := receiveSamples(sets)[0]
+			record := sigs.Records()[set.Key()]
+			admit := func(id resource.ID) bool { return id == marker }
+			Expect(MustBeOk(record.Check(sample))(admit)).To(BeTrue())
+			Expect(MustBeOk(record.Check(sample))(
+				func(resource.ID) bool { return false },
+			)).To(BeFalse())
+			Expect(checks).To(Equal(1))
+			unpublished := []byte(`{"key":"` + uuid.New().String() + `"}`)
+			check, found := record.Check(unpublished)
+			Expect(found).To(BeFalse())
+			Expect(check).To(BeNil())
 		})
 
 		It("Should write a numeric key as its raw bytes", func(ctx SpecContext) {
 			deleteName := nextName()
 			Expect(sigs.PublishTable(
 				ctx,
-				signals.TableConfig[uint32, testNumericEntry]{
+				signals.TableConfig[uint32, *testNumericEntry]{
 					Changes:     numTable.Changes,
 					Resource:    testResource[uint32],
 					DeleteName:  deleteName,
@@ -432,7 +495,7 @@ var _ = Describe("Table", func() {
 			e := testNumericEntry{Key: 42, Value: "numeric"}
 			Expect(numTable.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
 			Expect(numTable.NewDelete().
-				Where(gorp.MatchKeys[uint32, testNumericEntry](42)).
+				Where(gorp.MatchKeys[uint32, *testNumericEntry](42)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(receiveSamples(deletes)).
 				To(Equal([][]byte{binary.LittleEndian.AppendUint32(nil, 42)}))
@@ -442,7 +505,7 @@ var _ = Describe("Table", func() {
 			deleteName := nextName()
 			Expect(sigs.PublishTable(
 				ctx,
-				signals.TableConfig[string, testStringEntry]{
+				signals.TableConfig[string, *testStringEntry]{
 					Changes:     stringTable.Changes,
 					Resource:    testResource[string],
 					DeleteName:  deleteName,
@@ -456,22 +519,26 @@ var _ = Describe("Table", func() {
 			e := testStringEntry{Key: "entry-key", Value: 1}
 			Expect(stringTable.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
 			Expect(stringTable.NewDelete().
-				Where(gorp.MatchKeys[string, testStringEntry]("entry-key")).
+				Where(gorp.MatchKeys[string, *testStringEntry]("entry-key")).
 				Exec(ctx, db)).To(Succeed())
 			Expect(receiveSamples(deletes)).To(Equal([][]byte{[]byte("entry-key")}))
 		})
 
 		It("Should encode sets with MarshalSet", func(ctx SpecContext) {
 			setName := nextName()
-			Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
-				Changes:    uuidTable.Changes,
-				Resource:   testResource[uuid.UUID],
-				SetName:    setName,
-				DeleteName: nextName(),
-				MarshalSet: func(e testUUIDEntry) ([]byte, error) {
-					return telem.MarshalVariableSample([]byte(`"` + e.Name + `"`)), nil
-				},
-			})).To(Succeed())
+			Expect(
+				sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
+					Changes:    uuidTable.Changes,
+					Resource:   testResource[uuid.UUID],
+					SetName:    setName,
+					DeleteName: nextName(),
+					MarshalSet: func(e *testUUIDEntry) ([]byte, error) {
+						return telem.MarshalVariableSample(
+							[]byte(`"` + e.Name + `"`),
+						), nil
+					},
+				}),
+			).To(Succeed())
 			StartRun(sigs.Run)
 			sets := openStreamer(ctx, retrieveChannel(ctx, setName).Key())
 			e := testUUIDEntry{Key: uuid.New(), Name: "custom"}
@@ -483,13 +550,15 @@ var _ = Describe("Table", func() {
 			ctx SpecContext,
 		) {
 			setName := nextName()
-			Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
-				Changes:     uuidTable.Changes,
-				Resource:    testResource[uuid.UUID],
-				SetName:     setName,
-				DeleteName:  nextName(),
-				SetDisabled: new(true),
-			})).To(Succeed())
+			Expect(
+				sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
+					Changes:     uuidTable.Changes,
+					Resource:    testResource[uuid.UUID],
+					SetName:     setName,
+					DeleteName:  nextName(),
+					SetDisabled: new(true),
+				}),
+			).To(Succeed())
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchNames(setName)).
 				Exists(ctx, db)).To(BeFalse())

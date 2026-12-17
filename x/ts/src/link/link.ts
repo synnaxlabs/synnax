@@ -13,9 +13,9 @@ const urlRegex = new RegExp(
     "localhost|" + // localhost
     "(\\d{1,3}\\.){3}\\d{1,3})" + // or IP address
     "(\\:\\d+)?" + // port (optional)
-    "(\\/[-a-zA-Z0-9@:%._\\+~#=]*)*" + // path (optional)
-    "(\\?[;&a-zA-Z0-9%_.,~+=-]*)?" + // query string (optional)
-    "(#[-a-zA-Z0-9_]*)?$", // fragment identifier (optional)
+    "(\\/[-a-zA-Z0-9._~%!$&'()*+,;=:@]*)*" + // path (optional)
+    "(\\?[-a-zA-Z0-9._~%!$&'()*+,;=:@/?]*)?" + // query string (optional)
+    "(#[-a-zA-Z0-9._~%!$&'()*+,;=:@/?]*)?$", // fragment identifier (optional)
 );
 
 export const is = (string: string): boolean => urlRegex.test(string);

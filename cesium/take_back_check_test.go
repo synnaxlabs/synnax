@@ -76,6 +76,8 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db, stop = nil, nil }) })
 	// open opens db on fs with opts. stopped matches the errors of Run and Close, which
 	// succeed when it is empty.
 	open := func(
@@ -95,7 +97,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		if len(stopped) > 0 {
 			closed = SatisfyAll(stopped...)
 		}
-		DeferCleanup(func() { Expect(d.Close()).To(closed) })
+		DeferCleanup(func(ctx SpecContext) { Expect(d.Close(ctx)).To(closed) })
 		db, stop = d, StartRun(d.Run, stopped...)
 	}
 	create := func(ctx context.Context, dt telem.DataType) {
@@ -158,13 +160,13 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				}))
 				MustSucceed2(w.Write(ctx, frame(10), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Sync()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
 				MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 				Expect(values(ctx)).To(Equal([]int64{10, 20, 21}))
 				Expect(got()).To(BeEmpty())
 				failing.Store(true)
-				Expect(w.Sync()).To(MatchError(errTakeBackSync))
+				Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
 				Expect(values(ctx)).To(Equal([]int64{10}))
 				// Each change holds every sample that it takes back: those at 20 s and
 				// 21 s.
@@ -178,7 +180,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				Eventually(got).Should(SatisfyAll(taken(idx), taken(data)))
 				// A failed file is never synced again, and the close reports it.
 				failing.Store(false)
-				Expect(w.Close()).To(MatchError(errTakeBackSync))
+				Expect(w.Close(ctx)).To(MatchError(errTakeBackSync))
 			},
 			Entry("when the sync of a segment fails", ".seg"),
 			Entry("when the sync of the log fails", ".log",
@@ -229,7 +231,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		// scan reads data from the first sample of the full segment, per samples at a
 		// time, and returns the number of samples and the index of the first that is
 		// not the sample of its index, or -1.
-		scan := func() (int, int) {
+		scan := func(ctx context.Context) (int, int) {
 			GinkgoHelper()
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:        stamp(0).Range(telem.TimeStampMax),
@@ -237,7 +239,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				AutoChunkSize: per,
 			}))
 			n, wrong := 0, -1
-			for ok := iter.SeekFirst(); ok; ok = iter.Next(cesium.AutoSpan) {
+			for ok := iter.SeekFirst(ctx); ok; ok = iter.Next(ctx, cesium.AutoSpan) {
 				for _, s := range iter.Value().Get(data).Series {
 					for b := range s.Samples() {
 						if wrong < 0 && (len(b) != big ||
@@ -260,7 +262,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			Expect(read(ctx, stamp(0).Range(stamp(10)))).To(Equal(values(0, 10)))
 			Expect(read(ctx, stamp(sealed-5).Range(stamp(sealed+5)))).
 				To(Equal(values(sealed-5, sealed)))
-			n, wrong := scan()
+			n, wrong := scan(ctx)
 			Expect(wrong).To(Equal(-1))
 			Expect(n).To(Equal(sealed))
 		}
@@ -291,7 +293,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				telem.NewSeries(durable),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			stamps := make([]telem.TimeStamp, per)
 			// A commit seals the segment of data once its samples pass the cap, and the
 			// next write creates a new segment. sealed is the number of samples of
@@ -313,12 +315,12 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			Expect(read(ctx, stamp(sealed).Range(stamp(sealed+5)))).
 				To(Equal(values(sealed, sealed+5)))
 			failing.Store(true)
-			Expect(w.Sync()).To(MatchError(errTakeBackSync))
+			Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
 			check(ctx, sealed)
 			failing.Store(false)
-			Expect(w.Close()).To(MatchError(errTakeBackSync))
+			Expect(w.Close(ctx)).To(MatchError(errTakeBackSync))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx, fs, capped)
 			check(ctx, sealed)
 		})

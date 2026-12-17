@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -121,29 +122,29 @@ var _ = Describe("Writer in concurrent transactions", func() {
 	svctestutil.ItKeepsConcurrentMoves("schematic", moves)
 })
 
-// moves returns the parts of svc that the shared move specs use.
-func moves() svctestutil.Moves[schematic.Key, schematic.Schematic, schematic.Action, schematic.Writer] {
-	return svctestutil.Moves[schematic.Key, schematic.Schematic, schematic.Action, schematic.Writer]{
+func moves() svctestutil.Moves[schematic.Key, *schematic.Schematic, schematic.Action, schematic.Writer] {
+	return svctestutil.Moves[schematic.Key, *schematic.Schematic, schematic.Action, schematic.Writer]{
 		DB:        db,
 		Groups:    groupSvc,
 		Projects:  projectSvc,
 		Project:   proj.Key,
 		NewWriter: svc.NewWriter,
-		New: func(name string, p project.Key) schematic.Schematic {
-			return schematic.Schematic{Name: name, Project: &p}
+		New: func(name string, p project.Key) *schematic.Schematic {
+			return &schematic.Schematic{Name: name, Project: &p}
 		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			key schematic.Key,
-		) (e schematic.Schematic, err error) {
+		) (e *schematic.Schematic, err error) {
+			e = new(schematic.Schematic)
 			err = svc.NewRetrieve().
 				Where(schematic.MatchKeys(key)).
-				Entry(&e).
+				Entry(e).
 				Exec(ctx, snap)
 			return e, err
 		},
-		Location: func(e schematic.Schematic) (*group.Key, *project.Key) {
+		Location: func(e *schematic.Schematic) (*group.Key, *project.Key) {
 			return e.Group, e.Project
 		},
 		SetGroup:   setGroup,
@@ -159,13 +160,14 @@ func moves() svctestutil.Moves[schematic.Key, schematic.Schematic, schematic.Act
 			snap gorp.Snapshot,
 			keys []schematic.Key,
 			grouped bool,
-		) (es []schematic.Schematic, err error) {
-			err = svc.NewRetrieve().
+		) ([]*schematic.Schematic, error) {
+			var es []schematic.Schematic
+			err := svc.NewRetrieve().
 				Where(schematic.MatchKeys(keys...)).
 				Where(schematic.MatchHasGroup(grouped)).
 				Entries(&es).
 				Exec(ctx, snap)
-			return es, err
+			return lo.ToSlicePtr(es), err
 		},
 		OnAction:    svc.OnAction,
 		MoveGroups:  svc.MoveGroups,

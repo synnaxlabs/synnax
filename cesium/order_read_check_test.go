@@ -31,6 +31,8 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 		idx, num, str  cesium.ChannelKey
 		keys, readKeys []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	// value is the string of sample n, whose length changes with n.
 	value := func(n int) string { return strings.Repeat("x", n%7) + strconv.Itoa(n) }
 	BeforeEach(func(ctx SpecContext) {
@@ -72,7 +74,7 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// samples returns the numbers and the strings of a frame of num and str.
 	samples := func(fr cesium.Frame) ([]int64, []string) {
@@ -90,12 +92,12 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 	}
 	// readAll reads the numbers and the strings of iter from its first sample to its
 	// last.
-	readAll := func(iter *cesium.Iterator) ([]int64, []string) {
+	readAll := func(ctx context.Context, iter *cesium.Iterator) ([]int64, []string) {
 		var (
 			nums []int64
 			strs []string
 		)
-		for ok := iter.SeekFirst(); ok; ok = iter.Next(cesium.AutoSpan) {
+		for ok := iter.SeekFirst(ctx); ok; ok = iter.Next(ctx, cesium.AutoSpan) {
 			ns, ss := samples(iter.Value())
 			nums, strs = append(nums, ns...), append(strs, ss...)
 		}
@@ -147,7 +149,7 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 							Channels:      readKeys,
 							AutoChunkSize: 3,
 						}))
-						check(readAll(iter))
+						check(readAll(ctx, iter))
 						Expect(iter.Close()).To(Succeed())
 					} else {
 						check(samples(MustSucceed(db.Read(

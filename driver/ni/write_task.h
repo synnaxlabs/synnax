@@ -184,6 +184,31 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         return group_by_key(locations);
     }
 
+    /// @brief returns a field error on out when the DAQmx task does not hold expected
+    /// channels. A write gives DAQmx one value for each output, and DAQmx reads one
+    /// value for each of its channels, so the two counts must match.
+    [[nodiscard]] static x::errors::Error check_channel_count(
+        const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+        TaskHandle task_handle,
+        const channel::Output &out,
+        const std::size_t expected
+    ) {
+        auto count = static_cast<uInt32>(expected);
+        if (const auto err = dmx->GetTaskAttributeUInt32(
+                task_handle,
+                DAQmx_Task_NumChans,
+                &count
+            ))
+            return err;
+        if (count == expected) return x::errors::NIL;
+        return channel::field_err(
+            out.path,
+            "the device " + out.dev_loc +
+                " names more than one physical channel. Give the device an NI-MAX "
+                "alias with no comma, colon, or slash"
+        );
+    }
+
     /// @brief applies the outputs at positions to the DAQmx task, and the sample clock
     /// of a clocked task, then verifies the task. A value that DAQmx rejects comes
     /// back as a field error.
@@ -198,6 +223,13 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         for (const auto i: positions) {
             if (const auto err = outs[i]->apply(dmx, task_handle)) return err;
             applied.push_back(outs[i]);
+            if (const auto err = check_channel_count(
+                    dmx,
+                    task_handle,
+                    *outs[i],
+                    applied.size()
+                ))
+                return err;
         }
         if (this->clocked())
             if (const auto err = channel::at_task(
@@ -304,7 +336,8 @@ private:
     bool pending = false;
     /// @brief whether the loop thread should exit once it writes the pending values.
     bool stopping = false;
-    /// @brief an error of the loop thread that the next write() returns.
+    /// @brief the error of the last write of the loop thread, until write() or flush()
+    /// returns it. A later write that succeeds clears it.
     x::errors::Error held_err = x::errors::NIL;
     /// @brief whether the loop thread missed a tick since the sink started.
     bool late = false;
@@ -337,6 +370,14 @@ private:
         return x::errors::NIL;
     }
 
+    /// @brief implements common::Sink to write the pending values of a clocked sink
+    /// and wait for the tick that applies them.
+    x::errors::Error flush() override {
+        this->stop_loop();
+        std::lock_guard lock(this->mu);
+        return std::exchange(this->held_err, x::errors::NIL);
+    }
+
     /// @brief implements common::Sink to stop the hardware and release it. A clocked
     /// sink first writes the pending values and waits for the tick that applies them.
     x::errors::Error stop() override {
@@ -358,8 +399,9 @@ private:
         this->loop.join();
     }
 
-    /// @brief implements common::Sink to show an error of the loop thread until the
-    /// next write() returns it, then a missed tick until the task restarts.
+    /// @brief implements common::Sink to show the error of the last write of the loop
+    /// thread until write() or flush() returns it, then a missed tick until the task
+    /// restarts.
     [[nodiscard]] common::Warning held_warning() override {
         std::lock_guard lock(this->mu);
         if (this->held_err)
@@ -448,6 +490,7 @@ private:
             x::telem::SECOND
         );
         std::size_t late_ticks = 0;
+        bool failed = false;
         // DAQmx flags a write and its wait as late when a tick passed with no write,
         // and still applies the values. So only a write right after the last tick
         // shows that the loop missed one.
@@ -487,10 +530,12 @@ private:
                 }
                 this->warning_changed();
             }
-            if (!err) continue;
+            if (!err && !failed) continue;
+            failed = static_cast<bool>(err);
             {
                 std::lock_guard lock(this->mu);
-                this->roll_back_locked();
+                if (err) this->roll_back_locked();
+                // A write that succeeds after a failed one clears its error.
                 this->held_err = translate_error(err);
             }
             this->warning_changed();

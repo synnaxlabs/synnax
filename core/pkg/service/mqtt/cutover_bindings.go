@@ -36,7 +36,6 @@ type bindings struct {
 	edge   []broker.EdgeCommand
 }
 
-// retrieveAll returns every stored entry of type E.
 func retrieveAll[E gorp.Entry[uuid.UUID]](
 	ctx context.Context,
 	tx gorp.Tx,
@@ -60,7 +59,7 @@ func (s *Service) taskBindings(
 		}
 		return out[k]
 	}
-	reads, err := retrieveAll[ReadConfig](ctx, tx)
+	reads, err := retrieveAll[*ReadConfig](ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -71,27 +70,27 @@ func (s *Service) taskBindings(
 	for _, cfg := range reads {
 		if cfg.Device != nil {
 			b := of(*cfg.Device)
-			b.reads = append(b.reads, configReads(cfg, pointers)...)
+			b.reads = append(b.reads, configReads(*cfg, pointers)...)
 		}
 	}
-	writes, err := retrieveAll[WriteConfig](ctx, tx)
+	writes, err := retrieveAll[*WriteConfig](ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	for _, cfg := range writes {
 		if cfg.Device != nil {
 			b := of(*cfg.Device)
-			b.writes = append(b.writes, configWrites(cfg)...)
+			b.writes = append(b.writes, configWrites(*cfg)...)
 		}
 	}
-	edges, err := retrieveAll[EdgeConfig](ctx, tx)
+	edges, err := retrieveAll[*EdgeConfig](ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	for _, cfg := range edges {
 		if cfg.Device != nil {
 			b := of(*cfg.Device)
-			b.edge = append(b.edge, configEdgeCommands(cfg)...)
+			b.edge = append(b.edge, configEdgeCommands(*cfg)...)
 		}
 	}
 	return out, nil
@@ -196,7 +195,7 @@ func configEdgeCommands(cfg EdgeConfig) []broker.EdgeCommand {
 func (s *Service) pointers(
 	ctx context.Context,
 	tx gorp.Tx,
-	cfgs []ReadConfig,
+	cfgs []*ReadConfig,
 ) (map[fieldOf]string, error) {
 	keys := make(set.Set[icd.Key])
 	for _, cfg := range cfgs {
@@ -289,8 +288,9 @@ func readChannel(r broker.Read) channel.Key {
 		return r.Channel
 	case broker.SparkplugRead:
 		return r.Channel
+	default:
+		panic(errors.Newf("mqtt: unknown read variant %T", r))
 	}
-	return 0
 }
 
 func writeChannel(w broker.Write) channel.Key {
@@ -299,8 +299,9 @@ func writeChannel(w broker.Write) channel.Key {
 		return w.Channel
 	case broker.SparkplugWrite:
 		return w.Channel
+	default:
+		panic(errors.Newf("mqtt: unknown write variant %T", w))
 	}
-	return 0
 }
 
 // readID identifies a read by what it reads, apart from its channel and index.
@@ -325,8 +326,9 @@ func withIndex(r broker.Read, index channel.Key) (broker.Read, readID) {
 			device:   v.Device,
 			tg:       v.Tag,
 		}
+	default:
+		panic(errors.Newf("mqtt: unknown read variant %T", v))
 	}
-	return r, readID{}
 }
 
 func (m *move) keepReads(
@@ -380,8 +382,9 @@ func idOfWrite(w broker.Write) writeID {
 			device:   v.Device,
 			tg:       v.Tag,
 		}
+	default:
+		panic(errors.Newf("mqtt: unknown write variant %T", v))
 	}
-	return writeID{}
 }
 
 func (m *move) keepWrites(

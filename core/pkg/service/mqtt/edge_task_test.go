@@ -78,7 +78,7 @@ var _ = Describe("Edge task", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
 		dev = createBroker(ctx, rackKey, broker.port)
 		factory = newFactory(64)
@@ -263,6 +263,55 @@ var _ = Describe("Edge task", func() {
 		},
 		SpecTimeout(30*time.Second),
 	)
+
+	It("Should stop its session when the context of Factory.Run ends",
+		func(ctx SpecContext) {
+			f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+			stopRun := StartRun(f.Run)
+			factory = f
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
+			connected := broker.clientCount()
+			stopRun()
+			Eventually(broker.clientCount).Should(Equal(connected - 1))
+		},
+	)
+
+	It("Should connect a task that starts before Factory.Run once Run starts",
+		func(ctx SpecContext) {
+			f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+			t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+				dev,
+				edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+			))
+			configured := configure(ctx, f, t)
+			started := make(chan error, 1)
+			go func() {
+				started <- configured.Exec(ctx, task.Command{Type: "start", Key: "start"})
+			}()
+			Consistently(started, 200*time.Millisecond).ShouldNot(Receive())
+			Expect(host.births()).To(BeEmpty())
+			StartRun(f.Run)
+			Eventually(started).Should(Receive(BeNil()))
+			Eventually(host.births).Should(HaveLen(1))
+		},
+	)
+
+	It("Should fail to start after Factory.Run returns", func(ctx SpecContext) {
+		f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+		StartRun(f.Run)()
+		t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+			dev,
+			edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+		))
+		configured := configure(ctx, f, t)
+		Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
+			To(Succeed())
+		stat := taskStatus(ctx, t)
+		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(stat.Message).To(Equal("Failed to start task"))
+		Expect(stat.Description).To(ContainSubstring("the MQTT factory has stopped"))
+	})
 
 	Describe("Birth", func() {
 		It("Should publish an NBIRTH on start that declares every tag",
@@ -574,7 +623,7 @@ var _ = Describe("Edge task", func() {
 		It("Should write each command that arrives within one step of the clock",
 			func(ctx SpecContext) {
 				stamp := telem.Now()
-				factory = MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+				factory = runFactory(mqtt.FactoryConfig{
 					Brokers:     mqttSvc.Brokers,
 					Secret:      secretSvc,
 					Certificate: certSvc,
@@ -584,7 +633,7 @@ var _ = Describe("Edge task", func() {
 					Status:      statusSvc,
 					ICD:         icdSvc,
 					Now:         func() telem.TimeStamp { return stamp },
-				}))
+				})
 				_, cmdData := createIndexed(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
@@ -624,12 +673,7 @@ var _ = Describe("Edge task", func() {
 
 		It("Should fail to start when the broker refuses its commands",
 			func(ctx SpecContext) {
-				port := broker.port
-				broker.stop()
-				broker = startBrokerWith(brokerOptions{
-					port:    port,
-					refused: []string{"spBv1.0/plant/NCMD/line1"},
-				})
+				broker.refuseTopics("spBv1.0/plant/NCMD/line1")
 				t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
 					dev,
 					edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
@@ -656,12 +700,8 @@ var _ = Describe("Edge task", func() {
 					dev,
 					edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
 				))
-				port := broker.port
-				broker.stop()
-				broker = startBrokerWith(brokerOptions{
-					port:    port,
-					refused: []string{"spBv1.0/plant/NCMD/line1"},
-				})
+				broker.refuseTopics("spBv1.0/plant/NCMD/line1")
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -858,9 +898,6 @@ var _ = Describe("Edge task", func() {
 			func(ctx SpecContext) {
 				_, data := createIndexed(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))
-				// Each attempt waits twice as long as the one before it. The attempts
-				// of the test interval come 0.2, 0.6, and 1.4 s after the drop. With
-				// the default of 1 s, only one attempt comes in the first 2 s.
 				broker.refusing.Store(true)
 				broker.dropClients()
 				Eventually(broker.refused.Load, 2*time.Second).
@@ -875,7 +912,7 @@ var _ = Describe("Edge task", func() {
 					ctx,
 					edgeConfig(dev, edgeTag("temp", ch, "double")),
 				)
-				Expect(configured.Stop()).To(Succeed())
+				Expect(configured.Stop(ctx)).To(Succeed())
 				Eventually(host.deaths).Should(HaveLen(1))
 				death := host.deaths()[0]
 				Expect(death.topic).To(Equal("spBv1.0/plant/NDEATH/line1"))
@@ -926,8 +963,7 @@ var _ = Describe("Edge task", func() {
 		It("Should start while the broker is down and be born once it is up",
 			func(ctx SpecContext) {
 				ch := createVirtual(ctx, telem.Float64T)
-				port := broker.port
-				broker.stop()
+				broker.refusing.Store(true)
 				t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
 					dev, edgeTag("temp", ch, "double"),
 				))
@@ -935,8 +971,7 @@ var _ = Describe("Edge task", func() {
 				Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 					To(Succeed())
 				Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
-				broker = startBroker(port)
-				host = startHost(broker)
+				broker.refusing.Store(false)
 				Eventually(host.births, 10*time.Second).Should(HaveLen(1))
 				Expect(host.births()[0].bdSeq()).To(Equal(uint64(0)))
 				expectStatus(ctx, t, status.VariantSuccess, "")
@@ -945,8 +980,7 @@ var _ = Describe("Edge task", func() {
 
 		It("Should warn while the broker is down at start", func(ctx SpecContext) {
 			ch := createVirtual(ctx, telem.Float64T)
-			port := broker.port
-			broker.stop()
+			broker.refusing.Store(true)
 			t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
 				dev, edgeTag("temp", ch, "double"),
 			))
@@ -954,8 +988,7 @@ var _ = Describe("Edge task", func() {
 			Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 				To(Succeed())
 			expectStatus(ctx, t, status.VariantWarning, "broker is not connected")
-			broker = startBroker(port)
-			host = startHost(broker)
+			broker.refusing.Store(false)
 			Eventually(host.births, 10*time.Second).Should(HaveLen(1))
 			expectStatus(ctx, t, status.VariantSuccess, "")
 		})
@@ -964,7 +997,7 @@ var _ = Describe("Edge task", func() {
 			func(ctx SpecContext) {
 				ch := createVirtual(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
-				moved := startBroker(0)
+				moved := startBroker()
 				movedHost := startHost(moved)
 				movePort(ctx, dev, moved.port)
 				Eventually(host.deaths).Should(HaveLen(1))
@@ -972,6 +1005,34 @@ var _ = Describe("Edge task", func() {
 				Eventually(movedHost.births, 10*time.Second).Should(HaveLen(1))
 				Expect(movedHost.births()[0].bdSeq()).To(Equal(uint64(1)))
 				Eventually(broker.clientCount).Should(BeZero())
+			},
+		)
+
+		It("Should start when an edit of the broker lands while its session starts",
+			func(ctx SpecContext) {
+				stall := &subscribeStall{}
+				factory = stall.factory()
+				moved := startBroker()
+				movedHost := startHost(moved)
+				t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+					dev,
+					edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+				))
+				configured := configure(ctx, factory, t)
+				started := make(chan error, 1)
+				go func() {
+					defer GinkgoRecover()
+					started <- configured.Exec(
+						ctx, task.Command{Type: "start", Key: "start"},
+					)
+				}()
+				Eventually(stall.stalled.Load).Should(BeTrue())
+				movePort(ctx, dev, moved.port)
+				Eventually(started, 10*time.Second).Should(Receive(Succeed()))
+				stat := taskStatus(ctx, t)
+				Expect(stat.Variant).ToNot(Equal(status.VariantError), stat.Description)
+				Expect(stat.Details.Running).To(BeTrue())
+				Eventually(movedHost.births, 10*time.Second).Should(HaveLen(1))
 			},
 		)
 
@@ -1030,7 +1091,7 @@ var _ = Describe("Edge task", func() {
 
 		It("Should start with the settings of an edit after its configure",
 			func(ctx SpecContext) {
-				moved := startBroker(0)
+				moved := startBroker()
 				movedHost := startHost(moved)
 				t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
 					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),

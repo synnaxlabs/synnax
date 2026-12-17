@@ -11,6 +11,8 @@ package pagerduty
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,7 +31,7 @@ const AlertTaskType = "pagerduty_alert"
 // validateConfig checks the deploy-time constraints on a task config: a routing key
 // and at least one enabled alert.
 func validateConfig(c TaskConfig) error {
-	v := validate.New("pagerduty.task_config")
+	v := validate.New()
 	v.Ternary("routing_key", c.RoutingKey == nil, "the task has no routing key")
 	var hasEnabled bool
 	for _, a := range c.Alerts {
@@ -98,7 +100,7 @@ func resolveRoutingKey(
 		return "", err
 	}
 	value := string(values[key])
-	v := validate.New("pagerduty.task_config")
+	v := validate.New()
 	v.Ternary("routing_key", len(value) != 32, "must be exactly 32 characters")
 	if err = v.Error(); err != nil {
 		return "", err
@@ -127,13 +129,13 @@ func (t *alertTask) open(ctx context.Context) (func(context.Context) error, erro
 	)
 	disconnect := t.factoryCfg.Status.Observe().OnChange(func(
 		_ context.Context,
-		r gorp.TxReader[status.Key, status.Status[any]],
+		r gorp.TxReader[status.Key, *status.Status[any]],
 	) {
 		var changed []status.Status[any]
 		for ch := range r {
 			if _, ok := t.alertsByStatus[ch.Key]; ok &&
 				ch.Kind != gorp.ChangeDelete {
-				changed = append(changed, ch.Value)
+				changed = append(changed, *ch.Value)
 			}
 		}
 		if len(changed) == 0 {
@@ -178,6 +180,11 @@ func (t *alertTask) sendStatusEvent(
 	case status.VariantSuccess:
 		t.sendEvent(ctx, t.buildResolveEvent(s.Key), routingKey)
 	case status.VariantLoading, status.VariantDisabled:
+	default:
+		t.factoryCfg.L.Warn(
+			"status has an unknown variant",
+			zap.String("variant", string(s.Variant)),
+		)
 	}
 }
 
@@ -185,14 +192,21 @@ func (t *alertTask) buildTriggerEvent(
 	s status.Status[any],
 	alertCfg Alert,
 ) Event {
-	summary := s.Message
-	if s.Description != "" {
-		summary += ": " + s.Description
-	}
 	// PagerDuty requires a source, which an unnamed status lacks.
 	source := s.Name
 	if source == "" {
 		source = s.Key
+	}
+	// PagerDuty also requires a summary, which a status with no text lacks.
+	summary := strings.Join(
+		slices.DeleteFunc(
+			[]string{s.Message, s.Description},
+			func(part string) bool { return part == "" },
+		),
+		": ",
+	)
+	if summary == "" {
+		summary = source
 	}
 	return Event{
 		Action:   "trigger",
@@ -227,8 +241,10 @@ func mapSeverity(variant status.Variant, errorsCritical bool) string {
 	case status.VariantInfo:
 		return "info"
 	case status.VariantSuccess, status.VariantLoading, status.VariantDisabled:
+		fallthrough
+	default:
+		panic("no PagerDuty severity for variant " + string(variant))
 	}
-	panic("no PagerDuty severity for variant " + string(variant))
 }
 
 // sendEvent sends event with routingKey. A failed send sets an error status on the

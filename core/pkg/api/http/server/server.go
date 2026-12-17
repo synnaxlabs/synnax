@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.http.server")
+	v := validate.New()
 	v.NotNil("server", c.Server)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -82,6 +82,45 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Servers, func(e server.Server, _ int) resource.ID {
+		return server.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the HTTP servers of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, server.Key] {
+	return bind.Replay[CreateResponse, server.Key]{
+		Index: s.cfg.Server.Idempotency(),
+		Keys: func(res CreateResponse) []server.Key {
+			return lo.Map(
+				res.Servers,
+				func(e server.Server, _ int) server.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[server.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Server.NewRetrieve().
+				Where(server.MatchKeys(rec.Keys...)).
+				Entries(&res.Servers).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Servers {
+				res.Servers[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given servers.
 func (s *Service) Create(
 	ctx context.Context,
@@ -98,9 +137,7 @@ func (s *Service) Create(
 	return CreateResponse(req), nil
 }
 
-// DispatchRequest carries an action sequence to apply to one server. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one server.
 type DispatchRequest = actions.DispatchRequest[server.Key, server.Action]
 
 // DispatchResponse carries the actions the Core added to a dispatch: a set of each

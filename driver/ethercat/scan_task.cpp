@@ -391,16 +391,14 @@ common::ScannerConfig Scanner::config() const {
     };
 }
 
-std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &scan_ctx) {
+x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
     std::set<std::string> failures;
     std::vector<std::pair<std::string, std::string>> blocked;
     // A scan that ends early finds no filter to report.
-    const auto fail = [this](const x::errors::Error &err)
-        -> std::pair<std::vector<synnax::device::Device>, x::errors::Error> {
+    const auto fail = [this](const x::errors::Error &err) -> x::errors::Error {
         std::lock_guard lock(this->mu);
         this->filtered.clear();
-        return {{}, err};
+        return err;
     };
     const auto rack = this->task.rack;
     const auto &client = this->ctx->client->ethercat;
@@ -623,11 +621,11 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         }
         this->filtered = std::move(filtered);
     }
-    if (failures.empty()) return {{}, x::errors::NIL};
+    if (failures.empty()) return x::errors::NIL;
     std::string desc;
     for (const auto &failure: failures)
         desc += (desc.empty() ? "" : " ") + errors::sentence(failure);
-    return {{}, x::errors::Error(common::PARTIAL_SCAN_ERROR, desc)};
+    return x::errors::Error(common::PARTIAL_SCAN_ERROR, desc);
 }
 
 Scanner::Found Scanner::found_slaves(

@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -159,11 +160,13 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Read{
+				Key:      "test_1",
 				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Index:    channel.Key(3),
-				Channel:  channel.Key(4),
+				Index:    channel.Key(4),
+				Channel:  channel.Key(5),
 			}),
 			Entry("zero values", v0.Read{
+				Key:      "",
 				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: v0.BaseLocation{Address: 0}}},
 				Index:    channel.Key(0),
 				Channel:  channel.Key(0),
@@ -250,17 +253,20 @@ var _ = Describe("Codec", func() {
 				},
 				Reads: []v0.Read{
 					{
+						Key:      "test_19",
 						Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-						Index:    channel.Key(21),
-						Channel:  channel.Key(22),
+						Index:    channel.Key(22),
+						Channel:  channel.Key(23),
 					},
 				},
 				Writes: []v0.Write{
 					{
+						Key:      "test_24",
 						Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-						Channel:  channel.Key(25),
+						Channel:  channel.Key(27),
 					},
 				},
+				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 			}),
 			Entry("zero values", v0.Server{
 				Key:  uuid.Nil(),
@@ -288,6 +294,7 @@ var _ = Describe("Codec", func() {
 				},
 				Reads:  []v0.Read{},
 				Writes: []v0.Write{},
+				Group:  nil,
 			}),
 			Entry("empty collections", v0.Server{
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -315,10 +322,12 @@ var _ = Describe("Codec", func() {
 				},
 				Reads:  []v0.Read{},
 				Writes: []v0.Write{},
+				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
 			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Server]()).To(Equal("modbus_server"))
+			Expect(types.Name[*v0.Server]()).To(Equal("modbus_server"))
 		})
 	})
 	Describe("Value", func() {
@@ -349,10 +358,12 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Write{
+				Key:      "test_1",
 				Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Channel:  channel.Key(3),
+				Channel:  channel.Key(4),
 			}),
 			Entry("zero values", v0.Write{
+				Key:      "",
 				Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: v0.BaseLocation{Address: 0}}},
 				Channel:  channel.Key(0),
 			}),
@@ -484,9 +495,10 @@ func BenchmarkEncodeDecodeNumber(b *testing.B) {
 
 func BenchmarkEncodeDecodeRead(b *testing.B) {
 	seed := v0.Read{
+		Key:      "test_1",
 		Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-		Index:    channel.Key(3),
-		Channel:  channel.Key(4),
+		Index:    channel.Key(4),
+		Channel:  channel.Key(5),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -568,17 +580,20 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 		},
 		Reads: []v0.Read{
 			{
+				Key:      "test_19",
 				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Index:    channel.Key(21),
-				Channel:  channel.Key(22),
+				Index:    channel.Key(22),
+				Channel:  channel.Key(23),
 			},
 		},
 		Writes: []v0.Write{
 			{
+				Key:      "test_24",
 				Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Channel:  channel.Key(25),
+				Channel:  channel.Key(27),
 			},
 		},
+		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -614,8 +629,9 @@ func BenchmarkEncodeDecodeValue(b *testing.B) {
 
 func BenchmarkEncodeDecodeWrite(b *testing.B) {
 	seed := v0.Write{
+		Key:      "test_1",
 		Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-		Channel:  channel.Key(3),
+		Channel:  channel.Key(4),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -906,9 +922,10 @@ func FuzzDecodeNumber(f *testing.F) {
 func FuzzDecodeRead(f *testing.F) {
 	{
 		seed := v0.Read{
+			Key:      "test_1",
 			Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-			Index:    channel.Key(3),
-			Channel:  channel.Key(4),
+			Index:    channel.Key(4),
+			Channel:  channel.Key(5),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -918,6 +935,7 @@ func FuzzDecodeRead(f *testing.F) {
 	}
 	{
 		seed := v0.Read{
+			Key:      "",
 			Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: v0.BaseLocation{Address: 0}}},
 			Index:    channel.Key(0),
 			Channel:  channel.Key(0),
@@ -1069,17 +1087,20 @@ func FuzzDecodeServer(f *testing.F) {
 			},
 			Reads: []v0.Read{
 				{
+					Key:      "test_19",
 					Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-					Index:    channel.Key(21),
-					Channel:  channel.Key(22),
+					Index:    channel.Key(22),
+					Channel:  channel.Key(23),
 				},
 			},
 			Writes: []v0.Write{
 				{
+					Key:      "test_24",
 					Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-					Channel:  channel.Key(25),
+					Channel:  channel.Key(27),
 				},
 			},
+			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1114,6 +1135,7 @@ func FuzzDecodeServer(f *testing.F) {
 			},
 			Reads:  []v0.Read{},
 			Writes: []v0.Write{},
+			Group:  nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1148,6 +1170,7 @@ func FuzzDecodeServer(f *testing.F) {
 			},
 			Reads:  []v0.Read{},
 			Writes: []v0.Write{},
+			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1227,8 +1250,9 @@ func FuzzDecodeValue(f *testing.F) {
 func FuzzDecodeWrite(f *testing.F) {
 	{
 		seed := v0.Write{
+			Key:      "test_1",
 			Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-			Channel:  channel.Key(3),
+			Channel:  channel.Key(4),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1238,6 +1262,7 @@ func FuzzDecodeWrite(f *testing.F) {
 	}
 	{
 		seed := v0.Write{
+			Key:      "",
 			Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: v0.BaseLocation{Address: 0}}},
 			Channel:  channel.Key(0),
 		}

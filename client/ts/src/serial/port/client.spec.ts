@@ -10,11 +10,18 @@
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { serial } from "@/serial";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  describeNameOrder,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -203,39 +210,9 @@ describe("Serial port", async () => {
     });
   });
 
-  describe("order", () => {
-    const createNamed = async (
-      r: number,
-      names: string[],
-    ): Promise<serial.port.Port[]> =>
-      await client.serial.ports.create(
-        names.map((name): serial.port.New => ({ ...createNew(name), rack: r })),
-      );
-
-    it("should retrieve ports by name, ignoring case", async () => {
-      const r = await client.racks.create({ name: "serial-order" });
-      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
-      const ports = await client.serial.ports.retrieve({
-        rack: r.key,
-        order: { field: "name" },
-      });
-      expect(ports.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
-    });
-
-    it("should place a created port in a watched list by name", async () => {
-      const r = await client.racks.create({ name: "serial-order-watch" });
-      await createNamed(r.key, ["alpha", "Gamma"]);
-      const list = client.serial.ports.watch({
-        rack: r.key,
-        order: { field: "name", descending: true },
-      });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await createNamed(r.key, ["Beta"]);
-      await expect
-        .poll(() => list.getCached()?.records.map(({ name }) => name))
-        .toEqual(["Gamma", "Beta", "alpha"]);
-    });
+  describeNameOrder(client, client.serial.ports, {
+    prefix: "serial",
+    createNew: (rack, name): serial.port.New => ({ ...createNew(name), rack }),
   });
 
   describe("dispatch", () => {
@@ -353,9 +330,7 @@ describe("Serial port", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["serial_port" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.serial.ports.dispatch(
         s.key,
         serial.port.set({ path: ["name"], value: `${token} renamed` }),
@@ -364,6 +339,29 @@ describe("Serial port", async () => {
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${token} renamed`);
+    });
+  });
+
+  describe("group", () => {
+    it("should move a port into a group of its rack and back out", async () => {
+      const rackID = { type: "rack" as const, key: String(rack.key) };
+      const g = await client.groups.create({ name: "Pumps", parent: rackID });
+      const { key } = await create();
+      const id = serial.port.resourceID(key);
+      await client.batch.send(
+        client.groups.moveRequests([id], group.resourceID(g.key)),
+      );
+      expect((await client.serial.ports.retrieve({ key })).group).toEqual(g.key);
+      const grouped = await client.serial.ports.retrieve({
+        where: { groups: [g.key] },
+      });
+      expect(grouped.map((r) => r.key)).toEqual([key]);
+      const loose = await client.serial.ports.retrieve({
+        where: { rack: { eq: rack.key }, grouped: false },
+      });
+      expect(loose.map((r) => r.key)).not.toContain(key);
+      await client.batch.send(client.groups.moveRequests([id], rackID));
+      expect((await client.serial.ports.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

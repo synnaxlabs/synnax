@@ -8,67 +8,223 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
-import { SYMBOL as ANGLED } from "@/schematic/node/valves/Angled";
-import { SYMBOL as ANGLED_RELIEF } from "@/schematic/node/valves/AngledRelief";
-import { SYMBOL as ANGLED_SPRING_LOADED_RELIEF } from "@/schematic/node/valves/AngledSpringLoadedRelief";
-import { SYMBOL as BALL } from "@/schematic/node/valves/Ball";
-import { SYMBOL as BREATHER } from "@/schematic/node/valves/Breather";
-import { SYMBOL as BUTTERFLY_ONE } from "@/schematic/node/valves/ButterflyOne";
-import { SYMBOL as BUTTERFLY_TWO } from "@/schematic/node/valves/ButterflyTwo";
-import { SYMBOL as CHECK } from "@/schematic/node/valves/Check";
-import { SYMBOL as CHECK_WITH_ARROW } from "@/schematic/node/valves/CheckWithArrow";
-import { SYMBOL as ELECTRIC_REGULATOR } from "@/schematic/node/valves/ElectricRegulator";
-import { SYMBOL as ELECTRIC_REGULATOR_MOTORIZED } from "@/schematic/node/valves/ElectricRegulatorMotorized";
-import { SYMBOL as FOUR_WAY } from "@/schematic/node/valves/FourWay";
-import { SYMBOL as GATE } from "@/schematic/node/valves/Gate";
-import { SYMBOL as ISO_CHECK } from "@/schematic/node/valves/IsoCheck";
-import { SYMBOL as MANUAL } from "@/schematic/node/valves/Manual";
-import { SYMBOL as NEEDLE } from "@/schematic/node/valves/Needle";
-import { SYMBOL as REGULATOR } from "@/schematic/node/valves/Regulator";
-import { SYMBOL as REGULATOR_MANUAL } from "@/schematic/node/valves/RegulatorManual";
-import { SYMBOL as RELIEF } from "@/schematic/node/valves/Relief";
+import type { Custom } from "@/schematic/node/common/custom";
 import {
-  NORMALLY_OPEN_SYMBOL,
-  SYMBOL as SOLENOID,
-} from "@/schematic/node/valves/Solenoid";
-import { SYMBOL as SPRING_LOADED_RELIEF } from "@/schematic/node/valves/SpringLoadedRelief";
-import { SYMBOL as THREE_WAY } from "@/schematic/node/valves/ThreeWay";
-import { SYMBOL as THREE_WAY_BALL } from "@/schematic/node/valves/ThreeWayBall";
-import { SYMBOL as VALVE } from "@/schematic/node/valves/Valve";
+  type ActuatorKind,
+  type BodyKind,
+  sized,
+  type Valve,
+} from "@/schematic/node/valves/drawing";
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
-export const BUILTINS = {
-  angled_relief_valve: ANGLED_RELIEF,
-  angled_spring_loaded_relief_valve: ANGLED_SPRING_LOADED_RELIEF,
-  angled_valve: ANGLED,
-  ball_valve: BALL,
-  breather_valve: BREATHER,
-  butterfly_valve_one: BUTTERFLY_ONE,
-  butterfly_valve_two: BUTTERFLY_TWO,
-  check_valve: CHECK,
-  check_valve_with_arrow: CHECK_WITH_ARROW,
-  electric_regulator: ELECTRIC_REGULATOR,
-  electric_regulator_motorized: ELECTRIC_REGULATOR_MOTORIZED,
-  four_way_valve: FOUR_WAY,
-  gate_valve: GATE,
-  iso_check_valve: ISO_CHECK,
-  manual_valve: MANUAL,
-  needle_valve: NEEDLE,
-  normally_open_solenoid_valve: NORMALLY_OPEN_SYMBOL,
-  regulator: REGULATOR,
-  regulator_manual: REGULATOR_MANUAL,
-  relief_valve: RELIEF,
-  solenoid_valve: SOLENOID,
-  spring_loaded_relief_valve: SPRING_LOADED_RELIEF,
-  three_way_ball_valve: THREE_WAY_BALL,
-  three_way_valve: THREE_WAY,
-  valve: VALVE,
-} as const satisfies Record<string, schematic.symbol.Spec>;
+/** GRID_BODIES are the bodies that take every actuator, with the name each shows. */
+export const GRID_BODIES = {
+  gate: "Gate",
+  ball: "Ball",
+  globe: "Globe",
+  butterfly: "Butterfly",
+  plug: "Plug",
+  diaphragm: "Diaphragm",
+  needle: "Needle",
+  angle: "Angled",
+  three: "Three way",
+  threeBall: "Three way ball",
+} as const satisfies Partial<Record<BodyKind, string>>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
-export const NAMES = {
+/** GRID_ACTUATORS are the actuators every grid body takes, with the name each shows. */
+export const GRID_ACTUATORS = {
+  none: "None",
+  solenoid: "Solenoid",
+  pneumatic: "Pneumatic",
+  piston: "Piston",
+  positioner: "Positioner",
+  motor: "Motor",
+  proportional: "Proportional",
+  cryogenic: "Cryogenic",
+  manual: "Hand wheel",
+} as const satisfies Partial<Record<ActuatorKind, string>>;
+
+type GridBody = keyof typeof GRID_BODIES;
+type GridActuator = keyof typeof GRID_ACTUATORS;
+
+/** Pair is the body and the actuator of a valve of the grid. */
+export interface Pair {
+  body: GridBody;
+  actuator: GridActuator;
+}
+
+const BASES: Record<GridBody, string> = {
+  gate: "gate_valve",
+  ball: "ball_valve",
+  globe: "globe_valve",
+  butterfly: "butterfly_valve",
+  plug: "plug_valve",
+  diaphragm: "diaphragm_valve",
+  needle: "needle_valve",
+  angle: "angled_valve",
+  three: "three_way_valve",
+  threeBall: "three_way_ball_valve",
+};
+
+/** NAMED are the pairs that kept the name of the valve they draw for. */
+const NAMED: Partial<Record<`${GridBody}.${GridActuator}`, string>> = {
+  "gate.solenoid": "solenoid_valve",
+  "gate.manual": "manual_valve",
+  "butterfly.none": "butterfly_valve_one",
+};
+
+const nameOf = (body: GridBody, actuator: GridActuator): string =>
+  NAMED[`${body}.${actuator}`] ??
+  (actuator === "none" ? BASES[body] : `${BASES[body]}_${actuator}`);
+
+// GRID_PAIRS holds the pair that each name of the grid draws.
+const GRID_PAIRS: ReadonlyMap<string, Pair> = new Map(
+  record
+    .keys(GRID_BODIES)
+    .flatMap((body) =>
+      record
+        .keys(GRID_ACTUATORS)
+        .map((actuator): [string, Pair] => [
+          nameOf(body, actuator),
+          { body, actuator },
+        ]),
+    ),
+);
+
+const GRID_VALVES: Record<string, Valve> = Object.fromEntries(
+  [...GRID_PAIRS].map(([name, pair]) => [name, { ...pair, family: "valve" }]),
+);
+
+const GRID_NAMES: Record<string, Names> = Object.fromEntries(
+  [...GRID_PAIRS].map(([key, { body, actuator }]) => {
+    const name =
+      actuator === "none"
+        ? GRID_BODIES[body]
+        : `${GRID_BODIES[body]}, ${GRID_ACTUATORS[actuator].toLowerCase()}`;
+    return [key, { name, label: `${GRID_BODIES[body]} valve` }];
+  }),
+);
+
+/**
+ * ALIASES maps each old name that draws the same valve as another built-in to that
+ * built-in. A node that stores an alias still draws, and the symbols toolbar offers
+ * only the built-in it stands for.
+ */
+export const ALIASES: Record<string, string> = {
+  valve: "gate_valve",
+  butterfly_valve_two: "butterfly_valve_one",
+  check_valve_with_arrow: "check_valve",
+  spring_loaded_relief_valve: "relief_valve",
+  angled_spring_loaded_relief_valve: "angled_relief_valve",
+};
+
+const PAIRS: ReadonlyMap<string, Pair> = new Map([
+  ...GRID_PAIRS,
+  ...Object.entries(ALIASES).flatMap(([alias, name]): [string, Pair][] => {
+    const pair = GRID_PAIRS.get(name);
+    return pair == null ? [] : [[alias, pair]];
+  }),
+]);
+
+/** @returns the body and the actuator of the built-in with the name, or undefined when
+ * it draws no valve of the grid. */
+export const pairOf = (name: string): Pair | undefined => PAIRS.get(name);
+
+/**
+ * @returns the name of the built-in that the valve with the name changes to when a
+ * person picks a part of the change. The name stays when it draws no valve of the grid,
+ * or when the change keeps its pair.
+ */
+export const pick = (name: string, change: Partial<Pair>): string => {
+  const pair = PAIRS.get(name);
+  if (pair == null) return name;
+  const { body, actuator } = { ...pair, ...change };
+  return body === pair.body && actuator === pair.actuator
+    ? name
+    : nameOf(body, actuator);
+};
+
+/**
+ * VALVES are the valves that are not a plain pair of the grid: the self-acting valves,
+ * the controllers, and the names that draw a pair of the grid but keep their own
+ * states or handle keys.
+ */
+const VALVES: Record<string, Valve> = {
+  ...GRID_VALVES,
+  valve: { body: "gate", actuator: "none", family: "valve" },
+  normally_open_solenoid_valve: {
+    body: "gate",
+    actuator: "solenoid",
+    family: "normallyOpenValve",
+  },
+  butterfly_valve_two: { body: "butterfly", actuator: "none", family: "valve" },
+  four_way_valve: { body: "four", actuator: "none", family: "valve" },
+  check_valve: { body: "check", actuator: "none" },
+  check_valve_with_arrow: { body: "check", actuator: "none" },
+  relief_valve: { body: "gate", actuator: "spring", family: "valve" },
+  spring_loaded_relief_valve: { body: "gate", actuator: "spring", family: "valve" },
+  angled_relief_valve: { body: "angle", actuator: "spring", family: "valve" },
+  angled_spring_loaded_relief_valve: {
+    body: "angle",
+    actuator: "spring",
+    family: "valve",
+  },
+  breather_valve: { body: "breather", actuator: "none", family: "valve" },
+  regulator: { body: "gate", actuator: "regulator" },
+  back_pressure_regulator: {
+    body: "gate",
+    actuator: "backPressure",
+  },
+  regulator_manual: {
+    body: "gate",
+    actuator: "manualRegulator",
+    keys: { top: "1", in: "2", out: "3" },
+  },
+  electric_regulator: { body: "gate", actuator: "electronic" },
+  electric_regulator_motorized: {
+    body: "gate",
+    actuator: "electronic",
+    keys: { in: "6", out: "7", left: "1", top: "4", right: "5" },
+    extra: { "2": "topLeft", "3": "topRight" },
+  },
+  mass_flow_controller: { body: "mfc", actuator: "head" },
+};
+
+/** SIZED maps the name of each valve that draws for the width of its pipe to how it
+ * draws. */
+export const SIZED: Record<string, Custom.Sized> = record.map(VALVES, (v) => sized(v));
+
+/** BUILTINS maps the name of each built-in symbol to its spec, drawn for a pipe of the
+ * default width. */
+export const BUILTINS: Record<string, schematic.symbol.Spec> = {
+  ...record.map(SIZED, (s) => s.draw()),
+};
+
+// PORTS holds the key and side of each pipe port of each grid body. A pipe holds its
+// port by key, so bodies with the same ports swap without moving a pipe.
+const PORTS: Record<GridBody, string> = record.map(GRID_BODIES, (_, body) =>
+  BUILTINS[nameOf(body, "none")].handles
+    .map(({ key, orientation }) => `${key}:${orientation}`)
+    .join(" "),
+);
+
+/**
+ * @returns the bodies that every valve with one of the pairs can take without moving a
+ * pipe: those whose ports sit where the ports of each valve's body sit. The list is
+ * empty when the valves' bodies put their ports in different places.
+ */
+export const bodiesFor = (pairs: Pair[]): GridBody[] => {
+  const ports = new Set(pairs.map(({ body }) => PORTS[body]));
+  if (ports.size !== 1) return [];
+  const [shared] = ports;
+  return record.keys(GRID_BODIES).filter((body) => PORTS[body] === shared);
+};
+
+/** NAMES maps the name of each built-in valve symbol to its names. */
+export const NAMES: Record<string, Names> = {
+  ...GRID_NAMES,
   angled_relief_valve: { name: "Angled relief", label: "Angled relief valve" },
   angled_spring_loaded_relief_valve: {
     name: "Angled spring loaded relief",
@@ -94,7 +250,6 @@ export const NAMES = {
   },
   four_way_valve: { name: "Four way", label: "Four way valve" },
   gate_valve: { name: "Gate", label: "Gate valve" },
-  iso_check_valve: { name: "ISO check", label: "ISO check valve" },
   manual_valve: { name: "Manual", label: "Manual valve" },
   needle_valve: { name: "Needle", label: "Needle valve" },
   normally_open_solenoid_valve: {
@@ -112,4 +267,6 @@ export const NAMES = {
   three_way_ball_valve: { name: "Three-way ball", label: "Three-way ball valve" },
   three_way_valve: { name: "Three way", label: "Three way" },
   valve: { name: "Generic", label: "Valve" },
-} as const satisfies Record<keyof typeof BUILTINS, Names>;
+  back_pressure_regulator: { name: "Back pressure", label: "Back pressure regulator" },
+  mass_flow_controller: { name: "Mass flow controller", label: "Mass flow controller" },
+};

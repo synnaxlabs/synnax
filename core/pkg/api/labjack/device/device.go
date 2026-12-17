@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.labjack.device")
+	v := validate.New()
 	v.NotNil("device", c.Device)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -84,6 +84,45 @@ type (
 		Devices []device.Device `json:"devices"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Devices, func(e device.Device, _ int) resource.ID {
+		return device.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the LabJack devices of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, device.Key] {
+	return bind.Replay[CreateResponse, device.Key]{
+		Index: s.cfg.Device.Idempotency(),
+		Keys: func(res CreateResponse) []device.Key {
+			return lo.Map(
+				res.Devices,
+				func(e device.Device, _ int) device.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[device.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Device.NewRetrieve().
+				Where(device.MatchKeys(rec.Keys...)).
+				Entries(&res.Devices).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Devices {
+				res.Devices[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create stores the given devices.
 func (s *Service) Create(
@@ -148,9 +187,7 @@ func withoutStatus(d device.Device) device.Device {
 	return d
 }
 
-// DispatchRequest carries an action sequence to apply to one device. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one device.
 type DispatchRequest = actions.DispatchRequest[device.Key, device.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

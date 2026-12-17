@@ -65,10 +65,6 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
 
     def set_internal(self, task: sy.Task) -> None: ...
 
-    def update_device_properties(
-        self, device_client: sy.device.Client
-    ) -> sy.Device | None: ...
-
     def write_bindings(self, client: UnaryClient) -> None: ...
 
 
@@ -869,9 +865,7 @@ class TaskCase[TaskT: Task](TestCase):
     """Base class for driver task lifecycle tests.
 
     Provides setup/cleanup, channel key extraction, and generic assertions.
-    Subclasses must set task_name, and device_name unless they override
-    retrieve_device. They implement create, or create_task when the task reads no
-    device.
+    Subclasses set task_name and implement create_task.
     """
 
     task_name: str
@@ -883,31 +877,9 @@ class TaskCase[TaskT: Task](TestCase):
     COMMAND_TIMEOUT: sy.TimeSpan = 5 * sy.TimeSpan.SECOND
     """How long a start or stop waits for the Driver to acknowledge it."""
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> TaskT:
-        """Create the protocol-specific task on device. A subclass overrides this or
-        create_task."""
-        raise NotImplementedError
-
+    @abstractmethod
     def create_task(self) -> TaskT:
-        """Create the task that the test runs, through create with the device that
-        retrieve_device returns."""
-        return self.create(
-            device=self.retrieve_device(),
-            task_name=self.task_name,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-        )
-
-    def retrieve_device(self) -> sy.Device:
-        """Return the device that the task reads from or writes to."""
-        return self.client.devices.retrieve(name=self.device_name)
+        """Create the task that the test runs."""
 
     def setup(self) -> None:
         """Create and configure task."""
@@ -930,7 +902,7 @@ class TaskCase[TaskT: Task](TestCase):
                 self.log(f"Task '{self.task_name}' already deleted")
             with self._try_to("delete task channels"):
                 self.release_channels()
-                delete_channels(self.client, self._channel_keys(self.tsk))
+                delete_channels(self.client, self._keys_to_delete(self.tsk))
         super().teardown()
 
     def release_channels(self) -> None:
@@ -939,6 +911,10 @@ class TaskCase[TaskT: Task](TestCase):
     @abstractmethod
     def _channel_keys(self, task: TaskT) -> list[int]:
         """Extract channel keys from task config."""
+
+    def _keys_to_delete(self, task: TaskT) -> list[int]:
+        """Return the channels that teardown deletes with the task."""
+        return self._channel_keys(task)
 
     def test_task_exists(self) -> None:
         """Verify the task exists and has the expected channels."""
@@ -984,21 +960,6 @@ class TaskCase[TaskT: Task](TestCase):
         except sy.NotFoundError:
             return
         raise AssertionError(f"Task {task_key} still exists after deletion")
-
-    def assert_device_exists(self, *, device_key: str) -> sy.Device:
-        """Assert that a device exists in Synnax."""
-        try:
-            return self.client.devices.retrieve(key=device_key)
-        except sy.NotFoundError as e:
-            raise AssertionError(f"Device {device_key} does not exist") from e
-
-    def assert_device_deleted(self, *, device_key: str) -> None:
-        """Assert that a device has been deleted from Synnax."""
-        try:
-            device = self.client.devices.retrieve(key=device_key)
-        except sy.NotFoundError:
-            return
-        raise AssertionError(f"Device '{device.name}' still exists after deletion")
 
 
 class ReadTaskCase[ReadTaskT: ReadTask](TaskCase[ReadTaskT]):
@@ -1161,6 +1122,9 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
 
     command_values: list[list[float]] | None = None
     state_values: list[list[float]] | None = None
+
+    def _keys_to_delete(self, task: TaskT) -> list[int]:
+        return [*self._channel_keys(task), *self._state_keys(task)]
 
     def run(self) -> None:
         """Execute the standard write task lifecycle test."""

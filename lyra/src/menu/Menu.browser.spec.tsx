@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { page, server, userEvent } from "vitest/browser";
 
 import { Menu } from "@/menu";
+import { ChooseMenu, Labels, MoveSub } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
@@ -49,28 +50,6 @@ const FocusMenu = (): ReactElement => {
   );
 };
 
-const ChooseMenu = ({
-  onChoose,
-}: {
-  onChoose: (focused: Element | null) => void;
-}): ReactElement => {
-  const ctx = Menu.useContextMenu();
-  return (
-    <Menu.ContextMenu
-      menu={() => (
-        <Menu.Menu>
-          <Menu.Item itemKey="edit" onClick={() => onChoose(document.activeElement)}>
-            Edit
-          </Menu.Item>
-        </Menu.Menu>
-      )}
-      {...ctx}
-    >
-      <button onContextMenu={ctx.open}>Opener</button>
-    </Menu.ContextMenu>
-  );
-};
-
 interface SubChooseMenuProps {
   onChoose: (focused: Element | null) => void;
   onCreate: (name: string) => void;
@@ -83,44 +62,15 @@ const SubChooseMenu = ({ onChoose, onCreate }: SubChooseMenuProps): ReactElement
     <Menu.ContextMenu
       menu={() => (
         <Menu.Menu>
-          <Menu.Sub itemKey="move" textValue="Move">
-            <Menu.SubTrigger>Move</Menu.SubTrigger>
-            <Menu.Dialog aria-label="Move">
-              <Menu.Menu>
-                <Menu.Item
-                  itemKey="up"
-                  onClick={() => onChoose(document.activeElement)}
-                >
-                  Up
-                </Menu.Item>
-              </Menu.Menu>
-            </Menu.Dialog>
-          </Menu.Sub>
-          <Menu.Sub itemKey="labels" textValue="Labels">
-            <Menu.SubTrigger>Labels</Menu.SubTrigger>
-            <Select.Frame<string, undefined>
-              multiple
-              data={["alpha"]}
-              value={value}
-              onChange={setValue}
-            >
-              <Select.Dialog surface="menu" aria-label="Labels">
-                <Select.Body<string>
-                  resourceName="label"
-                  onSearch={() => {}}
-                  footer={
-                    <Select.CreateItem resourceName="label" modal onCreate={onCreate} />
-                  }
-                >
-                  {({ key, ...p }) => (
-                    <Select.Item key={key} {...p}>
-                      {key}
-                    </Select.Item>
-                  )}
-                </Select.Body>
-              </Select.Dialog>
-            </Select.Frame>
-          </Menu.Sub>
+          <MoveSub onChoose={onChoose} />
+          <Labels
+            data={["alpha"]}
+            value={value}
+            onChange={setValue}
+            footer={
+              <Select.CreateItem resourceName="label" modal onCreate={onCreate} />
+            }
+          />
         </Menu.Menu>
       )}
       {...ctx}
@@ -239,25 +189,7 @@ const SearchMenu = (): ReactElement => {
         <Menu.Menu>
           <Menu.Item itemKey="report">Leak report</Menu.Item>
           <Menu.Divider />
-          <Menu.Sub itemKey="labels" textValue="Labels">
-            <Menu.SubTrigger>Labels</Menu.SubTrigger>
-            <Select.Frame<string, undefined>
-              multiple
-              value={[]}
-              onChange={() => {}}
-              data={["Leak check"]}
-            >
-              <Select.Dialog surface="menu" filtered aria-label="Labels">
-                <Select.Body<string> resourceName="label" onSearch={() => {}}>
-                  {({ key, ...p }) => (
-                    <Select.Item<string> key={key} {...p}>
-                      {p.itemKey}
-                    </Select.Item>
-                  )}
-                </Select.Body>
-              </Select.Dialog>
-            </Select.Frame>
-          </Menu.Sub>
+          <Labels data={["Leak check"]} filtered />
           <Menu.Divider />
           <Menu.Item itemKey="rename">Rename</Menu.Item>
         </Menu.Menu>

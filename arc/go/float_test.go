@@ -142,19 +142,13 @@ var _ = Describe("NaN and infinity", func() {
 	})
 
 	It("Should store constants in an f32 series", func(ctx SpecContext) {
-		h := newRuntimeHarness(ctx, `
+		h := newFlowHarness(ctx, `
 		import math
 		func check() {v f32} bool {
 			data series f32 := [math.inf, -math.inf, math.nan]
 			return data[0] > v and data[1] < v and math.is_nan(data[2])
 		}
-		x -> check() -> out`, channelSymbols(map[string]channelDef{
-			"x":   {types.F32(), 100},
-			"out": {types.Bool(), 200},
-		}),
-			channels.Digest{Key: 100, DataType: telem.Float32T},
-			channels.Digest{Key: 200, DataType: telem.BooleanT},
-		)
+		x -> check() -> out`, telem.Float32T, telem.BooleanT)
 		defer h.Close(ctx)
 		h.Ingest(100, telem.NewSeriesV[float32](1))
 		h.Tick(ctx, telem.Millisecond)
@@ -280,19 +274,13 @@ var _ = Describe("NaN and infinity", func() {
 
 	DescribeTable("Should mix constants and literals in a series",
 		func(ctx SpecContext, dt types.Type, body string, last int, expected float64) {
-			h := newRuntimeHarness(ctx, `
+			h := newFlowHarness(ctx, `
 			import math
 			func check() {v f64} f64 {
 				data series `+dt.String()+` := `+body+`
 				return f64(data[`+strconv.Itoa(last)+`])
 			}
-			x -> check() -> out`, channelSymbols(map[string]channelDef{
-				"x":   {types.F64(), 100},
-				"out": {types.F64(), 200},
-			}),
-				channels.Digest{Key: 100, DataType: telem.Float64T},
-				channels.Digest{Key: 200, DataType: telem.Float64T},
-			)
+			x -> check() -> out`, telem.Float64T, telem.Float64T)
 			defer h.Close(ctx)
 			h.Ingest(100, telem.NewSeriesV(1.0))
 			h.Tick(ctx, telem.Millisecond)
@@ -309,9 +297,9 @@ var _ = Describe("NaN and infinity", func() {
 	)
 
 	It("Should resolve a constant that only feeds a transition", func(ctx SpecContext) {
-		h := newRuntimeHarness(ctx, `
+		h := newFlowHarness(ctx, `
 		import math
-		sequence main {
+		sequence main() {
 			stage a {
 				x -> math.inf => b
 			}
@@ -319,19 +307,14 @@ var _ = Describe("NaN and infinity", func() {
 				1 -> out
 			}
 		}
-		true => main`, channelSymbols(map[string]channelDef{
-			"x":   {types.F64(), 100},
-			"out": {types.U8(), 200},
-		}),
-			channels.Digest{Key: 100, DataType: telem.Float64T},
-			channels.Digest{Key: 200, DataType: telem.Uint8T},
-		)
+		true => main()`, telem.Float64T, telem.Uint8T)
 		defer h.Close(ctx)
 		for range 5 {
 			h.Step(ctx, 100, telem.NewSeriesV(1.5))
 		}
 		out, _ := h.Flush()
-		Expect(out.Get(200).Series).ToNot(BeEmpty())
+		Expect(out.Get(200).Series).To(HaveLen(1))
+		Expect(out.Get(200).Series[0].Unmarshal[uint8]()).To(Equal([]uint8{1}))
 	})
 
 	It(
@@ -345,14 +328,14 @@ var _ = Describe("NaN and infinity", func() {
 			}))
 			prog := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: `
 		import math
-		sequence main {
+		sequence main() {
 			stage a {
 				x -> math.inf => b
 			}
 			stage b {
 			}
 		}
-		x => main`}, root))
+		x => main()`}, root))
 			var constants []types.Type
 			for _, n := range prog.Nodes {
 				if n.Type == "constant" {
@@ -406,18 +389,12 @@ var _ = Describe("NaN and infinity", func() {
 
 	DescribeTable("Should keep a compared constant at the other operand's width",
 		func(ctx SpecContext, expr string) {
-			h := newRuntimeHarness(ctx, `
+			h := newFlowHarness(ctx, `
 			import math
 			func check() {v f32} f64 {
 				return f64(`+expr+`)
 			}
-			x -> check() -> out`, channelSymbols(map[string]channelDef{
-				"x":   {types.F32(), 100},
-				"out": {types.F64(), 200},
-			}),
-				channels.Digest{Key: 100, DataType: telem.Float32T},
-				channels.Digest{Key: 200, DataType: telem.Float64T},
-			)
+			x -> check() -> out`, telem.Float32T, telem.Float64T)
 			defer h.Close(ctx)
 			h.Ingest(100, telem.NewSeriesV[float32](1))
 			h.Tick(ctx, telem.Millisecond)
@@ -480,25 +457,18 @@ var _ = Describe("NaN and infinity", func() {
 
 	DescribeTable("Should run a constant initializer or call input",
 		func(ctx SpecContext, source string, expected float64) {
-			h := newRuntimeHarness(ctx, "import math\n"+source, channelSymbols(
-				map[string]channelDef{
-					"x":   {types.F64(), 100},
-					"out": {types.F64(), 200},
-				},
-			),
-				channels.Digest{Key: 100, DataType: telem.Float64T},
-				channels.Digest{Key: 200, DataType: telem.Float64T},
+			h := newFlowHarness(
+				ctx,
+				"import math\n"+source,
+				telem.Float64T,
+				telem.Float64T,
 			)
 			defer h.Close(ctx)
 			for range 2 {
 				h.Step(ctx, 100, telem.NewSeriesV(1.0))
 			}
 			out, _ := h.Flush()
-			series := out.Get(200)
-			values := make([]float64, 0, series.Len())
-			for _, s := range series.Series {
-				values = append(values, s.Unmarshal[float64]()...)
-			}
+			values := readAll[float64](out, 200)
 			Expect(values).ToNot(BeEmpty())
 			for _, v := range values {
 				if math.IsNaN(expected) {
@@ -517,14 +487,14 @@ var _ = Describe("NaN and infinity", func() {
 		),
 		Entry(
 			"a sequence variable",
-			"sequence main {\n limit := math.nan\n stage a {\n limit -> out\n }\n}\n"+
-				"x => main",
+			"sequence main() {\n limit := math.nan\n stage a {\n limit -> out\n }\n}\n"+
+				"x => main()",
 			math.NaN(),
 		),
 		Entry(
 			"a stateful variable in a stage",
-			"sequence main {\n stage a {\n low f64 $= -math.inf\n low -> out\n }\n}\n"+
-				"x => main",
+			"sequence main() {\n stage a {\n low f64 $= -math.inf\n low -> out\n }\n}\n"+
+				"x => main()",
 			math.Inf(-1),
 		),
 		Entry(
@@ -644,18 +614,12 @@ var _ = Describe("NaN and infinity", func() {
 
 		DescribeTable("Should infer f64 without a declared type",
 			func(ctx SpecContext, expr string, expected float64) {
-				h := newRuntimeHarness(ctx, `
+				h := newFlowHarness(ctx, `
 				func check() {v f64} f64 {
 					r := `+expr+`
 					return r
 				}
-				x -> check() -> out`, channelSymbols(map[string]channelDef{
-					"x":   {types.F64(), 100},
-					"out": {types.F64(), 200},
-				}),
-					channels.Digest{Key: 100, DataType: telem.Float64T},
-					channels.Digest{Key: 200, DataType: telem.Float64T},
-				)
+				x -> check() -> out`, telem.Float64T, telem.Float64T)
 				defer h.Close(ctx)
 				h.Ingest(100, telem.NewSeriesV(1.0))
 				h.Tick(ctx, telem.Millisecond)
@@ -777,23 +741,23 @@ var _ = Describe("NaN and infinity", func() {
 			func f() {v T} T { return limit }
 			x -> f() -> out`},
 			{"a flow variable in a sequence", `
-			sequence main {
+			sequence main() {
 				limit T := V
 				stage a {
 					limit -> out
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a stateful variable in a sequence", `
-			sequence main {
+			sequence main() {
 				limit T $= V
 				stage a {
 					limit -> out
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a reassigned variable in a sequence", `
-			sequence main {
+			sequence main() {
 				limit T := V
 				stage a {
 					limit -> out
@@ -802,9 +766,9 @@ var _ = Describe("NaN and infinity", func() {
 					x -> limit
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a reassigned stateful variable in a sequence", `
-			sequence main {
+			sequence main() {
 				limit T $= V
 				stage a {
 					limit -> out
@@ -813,28 +777,28 @@ var _ = Describe("NaN and infinity", func() {
 					x -> limit
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a top-level variable read by a flow", `
 			limit T := V
 			limit -> out`},
 			{"a stage reassignment", `
-			sequence main {
+			sequence main() {
 				limit T := 0.0
 				stage a {
 					limit = V
 					limit -> out
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a stateful stage reassignment", `
-			sequence main {
+			sequence main() {
 				limit T $= 0.0
 				stage a {
 					limit = V
 					limit -> out
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a reassignment in a function", `
 			func f() {v T} T {
 				limit T := 0.0
@@ -901,7 +865,7 @@ var _ = Describe("NaN and infinity", func() {
 		logged := func(ctx SpecContext, guard string, speed float64) bool {
 			GinkgoHelper()
 			h := newRuntimeHarness(ctx, importFor(guard)+`
-			sequence main {
+			sequence main() {
 				stage wait {
 					`+guard+` => done
 				}
@@ -909,7 +873,7 @@ var _ = Describe("NaN and infinity", func() {
 					"passed" -> log
 				}
 			}
-			start_cmd => main`, channelSymbols(map[string]channelDef{
+			start_cmd => main()`, channelSymbols(map[string]channelDef{
 				"start_cmd": {types.U8(), 100},
 				"x":         {types.F64(), 101},
 				"log":       {types.String(), 102},

@@ -67,7 +67,6 @@ func fieldNames(req *plugin.Request, qname string) []string {
 	return names
 }
 
-// formOf returns the form of the type qname.
 func formOf(req *plugin.Request, qname string) resolution.TypeForm {
 	GinkgoHelper()
 	typ, ok := req.Resolutions.Get(qname)

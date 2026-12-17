@@ -85,6 +85,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.EdgeConfig]()).To(Equal("mqtt_sparkplug_edge_config"))
+			Expect(types.Name[*v3.EdgeConfig]()).To(Equal("mqtt_sparkplug_edge_config"))
 		})
 	})
 	Describe("ReadConfig", func() {
@@ -143,6 +144,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.ReadConfig]()).To(Equal("mqtt_read_config"))
+			Expect(types.Name[*v3.ReadConfig]()).To(Equal("mqtt_read_config"))
 		})
 	})
 	Describe("ReadEntry", func() {
@@ -240,6 +242,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.WriteConfig]()).To(Equal("mqtt_write_config"))
+			Expect(types.Name[*v3.WriteConfig]()).To(Equal("mqtt_write_config"))
 		})
 	})
 	Describe("WriteTarget", func() {

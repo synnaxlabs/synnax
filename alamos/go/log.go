@@ -41,11 +41,9 @@ func (c LoggerConfig) Override(other LoggerConfig) LoggerConfig {
 	return c
 }
 
-// Logger provides logging functionality. It's an enhanced wrapper around a zap.Logger
-// that provides no-lop logging when nil.
+// Logger wraps a zap.Logger. A nil Logger does no logging.
 type Logger struct {
-	config LoggerConfig
-	zap    *zap.Logger
+	zap *zap.Logger
 }
 
 // NewLogger creates a new Logger with the given configuration.
@@ -54,7 +52,7 @@ func NewLogger(configs ...LoggerConfig) (*Logger, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Logger{config: cfg}
+	l := &Logger{}
 	if cfg.ZapLogger != nil {
 		l.zap = cfg.ZapLogger
 	} else {
@@ -75,7 +73,7 @@ func (l *Logger) Zap() *zap.Logger {
 
 func (l *Logger) child(meta InstrumentationMeta) (nl *Logger) {
 	if l != nil {
-		nl = &Logger{zap: l.zap.Named(meta.Key), config: l.config}
+		nl = &Logger{zap: l.zap.Named(meta.Key)}
 	}
 	return nl
 }
@@ -89,7 +87,7 @@ func (l *Logger) Debug(msg string, fields ...zap.Field) {
 
 func (l *Logger) Named(name string) *Logger {
 	if l != nil {
-		return &Logger{zap: l.zap.Named(name), config: l.config}
+		return &Logger{zap: l.zap.Named(name)}
 	}
 	return nil
 }
@@ -139,7 +137,7 @@ func (l *Logger) Fatal(msg string, fields ...zap.Field) {
 	}
 }
 
-// DPanic logs a message with the given fields that  panics in development mode and logs
+// DPanic logs a message with the given fields that panics in development mode and logs
 // to the Error level in production mode.
 func (l *Logger) DPanic(msg string, fields ...zap.Field) {
 	if l != nil {
@@ -149,7 +147,7 @@ func (l *Logger) DPanic(msg string, fields ...zap.Field) {
 
 func (l *Logger) WithOptions(opts ...zap.Option) *Logger {
 	if l != nil {
-		return &Logger{zap: l.zap.WithOptions(opts...), config: l.config}
+		return &Logger{zap: l.zap.WithOptions(opts...)}
 	}
 	return nil
 }
@@ -227,8 +225,7 @@ func (c customCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 		fields[i] = zap.String(field.Key, err.Error())
 	}
 	if toRemove >= 0 {
-		// Clone the slice first to avoid accidentally modifying it if/when zap
-		// uses it to write to an alternate core.
+		// Zap can write the same fields to another core, so delete from a copy.
 		fields = slices.Delete(slices.Clone(fields), toRemove, toRemove+1)
 	}
 	return c.c.Write(entry, fields)

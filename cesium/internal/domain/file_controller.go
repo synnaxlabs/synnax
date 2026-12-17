@@ -51,7 +51,8 @@ type fileController struct {
 		sync.Mutex
 	}
 	// descriptors counts open and opening file handles. A handle must reserve a place
-	// with reserveDescriptor before it opens, so the count never passes MaxDescriptors.
+	// with reserveDescriptor before it opens, so the count never passes MaxDescriptors
+	// for a writer, or one more for a reader.
 	descriptors atomic.Int32
 	writers     struct {
 		open map[uint16]controlledWriter
@@ -170,35 +171,76 @@ func (fc *fileController) acquireWriter(
 	return key, size, w, span.Error(err)
 }
 
-func (fc *fileController) tryAcquireWriter(
+// switchWriter trades w, which the caller holds, for a writer to a file with room. It
+// never waits for a descriptor: when no idle writer has room, the new handle takes the
+// descriptor of w. On an error, the caller holds neither writer.
+func (fc *fileController) switchWriter(
 	ctx context.Context,
-) (uint16, int64, *controlledWriter, bool, error) {
+	w *controlledWriter,
+) (key uint16, size int64, next *controlledWriter, err error) {
+	ctx, span := fc.T.Bench(ctx, "switch_writer")
+	defer span.End()
+	s, err := fc.FS.Stat(fileKeyToName(w.fileKey))
+	if err != nil {
+		return 0, 0, nil, span.Error(errors.Join(err, w.Close()))
+	}
+	if s.Size() < int64(fc.FileSize) {
+		w.Reset()
+		return w.fileKey, s.Size(), w, nil
+	}
+	if key, size, next, err = fc.acquireIdleWriter(); err != nil || next != nil {
+		return key, size, next, span.Error(errors.Join(err, w.Close()))
+	}
+	// GC can take the file once it leaves writers.open, so the handle closes first.
+	fc.writers.Lock()
+	err = w.TrackedWriteCloser.Close()
+	delete(fc.writers.open, w.fileKey)
+	fc.writers.Unlock()
+	if err != nil {
+		fc.freeDescriptor()
+		return 0, 0, nil, span.Error(err)
+	}
+	if next, size, err = fc.newWriter(ctx); err != nil {
+		return 0, 0, nil, span.Error(err)
+	}
+	return next.fileKey, size, next, nil
+}
+
+// acquireIdleWriter acquires an open writer that no caller holds and whose file has
+// room. It returns a nil writer when there is none.
+func (fc *fileController) acquireIdleWriter() (uint16, int64, *controlledWriter, error) {
 	fc.writers.RLock()
+	defer fc.writers.RUnlock()
 	for fileKey, w := range fc.writers.open {
 		s, err := fc.FS.Stat(fileKeyToName(fileKey))
 		if err != nil {
-			fc.writers.RUnlock()
-			return 0, 0, nil, false, err
+			return 0, 0, nil, err
 		}
-		size := s.Size()
-		if size < int64(fc.FileSize) && w.tryAcquire() {
-			fc.writers.RUnlock()
-			return w.fileKey, size, &w, true, nil
+		if s.Size() < int64(fc.FileSize) && w.tryAcquire() {
+			return w.fileKey, s.Size(), &w, nil
 		}
 	}
-	fc.writers.RUnlock()
+	return 0, 0, nil, nil
+}
 
-	if fc.reserveDescriptor() {
+func (fc *fileController) tryAcquireWriter(
+	ctx context.Context,
+) (uint16, int64, *controlledWriter, bool, error) {
+	key, size, w, err := fc.acquireIdleWriter()
+	if err != nil || w != nil {
+		return key, size, w, w != nil, err
+	}
+	if fc.reserveDescriptor(fc.MaxDescriptors) {
 		w, size, err := fc.newWriter(ctx)
 		if err != nil {
 			return 0, size, nil, false, err
 		}
 		return w.fileKey, size, w, true, nil
 	}
-	if err := fc.gcWriters(); err != nil {
+	if err = fc.gcWriters(); err != nil {
 		return 0, 0, nil, false, err
 	}
-	_, err := fc.gcReaders()
+	_, err = fc.gcReaders()
 	return 0, 0, nil, false, err
 }
 
@@ -273,12 +315,12 @@ func (fc *fileController) newWriter(
 			lastFileKey = key
 			continue
 		}
-		w, size, err := fc.openWriterFile(key, os.O_WRONLY|os.O_APPEND)
+		w, size, err := fc.openWriterFile(key, os.O_RDWR|os.O_APPEND)
 		return w, size, span.Error(err)
 	}
 
 	if lastFileKey != 0 {
-		w, size, err := fc.openWriterFile(lastFileKey, os.O_WRONLY|os.O_APPEND)
+		w, size, err := fc.openWriterFile(lastFileKey, os.O_RDWR|os.O_APPEND)
 		return w, size, span.Error(err)
 	}
 
@@ -291,13 +333,15 @@ func (fc *fileController) newWriter(
 	}
 	w, size, err := fc.openWriterFile(
 		uint16(nextCtr),
-		os.O_CREATE|os.O_EXCL|os.O_WRONLY,
+		os.O_CREATE|os.O_EXCL|os.O_RDWR,
 	)
 	return w, size, span.Error(err)
 }
 
 // openWriterFile opens the file and adds its handle to writers.open. The caller must
-// hold the writers lock. The file stays closed and unregistered on an error.
+// hold the writers lock. The file stays closed and unregistered on an error. flag must
+// open the file for reading too, since a writer reads back the bytes past its last
+// commit at a file switch.
 func (fc *fileController) openWriterFile(
 	key uint16,
 	flag int,
@@ -357,7 +401,7 @@ func (fc *fileController) tryAcquireReader(
 	}
 	fc.readers.RUnlock()
 
-	if fc.reserveDescriptor() {
+	if fc.reserveDescriptor(fc.MaxDescriptors + 1) {
 		return fc.newReader(ctx, key)
 	}
 	if collected, err := fc.gcReaders(); collected || err != nil {
@@ -523,12 +567,13 @@ func (fc *fileController) rejuvenate(fileKey uint16) error {
 	return nil
 }
 
-// reserveDescriptor returns true if a place is free for a new file handle. The caller
-// must end the place with freeDescriptor or a hard close of the handle.
-func (fc *fileController) reserveDescriptor() bool {
+// reserveDescriptor returns true if fewer than limit handles are open or opening, and
+// takes a place for a new one. The caller must end the place with freeDescriptor or a
+// hard close of the handle.
+func (fc *fileController) reserveDescriptor(limit int) bool {
 	for {
 		n := fc.descriptors.Load()
-		if int(n) >= fc.MaxDescriptors {
+		if int(n) >= limit {
 			return false
 		}
 		if fc.descriptors.CompareAndSwap(n, n+1) {

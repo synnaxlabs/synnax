@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
+import { type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Input } from "@/input";
+import { preloadMath, settleMath } from "@/testutil";
 
 // The drag button ignores movement inside its threshold, then scales what is left, so a
 // drag to x carries a value of (x - THRESHOLD) at a unit scale.
@@ -48,14 +49,9 @@ const release = (el: HTMLElement, x: number): void => {
   fireEvent.pointerUp(el, pointer(x));
 };
 
-// Loads mathjs and lets every evaluation that started settle.
-const settle = async (): Promise<void> =>
-  await act(async () => {
-    await import("mathjs");
-    await scheduler.nextTask();
-  });
-
 describe("Input.Numeric", () => {
+  preloadMath();
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   });
@@ -358,7 +354,7 @@ describe("Input.Numeric", () => {
     it("should commit an expression on Enter", async () => {
       const onChange = vi.fn();
       enterExpression(render(<Input.Numeric value={5} onChange={onChange} />));
-      await settle();
+      await settleMath();
       expect(onChange).toHaveBeenCalledWith(120);
     });
 
@@ -368,7 +364,7 @@ describe("Input.Numeric", () => {
         render(<Input.Numeric value={5} onChange={onChange} />),
       );
       fireEvent.keyDown(input, { key: "Escape" });
-      await settle();
+      await settleMath();
       expect(onChange).not.toHaveBeenCalled();
     });
 
@@ -381,6 +377,88 @@ describe("Input.Numeric", () => {
       fireEvent.keyDown(input, { key: "Escape" });
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");
+    });
+  });
+
+  describe("expression", () => {
+    const KEYS = ["a", "b", "c"];
+
+    // Types the expression into a row of an Input.Table, then runs the action while
+    // the expression evaluates. Returns the rows after the commit.
+    const commitInTable = async (
+      typedRow: number,
+      act: (c: RenderResult) => void,
+      keyed = false,
+    ): Promise<number[][] | undefined> => {
+      const rows: number[][][] = [];
+      const Rows = (): ReactElement => {
+        const [value, setValue] = useState<[string, number][]>([
+          ["a", 1],
+          ["b", 2],
+          ["c", 3],
+        ]);
+        rows.push(value.map(([, v]) => [v]));
+        return (
+          <Input.Table
+            value={value.map(([, v]) => [v])}
+            onChange={(next) =>
+              setValue(next.map(([v], i) => [value[i]?.[0] ?? KEYS[i], v as number]))
+            }
+            onRemove={(i) => setValue(value.filter((_, j) => j !== i))}
+            rowKey={keyed ? (i) => value[i][0] : undefined}
+          >
+            <Input.TableColumn name="Value" />
+          </Input.Table>
+        );
+      };
+      const c = render(<Rows />);
+      const input = c.getAllByRole("textbox")[typedRow] as HTMLInputElement;
+      input.focus();
+      fireEvent.change(input, { target: { value: "2 * 3" } });
+      fireEvent.blur(input);
+      act(c);
+      await settleMath();
+      return rows.at(-1);
+    };
+
+    const remove = (row: number) => (c: RenderResult) =>
+      fireEvent.click(c.getAllByRole("row")[row + 1].querySelector("button")!);
+
+    it("should keep a row that an add appends while the expression evaluates", async () => {
+      const rows = await commitInTable(0, (c) =>
+        fireEvent.click(c.getByText(/Add row/)),
+      );
+      expect(rows).toEqual([[6], [2], [3], [0]]);
+    });
+
+    it("should commit into the typed row when a keyed row above it is removed", async () => {
+      expect(await commitInTable(1, remove(0), true)).toEqual([[6], [3]]);
+    });
+
+    it("should drop the commit when the typed keyed row is removed", async () => {
+      expect(await commitInTable(1, remove(1), true)).toEqual([[1], [3]]);
+    });
+
+    it("should drop the commit when a remove shifts rows that have no key", async () => {
+      expect(await commitInTable(1, remove(0))).toEqual([[2], [3]]);
+    });
+
+    it("should drop the commit when the typed row with no key is removed", async () => {
+      expect(await commitInTable(2, remove(2))).toEqual([[1], [2]]);
+    });
+
+    it("should commit to the onChange of the render where the edit ended", async () => {
+      const first = vi.fn();
+      const second = vi.fn();
+      const c = render(<Input.Numeric value={1} onChange={first} />);
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      input.focus();
+      fireEvent.change(input, { target: { value: "50 + 50" } });
+      fireEvent.blur(input);
+      c.rerender(<Input.Numeric value={1} onChange={second} />);
+      await settleMath();
+      expect(first).toHaveBeenCalledExactlyOnceWith(100);
+      expect(second).not.toHaveBeenCalled();
     });
   });
 
@@ -413,14 +491,14 @@ describe("Input.Numeric", () => {
       "should commit $typed in $unit as $expected",
       async ({ typed, unit, expected }) => {
         const { onChange } = commit(typed, unit);
-        await settle();
+        await settleMath();
         expect(onChange).toHaveBeenCalledWith(expected);
       },
     );
 
     it("should leave the shared mathjs instance without Ω", async () => {
       commit("2 kΩ", "Ω");
-      await settle();
+      await settleMath();
       const { evaluate } = await import("mathjs");
       expect(() => evaluate("2 kΩ")).toThrow();
     });
@@ -431,7 +509,7 @@ describe("Input.Numeric", () => {
 
     it("should trim float error from an expression without a unit", async () => {
       const { onChange } = commit("3 * 0.1");
-      await settle();
+      await settleMath();
       expect(onChange).toHaveBeenCalledWith(0.3);
     });
 
@@ -440,20 +518,20 @@ describe("Input.Numeric", () => {
       { typed: "123456789012345+1", expected: 123456789012346 },
     ])("should commit the integer $typed exactly", async ({ typed, expected }) => {
       const { onChange } = commit(typed);
-      await settle();
+      await settleMath();
       expect(onChange).toHaveBeenCalledWith(expected);
     });
 
     it("should revert a value in a unit that does not convert", async () => {
       const { onChange, input } = commit("5 ms", "Hz");
-      await settle();
+      await settleMath();
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");
     });
 
     it("should revert a value with a unit when the input has no unit", async () => {
       const { onChange, input } = commit("1 kHz");
-      await settle();
+      await settleMath();
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");
     });
@@ -524,7 +602,7 @@ describe("Input.Numeric", () => {
 
     it("should round an evaluated expression", async () => {
       const onChange = commit("7 / 2", true);
-      await settle();
+      await settleMath();
       expect(onChange).toHaveBeenCalledWith(4);
     });
 

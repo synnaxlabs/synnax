@@ -73,14 +73,14 @@ func on_critical() {value f32} {
 }
 // Dataflow: OX pressure -> classifier -> status handlers
 ox_pt_1 -> classify_pressure(15, 40) -> {
-    safe_out: 1 -> on_safe(),
-    warning_out: 1 -> on_warning(),
-    critical_out: 1 -> on_critical()
+    safe_out: on_safe(),
+    warning_out: on_warning(),
+    critical_out: on_critical()
 }
 
-start_tpc_cmd => main
+start_tpc_cmd => main()
 
-sequence main {
+sequence main() {
     stage precheck {
         1 -> tpc_press_trigger
         1 -> tpc_vent_trigger

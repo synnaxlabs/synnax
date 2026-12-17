@@ -18,6 +18,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
+  array,
   deep,
   type destructor,
   patch,
@@ -34,14 +35,21 @@ import { Synnax } from "@/synnax";
 /** A document that a document form edits, which the user knows by its name. */
 export type Document = query.Data & { name: string };
 
-/** The part of a domain client that a document form reads and edits through. */
-export interface DocumentDomain<Key extends record.Key, Doc extends Document> {
+/**
+ * The part of a domain client that a document form reads and edits through. Action is
+ * the domain's own action, which can hold more than path actions.
+ */
+export interface DocumentDomain<
+  Key extends record.Key,
+  Doc extends Document,
+  Action = patch.Action,
+> {
   watch: (key: Key) => query.Live<Doc>;
   /**
    * Begins a transaction of actions on the cached document, with camelCase keys.
    * @throws {NotCachedError} if the document is not cached.
    */
-  beginTransaction: (key: Key) => actions.Transaction<patch.Action>;
+  beginTransaction: (key: Key) => actions.Transaction<patch.Action | Action>;
 }
 
 /** Names the document that a document form edits. */
@@ -54,6 +62,8 @@ const COALESCE_WINDOW = TimeSpan.milliseconds(200);
 
 /** The value that an edit writes at a path. */
 interface Write {
+  /** The path of the value, naming each list entry by its key. */
+  path: string[];
   /** The action that writes the value, in the document's paths. */
   action: patch.Action;
   value: unknown;
@@ -158,6 +168,35 @@ const locate = (
     node = undefined;
   }
   return { path, node, rest: "" };
+};
+
+/**
+ * Finds the path in the values that a path naming list entries by key reaches. A key
+ * can read as an index, so a path in keys must not reach the values directly.
+ *
+ * @returns null when a list holds no entry with the key.
+ */
+const valuePath = (values: unknown, path: string[]): string | null => {
+  const parts: string[] = [];
+  let node = values;
+  for (const name of path) {
+    if (Array.isArray(node)) {
+      const i = node.findIndex((entry) => isEntry(entry) && entry.key === name);
+      if (i === -1) return null;
+      parts.push(String(i));
+      node = node[i];
+      continue;
+    }
+    parts.push(name);
+    node = deep.resolve(node, name)?.value;
+  }
+  return parts.join(deep.SEPARATOR);
+};
+
+/** @returns the value at a path that names list entries by key, if one is there. */
+const resolveByKey = (values: unknown, path: string[]): deep.Resolved | null => {
+  const at = valuePath(values, path);
+  return at == null ? null : deep.resolve(values, at);
 };
 
 const overlaps = (a: string, b: string): boolean =>
@@ -358,9 +397,10 @@ class DocumentStore<
     if (held.length === 0) return values;
     const next = deep.copy(values);
     for (const edit of held)
-      for (const at of edit.writes.keys()) {
-        if (!deep.canSet(next, at)) continue;
-        const before = deep.resolve(edit.from, at);
+      for (const { path } of edit.writes.values()) {
+        const at = valuePath(next, path);
+        if (at == null || !deep.canSet(next, at)) continue;
+        const before = resolveByKey(edit.from, path);
         if (before == null) deep.remove(next, at);
         else deep.set(next, at, before.value);
       }
@@ -435,7 +475,7 @@ class DocumentStore<
     }
     // The guards read the document without the replaced writes.
     const action = this.setAction(path, value);
-    edit.writes.set(at, { action, value, valid });
+    edit.writes.set(at, { path, action, value, valid });
     edit.tx.add(action);
     clearTimeout(edit.timer);
     const scheduled = edit;
@@ -484,8 +524,9 @@ class DocumentStore<
   private dropReplaced(): void {
     const values = this.get();
     for (const edit of [...this.edits]) {
-      const shown = [...edit.writes].some(
-        ([at, { value, valid }]) => !valid && deep.equal(deep.get(values, at), value),
+      const shown = [...edit.writes.values()].some(
+        ({ path, value, valid }) =>
+          !valid && deep.equal(resolveByKey(values, path)?.value ?? null, value),
       );
       if (shown && !this.removed) continue;
       clearTimeout(edit.timer);
@@ -548,6 +589,7 @@ export interface CreateDocumentFormParams<
   Doc extends Document,
   Schema extends z.ZodType,
   Query extends DocumentQuery<Key>,
+  Action = patch.Action,
 > {
   name: string;
   /**
@@ -556,7 +598,7 @@ export interface CreateDocumentFormParams<
    * action.
    */
   schema: Schema;
-  domain: (client: Client) => DocumentDomain<Key, Doc>;
+  domain: (client: Client) => DocumentDomain<Key, Doc, Action>;
   /** Suspends until the document is cached. */
   useEnsure: (query: DocumentQuery<Key>) => void;
   /**
@@ -571,6 +613,12 @@ export interface CreateDocumentFormParams<
    * The form edits the whole document when omitted.
    */
   pathOf?: (query: Query) => string[];
+  /**
+   * Rewrites the actions of each edit against the cached document before they apply,
+   * as the domain's dispatch does, so an edit in the form and the same edit made
+   * elsewhere change the document alike. The actions it adds take the same undo step.
+   */
+  preprocess?: actions.Preprocess<Doc, patch.Action | Action>;
 }
 
 export interface UseDocumentFormParams<Query> extends Pick<
@@ -613,6 +661,26 @@ export interface UseDocumentForm<Query, Schema extends z.ZodType> {
 
 const WHOLE_DOCUMENT = (): string[] => [];
 
+/** @returns docs, whose transactions run preprocess on the actions of each add. */
+const preprocessed = <Key extends record.Key, Doc extends Document, Action>(
+  docs: DocumentDomain<Key, Doc, Action>,
+  preprocess?: actions.Preprocess<Doc, patch.Action | Action>,
+): DocumentDomain<Key, Doc> => ({
+  watch: (key) => docs.watch(key),
+  beginTransaction: (key) => {
+    const tx = docs.beginTransaction(key);
+    if (preprocess == null) return tx;
+    return {
+      ...tx,
+      add: (added) => {
+        const cached = docs.watch(key).getCached();
+        const list = array.toArray(added);
+        tx.add(query.isLive(cached) ? preprocess(cached, list) : list);
+      },
+    };
+  },
+});
+
 /**
  * @returns the cached name of the document, which can hold a rename not yet saved, or
  * "" once the document left the cache.
@@ -645,6 +713,7 @@ export const createDocumentForm = <
   Doc extends Document,
   Schema extends z.ZodType,
   Query extends DocumentQuery<Key> = DocumentQuery<Key>,
+  Action = patch.Action,
 >({
   name,
   schema,
@@ -652,7 +721,8 @@ export const createDocumentForm = <
   useEnsure,
   toValues,
   pathOf = WHOLE_DOCUMENT,
-}: CreateDocumentFormParams<Key, Doc, Schema, Query>): UseDocumentForm<
+  preprocess,
+}: CreateDocumentFormParams<Key, Doc, Schema, Query, Action>): UseDocumentForm<
   Query,
   Schema
 > => {
@@ -669,7 +739,7 @@ export const createDocumentForm = <
     const create = (): DocumentStore<Key, Doc, Query, z.infer<Schema>> => {
       if (client == null)
         throw new DisconnectedError(`Cannot edit ${name}: no Core connected.`);
-      const docs = domain(client);
+      const docs = preprocessed(domain(client), preprocess);
       return new DocumentStore({
         client,
         query,

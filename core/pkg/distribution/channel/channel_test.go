@@ -107,6 +107,23 @@ var _ = Describe("Keys", func() {
 			Expect(keys.Contains(4)).To(BeFalse())
 		})
 	})
+	Describe("Lookup", func() {
+		DescribeTable("Should report whether the keys contain a key",
+			func(n int) {
+				l := channel.Keys{1, 2, 2, 3}.Lookup(n)
+				Expect(l.Contains(2)).To(BeTrue())
+				Expect(l.Contains(3)).To(BeTrue())
+				Expect(l.Contains(4)).To(BeFalse())
+			},
+			Entry("by a scan for a few calls", 1),
+			Entry("by a hash for many calls", 10_000),
+		)
+		DescribeTable("Should report no key for empty keys",
+			func(n int) { Expect(channel.Keys{}.Lookup(n).Contains(1)).To(BeFalse()) },
+			Entry("for a few calls", 1),
+			Entry("for many calls", 10_000),
+		)
+	})
 	Describe("Unique", func() {
 		It("Should remove duplicate keys from the slice and return the result", func() {
 			keys := channel.Keys{1, 2, 3, 2, 1}
@@ -227,6 +244,25 @@ var _ = Describe("Channel", func() {
 				Expect(
 					channel.ToStorage([]channel.Channel{ch})[0].Virtual,
 				).To(BeFalse())
+			},
+		)
+	})
+	Describe("StampedIndexes", func() {
+		It("Should map each data channel with an index to its index", func() {
+			Expect(channel.StampedIndexes([]cesium.Channel{
+				{Key: 1, IsIndex: true, Index: 1},
+				{Key: 2, Index: 1},
+				{Key: 3, Index: 1},
+				{Key: 4, Index: 5},
+			})).To(Equal(map[cesium.ChannelKey]cesium.ChannelKey{2: 1, 3: 1, 4: 5}))
+		})
+		It(
+			"Should leave out an index channel and a data channel with no index",
+			func() {
+				Expect(channel.StampedIndexes([]cesium.Channel{
+					{Key: 1, IsIndex: true, Index: 1},
+					{Key: 2},
+				})).To(BeEmpty())
 			},
 		)
 	})

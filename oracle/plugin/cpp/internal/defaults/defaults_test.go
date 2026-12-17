@@ -37,6 +37,12 @@ const source = `
 		blue     = "blue"
 	}
 
+	Modes = Mode[]
+
+	Coords float64[3]
+
+	Corners Point[2]
+
 	Point struct {
 		x int32
 		y int32 = 2
@@ -65,6 +71,9 @@ const source = `
 		tags   string[] = ["a", "b"]
 		key    uuid     = create
 		scale  Scale    = none
+		modes  Modes    = [on]
+		coords Coords   = [1, 2, 3]
+		corners Corners = [{ x = 1 }, { x = 3 }]
 	}
 `
 
@@ -115,6 +124,13 @@ var _ = Describe("Renderer", func() {
 			Entry("a struct in declaration order", "point", "{.x = 1, .y = 2}"),
 			Entry("an empty struct", "empty", "{}"),
 			Entry("an array", "tags", `{"a", "b"}`),
+			Entry("an array alias", "modes", "{Mode::On}"),
+			Entry("a distinct fixed-size array", "coords", "{{{1, 2, 3}}}"),
+			Entry(
+				"a distinct fixed-size array of structs",
+				"corners",
+				"{{{{.x = 1}, {.x = 3}}}}",
+			),
 		)
 
 		It("Should construct a union variant in place", func() {

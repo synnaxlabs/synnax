@@ -68,6 +68,8 @@ var (
 	dist       *distribution.Layer
 	// faultyFS holds the Core's time-series data and fails the operations a spec sets.
 	faultyFS *FaultyFS
+	// relayBuffer is how many frames the relay holds for each streamer.
+	relayBuffer int
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -77,12 +79,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	store := &storage.Layer{
 		KV:   kv,
 		Gorp: gorp.Wrap(kv),
-		TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS)))),
+		TS: DeferCloseContext(
+			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
+		),
 	}
 	StartRun(store.Run)
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 	dist = node.Layer
 	db = node.DB
+	relayBuffer = node.Framer.StreamerBufferSize()
 	svc = layer.Start(ctx, node, service.LayerConfig{
 		Storage: store,
 		RootCredentials: auth.Credentials{
@@ -93,7 +98,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	})
 	framerSvc = svc.Framer
 	channelSvc = svc.Channel
-	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
+	creator = calctestutil.Creator{
+		DB:          db,
+		Channel:     channelSvc,
+		Calculation: svc.Calculation,
+	}
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
 	namer = MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
@@ -102,17 +111,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:    svc.RBAC,
 	}))
 	apiSvc = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-		Namer:    namer,
-		DB:       db,
-		Framer:   svc.Framer,
-		Channel:  svc.Channel,
-		RBAC:     svc.RBAC,
-		Records:  svc.Signals.Records(),
-		Errors:   errors.NewCodec(),
-		User:     svc.User,
-		APIKey:   svc.APIKey,
-		Password: svc.Password,
-		Rack:     svc.Rack,
+		Namer:       namer,
+		DB:          db,
+		Framer:      svc.Framer,
+		Channel:     svc.Channel,
+		Calculation: svc.Calculation,
+		RBAC:        svc.RBAC,
+		Records:     svc.Signals.Records(),
+		Errors:      errors.NewCodec(),
+		User:        svc.User,
+		APIKey:      svc.APIKey,
+		Password:    svc.Password,
+		Rack:        svc.Rack,
+		Task:        svc.Task,
 	}))
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).

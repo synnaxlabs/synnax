@@ -14,8 +14,8 @@ package v0
 import (
 	"strconv"
 
-	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
-	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v1"
+	servicebus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
+	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -24,16 +24,16 @@ import (
 // messages and writes their fields to channels.
 type ReadConfig struct {
 	task.PersistConfig
-	// Device is the key of the CAN device to read from.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the CAN bus to read from, if any.
+	Device *canbus.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Entries contains the devices on the bus and the messages each one sends.
-	Entries []bus.ReadEntry `json:"entries" msgpack:"entries"`
+	Entries []servicebus.ReadEntry `json:"entries" msgpack:"entries"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	for i := range r.Entries {
 		v.Exec(func() error { return validate.PathedError(r.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}
@@ -44,16 +44,16 @@ func (r ReadConfig) Validate() error {
 // the commands of channels.
 type WriteConfig struct {
 	task.StartConfig
-	// Device is the key of the CAN device to write to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the CAN bus to write to, if any.
+	Device *canbus.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Targets contains the messages the task sends on the bus.
-	Targets []bus.WriteTarget `json:"targets" msgpack:"targets"`
+	Targets []servicebus.WriteTarget `json:"targets" msgpack:"targets"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	for i := range w.Targets {
 		v.Exec(func() error { return validate.PathedError(w.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}
