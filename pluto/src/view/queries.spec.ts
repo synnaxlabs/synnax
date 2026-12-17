@@ -7,12 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, view } from "@synnaxlabs/client";
+import { actions, NotFoundError, view } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
+  failRequests,
   holdRequests,
+  holdResponses,
+  waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
+import { Timeout, Unreachable } from "@synnaxlabs/freighter";
 import { Status } from "@synnaxlabs/lyra/status";
 import { color, DataType, deep, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -222,6 +226,82 @@ describe("View queries", () => {
         layout: "list",
       });
     });
+    it("should save a removal that the Core broadcasts before its reply times out", async () => {
+      const initial = await client.views.create({
+        name: "channel-view",
+        type: "channel",
+        where: { dataType: { eq: DataType.UINT8 } },
+      });
+      const { key } = initial;
+      const { result } = renderHook(
+        () => View.useForm({ query: { key }, autoSave: true }),
+        { wrapper },
+      );
+      await waitForStreamLive(client.connection);
+      const remote = createTestClient();
+      await remote.views.retrieve(key);
+      const later = { dataType: { eq: DataType.FLOAT64 } };
+      const held = holdResponses(client, "/view/dispatch");
+      const fields = deep.variant(path, "type", "channel");
+      act(() => result.current.form.set(fields.where, undefined));
+      const saving = result.current.saveAsync();
+      await held.responded;
+      await remote.views.dispatch(
+        key,
+        actions.diffFields(View.formSchema, initial, { ...initial, where: later }, [
+          "where",
+        ]),
+      );
+      await waitFor(() =>
+        expect(client.views.watch(key).getCached()).toMatchObject({ where: later }),
+      );
+      await act(async () => {
+        held.release(new Timeout("lost reply"));
+        expect(await saving).toBe(true);
+      });
+      expect(result.current.variant).toBe("success");
+      expect(result.current.form.value().where).toEqual(later);
+      await remote.views.dispatch(key, view.set({ path: ["layout"], value: "list" }));
+      await waitFor(() =>
+        expect(result.current.form.value()).toMatchObject({
+          layout: "list",
+          where: later,
+        }),
+      );
+      expect(held.sent()).toBe(1);
+      expect(await createTestClient().views.retrieve(key)).toMatchObject({
+        layout: "list",
+        where: later,
+      });
+    });
+
+    it("should allow a fresh save after a failed delete restores the view", async () => {
+      const initial = await client.views.create({ name: "before", type: "channel" });
+      const { key } = initial;
+      const { result } = renderHook(
+        () => View.useForm({ query: { key }, autoSave: true }),
+        { wrapper },
+      );
+      await waitForStreamLive(client.connection);
+      const error = new Unreachable();
+      failRequests(client, "/view/delete", error);
+      const stale = result.current.saveAsync;
+      act(() => result.current.form.set(path.name, "discarded"));
+      await act(async () => {
+        await expect(client.views.delete(key)).rejects.toBe(error);
+      });
+      expect.soft(result.current.form.value()).toEqual(initial);
+      act(() => result.current.form.set(path.name, "after"));
+      await act(async () => {
+        expect.soft(await stale()).toBe(false);
+        expect.soft(await result.current.saveAsync()).toBe(true);
+      });
+      expect(await createTestClient().views.retrieve(key)).toEqual({
+        ...initial,
+        name: "after",
+      });
+    });
+
     it("should update the form when the view is updated externally", async () => {
       const existing = await client.views.create({
         name: "existing-view",

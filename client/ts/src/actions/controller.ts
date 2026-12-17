@@ -444,6 +444,7 @@ interface Member<State, Action> {
 
 /** Dispatches sent together as one, held as one pending entry. */
 interface Batch<State, Action> {
+  /** The Core broadcast the dispatch, so it applied every edit. */
   confirmed?: boolean;
   entry: Pending<Action>;
   members: Array<Member<State, Action>>;
@@ -648,7 +649,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * dispatch after the in-flight send settles. If the Core refuses a batch of two or
    * more edits, the client retries each one alone, in order. Each lands or fails on its
    * own. A transaction keeps its edits together. When the send resolves, the cached doc
-   * also holds the actions that the Core added. Sends nothing for no actions.
+   * also holds the actions that the Core added. A send that loses its reply also
+   * resolves when its echo arrived first. Sends nothing for no actions.
    * @throws {Error} if the cached doc cannot hold an action, before any send.
    * @throws {Error} if the send fails, after the actions roll back.
    */
@@ -742,17 +744,20 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           sent = dispatchKey;
           this.accept(key, sent, added);
         }
-        members.forEach(({ result }) => result.resolve(sent));
       } catch (e) {
-        const error = errors.fromUnknown(e);
-        // Middleware can fail a different request after this dispatch committed.
-        const splittable =
-          sent == null &&
-          !batch.confirmed &&
-          error === responseError &&
-          isRefusal(error);
-        this.fail(key, batch, queue, error, splittable);
+        // The Core broadcasts a dispatch only after it commits, so only the reply of a
+        // confirmed batch was lost.
+        if (batch.confirmed !== true) {
+          const error = errors.fromUnknown(e);
+          const splittable =
+            sent == null && error === responseError && isRefusal(error);
+          this.fail(key, batch, queue, error, splittable);
+          continue;
+        }
+        sent = dispatchKey;
+        this.discard(key, [dispatchKey]);
       }
+      members.forEach(({ result }) => result.resolve(sent));
     }
     this.queues.delete(key);
   }

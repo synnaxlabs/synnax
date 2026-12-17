@@ -7,13 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { PathError, query, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  isConnectionError,
+  PathError,
+  query,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import {
   useDebouncedCallback,
   useDestructors,
   useSyncedRef,
 } from "@synnaxlabs/lyra/hooks";
+import { compareDeps, useMemoCompare } from "@synnaxlabs/lyra/memo";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
   caseconv,
@@ -129,7 +135,8 @@ interface FormMountListenersParams<
   /**
    * Drops the pending autosave, aborts one already running, and stops further ones.
    * Call when the record no longer exists: a save queued before a delete would
-   * otherwise write it back.
+   * otherwise write it back. A later live reset, such as from a delete that rolls
+   * back, starts a fresh draft.
    */
   abandon: () => void;
 }
@@ -224,12 +231,47 @@ interface Saved<V> {
   read: V | undefined;
 }
 
+/** Edits that lost their connection, kept until a live reset or a save takes them. */
+interface Missed {
+  paths: Set<string>;
+  /** Whether the next live reset can save the edits again. */
+  retryable: boolean;
+  /** The error that the form shows for the edits. */
+  result: Result<undefined>;
+}
+
+/**
+ * Edits that lost their connection, to values that another writer then changed. The
+ * form shows them and their error until the user edits them again, an explicit save
+ * takes them, or the record holds them.
+ */
+type Held = Pick<Missed, "paths" | "result">;
+
+/** The edits that a running save carries. */
+interface Sending<V> {
+  paths: Set<string>;
+  /** The values the save writes. */
+  values: V | undefined;
+  /**
+   * The paths at which a live reset held the sent value, and whether the last reset
+   * still did. False means that another writer replaced the value after the Core
+   * applied the save, or that the save rolled back.
+   */
+  landed: Map<string, boolean>;
+}
+
+interface SaveRequest {
+  /** Set once a caller asks for the save, so a failed validation shows its error. */
+  explicit: boolean;
+  retry?: Missed;
+  revision: number;
+}
+
 /** A save waiting on the one before it, and the signal its callers issued it under. */
 interface QueuedSave {
   promise: Promise<boolean>;
   signal?: AbortSignal;
-  /** Set once a caller asks for the save, so a failed validation shows its error. */
-  request: { explicit: boolean };
+  request: SaveRequest;
 }
 
 interface PersistParams<
@@ -248,8 +290,12 @@ interface PersistParams<
   addStatus: Status.Adder;
   signal?: AbortSignal;
   explicit: boolean;
-  /** Returns false once the form shows another record than the one the save writes. */
+  /** Returns false once the form stops or shows another record. */
   current: () => boolean;
+  /** Reads the values to write. */
+  readValues: () => z.infer<Schema>;
+  /** Marks the edits as sent. Returns false when the save must not write them. */
+  takeEdits: () => boolean;
 }
 
 /**
@@ -283,7 +329,7 @@ const markRefusedField = <Schema extends z.ZodType<query.Data>>(
  * `explicit` and the form is invalid, the part that shows the first error takes focus,
  * or a toast shows the error. When `explicit` and the Core refuses a value that a field
  * shows, the error goes on that field and nowhere else.
- * @returns what the update wrote and read, or undefined when it wrote nothing.
+ * @returns the saved values, the error of a lost connection, or undefined otherwise.
  */
 const persist = async <
   Query extends query.Params,
@@ -304,20 +350,25 @@ const persist = async <
   signal,
   explicit,
   current,
-}: PersistParams<Query, Schema>): Promise<Saved<z.infer<Schema>> | undefined> => {
+  readValues,
+  takeEdits,
+}: PersistParams<Query, Schema>): Promise<
+  Saved<z.infer<Schema>> | Pick<Missed, "result"> | undefined
+> => {
   let written: z.infer<Schema> | undefined;
   try {
     if (beforeValidate?.(params) === false) return undefined;
     if (!(await params.validateAsync())) {
-      if (explicit) Form.focusFirstError(params);
+      if (explicit && current()) Form.focusFirstError(params);
       return undefined;
     }
+    if (!current()) return undefined;
     setResult(loadingResult(`updating ${name}`, undefined));
     if ((await beforeSave?.(params)) === false) {
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
-    if (signal?.aborted === true) {
+    if (signal?.aborted === true || !takeEdits()) {
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
@@ -330,11 +381,11 @@ const persist = async <
           variant: nextStatus.variant,
         } as Result<undefined>;
       });
-    written = params.value();
+    written = readValues();
     const read = stored.current;
-    await update({ ...params, setStatus, stored: read });
+    await update({ ...params, value: readValues, setStatus, stored: read });
     setResult(successResult(`updated ${name}`, undefined));
-    if (afterSave != null) afterSave(params);
+    if (current() && afterSave != null) afterSave(params);
     return { written, read };
   } catch (error) {
     if (signal?.aborted === true) return undefined;
@@ -347,18 +398,19 @@ const persist = async <
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
-    const created = isNew?.(params.value()) ?? stored.current == null;
+    const failed = written ?? params.value();
+    const created = isNew?.(failed) ?? stored.current == null;
     const verb = created ? "create" : "update";
     const res = errorResult(
       {
         message: `Failed to ${verb} ${name}`,
-        name: statusName?.(params.value()) ?? "",
+        name: statusName?.(failed) ?? "",
       },
       error,
     );
     addStatus(res.status);
     setResult(res);
-    return undefined;
+    return isConnectionError(error) ? { result: res } : undefined;
   }
 };
 
@@ -479,14 +531,27 @@ export const createForm = <
 
     useLayoutEffect(() => committed.commit(retrieved));
 
-    const abandonedRef = useRef(false);
+    const abandoned = useRef(false);
     const [initialAbort] = useState(() => new AbortController());
     const abortRef = useRef(initialAbort);
     // Paths edited since the running save read the form, and the paths that save
     // carries. The Core holds neither yet, so a listener or a save writing back what it
     // sent would revert them, and the next save would store the reverted value.
     const unsaved = useRef(new Set<string>());
-    const sending = useRef(new Set<string>());
+    const revision = useRef(0);
+    const sending = useRef<Sending<z.infer<Schema>> | null>(null);
+    const missed = useRef<Missed | null>(null);
+    const held = useRef<Held | null>(null);
+    // A new edit takes the place of each lost one that it overlaps.
+    const supersede = (path: string): void => {
+      for (const lost of [missed, held])
+        for (const p of lost.current?.paths ?? []) {
+          if (!deep.pathsMatch(p, path) && !deep.pathsMatch(path, p)) continue;
+          unsaved.current.add(p);
+          lost.current?.paths.delete(p);
+          if (lost.current?.paths.size === 0) lost.current = null;
+        }
+    };
     // The client cache can lag a save: it changes only on the Core's signal.
     const stored = useRef(retrieved);
     const values = retrieved ?? initialValues ?? baseInitialValues;
@@ -497,14 +562,21 @@ export const createForm = <
         // A reset reports an empty path. Saving on it would loop.
         if (path === "") return;
         unsaved.current.add(path);
-        if (autoSave && !abandonedRef.current) debouncedSave();
+        supersede(path);
+        revision.current++;
+        if (autoSave && !abandoned.current) debouncedSave(revision.current);
       },
       onHasTouched,
       mode,
     });
     const noNotifySet: Form.SetFunc = (path, value, options) =>
       form.set(path, value, { ...options, ...DEFAULT_SET_OPTIONS });
-    const pendingPaths = () => new Set([...unsaved.current, ...sending.current]);
+    const draftPaths = () =>
+      new Set([...unsaved.current, ...(missed.current?.paths ?? [])]);
+    const heldPaths = () => held.current?.paths ?? new Set<string>();
+    const unsentPaths = () => new Set([...unsaved.current, ...heldPaths()]);
+    const pendingPaths = () =>
+      new Set([...draftPaths(), ...heldPaths(), ...(sending.current?.paths ?? [])]);
     const listenerSet: Form.SetFunc = (target, value, options) => {
       const path = String(target);
       const pending = pendingPaths();
@@ -522,40 +594,61 @@ export const createForm = <
         form.set(deep.target(p), edit, { notifyOnChange: false });
       }
     };
-    const listenerReset = (next?: z.infer<Schema>) => {
-      if (next != null) stored.current = next;
-      resetKeeping(pendingPaths)(next);
-    };
-
-    // Form state is built once, so a query pointing at a different record has
-    // to replace it.
-    const readQuery = useRef(memoQuery);
+    // A return to the same key still starts a new visit. A retained callback
+    // must not write to the new draft.
+    const [restoration, setRestoration] = useState(0);
+    // A form with no query reads nothing from the client, so its draft outlives it.
+    const source = memoQuery == null ? null : client;
+    const visit = useMemoCompare(
+      () => ({ client: source, query: memoQuery, restoration }),
+      compareDeps,
+      [source, memoQuery, restoration],
+    );
+    const active = useRef(visit);
+    const current = () => active.current === visit && !abandoned.current;
     const valuesRef = useSyncedRef(values);
     const retrievedRef = useSyncedRef(retrieved);
-    useLayoutEffect(() => {
-      if (readQuery.current === memoQuery) return;
-      readQuery.current = memoQuery;
-      abandonedRef.current = false;
-      abortRef.current = new AbortController();
-      unsaved.current = new Set();
-      sending.current = new Set();
-      stored.current = retrievedRef.current;
-      form.reset(valuesRef.current);
-    }, [memoQuery, form]);
-
+    // Holds each lost edit to a value that another writer changed, so that no save the
+    // user did not ask for writes over that change.
+    const holdChanged = (
+      before: z.infer<Schema> | undefined,
+      after: z.infer<Schema> | undefined,
+    ): void => {
+      const lost = missed.current;
+      if (lost == null) return;
+      const paths = [...lost.paths].filter(
+        (path) => !deep.equal(readLive(before, path), readLive(after, path)),
+      );
+      if (paths.length === 0) return;
+      held.current = {
+        paths: new Set([...heldPaths(), ...paths]),
+        result: lost.result,
+      };
+      paths.forEach((path) => lost.paths.delete(path));
+      if (lost.paths.size === 0) missed.current = null;
+    };
+    // Reads the form with the stored value at each held path.
+    const readUnheld = () => keepPending(stored.current, "", form.value(), heldPaths());
     const runSave = async (
       opts: query.FetchOptions,
-      explicit: boolean,
+      request: SaveRequest,
     ): Promise<boolean> => {
       const signal = opts.signal ?? abortRef.current.signal;
       if (client == null) {
         setResult(nullClientResult<undefined>(`update ${name}`));
         return false;
       }
-      const issuedFor = readQuery.current;
-      const sent = unsaved.current;
-      sending.current = sent;
-      unsaved.current = new Set();
+      const retry = request.explicit ? undefined : request.retry;
+      const ready = () =>
+        current() &&
+        (request.explicit ||
+          (retry == null
+            ? request.revision === revision.current
+            : missed.current === retry && unsaved.current.size === 0));
+      if (!ready()) return false;
+      const sent = new Set<string>();
+      const landed = new Map<string, boolean>();
+      let before: z.infer<Schema> | undefined;
       const persisted = await persist({
         name,
         schema,
@@ -563,8 +656,12 @@ export const createForm = <
           client,
           query: memoQuery,
           ...form,
-          set: noNotifySet,
-          reset: resetKeeping(() => unsaved.current),
+          set: (...args) => {
+            if (current()) noNotifySet(...args);
+          },
+          reset: (next) => {
+            if (current()) resetKeeping(unsentPaths)(next);
+          },
         },
         stored,
         update,
@@ -573,21 +670,57 @@ export const createForm = <
         beforeValidate,
         beforeSave,
         afterSave,
-        setResult,
+        // A save that leaves held edits behind does not clear their error.
+        setResult: (next) => {
+          if (!current()) return;
+          const kept = held.current?.result;
+          setResult((prev) => {
+            const result = state.resolve(next, prev);
+            return kept == null || result.variant === "error" ? result : kept;
+          });
+        },
         addStatus,
         signal,
-        explicit,
-        current: () => readQuery.current === issuedFor,
+        explicit: request.explicit,
+        current,
+        readValues: readUnheld,
+        takeEdits: () => {
+          // Validation and beforeSave can yield while a newer edit or reset arrives.
+          if (!ready()) return false;
+          revision.current++;
+          for (const path of draftPaths()) sent.add(path);
+          if (request.explicit) {
+            for (const path of heldPaths()) sent.add(path);
+            held.current = null;
+          }
+          before = stored.current;
+          sending.current = { paths: sent, values: readUnheld(), landed };
+          unsaved.current = new Set();
+          missed.current = null;
+          return true;
+        },
       });
-      const saved = persisted != null;
-      // The form re-pointed at another record while this save ran.
-      if (readQuery.current !== issuedFor) return saved;
-      if (!saved) sent.forEach((path) => unsaved.current.add(path));
-      else if (stored.current === persisted.read) stored.current = persisted.written;
-      // A listener reset landed during the save. It can be older than the write, so
-      // keep the written values at the paths this save sent.
-      else stored.current = keepPending(persisted.written, "", stored.current, sent);
-      sending.current = new Set();
+      const saved = persisted != null && "written" in persisted;
+      if (!current()) return saved;
+      sending.current = null;
+      if (persisted == null) sent.forEach((path) => unsaved.current.add(path));
+      else if ("result" in persisted) {
+        const { result } = persisted;
+        missed.current = { paths: sent, retryable: retry == null, result };
+        if (held.current != null) held.current.result = result;
+        [...unsaved.current].forEach(supersede);
+        // Another writer can change a value during the send.
+        holdChanged(before, stored.current);
+      } else if (stored.current === persisted.read) stored.current = persisted.written;
+      else {
+        // A listener reset landed during the save. It can be older than the write, so
+        // keep the written values at the paths this save sent, except where a later
+        // writer already replaced them.
+        for (const [path, own] of landed) if (!own) sent.delete(path);
+        stored.current = keepPending(persisted.written, "", stored.current, sent);
+        if ([...landed.values()].includes(false))
+          resetKeeping(unsentPaths)(stored.current);
+      }
       return saved;
     };
 
@@ -604,21 +737,24 @@ export const createForm = <
     const queueSave = async (
       opts: query.FetchOptions,
       explicit: boolean,
+      retry?: Missed,
     ): Promise<boolean> => {
       const signal = opts.signal ?? abortRef.current.signal;
+      if (!current()) return false;
       const queued = queuedSave.current;
       if (queued != null && queued.signal === signal) {
         if (explicit) queued.request.explicit = true;
+        if (retry == null) {
+          queued.request.revision = revision.current;
+          queued.request.retry = undefined;
+        }
         return await queued.promise;
       }
-      const issuedFor = memoQuery;
-      const request = { explicit };
+      const request = { explicit, retry, revision: revision.current };
       const promise = (pendingSave.current ?? Promise.resolve()).then(async () => {
         if (queuedSave.current?.promise === promise) queuedSave.current = null;
         // A queued save reads the live form, which now holds another record.
-        return readQuery.current === issuedFor
-          ? await runSave(opts, request.explicit)
-          : false;
+        return current() ? await runSave(opts, request) : false;
       });
       queuedSave.current = { promise, signal, request };
       pendingSave.current = promise.catch(() => {});
@@ -628,16 +764,91 @@ export const createForm = <
       await queueSave(opts, true);
     const save = (opts?: query.FetchOptions) => void saveAsync(opts);
 
-    const autoSaveRef = useSyncedRef(() => void queueSave({}, false));
-    // An explicit save that ran before the timer fired already sent every edit.
+    const autoSaveRef = useSyncedRef(
+      (retry?: Missed) => void queueSave({}, false, retry),
+    );
+    // A save can consume a timer while it waits. A later edit has its own timer.
     const debouncedSave = useDebouncedCallback(
-      () => {
-        if (unsaved.current.size > 0) autoSaveRef.current();
+      (scheduled: number) => {
+        if (revision.current === scheduled) autoSaveRef.current();
       },
       autoSaveDebounce,
       [],
     );
     useEffect(() => () => debouncedSave.flush(), [debouncedSave]);
+    // Flush new edits on close, but retire retries waiting on an earlier save.
+    useEffect(
+      () => () => {
+        missed.current = null;
+      },
+      [],
+    );
+
+    useLayoutEffect(() => {
+      if (active.current === visit) return;
+      const restored =
+        active.current.restoration !== restoration &&
+        active.current.query === memoQuery &&
+        active.current.client === source;
+      active.current = visit;
+      debouncedSave.cancel();
+      missed.current = null;
+      held.current = null;
+      queuedSave.current = null;
+      abandoned.current = false;
+      abortRef.current = new AbortController();
+      unsaved.current = new Set();
+      sending.current = null;
+      if (!restored) stored.current = retrievedRef.current;
+      form.reset(restored ? stored.current : valuesRef.current);
+      setResult(successResult(`retrieved ${name}`, undefined));
+    }, [visit, source, memoQuery, restoration, form, debouncedSave]);
+
+    const listenerReset = (next?: z.infer<Schema>) => {
+      if (abandoned.current) {
+        if (next != null) {
+          stored.current = next;
+          setRestoration((n) => n + 1);
+        }
+        return;
+      }
+      if (next != null) {
+        const before = stored.current;
+        stored.current = next;
+        const { paths = [], values: sent, landed } = sending.current ?? {};
+        for (const path of paths)
+          if (deep.equal(readLive(sent, path), readLive(next, path)))
+            landed?.set(path, true);
+          else if (landed?.has(path)) landed.set(path, false);
+        const shown = held.current?.result ?? missed.current?.result;
+        let saved = true;
+        for (const lost of [missed, held])
+          for (const path of lost.current?.paths ?? []) {
+            const edit = readLive(form.value(), path);
+            const matches = deep.equal(edit, readLive(next, path));
+            if (!matches && edit !== ABSENT && deep.canSet(next, path)) continue;
+            if (!matches) saved = false;
+            lost.current?.paths.delete(path);
+            if (lost.current?.paths.size === 0) lost.current = null;
+          }
+        holdChanged(before, next);
+        // The record holds each lost edit, so the error no longer applies.
+        if (shown != null && saved && missed.current == null && held.current == null)
+          setResult((prev) =>
+            prev === shown ? successResult(`updated ${name}`, undefined) : prev,
+          );
+      }
+      resetKeeping(pendingPaths)(next);
+      if (
+        next != null &&
+        autoSave &&
+        missed.current?.retryable &&
+        unsaved.current.size === 0
+      ) {
+        missed.current.retryable = false;
+        autoSaveRef.current(missed.current);
+      }
+    };
 
     // Nothing keeps the settled answer current once no form shows it.
     useEffect(() => {
@@ -646,7 +857,11 @@ export const createForm = <
     }, [client, memoQuery]);
 
     const abandon = () => {
-      abandonedRef.current = true;
+      // The record can disappear again before React commits its restoration.
+      if (abandoned.current) setRestoration(visit.restoration);
+      abandoned.current = true;
+      missed.current = null;
+      held.current = null;
       debouncedSave.cancel();
       abortRef.current.abort();
     };
@@ -654,18 +869,30 @@ export const createForm = <
     useEffect(() => {
       if (memoQuery == null || client == null || mountListeners == null) return;
       listeners.cleanup();
+      // A previous listener can fire after the next layout but before cleanup.
+      let attached = true;
+      const watching = () => attached && active.current === visit;
       listeners.set(
         mountListeners({
           client,
           query: memoQuery,
           ...form,
-          set: listenerSet,
-          reset: listenerReset,
-          abandon,
+          set: (...args) => {
+            if (attached && current()) listenerSet(...args);
+          },
+          reset: (next) => {
+            if (watching()) listenerReset(next);
+          },
+          abandon: () => {
+            if (watching()) abandon();
+          },
         }),
       );
-      return () => listeners.cleanup();
-    }, [client, memoQuery, form, listenerSet, listenerReset, abandon]);
+      return () => {
+        attached = false;
+        listeners.cleanup();
+      };
+    }, [client, memoQuery, visit, form, listenerSet, listenerReset, abandon]);
 
     return { form, save, saveAsync, ...result };
   };

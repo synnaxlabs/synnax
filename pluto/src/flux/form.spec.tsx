@@ -9,12 +9,13 @@
 
 import { label, PathError, query, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Unreachable } from "@synnaxlabs/freighter";
 import type { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
 import { color, deep, sleep, TimeSpan } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { type ReactElement, useLayoutEffect } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
@@ -861,6 +862,30 @@ describe("useForm", () => {
       });
     });
 
+    it("should not call afterSave once the form shows another record", async () => {
+      const held = Promise.withResolvers<void>();
+      const update = vi.fn(async () => await held.promise);
+      const afterSave = vi.fn();
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "1", name: "First", age: 25 },
+        schema: formSchema,
+        name: "test",
+        update,
+      });
+      const { result, rerender } = renderHook(
+        ({ key }: { key: string }) => useForm({ query: { key }, afterSave }),
+        { wrapper: Wrapper, initialProps: { key: "1" } },
+      );
+      const saving = result.current.saveAsync();
+      await waitFor(() => expect(update).toHaveBeenCalled());
+      rerender({ key: "2" });
+      await act(async () => {
+        held.resolve();
+        await saving;
+      });
+      expect(afterSave).not.toHaveBeenCalled();
+    });
+
     it("should not call afterSave if the update function fails", async () => {
       const afterSave = vi.fn();
       const { result } = renderHook(
@@ -1460,6 +1485,463 @@ describe("useForm", () => {
       });
       act(() => listenerSet(path.name, "Remote Name"));
       expect(result.current.form.value().name).toEqual("Remote Name");
+    });
+  });
+
+  it("should stay abandoned when the record goes again after a live reset", async () => {
+    const initial = { key: "1", name: "First", age: 25 };
+    const update = vi.fn();
+    let notify!: () => void;
+    const useForm = Flux.createForm<Params, typeof formSchema>({
+      initialValues: initial,
+      name: "test",
+      schema: formSchema,
+      update,
+      mountListeners: ({ abandon, reset }) => {
+        notify = () => {
+          abandon();
+          reset(initial);
+          abandon();
+        };
+        return () => {};
+      },
+    });
+    const { result } = renderHook(() => useForm({ query: { key: "1" } }), {
+      wrapper: Wrapper,
+    });
+    act(() => notify());
+    await act(async () => expect(await result.current.saveAsync()).toBe(false));
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("should take a fresh draft when an abandoned record comes back", async () => {
+    const initial = { key: "1", name: "First", age: 25 };
+    const update = vi.fn();
+    let listener!: { abandon: () => void; reset: (next: typeof initial) => void };
+    const useForm = Flux.createForm<Params, typeof formSchema>({
+      initialValues: initial,
+      name: "test",
+      schema: formSchema,
+      update: async ({ value }) => update(value()),
+      mountListeners: ({ abandon, reset }) => {
+        listener = { abandon, reset };
+        return () => {};
+      },
+    });
+    const { result } = renderHook(() => useForm({ query: { key: "1" } }), {
+      wrapper: Wrapper,
+    });
+    act(() => result.current.form.set(path.name, "Edited"));
+    act(() => listener.abandon());
+    act(() => listener.reset({ ...initial, age: 33 }));
+    expect(result.current.form.value()).toEqual({ ...initial, age: 33 });
+    await act(async () => expect(await result.current.saveAsync()).toBe(true));
+    expect(update).toHaveBeenCalledExactlyOnceWith({ ...initial, age: 33 });
+  });
+
+  it("should keep the draft of a form with no query when the client changes", () => {
+    const next = createTestClient();
+    const useForm = Flux.createForm<Params, typeof formSchema>({
+      initialValues: { key: "", name: "", age: 25 },
+      name: "test",
+      schema: formSchema,
+      update: vi.fn(),
+    });
+    let form!: Form.UseReturn<typeof formSchema>;
+    const Display = () => {
+      const { form: f } = useForm({ query: null });
+      useLayoutEffect(() => {
+        form = f;
+      });
+      return null;
+    };
+    const tree = (c: typeof client) => (
+      <Synnax.TestProvider client={c}>
+        <Display />
+      </Synnax.TestProvider>
+    );
+    const { rerender } = render(tree(client), { wrapper: Wrapper });
+    act(() => form.set(path.name, "Draft"));
+    rerender(tree(next));
+    expect(form.value().name).toBe("Draft");
+  });
+
+  it.each(["record", "client"])(
+    "should ignore stale listeners and saves after switching %s and returning",
+    async (change) => {
+      const first = { key: "1", name: "First", age: 25 };
+      const next = createTestClient();
+      const writes = vi.fn();
+      let stale: ((deleted: boolean) => void) | undefined;
+      let save!: () => Promise<boolean>;
+      let oldSave: (() => Promise<boolean>) | undefined;
+      let read!: () => typeof first;
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: first,
+        schema: formSchema,
+        name: "test",
+        getCached: ({ client: c, query: { key = first.key } }) =>
+          c === client && key === first.key ? first : { ...first, key, name: "Next" },
+        update: async ({ value }) => {
+          writes(value());
+        },
+        mountListeners: ({ reset, set, abandon }) => {
+          stale ??= (deleted) => {
+            reset({ ...first, name: "Stale" });
+            set(path.age, 70);
+            if (deleted) abandon();
+          };
+          return () => {};
+        },
+      });
+      const Display = ({ visit }: { visit: number }) => {
+        const key = change === "record" && visit === 1 ? "2" : first.key;
+        const { form, saveAsync } = useForm({ query: { key } });
+        useLayoutEffect(() => {
+          read = form.value;
+          save = saveAsync;
+          oldSave ??= saveAsync;
+        });
+        // The first listener is still attached until passive effects run.
+        useLayoutEffect(() => {
+          if (visit !== 0) stale?.(visit === 1);
+        }, [visit]);
+        return null;
+      };
+      const tree = (visit: number) => (
+        <Synnax.TestProvider
+          client={change === "client" && visit === 1 ? next : client}
+        >
+          <Display visit={visit} />
+        </Synnax.TestProvider>
+      );
+      const { rerender } = render(tree(0), { wrapper: Wrapper });
+      for (const visit of [1, 2]) {
+        rerender(tree(visit));
+        expect
+          .soft(read())
+          .toMatchObject({ name: visit === 1 ? "Next" : "First", age: 25 });
+        await act(async () => {
+          expect.soft(await oldSave?.()).toBe(false);
+          expect.soft(await save()).toBe(true);
+        });
+      }
+      expect(writes).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  describe("a lost dispatch", () => {
+    const initial = { key: "1", name: "First", age: 25 };
+    const renderDraft = (
+      send: () => Promise<void>,
+      beforeSave?: () => Promise<boolean>,
+    ) => {
+      const writes: Array<typeof initial> = [];
+      let reset!: (next: typeof initial) => void;
+      let abandon!: () => void;
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        name: "test",
+        schema: formSchema,
+        initialValues: initial,
+        getCached: () => initial,
+        update: async ({ value }) => {
+          writes.push(value());
+          await send();
+        },
+        mountListeners: (listeners) => {
+          ({ reset, abandon } = listeners);
+          return () => {};
+        },
+      });
+      const hook = renderHook(
+        () =>
+          useForm({
+            query: { key: initial.key },
+            autoSave: true,
+            autoSaveDebounce: DEBOUNCE,
+            beforeSave,
+          }),
+        { wrapper: Wrapper },
+      );
+      const edit = (name: string) =>
+        act(() => hook.result.current.form.set(path.name, name));
+      const receive = (next: typeof initial) => act(() => reset(next));
+      return { ...hook, writes, edit, receive, remove: () => act(() => abandon()) };
+    };
+
+    const advance = async () => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(DEBOUNCE.milliseconds);
+      });
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("should consume an autosave queued while an explicit save validates", async () => {
+      const held = Promise.withResolvers<boolean>();
+      const draft = renderDraft(
+        async () => {
+          throw new Unreachable();
+        },
+        () => held.promise,
+      );
+      draft.edit("Second");
+      const saving = draft.result.current.saveAsync();
+      await advance();
+      draft.edit("Third");
+      await act(async () => {
+        held.resolve(true);
+        expect(await saving).toBe(false);
+      });
+      await advance();
+      expect(draft.result.current.variant).toBe("error");
+      expect(draft.writes).toEqual([{ ...initial, name: "Third" }]);
+      draft.receive({ ...initial, age: 33 });
+      await advance();
+      draft.receive({ ...initial, age: 34 });
+      draft.unmount();
+      await advance();
+      expect(draft.writes).toEqual([
+        { ...initial, name: "Third" },
+        { ...initial, name: "Third", age: 33 },
+      ]);
+    });
+
+    it("should show the value of a writer that replaced a saved edit", async () => {
+      const reply = Promise.withResolvers<void>();
+      const draft = renderDraft(() => reply.promise);
+      draft.edit("Second");
+      await advance();
+      draft.receive({ ...initial, name: "Second" });
+      draft.receive({ ...initial, name: "Third" });
+      await act(async () => reply.resolve());
+      expect(draft.result.current.form.value().name).toBe("Third");
+      expect(draft.result.current.variant).toBe("success");
+      await advance();
+      expect(draft.writes).toHaveLength(1);
+    });
+
+    it("should end on the saved edit when an earlier change arrives during its save", async () => {
+      const reply = Promise.withResolvers<void>();
+      const draft = renderDraft(() => reply.promise);
+      draft.edit("Second");
+      await advance();
+      draft.receive({ ...initial, name: "Second" });
+      draft.receive({ ...initial, name: "Third" });
+      await act(async () => reply.resolve());
+      draft.receive({ ...initial, name: "Second" });
+      await advance();
+      expect(draft.result.current.form.value().name).toBe("Second");
+      expect(draft.result.current.form.get(path.name).touched).toBe(false);
+      expect(draft.result.current.variant).toBe("success");
+      expect(draft.writes).toHaveLength(1);
+    });
+
+    it("should keep a newer edit when the lost value arrives as it is typed", async () => {
+      const reply = Promise.withResolvers<void>();
+      const draft = renderDraft(() => reply.promise);
+      draft.edit("Second");
+      await advance();
+      draft.edit("Third");
+      await act(async () => reply.reject(new Unreachable()));
+      await act(async () => draft.receive({ ...initial, name: "Second" }));
+      await advance();
+      expect(draft.writes.map(({ name }) => name)).toEqual(["Second", "Third"]);
+    });
+
+    it("should clear the error when the record takes the lost value", async () => {
+      const draft = renderDraft(async () => {
+        throw new Unreachable();
+      });
+      draft.edit("Second");
+      await advance();
+      expect(draft.result.current.variant).toBe("error");
+      draft.receive({ ...initial, name: "Second" });
+      expect(draft.result.current.variant).toBe("success");
+      await advance();
+      expect(draft.writes).toHaveLength(1);
+    });
+
+    describe("to a value that another writer changed", () => {
+      const renderHeld = async (failures = 1) => {
+        const send = vi.fn(async () => {});
+        for (let i = 0; i < failures; i++)
+          send.mockRejectedValueOnce(new Unreachable());
+        const draft = renderDraft(send);
+        draft.edit("Second");
+        await advance();
+        await act(async () => draft.receive({ ...initial, name: "Third" }));
+        return draft;
+      };
+
+      it("should keep the draft and its error, and not send it again", async () => {
+        const draft = await renderHeld();
+        await act(async () => draft.receive({ ...initial, name: "Third", age: 33 }));
+        await advance();
+        expect(draft.writes).toHaveLength(1);
+        expect(draft.result.current.form.value().name).toBe("Second");
+        expect(draft.result.current.form.get(path.name).touched).toBe(true);
+        expect(draft.result.current.variant).toBe("error");
+      });
+
+      it("should not hand the draft to an autosave of another field", async () => {
+        const draft = await renderHeld();
+        act(() => draft.result.current.form.set(path.age, 40));
+        await advance();
+        expect(draft.writes.slice(1)).toEqual([{ ...initial, name: "Third", age: 40 }]);
+        await act(async () => draft.receive({ ...initial, name: "Third", age: 40 }));
+        expect(draft.result.current.form.value()).toEqual({
+          ...initial,
+          name: "Second",
+          age: 40,
+        });
+        expect(draft.result.current.variant).toBe("error");
+      });
+
+      it("should send a new edit of the field", async () => {
+        const draft = await renderHeld();
+        draft.edit("Fourth");
+        await advance();
+        expect(draft.writes.slice(1)).toEqual([{ ...initial, name: "Fourth" }]);
+        expect(draft.result.current.variant).toBe("success");
+      });
+
+      it("should send the draft on an explicit save", async () => {
+        const draft = await renderHeld();
+        await act(async () => {
+          expect(await draft.result.current.saveAsync()).toBe(true);
+        });
+        expect(draft.writes.slice(1)).toEqual([{ ...initial, name: "Second" }]);
+        expect(draft.result.current.variant).toBe("success");
+      });
+
+      it("should clear the error when the record takes the draft", async () => {
+        const draft = await renderHeld();
+        draft.receive({ ...initial, name: "Second" });
+        expect(draft.result.current.variant).toBe("success");
+      });
+
+      it("should not send the draft when the form closes", async () => {
+        const draft = await renderHeld();
+        act(() => draft.result.current.form.set(path.age, 40));
+        draft.unmount();
+        await advance();
+        expect(draft.writes.slice(1)).toEqual([{ ...initial, name: "Third", age: 40 }]);
+      });
+
+      it("should clear the error when the record takes the draft and a later lost edit", async () => {
+        const draft = await renderHeld(2);
+        act(() => draft.result.current.form.set(path.age, 40));
+        await advance();
+        expect(draft.result.current.variant).toBe("error");
+        draft.receive({ ...initial, name: "Second", age: 40 });
+        expect(draft.result.current.variant).toBe("success");
+      });
+
+      it("should hold an edit when the change lands during its send", async () => {
+        const reply = Promise.withResolvers<void>();
+        const draft = renderDraft(() => reply.promise);
+        draft.edit("Second");
+        await advance();
+        draft.receive({ ...initial, name: "Third" });
+        await act(async () => reply.reject(new Unreachable()));
+        await act(async () => draft.receive({ ...initial, name: "Third", age: 33 }));
+        await advance();
+        expect(draft.writes).toHaveLength(1);
+        expect(draft.result.current.form.value().name).toBe("Second");
+        expect(draft.result.current.variant).toBe("error");
+      });
+    });
+
+    it("should let a later edit keep its timer when the lost value arrives", async () => {
+      const draft = renderDraft(async () => {
+        throw new Unreachable();
+      });
+      draft.edit("Second");
+      await advance();
+      draft.edit("Third");
+      await act(async () => draft.receive({ ...initial, name: "Second", age: 33 }));
+      expect(draft.writes).toHaveLength(1);
+      await advance();
+      expect(draft.writes[1]).toEqual({ ...initial, name: "Third", age: 33 });
+    });
+
+    it("should not retry a failed edit on unmount after a live reset", async () => {
+      const draft = renderDraft(async () => {
+        throw new Unreachable();
+      });
+      draft.edit("Second");
+      await advance();
+      draft.receive({ ...initial, age: 33 });
+      draft.unmount();
+      await advance();
+      expect(draft.writes).toHaveLength(1);
+    });
+
+    it("should not retry an edit that the Core refused", async () => {
+      const draft = renderDraft(async () => {
+        throw new ValidationError("refused");
+      });
+      draft.edit("Second");
+      await advance();
+      draft.receive({ ...initial, age: 33 });
+      await advance();
+      expect(draft.writes).toHaveLength(1);
+      expect(draft.result.current.form.value()).toEqual({
+        ...initial,
+        name: "Second",
+        age: 33,
+      });
+    });
+
+    it("should leave a newer edit on its own timer behind a slow dispatch", async () => {
+      const held = Promise.withResolvers<void>();
+      const draft = renderDraft(() => held.promise);
+      draft.edit("Second");
+      await advance();
+      draft.edit("Third");
+      await advance();
+      draft.edit("Fourth");
+      await act(async () => held.reject(new Unreachable()));
+      expect(draft.writes).toHaveLength(1);
+      await advance();
+      expect(draft.writes.map(({ name }) => name)).toEqual(["Second", "Fourth"]);
+    });
+
+    it("should retire a matched edit before another writer changes it", async () => {
+      const draft = renderDraft(async () => {
+        throw new Unreachable();
+      });
+      draft.edit("Second");
+      await advance();
+      draft.receive({ ...initial, name: "Second" });
+      draft.receive({ ...initial, name: "Third" });
+      await advance();
+      expect(draft.writes).toHaveLength(1);
+      expect(draft.result.current.form.value().name).toBe("Third");
+    });
+
+    it("should drop a retry when the record disappears during validation", async () => {
+      const held = Promise.withResolvers<boolean>();
+      const before = vi
+        .fn(async () => true)
+        .mockResolvedValueOnce(true)
+        .mockImplementationOnce(() => held.promise);
+      const draft = renderDraft(async () => {
+        throw new Unreachable();
+      }, before);
+      draft.edit("Second");
+      await advance();
+      await act(async () => draft.receive({ ...initial, age: 33 }));
+      expect(before).toHaveBeenCalledTimes(2);
+      draft.remove();
+      await act(async () => held.resolve(true));
+      expect(draft.writes).toHaveLength(1);
     });
   });
 

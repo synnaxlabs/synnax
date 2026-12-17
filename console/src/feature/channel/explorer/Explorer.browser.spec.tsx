@@ -14,8 +14,10 @@ import {
   failRequests,
   holdRequests,
   holdResponses,
+  waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { Unreachable } from "@synnaxlabs/freighter";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -28,6 +30,7 @@ import { Tree } from "@/platform/tree";
 import { createTabWrapper } from "@/platform/view/testutil";
 import {
   awaitTextEditingElement,
+  CaptureStatuses,
   commitTextEdit,
   createTestClientWithGrants,
   renderLazy,
@@ -49,6 +52,7 @@ interface RenderOptions {
   width?: number;
   /** The client the Console reads through. */
   viewer?: Synnax;
+  onStatuses?: (statuses: Status.NotificationSpec[]) => void;
 }
 
 /**
@@ -57,8 +61,8 @@ interface RenderOptions {
  */
 const renderExplorer = async (
   shown?: view.View,
-  { width, viewer = client }: RenderOptions = {},
-): Promise<void> => {
+  { width, viewer = client, onStatuses }: RenderOptions = {},
+): Promise<() => void> => {
   const { wrapper } = await createTabWrapper({
     client,
     as: viewer,
@@ -67,16 +71,18 @@ const renderExplorer = async (
         ? { variant: "view", type: Channel.Explorer.TAB_TYPE }
         : { variant: "resource", resource: view.resourceID(shown.key) },
   });
-  await renderLazy(
+  const { unmount } = await renderLazy(
     <Tree.Provider items={ITEMS}>
       <div style={{ width, height: 600 }}>
         <Explorer />
       </div>
       <Modals.Stack />
+      {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
     </Tree.Provider>,
     { wrapper },
   );
   await screen.findByPlaceholderText("Search channels...");
+  return unmount;
 };
 
 interface Grouped {
@@ -88,8 +94,7 @@ interface Grouped {
 }
 
 /** Creates two channels in a group inside another group. */
-const createGrouped = async (): Promise<Grouped> => {
-  const tok = uniqueToken();
+const createGrouped = async (tok = uniqueToken()): Promise<Grouped> => {
   const outer = await createChannelGroup(client);
   const inner = await createChannelGroup(client, outer);
   const zulu = await client.channels.create({
@@ -498,6 +503,78 @@ describe("channel explorer", () => {
         );
       },
     );
+
+    it("should save a missed filter removal when the layout changes", async () => {
+      const token = uniqueToken();
+      const { alpha, zulu } = await createGrouped(token);
+      const shown = await createView("tree", { dataType: { eq: DataType.UINT8 } });
+      const viewer = createTestClient();
+      let statuses: Status.NotificationSpec[] = [];
+      const unmount = await renderExplorer(shown, {
+        viewer,
+        onStatuses: (next) => (statuses = next),
+      });
+      const search = () =>
+        fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
+          target: { value: token },
+        });
+      const chip = { name: "Remove Data type filter" };
+      search();
+      await screen.findByRole("treeitem", { name: new RegExp(alpha.name) });
+      expect(
+        screen.queryByRole("treeitem", { name: new RegExp(zulu.name) }),
+      ).toBeNull();
+      await waitForStreamLive(viewer.connection);
+      let missed = false;
+      const { failed } = failRequests(
+        viewer,
+        (target) => {
+          if (missed || target !== "/view/dispatch") return false;
+          missed = true;
+          return true;
+        },
+        new Unreachable(),
+      );
+      fireEvent.click(await screen.findByRole("button", chip));
+      await waitFor(() =>
+        expect(statuses.map((s) => s.message)).toContain("Failed to update view"),
+      );
+      expect(failed()).toBe(1);
+      expect(screen.queryByRole("button", chip)).toBeNull();
+      await screen.findByRole("treeitem", { name: new RegExp(zulu.name) });
+      expect(
+        screen.getByRole("treeitem", { name: new RegExp(alpha.name) }),
+      ).toBeTruthy();
+      const observer = createTestClient();
+      const stored = observer.views.watch(shown.key);
+      onTestFinished(stored.onChange(() => {}));
+      expect(await observer.views.retrieve(shown.key)).toEqual(shown);
+      await waitForStreamLive(observer.connection);
+      fireEvent.click(screen.getByRole("button", { name: /List/ }));
+      const expected = { ...shown, layout: "list", where: undefined };
+      await waitFor(() => expect(stored.getCached()).toMatchObject({ layout: "list" }));
+      try {
+        await expect.poll(() => stored.getCached()).toEqual(expected);
+      } finally {
+        // Unmount can flush a pending save. Check the Core before closing the tab.
+        const fresh = await createTestClient().views.retrieve(shown.key);
+        expect.soft(fresh, "before unmount").toEqual(expected);
+        unmount();
+        await renderExplorer(fresh, { viewer: createTestClient() });
+        search();
+        await screen.findByRole("listitem", { name: alpha.name });
+        await waitFor(() => expect(screen.queryByLabelText("Loading")).toBeNull());
+        expect
+          .soft(screen.queryByRole("button", chip) != null, "chip on reopen")
+          .toBe(false);
+        expect
+          .soft(
+            screen.queryByRole("listitem", { name: zulu.name }) != null,
+            "float32 on reopen",
+          )
+          .toBe(true);
+      }
+    });
 
     it("should save the layout to the view", async () => {
       const shown = await createView("tree");

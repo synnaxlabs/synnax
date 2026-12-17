@@ -457,7 +457,8 @@ export const failRequests = (
 
 /**
  * Holds each response to target, or to each request that target matches, until release
- * is called or the test finishes. A held request that fails holds its error too.
+ * is called or the test finishes. A held request that fails holds its error too, and
+ * release(error) loses each held response: its request fails with the error.
  * responded resolves when the first held response arrives, and sent returns the count
  * of held requests. via picks the transport client: auth requests use unaryNoRetry.
  */
@@ -471,7 +472,9 @@ export const holdResponses = (
   const unary = client[field][via];
   const send = unary.send.bind(unary);
   const { promise: responded, resolve: respond } = Promise.withResolvers<void>();
-  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const { promise: released, resolve: release } = Promise.withResolvers<
+    Error | undefined
+  >();
   let sent = 0;
   const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
     const held = matches(args[0], args[1]);
@@ -480,13 +483,14 @@ export const holdResponses = (
     if (held) {
       await res.catch(() => undefined);
       respond();
-      await released;
+      const error = await released;
+      if (error != null) throw error;
     }
     return await res;
   });
   onTestFinished(() => {
-    release();
+    release(undefined);
     spy.mockRestore();
   });
-  return { responded, release, sent: () => sent };
+  return { responded, release: (error?: Error) => release(error), sent: () => sent };
 };

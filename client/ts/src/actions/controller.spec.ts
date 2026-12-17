@@ -687,6 +687,105 @@ describe("actions.Controller", () => {
     });
   });
 
+  describe("a send that loses its reply", () => {
+    const timeout = new Timeout("no reply");
+
+    it.each(["current", "skipped", "uncached"])(
+      "resolves after only its own %s frame",
+      async (state) => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({ send });
+        if (state !== "uncached")
+          docs.ingest("k", { values: { a: 0 } }, { seq: state === "skipped" ? 4 : 1 });
+        const foreign = controller.send("k", [set("a", 1)]);
+        controller.applyRemote("other", 2, calls[0].dispatchKey, calls[0].actions);
+        controller.applyRemote("k", 2, "foreign", calls[0].actions);
+        calls[0].reject(timeout);
+        await expect(foreign).rejects.toBe(timeout);
+        const own = controller.send("k", [set("a", 2)]);
+        controller.applyRemote("k", 3, calls[1].dispatchKey, calls[1].actions);
+        calls[1].reject(timeout);
+        await own;
+        expect(controller.hasPending("k")).toBe(false);
+      },
+    );
+
+    it("resolves after its frame while a fetch of the doc is in flight", async () => {
+      const { send, calls } = createHeldSend();
+      const { fetch, calls: fetches } = createHeldFetch();
+      const { docs, controller } = setupStore({ send, fetch, listed: () => true });
+      controller.applyRemote("k", 1, "foreign", [set("b", 1)]);
+      await expect.poll(() => fetches.length).toBe(1);
+      const done = controller.send("k", [set("a", 1)]);
+      controller.applyRemote("k", 2, calls[0].dispatchKey, calls[0].actions);
+      calls[0].reject(timeout);
+      await done;
+      expect(docs.get("k")).toBeUndefined();
+    });
+
+    it("sends the edit queued behind it, and keeps every undo entry", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0, b: 0 });
+      const first = controller.dispatch("k", [set("a", 1)]);
+      const second = controller.dispatch("k", [set("b", 1)]);
+      controller.applyRemote("k", 1, calls[0].dispatchKey, calls[0].actions);
+      controller.applyRemote("k", 2, "foreign", [set("a", 5)]);
+      calls[0].reject(timeout);
+      expect(await first).toBe(true);
+      expect(calls[1].actions).toEqual([set("b", 1)]);
+      expect(calls[1].dispatchKey).not.toBe(calls[0].dispatchKey);
+      calls[1].resolve();
+      expect(await second).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 });
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
+    });
+
+    it("moves the entry to redo when an undo loses its reply", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0 });
+      const made = controller.dispatch("k", [set("a", 1)]);
+      calls[0].resolve();
+      await made;
+      controller.applyRemote("k", 1, calls[0].dispatchKey, calls[0].actions);
+      const undone = controller.undo("k");
+      controller.applyRemote("k", 2, calls[1].dispatchKey, calls[1].actions);
+      calls[1].reject(timeout);
+      expect(await undone).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0 });
+      expect(controller.prepareUndo("k")).toBeNull();
+      expect(controller.hasRedo("k")).toBe(true);
+    });
+
+    it("rejects when its frame comes after the error, and then applies it", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0 });
+      const first = controller.dispatch("k", [set("a", 1)]);
+      calls[0].reject(timeout);
+      await expect(first).rejects.toBe(timeout);
+      expect(docs.get("k")?.values).toEqual({ a: 0 });
+      const second = controller.send("k", [set("b", 1)]);
+      controller.applyRemote("k", 1, calls[0].dispatchKey, calls[0].actions);
+      expect(docs.get("k")?.values).toEqual({ a: 1, b: 1 });
+      calls[1].reject(timeout);
+      await expect(second).rejects.toBe(timeout);
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+    });
+
+    it("rejects when the change stream goes down before its frame", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller, downs } = setupStore({ send });
+      prime(docs, "k", { a: 0 });
+      const done = controller.send("k", [set("a", 1)]);
+      downs.notify();
+      calls[0].reject(timeout);
+      await expect(done).rejects.toBe(timeout);
+      expect(docs.get("k")?.values).toEqual({ a: 0 });
+    });
+  });
+
   describe("send queue", () => {
     // A send that waits on the returned gate before its first call settles.
     const createGatedSend = () => {
@@ -1027,7 +1126,7 @@ describe("actions.Controller", () => {
       };
 
       it.each(["current", "skipped", "uncached"])(
-        "does not split a confirmed batch when the frame is %s",
+        "resolves every edit of a confirmed batch when the frame is %s",
         async (state) => {
           const { docs, controller, send } = setupStore();
           if (state !== "uncached")
@@ -1046,8 +1145,7 @@ describe("actions.Controller", () => {
           const two = controller.send("k", [set("b", 2)]);
           const three = controller.send("k", [set("c", 3)]);
           await first;
-          await expect(two).rejects.toBe(failure);
-          await expect(three).rejects.toBe(failure);
+          await Promise.all([two, three]);
           expect(send).toHaveBeenCalledTimes(2);
         },
       );
@@ -1338,7 +1436,7 @@ describe("actions.Controller", () => {
         },
       );
 
-      it("keeps a staged increment once when a send fails after its echo", async () => {
+      it("keeps a staged increment once when a send loses its reply after its echo", async () => {
         const { send, calls } = createHeldSend();
         const { docs, controller } = setupStore({
           send,
@@ -1358,7 +1456,7 @@ describe("actions.Controller", () => {
         tx.add(set("b", 1));
         controller.applyRemote("k", 1, calls[0].dispatchKey, calls[0].actions);
         calls[0].reject(new Timeout("no reply"));
-        await expect(first).rejects.toThrow(Timeout);
+        expect(await first).toBe(true);
         expect(docs.get("k")?.values).toEqual({ a: 1, b: 1 });
         tx.abort();
         expect(docs.get("k")?.values).toEqual({ a: 1, b: 0 });

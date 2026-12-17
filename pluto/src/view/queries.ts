@@ -105,9 +105,10 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
     ]);
     if (edits.length > 0) await client.views.dispatch(key, edits);
   },
-  mountListeners: ({ client, query: { key }, reset }) =>
+  mountListeners: ({ client, query: { key }, reset, abandon }) =>
     client.views.watch(key).onChange((result) => {
-      if (query.isLive(result)) reset(result);
+      if (query.Deleted.matches(result)) abandon();
+      else if (query.isLive(result)) reset(result);
     }),
 });
 
