@@ -101,8 +101,8 @@ describe("Channel select", () => {
         { wrapper: Wrapper },
       );
       await expect
-        .element(c.getByRole("button", { name: "Deleted channel" }))
-        .toBeVisible();
+        .element(c.getByRole("button", { name: "Channel" }))
+        .toHaveTextContent("Deleted channel");
     });
 
     it("should say that a channel is deleted once the Core deletes it", async () => {

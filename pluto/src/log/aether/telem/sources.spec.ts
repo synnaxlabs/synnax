@@ -1735,7 +1735,7 @@ describe("StreamMultiChannelLog", () => {
     expect(statuses[0]).toMatchObject({
       variant: "error",
       message: "Failed to read channel data",
-      description: "no access to the channel",
+      description: "You do not have permission to do that. no access to the channel",
     });
   });
 

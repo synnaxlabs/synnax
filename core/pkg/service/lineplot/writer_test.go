@@ -930,7 +930,7 @@ var _ = Describe("Writer", func() {
 				"Should refuse an x1 channel the Core never issued",
 				func(ctx SpecContext) {
 					plot := createPlot(ctx)
-					missing := channel.Key(1 << 30)
+					missing := channel.Key(404)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewSetXChannelAction(lineplot.SetXChannelPayload{
