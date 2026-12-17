@@ -90,6 +90,16 @@ describe("crude inputs", () => {
     ).toBe(true);
   });
 
+  it("should read a string with no zone and a date triple as local time", () => {
+    expect(Telem.Text.formatDate("2026-08-23", NOW)).toBe("Aug 23");
+    expect(Telem.Text.formatDate([2026, 8, 23], NOW)).toBe("Aug 23");
+    expect(Telem.Text.describeDay([2026, 8, 23], NOW)).toBe("Today");
+    expect(Telem.Text.formatTime("2026-08-23 14:05")).toBe("14:05");
+    expect(Telem.Text.nextMidnight([2026, 8, 23])).toEqual(
+      new TimeStamp(new Date(2026, 7, 24)),
+    );
+  });
+
   it("should accept the resolution as a number of nanoseconds", () => {
     const ts = NOW.add(TimeSpan.seconds(32));
     expect(Telem.Text.formatTime(ts, Number(TimeSpan.MINUTE.valueOf()))).toBe("14:05");

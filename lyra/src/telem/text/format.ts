@@ -28,6 +28,16 @@ const YEAR_DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
 });
 
+/**
+ * @returns ts as a timestamp. A string with no zone and a `[year, month, day]` triple
+ * read as local time, as the helpers here show local days.
+ */
+export const toLocal = (ts: CrudeTimeStamp): TimeStamp => {
+  if (!Array.isArray(ts)) return new TimeStamp(ts, "local");
+  const [year = 1970, month = 1, day = 1] = ts;
+  return new TimeStamp(new Date(year, month - 1, day));
+};
+
 const localMidnight = (date: Date): number =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
@@ -36,9 +46,9 @@ const localMidnight = (date: Date): number =>
  * the year of `now`.
  */
 export const formatDate = (ts: CrudeTimeStamp, now: CrudeTimeStamp): string => {
-  const stamp = new TimeStamp(ts);
+  const stamp = toLocal(ts);
   const format =
-    stamp.localYear === new TimeStamp(now).localYear ? DATE_FORMAT : YEAR_DATE_FORMAT;
+    stamp.localYear === toLocal(now).localYear ? DATE_FORMAT : YEAR_DATE_FORMAT;
   return format.format(stamp.date());
 };
 
@@ -48,8 +58,8 @@ export const formatDate = (ts: CrudeTimeStamp, now: CrudeTimeStamp): string => {
  * appended only when it differs from the current one.
  */
 export const describeDay = (ts: CrudeTimeStamp, now: CrudeTimeStamp): string => {
-  const date = new TimeStamp(ts).date();
-  const nowDate = new TimeStamp(now).date();
+  const date = toLocal(ts).date();
+  const nowDate = toLocal(now).date();
   const days = Math.round((localMidnight(date) - localMidnight(nowDate)) / DAY_MS);
   if (days === 0) return "Today";
   if (days === -1) return "Yesterday";
@@ -63,7 +73,7 @@ export const nextMidnight = (
   now: CrudeTimeStamp,
   timeZone: TimeZone = "local",
 ): TimeStamp => {
-  const date = new TimeStamp(now).date();
+  const date = (timeZone === "UTC" ? new TimeStamp(now) : toLocal(now)).date();
   if (timeZone === "UTC") date.setUTCHours(24, 0, 0, 0);
   else date.setHours(24, 0, 0, 0);
   return new TimeStamp(date);
@@ -75,7 +85,7 @@ export const nextMidnight = (
  * are dropped first.
  */
 export const formatTime = (ts: CrudeTimeStamp, resolution?: CrudeTimeSpan): string => {
-  const stamp = new TimeStamp(ts);
+  const stamp = toLocal(ts);
   const shown = resolution == null ? stamp : stamp.truncate(new TimeSpan(resolution));
   const full = shown.toPreciseString("local").slice(11);
   return full.endsWith(":00") ? full.slice(0, 5) : full;
