@@ -15,6 +15,7 @@ import { type Reader, schema, type Store } from "@/server/db";
 import { badRequest, concealed, forbidden, notFound } from "@/server/errors";
 import { build } from "@/server/license/claims";
 import { changes, requireChannels } from "@/server/license/issue";
+import { scheme } from "@/server/license/fingerprint";
 import { desktopCap } from "@/server/license/limits";
 import { sign, type Signer } from "@/server/license/sign";
 import { ensurePersonal } from "@/server/organization";
@@ -160,6 +161,7 @@ export const link = async (
       .values({
         license: lic.key,
         fingerprint,
+        fingerprintScheme: scheme(fingerprint),
         name: machineName,
         renewalSecretHash: hashSecret(secret),
         firstSeen: now,
@@ -281,7 +283,12 @@ export const renew = async (
     });
     const signed = await sign(
       signer,
-      build({ license: lic, fingerprint: row.activation.fingerprint, now }),
+      build({
+        license: lic,
+        fingerprint: row.activation.fingerprint,
+        scheme: row.activation.fingerprintScheme,
+        now,
+      }),
     );
     return { key: signed, license: lic, owner: org.owner, previous };
   });
