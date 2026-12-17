@@ -2545,3 +2545,121 @@ Other struct {
 		),
 	)
 })
+
+var _ = Describe("Alias that skips a redeclaration", func() {
+	const (
+		livePath = "schemas/synnax/channel.oracle"
+		v0       = `
+Key = uuid
+
+Channel struct {
+	key Key @key
+	name string
+
+	@go marshal
+}
+`
+		v1 = `
+Key = string
+
+Channel struct {
+	key Key @key
+	name string
+	virtual bool
+
+	@go marshal
+}
+`
+		v2 = `
+Key = v0.Key
+
+Channel struct {
+	key Key @key
+	name string
+	virtual bool
+	internal bool
+
+	@go marshal
+}
+`
+	)
+	generate := func(files map[string]string, live string) error {
+		GinkgoHelper()
+		root := GinkgoT().TempDir()
+		files[livePath] = live
+		for rel, content := range files {
+			full := filepath.Join(root, rel)
+			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+		}
+		loader := analyzer.NewStandardFileLoader(root)
+		table := resolution.NewTable()
+		diag := analyzer.AnalyzeSeeded(live, livePath, "channel", loader, table)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		req := &plugin.Request{
+			Resolutions: table,
+			RepoRoot:    root,
+			Versions: versions.NewResolver(
+				MustSucceed(versions.Discover(root)), loader,
+			),
+		}
+		_, err := gotypes.New(gotypes.DefaultOptions()).Generate(req)
+		return err
+	}
+
+	It("Should fail when the current version aliases past its predecessor", func() {
+		Expect(generate(map[string]string{
+			"schemas/synnax/versions/channel/v0.oracle": v0,
+			"schemas/synnax/versions/channel/v1.oracle": v1,
+			"schemas/synnax/versions/channel/v2.oracle": v2,
+		}, `
+@go output "core/pkg/service/channel"
+
+Key = uuid
+
+Channel struct {
+	key Key @key
+	name string
+	virtual bool
+	internal bool
+}
+`)).To(MatchError(ContainSubstring(
+			"schemas/synnax/channel v2 aliases Key to v0, but v1 declares Key at v1",
+		)))
+	})
+
+	It("Should fail when a frozen version aliases past its predecessor", func() {
+		Expect(generate(map[string]string{
+			"schemas/synnax/versions/channel/v0.oracle": v0,
+			"schemas/synnax/versions/channel/v1.oracle": v1,
+			"schemas/synnax/versions/channel/v2.oracle": v2,
+			"schemas/synnax/versions/channel/v3.oracle": `
+Key = v0.Key
+
+Channel struct {
+	key Key @key
+	name string
+	virtual bool
+	internal bool
+	other bool
+
+	@go marshal
+}
+`,
+		}, `
+@go output "core/pkg/service/channel"
+
+Key = uuid
+
+Channel struct {
+	key Key @key
+	name string
+	virtual bool
+	internal bool
+	other bool
+}
+`)).To(MatchError(ContainSubstring(
+			"schemas/synnax/channel v2 aliases Key to v0, but v1 declares Key at v1",
+		)))
+	})
+})
