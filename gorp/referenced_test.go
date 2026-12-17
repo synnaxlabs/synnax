@@ -188,7 +188,7 @@ var _ = Describe("FilterReferenced", func() {
 			default:
 				Fail("Unknown holder table " + table)
 			}
-			Expect(err).To(Succeed())
+			Expect(err).ToNot(HaveOccurred())
 		}
 		retrieve = func(
 			ctx SpecContext,
