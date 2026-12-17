@@ -96,20 +96,26 @@ x::errors::Error Resources::load() {
 
 x::errors::Error Resources::sync(const std::vector<Device> &scanned) {
     // A failed chassis sync can leave a chassis without a key, which would detach its
-    // modules.
-    if (const auto err = this->chassis.sync(found_chassis(scanned))) return err;
-    return this->devices.sync(found_devices(
-        scanned,
-        [this](const std::string &module, const std::string &chassis)
-            -> std::optional<synnax::ni::chassis::Key> {
-            if (const auto c = this->chassis.get(chassis); c.has_value()) return c->key;
-            // Another rack can still hold the chassis, so the module keeps the
-            // chassis it has.
-            if (const auto d = this->devices.get(module); d.has_value())
-                return d->chassis;
-            return std::nullopt;
-        }
-    ));
+    // modules. A module of a refused chassis sits on its rack until the Core accepts
+    // the chassis.
+    const auto chassis_err = this->chassis.sync(found_chassis(scanned));
+    if (chassis_err && !chassis_err.matches(common::REFUSED_ERROR)) return chassis_err;
+    return common::join_sync_errors(
+        chassis_err,
+        this->devices.sync(found_devices(
+            scanned,
+            [this](const std::string &module, const std::string &chassis)
+                -> std::optional<synnax::ni::chassis::Key> {
+                if (const auto c = this->chassis.get(chassis); c.has_value())
+                    return c->key;
+                // Another rack can still hold the chassis, so the module keeps the
+                // chassis it has.
+                if (const auto d = this->devices.get(module); d.has_value())
+                    return d->chassis;
+                return std::nullopt;
+            }
+        ))
+    );
 }
 
 std::optional<synnax::ni::device::Hardware>

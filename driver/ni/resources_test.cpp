@@ -30,56 +30,54 @@
 
 namespace driver::ni {
 namespace {
-/// @brief a chassis store whose rack retrieve fails while fail is set.
-class FailingChassisStore final : public common::Store<synnax::ni::chassis::Chassis> {
-    ChassisStore store;
+/// @brief a store that fails its rack retrieve while fail is set, and refuses each
+/// create as invalid while refuse is set.
+template<typename D>
+class TestStore final : public common::Store<D> {
+    Store<D> store;
 
 public:
     bool fail = false;
+    bool refuse = false;
 
-    explicit FailingChassisStore(std::shared_ptr<synnax::Synnax> client):
+    explicit TestStore(std::shared_ptr<synnax::Synnax> client):
         store(std::move(client)) {}
 
-    [[nodiscard]] std::string
-    match_key(const synnax::ni::chassis::Chassis &c) const override {
-        return this->store.match_key(c);
+    [[nodiscard]] std::string match_key(const D &r) const override {
+        return this->store.match_key(r);
     }
 
-    [[nodiscard]] synnax::ni::chassis::Chassis merge_identity(
-        synnax::ni::chassis::Chassis stored,
-        const synnax::ni::chassis::Chassis &found
-    ) const override {
+    [[nodiscard]] D merge_identity(D stored, const D &found) const override {
         return this->store.merge_identity(std::move(stored), found);
     }
 
-    std::pair<std::vector<synnax::ni::chassis::Chassis>, x::errors::Error>
+    std::pair<std::vector<D>, x::errors::Error>
     retrieve(const synnax::rack::Key rack) override {
         if (this->fail)
             return {{}, x::errors::Error("unreachable", "Core unreachable")};
         return this->store.retrieve(rack);
     }
 
-    std::pair<std::optional<synnax::ni::chassis::Chassis>, x::errors::Error>
-    find(const synnax::ni::chassis::Chassis &found) override {
+    std::pair<std::optional<D>, x::errors::Error> find(const D &found) override {
         return this->store.find(found);
     }
 
-    x::errors::Error create(std::vector<synnax::ni::chassis::Chassis> &c) override {
-        return this->store.create(c);
+    x::errors::Error create(std::vector<D> &r) override {
+        if (this->refuse) return x::errors::Error(x::errors::VALIDATION, "invalid");
+        return this->store.create(r);
     }
 
-    x::errors::Error update_identity(
-        const synnax::ni::chassis::Chassis &stored,
-        const synnax::ni::chassis::Chassis &merged
-    ) override {
+    x::errors::Error update_identity(const D &stored, const D &merged) override {
         return this->store.update_identity(stored, merged);
     }
 
-    x::errors::Error
-    set_statuses(const std::vector<synnax::ni::chassis::Chassis> &c) override {
-        return this->store.set_statuses(c);
+    x::errors::Error set_statuses(const std::vector<D> &r) override {
+        return this->store.set_statuses(r);
     }
 };
+
+using TestChassisStore = TestStore<synnax::ni::chassis::Chassis>;
+using TestDeviceStore = TestStore<synnax::ni::device::Device>;
 
 /// @brief returns a series of the UUIDs.
 x::telem::Series uuid_series(const std::vector<x::uuid::UUID> &keys) {
@@ -227,7 +225,7 @@ TEST(Resources, KeepsModuleChassisWhenChassisSyncFails) {
     auto module = scanned(rack.key, false);
     module.connects_to_link_name = "link";
     ASSERT_NIL(create_resources(client, rack.key)->sync({chassis, module}));
-    auto failing = std::make_unique<FailingChassisStore>(client);
+    auto failing = std::make_unique<TestChassisStore>(client);
     failing->fail = true;
     Resources restarted(
         std::move(failing),
@@ -309,5 +307,49 @@ TEST(Resources, KeepsModuleChassisWhileAnotherRackHoldsIt) {
         x::filter::one
     ));
     ASSERT_EQ(stored_module.chassis, stored_chassis.key);
+}
+
+/// @brief it should keep the hardware of a device that the Core refused, so that a
+/// scan does not read the hardware again.
+TEST(Resources, KeepsHardwareOfRefusedDevice) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::rack::Rack rack{.name = "ni_resources_rack"};
+    ASSERT_NIL(client->racks.create(rack));
+    auto dev = scanned(rack.key, false);
+    dev.hardware = synnax::ni::device::Hardware{.terminals = {"PFI0"}};
+    auto devices = std::make_unique<TestDeviceStore>(client);
+    devices->refuse = true;
+    Resources resources(
+        std::make_unique<ChassisStore>(client),
+        std::move(devices),
+        rack.key
+    );
+    ASSERT_OCCURRED_AS(resources.sync({dev}), common::REFUSED_ERROR);
+    ASSERT_EQ(resources.stored_hardware(dev).value().terminals.at(0), "PFI0");
+}
+
+/// @brief it should store the modules of a chassis that the Core refused.
+TEST(Resources, StoresModulesOfRefusedChassis) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::rack::Rack rack{.name = "ni_resources_rack"};
+    ASSERT_NIL(client->racks.create(rack));
+    auto chassis = scanned(rack.key, false);
+    chassis.is_chassis = true;
+    chassis.provides_link_name = "link";
+    auto module = scanned(rack.key, false);
+    module.connects_to_link_name = "link";
+    auto refusing = std::make_unique<TestChassisStore>(client);
+    refusing->refuse = true;
+    Resources resources(
+        std::move(refusing),
+        std::make_unique<DeviceStore>(client),
+        rack.key
+    );
+    ASSERT_OCCURRED_AS(resources.sync({chassis, module}), common::REFUSED_ERROR);
+    const auto stored_module = ASSERT_NIL_P(client->ni.devices.retrieve(
+        synnax::ni::device::Where{.serial = module.key},
+        x::filter::one
+    ));
+    ASSERT_FALSE(stored_module.chassis.has_value());
 }
 }
