@@ -53,6 +53,7 @@ func (c *core) load(s *Snapshot) error {
 			}}
 			c.addSegment(st)
 			cs.segs = append(cs.segs, st)
+			c.testCandidate(st)
 		}
 		cs.respan()
 		if err := checkApart(ch); err != nil {
@@ -197,6 +198,10 @@ func (c *core) snapshot() *Snapshot {
 	slices.Sort(s.Intents)
 	if len(s.Intents) == 0 {
 		s.Intents = nil
+	}
+	if len(c.candidates) > 0 {
+		s.Candidates = c.candidates.Slice()
+		slices.Sort(s.Candidates)
 	}
 	return s
 }
