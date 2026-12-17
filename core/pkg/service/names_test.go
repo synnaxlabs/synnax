@@ -11,6 +11,7 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"uuid"
@@ -203,12 +204,39 @@ func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 	Expect(ok).To(BeTrue(), "expected text, got %T", a.Base().Source.Variant)
 	raw := src.Text.Materialize().Raw
 	if a.Base().Name == "graph" {
-		// The upgrade wrote the graph as text that declares its function f.
-		body, ok := strings.CutPrefix(raw, "func f() ")
-		Expect(ok).To(BeTrue(), raw)
-		return strings.TrimSpace(body)
+		return graphBodies(raw)[0]
 	}
 	return raw
+}
+
+// graphBodies returns the body of each function of a graph that the upgrade wrote as
+// raw: text that declares each function, or the graph as a comment when it had no
+// text form. The graphs of these specs hold no nodes, so no declaration has a list of
+// triggers, and the body starts at the first brace after the inputs.
+func graphBodies(raw string) []string {
+	GinkgoHelper()
+	if commented, ok := strings.CutPrefix(raw, "// This Arc was a graph"); ok {
+		_, data, _ := strings.Cut(commented, "\n")
+		var g graph.Graph
+		Expect(json.Unmarshal(
+			[]byte(strings.ReplaceAll(data, "// ", "")),
+			&g,
+		)).To(Succeed())
+		return lo.Map(
+			g.Functions,
+			func(f ir.Function, _ int) string { return f.Body.Raw },
+		)
+	}
+	decls := strings.Split("\n"+raw, "\nfunc ")[1:]
+	bodies := make([]string, 0, len(decls))
+	for _, decl := range decls {
+		_, rest, ok := strings.Cut(decl, ")")
+		Expect(ok).To(BeTrue(), raw)
+		i := strings.Index(rest, "{")
+		Expect(i).To(BeNumerically(">=", 0), raw)
+		bodies = append(bodies, strings.TrimSpace(rest[i:]))
+	}
+	return bodies
 }
 
 // expressionOf returns the expression of the stored calculation that writes the channel

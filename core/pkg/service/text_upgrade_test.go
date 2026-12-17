@@ -52,20 +52,17 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 	return a.Base().Key
 }
 
-// bodiesOf returns the body of each graph function of the Arc with key.
+// bodiesOf returns the body of each graph function of the Arc with key, which the
+// upgrade writes as text.
 func bodiesOf(ctx context.Context, n testutil.Node, key svcarc.Key) []string {
 	GinkgoHelper()
 	var a svcarc.Arc
 	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
 		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 		Exec(ctx, n.DB)).To(Succeed())
-	src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
+	src, ok := a.Base().Source.Variant.(svcarc.TextSource)
 	Expect(ok).To(BeTrue())
-	bodies := make([]string, len(src.Graph.Functions))
-	for i, f := range src.Graph.Functions {
-		bodies[i] = f.Body.Raw
-	}
-	return bodies
+	return graphBodies(src.Text.Materialize().Raw)
 }
 
 // keptStatuses returns each status that reports an old name kept in text.

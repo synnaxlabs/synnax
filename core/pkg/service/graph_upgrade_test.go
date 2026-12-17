@@ -17,10 +17,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
@@ -38,10 +41,18 @@ func storeGraphArc(
 ) (svcarc.Key, task.Key) {
 	GinkgoHelper()
 	storeArcs(ctx, n, nil, nil)
+	isRoot := func(_ gorp.Context, d *directory.Directory) (bool, error) {
+		return d.Parent == nil, nil
+	}
+	var root directory.Directory
+	Expect(gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+		Where(gorp.Match(isRoot)), &root).
+		Exec(ctx, n.DB)).To(Succeed())
 	a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
-		Key:    uuid.New(),
-		Name:   "Pressure",
-		Source: svcarc.Source{Variant: svcarc.GraphSource{Graph: g}},
+		Key:       uuid.New(),
+		Name:      "Pressure",
+		Directory: &root.Key,
+		Source:    svcarc.Source{Variant: svcarc.GraphSource{Graph: g}},
 	}}}
 	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, &a)).To(Succeed())
 	Expect(MustSucceed(arctask.OpenService(ctx, arctask.ServiceConfig{DB: n.DB})).
@@ -60,37 +71,19 @@ func storeGraphArc(
 	return a.Base().Key, cfg.Key
 }
 
-// graphOf returns a graph of nodes, keyed by their place, each with the params of its
-// entry in inputs, and joined by edges from each output to the input of the next node.
-func graphOf(inputs ...msgpack.EncodedJSON) graph.Graph {
-	g := graph.Graph{Inputs: make(map[string]msgpack.EncodedJSON, len(inputs))}
-	for i, in := range inputs {
-		key := string(rune('a' + i))
-		g.Nodes = append(g.Nodes, graph.Node{Key: key})
-		g.Inputs[key] = in
-		if i > 0 {
-			prev := string(rune('a' + i - 1))
-			g.Edges = append(g.Edges, graph.Edge{
-				Key:    prev + key,
-				Source: ir.Handle{Node: prev, Param: ir.DefaultOutputParam},
-				Target: ir.Handle{Node: key, Param: ir.DefaultInputParam},
-				Kind:   ir.EdgeKindContinuous,
-			})
-		}
-	}
-	return g
-}
-
 var _ = Describe("Graph upgrade", func() {
 	It("Should write a graph Arc as text", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		chs := storeV062(ctx, n, []string{"pressure", "vent"}, nil)
-		key, tk := storeGraphArc(ctx, n, graphOf(
-			msgpack.EncodedJSON{"type": "on", "channel": chs[0].Key()},
-			msgpack.EncodedJSON{"type": "write", "channel": chs[1].Key()},
-		))
+		storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
+		key, tk := storeGraphArc(ctx, n, graph.Graph{Functions: ir.Functions{{
+			Key:     "f",
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
+			Body:    ir.Body{Raw: "{ return 1.0 }"},
+		}}})
 		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(sourceOf(ctx, n, key)).To(Equal("pressure -> vent\n"))
+		raw := sourceOf(ctx, n, key)
+		Expect(raw).To(HavePrefix("func f() f64"))
+		Expect(graphBodies(raw)).To(Equal([]string{"{ return 1.0 }"}))
 		var cfg arctask.Config
 		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *arctask.Config]().
 			Where(gorp.MatchKeys[uuid.UUID, *arctask.Config](tk)), &cfg).
@@ -102,10 +95,11 @@ var _ = Describe("Graph upgrade", func() {
 	It("Should keep a graph with no text form as a comment, and stop its task",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
-			storeV062(ctx, n, []string{"pressure"}, nil)
-			key, tk := storeGraphArc(ctx, n, graphOf(
-				msgpack.EncodedJSON{"type": "select"},
-			))
+			storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
+			key, tk := storeGraphArc(ctx, n, graph.Graph{
+				Nodes:  graph.Nodes{{Key: "a"}},
+				Inputs: map[string]msgpack.EncodedJSON{"a": {"type": "select"}},
+			})
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, key)).To(
 				HavePrefix("// This Arc was a graph with no text form."),
