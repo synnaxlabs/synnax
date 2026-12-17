@@ -173,6 +173,7 @@ type Service struct {
 	builtinFilters builtinFilters
 	// calculatedFilters holds the filters of MatchCalculated.
 	calculatedFilters calculatedFilters
+	usedFilters       usedFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
@@ -216,6 +217,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
 		return nil, err
 	}
+	s.usedFilters = newUsedFilters(s.table)
 	if s.pendingDrops, err = gorp.OpenTable(
 		ctx,
 		gorp.TableConfig[uuid.UUID, *PendingDrop]{
@@ -290,6 +292,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		folders:    &folderAccess{},
 		builtin:    &s.builtinFilters,
 		calculated: &s.calculatedFilters,
+		used:       &s.usedFilters,
 		groups:     s.cfg.Group,
 	}
 }

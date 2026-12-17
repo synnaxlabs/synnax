@@ -35,6 +35,7 @@ import {
   type Trigger,
 } from "@/query/query";
 import { Retries } from "@/query/retry";
+import { membership, type Predicate, project, type Projected } from "@/query/selection";
 import { isChange, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 
@@ -340,7 +341,7 @@ export class Space<
 
   /**
    * Returns the answer to the query: instantly when cached and subscribed,
-   * joining the in-flight fetch when one exists, fetching otherwise. Settled
+   * joining an active fetch unless a fresh membership check is needed. Settled
    * answers are kept fresh only while maintained (subscribed, or within the teardown
    * grace window after the last unsubscribe, and only while change delivery is on),
    * so an unmaintained read always refetches. A previously failed query refetches.
@@ -349,7 +350,11 @@ export class Space<
   retrieve(params: P, options?: FetchOptions): Promise<D> {
     const query = this.ensure(params);
     const { state } = query;
-    if (state.variant === "loading") return state.promise;
+    // An explicit read of a selection can follow a link change its first read missed.
+    if (state.variant === "loading")
+      return query.teardown == null && this.selected(params)
+        ? this.fetch(query, options)
+        : state.promise;
     if (
       query.teardown != null &&
       query.stale == null &&
@@ -486,6 +491,7 @@ export class Space<
       query.refetchRechecks = undefined;
       query.retries.reset();
       query.state = { variant: "unfetched" };
+      query.composed = undefined;
       query.generation++;
       query.handlers.forEach((handler) => {
         try {
@@ -604,7 +610,7 @@ export class Space<
    * built from. A kept answer gets no trigger events, so only the versions tell it that
    * a trigger table changed.
    */
-  private composedOf(query: Query<P, K, D, V>, keys: K[]): D {
+  private composedOf(query: Query<P, K, D, V>, keys: Projected<K[], V>): D {
     const records = this.config.table.get(keys);
     const versions = (this.config.triggers ?? []).map((t) => t.version());
     const { composed } = query;
@@ -614,7 +620,11 @@ export class Space<
       array.equal(composed.versions, versions)
     )
       return composed.value;
-    const value = this.config.compose(records, query.params);
+    const apply = keys[project];
+    const value = this.config.compose(
+      apply == null ? records : records.map(apply),
+      query.params,
+    );
     query.composed = { records, versions, value };
     return value;
   }
@@ -771,6 +781,14 @@ export class Space<
     return single === true && keys.length === 1 && table.status(keys[0]) === "unknown";
   }
 
+  private selected(params: P): boolean {
+    return (
+      this.config.triggers?.some((t: Trigger<P, K> & Predicate<P>) =>
+        t[membership]?.(params),
+      ) === true
+    );
+  }
+
   private fetch(query: Query<P, K, D, V>, options?: FetchOptions): Promise<D> {
     // This fetch covers what a pending refetch would confirm, and a refetch that fails
     // during this fetch would replace its loading state.
@@ -784,6 +802,10 @@ export class Space<
     query.generation++;
     const promise = this.config.fetch(query.params, options).then(
       (keys) => {
+        if (query.state !== loading && this.selected(query.params)) {
+          if (query.state.variant === "loading") return query.state.promise;
+          if (query.state.variant === "error") throw query.state.error;
+        }
         query.retries.reset();
         if (this.deletedWhileFetched(keys)) {
           this.settle(query, loading, { variant: "deleted", key: keys[0] }, basis);

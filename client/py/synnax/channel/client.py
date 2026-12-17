@@ -361,6 +361,7 @@ class Client:
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -390,6 +391,7 @@ class Client:
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -416,6 +418,7 @@ class Client:
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -447,6 +450,7 @@ class Client:
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -481,6 +485,7 @@ class Client:
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
+        used: filter.BoolInput = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
@@ -539,6 +544,8 @@ class Client:
         :param builtin: Keeps only built-in or only other channels.
         :param virtual: Keeps only virtual channels, calculated ones included, or only
             the other channels.
+        :param used: Keeps channels with a stored read or write link, or those with
+            none when false. Records the caller cannot retrieve count.
         :param calculated: Keeps only the channels that calculations write, or only
             the other channels.
         :param path: Keeps channels at this full path: the names of the channel's

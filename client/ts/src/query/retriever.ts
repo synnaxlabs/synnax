@@ -14,9 +14,18 @@ import { NotFoundError, ValidationError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import type { list } from "@/query/list";
 import type { Live, Retrieves, Trigger } from "@/query/query";
+import { project, type Projected } from "@/query/selection";
 import { type Answer, answerOf, type Keyed, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 import { util } from "@/util";
+
+const memberKeys = <K extends record.Key, V extends Keyed<K>>(
+  answer: Projected<Answer<V>, V>,
+): K[] => {
+  const keys: Projected<K[], V> = answer.records.map((r) => r.key);
+  if (answer[project] != null) keys[project] = answer[project];
+  return keys;
+};
 
 /** Query fields only the server can evaluate, shared by most request shapes. */
 const DEFAULT_SERVER_FIELDS = ["searchTerm", "limit", "after"] as const;
@@ -367,9 +376,9 @@ export abstract class Retriever<
         const keys = keysOnly(query);
         if (keys != null) return (await table.retrieve(keys as K[])).map((r) => r.key);
         return await table.track(async (since) => {
-          const { records, seq } = answerOf(await fetch(query, options));
-          table.ingest(records, { since, seq });
-          return records.map((r) => r.key);
+          const answer = answerOf(await fetch(query, options));
+          table.ingest(answer.records, { since, seq: answer.seq });
+          return memberKeys<K, V>(answer);
         });
       },
       compose: (records, q) => records.map((r) => compose(r, q)),
@@ -402,26 +411,29 @@ export abstract class Retriever<
                 ? undefined
                 : (query) => serverComputed(query as z.output<Z>),
             cursor: list.cursor,
-            triggers: triggers?.map(({ attach, version, contentOnly, covers }) => ({
-              attach: (query, onEvent, members) =>
-                attach(query as z.output<Z>, onEvent, members),
-              version,
-              contentOnly,
-              covers:
-                covers == null
-                  ? undefined
-                  : (query, members) => covers(query as z.output<Z>, members),
-            })),
+            triggers: triggers?.map(
+              ({ attach, version, contentOnly, covers, ...trigger }) => ({
+                ...trigger,
+                version,
+                contentOnly,
+                attach: (query, onEvent, members) =>
+                  attach(query as z.output<Z>, onEvent, members),
+                covers:
+                  covers == null
+                    ? undefined
+                    : (query, members) => covers(query as z.output<Z>, members),
+              }),
+            ),
             compare: list.compare,
           });
     const oneSpace: Retrieves<z.output<Z>, D> = cache.queries<z.output<Z>, D, K, V>({
       name,
       table,
       fetch: async (query, options) => {
-        const records = await table.track(async (since) => {
-          const { records, seq } = answerOf(await fetch(query, options));
-          table.ingest(records, { since, seq });
-          return records;
+        const answer = await table.track(async (since) => {
+          const result = answerOf(await fetch(query, options));
+          table.ingest(result.records, { since, seq: result.seq });
+          return result;
         });
         const { where, searchTerm } = narrow.isObject(query) ? query : {};
         util.checkForMultipleOrNoResults(
@@ -430,10 +442,10 @@ export abstract class Retriever<
             where: narrow.isObject(where) ? where : undefined,
             searchTerm: typeof searchTerm === "string" ? searchTerm : undefined,
           },
-          records,
+          answer.records,
           true,
         );
-        return records.map((r) => r.key);
+        return memberKeys<K, V>(answer);
       },
       compose: (records, q) => compose(records[0], q),
       matches,

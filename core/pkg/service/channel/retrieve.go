@@ -28,6 +28,7 @@ type Retrieve struct {
 	builtin *builtinFilters
 	// calculated holds the filters of MatchCalculated.
 	calculated *calculatedFilters
+	used       *usedFilters
 	// groups walks the groups under the groups of MatchWithin.
 	groups *group.Service
 }

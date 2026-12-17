@@ -92,6 +92,7 @@ export type Where = {
   within?: group.Key[];
   grouped?: boolean;
   calculated?: boolean;
+  used?: filter.Bool;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -129,6 +130,11 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
      * retrieve.
      */
     calculated: z.boolean().optional(),
+    /**
+     * used matches channels that a record reads or writes through a stored link, or
+     * channels with no such link when false. Records the caller cannot retrieve count.
+     */
+    used: filter.boolZ.optional(),
   },
   () => whereZ,
 );
