@@ -298,6 +298,9 @@ public:
 
     /// @brief makes each open of a live writer wait until release_opens().
     std::atomic<bool> hold_opens = false;
+    /// @brief loses the Core at the open of the live writer with this count, from 1.
+    /// 0 never loses it.
+    std::atomic<size_t> lose_at_open = 0;
 
     /// @brief ends the opens that hold_opens holds, and keeps later ones from waiting.
     void release_opens() {
@@ -358,6 +361,8 @@ private:
     /// synnax::framer::PersistOnly writer claims only its own frames, so it joins no
     /// claim and is not counted.
     size_t open_writers = 0;
+    /// @brief the opens of live writers.
+    size_t live_opens = 0;
 
 public:
     void allow(const size_t frames) {
@@ -445,8 +450,10 @@ public:
         }
         const bool bounded = config.mode == synnax::framer::PersistOnly;
         std::unique_lock lock(this->mu);
-        if (!bounded && !check)
+        if (!bounded && !check) {
             this->cv.wait(lock, [this] { return !this->hold_opens; });
+            if (++this->live_opens == this->lose_at_open) this->unreachable = true;
+        }
         if (this->unreachable) {
             this->failed_opens++;
             return {nullptr, this->loss};
@@ -5990,6 +5997,55 @@ TEST_F(ForwarderSpoolTest, SendsQueuedFramesWithDroppedChannelsThroughTheirOwnWr
     ASSERT_EQ(server->persisted_starts().size(), 2);
     ASSERT_EQ(forwarder.dropped().uncontrolled_samples, frames);
     ASSERT_EQ(forwarder.dropped().total(), frames);
+}
+
+/// @brief it should mark the Core unreachable when the open after a reopen for a spill
+/// fails, so later writes do not wait for the Core.
+TEST_F(ForwarderSpoolTest, MarksTheCoreUnreachableWhenTheReopenForASpillFails) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose_at_open = 2;
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .spool = this->spool,
+         .segment_header =
+             [calls, header = trio_header()] {
+                 // The first call is the claim at the open, before the spill.
+                 if ((*calls)++ == 0) return header();
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             },
+         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(trio_frame(0)));
+    server->await_started(1);
+    constexpr int frames = 20;
+    std::thread spilled([&forwarder] {
+        for (int i = 1; i < frames; i++)
+            ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+    });
+    x::defer::defer join_spilled([&] {
+        forwarder.interrupt();
+        spilled.join();
+    });
+    ASSERT_EVENTUALLY_GE(calls->load(), 2);
+    server->allow(frames);
+    ASSERT_EVENTUALLY_GE(server->failed_opens.load(), 1);
+    std::atomic<int> done = 0;
+    std::thread later([&forwarder, &done] {
+        for (int i = frames; i < 2 * frames; i++) {
+            ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+            done++;
+        }
+    });
+    x::defer::defer join_later([&] {
+        forwarder.interrupt();
+        later.join();
+    });
+    ASSERT_EVENTUALLY_EQ(done.load(), frames);
 }
 
 /// @brief it should keep the spilled frames when only the disk sync of the spill
