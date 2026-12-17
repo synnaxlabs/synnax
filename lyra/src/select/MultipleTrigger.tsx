@@ -61,11 +61,13 @@ export const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
   onClick,
   onRemove,
   renderIcon,
-  missing = itemKey.toString(),
+  missing,
 }: MultipleTagProps<K>): ReactElement | null => {
   const fixed = useIsFixed(itemKey);
   const item = List.useItem<K, E>(itemKey);
-  const label = primitive.isNonZero(item?.name) ? item.name : missing;
+  const label = primitive.isNonZero(item?.name)
+    ? item.name
+    : (missing ?? itemKey.toString());
   const resolvedIcon = fixed ? undefined : (renderIcon?.(item) ?? item?.icon ?? icon);
   return (
     <Tag.Tag
