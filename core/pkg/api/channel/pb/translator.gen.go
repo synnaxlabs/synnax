@@ -18,7 +18,6 @@ import (
 	servicechannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelpb "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
-	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
@@ -28,10 +27,6 @@ import (
 
 // ChannelToPB converts Channel to Channel.
 func ChannelToPB(r channel.Channel) (*Channel, error) {
-	operationsVal, err := channelpb.OperationsToPB(r.Operations)
-	if err != nil {
-		return nil, err
-	}
 	concurrencyVal, err := controlpb.ConcurrencyToPB(r.Concurrency)
 	if err != nil {
 		return nil, err
@@ -44,19 +39,10 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Index:       uint32(r.Index),
 		Virtual:     r.Virtual,
 		Builtin:     r.Builtin,
-		Expression:  r.Expression,
 		Description: r.Description,
 		Calculated:  r.Calculated,
 		Leaseholder: uint32(r.Leaseholder),
-		Operations:  operationsVal,
 		Concurrency: concurrencyVal,
-	}
-	if r.Status != nil {
-		var err error
-		pb.Status, err = statuspb.StatusToPB(*r.Status, xpb.NilToPBAny)
-		if err != nil {
-			return nil, err
-		}
 	}
 	if r.Group != nil {
 		v := r.Group.String()
@@ -87,10 +73,6 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	if err != nil {
 		return channel.Channel{}, err
 	}
-	r.Operations, err = channelpb.OperationsFromPB(pb.Operations)
-	if err != nil {
-		return channel.Channel{}, err
-	}
 	r.Concurrency, err = controlpb.ConcurrencyFromPB(pb.Concurrency)
 	if err != nil {
 		return channel.Channel{}, err
@@ -102,16 +84,8 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.Index = servicechannel.Key(pb.Index)
 	r.Virtual = pb.Virtual
 	r.Builtin = pb.Builtin
-	r.Expression = pb.Expression
 	r.Description = pb.Description
 	r.Calculated = pb.Calculated
-	if pb.Status != nil {
-		val, err := statuspb.StatusFromPB(pb.Status, xpb.NilFromPBAny)
-		if err != nil {
-			return channel.Channel{}, err
-		}
-		r.Status = &val
-	}
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
 		if err != nil {
@@ -271,10 +245,9 @@ func OrdersFromPB(pbs []*Order) ([]channel.Order, error) {
 // RetrieveRequestToPB converts RetrieveRequest to RetrieveRequest.
 func RetrieveRequestToPB(r channel.RetrieveRequest) (*RetrieveRequest, error) {
 	pb := &RetrieveRequest{
-		SearchTerm:    r.SearchTerm,
-		IncludeStatus: r.IncludeStatus,
-		IncludePath:   r.IncludePath,
-		Strict:        r.Strict,
+		SearchTerm:  r.SearchTerm,
+		IncludePath: r.IncludePath,
+		Strict:      r.Strict,
 	}
 	if r.Where != nil {
 		var err error
@@ -314,7 +287,6 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (channel.RetrieveRequest, error)
 	}
 	defaults.Prefill(&r)
 	r.SearchTerm = pb.SearchTerm
-	r.IncludeStatus = pb.IncludeStatus
 	r.IncludePath = pb.IncludePath
 	r.Strict = pb.Strict
 	if pb.Where != nil {

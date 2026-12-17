@@ -11,6 +11,7 @@ import { EOF, Unreachable } from "@synnaxlabs/freighter";
 import {
   type Aggregation,
   array,
+  caseconv,
   type CrudeRate,
   DataType,
   disposable,
@@ -213,7 +214,6 @@ export class SyntheticCore {
         dataType: DataType.FLOAT32,
         index: this.calculatedIndex.key,
         virtual: true,
-        expression: "return data_0 * 2",
         calculated: true,
       });
       this.virtual = new channel.Channel({
@@ -273,7 +273,7 @@ export class SyntheticCore {
   rewrite(key: channel.Key, tr: TimeRange, delta: number): void {
     this.rewrites.push({ key, tr, delta });
     const signal = new Series({
-      data: [[{ key, timeRange: tr }]],
+      data: [caseconv.camelToSnake([{ key, timeRange: tr }])],
       dataType: DataType.JSON,
     });
     this.stream(new framer.Frame(this.historyChange.key, signal));
@@ -284,7 +284,10 @@ export class SyntheticCore {
     this.end = this.end == null ? from : TimeStamp.min(this.end, from);
     const timeRange = new TimeRange(from, TimeStamp.MAX);
     const changes = [this.index, ...this.data].map(({ key }) => ({ key, timeRange }));
-    const signal = new Series({ data: [changes], dataType: DataType.JSON });
+    const signal = new Series({
+      data: [caseconv.camelToSnake(changes)],
+      dataType: DataType.JSON,
+    });
     this.stream(new framer.Frame(this.historyChange.key, signal));
   }
 

@@ -3,7 +3,6 @@ title: "Read data"
 description:
   "Read stored samples with the Python and TypeScript clients: a time range, the latest
   samples, fewer samples, CSV and TDMS exports, and large time ranges with an iterator."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -241,6 +240,10 @@ timestamp. An index channel that you give has no column of its own: its timestam
 in the `time` column. A channel named `time` takes its key after its name, as in
 `time (1048577)`. Lines end in `\n`.
 
+A channel name or a text cell that a spreadsheet would run as a formula has a `'` in
+front of it, as in `'=x` or `'-flow`. Code that reads the file must remove that `'`. See
+[Export a range](/reference/ranges/export) for the full rule.
+
 To export fewer samples, give a stride as the `reduction`. An export does not take a
 limit. A channel with no index channel, such as a virtual channel, makes the export
 fail.
@@ -399,6 +402,24 @@ while (await iterator.next(TimeSpan.MINUTE))
 This code reads the time range one minute at a time. The loop stops at the first minute
 that has no data. To read past gaps, use `sy.AUTO_SPAN` in Python, or no span in
 TypeScript.
+
+### Iterate with asyncio in Python
+
+`open_async_iterator` gives an iterator for `asyncio` code. It has the same options and
+methods as `open_iterator`, and you await each method:
+
+```python
+async with await client.open_async_iterator(tr, ["time", "temperature"]) as iterator:
+    async for frame in iterator:
+        print(len(frame["temperature"]))
+```
+
+Make one call at a time. When a call is canceled, for example by `asyncio.timeout`, the
+position of the iterator is unknown, so each later call raises a `RuntimeError`. Close
+the iterator and open a new one.
+
+Another task can close the iterator while a loop reads it. The loop then raises
+`sy.StreamClosed`, so it never looks complete when it is not.
 
 ### Iterator options
 

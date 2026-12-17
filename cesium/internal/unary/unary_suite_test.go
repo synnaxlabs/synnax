@@ -53,3 +53,15 @@ func deleteRange(ctx context.Context, db *unary.DB, tr telem.TimeRange) error {
 	_, err = del(ctx)
 	return err
 }
+
+// writeIndexed writes index to indexDB and data to db, both from start.
+func writeIndexed(
+	ctx context.Context,
+	indexDB, db *unary.DB,
+	start telem.TimeStamp,
+	index, data telem.Series,
+) {
+	GinkgoHelper()
+	Expect(unary.Write(ctx, indexDB, start, index)).To(Succeed())
+	Expect(unary.Write(ctx, db, start, data)).To(Succeed())
+}

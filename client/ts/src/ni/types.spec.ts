@@ -110,3 +110,24 @@ describe("schema types", () => {
     >().toEqualTypeOf<ni.ScaleType>();
   });
 });
+
+describe("analogReadConfigZ", () => {
+  const config = (streamRate: number) => ({
+    sampleRate: 1e9,
+    streamRate,
+    channels: [
+      { type: "ai_voltage", key: "a", port: 0 },
+      { type: "ai_temp_builtin", key: "b", disabled: true },
+    ],
+  });
+
+  it("should refuse a read that holds more than 100,000,000 samples", () => {
+    expect(ni.analogReadConfigZ.safeParse(config(9.9)).error?.issues).toEqual([
+      expect.objectContaining({ path: ["sampleRate"] }),
+    ]);
+  });
+
+  it("should count only the enabled channels", () => {
+    expect(ni.analogReadConfigZ.safeParse(config(10)).success).toBe(true);
+  });
+});

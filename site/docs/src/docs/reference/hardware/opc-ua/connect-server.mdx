@@ -201,7 +201,11 @@ connects only to a server that sends the trusted certificate.
   select it in **Server certificate**, or click **New certificate** to add it.
 - A device made in Python or TypeScript without a server certificate trusts the
   certificate that the server sends on the first connection. The Driver saves that
-  certificate with the name of the device, and the device trusts it.
+  certificate with the name of the device, and the device trusts it. The OPC UA scan
+  task of the Driver saves it, so that task must run. Until then, the tasks of the
+  device wait. A read task shows a warning that says "Waiting for the server certificate
+  to be trusted". A write task drops each command and shows the same text in its
+  warning.
 - When the server gets a new certificate, the device shows "Server certificate not
   trusted". Right-click the device in the devices toolbar, select **Edit connection**,
   and click **Connect**. Compare the new thumbprint, then click **Trust and connect**.
@@ -228,30 +232,30 @@ password as a secret, never in plain text.
 
 ## Connection options
 
-| Console label      | Python field                                   | Default           | Notes                                                                         |
-| ------------------ | ---------------------------------------------- | ----------------- | ----------------------------------------------------------------------------- |
-| Connect from       | `rack`                                         |                   | The key of the rack that runs the Driver.                                     |
-| Endpoint           | `connection.endpoint`                          |                   | Required.                                                                     |
-| User name          | `connection.auth.username`                     |                   | Set `auth` to `UsernameAuth`. The default `auth` logs in anonymously.         |
-| User certificate   | `connection.auth.certificate`                  |                   | Set `auth` to `CertificateAuth`. The key of a certificate with a private key. |
-| Password           | `connection.auth.password`                     | Empty             | The key of the secret that holds the password.                                |
-| Mode               | `connection.security.mode`                     | `"none"`          | `"none"`, `"sign"`, or `"sign_and_encrypt"`.                                  |
-| Policy             | `connection.security.policy`                   |                   | Required when the mode is not `"none"`. See [policies](#security-policies).   |
-| Certificate        | `connection.security.client_certificate`       | Empty             | The key of a certificate with a private key. Empty uses the Driver one.       |
-| Trust              | `connection.security.server_trust`             | First certificate | `first_use`, `pinned`, or `validation_disabled` (**Any certificate**).        |
-| Server certificate | `connection.security.server_trust.certificate` |                   | The key of the trusted certificate when the trust is `pinned`.                |
-| Request timeout    | `connection.client_timeout`                    | 5 s               | The wait for a reply to each request and connection attempt.                  |
-| Session timeout    | `connection.session_timeout`                   | 20 minutes        | How long the server keeps a session that gets no requests.                    |
-| Channel lifetime   | `connection.secure_channel_lifetime`           | 10 minutes        | How long the keys of the connection last before the Driver renews them.       |
-| Node read timeout  | `connection.read_node_timeout`                 | 20 s              | The longest time to read the details of one node. Code only.                  |
+| Field                                          | Default                 | Notes                                                                         |
+| ---------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `rack`                                         |                         | **Connect from** in the Console. The key of the rack that runs the Driver.    |
+| `connection.endpoint`                          |                         | Required.                                                                     |
+| `connection.auth.username`                     |                         | Set `auth` to `UsernameAuth`. The default `auth` logs in anonymously.         |
+| `connection.auth.certificate`                  |                         | Set `auth` to `CertificateAuth`. The key of a certificate with a private key. |
+| `connection.auth.password`                     |                         | The key of the secret that holds the password. Unset sends no password.       |
+| `connection.security.mode`                     | `"none"`                | `"none"`, `"sign"`, or `"sign_and_encrypt"`.                                  |
+| `connection.security.policy`                   |                         | Required when the mode is not `"none"`. See [policies](#security-policies).   |
+| `connection.security.client_certificate`       |                         | The key of a certificate with a private key. Unset uses the Driver one.       |
+| `connection.security.server_trust`             | `{"type": "first_use"}` | `"first_use"`, `"pinned"`, or `"validation_disabled"` (**Any certificate**).  |
+| `connection.security.server_trust.certificate` |                         | The key of the trusted certificate when the trust is `pinned`.                |
+| `connection.client_timeout`                    | 5 s                     | The wait for a reply to each request and connection attempt.                  |
+| `connection.session_timeout`                   | 20 minutes              | How long the server keeps a session that gets no requests.                    |
+| `connection.secure_channel_lifetime`           | 10 minutes              | How long the keys of the connection last before the Driver renews them.       |
+| `connection.read_node_timeout`                 |                         | The longest time to read the details of one node. Code only. Unset uses 20 s. |
 
-The other timeouts are in the **Advanced** section of the dialog. In Python, they are
-`sy.TimeSpan` values. In TypeScript, they are in nanoseconds, and the fields are in
-camel case, such as `clientCertificate`, `serverTrust`, and `clientTimeout`.
+The other timeouts are in the **Advanced** section of the dialog. In code, they are
+`TimeSpan` values, such as `5 * sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(5)`
+in TypeScript.
 
 ### Security policies
 
-| Console label                  | Value                     |
+| Policy                         | Value                     |
 | ------------------------------ | ------------------------- |
 | Basic 256-bit with SHA-256     | `"Basic256Sha256"`        |
 | AES 128-bit with SHA-256       | `"Aes128_Sha256_RsaOaep"` |

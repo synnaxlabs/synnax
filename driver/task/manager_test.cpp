@@ -507,6 +507,20 @@ public:
     }
 };
 
+/// @brief a factory whose configure throws, as a failed allocation does.
+class ThrowingConfigureFactory final : public Factory {
+public:
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        throw std::bad_alloc();
+    }
+};
+
 /// @brief a task that answers each command twice.
 class DoubleAnswerTask final : public Task {
     const std::shared_ptr<Context> ctx;
@@ -2560,6 +2574,43 @@ TEST_F(TaskManagerTest, StartForUnhandledTypeAnswersWithError) {
     EXPECT_TRUE(s.details.config_hash.empty());
 }
 
+/// @brief it should answer a start with an error when the configure throws.
+TEST_F(TaskManagerTest, StartAnswersWithErrorWhenConfigureThrows) {
+    start_manager(std::make_unique<ThrowingConfigureFactory>());
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    send_start(client, task);
+    auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+        return s.variant == synnax::status::VARIANT_ERROR;
+    });
+    EXPECT_EQ(s.message, "Failed to configure task");
+    EXPECT_EQ(
+        s.description,
+        "The Driver could not configure the task: std::bad_alloc. Check the task "
+        "configuration."
+    );
+    EXPECT_EQ(s.details.cmd, unique_key("start-cmd"));
+    EXPECT_FALSE(s.details.running);
+}
+
+/// @brief it should set an error status when the configure of a boot deploy throws.
+TEST_F(TaskManagerTest, BootSetsAnErrorWhenConfigureThrows) {
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    start_manager(std::make_unique<ThrowingConfigureFactory>());
+    auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+        return s.variant == synnax::status::VARIANT_ERROR;
+    });
+    EXPECT_EQ(s.message, "Failed to configure task");
+    EXPECT_EQ(
+        s.description,
+        "The Driver could not configure the task: std::bad_alloc. Check the task "
+        "configuration."
+    );
+    EXPECT_TRUE(s.details.cmd.empty());
+    EXPECT_FALSE(s.details.running);
+}
+
 /// @brief it should stop each running task when the manager stops.
 TEST_F(TaskManagerTest, StopOnShutdown) {
     start_manager(std::make_unique<EchoTaskFactory>());
@@ -4514,6 +4565,256 @@ TEST_F(ShutdownTest, ParallelTaskStop) {
     // With parallel stopping, 4 tasks × 200ms should take ~200-400ms, not 800ms
     // Allow some overhead but it should definitely be under 700ms
     ASSERT_LT(elapsed.milliseconds(), 700);
+}
+
+/// @brief builds tasks whose stop waits until the stop of each task has begun.
+class JointStopFactory final : public Factory {
+    class Instance final : public Task {
+        JointStopFactory &factory;
+
+    public:
+        explicit Instance(JointStopFactory &factory): factory(factory) {}
+
+        [[nodiscard]] std::string name() const override { return "joint_stop"; }
+        void exec(synnax::task::Command &, x::breaker::Breaker &) override {}
+
+        void stop(bool) override {
+            std::unique_lock lock(this->factory.mu);
+            this->factory.stopping++;
+            this->factory.cv.notify_all();
+            this->factory.cv.wait_for(lock, std::chrono::seconds(5), [this] {
+                return this->factory.stopping >= this->factory.tasks;
+            });
+        }
+    };
+
+public:
+    const int tasks;
+    std::atomic<int> configures{0};
+    std::mutex mu;
+    std::condition_variable cv;
+    int stopping = 0;
+
+    explicit JointStopFactory(const int tasks): tasks(tasks) {}
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        ++this->configures;
+        return {std::make_unique<Instance>(*this), true};
+    }
+};
+
+/// @brief it should begin the stop of each task at once when it has more tasks than
+/// workers.
+TEST_F(ShutdownTest, StopsMoreTasksThanWorkersAtOnce) {
+    constexpr int TASKS = 6;
+    for (int i = 0; i < TASKS; i++) {
+        auto task = synnax::task::Task{
+            .rack = rack.key,
+            .name = "t" + std::to_string(i),
+            .type = SYNTHETIC_TASK_TYPE,
+        };
+        ASSERT_NIL(rack.tasks.create(task));
+    }
+    auto factory = std::make_unique<JointStopFactory>(TASKS);
+    const auto *f = factory.get();
+    manager = std::make_unique<Manager>(
+        rack,
+        client,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
+        ManagerConfig{.worker_count = 2}
+    );
+    thread = std::thread([&] { manager->run(); });
+    ASSERT_EVENTUALLY_EQ(f->configures.load(), TASKS);
+    const auto before = x::telem::Timestamp::now();
+    manager->stop();
+    thread.join();
+    EXPECT_LT(x::telem::Timestamp::now() - before, 5 * x::telem::SECOND);
+}
+
+/// @brief a manager whose Core calls end with the canceler that its stop cancels.
+class StopCutTest : public ShutdownTest {
+protected:
+    const std::shared_ptr<freighter::Canceler>
+        canceler = std::make_shared<freighter::Canceler>();
+    CorePipe pipe{test_client_config().port};
+
+    /// @returns a client that canceler cancels, through pipe when piped.
+    [[nodiscard]] std::shared_ptr<synnax::Synnax>
+    cancellable_client(const bool piped) const {
+        auto conn = test_client_config();
+        conn.canceler = this->canceler;
+        if (piped) {
+            conn.host = "127.0.0.1";
+            conn.port = this->pipe.port;
+        }
+        return std::make_shared<synnax::Synnax>(conn);
+    }
+
+    /// @brief runs a manager until it serves.
+    void run_manager(
+        const synnax::rack::Rack &rack,
+        const std::shared_ptr<synnax::Synnax> &client,
+        std::unique_ptr<Factory> factory
+    ) {
+        this->manager = std::make_unique<Manager>(
+            rack,
+            client,
+            std::move(factory),
+            std::pair{
+                ::driver::outbox::testutil::open(this->client->statuses),
+                x::errors::NIL
+            }
+        );
+        std::promise<void> started;
+        auto served = started.get_future();
+        this->thread = std::thread([this, started = std::move(started)]() mutable {
+            this->manager->run([&] { started.set_value(); });
+        });
+        ASSERT_EQ(served.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+    }
+
+    /// @brief starts a new task, stops the manager once a call of the start waits for
+    /// the Core, and expects the start to be answered as stopped.
+    void expect_stopped_start(const std::function<void()> &before_start = [] {}) {
+        auto task = synnax::task::Task{
+            .rack = this->rack.key,
+            .name = "cut",
+            .type = SYNTHETIC_TASK_TYPE,
+        };
+        ASSERT_NIL(this->rack.tasks.create(task));
+        before_start();
+        send_start(this->client, task);
+        ASSERT_EVENTUALLY_GE(this->pipe.lost(), 1);
+        this->manager->stop(this->canceler);
+        EXPECT_TRUE(this->canceler->is_cancelled());
+        auto join = std::async(std::launch::async, [&] { this->thread.join(); });
+        ASSERT_EQ(join.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+        this->manager->send_cut_statuses(this->client->statuses);
+        const auto tasks = ASSERT_NIL_P(this->rack.tasks.retrieve(
+            synnax::task::Where{},
+            synnax::task::RetrieveOptions{.include_status = true}
+        ));
+        ASSERT_EQ(tasks.size(), 1);
+        const auto &status = tasks[0].status;
+        ASSERT_TRUE(status.has_value());
+        EXPECT_EQ(status.value().message, "Failed to start task");
+        EXPECT_EQ(
+            status.value().description,
+            "The Driver stopped while the task was starting. Start the task again."
+        );
+    }
+};
+
+/// @brief it should answer a start as stopped when the stop cuts the read of its task.
+TEST_F(StopCutTest, AnswersAStartWhoseTaskReadItCut) {
+    const auto piped = cancellable_client(true);
+    auto piped_rack = rack;
+    piped_rack.tasks = ASSERT_NIL_P(piped->racks.retrieve(rack.key)).tasks;
+    ASSERT_NO_FATAL_FAILURE(run_manager(
+        piped_rack,
+        cancellable_client(false),
+        std::make_unique<QuietEchoTaskFactory>()
+    ));
+    expect_stopped_start([this] { pipe.stall(); });
+}
+
+/// @brief stalls the Core connection as it configures a task, so the check of the
+/// config that follows waits.
+class StallAtConfigureFactory final : public Factory {
+    CorePipe &pipe;
+
+public:
+    explicit StallAtConfigureFactory(CorePipe &pipe): pipe(pipe) {}
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &ctx,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        this->pipe.stall();
+        return {std::make_unique<MockEchoTask>(ctx, task, true), true};
+    }
+};
+
+/// @brief it should answer a start as stopped when the stop cuts the check of the
+/// config that its deploy built.
+TEST_F(StopCutTest, AnswersAStartWhoseConfigCheckItCut) {
+    ASSERT_NO_FATAL_FAILURE(run_manager(
+        rack,
+        cancellable_client(true),
+        std::make_unique<StallAtConfigureFactory>(pipe)
+    ));
+    expect_stopped_start();
+}
+
+/// @brief holds its first configure until released, and the boot until the second one,
+/// and records whether the operation of each configure still runs.
+class LateClaimFactory final : public Factory {
+public:
+    std::promise<void> release;
+    std::promise<void> second;
+    std::atomic<int> configures{0};
+    std::array<std::atomic<bool>, 2> running{true, true};
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<Context> &,
+        const synnax::rack::Rack &,
+        x::breaker::Breaker &
+    ) override {
+        this->second.get_future().wait_for(std::chrono::seconds(5));
+        return {};
+    }
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &,
+        const std::string &,
+        x::breaker::Breaker &token
+    ) override {
+        const int i = this->configures++;
+        if (i == 0) this->release.get_future().wait_for(std::chrono::seconds(5));
+        this->running.at(i) = token.running();
+        if (i == 1) this->second.set_value();
+        return {nullptr, true};
+    }
+};
+
+/// @brief it should cancel an operation that a worker claims after the stop.
+TEST_F(ShutdownTest, CancelsAnOperationClaimedAfterTheStop) {
+    for (const auto *const name: {"first", "second"}) {
+        auto task = synnax::task::Task{
+            .rack = rack.key,
+            .name = name,
+            .type = SYNTHETIC_TASK_TYPE,
+        };
+        ASSERT_NIL(rack.tasks.create(task));
+    }
+    auto factory = std::make_unique<LateClaimFactory>();
+    auto *f = factory.get();
+    manager = std::make_unique<Manager>(
+        rack,
+        client,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
+        ManagerConfig{.worker_count = 1}
+    );
+    thread = std::thread([&] { manager->run(); });
+    ASSERT_EVENTUALLY_EQ(f->configures.load(), 1);
+    manager->stop();
+    f->release.set_value();
+    thread.join();
+    ASSERT_EQ(f->configures.load(), 2);
+    EXPECT_FALSE(f->running[1].load());
 }
 
 /// @brief Factory where configure_task blocks forever, simulating a stuck hardware

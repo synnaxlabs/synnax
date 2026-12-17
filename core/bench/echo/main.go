@@ -83,7 +83,6 @@ func run(
 		return err
 	}
 	router, err := fhttp.NewRouter(
-		ctx,
 		fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 	)
 	if err != nil {

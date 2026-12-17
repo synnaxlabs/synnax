@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { dimensions, xy } from "@synnaxlabs/x";
+import { dimensions, observe, xy } from "@synnaxlabs/x";
 import { createContext, type RefObject, use, useLayoutEffect } from "react";
 
 import type { Ring, Trace } from "@/schematic/node/groupBox/outline";
@@ -40,16 +40,13 @@ export interface TraceStore {
 /** createTraceStore creates an empty store. */
 export const createTraceStore = (): TraceStore => {
   let current = new Map<string, Trace>();
-  const listeners = new Set<() => void>();
+  const listeners = new observe.Observer<void>();
   const publish = (next: Map<string, Trace>): void => {
     current = next;
-    listeners.forEach((l) => l());
+    listeners.notify();
   };
   return {
-    subscribe: (onChange) => {
-      listeners.add(onChange);
-      return () => listeners.delete(onChange);
-    },
+    subscribe: (onChange) => listeners.onChange(onChange),
     get: () => current,
     report: (node, trace) => {
       const prev = current.get(node);

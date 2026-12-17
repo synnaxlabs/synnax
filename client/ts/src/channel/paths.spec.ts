@@ -20,6 +20,7 @@ import {
   createTestClientWithPolicy,
   expectLive,
   spyOnSend,
+  waitForStreamLive,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -120,6 +121,7 @@ describe("channel paths", () => {
           client.channels.watch({ key: ch.key, includePath: true }).getCached(),
         ).path;
       expect(cached()).toEqual(`${folder.name}.${ch.name}`);
+      await waitForStreamLive(client.connection);
       const renamed = id.create();
       await remote.groups.rename(folder.key, renamed);
       await expect.poll(cached).toEqual(`${renamed}.${ch.name}`);
@@ -284,6 +286,7 @@ describe("channel paths", () => {
       onTestFinished(live.onChange((w) => (keys = w?.records.map((c) => c.key) ?? [])));
       await live.retrieve();
       expect(keys).toEqual([ch.key]);
+      await waitForStreamLive(client.connection);
       await remote.groups.rename(folder.key, id.create());
       await expect.poll(() => keys).toEqual([]);
     });

@@ -104,6 +104,12 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to moving no link.
 	Retargets func(gorp.ReferenceID) bool
+	// Outputs returns the keys of the channels that calculations write, as snap holds
+	// them, whether or not a subject can retrieve the calculations. MatchCalculated
+	// matches these channels.
+	//
+	// [OPTIONAL] - Defaults to none. A query with MatchCalculated then fails.
+	Outputs func(ctx context.Context, snap gorp.Snapshot) (Keys, error)
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -138,6 +144,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.AnnounceLinked = override.Nil(c.AnnounceLinked, other.AnnounceLinked)
 	c.Computes = override.Nil(c.Computes, other.Computes)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
+	c.Outputs = override.Nil(c.Outputs, other.Outputs)
 	return c
 }
 
@@ -164,6 +171,7 @@ type Service struct {
 	builtins atomic.Pointer[builtinSet]
 	// builtinFilters holds the filters of MatchBuiltin.
 	builtinFilters builtinFilters
+	filters        queryFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
@@ -201,11 +209,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	s.builtins.Store(&builtinSet{})
 	s.builtinFilters = newBuiltinFilters(&s.builtins)
+	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
 		return nil, err
 	}
+	s.filters.used = newUsedFilters(s.table)
 	if s.pendingDrops, err = gorp.OpenTable(
 		ctx,
 		gorp.TableConfig[uuid.UUID, *PendingDrop]{
@@ -279,6 +289,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		indexes: s.indexes,
 		folders: &folderAccess{},
 		builtin: &s.builtinFilters,
+		filters: &s.filters,
 		groups:  s.cfg.Group,
 	}
 }

@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/can/bus/pb"
 	buspb "github.com/synnaxlabs/synnax/pkg/service/can/bus/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 )
 
 type (
@@ -54,10 +54,7 @@ func (createRequestTranslator) Backward(
 ) (bus.CreateRequest, error) {
 	buses, err := buspb.BusesFromPB(req.Buses)
 	if err != nil {
-		return bus.CreateRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"buses",
-		)
+		return bus.CreateRequest{}, common.Invalid(err, "buses")
 	}
 	return bus.CreateRequest{Buses: buses}, nil
 }

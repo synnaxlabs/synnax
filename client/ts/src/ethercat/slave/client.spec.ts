@@ -14,7 +14,12 @@ import { ethercat } from "@/ethercat";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -339,9 +344,7 @@ describe("EtherCAT slave", async () => {
       const name = `s${Math.random().toString(36).slice(2, 12)}`;
       const s = await client.ethercat.slaves.create({ ...base, name, serial: 21 });
       const types: resource.Type[] = ["ethercat_slave"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       const key = resource.idToString(ethercat.slave.resourceID(s.key));
       expect(list.getCached()?.records.map((r) => r.key)).toContain(key);
       await client.ethercat.slaves.delete(s.key);

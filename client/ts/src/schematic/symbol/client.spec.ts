@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
+import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
+import { id, runtime, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { group } from "@/group";
-import { NotFoundError } from "@/index";
+import { NotFoundError, TooLargeError } from "@/index";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import { schematic } from "@/schematic";
@@ -43,6 +44,20 @@ describe("Symbol Client", () => {
     symbolGroup = await client.groups.create({
       name: "Test Symbols",
       scope: "schematic_symbol",
+    });
+  });
+  describe("retrieveLines", () => {
+    it("should describe the states that each line can bind", async () => {
+      const lines = await client.schematics.symbols.retrieveLines();
+      expect(lines.map((l) => l.name).sort()).toEqual(
+        [...schematic.EDGE_CONFIG_TYPES].sort(),
+      );
+      expect(lines.find((l) => l.name === "pipe")?.states.map((s) => s.key)).toEqual([
+        "active",
+        "rate",
+        "contents",
+      ]);
+      expect(lines.every((l) => l.commands.length === 0)).toBe(true);
     });
   });
   describe("create", () => {
@@ -253,6 +268,7 @@ describe("Symbol Client", () => {
       });
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         await client.schematics.symbols.create({
           name: "second",
           data: SYMBOL_DATA,
@@ -283,6 +299,7 @@ describe("Symbol Client", () => {
       const stop = list.onChange(() => {});
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         const doomed = created.find(
           (s) => s.name === "drop",
         ) as schematic.symbol.Symbol;
@@ -429,6 +446,29 @@ describe("Symbol Client", () => {
   });
 
   describe("importGroup", () => {
+    it("should report both byte counts for an oversized bundle", async () => {
+      const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+      const result = client.schematics.symbols.importGroup(file);
+      await expect(result).rejects.toBeInstanceOf(TooLargeError);
+      await expect(result).rejects.toMatchObject({
+        message: "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
+        cause: expect.any(RequestTooLarge),
+      });
+    });
+
+    it.runIf(runtime.RUNTIME === "node")(
+      "should report a 413 without guessing the limit for a streamed bundle",
+      async () => {
+        const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+        const result = client.schematics.symbols.importGroup(file.stream());
+        await expect(result).rejects.toBeInstanceOf(TooLargeError);
+        await expect(result).rejects.toMatchObject({
+          message: "the Core or a proxy on the way refused the file as too large",
+          cause: expect.any(RequestTooLarge),
+        });
+      },
+    );
+
     it("should import an exported bundle back as a fresh group", async () => {
       const exported = await createSymbolGroup();
       await client.schematics.symbols.create({
@@ -508,6 +548,7 @@ describe("Symbol Client", () => {
       const stop = list.onChange(() => {});
       try {
         expect((await list.retrieve()).records).toHaveLength(1);
+        await waitForStreamLive(client.connection);
         await client.schematics.symbols.deleteGroup(target.key);
         await expect.poll(() => list.getCached()?.records).toEqual([]);
       } finally {
@@ -526,6 +567,7 @@ describe("Symbol Client", () => {
       const stop = list.onChange(() => {});
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         await client.schematics.symbols.deleteGroup(target.key);
         await expect.poll(() => list.getCached()?.records).toEqual([]);
       } finally {

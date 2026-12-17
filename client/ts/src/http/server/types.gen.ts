@@ -149,7 +149,7 @@ const writeZSchema = z.object({
   /** channel is the channel whose commands send the request. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
   /** field is the ICD field whose values the commands of the channel set, if any. */
-  field: icd.fieldKeyZ.optional(),
+  field: zod.nullToUndefined(icd.fieldKeyZ),
 });
 type WriteZSchema = typeof writeZSchema;
 export interface WriteZ extends WriteZSchema {}
@@ -309,7 +309,7 @@ const serverZSchema = z.object({
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
   /** group is the group the server sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type ServerZSchema = typeof serverZSchema;
 export interface ServerZ extends ServerZSchema {}
