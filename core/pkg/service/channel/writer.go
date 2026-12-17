@@ -954,12 +954,15 @@ func (w Writer) allocateAndWrite(
 		// sits at one position.
 		return nameTaken(err, siblings(channels), requested)
 	}
-	var stored []cesium.Channel
+	// created holds the storage channels to drop on a rollback. A failed CreateChannel
+	// leaves it empty, since the key that failed can hold data of another channel.
+	var created []cesium.Channel
 	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		stored = channel.ToStorage(allocated)
+		stored := channel.ToStorage(allocated)
 		if err := w.svc.cfg.TS.CreateChannel(ctx, stored...); err != nil {
 			return err
 		}
+		created = stored
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Insert(externalCreatedKeys...)
 		w.svc.mu.Unlock()
@@ -972,7 +975,7 @@ func (w Writer) allocateAndWrite(
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(externalCreatedKeys...)
 		w.svc.mu.Unlock()
-		w.svc.dropRolledBack(stored)
+		w.svc.dropRolledBack(created)
 	})
 	return nil
 }
