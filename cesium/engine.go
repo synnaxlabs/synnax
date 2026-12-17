@@ -337,29 +337,24 @@ func (e *engine) restartError() error {
 	return nil
 }
 
-func (e *engine) retryRestart(
-	ctx context.Context,
-	p *pendingRestart,
-) error {
-	wake := make(chan struct{}, 1)
-	for ctx.Err() == nil {
-		if errors.Is(p.err, log.ErrSyncFailed) || errors.Is(p.err, errRestartSize) {
-			<-ctx.Done()
-			return nil
-		}
-		timer := e.clock.RunAt(
-			e.clock.Now().Add(time.Second),
-			func() { wake <- struct{}{} },
-		)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil
-		case <-wake:
-		}
-		if ctx.Err() != nil {
-			break
-		}
+func (e *engine) waitRestart(ctx context.Context, err error) bool {
+	if errors.Is(err, log.ErrSyncFailed) || errors.Is(err, errRestartSize) {
+		<-ctx.Done()
+		return false
+	}
+	wake := make(chan struct{})
+	timer := e.clock.RunAt(e.clock.Now().Add(time.Second), func() { close(wake) })
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		return false
+	case <-wake:
+		return ctx.Err() == nil
+	}
+}
+
+func (e *engine) retryRestart(ctx context.Context, p *pendingRestart) error {
+	for ctx.Err() == nil && e.waitRestart(ctx, p.err) {
 		if err := p.r.restart(p.records); err != nil {
 			if errors.Is(err, log.ErrSyncFailed) || errors.Is(err, errRestartSize) {
 				next := *p

@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,6 +41,7 @@ func (c retryClock) RunAt(_ time.Time, fn func()) xtime.Timer {
 }
 
 type reopenFault struct {
+	next             bool
 	offset           int64
 	writes           atomic.Int32
 	refusals         int32
@@ -71,6 +73,9 @@ func (f reopenFS) Sub(name string) (xfs.FS, error) {
 
 func (f reopenFS) Open(name string, flag int) (xfs.File, error) {
 	live := name == log.Name(1)
+	if f.fault.next {
+		live = name == log.Name(2)
+	}
 	if live && f.fault.activationFailed && f.fault.synced.Load() {
 		return nil, syscall.EIO
 	}
@@ -128,6 +133,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 	var (
 		root    xfs.FS
 		dir     xfs.FS
+		clean   log.Frame
 		fault   *reopenFault
 		opts    []cesium.Option
 		timers  chan *time.Timer
@@ -185,7 +191,6 @@ var _ = Describe("Pending pointer log recovery", func() {
 		dir = MustSucceed(root.Sub("db"))
 		b := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
 		id := MustBeOk(log.HeaderDB(b))
-		var clean log.Frame
 		at := int64(log.FramesStart)
 		for {
 			off := log.NextMagic(b, 0, at)
@@ -207,6 +212,94 @@ var _ = Describe("Pending pointer log recovery", func() {
 			cesium.WithClock(retryClock{Clock: xtime.Real, timers: timers}),
 			cesium.WithErrorHandler(func(err error) { notices <- err }),
 		)
+	})
+
+	fillLog := func() (uint64, int64) {
+		GinkgoHelper()
+		b := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
+		id := MustBeOk(log.HeaderDB(b))
+		size := int64(len(b))
+		for off := fault.offset; off < size; off += log.BlockSize {
+			clean.PrevCRC = clean.CRC
+			copy(b[off:], clean.Append(nil, id, 1, uint64(off)))
+		}
+		file := MustSucceed(dir.Open(log.Name(1), os.O_RDWR))
+		Expect(MustSucceed(file.WriteAt(b, 0))).To(Equal(len(b)))
+		Expect(file.Sync()).To(Succeed())
+		Expect(file.Close()).To(Succeed())
+		return id, size
+	}
+
+	DescribeTable("restarts after a clean mark in the last block",
+		func(ctx SpecContext, prepared int64) {
+			id, size := fillLog()
+			next := log.Name(2)
+			Expect(dir.Remove(next)).To(Succeed())
+			if prepared > 0 {
+				Expect(log.Prepare(dir, 2, prepared)).To(Succeed())
+			}
+			db := MustSucceed(cesium.Open(ctx, "db", opts...))
+			read(ctx, db)
+			b := MustSucceed(xfs.ReadFile(dir, next))
+			Expect(int64(len(b))).To(Equal(size))
+			header := MustSucceed(log.DecodeHeader(b, id, 2, 0))
+			Expect(header.PrevCRC).To(Equal(clean.CRC))
+			Expect(header.Sequence).To(Equal(clean.Sequence))
+			mark := MustSucceed(
+				log.DecodeFrame(b[log.FramesStart:], id, 2, log.FramesStart),
+			)
+			Expect(mark.PrevCRC).To(Equal(header.CRC()))
+			Expect(mark.Sequence).To(Equal(clean.Sequence))
+			Expect(mark.Count).To(Equal(uint32(1)))
+			var entry log.Entry
+			entry.Add(&log.Restart{})
+			Expect(mark.Entries).To(Equal(entry.Bytes()))
+			Expect(MustSucceed(dir.Stat(log.Name(1))).Size()).To(Equal(size))
+			Expect(db.Close(ctx)).To(Succeed())
+			nextDB := MustOpenContext(cesium.Open(ctx, "db", opts...))
+			read(ctx, nextDB)
+			Expect(notices).To(BeEmpty())
+		},
+		Entry("with no next log", int64(0)),
+		Entry("with an incomplete next log", int64(log.FramesStart+log.BlockSize)),
+		Entry("with a whole next log", log.MinFileSizeAt(log.MinDeleteReserve)),
+		Entry("with a larger next log", 2*log.MinFileSizeAt(log.MinDeleteReserve)),
+	)
+
+	It("stops after a failed switch header sync", func(ctx SpecContext) {
+		_, size := fillLog()
+		Expect(log.Prepare(dir, 2, size)).To(Succeed())
+		fault.next, fault.failedSync = true, true
+		fault.offset, fault.refusals = 0, 0
+		db := MustSucceed(cesium.Open(ctx, "db", opts...))
+		Eventually(notices).Should(Receive(MatchError(log.ErrSyncFailed)))
+		work, stop := context.WithCancel(ctx)
+		defer stop()
+		done := run(work, db)
+		read(ctx, db)
+		Expect(db.Delete(keys)).To(MatchError(log.ErrSyncFailed))
+		stop()
+		Eventually(done).Should(Receive(BeNil()))
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(timers).To(BeEmpty())
+		Expect(fault.writes.Load()).To(Equal(int32(1)))
+		b := MustSucceed(xfs.ReadFile(dir, log.Name(2)))
+		Expect(log.NextMagic(b, 0, log.FramesStart)).To(Equal(int64(-1)))
+		Expect(MustSucceed(dir.Stat(log.Name(1))).Size()).To(Equal(size))
+		next := MustOpenContext(
+			cesium.Open(ctx, "db", append(opts, cesium.WithFS(root))...),
+		)
+		read(ctx, next)
+		id := MustBeOk(log.HeaderDB(b))
+		header := MustSucceed(log.DecodeHeader(b, id, 2, 0))
+		b = MustSucceed(xfs.ReadFile(dir, log.Name(2)))
+		plain := MustSucceed(
+			log.DecodeFrame(b[log.FramesStart:], id, 2, log.FramesStart),
+		)
+		Expect(plain.Count).To(BeZero())
+		Expect(plain.Clean).To(BeFalse())
+		Expect(plain.Sequence).To(Equal(header.Sequence))
+		Expect(plain.PrevCRC).To(Equal(header.CRC()))
 	})
 
 	It(
