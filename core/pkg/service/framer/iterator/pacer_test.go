@@ -635,13 +635,13 @@ var _ = Describe("Pacer", Ordered, func() {
 				).To(Equal(values(full[calc.Key()])[from:]))
 			},
 			Entry("of an average", "window_avg", calculation.AvgOperation{
-				Window: calculation.Window{Duration: new(4 * telem.Second)},
+				Duration: new(4 * telem.Second),
 			}, float32(5.5)),
 			Entry("of a min", "window_min", calculation.MinOperation{
-				Window: calculation.Window{Duration: new(4 * telem.Second)},
+				Duration: new(4 * telem.Second),
 			}, float32(4)),
 			Entry("of a max", "window_max", calculation.MaxOperation{
-				Window: calculation.Window{Duration: new(4 * telem.Second)},
+				Duration: new(4 * telem.Second),
 			}, float32(7)),
 		)
 
