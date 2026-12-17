@@ -147,6 +147,7 @@ func BenchmarkEnforceObjects(b *testing.B) {
 func BenchmarkAllows(b *testing.B) {
 	subject := user.ResourceID(uuid.New())
 	run := func(b *testing.B, objects, rows []resource.ID) {
+		b.Helper()
 		policies := []policy.Policy{{
 			Key:     uuid.New(),
 			Objects: objects,
