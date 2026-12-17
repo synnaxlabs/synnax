@@ -1125,69 +1125,116 @@ var repeatPrefix = regexp.MustCompile(`^\{[0-9]+(,[0-9]*)?\}`)
 // unicode is true, it also refuses non-ASCII text, a negated class, and \p, since C++
 // matches bytes.
 func patternSyntax(pattern string, unicode bool) string {
-	inClass, repeatable := false, false
+	s := patternScanner{unicode: unicode}
 	for i := 0; i < len(pattern); {
-		rest := pattern[i:]
-		r, size := utf8.DecodeRuneInString(rest)
-		after := true
-		switch {
-		case r >= utf8.RuneSelf && !unicode:
-			return rest[:size]
-		case r == '\\':
-			if size = escapeSize(rest, inClass, unicode); size == 0 {
-				return rest[:min(2, len(rest))]
-			}
-		case inClass:
-			switch {
-			case r == ']':
-				inClass = false
-			case r == '[':
-				if len(rest) > 1 && strings.IndexByte(":.=", rest[1]) >= 0 {
-					return rest[:2]
-				}
-				return "["
-			case strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "~~") ||
-				strings.HasPrefix(rest, "--"):
-				return rest[:2]
-			}
-		case r == '[':
-			if strings.HasPrefix(rest, "[^") {
-				if !unicode {
-					return "[^"
-				}
-				size++
-			}
-			if strings.HasPrefix(rest[size:], "]") {
-				return rest[:size+1]
-			}
-			inClass = true
-		case r == '*' || r == '+' || r == '?' || r == '{':
-			if r == '{' {
-				if size = len(repeatPrefix.FindString(rest)); size == 0 {
-					return "{"
-				}
-			}
-			if !repeatable {
-				return rest[:size]
-			}
-			if strings.HasPrefix(rest[size:], "?") {
-				size++
-			}
-			after = false
-		case strings.HasPrefix(rest, "(?"):
-			if !strings.HasPrefix(rest, "(?:") {
-				return rest[:min(3, len(rest))]
-			}
-			size, after = 3, false
-		case r == '.' || r == ']' || r == '}':
-			return rest[:1]
-		case r == '(' || r == '^' || r == '$' || r == '|':
-			after = false
+		size, syntax := s.next(pattern[i:])
+		if syntax != "" {
+			return syntax
 		}
-		repeatable = after && !inClass
 		i += size
 	}
 	return ""
+}
+
+// patternScanner reads a pattern one item at a time for patternSyntax.
+type patternScanner struct {
+	unicode bool
+	inClass bool
+	// classStart is true at the first item of a class.
+	classStart bool
+	// classEscape is true after a \p{...} or \P{...} in a class.
+	classEscape bool
+	// repeatable is true after an item that a repeat can follow.
+	repeatable bool
+}
+
+// next returns the length of the item at the start of rest, or the syntax that the
+// engines do not all read the same way.
+func (s *patternScanner) next(rest string) (int, string) {
+	r, size := utf8.DecodeRuneInString(rest)
+	switch {
+	case r >= utf8.RuneSelf && !s.unicode:
+		return 0, rest[:size]
+	case s.inClass:
+		return s.classItem(rest, r, size)
+	case r == '\\':
+		if size = escapeSize(rest, false, s.unicode); size == 0 {
+			return 0, rest[:min(2, len(rest))]
+		}
+	case r == '[':
+		if strings.HasPrefix(rest, "[^") {
+			if !s.unicode {
+				return 0, "[^"
+			}
+			size++
+		}
+		if strings.HasPrefix(rest[size:], "]") {
+			return 0, rest[:size+1]
+		}
+		s.inClass, s.classStart, s.repeatable = true, true, false
+		return size, ""
+	case strings.ContainsRune("*+?{", r):
+		return s.repeat(rest)
+	case strings.HasPrefix(rest, "(?"):
+		if !strings.HasPrefix(rest, "(?:") {
+			return 0, rest[:min(3, len(rest))]
+		}
+		s.repeatable = false
+		return 3, ""
+	case strings.ContainsRune(".]}", r):
+		return 0, rest[:1]
+	}
+	s.repeatable = !strings.ContainsRune("(^$|", r)
+	return size, ""
+}
+
+// classItem is next inside a class. Rust reads [ as a nested class and &&, --, and ~~
+// as set operations. Go reads a - beside a class escape as a literal, which JavaScript
+// and Rust refuse.
+func (s *patternScanner) classItem(rest string, r rune, size int) (int, string) {
+	first, afterEscape := s.classStart, s.classEscape
+	s.classStart, s.classEscape = false, false
+	switch {
+	case r == '\\':
+		if size = escapeSize(rest, true, s.unicode); size == 0 {
+			return 0, rest[:min(2, len(rest))]
+		}
+		s.classEscape = size > 2
+	case r == ']':
+		s.inClass, s.repeatable = false, true
+	case r == '[':
+		if len(rest) > 1 && strings.IndexByte(":.=", rest[1]) >= 0 {
+			return 0, rest[:2]
+		}
+		return 0, "["
+	case strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "~~") ||
+		strings.HasPrefix(rest, "--"):
+		return 0, rest[:2]
+	case r == '-' && !first && !strings.HasPrefix(rest[1:], "]") &&
+		(afterEscape || strings.HasPrefix(rest[1:], `\p`) ||
+			strings.HasPrefix(rest[1:], `\P`)):
+		return 0, rest[:min(3, len(rest))]
+	}
+	return size, ""
+}
+
+// repeat returns the length of the repeat at the start of rest, with its lazy ?, or the
+// repeat when nothing it can follow comes before it.
+func (s *patternScanner) repeat(rest string) (int, string) {
+	size := 1
+	if rest[0] == '{' {
+		if size = len(repeatPrefix.FindString(rest)); size == 0 {
+			return 0, "{"
+		}
+	}
+	if !s.repeatable {
+		return 0, rest[:size]
+	}
+	if strings.HasPrefix(rest[size:], "?") {
+		size++
+	}
+	s.repeatable = false
+	return size, ""
 }
 
 // escapeSize returns the length of the escape at the start of rest, or 0 when the

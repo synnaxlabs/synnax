@@ -554,6 +554,7 @@ var _ = Describe("Python Types Plugin", func() {
 						@ts validate pattern "^ts$"
 					}
 					label Name
+					labels Name[]
 					tag string { @ts validate pattern "^ts$" }
 				}
 			`
@@ -567,6 +568,9 @@ var _ = Describe("Python Types Plugin", func() {
 				`name: str = Field(pattern="^[^\\p{Z}\u200c]+$")`,
 			))
 			Expect(content).To(ContainSubstring(`pattern="^\\p{L}+$"`))
+			Expect(content).To(ContainSubstring(
+				`list[Annotated[str, Field(pattern="^\\p{L}+$")]]`,
+			))
 			Expect(content).ToNot(ContainSubstring("^ts$"))
 		})
 

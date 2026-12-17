@@ -1927,6 +1927,46 @@ Node union on variant {
 					name string { @validate pattern "^\\351$" }
 				}
 			`, "test.Device.name has a pattern rule with \\3, which Go, JavaScript"),
+			Entry("with a portable pattern with an escaped dash outside a class", `
+				Device struct {
+					name string { @validate pattern "^a\\-b$" }
+				}
+			`, "test.Device.name has a pattern rule with \\-, which Go, JavaScript"),
+			Entry("with a portable pattern with an escaped hash", `
+				Device struct {
+					name string { @validate pattern "^\\#$" }
+				}
+			`, "test.Device.name has a pattern rule with \\#, which Go, JavaScript"),
+			Entry("with a portable pattern with a lone closing bracket", `
+				Device struct {
+					name string { @validate pattern "^a]$" }
+				}
+			`, "test.Device.name has a pattern rule with ], which Go, JavaScript"),
+			Entry("with a portable pattern with a class in a class", `
+				Device struct {
+					name string { @validate pattern "^[a[b]]$" }
+				}
+			`, "test.Device.name has a pattern rule with [, which Go, JavaScript"),
+			Entry("with a portable pattern with a class intersection", `
+				Device struct {
+					name string { @validate pattern "^[a&&b]$" }
+				}
+			`, "test.Device.name has a pattern rule with &&, which Go, JavaScript"),
+			Entry("with a portable pattern with a class difference", `
+				Device struct {
+					name string { @validate pattern "^[!--]$" }
+				}
+			`, "test.Device.name has a pattern rule with --, which Go, JavaScript"),
+			Entry("with a portable pattern with a symmetric class difference", `
+				Device struct {
+					name string { @validate pattern "^[a~~b]$" }
+				}
+			`, "test.Device.name has a pattern rule with ~~, which Go, JavaScript"),
+			Entry("with a portable pattern with a repeated anchor", `
+				Device struct {
+					name string { @validate pattern "^*a$" }
+				}
+			`, "test.Device.name has a pattern rule with *, which Go, JavaScript"),
 			Entry("with a portable pattern on a number", `
 				Range struct {
 					min float64 { @validate pattern "^a$" }
@@ -2242,6 +2282,13 @@ Node union on variant {
 					Name = string { @LANG validate pattern "^\\p{L}+$" }
 					User struct { name Name }
 				`),
+				Entry("with a dash at either end of a class with class escapes", `
+					User struct {
+						name string {
+							@LANG validate pattern "^[-\\p{L}][\\p{L}\\p{N}_-]*$"
+						}
+					}
+				`),
 			)
 
 			DescribeTable(
@@ -2277,6 +2324,9 @@ Node union on variant {
 				Entry("with a lone closing bracket", `^a]$`, "]"),
 				Entry("with a negated empty class", `^[^]a]$`, "[^]"),
 				Entry("with a repeat with no lower bound", `^a{,3}$`, "{"),
+				Entry("with a dash after a class escape", `^[\\p{L}-z]$`, "-z]"),
+				Entry("with a dash before a class escape", `^[a-\\p{L}]$`, `-\p`),
+				Entry("with a dash between class escapes", `^[\\p{L}-\\p{N}]$`, `-\p`),
 			)
 		}
 

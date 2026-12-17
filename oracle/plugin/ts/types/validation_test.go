@@ -326,6 +326,47 @@ var _ = Describe("Validation Rules", func() {
 		).ToNotContain("^py$")
 	})
 
+	It("Should emit a TypeScript pattern of a type with a ts type override", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Base string { @ts validate pattern "^\\p{L}+$" }
+			Name Base { @ts type "string" }
+		`, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(`.regex(/^\p{L}+$/u)`)
+	})
+
+	It("Should emit a TypeScript pattern on a field of a hand-written type", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Name string {
+				@ts hand
+				@ts include "out/name"
+				@ts validate pattern "^\\p{L}+$"
+			}
+
+			Item struct { name Name }
+		`, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(`name: nameZ.regex(/^\p{L}+$/u)`)
+	})
+
+	It("Should restate a field that changes its TypeScript pattern", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Parent struct {
+				name string { @ts validate pattern "^a" }
+			}
+
+			Child struct extends Parent {
+				name string? { @ts validate pattern "^ab" }
+			}
+		`, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(`.regex(/^ab/u)`)
+	})
+
 	It("Should emit min/max for number fields", func() {
 		source := `
 			@ts output "out"
