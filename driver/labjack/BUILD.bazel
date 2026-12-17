@@ -72,7 +72,10 @@ cc_library(
 cc_test(
     name = "store_test",
     srcs = ["store_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":store",
         "//client/cpp/testutil",
@@ -103,7 +106,10 @@ cc_test(
         "scan_task_test.cpp",
         "write_task_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/testutil",
         "//driver/labjack",
