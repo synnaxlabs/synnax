@@ -617,7 +617,10 @@ class Synnax(framer.Client):
 
     @_Lazy
     def schematics(self) -> schematic.Client:
-        return schematic.Client(client=self._transport.unary)
+        return schematic.Client(
+            client=self._transport.unary,
+            file_transport=self._transport.file_transport,
+        )
 
     @override
     def __reduce__(self) -> tuple[Any, ...]:

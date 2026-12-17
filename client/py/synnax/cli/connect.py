@@ -82,8 +82,8 @@ def _save_api_key(
         clusters.set(cluster)
     except (OSError, KeyringError, ConfigurationError) as e:
         if clusters.get() == cluster:
-            # The save worked, and only the cleanup of the old password failed.
-            prompt.error(f"Saved the API key, but cannot delete the old password: {e}")
+            # The save worked, and only the cleanup of the old login failed.
+            prompt.error(f"Saved the API key, but cannot delete the old login: {e}")
             return
         if created is None:
             raise
