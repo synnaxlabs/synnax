@@ -253,6 +253,10 @@ func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, er
 	case <-ctx.Done():
 		return nil, errors.Combine(ctx.Err(), e.Close())
 	}
+	if e.loop.abandoned() {
+		e.disconnect()
+		return nil, errFactoryStopped
+	}
 	// A broker that is down makes a warning, but a session that connected and failed to
 	// start fails the start.
 	n.mu.Lock()

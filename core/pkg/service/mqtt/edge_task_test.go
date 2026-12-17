@@ -277,6 +277,42 @@ var _ = Describe("Edge task", func() {
 		},
 	)
 
+	It("Should connect a task that starts before Factory.Run once Run starts",
+		func(ctx SpecContext) {
+			f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+			t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+				dev,
+				edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+			))
+			configured := configure(ctx, f, t)
+			started := make(chan error, 1)
+			go func() {
+				started <- configured.Exec(ctx, task.Command{Type: "start", Key: "start"})
+			}()
+			Consistently(started, 200*time.Millisecond).ShouldNot(Receive())
+			Expect(host.births()).To(BeEmpty())
+			StartRun(f.Run)
+			Eventually(started).Should(Receive(BeNil()))
+			Eventually(host.births).Should(HaveLen(1))
+		},
+	)
+
+	It("Should fail to start after Factory.Run returns", func(ctx SpecContext) {
+		f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+		StartRun(f.Run)()
+		t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+			dev,
+			edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+		))
+		configured := configure(ctx, f, t)
+		Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
+			To(Succeed())
+		stat := taskStatus(ctx, t)
+		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(stat.Message).To(Equal("Failed to start task"))
+		Expect(stat.Description).To(ContainSubstring("the MQTT factory has stopped"))
+	})
+
 	Describe("Birth", func() {
 		It("Should publish an NBIRTH on start that declares every tag",
 			func(ctx SpecContext) {

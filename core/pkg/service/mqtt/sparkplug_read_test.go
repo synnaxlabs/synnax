@@ -526,6 +526,50 @@ var _ = Describe("Sparkplug B read entries", func() {
 			},
 		)
 
+		It("Should drop the waiting values of a task that stops after Factory.Run "+
+			"returns",
+			func(ctx SpecContext) {
+				cfg := factoryConfig(mqtt.DefaultFactoryConfig.QueueSize)
+				cfg.RebirthInterval = testRebirthInterval
+				cfg.BirthGrace = testBirthGrace
+				f := MustOpen(mqtt.OpenFactory(cfg))
+				stopRun := StartRun(f.Run)
+				_, data := createIndexed(ctx, telem.Float64T)
+				node.setTags("", live(1))
+				t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
+					ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
+				))
+				configured := configure(ctx, f, t)
+				exec := func(command string) {
+					GinkgoHelper()
+					Expect(configured.Exec(ctx, task.Command{
+						Type: command, Key: command,
+					})).To(Succeed())
+				}
+				before := node.births()
+				exec("start")
+				Eventually(node.births).Should(BeNumerically(">", before))
+				expectStored(ctx, data[0], 1)
+				exec("stop")
+				before = node.births()
+				exec("start")
+				Eventually(node.births).Should(BeNumerically(">", before))
+				node.data("", past(2))
+				Consistently(
+					func() int64 { return stored(ctx, data[0]).Len() },
+					time.Second,
+				).
+					Should(BeEquivalentTo(1))
+				stopRun()
+				exec("stop")
+				Expect(stored(ctx, data[0]).Len()).To(BeEquivalentTo(1))
+				Eventually(func() task.Status { return taskStatus(ctx, t) }).
+					Should(HaveField("Description", ContainSubstring(
+						"dropped historical values",
+					)))
+			},
+		)
+
 		It("Should reject a value at or after the live value that ends its outage",
 			func(ctx SpecContext) {
 				data, exec := restartable(ctx)

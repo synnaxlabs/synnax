@@ -80,6 +80,13 @@ func (lp *loop) context(ctx context.Context) context.Context {
 	return ctx
 }
 
+// abandoned reports whether the loop ended without running.
+func (lp *loop) abandoned() bool {
+	lp.mu.Lock()
+	defer lp.mu.Unlock()
+	return lp.mu.ended && !lp.mu.started
+}
+
 // end marks a started loop ended.
 func (lp *loop) end() {
 	lp.mu.Lock()
