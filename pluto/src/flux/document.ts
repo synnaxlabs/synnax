@@ -290,7 +290,7 @@ class DocumentStore<
     }
     const values = this.get();
     const target = locate(this.params.schema, values, formPath);
-    if (target == null) return;
+    if (target == null || this.dropFailed([target.path])[0]) return;
     const { schema } = this.params;
     // The value can change the union member that holds the field, as a variant does. A
     // value that picks no member fails against the member before the write.
@@ -414,7 +414,10 @@ class DocumentStore<
   }
 
   private setChanged(next: unknown): void {
-    patch.diff(this.params.schema, this.get(), next).forEach((action) => {
+    const actions = patch.diff(this.params.schema, this.get(), next);
+    const failed = this.dropFailed(actions.map(patch.pathOf));
+    actions.forEach((action, i) => {
+      if (failed[i]) return;
       // A change of union member at the root has no field to write.
       if (action.type === "set" && action.set.path.length > 0)
         this.setPath(action.set.path, action.set.value);
@@ -429,6 +432,32 @@ class DocumentStore<
       values: this.get(),
     });
     this.write(path, value, field == null || field.safeParse(value).success);
+  }
+
+  // A rollback can remove a parent. Report the error before the next input writes
+  // through that parent or replaces the transaction.
+  private dropFailed(paths: string[][]): boolean[] {
+    const dropped: boolean[] = [];
+    const failures: Error[] = [];
+    for (let i = this.edits.length - 1; i >= 0; i--) {
+      const edit = this.edits[i];
+      const error = edit.tx.error?.();
+      if (error == null) continue;
+      const writes = [...edit.writes.keys()];
+      let affected = false;
+      paths.forEach((path, j) => {
+        const at = path.join(deep.SEPARATOR);
+        if (!writes.some((p) => overlaps(p, at))) return;
+        dropped[j] = true;
+        affected = true;
+      });
+      if (!affected) continue;
+      clearTimeout(edit.timer);
+      this.edits.splice(i, 1);
+      failures.push(error);
+    }
+    failures.forEach(this.params.onError);
+    return dropped;
   }
 
   private locateList(values: V, formPath: string): string[] | null {

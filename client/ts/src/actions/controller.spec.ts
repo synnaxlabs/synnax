@@ -1364,6 +1364,35 @@ describe("actions.Controller", () => {
         expect(docs.get("k")?.values).toEqual({ a: 1, b: 0 });
       });
 
+      it("keeps the reducer error when a staged field loses its parent", async () => {
+        const { send, calls } = createHeldSend();
+        const cause = new ValidationError("missing parent");
+        const { docs, controller } = setupStore({
+          send,
+          reduce: (doc, actions) => {
+            if (doc.values.p == null && actions.some((a) => a.type === "child"))
+              throw cause;
+            return reducer(doc, actions);
+          },
+        });
+        prime(docs, "k");
+        const parent = controller.dispatch("k", [set("p", 1)]);
+        const tx = controller.transaction("k");
+        tx.add({ type: "child", key: "p", value: 2 });
+        const { error } = tx;
+        expect(error?.()).toBeUndefined();
+        const refusal = new ValidationError("parent refused");
+        calls[0].refuse(refusal);
+        await expect(parent).rejects.toBe(refusal);
+        expect(error?.()).toBe(cause);
+        const add = vi.fn(() => tx.add(set("other", 3)));
+        expect(add).toThrow(ValidationError);
+        expect(add.mock.results[0].value).toBe(cause);
+        await expect(tx.commit()).rejects.toBe(cause);
+        expect(docs.get("k")?.values).toEqual({});
+        expect(calls).toHaveLength(1);
+      });
+
       it("rejects only the staged edit that lost its parent during a retry", async () => {
         const { send, calls } = createHeldSend();
         const { docs, controller, downs } = setupStore({ send });

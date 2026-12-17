@@ -179,12 +179,17 @@ export interface CommitOptions {
  * staged state and rethrows.
  */
 export interface Transaction<Action> {
+  /** Returns the original error if a rollback invalidated a staged edit. */
+  error?: () => Error | undefined;
   /**
+   * @throws {Error} if a rollback invalidated a staged edit. Throws the stored error.
    * @throws {NotCachedError} if the doc is no longer cached, after it aborts the
    * transaction.
    */
   add: (actions: Action | Action[]) => void;
   /**
+   * @throws {Error} if a rollback invalidated a staged edit. Rejects with the stored
+   * error before any send.
    * @throws {NotCachedError} if the doc is no longer cached, before any send.
    * @throws {Error} if the doc without the open transactions cannot hold the actions,
    * before any send.
@@ -1533,6 +1538,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       this.discard(key, entry.dispatchKey);
     };
     return {
+      error: () => tx.error,
       add: (actions) => {
         if (finalized) throw new Error("transaction finalized");
         if (tx.error != null) throw tx.error;
