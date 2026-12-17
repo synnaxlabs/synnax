@@ -25,7 +25,8 @@ import (
 // ProvisionRoot makes the user whose password holds creds.Username the only root user,
 // promoting or creating it with the role rootRole, and demotes every other root user
 // without changing its role. It writes the password only when creds does not verify,
-// and reports that write. An empty creds.Password keeps the stored password, and then
+// and reports whether that write replaced a stored password. An empty creds.Password
+// keeps the stored password, and then
 // ProvisionRoot returns query.ErrNotFound when no password holds creds.Username. It
 // runs in one transaction and returns a validation error when creds.Username is empty.
 func ProvisionRoot(
@@ -35,7 +36,7 @@ func ProvisionRoot(
 	creds auth.Credentials,
 	rootRole role.Key,
 ) (User, bool, error) {
-	changed, err := passwordChanged(ctx, users.cfg.DB, passwords, creds)
+	changed, rotated, err := passwordChanged(ctx, users.cfg.DB, passwords, creds)
 	if err != nil {
 		return User{}, false, err
 	}
@@ -76,44 +77,51 @@ func ProvisionRoot(
 	}); err != nil {
 		return User{}, false, err
 	}
-	return root, changed, nil
+	return root, rotated, nil
 }
 
-// passwordChanged counts a missing record as changed. An empty password is not changed,
-// and its username must hold a password.
+// passwordChanged reports whether creds.Password must be written, and whether that
+// write replaces a stored password. An empty password is not changed, and its username
+// must hold a password.
 func passwordChanged(
 	ctx context.Context,
 	db *gorp.DB,
 	passwords *password.Service,
 	creds auth.Credentials,
-) (bool, error) {
+) (changed, rotated bool, err error) {
+	v := validate.New()
+	v.NotEmptyString("username", creds.Username)
+	if err = v.Error(); err != nil {
+		return false, false, err
+	}
+	exists, err := passwords.NewRetrieve().
+		Where(password.MatchUsernames(creds.Username)).
+		Exists(ctx, db)
+	if err != nil {
+		return false, false, err
+	}
 	if creds.Password == "" {
-		v := validate.New()
-		v.NotEmptyString("username", creds.Username)
-		if err := v.Error(); err != nil {
-			return false, err
+		if exists {
+			return false, false, nil
 		}
-		exists, err := passwords.NewRetrieve().
-			Where(password.MatchUsernames(creds.Username)).
-			Exists(ctx, db)
-		if err != nil || exists {
-			return false, err
-		}
-		return false, errors.Wrapf(query.ErrNotFound, "password of %q", creds.Username)
+		return false, false, errors.Wrapf(
+			query.ErrNotFound,
+			"password of %q",
+			creds.Username,
+		)
 	}
-	if err := creds.Validate(); err != nil {
-		return false, err
+	if !exists {
+		return true, false, nil
 	}
-	_, err := passwords.Authenticate(ctx, auth.Proof{
+	if _, err = passwords.Authenticate(ctx, auth.Proof{
 		Variant: auth.PasswordProof{Credentials: creds},
-	})
-	if err == nil {
-		return false, nil
+	}); err == nil {
+		return false, false, nil
 	}
 	if errors.Is(err, auth.ErrInvalidCredentials) {
-		return true, nil
+		return true, true, nil
 	}
-	return false, err
+	return false, false, err
 }
 
 // loadRootUsers returns every user record with RootUser=true.

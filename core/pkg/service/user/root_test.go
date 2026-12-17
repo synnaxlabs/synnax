@@ -193,17 +193,23 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		)).Error().To(MatchError(query.ErrNotFound))
 		Expect(rootUsers(ctx)).To(BeEmpty())
 	})
-	It("Should keep the stored hash when the password matches", func(ctx SpecContext) {
-		_, changed := MustSucceed2(user.ProvisionRoot(
+	It("Should not report a rotation when it creates the password", func(
+		ctx SpecContext,
+	) {
+		_, rotated := MustSucceed2(user.ProvisionRoot(
 			ctx,
 			svc,
 			passwordSvc,
 			auth.Credentials{Username: "alpha", Password: "p1"},
 			owner,
 		))
-		Expect(changed).To(BeTrue())
+		Expect(rotated).To(BeFalse())
+		MustSucceed(logIn(ctx, "alpha", "p1"))
+	})
+	It("Should keep the stored hash when the password matches", func(ctx SpecContext) {
+		provision(ctx, "alpha", "p1")
 		before := storedHash(ctx, "alpha")
-		_, changed = MustSucceed2(user.ProvisionRoot(
+		_, changed := MustSucceed2(user.ProvisionRoot(
 			ctx,
 			svc,
 			passwordSvc,
