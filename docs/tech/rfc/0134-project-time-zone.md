@@ -114,13 +114,14 @@ failing the project parse.
 The enum-to-string change alters a shipped shape, so Phase 1 mints telem v1 with
 `oracle migrate telem` and re-pins every current version file that imports telem v0. The
 log's current version file keeps the enum as its own `log.TimeZone`, with the same
-shape, until Phase 9 drops the fields. Log v2 to v5 keep their telem v0 pin. Phase 1
-moves every current user of the enum to `log.TimeZone` (the log service, its tests, the
-log layout, and the zone select) or to an unset zone (Lyra's time text and task
-statuses), since `Intl` throws on `"local"`. Formatting and offsets use
-`Intl.DateTimeFormat` with `timeZone`, cached per zone and format, because a new
-formatter costs 22 to 35 µs. No zone library is added: `Intl` covers all IANA zones, and
-the cost is that ticks and offsets are our code.
+shape, until Phase 9 drops the fields. Log v2 to v5 keep their telem v0 pin; the
+hand-written `log/versions/v2/migrate.go` imports the live `x/telem`, so Phase 1 re-pins
+it. Phase 1 also moves every other current user of the enum, in the Core, Lyra, Pluto,
+and the Console log toolbar, to `log.TimeZone` or to an unset zone, since `Intl` throws
+on `"local"`. Formatting and offsets use `Intl.DateTimeFormat` with `timeZone`, cached
+per zone and format, because a new formatter costs 22 to 35 µs. No zone library is
+added: `Intl` covers all IANA zones, and the cost is that ticks and offsets are our
+code.
 
 ### 4.5 Line plots
 
@@ -216,15 +217,15 @@ Phases 3 to 7 feed the provider the computer's zone. The Console reads the proje
 only from Phase 8, so Phases 1 to 7 merge dark without a flag. Phase 9 moves the logs
 after the setting exists.
 
-| Phase | Scope                                    | Touches                                                                                                                                                                                                        | Depends on       |
-| ----- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| 1     | Format times in any IANA zone in `x`     | `schemas/x`, `schemas/synnax/versions`, `schemas/synnax/log.oracle`, `x/go/telem`, `x/ts/src/telem`, `core/pkg/service/log`, `lyra/src/telem`, `pluto/src/log`, `pluto/src/telem`, `console/src/platform/task` | -                |
-| 2     | Add an optional time zone to projects    | `schemas/synnax/project.oracle`, `core/pkg/service/project`, `core/pkg/service/imex`, `client/ts/src/project`, `client/py/synnax/project`                                                                      | -                |
-| 3     | Add a display zone provider              | `lyra/src`, `pluto/src/telem`, `console/src/app/pluto`                                                                                                                                                         | 1                |
-| 4     | Draw line plot times in the display zone | `pluto/src/vis/axis`, `pluto/src/lineplot`                                                                                                                                                                     | 3                |
-| 5     | Show text times in the display zone      | `lyra/src/telem/text`, `lyra/src/status`, `console/src/platform`, `console/src/feature/range`                                                                                                                  | 3                |
-| 6     | Read typed times in the display zone     | `lyra/src/input/time`                                                                                                                                                                                          | 3                |
-| 7     | Show a site clock in the top bar         | `console/src/app/nav/bar`                                                                                                                                                                                      | 3                |
-| 8     | Set the project time zone in the Console | `console/src/feature/project`, `console/src/app/pluto`                                                                                                                                                         | 2, 3, 4, 5, 6, 7 |
-| 9     | Move the log time zone to its project    | `schemas/synnax/log.oracle`, `core/pkg/service/log`, `core/pkg/service/project/bundle`, `pluto/src/log`, `console/src/feature/log`, `client/ts/src/log`, `client/py/synnax/log`                                | 2, 3, 8          |
-| 10    | Document project time zones              | `site/docs`                                                                                                                                                                                                    | 9                |
+| Phase | Scope                                    | Touches                                                                                                                                                                                                                                                                                                | Depends on       |
+| ----- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
+| 1     | Format times in any IANA zone in `x`     | `schemas/x`, `schemas/synnax/versions`, `schemas/synnax/log.oracle`, `x/go/telem`, `x/ts/src/telem`, `core/pkg/service/log`, `lyra/src/telem`, `pluto/src/log`, `pluto/src/telem`, `console/src/platform/task`, `console/src/feature/log`, `client/ts/src/log`, `client/py/synnax/log`, `x/py/x/telem` | -                |
+| 2     | Add an optional time zone to projects    | `schemas/synnax/project.oracle`, `core/pkg/service/project`, `core/pkg/service/imex`, `client/ts/src/project`, `client/py/synnax/project`                                                                                                                                                              | -                |
+| 3     | Add a display zone provider              | `lyra/src`, `pluto/src/telem`, `console/src/app/pluto`                                                                                                                                                                                                                                                 | 1                |
+| 4     | Draw line plot times in the display zone | `pluto/src/vis/axis`, `pluto/src/lineplot`                                                                                                                                                                                                                                                             | 3                |
+| 5     | Show text times in the display zone      | `lyra/src/telem/text`, `lyra/src/status`, `console/src/platform`, `console/src/feature/range`                                                                                                                                                                                                          | 3                |
+| 6     | Read typed times in the display zone     | `lyra/src/input/time`                                                                                                                                                                                                                                                                                  | 3                |
+| 7     | Show a site clock in the top bar         | `console/src/app/nav/bar`                                                                                                                                                                                                                                                                              | 3                |
+| 8     | Set the project time zone in the Console | `console/src/feature/project`, `console/src/app/pluto`                                                                                                                                                                                                                                                 | 2, 3, 4, 5, 6, 7 |
+| 9     | Move the log time zone to its project    | `schemas/synnax/log.oracle`, `core/pkg/service/log`, `core/pkg/service/project/bundle`, `pluto/src/log`, `console/src/feature/log`, `client/ts/src/log`, `client/py/synnax/log`                                                                                                                        | 2, 3, 8          |
+| 10    | Document project time zones              | `site/docs`                                                                                                                                                                                                                                                                                            | 9                |
