@@ -94,15 +94,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:   db,
 		ImEx: imexSvc,
 	}))
-	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-		DB:    db,
-		ImEx:  imex.NewService(),
-		Color: colorSvc,
-		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
-			DB:    db,
-			Group: groupSvc,
-		})),
-	}))
 	labelSvc := MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
@@ -150,6 +141,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
 		Group:   groupSvc,
+	}))
+	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
+		DB:      db,
+		ImEx:    imex.NewService(),
+		Color:   colorSvc,
+		Channel: channelSvc,
+		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+			DB:    db,
+			Group: groupSvc,
+		})),
 	}))
 	arcSvc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
 		DB:         db,

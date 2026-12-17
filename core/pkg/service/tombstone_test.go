@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -394,6 +395,15 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			plot := defaults.Fill(lineplot.LinePlot{
 				Name: "plot", Project: &proj.Key, Channels: chs, Lines: lines,
 			})
+			if chs.X1 != nil {
+				plot.Axes.X1.Kind = lineplot.XAxisKind{
+					Variant: lineplot.ValueXAxisKind{},
+				}
+				plot.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
+				plot.Axes.X1.ManualBounds = lineplot.ManualBounds{
+					Lower: true, Upper: true,
+				}
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
 			})).To(Succeed())
@@ -436,18 +446,16 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			gone := create(ctx, &g.Key, UniqueChannelName())
 			kept := create(ctx, &g.Key, UniqueChannelName())
 			plot := createPlot(ctx, lineplot.Channels{
-				X1: x.Key(),
+				X1: new(x.Key()),
 				Y1: []channel.Key{gone.Key(), kept.Key()},
 				Y2: []channel.Key{gone.Key()},
 			}, lineplot.Line{
 				YAxis:       lineplot.YAxisKeyY1,
 				YChannel:    gone.Key(),
-				XChannel:    x.Key(),
 				StrokeWidth: 7,
 			}, lineplot.Line{
 				YAxis:       lineplot.YAxisKeyY2,
 				YChannel:    gone.Key(),
-				XChannel:    x.Key(),
 				StrokeWidth: 8,
 			})
 			deleteAll(ctx, x, gone)
@@ -457,15 +465,15 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			liveX := create(ctx, &g.Key, x.Name)
 			res := retrievePlot(ctx, plot.Key)
 			Expect(res.Channels).To(Equal(lineplot.Channels{
-				X1: liveX.Key(),
+				X1: new(liveX.Key()),
 				Y1: []channel.Key{live.Key(), kept.Key()},
 				Y2: []channel.Key{live.Key()},
 			}))
+			Expect(res.Axes.X1).To(Equal(plot.Axes.X1))
 			styleOf := func(axis lineplot.YAxisKey, y channel.Key, width float64) any {
 				return SatisfyAll(
 					HaveField("YAxis", axis),
 					HaveField("YChannel", y),
-					HaveField("XChannel", liveX.Key()),
 					HaveField("StrokeWidth", width),
 				)
 			}
@@ -479,6 +487,34 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(seen[1].Key).To(Equal(plot.Key))
 			Expect(seen[1].Actions).To(HaveLen(1))
 			Expect(seen[1].Actions[0].Create.LinePlot).To(Equal(res))
+		})
+
+		It("Should plot against time once a timestamp channel takes the x1 path", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			x := create(ctx, &g.Key, UniqueChannelName())
+			y := create(ctx, &g.Key, UniqueChannelName())
+			plot := createPlot(ctx, lineplot.Channels{
+				X1: new(x.Key()), Y1: []channel.Key{y.Key()},
+			})
+			deleteAll(ctx, x)
+			index := channel.Channel{
+				Name:     x.Name,
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+				Group:    &g.Key,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &index)
+			})).To(Succeed())
+			res := retrievePlot(ctx, plot.Key)
+			Expect(res.Channels.X1).To(HaveValue(Equal(index.Key())))
+			Expect(res.Axes.X1.Kind).To(Equal(lineplot.XAxisKind{
+				Variant: lineplot.TimeXAxisKind{Mode: lineplot.TimeModeAbsolute},
+			}))
+			Expect(res.Axes.X1.Bounds).To(BeNil())
+			Expect(res.Axes.X1.ManualBounds).To(Equal(lineplot.ManualBounds{}))
 		})
 
 		It("Should keep one line, with its own style, on an axis that already plots "+

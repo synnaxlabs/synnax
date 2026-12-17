@@ -697,7 +697,10 @@ describe("impact dialog", () => {
       await screen.findByText(socket.name);
       await waitForDelete();
       const renamed = uniqueName("socket");
-      await client.udp.sockets.rename(socket.key, renamed);
+      await client.udp.sockets.dispatch(
+        socket.key,
+        udp.socket.set({ path: ["name"], value: renamed }),
+      );
       await waitFor(async () =>
         expect(
           (await client.resources.retrieve(udp.socket.resourceID(socket.key))).name,

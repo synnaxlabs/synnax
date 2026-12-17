@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -45,11 +46,11 @@ var _ = Describe("Channel references", func() {
 		func(ctx SpecContext) {
 			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
 			x, gone, kept, y2 := keys[0], keys[1], keys[2], keys[3]
-			plot := defaults.Fill(lineplot.LinePlot{
+			plot := valued(defaults.Fill(lineplot.LinePlot{
 				Project: &proj.Key,
 				Name:    "weak",
 				Channels: lineplot.Channels{
-					X1: x,
+					X1: &x,
 					Y1: []channel.Key{gone, kept},
 					Y2: []channel.Key{y2},
 				},
@@ -57,11 +58,12 @@ var _ = Describe("Channel references", func() {
 					{
 						YAxis:       lineplot.YAxisKeyY1,
 						YChannel:    gone,
-						XChannel:    x,
 						StrokeWidth: 7,
 					},
 				},
-			})
+			}))
+			plot.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
+			plot.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &plot)
 			})).To(Succeed())
@@ -110,6 +112,78 @@ var _ = Describe("Channel references", func() {
 		res := retrieve(ctx, plot.Key)
 		Expect(res.Name).To(Equal("after"))
 		Expect(res.Channels.Y1).To(Equal(keys))
+	})
+
+	Describe("A deleted x1 channel", func() {
+		deletedX := func(ctx SpecContext) (channel.Key, lineplot.LinePlot) {
+			GinkgoHelper()
+			x := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
+			plot := valued(defaults.Fill(lineplot.LinePlot{
+				Project:  &proj.Key,
+				Name:     "deleted x",
+				Channels: lineplot.Channels{X1: &x, Y1: []channel.Key{ch5}},
+			}))
+			plot.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
+			plot.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &plot)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, plot.Key)
+				})).To(Succeed())
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Delete(ctx, x, false)
+			})).To(Succeed())
+			return x, plot
+		}
+
+		It("Should stay with its kind and bounds through a sync", func(
+			ctx SpecContext,
+		) {
+			x, plot := deletedX(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				if err := w.SyncAllKinds(ctx); err != nil {
+					return err
+				}
+				return w.SyncKinds(ctx, x)
+			})).To(Succeed())
+			Expect(retrieve(ctx, plot.Key)).To(Equal(plot))
+		})
+
+		It("Should come back when an undo sets it again", func(ctx SpecContext) {
+			x, plot := deletedX(ctx)
+			Expect(dispatch(ctx, plot.Key, "", []lineplot.Action{
+				setTimeMode(lineplot.TimeModeAbsolute),
+			})).To(Succeed())
+			Expect(retrieve(ctx, plot.Key).Channels.X1).To(BeNil())
+			Expect(dispatch(ctx, plot.Key, "", []lineplot.Action{
+				lineplot.NewSetXChannelAction(
+					lineplot.SetXChannelPayload{Channel: &x, Kind: xValue},
+				),
+			})).To(Succeed())
+			res := retrieve(ctx, plot.Key)
+			Expect(res.Channels.X1).To(HaveValue(Equal(x)))
+			Expect(res.Axes.X1.Kind).To(Equal(xValue))
+		})
+
+		It("Should stay on a plot imported from a current file", func(
+			ctx SpecContext,
+		) {
+			x, plot := deletedX(ctx)
+			env := MustSucceed(svc.Export(ctx, db, lineplot.ResourceID(plot.Key)))
+			var id resource.ID
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+					imex.ImportOptions{Parent: proj.ResourceID()})
+				return err
+			})).To(Succeed())
+			res := retrieve(ctx, MustSucceed(uuid.Parse(id.Key)))
+			Expect(res.Channels.X1).To(HaveValue(Equal(x)))
+			Expect(res.Axes.X1).To(Equal(plot.Axes.X1))
+		})
 	})
 
 	It("Should refuse a channel the Core never issued", func(ctx SpecContext) {
