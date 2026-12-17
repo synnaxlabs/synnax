@@ -483,5 +483,27 @@ var _ = Describe("Writer groups", func() {
 			Expect(last).ToNot(Equal(first))
 			Expect(w.Close(ctx)).To(Succeed())
 		})
+
+		It("Should end the domain of only the groups of the clocks named", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, both()))
+			domains := func(at telem.TimeStamp) (uint32, uint32) {
+				GinkgoHelper()
+				written := mustWrite(ctx, w, frame(at, at, 1))
+				return written.Get(index).Series[0].Alignment.DomainIndex(),
+					written.Get(index2).Series[0].Alignment.DomainIndex()
+			}
+			first, second := domains(10)
+			Expect(w.EndDomain(ctx, nil, index2)).To(BeFalse())
+			kept, ended := domains(11)
+			Expect(kept).To(Equal(first))
+			Expect(ended).ToNot(Equal(second))
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).
+				Get(data).Len()).To(BeZero())
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data2)).
+				Get(data2).Len()).To(Equal(int64(1)))
+			Expect(w.Close(ctx)).To(Succeed())
+		})
 	})
 })
