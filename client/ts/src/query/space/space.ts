@@ -301,6 +301,7 @@ export class Space<
   private sweepTimer?: ReturnType<typeof setTimeout>;
   /** Counts stale marks. */
   private marks = 0;
+  private selectionStop?: AbortController;
   private closed = false;
 
   constructor(config: Config<P, D, K, V>, hooks: Hooks = {}) {
@@ -529,8 +530,8 @@ export class Space<
       clearTimeout(this.sweepTimer);
       this.sweepTimer = undefined;
     }
+    this.selectionStop?.abort(new DisconnectedError("The client is closed."));
     this.queries.forEach((query) => {
-      query.attempt?.stop.abort(new DisconnectedError("The client is closed."));
       this.teardownQuery(query);
       query.handlers.clear();
     });
@@ -806,7 +807,9 @@ export class Space<
   private begin(query: Query<P, K, D, V>, options?: FetchOptions): Attempt | undefined {
     if (this.config.single !== true || !this.selected(query.params)) return;
     if (query.attempt != null) query.attempt.invalid = true;
-    query.attempt = new Selection(false, options?.signal);
+    // A reset can detach a read that still has a caller waiting for its replacement.
+    this.selectionStop ??= new AbortController();
+    query.attempt = new Selection(false, options?.signal, this.selectionStop);
     return query.attempt;
   }
 
@@ -838,6 +841,8 @@ export class Space<
       if (state !== loading) {
         if (state.variant === "loading") return state.promise;
         if (state.variant === "error") throw state.error;
+        if (state.variant === "deleted")
+          throw new NotFoundError(`${this.config.name} was deleted`);
         if (state.variant === "ready") return this.composedOf(query, state.keys);
       }
       return this.fetch(query, options);

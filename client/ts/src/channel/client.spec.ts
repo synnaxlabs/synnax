@@ -409,6 +409,48 @@ describe("channel.Client", () => {
       expect(await result).toBe(await next);
     });
 
+    it.each(["delay", "transport"])(
+      "should stop a single read in the %s on reset and close",
+      async (stage) => {
+        const { cache, reads, result } = await pendingSingle();
+        if (stage === "delay") reads[0].resolve([]);
+        await vi.advanceTimersByTimeAsync(50);
+        await cache.reset();
+        await cache.close();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(reads).toHaveLength(1);
+        expect(await Promise.race([result, Promise.resolve("pending")])).toBeInstanceOf(
+          DisconnectedError,
+        );
+        if (stage === "transport") reads[0].resolve([RENAMED]);
+        await vi.advanceTimersByTimeAsync(200);
+        expect(reads).toHaveLength(1);
+      },
+    );
+
+    it("should give an older single read the newer deletion", async () => {
+      const { channels, reads, stream } = await pendingReads();
+      const watch = channels.watch({ key: RENAMED.key, used: true });
+      const first = watch.retrieve().catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(0);
+      const next = watch.retrieve();
+      await vi.advanceTimersByTimeAsync(0);
+      stream.push(
+        new framer.Frame({
+          [channel.DELETE_CHANNEL_NAME]: new Series({
+            data: new Uint32Array([RENAMED.key]),
+          }),
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      reads[1].resolve([RENAMED]);
+      await expect(next).rejects.toBeInstanceOf(NotFoundError);
+      reads[0].resolve([RENAMED]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(reads).toHaveLength(2);
+      expect(await first).toBeInstanceOf(NotFoundError);
+    });
+
     it.each(["abort", "close", "abort with a subscriber"])(
       "should stop a single replacement on %s",
       async (how) => {

@@ -22,12 +22,12 @@ export type Projected<T, V> = T & { [project]?: (record: V) => V };
 // The Core can answer before a link changes and deliver the reply after the change.
 export class Selection {
   invalid = false;
-  readonly stop = new AbortController();
   readonly signal: AbortSignal;
 
   constructor(
     readonly growing: boolean,
     signal?: AbortSignal,
+    readonly stop = new AbortController(),
   ) {
     this.signal =
       signal == null ? this.stop.signal : AbortSignal.any([signal, this.stop.signal]);
