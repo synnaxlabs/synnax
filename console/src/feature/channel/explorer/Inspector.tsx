@@ -10,6 +10,7 @@
 import type { channel, resource } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { useSpinner } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -40,9 +41,12 @@ const Uses = ({ item, isSelected }: UsesProps): ReactElement => {
     return visible?.panel === panel && visible.tabs.includes(tab) && isSelected();
   });
   const edit = Channel.useCalculatedModal();
+  const addStatus = Status.useAdder();
+  const spinning = useSpinner(current == null);
   const button = useRef<HTMLButtonElement>(null);
   const content = () => {
-    if (current == null) return <Text.Text level="small">Loading uses…</Text.Text>;
+    if (spinning) return <Text.Text level="small">Loading uses…</Text.Text>;
+    if (current == null) return null;
     if (current instanceof Error)
       return (
         <Status.Summary
@@ -78,6 +82,14 @@ const Uses = ({ item, isSelected }: UsesProps): ReactElement => {
                   (record, output) => {
                     if (record.id.type !== "calculation") open?.(record);
                     else if (output != null && output > 0) edit({ channelKey: output });
+                    else
+                      addStatus({
+                        variant: "error",
+                        name: record.name,
+                        message: "Failed to open calculation",
+                        description:
+                          "Could not verify the output channel. Refresh the channel uses and try again.",
+                      });
                   },
                   () => button.current?.focus(),
                 );

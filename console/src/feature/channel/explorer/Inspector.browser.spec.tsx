@@ -12,10 +12,12 @@ import {
   createChannelGroup,
   createTestClient,
   failRequests,
+  holdChanges,
   holdResponses,
   newVirtualChannel,
   spyOnSend,
 } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -39,14 +41,22 @@ import { createResource, findTreeRow } from "@/platform/tree/testutil";
 import { UsedBy } from "@/platform/used-by";
 import { createTabWrapper } from "@/platform/view/testutil";
 import { Session } from "@/session";
-import { createConsoleWrapper, renderLazy, resolveFocusedTab } from "@/testutil";
+import {
+  CaptureStatuses,
+  createConsoleWrapper,
+  renderLazy,
+  resolveFocusedTab,
+} from "@/testutil";
 
 const { Content: Explorer } = Channel.Explorer.TAB;
 const pane = () => within(screen.getByLabelText("Channel inspector"));
 const toggle = () => fireEvent.click(screen.getByRole("button", { name: "Inspector" }));
 
-const openExplorer = async (layout: view.ChannelLayout, filtered = true) => {
-  const client = createTestClient();
+const openExplorer = async (
+  layout: view.ChannelLayout,
+  { filtered = true, client = createTestClient() } = {},
+) => {
+  let statuses: Status.NotificationSpec[] = [];
   const folder = await createChannelGroup(client);
   const input = await newVirtualChannel(client, folder);
   const other = await newVirtualChannel(client, folder);
@@ -79,6 +89,7 @@ const openExplorer = async (layout: view.ChannelLayout, filtered = true) => {
             <Explorer />
           </div>
           <Modals.Stack />
+          <CaptureStatuses onStatuses={(next) => (statuses = next)} />
         </Tree.Provider>
       </Synnax.TestProvider>
     );
@@ -92,7 +103,18 @@ const openExplorer = async (layout: view.ChannelLayout, filtered = true) => {
   };
   await screen.findByPlaceholderText("Search channels...");
   toggle();
-  return { client, input, other, select, store, panelKey, tabKey, folder, nextClient };
+  return {
+    client,
+    input,
+    other,
+    select,
+    store,
+    panelKey,
+    tabKey,
+    folder,
+    nextClient,
+    notifications: () => statuses,
+  };
 };
 
 describe("channel inspector", () => {
@@ -201,6 +223,60 @@ describe("channel inspector", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeVisible();
   });
 
+  it.each(["current", "lost focus"] as const)(
+    "should report an unverified calculation output only for a current panel (%s)",
+    async (state) => {
+      const client = createTestClient();
+      const changes = holdChanges(client);
+      const { input, select, folder, nextClient, notifications, store } =
+        await openExplorer("list", { client });
+      const name = uniqueName("output");
+      const calc = await client.calculations.create({
+        name,
+        expression: `return ${folder.name}.${input.name} * 2`,
+      });
+      await select(input.name);
+      const row = await pane().findByText(name);
+      // Delete after the calculation read and before the output check. Its change
+      // arrives later, so the click still owns the row.
+      changes.engage();
+      const held = holdResponses(client, "/calculation/retrieve");
+      fireEvent.click(row);
+      await held.responded;
+      await nextClient.calculations.delete(calc.key);
+      if (state === "lost focus")
+        pane()
+          .getByRole("button", { name: "Refresh uses" })
+          .addEventListener(
+            "focus",
+            () => store.dispatch(Session.Panel.clearSelected({})),
+            { once: true },
+          );
+      held.release();
+      const failures = () =>
+        notifications().filter((s) => s.message === "Failed to open calculation");
+      if (state === "current") {
+        await waitFor(() => expect(failures()).toHaveLength(1));
+        expect(failures()[0]).toMatchObject({
+          name,
+          count: 1,
+          variant: "error",
+          description:
+            "Could not verify the output channel. Refresh the channel uses and try again.",
+        });
+        expect(await pane().findByText(name)).toBeVisible();
+        changes.release();
+        await pane().findByText("Nothing uses this channel.");
+      } else {
+        await waitFor(() =>
+          expect(screen.queryByLabelText("Channel inspector")).toBeNull(),
+        );
+        expect(failures()).toHaveLength(0);
+      }
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    },
+  );
+
   it("should clear the prior uses while several channels are checked", async () => {
     const { input, other, select, client } = await openExplorer("list");
     const writer = await createReadTask(client, [input.key]);
@@ -227,7 +303,9 @@ describe("channel inspector", () => {
   });
 
   it("should ignore a folder and the selection of the tree behind search", async () => {
-    const { client, input, other, folder } = await openExplorer("tree", false);
+    const { client, input, other, folder } = await openExplorer("tree", {
+      filtered: false,
+    });
     const writer = await createReadTask(client, [input.key]);
     fireEvent.click(await findTreeRow(folder.name));
     expect(pane().getByText("Select a channel to see what uses it.")).toBeVisible();
@@ -266,10 +344,12 @@ describe("channel inspector", () => {
     const retry = await pane().findByRole("button", { name: "Retry" });
     expect(fault.failed()).toBe(1);
     expect(pane().queryByText(writer.name)).toBeNull();
-    expect(pane().getByText("lookup stopped")).toBeVisible();
+    expect(await pane().findByText("lookup stopped")).toBeVisible();
     spyOnSend(client).mockRestore();
     const held = holdResponses(client, "/channel/retrieve");
     fireEvent.click(retry);
+    expect(pane().queryByText("lookup stopped")).toBeNull();
+    expect(pane().queryByText("Loading uses…")).toBeNull();
     await held.responded;
     expect(await pane().findByText("Loading uses…")).toBeVisible();
     held.release();
@@ -339,6 +419,8 @@ describe("channel inspector", () => {
         return true;
       });
       fireEvent.click(entry);
+      expect(pane().queryByText(writer.name)).toBeNull();
+      expect(pane().queryByText("Loading uses…")).toBeNull();
       await held.responded;
       expect(await pane().findByText("Loading uses…")).toBeVisible();
       expect(pane().queryByText(writer.name)).toBeNull();
