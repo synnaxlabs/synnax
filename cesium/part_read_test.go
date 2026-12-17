@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -583,23 +585,31 @@ var _ = Describe("Frozen part keep", func() {
 	const partFile = "0000000000000001.part"
 	stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
 	var (
-		mem  fs.FS
-		db   *cesium.DB
-		iter *cesium.Iterator
+		mem    fs.FS
+		db     *cesium.DB
+		stop   func()
+		iter   *cesium.Iterator
+		faults chan error
+		// removed is false to fail the next removal of partFile.
+		removed *atomic.Bool
 	)
 	BeforeEach(func(ctx SpecContext) {
-		mem = fs.NewMem()
+		mem, faults, removed = fs.NewMem(), make(chan error, 4), &atomic.Bool{}
+		removed.Store(true)
 		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(mem),
+			cesium.WithFS(failRemoveOnceFS{
+				FS: mem, name: partFile, err: ErrFault, failed: removed,
+			}),
 			cesium.WithPointerLog(),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
+			cesium.WithErrorHandler(func(err error) { faults <- err }),
 		))
-		stop := StartRun(db.Run)
+		stop = StartRun(db.Run)
 		DeferCleanup(func(ctx SpecContext) {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -670,6 +680,7 @@ var _ = Describe("Frozen part keep", func() {
 		Expect(iter.Close()).To(Succeed())
 		Eventually(func() (bool, error) { return mem.Exists(partFile) }).
 			Should(BeFalse())
+		Expect(faults).ToNot(Receive())
 	})
 
 	It("Should read a key without the parts that a switch dropped before the read",
@@ -683,5 +694,31 @@ var _ = Describe("Frozen part keep", func() {
 			))
 			Expect(mem.Rename("held", partFile)).To(Succeed())
 			Expect(iter.Close()).To(Succeed())
+		})
+
+	It("Should report a part that it fails to remove, and remove it at the next Open",
+		func(ctx SpecContext) {
+			removed.Store(false)
+			Expect(iter.Close()).To(Succeed())
+			Eventually(faults).Should(Receive(SatisfyAll(
+				MatchError(ErrFault),
+				MatchError(ContainSubstring(
+					"failed to remove a part that a switch dropped",
+				)),
+				beMarked(cesium.ErrCleanFailed),
+			)))
+			Expect(mem.Exists(partFile)).To(BeTrue())
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			again := DeferCloseContext(openDBOnFS(ctx, mem, cesium.WithPointerLog()))
+			StartRun(again.Run)
+			Eventually(func() (bool, error) { return mem.Exists(partFile) }).
+				Should(BeFalse())
+			fr := MustSucceed(again.Read(ctx, telem.TimeRangeMax, 1))
+			Expect(fr.Get(1).Series).To(ConsistOf(
+				MatchSeriesDataV(stamps...),
+				MatchSeriesDataV(5*telem.SecondTS),
+				MatchSeriesDataV(6*telem.SecondTS),
+			))
 		})
 })
