@@ -382,6 +382,8 @@ const cachedCalculatedFormValues = (
  * Creates the calculation of values.
  * @throws {PathError} at the path of a refused value in the calculation, such as
  * ["primary"]. The Core names it under the index of the calculation in its request.
+ * A refusal that names no field throws the Core's inner error. Either error keeps the
+ * Core's error as its cause.
  */
 const createCalculation = async (
   client: Client,
