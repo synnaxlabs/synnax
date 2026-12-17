@@ -201,21 +201,19 @@ To send a fixed value, use a binding of type `value`, such as
 
 ## Task options
 
-| Console label    | Python field | Default | Notes                                        |
-| ---------------- | ------------ | ------- | -------------------------------------------- |
-| WebSocket server | `device`     |         | The key of the server.                       |
-| Auto start       | `auto_start` | Off     | Starts the task each time the Driver starts. |
-
-TypeScript uses the same fields in camel case, such as `autoStart`.
+| Field        | Default | Notes                                                       |
+| ------------ | ------- | ----------------------------------------------------------- |
+| `device`     |         | The key of the server. **WebSocket server** in the Console. |
+| `auto_start` | `false` | Starts the task each time the Driver starts.                |
 
 A target has these settings:
 
-| Setting                             | Default    | Notes                                                    |
-| ----------------------------------- | ---------- | -------------------------------------------------------- |
-| Message format <small>`icd`</small> |            | The ICD that holds the message.                          |
-| Message <small>`message`</small>    |            | The message to send, and the bindings of its fields.     |
-| Period <small>`period`</small>      | On command | How often the target sends. Empty sends on each command. |
-| <small>`disabled`</small>           | Off        | A disabled target sends nothing.                         |
+| Field      | Default | Notes                                                              |
+| ---------- | ------- | ------------------------------------------------------------------ |
+| `icd`      |         | The ICD that holds the message. **Message format** in the Console. |
+| `message`  |         | The message to send, and the bindings of its fields.               |
+| `period`   |         | How often the target sends. Absent sends on each command.          |
+| `disabled` | `false` | A disabled target sends nothing.                                   |
 
 A binding fills one field of the message. It sends the commands of a `channel` or a
 fixed `value`. In Python, these are `sy.icd.ChannelWriteBinding` and
