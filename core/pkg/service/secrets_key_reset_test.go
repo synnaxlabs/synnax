@@ -88,8 +88,9 @@ var _ = Describe("Secrets key reset", func() {
 			Where(broker.MatchKeys(b.Key)).
 			Entry(&kept).
 			Exec(ctx, n.DB)).To(Succeed())
-		Expect(kept.Auth.Variant.(broker.UsernameAuth).Password).
-			To(HaveValue(Equal(stored.Base().Key)))
+		keptAuth, ok := kept.Auth.Variant.(broker.UsernameAuth)
+		Expect(ok).To(BeTrue())
+		Expect(keptAuth.Password).To(HaveValue(Equal(stored.Base().Key)))
 		err := n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Secret.NewWriter(tx).Delete(ctx, stored.Base().Key)
 		})
