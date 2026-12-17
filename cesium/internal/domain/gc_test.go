@@ -1120,6 +1120,37 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					Expect(i.Next()).To(BeFalse())
 					Expect(i.Close()).To(Succeed())
 				})
+
+				It("Should reclaim the bytes only once the file is full", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(
+						ctx,
+						domain.WriterConfig{Start: 10 * telem.SecondTS},
+					))
+					MustSucceed(w.Write([]byte{10, 11}))
+					Expect(w.Close()).To(Succeed())
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(2)))
+					writeDomain(
+						ctx,
+						db,
+						(20 * telem.SecondTS).Range(21*telem.SecondTS+1),
+						[]byte{20, 21},
+					)
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(4)))
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(2)))
+					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					r := MustSucceed(i.OpenReader(ctx))
+					buf := make([]byte, 2)
+					MustSucceed(r.ReadAt(buf, 0))
+					Expect(buf).To(Equal([]byte{20, 21}))
+					Expect(r.Close()).To(Succeed())
+					Expect(i.Next()).To(BeFalse())
+					Expect(i.Close()).To(Succeed())
+				})
 			})
 
 			Context("Regression", func() {
