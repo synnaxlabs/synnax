@@ -76,7 +76,13 @@ Calculation struct {
             is the channel that the expression reads whose samples time the output.
         """
     }
-    reads      channel.Key[] = [] {
+    primary_named bool = false {
+        @doc value """
+            is true when a person named the primary. When false, each save picks the
+            primary again.
+        """
+    }
+    reads     channel.Key[] = [] {
         @doc value """
             are the channels that the expression reads, as its last compile that
             succeeded found them, or as the upgrade from v0.62 set them. A compile
