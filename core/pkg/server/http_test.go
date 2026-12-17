@@ -299,7 +299,7 @@ var _ = Describe("HTTP", func() {
 			}},
 		}))
 		runCtx, cancel := context.WithCancelCause(ctx)
-		DeferCleanup(cancel, nil)
+		DeferCleanup(func() { cancel(nil) })
 		ran := make(chan error, 1)
 		go func() { ran <- s.Run(runCtx) }()
 		sent := make(chan error, 1)
