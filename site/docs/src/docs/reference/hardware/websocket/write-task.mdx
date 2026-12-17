@@ -131,16 +131,17 @@ fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
 `sy.icd.ValueWriteBinding(field=unit.key, value=sy.icd.IntegerWriteValue(value=3))`.
 
   </Fragment>
-
   <Fragment slot="typescript">
 
 TypeScript does not create channels. Create the command channel, its index, and the ICD
 first.
 
 ```typescript
-import { websocket } from "@synnaxlabs/client";
+import { icd, websocket } from "@synnaxlabs/client";
 
-const server = await client.websocket.servers.retrieve({ name: "Controller" });
+const [server] = await client.websocket.servers.retrieve({
+  where: { name: { eq: "Controller" } },
+});
 const time = await client.channels.create({
   name: "setpoint_cmd_time",
   isIndex: true,
@@ -153,20 +154,19 @@ const setpointCmd = await client.channels.create({
 });
 
 // Sends objects such as {"setpoint": 37.25}.
+const setpoint = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "setpoint",
+  pointer: "/setpoint",
+});
+const message = icd.messageZ.parse({
+  name: "setpoint",
+  payload: { format: "json", fields: [setpoint] },
+});
 const ic = await client.icds.create({
   name: "Controller",
-  messages: [
-    {
-      name: "setpoint",
-      payload: {
-        format: "json",
-        fields: [{ name: "setpoint", type: "float", pointer: "/setpoint" }],
-      },
-    },
-  ],
+  messages: [message],
 });
-const [message] = ic.messages;
-const [setpoint] = message.payload.fields;
 
 const task = await client.tasks.create({
   name: "Controller",
@@ -191,8 +191,8 @@ await task.start();
 ```
 
 To send on a cycle, set `period: TimeSpan.milliseconds(100)` on the target. To send a
-fixed value, give the binding `type: "value"` and a `value`, such as
-`{ type: "integer", value: "3" }`.
+fixed value, use a binding of type `value`, such as
+`{ type: "value", field: unit.key, value: { type: "integer", value: "3" } }`.
 
   </Fragment>
 </Client.Tabs>
@@ -201,23 +201,24 @@ fixed value, give the binding `type: "value"` and a `value`, such as
 
 ## Task options
 
-| Console label    | Python field | Default | Notes                                        |
-| ---------------- | ------------ | ------- | -------------------------------------------- |
-| WebSocket server | `device`     |         | The key of the server.                       |
-| Auto start       | `auto_start` | Off     | Starts the task each time the Driver starts. |
+| Field        | Default | Notes                                                       |
+| ------------ | ------- | ----------------------------------------------------------- |
+| `device`     |         | The key of the server. **WebSocket server** in the Console. |
+| `auto_start` | `false` | Starts the task each time the Driver starts.                |
 
 A target has these settings:
 
-| Setting                             | Default    | Notes                                                    |
-| ----------------------------------- | ---------- | -------------------------------------------------------- |
-| Message format <small>`icd`</small> |            | The ICD that holds the message.                          |
-| Message <small>`message`</small>    |            | The message to send, and the bindings of its fields.     |
-| Period <small>`period`</small>      | On command | How often the target sends. Empty sends on each command. |
-| <small>`disabled`</small>           | Off        | A disabled target sends nothing.                         |
+| Field      | Default | Notes                                                              |
+| ---------- | ------- | ------------------------------------------------------------------ |
+| `icd`      |         | The ICD that holds the message. **Message format** in the Console. |
+| `message`  |         | The message to send, and the bindings of its fields.               |
+| `period`   |         | How often the target sends. Absent sends on each command.          |
+| `disabled` | `false` | A disabled target sends nothing.                                   |
 
-A binding fills one field of the message. `sy.icd.ChannelWriteBinding` sends the
-commands of a `channel`, and `sy.icd.ValueWriteBinding` sends a fixed `value`. A field
-with no binding sends its default.
+A binding fills one field of the message. It sends the commands of a `channel` or a
+fixed `value`. In Python, these are `sy.icd.ChannelWriteBinding` and
+`sy.icd.ValueWriteBinding`. In TypeScript, they are plain objects of type `"channel"`
+and `"value"`. A field with no binding sends its default.
 
 <Divider.Divider x />
 

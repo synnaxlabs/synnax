@@ -109,7 +109,10 @@ cc_test(
 cc_test(
     name = "factory_test",
     srcs = ["factory_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/testutil",
         "//driver/bypass",

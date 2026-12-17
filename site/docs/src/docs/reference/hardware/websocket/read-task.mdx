@@ -125,17 +125,16 @@ task.start()
 ```
 
   </Fragment>
-
   <Fragment slot="typescript">
 
 TypeScript does not create channels. Create the channels and the ICD first.
 
 ```typescript
-import { websocket } from "@synnaxlabs/client";
+import { icd, websocket } from "@synnaxlabs/client";
 
-const subscribe = '{"op":"subscribe","topic":"temps"}';
-
-const server = await client.websocket.servers.retrieve({ name: "Telemetry feed" });
+const [server] = await client.websocket.servers.retrieve({
+  where: { name: { eq: "Telemetry feed" } },
+});
 const time = await client.channels.create({
   name: "feed_time",
   isIndex: true,
@@ -148,20 +147,19 @@ const temp = await client.channels.create({
 });
 
 // The server sends objects such as {"topic": "temps", "value": 21.5}.
+const tempField = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "temp",
+  pointer: "/value",
+});
+const reading = icd.messageZ.parse({
+  name: "reading",
+  payload: { format: "json", fields: [tempField] },
+});
 const ic = await client.icds.create({
   name: "Telemetry feed",
-  messages: [
-    {
-      name: "reading",
-      payload: {
-        format: "json",
-        fields: [{ name: "temp", type: "float", pointer: "/value" }],
-      },
-    },
-  ],
+  messages: [reading],
 });
-const [reading] = ic.messages;
-const [tempField] = reading.payload.fields;
 
 const task = await client.tasks.create({
   name: "Telemetry feed",
@@ -172,7 +170,7 @@ const task = await client.tasks.create({
     entries: [
       {
         icd: ic.key,
-        startRequest: new TextEncoder().encode(subscribe),
+        startRequest: new TextEncoder().encode('{"op":"subscribe","topic":"temps"}'),
         messages: [
           {
             message: reading.key,
@@ -217,9 +215,7 @@ A write task on the same server can send its message before the start request af
 connection opens again.
 
 In Python, set `start_request=b'{"op":"subscribe","topic":"temps"}'` on the entry. In
-TypeScript, set
-`startRequest: new TextEncoder().encode('{"op":"subscribe","topic":"temps"}')` on the
-entry.
+TypeScript, set `startRequest` to the bytes of the message, as in the example above.
 
 <Divider.Divider x />
 
@@ -245,28 +241,28 @@ exactly **Length** bytes. With a **Sync and length** framing, the query starts w
 for the header, which the task fills in, and has no checksum, which the task adds.
 
 In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry. In
-TypeScript, set `poll: { query: new TextEncoder().encode("P"), rate: 2 }` on the entry.
+TypeScript, set `poll: { query: new TextEncoder().encode("P"), rate: 2 }`.
 
 <Divider.Divider x />
 
 ## Task options
 
-| Console label    | Python field           | Default | Notes                                                     |
-| ---------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| WebSocket server | `device`               |         | The key of the server.                                    |
-| Data saving      | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start       | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Field                  | Default | Notes                                                       |
+| ---------------------- | ------- | ----------------------------------------------------------- |
+| `device`               |         | The key of the server. **WebSocket server** in the Console. |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).   |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                |
 
 An entry has these settings:
 
-| Setting                                      | Default | Notes                                                                                             |
-| -------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| Message format <small>`icd`</small>          |         | The ICD that holds the messages.                                                                  |
-| Messages <small>`messages`</small>           |         | The messages that the entry reads, and the channel of each field.                                 |
-| Start request <small>`start_request`</small> |         | The message that the task sends each time the connection opens. Empty when the server needs none. |
-| Query <small>`poll.query`</small>            |         | The request that the task sends. Empty when the server sends on its own.                          |
-| Rate <small>`poll.rate`</small>              | 1 Hz    | How often the task sends the query.                                                               |
-| <small>`disabled`</small>                    | Off     | The task does not read a disabled entry.                                                          |
+| Field           | Default | Notes                                                                                             |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                               |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                                 |
+| `start_request` | `""`    | The message that the task sends each time the connection opens. Empty when the server needs none. |
+| `poll.query`    |         | The request that the task sends. Empty when the server sends on its own.                          |
+| `poll.rate`     | `1`     | How often the task sends the query, in Hz.                                                        |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                          |
 
 <Divider.Divider x />
 
