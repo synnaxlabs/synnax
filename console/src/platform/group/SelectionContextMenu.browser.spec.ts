@@ -13,7 +13,7 @@ import {
   ethercat,
   group,
   label,
-  lineplot,
+  log,
   ni,
   NotFoundError,
   opcua,
@@ -184,9 +184,9 @@ describe("Group.SelectionContextMenu delete", () => {
       typeName: "Schematic",
       delete: async ({ client, keys }) => await client.schematics.delete(keys),
     }),
-    lineplot: Tree.createItem({
-      typeName: "Line plot",
-      delete: async ({ client, keys }) => await client.lineplots.delete(keys),
+    log: Tree.createItem({
+      typeName: "Log",
+      delete: async ({ client, keys }) => await client.logs.delete(keys),
     }),
   };
 
@@ -196,15 +196,12 @@ describe("Group.SelectionContextMenu delete", () => {
       project: proj.key,
       name: uniqueName("schematic"),
     });
-    const plot = await client.lineplots.create({
-      project: proj.key,
-      name: uniqueName("plot"),
-    });
-    return { schem, plot };
+    const lg = await client.logs.create({ project: proj.key, name: uniqueName("log") });
+    return { schem, lg };
   };
 
   const renderMenu = async (items: Tree.Items, as: Client = client) => {
-    const { schem, plot } = await createVisualizations();
+    const { schem, lg } = await createVisualizations();
     const reports: Report[] = [];
     const { mixed } = Group.TREE_CONTEXT_MENUS;
     assertDefined(mixed);
@@ -212,7 +209,7 @@ describe("Group.SelectionContextMenu delete", () => {
       client: as,
       resources: [
         createResource(schematic.resourceID(schem.key), schem.name),
-        createResource(lineplot.resourceID(plot.key), plot.name),
+        createResource(log.resourceID(lg.key), lg.name),
       ],
       items,
       baseOverrides: {
@@ -222,34 +219,34 @@ describe("Group.SelectionContextMenu delete", () => {
         },
       },
     });
-    return { schem, plot, reports };
+    return { schem, lg, reports };
   };
 
   const confirmDelete = async (): Promise<void> => {
     fireEvent.click(await screen.findByText("Delete"));
     await screen.findByText("Are you sure you want to delete 2 resources?");
-    await screen.findByText("1 schematic, 1 line plot. This action cannot be undone.");
+    await screen.findByText("1 schematic, 1 log. This action cannot be undone.");
     await act(async () => {
       fireEvent.click(findModalButton("Delete"));
     });
   };
 
   it("should delete each resource of a mixed-type selection after one prompt", async () => {
-    const { schem, plot } = await renderMenu(ITEMS);
+    const { schem, lg } = await renderMenu(ITEMS);
     await confirmDelete();
     await waitFor(async () => {
       await expect(client.schematics.retrieve(schem.key)).rejects.toThrow(
         NotFoundError,
       );
-      await expect(client.lineplots.retrieve(plot.key)).rejects.toThrow(NotFoundError);
+      await expect(client.logs.retrieve(lg.key)).rejects.toThrow(NotFoundError);
     });
   });
 
   it("should report the types that failed to delete as one status", async () => {
     const { schem, reports } = await renderMenu({
       ...ITEMS,
-      lineplot: Tree.createItem({
-        typeName: "Line plot",
+      log: Tree.createItem({
+        typeName: "Log",
         delete: async () => {
           throw new Error("refused");
         },
@@ -257,8 +254,8 @@ describe("Group.SelectionContextMenu delete", () => {
     });
     await confirmDelete();
     await waitFor(() => expect(reports).toHaveLength(1));
-    expect(reports[0].heading).toBe("Failed to delete 1 line plot");
-    expect((reports[0].error as Error).message).toBe("1 line plot: refused");
+    expect(reports[0].heading).toBe("Failed to delete 1 log");
+    expect((reports[0].error as Error).message).toBe("1 log: refused");
     await expect(client.schematics.retrieve(schem.key)).rejects.toThrow(NotFoundError);
   });
 
