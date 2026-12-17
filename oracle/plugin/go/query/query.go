@@ -212,6 +212,9 @@ type filterInfo struct {
 	Ref *refInfo
 	// Value reads the field's value from an entry e, after Guard holds.
 	Value string
+	// Elems reads the elements of a slice or fixed-size array field as a slice, after
+	// Guard holds. It is set only when IsSlice.
+	Elems string
 	// Guard is the condition, joined by &&, that e holds the field. It is empty when
 	// every entry holds it.
 	Guard string
@@ -990,6 +993,16 @@ func (c *fieldCollector) addFilterOrIndex(
 		}
 	}
 	if filter != nil {
+		var elems string
+		if filter.Kind == matcher.Element {
+			elems = filter.Value()
+			if field.Type.ArraySize != nil {
+				if filter.Pointer {
+					elems = "(" + elems + ")"
+				}
+				elems += "[:]"
+			}
+		}
 		c.filters = append(c.filters, filterInfo{
 			FieldName:      field.Name,
 			GoName:         goFieldName,
@@ -1003,6 +1016,7 @@ func (c *fieldCollector) addFilterOrIndex(
 			IndexFieldName: indexField,
 			IndexTextual:   indexTextual,
 			Value:          filter.Value(),
+			Elems:          elems,
 			Guard:          filter.Guard(),
 			HasFunc:        lo.Ternary(filter.Optional, filter.HasFunc(), ""),
 		})
@@ -1753,7 +1767,7 @@ func {{.Func}}(v {{.GoType}}) Filter {
 func {{.Func}}(v {{.ElemGoType}}) Filter {
 	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.Entry}}] {
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-			return slices.Contains({{.Value}}, v), nil
+			return {{.Guard}}slices.Contains({{.Elems}}, v), nil
 		})
 	}
 }

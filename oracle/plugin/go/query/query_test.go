@@ -866,6 +866,33 @@ var _ = Describe("Go Query Plugin", func() {
 					)
 			})
 
+			It("Should slice a fixed-size array field to match its elements", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Device struct {
+						key    uuid {
+							@key
+						}
+						ports  string[4] {
+							@filter
+						}
+						spares string[2]? {
+							@filter
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "device", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"return slices.Contains(e.Ports[:], v), nil",
+						"return e.Spares != nil && slices.Contains((*e.Spares)[:], v), nil",
+					)
+			})
+
 			It("Should generate a unique index that skips an absent value", func() {
 				source := `
 					@go output "core/pkg/service/device"
