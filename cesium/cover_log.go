@@ -340,7 +340,7 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 		if e.lastOfFile(d) {
 			segErr = errors.Join(
 				segErr,
-				e.fs.Remove(dataFileName(d.Key, d.Segment, d.File)),
+				e.dataFS(d.File).Remove(dataFileName(d.Key, d.Segment, d.File)),
 			)
 		}
 		if segErr != nil {

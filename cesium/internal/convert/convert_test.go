@@ -556,6 +556,97 @@ var _ = Describe("Read", func() {
 				"data pointer before it, which holds that stamp"
 		)
 
+		Describe("Old compactions", func() {
+			const both = "read a data file that an old compaction did not finish; " +
+				"its values can be wrong"
+
+			It("Should read N.domain_temp as file N when N.domain is missing", func() {
+				root.channel(idx(1))
+				root.write("1/1.domain_temp", stamps(1, 2, 3))
+				root.pointers(1, old{1, 4, 1, 0, 24})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[0], 0)).To(Equal(
+					[]state.Pointer{ptr(1, 3, 1, 0, 0, 24, 3)},
+				))
+				Expect(logs.All()).To(BeEmpty())
+			})
+
+			It("Should read N.domain at its stored offsets when N.domain_temp is also "+
+				"there, warn, and lose only the entry past its end", func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(1, 2, 3))
+				root.write("1/1.domain_temp", stamps(9, 9, 9, 9, 9))
+				root.pointers(1, old{1, 4, 1, 0, 24}, old{4, 6, 1, 24, 16})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[0], 0)).To(ConsistOf(
+					SatisfyAll(
+						HaveField("First", telem.TimeStamp(1)),
+						HaveField("Offset", uint32(0)),
+						HaveField("Samples", uint32(3)),
+					),
+				))
+				Expect(warned(both)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("channel", "idx"),
+					HaveKeyWithValue("file", "1/1.domain"),
+					HaveKeyWithValue("copy", "1/1.domain_temp"),
+				)))
+				Expect(warned(pastFile)).To(ConsistOf(
+					HaveKeyWithValue("file", "1/1.domain"),
+				))
+			})
+
+			It("Should keep entries at their stored offsets in a file that an old "+
+				"compaction cut short, and lose only the entry past its end", func() {
+				root.channel(idx(1))
+				root.file(1, 1, append(make([]byte, 8), stamps(1, 2)...))
+				root.pointers(
+					1,
+					old{1, 2, 1, 8, 8},
+					old{2, 3, 1, 16, 8},
+					old{3, 4, 1, 24, 8},
+				)
+				s, _ := read()
+				Expect(pointersOf(s.Channels[0], 0)).To(ConsistOf(
+					SatisfyAll(
+						HaveField("First", telem.TimeStamp(1)),
+						HaveField("Offset", uint32(8)),
+						HaveField("Samples", uint32(1)),
+					),
+					SatisfyAll(
+						HaveField("First", telem.TimeStamp(2)),
+						HaveField("Offset", uint32(16)),
+						HaveField("Samples", uint32(1)),
+					),
+				))
+				Expect(warned(pastFile)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("channel", "idx"),
+					HaveKeyWithValue("file", "1/1.domain"),
+					HaveKeyWithValue("kept", int64(0)),
+				)))
+			})
+
+			It("Should read a healthy file with a backfill as stored, with no "+
+				"warning", func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(20, 21, 10, 11))
+				root.pointers(1, old{10, 12, 1, 16, 16}, old{20, 22, 1, 0, 16})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[0], 0)).To(ConsistOf(
+					SatisfyAll(
+						HaveField("First", telem.TimeStamp(10)),
+						HaveField("Offset", uint32(16)),
+						HaveField("Samples", uint32(2)),
+					),
+					SatisfyAll(
+						HaveField("First", telem.TimeStamp(20)),
+						HaveField("Offset", uint32(0)),
+						HaveField("Samples", uint32(2)),
+					),
+				))
+				Expect(logs.All()).To(BeEmpty())
+			})
+		})
+
 		It("Should cut a pointer that ends past its file to its whole stamps", func() {
 			root.channel(idx(1))
 			root.file(1, 1, append(stamps(1, 2), 3, 0, 0))

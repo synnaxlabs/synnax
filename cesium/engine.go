@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -816,6 +817,15 @@ func dataFileName(key ChannelKey, id uint64, n uint16) string {
 		return fmt.Sprintf("%d/%d.domain", key, n)
 	}
 	return segmentName(key, id)
+}
+
+// dataFS returns the file system that opens the data file of a segment whose old data
+// file is n: convert.OldFS of e.fs for a version 0 segment, and e.fs otherwise.
+func (e *engine) dataFS(n uint16) xfs.FS {
+	if n != 0 {
+		return convert.OldFS{FS: e.fs}
+	}
+	return e.fs
 }
 
 // segmentFile reports whether name is the file of a segment or of its check.

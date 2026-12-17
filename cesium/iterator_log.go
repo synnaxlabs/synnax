@@ -896,7 +896,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	c.live()
 	r, e, key := c.cur, c.src.view.e, c.src.view.keys[c.src.nth]
 	hs := e.readHandles(key, r.Segment.ID, r.Segment.File)
-	h := hs.take(e.budget, e.fs)
+	h := hs.take(e.budget, e.dataFS(r.Segment.File))
 	file, err := h.Hold()
 	if err != nil {
 		hs.give(h)
