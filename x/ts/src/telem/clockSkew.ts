@@ -32,6 +32,10 @@ export class ClockSkewCalculator {
     this.localStartT = this.now();
   }
 
+  /**
+   * Ends a measurement against the remote time at the midpoint of the round trip.
+   * @throws when remoteMidpointT is a string that does not parse as a timestamp.
+   */
   end(remoteMidpointT: CrudeTimeStamp): void {
     const localEndT = this.now();
     this.lastRoundTrip = localEndT.span(this.localStartT);

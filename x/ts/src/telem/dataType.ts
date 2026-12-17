@@ -197,11 +197,12 @@ export class DataType
   }
 
   /**
-   * @returns the one data type that holds samples of both this type and other, by the
+   * @returns the one data type that holds samples of both this type and crude, by the
    * NumPy rule for numbers: int64 with float64 gives float64, which loses integers
    * above 2^53. A boolean widens to any number type, and int64 with timestamp gives
    * int64.
-   * @throws when no type holds both, such as text against numbers.
+   * @throws when crude names no data type, or when no type holds both, such as text
+   * against numbers.
    */
   widen(crude: CrudeDataType): DataType {
     const other = new DataType(crude);

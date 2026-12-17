@@ -34,6 +34,12 @@ describe("ClockSkewCalculator", () => {
     expect(calc.skew).toEqual(TimeSpan.seconds(2));
   });
 
+  it("should throw when a crude remote midpoint does not parse", () => {
+    const calc = new ClockSkewCalculator(() => TimeStamp.seconds(0));
+    calc.start();
+    expect(() => calc.end("not a time")).toThrow();
+  });
+
   it("should report zero skew when times match perfectly", () => {
     let mockTime = TimeStamp.seconds(0);
     const calc = new ClockSkewCalculator(() => mockTime);
