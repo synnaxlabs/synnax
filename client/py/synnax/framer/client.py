@@ -22,14 +22,17 @@ from freighter import (
 )
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import ValidationError
-from synnax.framer.adapter import ReadFrameAdapter, WriteFrameAdapter
+from synnax.framer.adapter import (
+    ReadFrameAdapter,
+    WriteFrameAdapter,
+    channels_of_write,
+)
 from synnax.framer.deleter import Deleter
 from synnax.framer.frame import (
     CrudeFrame,
     Frame,
     FramePayload,
     K,
-    columns_of,
     is_dataframe,
 )
 from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
@@ -343,6 +346,15 @@ class Client:
     def write(
         self,
         start: CrudeTimestamp,
+        channels: Mapping[channel.Key | str, CrudeSeries],
+        *,
+        strict: bool = False,
+    ) -> None: ...
+
+    @overload
+    def write(
+        self,
+        start: CrudeTimestamp,
         channels: channel.Params,
         series: CrudeSeries | list[CrudeSeries],
         *,
@@ -359,7 +371,7 @@ class Client:
     ) -> None:
         with self.open_writer(
             start=start,
-            channels=columns_of(channels),
+            channels=channels_of_write(channels),
             strict=strict,
             mode=WriterMode.PERSIST,
             err_on_unauthorized=True,

@@ -146,6 +146,8 @@ const resZ = z.object({
   end: TimeStamp.z,
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
+  // The keys that the time of the channels is under, in the reply to an open.
+  clocks: channel.keyZ.array().nullish(),
 });
 
 /** The result of a commit. */
@@ -234,10 +236,11 @@ export class Writer {
     client = client.withCodec(new WSWriterCodec(adapter.codec));
     const stream = await client.stream("/frame/write", reqZ, resZ);
     const writer = new Writer(stream, adapter);
-    await writer.execute({
+    const { clocks } = await writer.execute({
       command: WriterCommand.Open,
       config: { ...cfg, keys: adapter.keys },
     });
+    adapter.setClocks(clocks ?? []);
     return writer;
   }
 

@@ -23,7 +23,7 @@ import {
 } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
-import type { ChannelRetriever } from "@/framer/adapter";
+import { type ChannelRetriever, channelsOfWrite } from "@/framer/adapter";
 import { Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
@@ -158,9 +158,11 @@ export class Client {
     const isRecord = data == null;
     const w = await this.openWriter({
       start,
-      channels: isRecord
-        ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSeries>)
-        : (channels as channel.Params),
+      channels: channelsOfWrite(
+        isRecord
+          ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSeries>)
+          : (channels as channel.Params),
+      ),
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
       autoIndexPersistInterval: TimeSpan.MAX,

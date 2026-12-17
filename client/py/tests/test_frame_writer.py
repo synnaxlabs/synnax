@@ -1047,6 +1047,7 @@ class _WriterServer:
         self._codec = FrameCodec()
         self._codec.update(keys=[1], data_types=[sy.DataType.FLOAT64])
         self.written: list[float] = []
+        self.frames: list[FramePayload] = []
         self.commands: list[dict[str, Any]] = []
         self.rejected = asyncio.Event()
         self.closed = asyncio.Event()
@@ -1059,11 +1060,13 @@ class _WriterServer:
         self.closed.set()
 
     async def _serve(self, ws: ServerConnection) -> None:
-        await self._send(ws, {"type": "open"})
+        # A blocking client reads a payload in every message.
+        await self._send(ws, {"type": "open", "payload": self._response(0)})
         async for msg in ws:
             assert isinstance(msg, bytes)
             if msg[0] == HIGH_PERF_SPECIAL_CHAR:
                 frame = self._codec.decode(msg, offset=1)
+                self.frames.append(frame)
                 values = frame.series[0].to_numpy().tolist()
                 self.written.extend(values)
                 if min(values) < 0:
@@ -1092,6 +1095,7 @@ class _WriterServer:
             "end": len(self.written),
             "err": {"type": "nil" if error is None else "unknown", "data": error},
             "authorized": True,
+            "clocks": [9] if command == 0 else None,
         }
 
     async def _send(self, ws: ServerConnection, msg: dict[str, Any]) -> None:
@@ -1180,6 +1184,42 @@ class TestAsyncWriterLoop:
             ([1], [5]),
             ([1], [6]),
         ]
+
+    async def test_time(self) -> None:
+        """Should send the time of a write under the clock in the reply to the open,
+        with no retrieve of a channel named time."""
+        unary = SlowUnaryClient()
+        async with (
+            _serve_writer(unary=unary) as (client, server),
+            await client.open_async_writer(channels=1) as w,
+        ):
+            await w.write({"time": [5, 6], 1: [1.0, 2.0]})
+            await w.commit()
+        assert unary.answers == [True]
+        (frame,) = server.frames
+        assert frame.keys == [1, 9]
+        assert frame.series[1].to_numpy().astype("int64").tolist() == [5, 6]
+
+    async def test_time_of_a_blocking_writer(self) -> None:
+        """Should send the time of a write under the clock in the reply to the open."""
+
+        def write(client: sy.framer.Client) -> None:
+            with client.open_writer(channels=1) as w:
+                w.write({"time": [5], 1: [1.0]})
+                w.commit()
+
+        async with _serve_writer() as (client, server):
+            await asyncio.to_thread(write, client)
+        (frame,) = server.frames
+        assert frame.keys == [1, 9]
+
+    async def test_time_of_one_call(self) -> None:
+        """Should leave the time out of the channels that a one-call write opens."""
+        async with _serve_writer() as (client, server):
+            await asyncio.to_thread(lambda: client.write(5, {"time": [5], 1: [1.0]}))
+        assert server.commands[0]["config"]["keys"] == [1]
+        (frame,) = server.frames
+        assert frame.keys == [1, 9]
 
     async def test_slow_reply(self) -> None:
         """Should keep the event loop running while the Core commits. The server shares
