@@ -1,0 +1,167 @@
+---
+title: "Run through a Core outage"
+description:
+  "What a standalone Driver keeps running while the Core is down, what reaches the Core
+  after the outage, what can be lost, and what to do."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Note } from "@/components/note";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A standalone Driver keeps its running tasks and Arc automations when it loses the Core,
+with no time limit. It keeps their data on its disk and sends it when the Core is back.
+
+An outage is any time that the Driver cannot use the Core: the Core is stopped, the
+network between them is down, or the Core refuses the Driver because it has no valid
+license. A Core that moved to another minor version also counts. See
+[After a Core update](#after-a-core-update).
+
+<Note.Note variant="warning">
+  Nobody can stop an automation or a task from the Console while the Core is down. Keep
+  the hardware's own controls, such as an emergency stop or a manual valve, within
+  reach.
+</Note.Note>
+
+<Divider.Divider x />
+
+## What keeps running
+
+- **Running tasks** -> read tasks read their devices, and write tasks take commands from
+  automations on the same Driver.
+- **Running automations on the Driver** -> they read the channels of the tasks on the
+  same Driver, and compute the calculated channels that they use from those channels.
+- **Control authority** -> automations on the same Driver can still hand a channel to
+  each other. A channel that an operator or a script controlled when the outage started
+  stays with them until a writer on the Driver with more authority takes it.
+
+These stop or wait until the Core is back:
+
+- **The Console and the clients** -> they cannot send commands, or start, stop, or
+  change a task on the Driver.
+- **Values from outside the Driver** -> an automation gets no new values from another
+  Driver, a script, or the Console. A step that waits for one, such as a button on a
+  schematic, keeps waiting.
+- **Work on a stopped Core** -> its automations, its MQTT and Kafka tasks, and the
+  Driver embedded in it stop with it.
+
+When only the network is down, the Core still runs and the Console still opens. It shows
+"Driver not running" and "Task stopped responding", but the tasks on the Driver still
+run and still command their outputs.
+
+<Divider.Divider x />
+
+## What reaches the Core after the outage
+
+The Driver connects again by itself. New data goes to the Core at once, and the data of
+the outage goes beside it:
+
+- **Data** -> the Core stores it with its original timestamps. It does not send it to
+  live readers, such as a script with a streamer or an automation on the Core. Virtual
+  channels store no data, so their values from the outage do not reach the Core.
+- **Arc statuses and ranges** -> the Driver sends each `status.set` and each range
+  change in order, with the time it ran. See
+  [`status.set`](/reference/control/arc/standard-library/status) for what happens when
+  too many wait.
+- **Task statuses** -> the Driver sends only the last status of each task.
+
+<Divider.Divider x />
+
+## What can be lost
+
+- **Data in transit when the outage starts** -> the Driver cannot send again what it
+  sent but the Core did not store, and cannot always count it. When the Core is killed
+  or loses power, this can include data from just before the outage. When the network
+  fails silently, such as a pulled cable, it can be all data until the Driver finds the
+  loss, about 30 seconds by default.
+- **Data after the spool is full** -> the spool is the folder on the disk of the Driver
+  that holds the data of an outage. When it is full, or the Driver cannot write it, the
+  Driver fills its queue in memory, then drops new frames. Data in that queue is lost
+  when the task stops. A single frame over 64 MB never fits in the spool.
+- **Data that another writer blocks** -> when another writer holds the time range of the
+  outage on a channel, the task shows "Waiting for another writer". After 5 minutes, it
+  drops the blocked frames.
+- **Data that the Core refuses** -> the Core does not store a frame where the channel
+  already has data at that time, such as data that a script wrote. The Driver drops the
+  frame.
+- **Data of a deleted channel** -> when someone deletes a channel before its data
+  arrives, that data is lost.
+- **The spool of a Core that you replace** -> a Core with a new data folder is a
+  different Core. When the Driver connects to it, the Driver deletes the data that it
+  kept for the old one. See [What to do](#what-to-do).
+- **Damaged spool data** -> when the computer of the Driver loses power during the
+  outage, the spool can lose the last second of data. The Driver sets aside a file that
+  is damaged in another place and does not send the rest of it.
+
+The task status shows "Dropped frames" with a count and the cause. Losses from the spool
+that no running task sends, such as after a restart, show on the Driver status. The
+Driver cannot count all the data that was in transit, or all the data of deleted
+channels.
+
+<Divider.Divider x />
+
+## Set how much the Driver keeps
+
+The spool holds 10 GB by default and leaves 1 GB of the disk free. To estimate the size
+you need, multiply the bytes per second of your channels by the longest outage you
+expect. For example, 100 `float32` channels and their index at 1 kHz make about 0.4 MB
+per second, so 10 GB lasts for less than 7 hours.
+
+To change the size, set `spool_size`. The other outage settings, such as how fast the
+Driver finds a silent network loss, are in the
+[Driver parameters](/reference/enterprise/driver/configuration#parameters). In a
+container, keep the
+[state directory](/reference/enterprise/driver/container#state-on-a-volume) on a volume,
+because the spool is in it.
+
+<Divider.Divider x />
+
+## Restart the Driver during an outage
+
+Do not restart the Driver during an outage unless you want its tasks to stop. The spool
+stays on the disk, but the Driver starts no tasks until it reaches the Core. It then
+sends the spool, and starts only the tasks and automations with **Auto start** on. An
+automation starts from its beginning, not from the stage it was in.
+
+A Driver that starts during an outage waits for the Core for 3 hours by default, then
+exits. The Driver service starts again by itself and waits again. A Driver in a
+terminal, or in a container with no restart policy, stays stopped, so its spool does not
+reach the Core until you start it. To wait with no limit, set
+[`startup_timeout`](/reference/enterprise/driver/configuration#parameters) to `0`.
+
+<Divider.Divider x />
+
+## After a Core update
+
+When the Core moves to another minor version, the Driver treats it as down: running
+tasks continue, and their data goes to the spool. The Console cannot stop them, also
+when the Core runs. The Driver status shows
+[`Driver needs an update`](/reference/hardware/troubleshooting#driver-needs-an-update),
+which gives the steps to update and restart it. Do this before the spool is full. The
+updated Driver then sends the spool to the Core.
+
+<Divider.Divider x />
+
+## What to do
+
+Before an outage:
+
+1. Run automations that must not stop on a standalone Driver, with the tasks that they
+   need on the same Driver.
+2. Make sure that an operator can make the hardware safe without Synnax.
+3. Set the spool size for your longest outage.
+4. [Back up the data folder of the Core](/reference/enterprise/production-checklist#back-up-the-core).
+
+During an outage:
+
+1. To stop an output, use the hardware's own controls.
+2. Leave the Driver on, and get the Core or the network back.
+3. Start the Core with the same data folder. If the folder is lost, restore a backup of
+   it before a Driver connects. With a new, empty folder, the Driver deletes its spool.
+
+After an outage:
+
+1. Make sure that the Driver status is "Driver is running".
+2. Look for "Dropped frames" on each task, and for a warning such as "Dropped spooled
+   frames" on the Driver.

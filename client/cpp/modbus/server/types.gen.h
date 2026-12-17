@@ -679,6 +679,8 @@ struct RetrieveRequest {
 
 /// @brief Read binds a value that read tasks read to its channel.
 struct Read {
+    /// @brief key uniquely identifies the binding within the server.
+    std::string key;
     /// @brief location is the value that the channel holds.
     Location location;
     /// @brief index is the index channel of the channel.
@@ -698,6 +700,8 @@ struct Read {
 
 /// @brief Write binds a value that write tasks write to its command channel.
 struct Write {
+    /// @brief key uniquely identifies the binding within the server.
+    std::string key;
     /// @brief location is the value that the channel commands.
     WriteLocation location;
     /// @brief channel is the channel whose commands write tasks send to the value.
