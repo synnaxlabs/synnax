@@ -7,8 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type auth, connection, SessionEndedError } from "@synnaxlabs/client";
+import {
+  type auth,
+  AuthError,
+  connection,
+  SessionEndedError,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -22,12 +28,17 @@ vi.mock("@/platform/core/detectConnection", () => ({
 import { Auth } from "@/feature/auth";
 import { Session } from "@/session";
 import { createCore } from "@/session/core/testutil";
-import { createSessionConsoleWrapper, createStatusConsoleWrapper } from "@/testutil";
+import { createSessionConsoleWrapper, renderWithStatus } from "@/testutil";
 
 // A dead port: only the methods request is answered, by the stub below.
 const CORE = createCore("alpha", { name: "Alpha", port: 9098 });
 
 const ENDED = "Your session ended. Log in again.";
+// long enough to wrap the note onto more lines and grow the card
+const LONG_REFUSAL = Array.from(
+  { length: 3 },
+  () => "The authentication service refused the login for a reason it did not give.",
+).join(" ");
 
 const PROVIDERS: auth.OIDCLogin[] = Array.from({ length: 10 }, (_, i) => ({
   provider: `idp-${i}`,
@@ -54,6 +65,29 @@ const scrollParent = (el: HTMLElement): HTMLElement => {
   for (let p = el.parentElement; p != null; p = p.parentElement)
     if (getComputedStyle(p).overflowY === "auto") return p;
   throw new Error("no scrolling ancestor");
+};
+
+const formOf = (el: HTMLElement): HTMLElement => {
+  const form = el.closest<HTMLElement>(".console-login__form");
+  assert(form != null);
+  return form;
+};
+
+// Headless Chromium hides scrollbars, so this reads whether one would show.
+const scrolls = (el: HTMLElement): boolean =>
+  getComputedStyle(el).overflowY !== "hidden" && el.scrollHeight > el.clientHeight;
+
+/** Records each frame in which the login form shows a scrollbar, until stopped. */
+const watchScrollbars = (): { frames: number[]; stop: () => void } => {
+  const frames: number[] = [];
+  let running = true;
+  const sample = (time: number): void => {
+    const form = document.querySelector<HTMLElement>(".console-login__form");
+    if (form != null && scrolls(form)) frames.push(time);
+    if (running) requestAnimationFrame(sample);
+  };
+  requestAnimationFrame(sample);
+  return { frames, stop: () => (running = false) };
 };
 
 const buttonOf = (text: string): HTMLElement => {
@@ -104,7 +138,7 @@ describe("auth/Login", () => {
     await screen.findByText("Log in with idp-9");
     const last = buttonOf("Log in with idp-9");
     const list = scrollParent(last);
-    const card = scrollParent(list);
+    const card = formOf(list);
     // the card grows to fit the form and the window, over a short transition
     await vi.waitFor(() => expect(card.scrollHeight).toBe(card.clientHeight));
     const bottom = (el: HTMLElement): number => el.getBoundingClientRect().bottom;
@@ -115,36 +149,32 @@ describe("auth/Login", () => {
   });
 
   describe("with the note of an ended session", () => {
+    const rejected = (error: Error): connection.Status => ({
+      ...connection.DEFAULT_STATUS,
+      variant: "error",
+      details: { ...connection.DEFAULT_STATUS.details, reason: "auth", error },
+    });
+
     const renderEnded = async (providers: auth.OIDCLogin[] = []) => {
       serveProviders(providers);
-      const { wrapper } = await createStatusConsoleWrapper({
-        client: createTestClient(),
-        status: {
-          ...connection.DEFAULT_STATUS,
-          variant: "error",
-          details: {
-            ...connection.DEFAULT_STATUS.details,
-            reason: "auth",
-            error: new SessionEndedError("session ended"),
-          },
-        },
-        preloadedState: {
-          [Session.Core.SLICE_NAME]: {
-            ...Session.Core.ZERO_SLICE_STATE,
-            cores: { [CORE.key]: CORE },
-            order: [CORE.key],
-            selected: CORE.key,
-          },
-        },
-      });
-      render(
+      const { setStatus } = await renderWithStatus(
         <Auth.ConnectionGuard>
           <span>workspace</span>
         </Auth.ConnectionGuard>,
-        { wrapper },
+        {
+          client: createTestClient(),
+          status: rejected(new SessionEndedError("session ended")),
+          preloadedState: {
+            [Session.Core.SLICE_NAME]: {
+              ...Session.Core.ZERO_SLICE_STATE,
+              cores: { [CORE.key]: CORE },
+              order: [CORE.key],
+              selected: CORE.key,
+            },
+          },
+        },
       );
-      const note = await screen.findByText(ENDED);
-      const form = scrollParent(note);
+      const form = formOf(await screen.findByText(ENDED));
       // the card changes size over a short transition
       const settled = async (): Promise<void> => {
         let last = -1;
@@ -156,7 +186,7 @@ describe("auth/Login", () => {
         });
       };
       await settled();
-      return { form, settled };
+      return { form, settled, setStatus };
     };
 
     const fits = (form: HTMLElement): void =>
@@ -183,11 +213,27 @@ describe("auth/Login", () => {
     it("should scroll the form of a window too short for it", async () => {
       await page.viewport(1280, 480);
       const { form } = await renderEnded();
-      expect(form.scrollHeight).toBeGreaterThan(form.clientHeight);
+      expect(scrolls(form)).toBe(true);
       // the card is the form's parent
       const card = form.parentElement;
       assert(card != null);
       expect(card.getBoundingClientRect().height).toBeLessThan(window.innerHeight);
+    });
+
+    it("should show no scrollbar while it loads or a note grows", async () => {
+      await page.viewport(1280, 800);
+      await withMotionAsync(async () => {
+        const watch = watchScrollbars();
+        onTestFinished(watch.stop);
+        const { form, settled, setStatus } = await renderEnded();
+        const before = form.getBoundingClientRect().height;
+        setStatus(rejected(new AuthError(LONG_REFUSAL)));
+        await screen.findByText(LONG_REFUSAL);
+        await settled();
+        watch.stop();
+        expect(form.getBoundingClientRect().height).toBeGreaterThan(before);
+        expect(watch.frames).toEqual([]);
+      });
     });
   });
 });

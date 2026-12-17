@@ -25,11 +25,23 @@
     );
 }
 
+/* the first height applies at once */
+.console-login.console--still .console-shell__card {
+    transition: none;
+}
+
+/* Scrolls only when the content is taller than the card can grow, so a growing card
+   shows no scrollbar. */
 .console-login__form {
     width: 100%;
     height: 100%;
+    max-height: calc(var(--console-login-max-height) - 2 * var(--pluto-border-width));
     padding: 9rem 8rem;
-    overflow-y: auto;
+    overflow-y: hidden;
+
+    &.console--scrolls {
+        overflow-y: auto;
+    }
 }
 
 /* Auto margins center the content but, unlike centering, keep a tall top in reach of
