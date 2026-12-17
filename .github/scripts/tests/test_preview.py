@@ -256,6 +256,20 @@ class TestUp:
         assert host.docker() == []
         assert not host.mark(12).exists()
 
+    def test_should_skip_a_deploy_older_than_the_last(self, host: Host) -> None:
+        host.ready()
+        assert host.run("up", "12", "image-b", "sample", "none", "200").returncode == 0
+        result = host.run("up", "12", "image-a", "sample", "none", "100")
+        assert result.returncode != 0
+        assert "newer run" in result.stderr
+        assert "docker pull --quiet image-a" not in host.docker()
+
+    def test_should_take_a_late_deploy_after_down(self, host: Host) -> None:
+        host.ready()
+        assert host.run("up", "12", "image", "sample", "none", "200").returncode == 0
+        assert host.run("down", "12").returncode == 0
+        assert host.run("up", "12", "image", "sample", "none", "100").returncode == 0
+
     def test_should_deploy_within_the_wait_of_ci(self, host: Host) -> None:
         host.ready()
         del host.env["PREVIEW_STALE_SECONDS"]
