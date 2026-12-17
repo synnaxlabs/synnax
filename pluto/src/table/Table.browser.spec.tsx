@@ -234,7 +234,7 @@ describe("Table", () => {
         const got = await configs();
         expect(got).toHaveLength(2);
         expect(got[0][0]).toMatchObject({ ...VALUE, channel: channels[0] });
-        expect(got[1]).toEqual([BLANK, { ...VALUE, channel: channels[1] }]);
+        expect(got[1]).toEqual([{ ...VALUE, channel: channels[1] }, BLANK]);
       });
     });
 
