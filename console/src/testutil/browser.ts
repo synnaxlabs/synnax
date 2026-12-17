@@ -64,19 +64,28 @@ beforeEach(() => {
   stubClipboardWriteText();
 });
 
+// hoverCorner moves the real pointer to a 1 px corner of the page, where it hovers
+// nothing.
+const hoverCorner = async (
+  corner: "top: 0; left: 0" | "bottom: 0; right: 0",
+): Promise<void> => {
+  const el = document.createElement("div");
+  el.style.cssText = `position: fixed; ${corner}; width: 1px; height: 1px`;
+  document.body.appendChild(el);
+  try {
+    await userEvent.hover(el, { force: true });
+  } finally {
+    el.remove();
+  }
+};
+
 // WebKit can draw no frame for seconds after the first real pointer move of a page, and
 // a Playwright pointer command waits for frames, so the first one can use up a spec
-// timeout. This move pays that cost before the specs of each file, under the hook
-// timeout. It goes to the corner where setupBrowser parks the pointer.
+// timeout. These moves pay that cost before the specs of each file, under the hook
+// timeout. A hover to where the pointer already is sends no move, so the pointer goes
+// to the far corner first, then back to the corner where setupBrowser parks it.
 beforeAll(async () => {
-  const corner = document.createElement("div");
-  corner.style.cssText =
-    "position: fixed; right: 0; bottom: 0; width: 1px; height: 1px";
-  document.body.appendChild(corner);
-  try {
-    await userEvent.hover(corner, { force: true });
-  } finally {
-    corner.remove();
-  }
+  await hoverCorner("top: 0; left: 0");
+  await hoverCorner("bottom: 0; right: 0");
   await scheduler.nextFrame();
 });
