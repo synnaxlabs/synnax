@@ -631,14 +631,15 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 // file, a full disk for writes of segment files or log files, and a failed Remove of a
 // segment file or a log file. synced counts each SyncDir that passes. segmentHold holds
 // each Sync of a segment file, before its fault, while it holds an armed syncHold.
-// logHold does the same for the first log file. logCloses fails the next Close of the
-// first log file, then clears itself.
+// logHold does the same for the first log file. channelHold holds each Remove of a
+// channel file the same way. logCloses fails the next Close of the first log file, then
+// clears itself.
 type syncFaults struct {
 	dirs, logSyncs, markSyncs, segmentSyncs, headSyncs, lose atomic.Bool
 	segmentsFull, logFull, segmentRemoves, logRemoves        atomic.Bool
 	logCloses                                                atomic.Bool
 	synced                                                   atomic.Int64
-	segmentHold, logHold                                     atomic.Pointer[syncHold]
+	segmentHold, logHold, channelHold                        atomic.Pointer[syncHold]
 }
 
 type syncFaultFS struct {
@@ -703,6 +704,9 @@ func (f syncFaultFS) Open(name string, flag int) (xfs.File, error) {
 }
 
 func (f syncFaultFS) Remove(name string) error {
+	if h := f.faults.channelHold.Load(); h != nil && path.Base(name) == "channel" {
+		h.wait()
+	}
 	if f.faults.segmentRemoves.Load() && strings.HasSuffix(name, ".seg") {
 		return errRemoveFault
 	}
