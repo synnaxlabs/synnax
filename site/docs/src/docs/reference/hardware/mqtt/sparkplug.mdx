@@ -388,14 +388,14 @@ higher authority on the channel keeps control, so the command is dropped with a 
 
 A tag in a read task has these settings:
 
-| Setting                              | Default   | Notes                                  |
-| ------------------------------------ | --------- | -------------------------------------- |
-| Group <small>`group`</small>         |           | See [identify a tag](#identify-a-tag). |
-| Edge node <small>`edge_node`</small> |           | See [identify a tag](#identify-a-tag). |
-| Device <small>`device`</small>       | Empty     | Empty for a tag of the edge node.      |
-| Tag <small>`tag`</small>             |           | The name of the tag.                   |
-| Channel <small>`channel`</small>     |           | The channel that records the value.    |
-| Data type <small>`data_type`</small> | `float64` | The data type of the channel.          |
+| Field       | Default   | Notes                                  |
+| ----------- | --------- | -------------------------------------- |
+| `group`     |           | See [identify a tag](#identify-a-tag). |
+| `edge_node` |           | See [identify a tag](#identify-a-tag). |
+| `device`    | Empty     | Empty for a tag of the edge node.      |
+| `tag`       |           | The name of the tag.                   |
+| `channel`   |           | The channel that records the value.    |
+| `data_type` | `float64` | The data type of the channel.          |
 
 In Python, a tag to read is a `SparkplugReadEntry`, and a tag to command is a
 `SparkplugWriteTarget`. In TypeScript, each is a plain object of type `"sparkplug"`,
@@ -405,12 +405,12 @@ TypeScript), which is `double` by default.
 
 The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 
-| Setting                                | Default | Notes                                              |
-| -------------------------------------- | ------- | -------------------------------------------------- |
-| Group <small>`group`</small>           |         | The group ID of the edge node.                     |
-| Edge node <small>`edge_node`</small>   |         | The edge node ID.                                  |
-| Authority <small>`authority`</small>   | 0       | 0 to 255. The authority of the writes of commands. |
-| Auto start <small>`auto_start`</small> | Off     | Starts the task each time the Core starts.         |
+| Field        | Default | Notes                                              |
+| ------------ | ------- | -------------------------------------------------- |
+| `group`      |         | The group ID of the edge node.                     |
+| `edge_node`  |         | The edge node ID.                                  |
+| `authority`  | 0       | 0 to 255. The authority of the writes of commands. |
+| `auto_start` | Off     | Starts the task each time the Core starts.         |
 
 TypeScript uses the same fields in camel case, such as `edgeNode`.
 

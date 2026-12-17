@@ -195,21 +195,21 @@ Leave out `period` to send on each command. To send a fixed value, give the bind
 
 ## Task options
 
-| Console label | Client field | Default | Notes                                        |
-| ------------- | ------------ | ------- | -------------------------------------------- |
-| CAN bus       | `device`     |         | The key of the bus.                          |
-| Auto start    | `auto_start` | Off     | Starts the task each time the Driver starts. |
+| Field        | Default | Notes                                        |
+| ------------ | ------- | -------------------------------------------- |
+| `device`     |         | The key of the bus.                          |
+| `auto_start` | Off     | Starts the task each time the Driver starts. |
 
 TypeScript uses camel case, such as `autoStart`.
 
 Target settings:
 
-| Setting                            | Default    | Notes                                                |
-| ---------------------------------- | ---------- | ---------------------------------------------------- |
-| ICD <small>`icd`</small>           |            | The ICD that holds the message.                      |
-| Message <small>`message`</small>   |            | The message to send, and the bindings of its fields. |
-| Period <small>`period`</small>     | On command | How often the target sends.                          |
-| Disabled <small>`disabled`</small> | Off        | A disabled target sends nothing.                     |
+| Field      | Default    | Notes                                                |
+| ---------- | ---------- | ---------------------------------------------------- |
+| `icd`      |            | The ICD that holds the message.                      |
+| `message`  |            | The message to send, and the bindings of its fields. |
+| `period`   | On command | How often the target sends.                          |
+| `disabled` | Off        | A disabled target sends nothing.                     |
 
 <Divider.Divider x />
 

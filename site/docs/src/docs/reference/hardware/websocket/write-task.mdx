@@ -137,19 +137,19 @@ fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
 
 ## Task options
 
-| Console label    | Python field | Default | Notes                                        |
-| ---------------- | ------------ | ------- | -------------------------------------------- |
-| WebSocket server | `device`     |         | The key of the server.                       |
-| Auto start       | `auto_start` | Off     | Starts the task each time the Driver starts. |
+| Field        | Default | Notes                                        |
+| ------------ | ------- | -------------------------------------------- |
+| `device`     |         | The key of the server.                       |
+| `auto_start` | Off     | Starts the task each time the Driver starts. |
 
 A target has these settings:
 
-| Setting                             | Default    | Notes                                                    |
-| ----------------------------------- | ---------- | -------------------------------------------------------- |
-| Message format <small>`icd`</small> |            | The ICD that holds the message.                          |
-| Message <small>`message`</small>    |            | The message to send, and the bindings of its fields.     |
-| Period <small>`period`</small>      | On command | How often the target sends. Empty sends on each command. |
-| <small>`disabled`</small>           | Off        | A disabled target sends nothing.                         |
+| Field      | Default    | Notes                                                    |
+| ---------- | ---------- | -------------------------------------------------------- |
+| `icd`      |            | The ICD that holds the message.                          |
+| `message`  |            | The message to send, and the bindings of its fields.     |
+| `period`   | On command | How often the target sends. Empty sends on each command. |
+| `disabled` | Off        | A disabled target sends nothing.                         |
 
 A binding fills one field of the message. `sy.icd.ChannelWriteBinding` sends the
 commands of a `channel`, and `sy.icd.ValueWriteBinding` sends a fixed `value`. A field

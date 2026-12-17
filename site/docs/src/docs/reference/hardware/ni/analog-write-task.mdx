@@ -138,12 +138,12 @@ await task.start();
 
 ## Task options
 
-| Console label     | Python field           | Default | Notes                                                                 |
-| ----------------- | ---------------------- | ------- | --------------------------------------------------------------------- |
-| State update rate | `state_rate`           | 10 Hz   | Up to 50,000 Hz in the Console.                                       |
-| Execution rate    | `execution_rate`       | 0 Hz    | 0 writes each command at once. See [execution rate](#execution-rate). |
-| Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).             |
-| Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.                          |
+| Field                  | Default | Notes                                                                 |
+| ---------------------- | ------- | --------------------------------------------------------------------- |
+| `state_rate`           | 10 Hz   | Up to 50,000 Hz in the Console.                                       |
+| `execution_rate`       | 0 Hz    | 0 writes each command at once. See [execution rate](#execution-rate). |
+| `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).             |
+| `auto_start`           | Off     | Starts the task each time the Driver starts.                          |
 
 ### Execution rate
 
@@ -196,9 +196,9 @@ them.
 
 Outputs a voltage.
 
-| Setting                      | Default    | Notes     |
-| ---------------------------- | ---------- | --------- |
-| Range <small>`range`</small> | `0` to `1` | In volts. |
+| Field   | Default    | Notes     |
+| ------- | ---------- | --------- |
+| `range` | `0` to `1` | In volts. |
 
 </Channel.Type>
 
@@ -212,9 +212,9 @@ Outputs a voltage.
 
 Outputs a current.
 
-| Setting                      | Default    | Notes    |
-| ---------------------------- | ---------- | -------- |
-| Range <small>`range`</small> | `0` to `1` | In amps. |
+| Field   | Default    | Notes    |
+| ------- | ---------- | -------- |
+| `range` | `0` to `1` | In amps. |
 
 </Channel.Type>
 
@@ -234,12 +234,12 @@ Few NI devices support this channel type. On other devices, NI-DAQmx rejects the
 when the task starts. NI-DAQmx can also reject a task that has this channel type and
 other channel types. If it does, use a task for each type.
 
-| Setting                              | Default | Notes                                                        |
-| ------------------------------------ | ------- | ------------------------------------------------------------ |
-| Wave <small>`wave_type`</small>      | `Sine`  | `Sine`, `Triangle`, `Square`, `Sawtooth`.                    |
-| Frequency <small>`frequency`</small> | None    | Required. In hertz, greater than 0. The Console starts at 1. |
-| Amplitude <small>`amplitude`</small> | `0`     | From zero to peak, in volts.                                 |
-| Offset <small>`offset`</small>       | `0`     | In volts.                                                    |
+| Field       | Default | Notes                                                        |
+| ----------- | ------- | ------------------------------------------------------------ |
+| `wave_type` | `Sine`  | `Sine`, `Triangle`, `Square`, `Sawtooth`.                    |
+| `frequency` | None    | Required. In hertz, greater than 0. The Console starts at 1. |
+| `amplitude` | `0`     | From zero to peak, in volts.                                 |
+| `offset`    | `0`     | In volts.                                                    |
 
 </Channel.Type>
 

@@ -625,10 +625,10 @@ it.
 
 ## Task options
 
-| Setting                                           | Default | Notes                                                     |
-| ------------------------------------------------- | ------- | --------------------------------------------------------- |
-| Data saving <small>`data_saving_disabled`</small> | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start <small>`auto_start`</small>            | Off     | Starts the task each time the Core starts.                |
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | Off     | Starts the task each time the Core starts.                |
 
 TypeScript uses the same fields in camel case, such as `autoStart`.
 
@@ -640,13 +640,13 @@ The task has no sample rate. It writes each payload when it arrives.
 
 A topic has these settings:
 
-| Setting                                           | Default      | Notes                                                     |
-| ------------------------------------------------- | ------------ | --------------------------------------------------------- |
-| Topic <small>`topic`</small>                      |              | The topic to subscribe to, such as `plant/line1/sensors`. |
-| Quality of service <small>`qos`</small>           | At most once | At most once (0), at least once (1), or exactly once (2). |
-| Ignore retained <small>`retained_ignored`</small> | Off          | Skips the retained message of the topic.                  |
-| Source <small>`index`</small>                     | Arrival time | The key of the timestamp field, on each message.          |
-| Message format <small>`icd`</small>               |              | The key of the ICD that holds the messages of the topic.  |
+| Field              | Default      | Notes                                                     |
+| ------------------ | ------------ | --------------------------------------------------------- |
+| `topic`            |              | The topic to subscribe to, such as `plant/line1/sensors`. |
+| `qos`              | At most once | At most once (0), at least once (1), or exactly once (2). |
+| `retained_ignored` | Off          | Skips the retained message of the topic.                  |
+| `index`            | Arrival time | The key of the timestamp field, on each message.          |
+| `icd`              |              | The key of the ICD that holds the messages of the topic.  |
 
 The `qos` values are `"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Each of
 its `messages` has the key of the `message`, its `index`, and its `bindings`. A binding

@@ -185,22 +185,22 @@ In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
 
 ## Task options
 
-| Console label    | Python field           | Default | Notes                                                     |
-| ---------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| WebSocket server | `device`               |         | The key of the server.                                    |
-| Data saving      | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start       | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | The key of the server.                                    |
+| `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | Off     | Starts the task each time the Driver starts.              |
 
 An entry has these settings:
 
-| Setting                                      | Default | Notes                                                                                             |
-| -------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| Message format <small>`icd`</small>          |         | The ICD that holds the messages.                                                                  |
-| Messages <small>`messages`</small>           |         | The messages that the entry reads, and the channel of each field.                                 |
-| Start request <small>`start_request`</small> |         | The message that the task sends each time the connection opens. Empty when the server needs none. |
-| Query <small>`poll.query`</small>            |         | The request that the task sends. Empty when the server sends on its own.                          |
-| Rate <small>`poll.rate`</small>              | 1 Hz    | How often the task sends the query.                                                               |
-| <small>`disabled`</small>                    | Off     | The task does not read a disabled entry.                                                          |
+| Field           | Default | Notes                                                                                             |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages.                                                                  |
+| `messages`      |         | The messages that the entry reads, and the channel of each field.                                 |
+| `start_request` |         | The message that the task sends each time the connection opens. Empty when the server needs none. |
+| `poll.query`    |         | The request that the task sends. Empty when the server sends on its own.                          |
+| `poll.rate`     | 1 Hz    | How often the task sends the query.                                                               |
+| `disabled`      | Off     | The task does not read a disabled entry.                                                          |
 
 <Divider.Divider x />
 

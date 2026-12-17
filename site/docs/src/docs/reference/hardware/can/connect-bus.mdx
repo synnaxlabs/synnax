@@ -97,15 +97,15 @@ tasks keep running, and the Driver tries again to open the interface.
 
 ## Bus settings
 
-| Console label | Client field        | Default     | Notes                                                    |
-| ------------- | ------------------- | ----------- | -------------------------------------------------------- |
-| Interface     | `adapter.interface` |             |                                                          |
-| Backend       | `adapter.backend`   | `socketcan` | Only SocketCAN.                                          |
-| Connect from  | `rack`              |             |                                                          |
-| Bitrate       | `bitrate`           | `500000`    | The nominal bitrate, in bits per second.                 |
-| CAN FD        | `fd`                | Off         |                                                          |
-| Data bitrate  | `fd.data_bitrate`   | `2000000`   | The bitrate of the CAN FD data phase.                    |
-| Listen only   | `listen_only`       | Off         | The Driver never sends a frame. Only read tasks can run. |
+| Field               | Default     | Notes                                                    |
+| ------------------- | ----------- | -------------------------------------------------------- |
+| `adapter.interface` |             |                                                          |
+| `adapter.backend`   | `socketcan` | Only SocketCAN.                                          |
+| `rack`              |             |                                                          |
+| `bitrate`           | `500000`    | The nominal bitrate, in bits per second.                 |
+| `fd`                | Off         |                                                          |
+| `fd.data_bitrate`   | `2000000`   | The bitrate of the CAN FD data phase.                    |
+| `listen_only`       | Off         | The Driver never sends a frame. Only read tasks can run. |
 
 TypeScript uses camel case, such as `listenOnly` and `fd.dataBitrate`.
 

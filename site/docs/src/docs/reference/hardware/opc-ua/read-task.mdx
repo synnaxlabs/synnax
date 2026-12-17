@@ -284,16 +284,16 @@ be running.
 
 ## Task options
 
-| Console label | Python field           | Default                 | Notes                                                                           |
-| ------------- | ---------------------- | ----------------------- | ------------------------------------------------------------------------------- |
-| OPC UA server | `device`               |                         | The key of the server.                                                          |
-| Sampling mode | `sampling`             | Scalar                  | `sy.opcua.ArraySampling(size=5)` reads arrays. See [read arrays](#read-arrays). |
-| Sample rate   | `sample_rate`          | 50 Hz (10 Hz in Python) | Reads per second. At most 10,000.                                               |
-| Stream rate   | `stream_rate`          | 25 Hz (5 Hz in Python)  | Frames per second sent to the Core. At most the sample rate. Not in array mode. |
-| Array size    | `sampling.size`        | 1                       | Values in each array node.                                                      |
-| NaN fill      | `nan_fill_enabled`     | Off                     | See [bad values](#bad-values).                                                  |
-| Data saving   | `data_saving_disabled` | On                      | See [data saving](/reference/hardware/tasks#data-saving).                       |
-| Auto start    | `auto_start`           | Off                     | Starts the task each time the Driver starts.                                    |
+| Field                  | Default                 | Notes                                                                           |
+| ---------------------- | ----------------------- | ------------------------------------------------------------------------------- |
+| `device`               |                         | The key of the server.                                                          |
+| `sampling`             | Scalar                  | `sy.opcua.ArraySampling(size=5)` reads arrays. See [read arrays](#read-arrays). |
+| `sample_rate`          | 50 Hz (10 Hz in Python) | Reads per second. At most 10,000.                                               |
+| `stream_rate`          | 25 Hz (5 Hz in Python)  | Frames per second sent to the Core. At most the sample rate. Not in array mode. |
+| `sampling.size`        | 1                       | Values in each array node.                                                      |
+| `nan_fill_enabled`     | Off                     | See [bad values](#bad-values).                                                  |
+| `data_saving_disabled` | On                      | See [data saving](/reference/hardware/tasks#data-saving).                       |
+| `auto_start`           | Off                     | Starts the task each time the Driver starts.                                    |
 
 TypeScript uses the same fields in camel case, such as `sampleRate`. See
 [timing](/reference/hardware/tasks#timing). When a task has more nodes than the server
@@ -305,16 +305,16 @@ accepts in one request, the Driver splits each read into smaller requests.
 
 The table shows the Console label of each setting, with its Python field under it.
 
-| Setting                                | Default   | Notes                                                                            |
-| -------------------------------------- | --------- | -------------------------------------------------------------------------------- |
-| Channel name <small>`name`</small>     | Empty     | The name of the channel that the Console creates.                                |
-| <small>`channel`</small>               |           | The key of the channel that records the values.                                  |
-| Node ID <small>`node_id`</small>       |           | See [node IDs](#node-ids).                                                       |
-| <small>`field`</small>                 | Empty     | The field of a structure node. See [structure fields](#read-structure-fields).   |
-| Node name <small>`node_name`</small>   | Empty     | The browse name, or the folder path. Names the channel when the name is empty.   |
-| <small>`data_type`</small>             | `float32` | The data type of the channel that the Console creates.                           |
-| Use as index <small>`is_index`</small> | Off       | Shows only for a DateTime node. See [server timestamps](#use-server-timestamps). |
-| Enabled <small>`disabled`</small>      | Off       | A disabled channel is not read.                                                  |
+| Field       | Default   | Notes                                                                            |
+| ----------- | --------- | -------------------------------------------------------------------------------- |
+| `name`      | Empty     | The name of the channel that the Console creates.                                |
+| `channel`   |           | The key of the channel that records the values.                                  |
+| `node_id`   |           | See [node IDs](#node-ids).                                                       |
+| `field`     | Empty     | The field of a structure node. See [structure fields](#read-structure-fields).   |
+| `node_name` | Empty     | The browse name, or the folder path. Names the channel when the name is empty.   |
+| `data_type` | `float32` | The data type of the channel that the Console creates.                           |
+| `is_index`  | Off       | Shows only for a DateTime node. See [server timestamps](#use-server-timestamps). |
+| `disabled`  | Off       | A disabled channel is not read.                                                  |
 
 ### Data types
 

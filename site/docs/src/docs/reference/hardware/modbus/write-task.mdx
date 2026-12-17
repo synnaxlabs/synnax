@@ -161,10 +161,10 @@ Writes a coil. A command of 0 turns the coil off. Any other value turns it on.
 
 Writes a number to one or more holding registers.
 
-| Setting                                                    | Default     | Notes                                                                                           |
-| ---------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| Data type <small>`data_type`</small>                       | `uint16`    | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
-| Byte order <small>`bytes_swapped`, `words_swapped`</small> | From device | See [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order).            |
+| Field                            | Default     | Notes                                                                                           |
+| -------------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
+| `data_type`                      | `uint16`    | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
+| `bytes_swapped`, `words_swapped` | From device | See [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order).            |
 
 </Channel.Type>
 
@@ -178,9 +178,9 @@ Writes one bit of a holding register. A command of 0 clears the bit. Any other v
 sets it. Channels can write different bits of one register, but a bit channel cannot use
 a register that a holding register channel writes.
 
-| Setting                  | Default | Notes                             |
-| ------------------------ | ------- | --------------------------------- |
-| Bit <small>`bit`</small> | `0`     | From 0 (least significant) to 15. |
+| Field | Default | Notes                             |
+| ----- | ------- | --------------------------------- |
+| `bit` | `0`     | From 0 (least significant) to 15. |
 
 </Channel.Type>
 

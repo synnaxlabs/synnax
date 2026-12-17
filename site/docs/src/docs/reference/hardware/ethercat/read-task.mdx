@@ -222,13 +222,13 @@ Tare sets the current value of a `float32` or `float64` channel to zero, such as
 
 ## Task options
 
-| Setting                                           | Default | Notes                                                     |
-| ------------------------------------------------- | ------- | --------------------------------------------------------- |
-| Sample rate <small>`sample_rate`</small>          | 10 Hz   | Up to 10 kHz. A whole multiple of the stream rate.        |
-| Stream rate <small>`stream_rate`</small>          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
-| Data saving <small>`data_saving_disabled`</small> | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start <small>`auto_start`</small>            | Off     | Starts the task each time the Driver starts.              |
-| <small>`startup_parameters`</small>               | None    | CoE settings that the task writes when it starts.         |
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `sample_rate`          | 10 Hz   | Up to 10 kHz. A whole multiple of the stream rate.        |
+| `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
+| `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| `startup_parameters`   | None    | CoE settings that the task writes when it starts.         |
 
 TypeScript uses the same fields in camel case, such as `sampleRate`.
 
@@ -250,12 +250,12 @@ with its Python field under it.
 
 Reads one input entry at its CoE address.
 
-| Setting                                   | Default | Notes                                                                                           |
-| ----------------------------------------- | ------- | ----------------------------------------------------------------------------------------------- |
-| Entry <small>`index`, `sub_index`</small> |         | The CoE address, such as `0x3101:02`.                                                           |
-| Data type <small>`data_type`</small>      |         | A number type of the same size as the entry.                                                    |
-| <small>`calibrated`</small>               | `false` | Records physical values. See [Dewesoft](/reference/hardware/ethercat/dewesoft#physical-values). |
-| Scale <small>`scale`</small>              | None    | Converts raw values into engineering units. See [scales](#scales).                              |
+| Field                | Default | Notes                                                                                           |
+| -------------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `index`, `sub_index` |         | The CoE address, such as `0x3101:02`.                                                           |
+| `data_type`          |         | A number type of the same size as the entry.                                                    |
+| `calibrated`         | `false` | Records physical values. See [Dewesoft](/reference/hardware/ethercat/dewesoft#physical-values). |
+| `scale`              | None    | Converts raw values into engineering units. See [scales](#scales).                              |
 
 </Channel.Type>
 
