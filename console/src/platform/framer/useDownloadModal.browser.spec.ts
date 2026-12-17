@@ -29,9 +29,9 @@ const JULY_RANGE = new TimeRange(
 );
 
 const openDownloadModal = async (
-  params: Framer.DownloadCSVModalParams,
+  params: Framer.DownloadModalParams,
   options: Parameters<typeof renderModalOpener>[2] = {},
-) => await renderModalOpener(() => Framer.useDownloadCSVModal(), [params], options);
+) => await renderModalOpener(() => Framer.useDownloadModal(), [params], options);
 
 // Waits for the Download button to enable, and returns it.
 const findEnabledDownload = async (): Promise<HTMLElement> =>
@@ -41,7 +41,7 @@ const findEnabledDownload = async (): Promise<HTMLElement> =>
     return btn;
   });
 
-describe("useDownloadCSVModal", () => {
+describe("useDownloadModal", () => {
   describe("form step (no client)", () => {
     it("disables the Download button when no channels are selected", async () => {
       await openDownloadModal({
@@ -191,8 +191,36 @@ describe("useDownloadCSVModal", () => {
       ]);
 
       await waitFor(() =>
-        expect(screen.queryByText("Download data for export as CSV")).toBeNull(),
+        expect(screen.queryByText("Download data for export")).toBeNull(),
       );
+    });
+
+    it("downloads the data as TDMS when the user picks TDMS", async () => {
+      const { client, indexCh, dataCh } = await createChannels();
+      const timestamps = Array.from({ length: 3 }, (_, i) => TimeStamp.seconds(i + 1));
+      await client.write(TimeStamp.seconds(1), {
+        [indexCh.key]: timestamps,
+        [dataCh.key]: [1, 2, 3],
+      });
+      await openDownloadModal(
+        {
+          timeRanges: [new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(4))],
+          channels: [dataCh.key],
+          name: "export",
+        },
+        { client },
+      );
+      fireEvent.click(await screen.findByText("TDMS"));
+      const downloadButton = await findEnabledDownload();
+      await act(async () => {
+        fireEvent.click(downloadButton);
+      });
+      await waitFor(() => expect(downloads.anchors).toHaveLength(1));
+      expect(downloads.anchors[0].download).toEqual("export.tdms");
+      const text = await readBlob(downloads.blobs[0]);
+      // Each TDMS segment starts with the TDSm tag, and names the channel in its paths.
+      expect(text.startsWith("TDSm")).toBe(true);
+      expect(text).toContain(dataCh.name);
     });
 
     it("reads only the samples inside each of several time ranges", async () => {

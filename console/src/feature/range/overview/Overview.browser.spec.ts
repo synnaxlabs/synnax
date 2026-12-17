@@ -167,11 +167,11 @@ describe("range/overview", () => {
       );
     });
 
-    it("should open the CSV download for the range", async () => {
+    it("should open the download for the range", async () => {
       const rng = await createTestRange(client);
       await renderOverview(rng.key);
-      fireEvent.click(await screen.findByRole("button", { name: "Download as CSV" }));
-      await screen.findByText(`Download data for ${rng.name} as CSV`);
+      fireEvent.click(await screen.findByRole("button", { name: "Download data" }));
+      await screen.findByText(`Download data for ${rng.name}`);
     });
 
     it("should offer the exports in the more menu and close it on a pick", async () => {
@@ -210,8 +210,8 @@ describe("range/overview", () => {
           expect.stringContaining(`?type=range&key=${rng.key}`),
         ),
       );
-      await pick("Download as CSV");
-      await screen.findByText(`Download data for ${rng.name} as CSV`);
+      await pick("Download data");
+      await screen.findByText(`Download data for ${rng.name}`);
     });
 
     it("should set the color of the range from its swatch", async () => {

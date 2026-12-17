@@ -21,19 +21,19 @@ import { resolveWindow, TimeRange, TimeStamp, unique } from "@synnaxlabs/x";
 import { Framer } from "@/platform/framer";
 import { Session } from "@/session";
 
-// DownloadLine carries only the channels the CSV export pulls. CSV columns are
-// headed by the channel name, never the line's display label, so none is read.
-export interface DownloadLine {
+// Line carries only the channels the download pulls. The file names each channel by
+// its channel name, never the line's display label, so none is read.
+export interface Line {
   channels: { x?: channel.Key; y: channel.Key };
 }
 
-export interface DownloadParams {
+export interface Params {
   timeRanges: TimeRange[];
-  lines: DownloadLine[];
+  lines: Line[];
   name: string;
 }
 
-const channelsOf = (lines: DownloadLine[]): channel.Key[] =>
+const channelsOf = (lines: Line[]): channel.Key[] =>
   unique.unique(
     lines
       .flatMap((l) => [l.channels.y, l.channels.x])
@@ -70,10 +70,10 @@ const readEdge = async (
     : ends.reduce((a, b) => TimeStamp.max(a, b));
 };
 
-export const useDownload = (): ((params: DownloadParams) => void) => {
-  const openDownloadCSVModal = Framer.useDownloadCSVModal();
+export const use = (): ((params: Params) => void) => {
+  const openModal = Framer.useDownloadModal();
   return ({ timeRanges, lines, name }) =>
-    openDownloadCSVModal({
+    openModal({
       timeRanges,
       name,
       channels: channelsOf(lines),
@@ -81,10 +81,10 @@ export const useDownload = (): ((params: DownloadParams) => void) => {
     });
 };
 
-export const useDownloadPlot = (key: string): (() => void) => {
+export const usePlot = (key: string): (() => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
-  const downloadAsCSV = useDownload();
+  const download = use();
   const derived = LinePlot.useLines({ key });
   const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" });
   const ranges = LinePlot.useRanges({ key });
@@ -95,7 +95,7 @@ export const useDownloadPlot = (key: string): (() => void) => {
   return () =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
-      const lines: DownloadLine[] = derived.map((d) => ({
+      const lines: Line[] = derived.map((d) => ({
         channels: { x: xChannel ?? 0, y: d.yChannel },
       }));
       const live = windows.some((w) => w.variant === "dynamic");
@@ -107,6 +107,6 @@ export const useDownloadPlot = (key: string): (() => void) => {
             newest: end,
             open: openBreaks,
           });
-      downloadAsCSV({ timeRanges, lines, name });
-    }, "Failed to download plot as CSV");
+      download({ timeRanges, lines, name });
+    }, "Failed to download plot data");
 };

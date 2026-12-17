@@ -11,12 +11,12 @@ import { TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { CSV } from "@/feature/lineplot/csv";
+import { Download } from "@/feature/lineplot/download";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 
-describe("CSV.useDownload", () => {
-  it("should open the CSV dialog on each time range", async () => {
-    await renderModalOpener(CSV.useDownload, [
+describe("Download.use", () => {
+  it("should open the download dialog on each time range", async () => {
+    await renderModalOpener(Download.use, [
       {
         timeRanges: [
           new TimeRange(
