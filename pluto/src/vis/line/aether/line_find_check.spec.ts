@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { MultiSeries, TimeStamp } from "@synnaxlabs/x";
+import { MultiSeries, Series, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { lineTest } from "@/vis/line/aether/testutil";
 
-const { PROPS, values, stamps } = lineTest;
+const { PROPS, values, stamps, RANGE } = lineTest;
 type Data = lineTest.Data;
 
 // Returns a source of the values on the clock, stamped at the seconds.
@@ -90,6 +90,30 @@ describe("Line on two clocks", () => {
         x: s(2),
         y: 2,
       });
+    });
+
+    it("should find a y sample on a second clock where x covers its time", () => {
+      // y moves from clock 2 to clock 1, the clock of x, and x covers both spans.
+      const s = (t: number) => Number(TimeStamp.seconds(t).valueOf());
+      const at20 = (series: Series): Series =>
+        new Series({
+          data: series.data,
+          dataType: series.dataType,
+          timeRange: RANGE,
+          clock: series.clock,
+          alignment: 20n,
+        });
+      const y = telemTest.source<Data>([
+        { lower: 20, upper: 105 },
+        new MultiSeries([values([100, 101, 102], 2), at20(values([20, 21], 1))]),
+      ]);
+      y.time = new MultiSeries([stamps([0, 1, 2], 2), at20(stamps([20, 21], 1))]);
+      const x = index(
+        Array.from({ length: 31 }, (_, i) => i),
+        1,
+      );
+      expect(findIn(x, y, s(1))).toEqual({ x: s(1), y: 101 });
+      expect(findIn(x, y, s(21))).toEqual({ x: s(21), y: 21 });
     });
 
     it("should find the same points on one clock", () => {

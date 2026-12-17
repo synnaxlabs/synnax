@@ -116,15 +116,6 @@ const loadingState = (
   return hidden ? "none" : "loading";
 };
 
-const safelyGetDataValue = (
-  series: number,
-  index: number,
-  data: MultiSeries,
-): number => {
-  if (series === -1 || index === -1 || series >= data.series.length) return NaN;
-  return Number(data.series[series].at(index));
-};
-
 export type State = z.input<typeof stateZ>;
 export type ParsedState = z.infer<typeof stateZ>;
 
@@ -549,19 +540,7 @@ export class Line
     const yResult = yTelem.value(valueProps);
     const [xBounds] = xResult.data;
     const [, yData] = yResult.data;
-    const xData = pairedX(hold, xResult, yResult);
-    let [index, series] = [-1, -1];
-    xData.series.find((x, i) => {
-      const v = pair.search(x, target);
-      const valid = v < x.length;
-      if (valid) [index, series] = [v, i];
-      return valid;
-    });
-    // A target past every sample takes the last finite one, and reaches decides.
-    for (let i = xData.series.length - 1; index === -1 && i >= 0; i--) {
-      const last = pair.finiteBefore(xData.series[i], xData.series[i].length);
-      if (last !== -1) [index, series] = [last, i];
-    }
+    const found = pick(pairedX(hold, xResult, yResult).series, yData.series, target);
     const { key } = this;
     const { color, label, tooltipGroup, tooltipLabel } = this.state;
     const result = {
@@ -574,28 +553,9 @@ export class Line
       value: { x: NaN, y: NaN },
       bounds: { lower: 0, upper: 0 },
     };
-
-    if (
-      index === -1 ||
-      series === -1 ||
-      !this.state.visible ||
-      !bounds.contains(span, target)
-    )
+    if (found == null || !this.state.visible || !bounds.contains(span, target))
       return result;
-
-    const xSeries = xData.series[series];
-    const alignment = xSeries.alignment + BigInt(index) * xSeries.alignmentMultiple;
-    let ySeries: Series | undefined;
-    pair.forEach(
-      [xSeries],
-      yData.series,
-      DEFAULT_OVERLAP_THRESHOLD,
-      (_, y, start, end) => {
-        if (alignment >= start && alignment < end) ySeries ??= y;
-      },
-    );
-    if (ySeries == null) return result;
-    const x = safelyGetDataValue(series, index, xData);
+    const { x, ySeries, alignment } = found;
     if (!bounds.contains(span, x) || !reaches(absolute, xBounds, target, x))
       return result;
     result.value.x = x - shift;
@@ -857,6 +817,45 @@ const nearest = (
     }
   }
   return found;
+};
+
+interface Picked {
+  /** The x value of the sample. */
+  x: number;
+  /** The y series that holds the sample's alignment. */
+  ySeries: Series;
+  alignment: bigint;
+}
+
+// Returns the x sample whose y value a line shows at target: the first finite sample at
+// or above target, or the last finite sample when target is past every sample. Series
+// of xs on two clocks can cover one span in any order, so the x value picks the sample,
+// not the order of xs. Of the samples at that x value, the first that a series of ys
+// pairs with wins. Returns null when none pairs.
+const pick = (xs: Series[], ys: Series[], target: number): Picked | null => {
+  let indices = xs.map((x) => pair.search(x, target));
+  const past = indices.every((i, s) => i >= xs[s].length);
+  if (past) indices = xs.map((x) => pair.finiteBefore(x, x.length));
+  const valueAt = (s: number): number =>
+    indices[s] < 0 || indices[s] >= xs[s].length
+      ? NaN
+      : Number(xs[s].at(indices[s], true));
+  let best = past ? -Infinity : Infinity;
+  for (let s = 0; s < xs.length; s++) {
+    const v = valueAt(s);
+    if (past ? v > best : v < best) best = v;
+  }
+  for (let s = 0; s < xs.length; s++) {
+    if (valueAt(s) !== best) continue;
+    const x = xs[s];
+    const alignment = x.alignment + BigInt(indices[s]) * x.alignmentMultiple;
+    let ySeries: Series | undefined;
+    pair.forEach([x], ys, DEFAULT_OVERLAP_THRESHOLD, (_, y, start, end) => {
+      if (alignment >= start && alignment < end) ySeries ??= y;
+    });
+    if (ySeries != null) return { x: best, ySeries, alignment };
+  }
+  return null;
 };
 
 /**
