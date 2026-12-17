@@ -586,7 +586,9 @@ func (r *reader) pointers(
 		if p, err = r.fit(h, &f, p); err != nil {
 			return nil, nil, err
 		}
-		if p.size > 0 || ch.IsIndex || p.sizeTorn() {
+		// A pointer of an unread file, or of no file, has no size to win back.
+		if p.size > 0 || ch.IsIndex || p.sizeTorn() && p.file != 0 &&
+			!r.unread.Contains(fileKey{key: key, file: p.file}) {
 			ptrs = append(ptrs, p)
 		}
 	}

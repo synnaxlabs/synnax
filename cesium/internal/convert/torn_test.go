@@ -43,6 +43,8 @@ type tornRoot struct {
 	indexRolls, dataRolls []int
 	// text is true for string samples.
 	text bool
+	// unsteady names the old file whose reads never agree, or is empty for none.
+	unsteady string
 }
 
 // every returns the stamps from first to last, 10 ns apart.
@@ -190,9 +192,13 @@ func (r tornRoot) convertLogs() ([]int, *observer.ObservedLogs) {
 	root.channel(data(dt))
 	doffs := r.write(root, 2, r.values, r.dataRolls, r.text, r.data)
 	ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+	var readFS xfs.FS = fs
+	if r.unsteady != "" {
+		readFS = unsteadyFS{FS: fs, name: r.unsteady}
+	}
 	s := MustSucceed(convert.Read(convert.Config{
 		Instrumentation: ins,
-		FS:              fs,
+		FS:              readFS,
 		Codec:           codec,
 		Pointers:        pointers,
 	})).Snapshot
@@ -1449,5 +1455,26 @@ var _ = Describe("Torn records", func() {
 			},
 			[]int{3},
 		),
+	)
+	DescribeTable(
+		"Should take no sample from an old data file with no two agreeing reads in "+
+			"three, by a data record torn in its size",
+		func(text bool, tear, kept int) {
+			r, n := tornRoot{
+				index:     whole,
+				data:      []record{{10, 41, 0, 4}, {41, 81, 4, 4}},
+				stamps:    every(10, 80),
+				values:    every(10, 80),
+				dataRolls: []int{4},
+				text:      text,
+				unsteady:  "2/2.domain",
+			}.torn(2, 1, tear)
+			Expect(r.convert()).To(Equal(upTo(0, n+kept)))
+		},
+		// The conversion reads no byte of a fixed-type data file, so none is unread.
+		Entry("fixed, torn after 22 bytes", false, 22, 8),
+		Entry("fixed, torn after 24 bytes", false, 24, 8),
+		Entry("text, torn after 22 bytes", true, 22, 4),
+		Entry("text, torn after 24 bytes", true, 24, 4),
 	)
 })
