@@ -110,10 +110,23 @@ var _ = Describe("Rewrite", func() {
 			errFull := errors.New("disk full")
 			records, done := replacing(MustSucceed(s.NewID()), nil)
 			Expect(s.Refused(records, errFull)).To(Succeed())
-			Eventually(done).Should(Receive(MatchError(errFull)))
+			Eventually(done).Should(Receive(SatisfyAll(
+				MatchError(errFull),
+				MatchError(state.ErrNotLogged),
+			)))
 			Expect(
 				segments(s.Channel(6)),
 			).To(HaveExactElements(HaveField("ID", uint64(3))))
+		})
+
+		It("Should not mark the error of a failed log sync, after which the log can "+
+			"hold its entry", func() {
+			records, done := replacing(MustSucceed(s.NewID()), nil)
+			Expect(s.Refused(records, log.ErrSyncFailed)).To(Succeed())
+			Eventually(done).Should(Receive(SatisfyAll(
+				MatchError(log.ErrSyncFailed),
+				Not(MatchError(state.ErrNotLogged)),
+			)))
 		})
 
 		It("Should refuse as stale the copy of a segment that a Tombstone cut since",

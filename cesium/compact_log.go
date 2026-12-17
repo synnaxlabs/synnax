@@ -110,6 +110,11 @@ func (c *compactor) run(ctx context.Context) {
 		if err != nil && ctx.Err() == nil && c.e.state.Err() == nil {
 			c.e.errorHandler(err)
 		}
+		// The log takes no entry until the next open, so another copy would only fill
+		// the disk.
+		if errors.Is(err, log.ErrSyncFailed) {
+			return
+		}
 		select {
 		case <-ctx.Done():
 		case <-c.wake:
@@ -166,7 +171,8 @@ func (c *compactor) pass(ctx context.Context) error {
 // It does nothing when the state no longer holds cand. A stale Replace removes the new
 // file and returns nil. A segment that fails a block check goes to the error handler
 // once and stays out of the rewrites until the next open. Any other error ends the
-// pass; after a refused Replace, the new file stays, since the log can hold the
+// pass. A Replace that the log refused and does not hold removes the new file too.
+// After any other failure of a Replace the file stays, since the log can hold the
 // Replace, and the next open removes it when the log does not.
 func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	count := c.e.register()
@@ -206,6 +212,11 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 		return nil
 	case errors.Is(err, state.ErrStale):
 		return errors.Mark(c.remove(cand.Key, id), ErrCleanFailed)
+	case errors.Is(err, state.ErrNotLogged) && r != nil:
+		return errors.Join(
+			errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID),
+			errors.Mark(c.remove(cand.Key, id), ErrCleanFailed),
+		)
 	default:
 		return errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
 	}
