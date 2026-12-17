@@ -266,19 +266,13 @@ func prepareLog(fs xfs.FS, next uint64, size int64) error {
 	return fs.SyncDir("")
 }
 
-// clean removes from the root fs what the switch to generation live no longer needs:
-// every head and log older than the newest older head that passes its checks and whose
-// logs all exist from its generation to live, and each part that neither of the two
-// heads names. liveParts holds the identities of the parts that the head of live names.
-// It skips an older head that is incomplete or corrupt, and returns any other error of
-// its read before it removes a file. It tries every removal, then syncs the root, and
-// returns the errors of the removals that failed, which the next switch tries again.
-func clean(fs xfs.FS, live uint64, liveParts set.Set[uint64]) error {
+func rootFiles(fs xfs.FS) (heads, logs, parts set.Set[uint64], err error) {
 	entries, err := fs.List("")
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
-	heads, logs, parts := set.Set[uint64]{}, set.Set[uint64]{}, set.Set[uint64]{}
+	heads, logs = set.Set[uint64]{}, set.Set[uint64]{}
+	parts = set.New[uint64]()
 	for _, e := range entries {
 		if g, ok := generationOf(e.Name(), ".head"); ok {
 			heads.Add(g)
@@ -287,6 +281,16 @@ func clean(fs xfs.FS, live uint64, liveParts set.Set[uint64]) error {
 		} else if id, ok := generationOf(e.Name(), ".part"); ok {
 			parts.Add(id)
 		}
+	}
+	return heads, logs, parts, nil
+}
+
+// cleanHeads returns all part IDs and those named by the last usable predecessor. A nil
+// second set means any part may belong to a retained head.
+func cleanHeads(fs xfs.FS, live uint64) (parts, named set.Set[uint64], err error) {
+	heads, logs, parts, err := rootFiles(fs)
+	if err != nil {
+		return nil, nil, err
 	}
 	keep, named := live, set.New[uint64]()
 	for g := live - 1; g >= 1 && logs.Contains(g); g-- {
@@ -299,25 +303,38 @@ func clean(fs xfs.FS, live uint64, liveParts set.Set[uint64]) error {
 			break
 		}
 		if !errors.Is(err, ErrIncomplete) && !errors.Is(err, place.ErrCorrupt) {
-			return err
+			return parts, nil, err
 		}
 	}
 	var errs []error
-	named.Add(liveParts.Slice()...)
-	for _, id := range slices.Sorted(maps.Keys(parts)) {
-		if !named.Contains(id) {
-			errs = append(errs, fs.Remove(partName(id)))
-		}
-	}
 	for _, g := range slices.Sorted(maps.Keys(heads)) {
 		if g < keep {
 			errs = append(errs, fs.Remove(Name(g)))
+		} else if g != keep && g != live {
+			named = nil
 		}
 	}
 	for _, g := range slices.Sorted(maps.Keys(logs)) {
 		if g < keep {
 			errs = append(errs, fs.Remove(log.Name(g)))
 		}
+	}
+	// A crash must not bring back a head after its parts are gone.
+	if err := errors.Join(append(errs, fs.SyncDir(""))...); err != nil {
+		return parts, nil, err
+	}
+	return parts, named, nil
+}
+
+func removeParts(fs xfs.FS, parts, kept set.Set[uint64]) error {
+	var errs []error
+	for _, id := range slices.Sorted(maps.Keys(parts)) {
+		if !kept.Contains(id) {
+			errs = append(errs, fs.Remove(partName(id)))
+		}
+	}
+	if len(errs) == 0 {
+		return nil
 	}
 	return errors.Join(append(errs, fs.SyncDir(""))...)
 }
