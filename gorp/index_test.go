@@ -92,14 +92,10 @@ func openIndexedTable[K gorp.Key, E gorp.Entry[K]](
 	}))
 }
 
-// failOnceDB wraps a kv.DB and forces the first OpenIterator call routed
-// directly to the DB to fail, allowing subsequent calls through to the
-// underlying DB. Calls routed through OpenTx().OpenIterator(...) are not
-// intercepted because tx OpenIterator dispatches off the underlying tx
-// rather than the wrapper. This is exactly the failure shape needed:
-// migrations open iterators via tx (so they succeed), populate opens
-// iterators via DB-as-Tx (so this trips them), and later reads go via
-// DB-as-Tx and land on the second-call branch (success).
+// failOnceDB wraps a kv.DB and fails the first OpenIterator call routed directly to the
+// DB. Calls through OpenTx().OpenIterator(...) are not intercepted, because a tx
+// dispatches off the underlying tx. Migrations open iterators via tx and succeed, and
+// populate opens them via DB-as-Tx, so only populate fails.
 type failOnceDB struct {
 	kv.DB
 	calls atomic.Int32
