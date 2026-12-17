@@ -275,6 +275,60 @@ class TestArc:
         with pytest.raises(ValueError, match="graph-mode Arc and has no text"):
             client.arcs.set_text(arc.key, "x := 1")
 
+    def test_rename(self, client: sy.Synnax) -> None:
+        """Should rename an Arc and keep its text."""
+        arc = client.arcs.create(
+            name=f"test-arc-{uuid4()}", mode="text", text=sy.Text(raw="x := 1")
+        )
+        name = f"test-arc-{uuid4()}"
+        client.arcs.rename(arc.key, name)
+        got = client.arcs.retrieve(key=arc.key)
+        assert got.name == name
+        assert text_of(got).raw == "x := 1"
+
+    def test_rename_module(self, client: sy.Synnax) -> None:
+        """Should refuse a module name that is not an identifier."""
+        name = f"mod_{uuid4().hex}"
+        module = client.arcs.create(name=name, type="module")
+        with pytest.raises(sy.ValidationError, match="letters, digits"):
+            client.arcs.rename(module.key, "not an identifier")
+        assert client.arcs.retrieve(key=module.key).name == name
+
+    def test_rename_missing(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError when no Arc has the key."""
+        with pytest.raises(sy.NotFoundError):
+            client.arcs.rename(uuid4(), "missing")
+
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply several actions to the graph of an Arc."""
+        arc = client.arcs.create(name=f"test-arc-{uuid4()}", mode="graph")
+        source = sy.arc.GraphNode(key="source", position=sy.arc.Position(x=0, y=0))
+        sink = sy.arc.GraphNode(key="sink", position=sy.arc.Position(x=100, y=0))
+        edge = sy.arc.GraphEdge(
+            key="edge",
+            source=sy.arc.Handle(node="source", param="output"),
+            target=sy.arc.Handle(node="sink", param="input"),
+            kind=sy.arc.ir.EdgeKind.continuous,
+        )
+        moved = sy.arc.Position(x=200, y=50)
+        client.arcs.dispatch(
+            arc.key,
+            [
+                sy.arc.set_node(sy.arc.SetNodePayload(node=source)),
+                sy.arc.set_node(sy.arc.SetNodePayload(node=sink)),
+                sy.arc.add_edge(sy.arc.AddEdgePayload(edge=edge)),
+                sy.arc.set_node_position(
+                    sy.arc.SetNodePositionPayload(key="sink", position=moved)
+                ),
+            ],
+        )
+        graph = graph_of(client.arcs.retrieve(key=arc.key))
+        assert {n.key: n.position for n in graph.nodes} == {
+            "source": source.position,
+            "sink": moved,
+        }
+        assert [e.key for e in graph.edges] == ["edge"]
+
     def test_delete_single(self, client: sy.Synnax) -> None:
         """Should delete a single Arc."""
         name = f"test-arc-delete-{uuid4()}"

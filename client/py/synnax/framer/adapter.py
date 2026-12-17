@@ -10,6 +10,7 @@
 import warnings
 from collections import Counter
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -28,6 +29,17 @@ from synnax.telem import (
     Series,
 )
 from x.telem import JSON_SAMPLE_TYPES, is_crude_series
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReadChannels:
+    """The channels that a ReadFrameAdapter retrieved for an update."""
+
+    lookups: list[channel.Lookup]
+    # The channel of each lookup, in order.
+    found: list[channel.Payload]
+    # The distinct channels to read, with the indexes that the adapter adds.
+    fetched: list[channel.Payload]
 
 
 class ReadFrameAdapter:
@@ -75,11 +87,22 @@ class ReadFrameAdapter:
         self.codec = Codec()
 
     def update(self, channels: channel.Params) -> None:
+        self.apply(self.retrieve(channels))
+
+    def retrieve(self, channels: channel.Params) -> ReadChannels:
+        """Retrieves the channels for apply. Blocks on the Core and leaves the adapter
+        as it is, so it can run in a thread while the adapter adapts frames.
+        """
         lookups = channel.lookups(channels)
         found = self.retriever.look_up(lookups)
         fetched = list({ch.key: ch for ch in found}.values())
         if self._timestamps_included:
             fetched += self._retrieve_missing_indexes(fetched)
+        return ReadChannels(lookups=lookups, found=found, fetched=fetched)
+
+    def apply(self, channels: ReadChannels) -> None:
+        """Replaces the channels of the adapter without blocking."""
+        lookups, found, fetched = channels.lookups, channels.found, channels.fetched
         new_keys = [ch.key for ch in fetched]
         # The Core counts every update that carries keys, and both sides must agree on
         # the sequence number of each codec state.

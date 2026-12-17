@@ -58,7 +58,7 @@ UUID default.
 
 ## Create an MQTT write task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 In the Console, a write task publishes ICD messages to plain topics and commands
@@ -144,6 +144,80 @@ task.start()
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the command channel, its index, and the ICD
+first.
+
+```typescript
+import { icd, mqtt } from "@synnaxlabs/client";
+
+const [broker] = await client.mqtt.brokers.retrieve({
+  where: { name: { eq: "Plant broker" } },
+});
+const cmdTime = await client.channels.create({
+  name: "valve1_cmd_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const cmd = await client.channels.create({
+  name: "valve1_cmd",
+  index: cmdTime.key,
+  dataType: "float64",
+});
+
+const position = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "position",
+  pointer: "/position",
+});
+const source = icd.stringJSONFieldZ.parse({
+  type: "string",
+  name: "source",
+  pointer: "/source",
+});
+const id = icd.uuidJSONFieldZ.parse({
+  type: "uuid",
+  name: "id",
+  pointer: "/id",
+  default: { type: "random" },
+});
+const command = icd.messageZ.parse({
+  name: "plant/valve1/set",
+  payload: { format: "json", fields: [position, source, id] },
+});
+const valve1 = await client.icds.create({ name: "Valve 1", messages: [command] });
+
+const task = await client.tasks.create({
+  name: "Valve 1 commands",
+  rack: broker.rack,
+  type: "mqtt_write",
+  config: mqtt.writeConfigZ.parse({
+    device: broker.key,
+    targets: [
+      {
+        type: "plain",
+        topic: "plant/valve1/set",
+        icd: valve1.key,
+        message: {
+          message: command.key,
+          bindings: [
+            { type: "channel", field: position.key, channel: cmd.key },
+            {
+              type: "value",
+              field: source.key,
+              value: { type: "string", value: "synnax" },
+            },
+          ],
+        },
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
@@ -163,6 +237,8 @@ send one.
 | Setting                                | Default | Notes                                      |
 | -------------------------------------- | ------- | ------------------------------------------ |
 | Auto start <small>`auto_start`</small> | Off     | Starts the task each time the Core starts. |
+
+In TypeScript, the field is `autoStart`.
 
 <Divider.Divider x />
 
@@ -187,9 +263,11 @@ A binding fills one field of the message from a command channel or a fixed value
 | Channel <small>`channel`</small> |         | Channel bindings only. The command channel whose commands it sends. |
 | Value <small>`value`</small>     |         | Value bindings only. The fixed value that it sends.                 |
 
-In code, a plain target is `PlainWriteTarget`, and its message is `icd.WriteMessage`. A
-binding to a command channel is `icd.ChannelWriteBinding`, and a binding to a fixed
-value is `icd.ValueWriteBinding`.
+In Python, a plain target is `PlainWriteTarget`, and its message is `icd.WriteMessage`.
+A binding to a command channel is `icd.ChannelWriteBinding`, and a binding to a fixed
+value is `icd.ValueWriteBinding`. In TypeScript, they are plain objects. A target has
+the type `"plain"`, a binding has the type `"channel"` or `"value"`, and a message has
+no `type`.
 
 <Divider.Divider x />
 

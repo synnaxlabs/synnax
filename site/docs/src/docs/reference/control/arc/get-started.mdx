@@ -62,7 +62,7 @@ The status shows "Task not deployed".
 1. Copy this code into the editor:
 
    ```arc channels="sample_press_vlv_cmd, sample_vent_vlv_cmd, sample_start_cmd" bodies="press, idle, pressurize"
-   sequence press {
+   sequence press() {
        stage idle {
            0 -> sample_press_vlv_cmd
            0 -> sample_vent_vlv_cmd
@@ -74,14 +74,14 @@ The status shows "Task not deployed".
        }
    }
 
-   true => press
+   true => press()
    ```
 
    - `sequence press` holds stages. One stage of the sequence is active at a time.
    - `0 -> sample_press_vlv_cmd` writes `0` to the channel when the stage starts.
    - `sample_start_cmd == 1 => pressurize` moves the sequence to `pressurize` when you
      click **Start**.
-   - `true => press` starts the sequence, at its first stage, when the automation
+   - `true => press()` starts the sequence, at its first stage, when the automation
      starts.
 
 2. Click **Start** (<Icon.Play />) in the controls bar. The status names the sequence
@@ -112,7 +112,7 @@ click on a valve has no effect while your automation runs. See
    ```arc channels="sample_press_vlv_cmd, sample_vent_vlv_cmd, sample_tank_pt, sample_start_cmd" bodies="press, idle, pressurize, hold, vent"
    import time
 
-   sequence press {
+   sequence press() {
        stage idle {
            0 -> sample_press_vlv_cmd
            0 -> sample_vent_vlv_cmd
@@ -133,7 +133,7 @@ click on a valve has no effect while your automation runs. See
        }
    }
 
-   true => press
+   true => press()
    ```
 
    - `time.wait(duration=10s) => vent` moves to `vent` 10 seconds after `hold` starts.
@@ -160,7 +160,7 @@ To change timing precision and CPU use, see
    ```arc channels="sample_press_vlv_cmd, sample_vent_vlv_cmd, sample_tank_pt, sample_start_cmd, sample_abort_cmd" bodies="press, idle, pressurize, hold, vent, abort"
    import time
 
-   sequence press {
+   sequence press() {
        stage idle {
            0 -> sample_press_vlv_cmd
            0 -> sample_vent_vlv_cmd
@@ -189,7 +189,7 @@ To change timing precision and CPU use, see
        }
    }
 
-   true => press
+   true => press()
    ```
 
    When more than one condition in a stage is true, the first one in the code wins. Put
