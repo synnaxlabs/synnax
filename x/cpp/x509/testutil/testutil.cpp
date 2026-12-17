@@ -7,22 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <array>
 #include <string>
 
 #include "gtest/gtest.h"
-#include "mbedtls/ctr_drbg.h"
-#include "mbedtls/entropy.h"
-#include "mbedtls/oid.h"
-#include "mbedtls/pk.h"
-#include "mbedtls/x509_crt.h"
 
 #include "x/cpp/x509/testutil/testutil.h"
 
+#include "openssl/asn1.h"
+#include "openssl/bio.h"
+#include "openssl/evp.h"
+#include "openssl/objects.h"
+#include "openssl/pem.h"
+#include "openssl/x509.h"
+#include "openssl/x509v3.h"
+
 namespace x::x509::testutil {
 namespace {
-// 1.2.3.4, an OID that no parser knows.
-constexpr std::array<char, 3> UNKNOWN_OID = {0x2A, 0x03, 0x04};
+/// @brief adds the extension that config describes, in the form of openssl.cnf.
+void add_extension(X509 *crt, const int nid, const std::string &config) {
+    X509V3_CTX ctx;
+    X509V3_set_ctx_nodb(&ctx);
+    X509V3_set_ctx(&ctx, crt, crt, nullptr, nullptr, 0);
+    X509_EXTENSION *ext = X509V3_EXT_conf_nid(nullptr, &ctx, nid, config.c_str());
+    ASSERT_NE(ext, nullptr) << config;
+    ASSERT_EQ(X509_add_ext(crt, ext, -1), 1);
+    X509_EXTENSION_free(ext);
+}
 }
 
 std::string create_der_holding(
@@ -30,107 +40,72 @@ std::string create_der_holding(
     const std::string &uri,
     const std::string &pem
 ) {
-    mbedtls_entropy_context entropy;
-    mbedtls_ctr_drbg_context drbg;
-    mbedtls_pk_context pk;
-    mbedtls_x509write_cert crt;
-    mbedtls_entropy_init(&entropy);
-    mbedtls_ctr_drbg_init(&drbg);
-    mbedtls_pk_init(&pk);
-    mbedtls_x509write_crt_init(&crt);
+    BIO *bio = BIO_new_mem_buf(key.data(), static_cast<int>(key.size()));
+    EVP_PKEY *pk = PEM_read_bio_PrivateKey(bio, nullptr, nullptr, nullptr);
+    BIO_free(bio);
+    X509 *crt = X509_new();
+    ASN1_OBJECT *unknown = OBJ_txt2obj("1.2.3.4", 1);
+    ASN1_OCTET_STRING *value = ASN1_OCTET_STRING_new();
     std::string der;
     [&] {
+        ASSERT_NE(pk, nullptr);
+        ASSERT_EQ(X509_set_version(crt, X509_VERSION_3), 1);
+        ASSERT_EQ(ASN1_INTEGER_set(X509_get_serialNumber(crt), 1), 1);
+        X509_NAME *name = X509_get_subject_name(crt);
         ASSERT_EQ(
-            mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy, nullptr, 0),
-            0
-        );
-        ASSERT_EQ(
-            mbedtls_pk_parse_key(
-                &pk,
-                reinterpret_cast<const unsigned char *>(key.c_str()),
-                key.size() + 1,
-                nullptr,
-                0,
-                mbedtls_ctr_drbg_random,
-                &drbg
+            X509_NAME_add_entry_by_txt(
+                name,
+                "CN",
+                MBSTRING_ASC,
+                reinterpret_cast<const unsigned char *>("Holder"),
+                -1,
+                -1,
+                0
             ),
-            0
+            1
         );
-        mbedtls_x509write_crt_set_version(&crt, MBEDTLS_X509_CRT_VERSION_3);
-        mbedtls_x509write_crt_set_md_alg(&crt, MBEDTLS_MD_SHA256);
-        mbedtls_x509write_crt_set_subject_key(&crt, &pk);
-        mbedtls_x509write_crt_set_issuer_key(&crt, &pk);
-        ASSERT_EQ(mbedtls_x509write_crt_set_subject_name(&crt, "CN=Holder"), 0);
-        ASSERT_EQ(mbedtls_x509write_crt_set_issuer_name(&crt, "CN=Holder"), 0);
-        std::array<unsigned char, 1> serial = {1};
+        ASSERT_EQ(X509_set_issuer_name(crt, name), 1);
         ASSERT_EQ(
-            mbedtls_x509write_crt_set_serial_raw(&crt, serial.data(), serial.size()),
-            0
+            ASN1_TIME_set_string_X509(X509_getm_notBefore(crt), "20260101000000Z"),
+            1
         );
         ASSERT_EQ(
-            mbedtls_x509write_crt_set_validity(
-                &crt,
-                "20260101000000",
-                "21251231235959"
-            ),
-            0
+            ASN1_TIME_set_string_X509(X509_getm_notAfter(crt), "21251231235959Z"),
+            1
         );
-        ASSERT_EQ(mbedtls_x509write_crt_set_basic_constraints(&crt, 0, -1), 0);
+        ASSERT_EQ(X509_set_pubkey(crt, pk), 1);
+        add_extension(crt, NID_basic_constraints, "CA:FALSE");
+        add_extension(
+            crt,
+            NID_key_usage,
+            "digitalSignature,nonRepudiation,keyEncipherment,dataEncipherment"
+        );
+        add_extension(crt, NID_ext_key_usage, "serverAuth,clientAuth");
+        add_extension(crt, NID_subject_alt_name, "URI:" + uri);
         ASSERT_EQ(
-            mbedtls_x509write_crt_set_key_usage(
-                &crt,
-                MBEDTLS_X509_KU_DIGITAL_SIGNATURE | MBEDTLS_X509_KU_NON_REPUDIATION |
-                    MBEDTLS_X509_KU_KEY_ENCIPHERMENT | MBEDTLS_X509_KU_DATA_ENCIPHERMENT
-            ),
-            0
-        );
-        mbedtls_asn1_sequence client_auth{};
-        client_auth.buf.tag = MBEDTLS_ASN1_OID;
-        client_auth.buf.p = reinterpret_cast<unsigned char *>(
-            const_cast<char *>(MBEDTLS_OID_CLIENT_AUTH)
-        );
-        client_auth.buf.len = MBEDTLS_OID_SIZE(MBEDTLS_OID_CLIENT_AUTH);
-        mbedtls_asn1_sequence usages{};
-        usages.buf.tag = MBEDTLS_ASN1_OID;
-        usages.buf.p = reinterpret_cast<unsigned char *>(
-            const_cast<char *>(MBEDTLS_OID_SERVER_AUTH)
-        );
-        usages.buf.len = MBEDTLS_OID_SIZE(MBEDTLS_OID_SERVER_AUTH);
-        usages.next = &client_auth;
-        ASSERT_EQ(mbedtls_x509write_crt_set_ext_key_usage(&crt, &usages), 0);
-        mbedtls_x509_san_list san{};
-        san.node.type = MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER;
-        san.node.san.unstructured_name.p = reinterpret_cast<unsigned char *>(
-            const_cast<char *>(uri.data())
-        );
-        san.node.san.unstructured_name.len = uri.size();
-        ASSERT_EQ(mbedtls_x509write_crt_set_subject_alternative_name(&crt, &san), 0);
-        ASSERT_EQ(
-            mbedtls_x509write_crt_set_extension(
-                &crt,
-                UNKNOWN_OID.data(),
-                UNKNOWN_OID.size(),
-                0,
+            ASN1_OCTET_STRING_set(
+                value,
                 reinterpret_cast<const unsigned char *>(pem.data()),
-                pem.size()
+                static_cast<int>(pem.size())
             ),
-            0
+            1
         );
-        std::array<unsigned char, 8192> buf{};
-        const int len = mbedtls_x509write_crt_der(
-            &crt,
-            buf.data(),
-            buf.size(),
-            mbedtls_ctr_drbg_random,
-            &drbg
-        );
+        X509_EXTENSION *ext = X509_EXTENSION_create_by_OBJ(nullptr, unknown, 0, value);
+        ASSERT_NE(ext, nullptr);
+        const int added = X509_add_ext(crt, ext, -1);
+        X509_EXTENSION_free(ext);
+        ASSERT_EQ(added, 1);
+        ASSERT_GT(X509_sign(crt, pk, EVP_sha256()), 0);
+        unsigned char *out = nullptr;
+        const int len = i2d_X509(crt, &out);
         ASSERT_GT(len, 0);
-        der.assign(reinterpret_cast<const char *>(buf.data() + buf.size() - len), len);
+        der.assign(reinterpret_cast<const char *>(out), len);
+        OPENSSL_free(out);
     }();
-    mbedtls_x509write_crt_free(&crt);
-    mbedtls_pk_free(&pk);
-    mbedtls_ctr_drbg_free(&drbg);
-    mbedtls_entropy_free(&entropy);
+    ASN1_OCTET_STRING_free(value);
+    ASN1_OBJECT_free(unknown);
+    X509_free(crt);
+    EVP_PKEY_free(pk);
     return der;
 }
 }
