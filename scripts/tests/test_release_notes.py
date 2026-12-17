@@ -165,6 +165,30 @@ class TestLoad:
         assert e.value.errors[0].startswith(f"{notes / 'bad.md'}: ")
         assert message in e.value.errors[0]
 
+    @pytest.mark.parametrize("version", ["1.3.0", "1.3.0-rc.1"])
+    def test_should_accept_a_desktop_version_the_docs_schema_accepts(
+        self, tmp_path: Path, version: str
+    ) -> None:
+        notes = write(
+            tmp_path / "next",
+            {"_page.md": f"---\ndesktopVersion: {version}\n---\n", "a.md": FEATURE},
+        )
+        assert load(notes).desktop_version == version
+
+    @pytest.mark.parametrize("version", ["v1.3", "1.3", "v1.3.0", "1.3.0+build"])
+    def test_should_fail_on_a_desktop_version_the_docs_schema_rejects(
+        self, tmp_path: Path, version: str
+    ) -> None:
+        notes = write(
+            tmp_path / "next",
+            {"_page.md": f"---\ndesktopVersion: {version}\n---\n", "a.md": FEATURE},
+        )
+        with pytest.raises(InvalidNotes) as e:
+            load(notes)
+        assert e.value.errors == [
+            f"{notes / '_page.md'}: desktopVersion must be X.Y.Z, not {version!r}"
+        ]
+
     def test_should_fail_on_topics_that_differ_only_in_case(
         self, tmp_path: Path
     ) -> None:
@@ -202,6 +226,15 @@ class TestJoin:
         assert page.read_text() == expected
         assert not notes.exists()
 
+    def test_should_delete_hidden_files_with_the_notes(self, tmp_path: Path) -> None:
+        notes = write(
+            tmp_path / "next",
+            {"a.md": minor("A fix."), ".DS_Store": "x", ".gitkeep": ""},
+        )
+        join(notes, "0.63.0")
+        assert (tmp_path / "0-63-0.mdx").exists()
+        assert not notes.exists()
+
     def test_should_refuse_to_replace_a_page(self, tmp_path: Path) -> None:
         notes = write(tmp_path / "next", {"a.md": minor("A fix.")})
         (tmp_path / "0-63-0.mdx").write_text("old")
@@ -235,6 +268,16 @@ class TestMain:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         notes = write(tmp_path / "next", {"a.md": minor("Fine.")})
+        assert main(["--dir", str(notes), "check"]) == 0
+        assert "1 release notes are valid" in capsys.readouterr().out
+
+    def test_check_should_skip_hidden_files(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = write(
+            tmp_path / "next",
+            {"a.md": minor("Fine."), ".DS_Store": "x", ".gitkeep": ""},
+        )
         assert main(["--dir", str(notes), "check"]) == 0
         assert "1 release notes are valid" in capsys.readouterr().out
 

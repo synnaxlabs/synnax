@@ -86,6 +86,8 @@ export class Client extends actions.Retriever<
    * project also moves the table into that project.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
   /** Builds requests that move tables out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
 
@@ -126,6 +128,7 @@ export class Client extends actions.Retriever<
     const build: group.EntryBuilder<Key> = (key, acts) =>
       dispatcher.request("/table/dispatch", key, acts, dispatchResZ);
     this.setGroupRequest = group.createMoveRequest(build);
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
     this.setProjectRequest = project.createMoveRequest(build);
   }
 

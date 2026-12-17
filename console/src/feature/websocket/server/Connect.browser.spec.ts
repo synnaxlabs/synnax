@@ -9,6 +9,7 @@
 
 import { type secret, websocket } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { preloadMath } from "@synnaxlabs/lyra/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
@@ -23,6 +24,7 @@ import { commitFieldInput } from "@/platform/task/testutil";
 const client = createTestClient();
 
 describe("WebSocket.Server.useConnectModal", () => {
+  preloadMath();
   const created: websocket.server.Key[] = [];
   const secrets: secret.Key[] = [];
   afterAll(async () => {
@@ -252,10 +254,8 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
-    // The form holds its default values until the stored server loads over them.
-    await screen.findByDisplayValue(server.name);
     commitFieldInput(
-      screen.getByDisplayValue<HTMLInputElement>(String(16 * 1024 * 1024)),
+      await screen.findByDisplayValue<HTMLInputElement>(String(16 * 1024 * 1024)),
       "512 KiB",
     );
     await screen.findByDisplayValue("524288");

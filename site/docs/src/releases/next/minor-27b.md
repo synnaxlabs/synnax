@@ -2,5 +2,5 @@
 section: minor
 ---
 
-- The Python and TypeScript clients add a label to a range or a status after the labels
-  it already has. Before, the Core put each new label first.
+- In the status explorer of the Console, click the labels of a status to add or remove
+  labels.

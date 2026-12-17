@@ -34,6 +34,10 @@ RELEASES = Path(__file__).resolve().parents[1] / "site" / "docs" / "src" / "rele
 PAGE = "_page.md"
 SECTIONS = ("feature", "minor", "breaking")
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+# Matches semver.versionZ in x/ts, which the docs schema uses for desktopVersion.
+_DESKTOP_VERSION = re.compile(
+    r"[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?"
+)
 _KEY = re.compile(r"^([A-Za-z]+):\s*(.*)$")
 _NOTE_KEYS = {"section", "topic"}
 _PAGE_KEYS = {"title", "desktopVersion"}
@@ -121,13 +125,15 @@ def _note(path: Path) -> Note:
 
 def load(directory: Path) -> Release:
     """Reads the notes in directory, sorted by file name. A missing directory holds no
-    notes. Raises InvalidNotes with every error it finds.
+    notes, and hidden files are skipped. Raises InvalidNotes with every error it finds.
     """
     release = Release()
     if not directory.exists():
         return release
     errors: list[str] = []
     for path in sorted(directory.iterdir()):
+        if path.name.startswith("."):
+            continue
         try:
             if not path.is_file() or path.suffix != ".md":
                 raise ValueError("is not a .md note file")
@@ -136,8 +142,15 @@ def load(directory: Path) -> Release:
                 unknown = sorted(meta.keys() - _PAGE_KEYS)
                 if unknown:
                     raise ValueError(f"unknown front matter keys: {', '.join(unknown)}")
+                desktop_version = meta.get("desktopVersion")
+                if desktop_version is not None and (
+                    _DESKTOP_VERSION.fullmatch(desktop_version) is None
+                ):
+                    raise ValueError(
+                        f"desktopVersion must be X.Y.Z, not {desktop_version!r}"
+                    )
                 release.title = meta.get("title")
-                release.desktop_version = meta.get("desktopVersion")
+                release.desktop_version = desktop_version
             elif path.name.startswith("_"):
                 raise ValueError(f"only {PAGE} may start with an underscore")
             else:
@@ -230,6 +243,9 @@ def join(directory: Path, version: str) -> Path:
     page.write_text(render(release, version), encoding="utf-8")
     for path in release.files:
         path.unlink()
+    for path in directory.iterdir():
+        if path.name.startswith(".") and path.is_file():
+            path.unlink()
     directory.rmdir()
     return page
 
