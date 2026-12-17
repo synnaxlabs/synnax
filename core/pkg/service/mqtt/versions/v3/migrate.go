@@ -41,9 +41,6 @@ var ReadMigration = migrate.NewEntry(
 // key is a command channel the Console creates at configure.
 func MigrateEdgeTag(ctx context.Context, old v2.EdgeTag) (EdgeTag, error) {
 	tag, err := autoMigrateEdgeTag(ctx, old)
-	if err != nil {
-		return EdgeTag{}, err
-	}
 	switch {
 	case old.CommandChannel != 0:
 		tag.Command.Variant = ChannelEdgeCommand{Channel: old.CommandChannel}
@@ -52,7 +49,7 @@ func MigrateEdgeTag(ctx context.Context, old v2.EdgeTag) (EdgeTag, error) {
 	default:
 		tag.Command.Variant = NoneEdgeCommand{}
 	}
-	return tag, nil
+	return tag, err
 }
 
 // MigrateEdgeConfig lifts a v2 edge config to v3, which names the broker that the

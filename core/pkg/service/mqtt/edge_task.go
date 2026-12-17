@@ -80,6 +80,8 @@ func newPublishedTag(
 			cfg.Name, ch.Name, ch.DataType, sparkplugType,
 		)
 	}
+	// The variant set is closed. An unknown variant keeps the zero key, which no
+	// channel has, so the lookup below rejects it.
 	var cmdKey channel.Key
 	switch c := cfg.Command.Variant.(type) {
 	case nil, NoneEdgeCommand:
@@ -91,10 +93,6 @@ func newPublishedTag(
 			validate.ErrValidation,
 			"tag %s: command channel %s does not exist. Create it, then set its key",
 			cfg.Name, c.Name,
-		)
-	default:
-		return publishedTag{}, sparkplug.Tag{}, errors.Newf(
-			"tag %s: unknown command %T", cfg.Name, c,
 		)
 	}
 	cmd, ok := channels[cmdKey]
