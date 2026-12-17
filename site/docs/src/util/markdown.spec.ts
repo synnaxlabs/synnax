@@ -57,6 +57,13 @@ describe("fromPage", () => {
     expect(fromPage(html, PAGE_URL)).toBe("> About channels.\n\n> Careful.\n");
   });
 
+  it("should drop the notes that a tab block lacks a client", () => {
+    const html = page(`
+      <div data-tabs-missing="arc" hidden><div class="lyra-note"><p>Not available in Arc.</p></div></div>
+      <p>Body.</p>`);
+    expect(fromPage(html, PAGE_URL)).toBe("Body.\n");
+  });
+
   it("should drop an empty page description", () => {
     expect(
       fromPage(page(`<p class="article-description"></p><p>Body.</p>`), PAGE_URL),

@@ -449,3 +449,23 @@ func BenchmarkStreamerCalc_CalculationChain(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkConfigValidate measures the validation of a config that marks each of its
+// keys untimed.
+func BenchmarkConfigValidate(b *testing.B) {
+	for _, n := range []int{10, 1000, 10000} {
+		b.Run(fmt.Sprintf("keys=%d", n), func(b *testing.B) {
+			keys := make(channel.Keys, n)
+			for i := range keys {
+				keys[i] = channel.Key(i + 1)
+			}
+			cfg := streamer.Config{Keys: keys, UntimedKeys: keys}
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := cfg.Validate(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

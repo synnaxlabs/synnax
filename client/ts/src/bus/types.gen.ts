@@ -57,7 +57,7 @@ const writeTargetZSchema = z.object({
    * period is how often the target sends the message, with the last command of each
    * bound channel. Absent when the target sends one message for each command.
    */
-  period: telem.numericTimeSpanZ.check(z.gt(0)).optional(),
+  period: zod.nullToUndefined(telem.numericTimeSpanZ.check(z.gt(0))),
 });
 type WriteTargetZSchema = typeof writeTargetZSchema;
 export interface WriteTargetZ extends WriteTargetZSchema {}
@@ -86,7 +86,7 @@ const readEntryZSchema = z.object({
    * poll is the query that asks the device to send. Absent when the device sends on its
    * own.
    */
-  poll: pollZ.optional(),
+  poll: zod.nullToUndefined(pollZ),
 });
 type ReadEntryZSchema = typeof readEntryZSchema;
 export interface ReadEntryZ extends ReadEntryZSchema {}

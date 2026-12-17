@@ -447,8 +447,7 @@ describe("Range.ContextMenu", () => {
       await waitFor(async () => {
         for (const r of ranges) expect(await parentOf(r)).toBe(created.key);
       });
-      // The form holds times as floats, which round off nanoseconds.
-      expect(created.timeRange.equals(spanOf(ranges), TimeSpan.MICROSECOND)).toBe(true);
+      expect(created.timeRange.equals(spanOf(ranges))).toBe(true);
       expect(await parentOf(created)).toBe(top.key);
     });
 
@@ -600,7 +599,7 @@ describe("Range.ContextMenu", () => {
       await waitFor(async () => {
         const plot = await client.lineplots.retrieve(tab.resource.key);
         expect(plot.name).toEqual(`Compare ${a.name} and ${b.name}`);
-        expect(plot.axes.x1.timeMode).toEqual("relative");
+        expect(plot.axes.x1.kind).toEqual({ type: "time", mode: "relative" });
         expect(plot.ranges).toEqual([
           expect.objectContaining({ variant: "key", key: a.key }),
           expect.objectContaining({ variant: "key", key: b.key }),

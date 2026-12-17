@@ -11,6 +11,7 @@ import type { enumeration, schematic } from "@synnaxlabs/client";
 import { color, type location } from "@synnaxlabs/x";
 
 import type { Frame } from "@/schematic/node/common/custom/Drawing";
+import type { Reading } from "@/schematic/node/common/custom/motion";
 import { Primitive } from "@/schematic/node/common/primitive";
 
 const ACTIVE = "active";
@@ -174,7 +175,7 @@ export const createFamilyState = (
   family: FamilyKey,
   key: string = ACTIVE,
   name: string = "State",
-): schematic.symbol.State => ({
+): schematic.symbol.EnumerationState => ({
   type: "enumeration",
   key,
   name,
@@ -221,7 +222,17 @@ export const widest = (tubes?: Tubes): number | undefined =>
 
 /** Dimension describes one adjustable length in the unturned frame at unit scale. */
 export interface Dimension {
-  key: "shaftLength" | "impellerDiameter" | "impellerSpacing" | "probeDepth";
+  key:
+    | "shaftLength"
+    | "impellerDiameter"
+    | "impellerSpacing"
+    | "impellerHeight"
+    | "probeDepth"
+    | "stackHeight"
+    | "portSpacing"
+    | "mountingHeight"
+    | "coilDepth"
+    | "coilSpan";
   label: string;
   value: number;
   min: number;
@@ -248,7 +259,7 @@ export interface Sized {
     scale?: number,
     config?: schematic.SymbolNodeConfig,
   ) => schematic.symbol.Spec;
-  dimensions?: (config: schematic.SymbolNodeConfig) => Dimension[];
+  dimensions?: (config: schematic.SymbolNodeConfig, tubes?: Tubes) => Dimension[];
 }
 
 // Selection padding belongs to the built-in. Keep it non-enumerable so copying the
@@ -260,7 +271,29 @@ type Padding = Record<location.Outer, number> & {
   /** Effects can reach beyond the body, so labels stay outside the full drawing. */
   effects?: boolean;
 };
-type Builtin = schematic.symbol.Spec & { [PADDING]?: Padding };
+/** A built-in cycle deforms a part in its own coordinates. A stored spin or move
+ * can only transform a part as a whole. */
+export interface Cycle {
+  /** Seconds over which the speed approaches its target. */
+  ease: number;
+  /** Turns per second, or undefined to hold the current position. */
+  speed: (
+    spec: schematic.symbol.Spec,
+    readings: Record<string, Reading>,
+  ) => number | undefined;
+  mount: (drawing: SVGGElement) => {
+    draw: (turns: number) => void;
+    restore: () => void;
+  };
+}
+
+const CYCLE = Symbol("cycle");
+type Builtin = schematic.symbol.Spec & {
+  [PADDING]?: Padding;
+  drawing: schematic.symbol.Spec["drawing"] & { [CYCLE]?: Cycle };
+};
+
+export const cycleOf = (spec: Builtin): Cycle | undefined => spec.drawing[CYCLE];
 
 export const paddingOf = (spec: Builtin): Padding | undefined => spec[PADDING];
 
@@ -272,6 +305,7 @@ export interface BuiltinParams
     > {
   /** padding is the space in the drawing used only to center it on its pipe. */
   padding?: Padding;
+  cycle?: Cycle;
   /** svg is the markup of the drawing. */
   svg: string;
   /**
@@ -297,6 +331,7 @@ export const createBuiltin = ({
   parts = [],
   scale = 1,
   padding,
+  cycle,
   ...overrides
 }: BuiltinParams): Builtin => {
   const spec: Builtin = {
@@ -312,5 +347,6 @@ export const createBuiltin = ({
     strokeScaled: false,
   };
   if (padding != null) Object.defineProperty(spec, PADDING, { value: padding });
+  if (cycle != null) Object.defineProperty(spec.drawing, CYCLE, { value: cycle });
   return spec;
 };

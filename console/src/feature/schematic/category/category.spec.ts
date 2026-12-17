@@ -66,6 +66,77 @@ describe("Category", () => {
       });
     });
 
+    it("keeps a rate channel across line kinds and drops unsupported contents", () => {
+      const rate = { key: "rate", source: { type: "channel", key: 9 } };
+      const target = schematic.edgeConfigZ.parse({
+        variant: "pipe",
+        states: [rate, { key: "contents", source: { type: "local", value: 1 } }],
+      });
+      const source = schematic.edgeConfigZ.parse({
+        variant: "power",
+        glow: "off",
+        states: [
+          {
+            key: "rate",
+            source: { type: "channel", key: 1 },
+            bounds: { lower: 0, upper: 8 },
+          },
+        ],
+      });
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        variant: "power",
+        glow: "off",
+        states: [rate],
+      });
+      expect(Category.paste(source, target, ["telemetry", "style"])).toMatchObject({
+        variant: "power",
+        glow: "off",
+        states: [{ ...rate, bounds: { lower: 0, upper: 8 } }],
+      });
+    });
+
+    it("pastes a zero nominal rate without replacing the pump source", () => {
+      const bounds = { lower: -1, upper: 0 };
+      const pipe = schematic.edgeConfigZ.parse({
+        variant: "pipe",
+        states: [{ key: "rate", bounds }],
+      });
+      const source = { type: "channel", key: 9 };
+      const pump = schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+        states: [{ key: "rate", source }],
+      });
+      const pasted = Category.paste(pipe, pump, ["telemetry"]);
+      expect(schematic.symbolNodeConfigZ.parse(pasted).states).toEqual([
+        { key: "rate", bounds, source },
+      ]);
+    });
+
+    it("does not apply a message rate to a pump or copy its channel", () => {
+      const source = schematic.edgeConfigZ.parse({
+        variant: "data",
+        states: [
+          {
+            key: "messages",
+            source: { type: "channel", key: 1 },
+            bounds: { lower: 0, upper: 8 },
+          },
+        ],
+      });
+      const target = schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+      });
+      expect(Category.paste(source, target, ["telemetry"])).toEqual(target);
+    });
+
+    it("keeps a vacuum line out of color edits", () => {
+      const target = schematic.edgeConfigZ.parse({ variant: "vacuum" });
+      expect(Category.mainColorOf(target)).toBeUndefined();
+      expect(Category.paste(createValve(), target, ["style"])).toEqual(target);
+    });
+
     it("should paste a symbol size only onto the same kind of symbol", () => {
       const pump = Schematic.Node.createConfig({
         variant: "symbol",
@@ -89,6 +160,34 @@ describe("Category", () => {
           spec: { type: "builtin", name },
           ...fields,
         });
+
+      it("keeps pipe sized fittings out of scale edits and pastes supported lengths", () => {
+        const vent = symbol("vent", { scale: 2 });
+        const stack = symbol("vent_stack", { scale: 3, stackHeight: 70 });
+        expect(Category.paste(vent, stack, ["style"])).toMatchObject({
+          scale: 3,
+          stackHeight: 70,
+        });
+        expect(Category.paste(stack, vent, ["style"])).toMatchObject({ scale: 2 });
+        expect(Category.paste(stack, symbol("flare_stack"), ["style"])).toMatchObject({
+          scale: 3,
+          stackHeight: 70,
+        });
+        const dpt = symbol("differential_pressure_transmitter", {
+          mountingHeight: 60,
+          portSpacing: 90,
+        });
+        const pressure = Category.paste(dpt, symbol("pressure_transmitter"), ["style"]);
+        expect(pressure).toMatchObject({ mountingHeight: 60 });
+        expect(pressure).not.toHaveProperty("portSpacing");
+        const paddle = symbol("paddle_agitator", { impellerHeight: 20 });
+        expect(
+          Category.paste(paddle, symbol("anchor_agitator"), ["style"]),
+        ).toMatchObject({ impellerHeight: 20 });
+        expect(
+          Category.paste(paddle, symbol("propeller_agitator"), ["style"]),
+        ).not.toHaveProperty("impellerHeight");
+      });
 
       it("pastes only dimensions that both drawings use in a mixed selection", () => {
         const source = symbol("two_impeller_agitator", {
@@ -149,6 +248,25 @@ describe("Category", () => {
         expect(
           Category.paste(symbol("valve", { scale: 0.05 }), source, ["style"]),
         ).toMatchObject({ scale: 0.28, turns: 3, tubeSize: 2 });
+      });
+
+      it("pastes coil dimensions but leaves a fitted coil at its tank scale", () => {
+        const source = symbol("immersion_coil", {
+          scale: 3,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+        const target = symbol("immersion_coil", { scale: 1.5 });
+        expect(Category.paste(source, target, ["style"], true)).toMatchObject({
+          scale: 1.5,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+        expect(Category.paste(source, target, ["style"])).toMatchObject({
+          scale: 3,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
       });
 
       it("pastes coverage only between jackets and preserves each level channel", () => {
@@ -367,7 +485,7 @@ describe("Category", () => {
     it("should list only the categories that change the target", () => {
       expect(
         Category.KEYS.filter((c) => Category.applies(createValve(), createPipe(), c)),
-      ).toEqual(["style", "label"]);
+      ).toEqual(["style", "label", "telemetry"]);
     });
   });
 

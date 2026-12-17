@@ -18,6 +18,7 @@ import {
   drawOnLine,
   type FixedKindName,
   type LineKindName,
+  sized,
 } from "@/schematic/node/stands/drawing";
 
 /** ON_LINE maps the name of each test stand part that sits on a pipe to the kind it
@@ -28,60 +29,53 @@ const ON_LINE = {
 } as const satisfies Record<string, readonly [kind: LineKindName, behavior: Behavior]>;
 
 /** FIXED maps the name of each other test stand part to the kind it draws and what it
- * shows. The thruster keeps its handles, its state, its commands, and its box. */
+ * shows. */
 const FIXED = {
+  solid_rocket_motor: ["solidMotor", "fire"],
+  hybrid_rocket_motor: ["hybridMotor", "fire"],
+  composite_bottle: ["composite", "still"],
+  steel_bottle: ["steel", "still"],
+  linear_actuator: ["actuator", "position"],
+  environmental_chamber: ["climate", "machine"],
+  temperature_bath: ["bath", "machine"],
+  electric_machine: ["electric", "machine"],
+  dynamometer: ["dyno", "machine"],
+} as const satisfies Record<string, readonly [kind: FixedKindName, behavior: Behavior]>;
+
+const FITTED = {
   thruster: ["thrust", "fire"],
   injector: ["injector", "still"],
   igniter: ["igniter", "fire"],
   gas_generator: ["generator", "fire"],
   turbopump: ["turbopump", "machine"],
-  solid_rocket_motor: ["solidMotor", "fire"],
-  hybrid_rocket_motor: ["hybridMotor", "fire"],
-  composite_bottle: ["composite", "still"],
-  steel_bottle: ["steel", "still"],
   vent_stack: ["vent", "still"],
   flare_stack: ["flare", "report"],
-  linear_actuator: ["actuator", "position"],
-  environmental_chamber: ["climate", "machine"],
-  temperature_bath: ["bath", "machine"],
   chiller: ["chiller", "machine"],
-  electric_machine: ["electric", "machine"],
-  dynamometer: ["dyno", "machine"],
 } as const satisfies Record<string, readonly [kind: FixedKindName, behavior: Behavior]>;
+
+export const SIZED = record.map(FITTED, ([kind, behavior]) => sized(kind, behavior));
 
 /** PARTS maps the name of each test stand part that sits on a pipe to the function
  * that draws it for a pipe of a given outer width. */
 export const PARTS: Record<
   keyof typeof ON_LINE,
-  (tube: number) => schematic.symbol.Spec
+  (tube: number, scale?: number, tubes?: Custom.Tubes) => schematic.symbol.Spec
 > = record.map(
   ON_LINE,
   ([kind, behavior]) =>
-    (tube: number) =>
-      drawOnLine(kind, behavior, tube),
+    (tube: number, scale?: number, tubes?: Custom.Tubes) =>
+      drawOnLine(kind, behavior, tube, scale, tubes),
 );
 
 /** BUILTINS maps the name of each built-in test stand part to its spec, a part on a
  * line drawn for a pipe of the default width. */
 export const BUILTINS: Record<
-  keyof typeof ON_LINE | keyof typeof FIXED,
+  keyof typeof ON_LINE | keyof typeof FIXED | keyof typeof FITTED,
   schematic.symbol.Spec
 > = {
   ...record.map(ON_LINE, ([kind, behavior]) => drawOnLine(kind, behavior)),
+  ...record.map(SIZED, (symbol) => symbol.draw()),
   ...record.map(FIXED, ([kind, behavior]) => drawFixed(kind, behavior)),
-};
-
-/**
- * SIZED maps the thruster to how it draws inside the box it had before it drew from
- * code: 81 by 42 units at the scale of built-in drawings. Its injector end and its axis
- * stay where they were, so a stored position keeps its meaning, and the longer engine
- * reaches past the box downstream.
- */
-export const SIZED: Record<"thruster", Custom.Sized> = {
-  thruster: {
-    frame: { dimensions: { width: 64.8, height: 33.6 }, anchor: { x: 0, y: 0.5 } },
-    draw: () => BUILTINS.thruster,
-  },
 };
 
 /** NAMES maps the name of each built-in test stand part to its names. */

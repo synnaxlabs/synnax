@@ -483,7 +483,7 @@ var _ = Describe("Task", func() {
 					%s = 1
 				}
 
-				sequence bb {
+				sequence bb() {
 					stage start {
 						set_authority(value=220, channel=%s),
 						set_authority(value=220, channel=%s),
@@ -503,7 +503,7 @@ var _ = Describe("Task", func() {
 					}
 				}
 
-				%s => bb
+				%s => bb()
 			`,
 				ch1.Name, ch2.Name,
 				ch1.Name,
@@ -1781,14 +1781,14 @@ var _ = Describe("Task", func() {
 			prog := arc.Text{Raw: fmt.Sprintf(`
 				import status
 
-				sequence main {
+				sequence main() {
 				    status.set(key_or_name="%[1]s_a", message="m", variant="info"),
 				    status.set(key_or_name="%[1]s_b", message="m", variant="error"),
 				    status.set(key_or_name="%[1]s_c", message="m", variant="warning"),
 				    status.set(key_or_name="%[1]s_d", message="m", variant="loading"),
 				}
 
-				%[2]s => main
+				%[2]s => main()
 			`, base, trig.Name)}
 
 			startText(ctx, prog, "test-status-sequence")
@@ -1891,12 +1891,12 @@ var _ = Describe("Task", func() {
 			trig := createVirtualCh(ctx, "exit_trig", telem.Uint8T)
 			done := createVirtualCh(ctx, "exit_done", telem.Uint8T)
 			t := startExitTask(ctx, fmt.Sprintf(`
-				sequence main {
+				sequence main() {
 				    stage burn {
 				        %[2]s => program.exit(message="Burn complete", variant="info")
 				    }
 				}
-				%[1]s => main
+				%[1]s => main()
 			`, trig.Name, done.Name))
 			write(ctx, trig, 1)
 			Eventually(func(g Gomega) {
@@ -1913,13 +1913,13 @@ var _ = Describe("Task", func() {
 			trig := createVirtualCh(ctx, "exit_seq_trig", telem.Uint8T)
 			step := createVirtualCh(ctx, "exit_seq_step", telem.Uint8T)
 			t := startExitTask(ctx, fmt.Sprintf(`
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        %[2]s == 1 => next
 				    }
 				    program.exit(message="Sequence done", variant="warning")
 				}
-				%[1]s => main
+				%[1]s => main()
 			`, trig.Name, step.Name))
 			write(ctx, trig, 1)
 			Eventually(func(g Gomega) {
@@ -2095,7 +2095,7 @@ var _ = Describe("Task", func() {
 			step := createVirtualCh(ctx, "scope_step", telem.Uint8T)
 			out := createVirtualCh(ctx, "scope_out", telem.Uint8T)
 			prog := arc.Text{Raw: fmt.Sprintf(`
-				sequence main {
+				sequence main() {
 				    stage first {
 				        %[2]s == 1 => next
 				    }
@@ -2105,7 +2105,7 @@ var _ = Describe("Task", func() {
 				    1 -> %[3]s
 				}
 
-				%[1]s => main
+				%[1]s => main()
 			`, trig.Name, step.Name, out.Name)}
 			svcTask := task.Task{
 				Key:    uuid.New(),
@@ -2249,13 +2249,13 @@ var _ = Describe("Task", func() {
 				    %[3]s = 10 / %[2]s
 				}
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        %[2]s -> divide()
 				    }
 				}
 
-				%[1]s => main
+				%[1]s => main()
 			`, trig.Name, in.Name, out.Name)}
 			svcTask := task.Task{
 				Key:    uuid.New(),
@@ -2748,18 +2748,18 @@ var _ = Describe("Task", func() {
 					func spin() {
 						for {}
 					}
-					sequence write {
+					sequence write() {
 						stage s {
 							42 -> %s
 						}
 					}
-					sequence overrun {
+					sequence overrun() {
 						stage s {
 							interval(period=10ms) -> spin()
 						}
 					}
-					%s => write
-					%s => overrun
+					%s => write()
+					%s => overrun()
 				`, ch.Name, send.Name, fail.Name)}
 				svcTask := task.Task{
 					Key:    uuid.New(),
@@ -2935,13 +2935,13 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import status
 
-					sequence main {
+					sequence main() {
 					    stage report {
 					        status.set(key_or_name="%s", message="m", variant="info")
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, name, trig.Name)}
 
 				startText(ctx, prog, "test-entry-status-once")
@@ -2980,13 +2980,13 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    stage report {
 					        ranges.create(name="%s")
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, name, trig.Name)}
 
 				startText(ctx, prog, "test-entry-range-once")
@@ -3011,10 +3011,9 @@ var _ = Describe("Task", func() {
 				}
 				Eventually(oneRange).Should(Succeed())
 
-				// A false value runs a cycle and does not start main again.
 				for range 3 {
 					Expect(
-						w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](0))),
+						w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](1))),
 					).To(BeTrue())
 					time.Sleep(20 * time.Millisecond)
 				}
@@ -3125,7 +3124,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import status
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        v str := ""
 					        %s -> select() -> {
@@ -3138,7 +3137,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, data.Name, name, trig.Name)}
 
 				startText(ctx, prog, "test-route-status-var")
@@ -3171,7 +3170,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import status
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        sink := %s
 					        %s -> select() -> {
@@ -3184,7 +3183,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, out.Name, data.Name, name, trig.Name)}
 
 				startText(ctx, prog, "test-route-status-alias")
@@ -3272,7 +3271,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        v str := ""
 					        %s -> select() -> {
@@ -3281,7 +3280,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, data.Name, name, trig.Name)}
 
 				startText(ctx, prog, "test-route-range-var")
@@ -3340,7 +3339,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        sink := %s
 					        %s -> select() -> {
@@ -3349,7 +3348,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, out.Name, data.Name, name, trig.Name)}
 
 				startText(ctx, prog, "test-route-range-alias")
@@ -3461,7 +3460,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        v str := ""
 					        %s -> select() -> {
@@ -3471,7 +3470,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, data.Name, name, probe.Name, trig.Name)}
 
 				responses, closeStreamer := openTestStreamer(
@@ -3527,12 +3526,12 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    key := ranges.create("%s")
 					    key -> %s
 					}
 
-					%s => main
+					%s => main()
 				`, name, out.Name, trig.Name)}
 
 				responses, closeStreamer := openTestStreamer(
@@ -3585,7 +3584,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        sink := %s
 					        %s -> select() -> {
@@ -3594,7 +3593,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, out.Name, data.Name, name, trig.Name)}
 
 				responses, closeStreamer := openTestStreamer(
@@ -4595,9 +4594,9 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 
-							%s => seq
+							%s => seq()
 
-							sequence seq {
+							sequence seq() {
 								stage escalated {
 									1 -> set_authority(value=200)
 								}
@@ -4660,9 +4659,9 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 
-							%s => seq
+							%s => seq()
 
-							sequence seq {
+							sequence seq() {
 								stage deescalated {
 									1 -> set_authority(value=50)
 								}
@@ -4724,9 +4723,9 @@ var _ = Describe("Task", func() {
 								%s = 1
 							}
 
-							%s => seq
+							%s => seq()
 
-							sequence seq {
+							sequence seq() {
 								stage escalated {
 									1 -> set_authority(value=210, channel=%s)
 								}
@@ -4823,9 +4822,9 @@ var _ = Describe("Task", func() {
 								%s = 1
 							}
 
-							%s => seq
+							%s => seq()
 
-							sequence seq {
+							sequence seq() {
 								stage escalated {
 									1 -> set_authority(value=210, channel=%s),
 									%s => released
@@ -4929,9 +4928,9 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 
-							%s => seq
+							%s => seq()
 
-							sequence seq {
+							sequence seq() {
 								stage escalated {
 									1 -> set_authority(value=200)
 								}
@@ -5704,7 +5703,7 @@ var _ = Describe("Task", func() {
 
 				prog := arc.Text{
 					Raw: fmt.Sprintf(`
-						sequence cooldown {
+						sequence cooldown() {
 							stage watch {
 								(%s < 10) => done
 							}
@@ -5713,7 +5712,7 @@ var _ = Describe("Task", func() {
 							}
 						}
 
-						%s => cooldown
+						%s => cooldown()
 					`, p3.Name, marker.Name, goCh.Name),
 				}
 
@@ -5909,8 +5908,8 @@ var _ = Describe("Task", func() {
 				"literal flow in a stage",
 				false,
 				"func vent() {\n    OUT = 2\n}\n"+
-					"sequence main {\n    stage a {\n        1 -> OUT\n    }\n}\n"+
-					"SRC -> vent()\nSRC => main\n",
+					"sequence main() {\n    stage a {\n        1 -> OUT\n    }\n}\n"+
+					"SRC -> vent()\nSRC => main()\n",
 				[]uint8{2, 1},
 			),
 		)
@@ -5930,7 +5929,7 @@ var _ = Describe("Task", func() {
 				).Replace(`func guide() {
     OUT = 2
 }
-sequence main {
+sequence main() {
     stage fly {
         SRC -> guide()
         CMD == 1 => abort
@@ -5939,7 +5938,7 @@ sequence main {
         1 -> OUT
     }
 }
-START => main
+START => main()
 `)}
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())

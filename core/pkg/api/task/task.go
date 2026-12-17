@@ -176,9 +176,7 @@ func (s *Service) Create(
 	return CreateResponse{Tasks: req.Tasks}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single task. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single task.
 type DispatchRequest = actions.DispatchRequest[task.Key, task.Action]
 
 // DispatchResponse carries the actions the Core added to a dispatch: a set of the
