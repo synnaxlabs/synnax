@@ -42,12 +42,12 @@ type placer struct {
 	e     *engine
 	clock ChannelKey
 	start telem.TimeStamp
-	// st reads the next alignment of the writer of the clock for a stored writer.
+	// st reads the Cursor of the writer of the clock for a stored writer.
 	st *state.Writer
 	// cur is the pointer that holds the stamp of the next sample, next the alignment of
 	// that stamp, and placed the number of samples placed. started is false until the
 	// first sample has a place. from is the first stamp of cur, or start when the first
-	// sample took the next alignment of the writer of the clock.
+	// sample took an alignment of the writer of the clock that it did not commit.
 	cur     state.Ref
 	next    telem.Alignment
 	from    telem.TimeStamp
