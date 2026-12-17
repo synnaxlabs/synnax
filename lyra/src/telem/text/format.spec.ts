@@ -77,3 +77,21 @@ describe("formatTime", () => {
     expect(Telem.Text.formatTime(ts)).toBe("14:05:32.250");
   });
 });
+
+describe("crude inputs", () => {
+  const date = NOW.date();
+
+  it("should accept a Date for each instant", () => {
+    expect(Telem.Text.describeDay(date, date)).toBe("Today");
+    expect(Telem.Text.formatDate(date, date)).toBe("Aug 23");
+    expect(Telem.Text.formatTime(date)).toBe("14:05");
+    expect(
+      Telem.Text.nextMidnight(date).equals(new TimeStamp(new Date(2026, 7, 24))),
+    ).toBe(true);
+  });
+
+  it("should accept the resolution as a number of nanoseconds", () => {
+    const ts = NOW.add(TimeSpan.seconds(32));
+    expect(Telem.Text.formatTime(ts, Number(TimeSpan.MINUTE.valueOf()))).toBe("14:05");
+  });
+});

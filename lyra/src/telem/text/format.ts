@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type TimeSpan, TimeStamp, type TimeZone } from "@synnaxlabs/x";
+import {
+  type CrudeTimeSpan,
+  type CrudeTimeStamp,
+  TimeSpan,
+  TimeStamp,
+  type TimeZone,
+} from "@synnaxlabs/x";
 
 const DAY_MS = 86_400_000;
 
@@ -29,17 +35,22 @@ const localMidnight = (date: Date): number =>
  * The local date of `ts`: `Aug 21`, with the year appended only when it differs from
  * the year of `now`.
  */
-export const formatDate = (ts: TimeStamp, now: TimeStamp): string =>
-  (ts.localYear === now.localYear ? DATE_FORMAT : YEAR_DATE_FORMAT).format(ts.date());
+export const formatDate = (ts: CrudeTimeStamp, now: CrudeTimeStamp): string => {
+  const stamp = new TimeStamp(ts);
+  const format =
+    stamp.localYear === new TimeStamp(now).localYear ? DATE_FORMAT : YEAR_DATE_FORMAT;
+  return format.format(stamp.date());
+};
 
 /**
  * Names the local day of `ts` the way a person would relative to `now`: `Today`,
  * `Yesterday`, `Tomorrow`, a weekday within six days, else `Aug 21`, with the year
  * appended only when it differs from the current one.
  */
-export const describeDay = (ts: TimeStamp, now: TimeStamp): string => {
-  const date = ts.date();
-  const days = Math.round((localMidnight(date) - localMidnight(now.date())) / DAY_MS);
+export const describeDay = (ts: CrudeTimeStamp, now: CrudeTimeStamp): string => {
+  const date = new TimeStamp(ts).date();
+  const nowDate = new TimeStamp(now).date();
+  const days = Math.round((localMidnight(date) - localMidnight(nowDate)) / DAY_MS);
   if (days === 0) return "Today";
   if (days === -1) return "Yesterday";
   if (days === 1) return "Tomorrow";
@@ -49,10 +60,10 @@ export const describeDay = (ts: TimeStamp, now: TimeStamp): string => {
 
 /** @returns the first midnight in `timeZone` after `now`. */
 export const nextMidnight = (
-  now: TimeStamp,
+  now: CrudeTimeStamp,
   timeZone: TimeZone = "local",
 ): TimeStamp => {
-  const date = now.date();
+  const date = new TimeStamp(now).date();
   if (timeZone === "UTC") date.setUTCHours(24, 0, 0, 0);
   else date.setHours(24, 0, 0, 0);
   return new TimeStamp(date);
@@ -63,8 +74,9 @@ export const nextMidnight = (
  * groups of `TimeStamp.toPreciseString` when they are set. Digits below `resolution`
  * are dropped first.
  */
-export const formatTime = (ts: TimeStamp, resolution?: TimeSpan): string => {
-  const shown = resolution == null ? ts : ts.truncate(resolution);
+export const formatTime = (ts: CrudeTimeStamp, resolution?: CrudeTimeSpan): string => {
+  const stamp = new TimeStamp(ts);
+  const shown = resolution == null ? stamp : stamp.truncate(new TimeSpan(resolution));
   const full = shown.toPreciseString("local").slice(11);
   return full.endsWith(":00") ? full.slice(0, 5) : full;
 };

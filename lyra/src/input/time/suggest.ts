@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type CrudeTimeSpan,
+  type CrudeTimeStamp,
+  errors,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import type { DurationJSON } from "compromise-dates";
 
 import {
@@ -332,8 +339,9 @@ const unitName = (unit: TimeSpan): string => {
 export const suggestTimeSpans = (
   text: string,
   language: Language | null,
-  unit: TimeSpan = TimeSpan.SECOND,
+  crudeUnit: CrudeTimeSpan = TimeSpan.SECOND,
 ): Suggestion<TimeSpan>[] => {
+  const unit = new TimeSpan(crudeUnit);
   const out: Suggestion<TimeSpan>[] = [];
   const trimmed = text.trim();
   if (trimmed.length === 0) return [];
@@ -518,8 +526,9 @@ const RANGE_FORMS: RangeForm[] = [readFor, readSince, readBetween, readWhole];
 export const suggestTimeRange = (
   text: string,
   language: Language,
-  now: TimeStamp,
+  crudeNow: CrudeTimeStamp,
 ): TimeRange | null => {
+  const now = new TimeStamp(crudeNow);
   const trimmed = text.trim();
   for (const read of RANGE_FORMS) {
     const range = read(trimmed, language, now);
