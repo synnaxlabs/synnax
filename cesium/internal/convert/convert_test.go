@@ -1890,7 +1890,36 @@ var _ = Describe("Read", func() {
 				[]byte(`{"key":9,"data_type":"timestamp","is_index":true,"version":3}`),
 				"holds key 9",
 			),
+			Entry(
+				"a data type with no type code",
+				[]byte(`{"key":1,"data_type":"float128","index":3,"version":3}`),
+				"has data type float128, which has no type code",
+			),
 		)
+
+		It("Should convert a channel that has no index.domain file with no samples, "+
+			"and warn with the channel", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(1, 2, 3))
+			s, chs := read()
+			Expect(chs).To(HaveLen(1))
+			Expect(s.Channels).To(BeEmpty())
+			Expect(logs.FilterMessage(
+				"converted a channel with no samples, since it has no index.domain file",
+			).All()).To(ConsistOf(HaveField("Context", ConsistOf(
+				zap.Uint32("key", 1),
+				zap.String("channel", "idx"),
+			))))
+		})
+
+		It("Should refuse a pointer that holds no whole number of samples", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(1, 2, 3))
+			root.pointers(1, old{1, 4, 1, 0, 20})
+			Expect(convert.Read(cfg())).Error().To(MatchError(ContainSubstring(
+				"a pointer of key 1 at 0 of 1/1.domain holds 20 bytes, not whole samples",
+			)))
+		})
 
 		It("Should skip a data key whose index has no channel directory", func() {
 			root.channel(data(telem.Int64T))
