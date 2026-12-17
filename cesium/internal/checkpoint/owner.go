@@ -159,6 +159,9 @@ type Owner struct {
 	cache *Cache
 	// listed is true once the first switch can allocate part IDs.
 	listed bool
+	// Only startup can identify orphans. A reader may hold a part that a later listing
+	// finds outside both heads.
+	orphans []uint64
 }
 
 // New returns an owner of cfg.
@@ -332,7 +335,10 @@ func (o *Owner) cleanLive() error {
 	} else {
 		o.older = kept
 		live := kept.Copy().Add(o.index.ids().Slice()...)
-		if err = removeParts(o.cfg.FS, parts, live); err == nil {
+		ids := slices.DeleteFunc(parts.Slice(), live.Contains)
+		slices.Sort(ids)
+		o.orphans, err = removeParts(o.cfg.FS, ids)
+		if err == nil {
 			parts = live
 		}
 	}
@@ -390,9 +396,14 @@ func (o *Owner) write(h head) error {
 		}
 		return errors.Wrapf(err, writeFailed, h.generation)
 	}
-	_, kept, cleanErr := cleanHeads(o.cfg.FS, h.generation)
+	parts, kept, cleanErr := cleanHeads(o.cfg.FS, h.generation)
 	if kept == nil {
 		kept = o.older
+	} else if len(o.orphans) > 0 {
+		ids := slices.DeleteFunc(o.orphans, func(id uint64) bool {
+			return !parts.Contains(id)
+		})
+		o.orphans, cleanErr = removeParts(o.cfg.FS, ids)
 	}
 	live := o.index.ids()
 	dropped := o.older.Difference(live).Difference(pl.index.ids()).Difference(kept).

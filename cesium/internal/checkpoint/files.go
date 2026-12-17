@@ -337,17 +337,20 @@ func cleanHeads(fs xfs.FS, live uint64) (parts, named set.Set[uint64], err error
 	return parts, named, nil
 }
 
-func removeParts(fs xfs.FS, parts, kept set.Set[uint64]) error {
+// removeParts returns only failed removals. The next head cleanup syncs the root again
+// if the sync after a successful removal fails.
+func removeParts(fs xfs.FS, ids []uint64) (failed []uint64, err error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	var errs []error
-	for _, id := range slices.Sorted(maps.Keys(parts)) {
-		if !kept.Contains(id) {
-			errs = append(errs, fs.Remove(PartName(id)))
+	for _, id := range ids {
+		if err := fs.Remove(PartName(id)); err != nil {
+			failed = append(failed, id)
+			errs = append(errs, err)
 		}
 	}
-	if len(errs) == 0 {
-		return nil
-	}
-	return errors.Join(append(errs, fs.SyncDir(""))...)
+	return failed, errors.Join(append(errs, fs.SyncDir(""))...)
 }
 
 // generationOf returns the generation of a filename of 16 hex digits and suffix.
