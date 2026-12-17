@@ -101,8 +101,10 @@ export const parse = (server: Server, command: string): Imported => {
   let url: URL;
   try {
     url = new URL(req.url);
-  } catch {
-    throw new Error(`The command sends to ${req.url}, which is not a valid URL`);
+  } catch (cause) {
+    throw new Error(`The command sends to ${req.url}, which is not a valid URL`, {
+      cause,
+    });
   }
   const notes: Note[] = [];
   const params = [...url.searchParams].map(([parameter, value]) => ({

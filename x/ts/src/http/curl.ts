@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Header, METHODS, type Method } from "@/http/types.gen";
+import { type Header, type Method, METHODS } from "@/http/types.gen";
 
 /** A request that a curl command sends. */
 export interface CurlRequest {
@@ -104,14 +104,14 @@ const tokenize = (command: string): string[] => {
   while (i < command.length) {
     const c = command.charAt(i);
     const next = command.charAt(i + 1);
-    if (c === "\\") {
+    if (c === "\\")
       if (next === "\n") i += 2;
       else if (next === "\r" && command.charAt(i + 2) === "\n") i += 3;
       else {
         word = (word ?? "") + next;
         i += 2;
       }
-    } else if (c === "'") {
+    else if (c === "'") {
       const end = command.indexOf("'", i + 1);
       if (end < 0) throw new Error("The command has a quote that does not close");
       word = (word ?? "") + command.slice(i + 1, end);
@@ -375,10 +375,10 @@ export const parseCurl = (command: string): CurlRequest => {
     url += `${url.includes("?") ? "&" : "?"}${body}`;
     body = "";
   }
-  if (method == null) {
+  if (method == null)
     if (head) method = "HEAD";
     else method = body === "" ? "GET" : "POST";
-  }
+
   if (!isMethod(method))
     throw new Error(`The command sends the method ${method}, which is not supported`);
   return { method, url, headers, body, ...(user == null ? {} : { user }) };
