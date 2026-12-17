@@ -201,14 +201,16 @@ portal. When `--license-key` is also set, the key wins. See
 
 <Field.Item name="--secrets-key" type="string" env="SYNNAX_SECRETS_KEY">
 
-The base64 key that encrypts stored secrets. Prefer the environment variable.
+The base64 key that encrypts stored secrets and password hashes. Without it, the Core
+cannot log anyone in. Prefer the environment variable.
 
 </Field.Item>
 
 <Field.Item name="--secrets-key-file" type="path" env="SYNNAX_SECRETS_KEY_FILE">
 
-A file that holds the base64 key that encrypts stored secrets. Defaults to `secrets.key`
-in the data directory.
+A file that holds the base64 key that encrypts stored secrets and password hashes.
+Without it, the Core cannot log anyone in. Defaults to `secrets.key` in the data
+directory.
 
 </Field.Item>
 
