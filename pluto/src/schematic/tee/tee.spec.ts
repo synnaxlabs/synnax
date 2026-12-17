@@ -376,13 +376,13 @@ describe("tee", () => {
       ]);
     });
 
-    const flowing = (e: schematic.Edge, key = 9): schematic.Edge => ({
+    const flowing = (e: schematic.Edge, key = 9, state = "rate"): schematic.Edge => ({
       ...e,
       config: {
         ...e.config,
         states: [
           schematic.stateBindingZ.parse({
-            key: "rate",
+            key: state,
             source: { type: "channel", key },
           }),
         ],
@@ -600,17 +600,22 @@ describe("tee", () => {
         expect(tee.heal(doc([into, wire]), [removeV])).toEqual([removeV]);
       });
 
-      it("should join only pipes with the same reading and direction", () => {
-        const a = flowing(into);
-        const b = flowing(out);
-        expect(tee.heal(doc([a, b]), [removeV])).toEqual([
-          removeV,
-          schematic.addEdge({ edge: { ...a, target: b.target } }),
-        ]);
-        const reversed = { ...b, source: b.target, target: b.source };
-        expect(tee.heal(doc([a, reversed]), [removeV])).toEqual([removeV]);
-        expect(tee.heal(doc([a, flowing(out, 10)]), [removeV])).toEqual([removeV]);
-      });
+      it.each(["rate", "active"])(
+        "should preserve the reading and direction of %s",
+        (state) => {
+          const a = flowing(into, 9, state);
+          const b = flowing(out, 9, state);
+          expect(tee.heal(doc([a, b]), [removeV])).toEqual([
+            removeV,
+            schematic.addEdge({ edge: { ...a, target: b.target } }),
+          ]);
+          const reversed = { ...b, source: b.target, target: b.source };
+          expect(tee.heal(doc([a, reversed]), [removeV])).toEqual([removeV]);
+          expect(tee.heal(doc([a, flowing(out, 10, state)]), [removeV])).toEqual([
+            removeV,
+          ]);
+        },
+      );
 
       it("should leave out of the join a pipe that the batch removes", () => {
         const actions = [removeV, schematic.removeEdge({ key: "q" })];
