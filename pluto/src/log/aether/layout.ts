@@ -151,14 +151,19 @@ const startsOf = (value: string, columns: number): number[] => {
       continue;
     }
     const width = code < 0x1100 ? 1 : WIDE.test(value[i]) ? 2 : 1;
-    if (word === -1) [word, wordUsed] = [i, 0];
+    if (word === -1) {
+      word = i;
+      wordUsed = 0;
+    }
     if (used > 0 && used + width > columns && word > starts[starts.length - 1]) {
       starts.push(word);
       used = wordUsed;
     }
     if (used > 0 && used + width > columns) {
       starts.push(i);
-      [used, word, wordUsed] = [0, i, 0];
+      used = 0;
+      word = i;
+      wordUsed = 0;
     }
     used += width;
     wordUsed += width;
