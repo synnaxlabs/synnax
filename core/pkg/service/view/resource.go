@@ -9,10 +9,7 @@
 
 package view
 
-import (
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // Resources returns the resource.Provider of views.
 func (s *Service) Resources() *resource.TableProvider[Key, *View] {
@@ -28,11 +25,4 @@ func (s *Service) Resources() *resource.TableProvider[Key, *View] {
 // ResourceID returns the resource ID of the view with the given key.
 func ResourceID(keys Key) resource.ID {
 	return resource.ID{Type: resource.TypeView, Key: keys.String()}
-}
-
-// KeysFromResourceIDs returns the keys of the views for the given resource IDs.
-func KeysFromResourceIDs(ids []resource.ID) ([]Key, error) {
-	return lo.MapErr(ids, func(id resource.ID, _ int) (Key, error) {
-		return resource.ParseUUIDKey(id)
-	})
 }
