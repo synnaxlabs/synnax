@@ -93,8 +93,7 @@ func (c *core) keep(r *log.Kept) error {
 
 // offsetLimit returns the offset at or before which each pointer of a segment of
 // version ends. Only the offset type bounds the pointers of version 2, which keep the
-// offsets of
-// raw stamps.
+// offsets of raw stamps.
 func offsetLimit(version uint16, length uint32) uint32 {
 	if version == progressionVersion {
 		return math.MaxUint32

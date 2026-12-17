@@ -361,8 +361,7 @@ func (c *compactor) encode(
 }
 
 // readLive reads the live bytes of the old segment of the rewrite in progress, in jobs
-// on
-// the executor that the limiter paces, and gives them to sink in order. It sets the
+// on the executor that the limiter paces, and gives them to sink in order. It sets the
 // offset of each pointer of the copy to that of its first byte in this read.
 func (c *compactor) readLive(ctx context.Context, sink func([]byte) error) error {
 	c.job.sink, c.job.ptr, c.job.done, c.job.out = sink, 0, 0, 0
