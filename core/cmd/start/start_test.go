@@ -56,10 +56,14 @@ var _ = Describe("Core", func() {
 	Describe("Lost secrets key", func() {
 		// startStop starts a Core on the data folder with the secrets key file at
 		// keyFile, then stops it.
-		startStop := func(ctx SpecContext, keyFile string) {
+		startStop := func(
+			ctx SpecContext,
+			keyFile string,
+			cfgs ...start.CoreConfig,
+		) {
 			GinkgoHelper()
 			viper.Set(start.FlagSecretsKeyFile, keyFile)
-			core := newCore()
+			core := newCore(cfgs...)
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
 			core.Stop()
@@ -81,7 +85,8 @@ var _ = Describe("Core", func() {
 			startStop(ctx, filepath.Join(GinkgoT().TempDir(), "old.key"))
 			newKey := filepath.Join(GinkgoT().TempDir(), "new.key")
 			viper.Set(start.FlagResetSecretsKey, true)
-			startStop(ctx, newKey)
+			// The CLI appends the config of its Options, which leaves the flag unset.
+			startStop(ctx, newKey, start.CoreConfig{})
 			viper.Set(start.FlagResetSecretsKey, false)
 			startStop(ctx, newKey)
 		})

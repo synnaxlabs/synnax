@@ -263,11 +263,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		other.SecretsKey != secret.EncryptionKey{},
 	)
 	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
-	c.ResetSecretsKey = override.If(
-		c.ResetSecretsKey,
-		other.ResetSecretsKey,
-		other.ResetSecretsKey,
-	)
+	c.ResetSecretsKey = c.ResetSecretsKey || other.ResetSecretsKey
 	return c
 }
 

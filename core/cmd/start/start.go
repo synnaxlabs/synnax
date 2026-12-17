@@ -232,13 +232,9 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.secretsKey,
 			other.secretsKey != secret.EncryptionKey{},
 		),
-		secretsKeyFile: override.String(c.secretsKeyFile, other.secretsKeyFile),
-		resetSecretsKey: override.If(
-			c.resetSecretsKey,
-			other.resetSecretsKey,
-			other.resetSecretsKey,
-		),
-		secretsDir: override.String(c.secretsDir, other.secretsDir),
+		secretsKeyFile:  override.String(c.secretsKeyFile, other.secretsKeyFile),
+		resetSecretsKey: c.resetSecretsKey || other.resetSecretsKey,
+		secretsDir:      override.String(c.secretsDir, other.secretsDir),
 		slowConsumerTimeout: override.Numeric(
 			c.slowConsumerTimeout,
 			other.slowConsumerTimeout,
