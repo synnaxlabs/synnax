@@ -72,6 +72,7 @@ import type { Writer } from "@/channel/writer";
 import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
+import { binding } from "@/inspector/binding";
 import { query, selection } from "@/query";
 import type { resource } from "@/resource";
 import { util } from "@/util";
@@ -825,6 +826,17 @@ export class Client extends query.Retriever<
         : null;
     if (includePath !== true) return payload == null ? ch : this.sugar(payload);
     return this.sugar({ ...(payload ?? ch.payload), path: this.paths.get(ch) });
+  }
+
+  [binding.selection](key: Key, changed: () => void) {
+    const where = { key: { eq: key } };
+    const positive = { where: { ...where, used: { eq: true } }, includeUses: true };
+    const negative = { where: { ...where, used: { eq: false } } };
+    return {
+      read: async (used: boolean): Promise<Payload | undefined> =>
+        (await this.execRetrieve(used ? positive : negative)).records[0],
+      close: this.uses.trigger.attach(positive, changed, () => []),
+    };
   }
 
   /** Fetches channel payloads. Missing channels are omitted, not thrown. */
