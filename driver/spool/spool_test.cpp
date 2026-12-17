@@ -1581,6 +1581,7 @@ TEST_F(SpoolTest, ListsASetAsideSegmentInOneListOnly) {
     for (std::size_t i = 0; i < count; i++)
         this->write_frames(*spool, header_of(1), 1);
     std::vector<x::errors::Error> errs;
+    errs.reserve(count);
     for (std::uint64_t key = 0; key < count; key++)
         errs.push_back(spool->set_aside(key, CORRUPT));
     done = true;
