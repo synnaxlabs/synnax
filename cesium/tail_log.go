@@ -290,16 +290,18 @@ type commitLink struct {
 // pointers, so this is the one proof left of which samples of the other keys a torn
 // segment shares a Commit with.
 type commitLinks struct {
-	// clocks tells, while the log replays, whether each open segment is of a clock.
-	clocks map[uint64]bool
-	of     map[uint64][]commitLink
+	// open and clocks hold, while the log replays, the open segments and those of
+	// them that are of a clock.
+	open, clocks set.Set[uint64]
+	of           map[uint64][]commitLink
 }
 
 // begin starts the replay on the open segments of the head.
 func (l *commitLinks) begin(open iter.Seq2[uint32, state.Segment]) {
-	l.clocks, l.of = make(map[uint64]bool), make(map[uint64][]commitLink)
+	l.open, l.clocks = make(set.Set[uint64]), make(set.Set[uint64])
+	l.of = make(map[uint64][]commitLink)
 	for key, seg := range open {
-		l.clocks[seg.ID] = key == seg.Clock
+		l.create(seg.ID, key == seg.Clock)
 	}
 }
 
@@ -307,20 +309,21 @@ func (l *commitLinks) begin(open iter.Seq2[uint32, state.Segment]) {
 func (l *commitLinks) replay(rec log.Record) {
 	switch r := rec.(type) {
 	case *log.Create:
-		l.clocks[r.Segment] = r.Key == r.Clock
+		l.create(r.Segment, r.Key == r.Clock)
 	case *log.Seal:
-		delete(l.clocks, r.Segment)
+		l.open.Remove(r.Segment)
+		l.clocks.Remove(r.Segment)
 		delete(l.of, r.Segment)
 	case *log.Commit:
 		if !slices.ContainsFunc(
 			r.Slots,
-			func(s log.Slot) bool { return l.clocks[s.Segment] },
+			func(s log.Slot) bool { return l.clocks.Contains(s.Segment) },
 		) {
 			return
 		}
 		lo := telem.Alignment(r.Alignment)
 		for _, s := range r.Slots {
-			if clock, open := l.clocks[s.Segment]; open && !clock {
+			if l.open.Contains(s.Segment) && !l.clocks.Contains(s.Segment) {
 				l.of[s.Segment] = append(l.of[s.Segment], commitLink{
 					length: s.Length,
 					lo:     lo,
@@ -342,7 +345,15 @@ func (l *commitLinks) end(open iter.Seq2[uint32, state.Segment]) {
 			kept[seg.ID] = links
 		}
 	}
-	l.clocks, l.of = nil, kept
+	l.open, l.clocks, l.of = nil, nil, kept
+}
+
+// create marks segment as open, and as of a clock when clock is true.
+func (l *commitLinks) create(segment uint64, clock bool) {
+	l.open.Add(segment)
+	if clock {
+		l.clocks.Add(segment)
+	}
 }
 
 // cuts appends to out the parts of r, a cut of the damage of segment from stream offset

@@ -469,7 +469,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, idx, data, text))
 			Expect(fr.Get(data).Len()).To(BeZero())
 			Expect(fr.Get(text).Len()).To(Equal(int64(2)))
-			var stamps []telem.TimeStamp
+			stamps := make([]telem.TimeStamp, 0, fr.Get(idx).Len())
 			for _, s := range fr.Get(idx).Series {
 				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 			}
