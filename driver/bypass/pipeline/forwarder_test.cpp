@@ -153,7 +153,13 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
                 return x::errors::NIL;
             }
             this->factory.values.push_back(value);
-            if (this->bounded) this->factory.persisted.push_back(value);
+            if (this->bounded)
+                this->factory.persisted.push_back(value);
+            else
+                this->factory.most_uncommitted = std::max(
+                    this->factory.most_uncommitted.load(),
+                    ++this->factory.uncommitted
+                );
             this->factory.written++;
             return x::errors::NIL;
         }
@@ -174,7 +180,10 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
         [[nodiscard]] x::errors::Error commit() override {
             std::lock_guard lock(this->factory.mu);
             this->factory.commits++;
-            if (!this->bounded) this->factory.live_commits++;
+            if (!this->bounded) {
+                this->factory.live_commits++;
+                this->factory.uncommitted = 0;
+            }
             if (this->factory.unreachable) return this->factory.loss;
             const auto &since = this->factory.values;
             const auto held_value = std::any_of(
@@ -269,6 +278,10 @@ public:
     std::atomic<size_t> held_open_count = 0;
     /// @brief the commits of writers that are not synnax::framer::PersistOnly.
     std::atomic<size_t> live_commits = 0;
+    /// @brief the frames that writers that are not synnax::framer::PersistOnly wrote
+    /// since their last commit, and the most of them before a commit.
+    size_t uncommitted = 0;
+    std::atomic<size_t> most_uncommitted = 0;
     /// @brief fails each open at authority 0 as unreachable.
     std::atomic<bool> fail_checks = false;
     /// @brief makes each check open wait until its canceler ends it.
@@ -947,6 +960,40 @@ TEST(ForwarderTest, CommitsLargeFramesWithinAShareOfTheBudget) {
         ASSERT_NIL(forwarder.close());
         if (!small) { ASSERT_EQ(server->live_commits.load(), 0); }
     }
+}
+
+/// @brief it should commit within the bounds of the frames that wait for a commit
+/// while it sends a large batch, as after a write that the Core held up.
+TEST(ForwarderTest, CommitsWithinTheBoundsDuringALargeBatch) {
+    const auto server = std::make_shared<GatedFactory>();
+    const auto budget = std::make_shared<Budget>(size_t{64} * 1024 * 1024);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = budget, .commit_interval = x::telem::HOUR}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    const auto large = [](const size_t i) {
+        return x::telem::Frame(
+            1,
+            x::telem::Series(std::vector<float>(1000, static_cast<float>(i)))
+        );
+    };
+    auto first = large(0);
+    ASSERT_NIL(forwarder.write(first));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr size_t frames = 300;
+    for (size_t i = 1; i <= frames; i++) {
+        auto fr = large(i);
+        ASSERT_NIL(forwarder.write(fr));
+    }
+    server->allow(1000);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames + 1);
+    // 512 KB of frames of 4 KB, and the frame that reaches it.
+    ASSERT_LE(server->most_uncommitted.load(), size_t{512} * 1024 / 4000 + 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(budget->used(), 0);
+    ASSERT_EQ(budget->held_sent(), 0);
 }
 
 /// @brief it should count the large live frames that wait for a commit across the

@@ -2850,7 +2850,9 @@ class Forwarder {
     }
 
     /// @brief sends batch to writer, and gives back the bytes of each op it sends.
-    /// Reports the open once it sends the last of the stale authority changes.
+    /// Commits writer as each live frame makes the frames sent since the last commit
+    /// due for one. Reports the open once it sends the last of the stale authority
+    /// changes.
     x::errors::Error send(::driver::pipeline::Writer &writer, size_t &stale) {
         while (!this->batch.empty() && !this->expired()) {
             const auto &op = this->batch.front().op;
@@ -2905,6 +2907,9 @@ class Forwarder {
             }
             this->batch.pop_front();
             this->report();
+            if (!replay) {
+                if (const auto err = this->confirm_due(writer)) return err;
+            }
         }
         return x::errors::NIL;
     }
@@ -3068,7 +3073,6 @@ class Forwarder {
                 if (this->take(until ? &*until : nullptr)) {
                     op_err = this->send(*writer, stale);
                     this->unsent();
-                    if (!op_err) op_err = this->confirm_due(*writer);
                     continue;
                 }
                 // A pause after a send still commits the frames sent before it.
