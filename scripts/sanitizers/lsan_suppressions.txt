@@ -16,6 +16,13 @@
 leak:UA_Client_*
 leak:UA_String_fromChars
 
+# OpenSSL frees the error queue and random generators of a thread when the thread
+# exits, through a thread key that its atexit cleanup deletes. The gRPC event engine
+# stops its detached threads when their bodies return, before they exit. When the
+# process exits in that window, the threads skip the free.
+leak:OSSL_ERR_STATE_new
+leak:rand_new_drbg
+
 
 # ===== Standard Library / System =====
 
