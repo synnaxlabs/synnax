@@ -2051,8 +2051,9 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         commands: [GO, { ...GO, key: "stop", name: "Stop" }],
       });
       showTab("Data");
-      await userEvent.click(getListItem("Go"));
+      focusClick(getListItem("Go"));
       await expectHeading("Go");
+      // Only a key press of the user makes the list match :focus-visible.
       await userEvent.keyboard("{ArrowDown}");
       await expectHeading("Stop");
       const commands = getListOf(getListItem("Stop"));
