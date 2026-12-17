@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // oldRootOf returns the keys of a root that Cesium at core/v0.62.0 wrote, from
@@ -427,6 +428,48 @@ var _ = Describe("Conversion on the pointer log", func() {
 		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
 		closeDB()
 		Expect(xfs.ReadFile(disk, "7/1.domain")).To(Equal([]byte{1, 2, 3, 4}))
+	})
+
+	It("Should keep a channel directory that the conversion skipped as skipped, and "+
+		"report it, at each open", func(ctx SpecContext) {
+		root := oldRootOf("two-writers")
+		disk := xfs.NewMem()
+		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		// A crash can leave an empty meta.json beside the old data files.
+		sub := MustSucceed(disk.Sub("7"))
+		f := MustSucceed(sub.Open("meta.json", os.O_CREATE|os.O_RDWR))
+		Expect(f.Close()).To(Succeed())
+		f = MustSucceed(sub.Open("1.domain", os.O_CREATE|os.O_RDWR))
+		MustSucceed(f.Write([]byte{1, 2, 3, 4}))
+		Expect(f.Close()).To(Succeed())
+		expectSkippedDir := func() {
+			GinkgoHelper()
+			errs := make(chan error, 4)
+			db, closeDB := openConverted(
+				ctx,
+				disk,
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			)
+			Expect(errs).To(Receive(SatisfyAll(
+				beMarked(cesium.ErrMetaInvalid),
+				MatchError(ContainSubstring("old layout")),
+			)))
+			Expect(db.RetrieveChannel(ctx, 7)).Error().To(beSkipped())
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      7,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("Open skipped a directory with its key")),
+			))
+			closeDB()
+			Expect(errs).ToNot(Receive())
+		}
+		expectSkippedDir()
+		expectSkippedDir()
+		Expect(xfs.ReadFile(disk, "7/1.domain")).To(Equal([]byte{1, 2, 3, 4}))
+		Expect(xfs.ReadFile(disk, "7/meta.json")).To(BeEmpty())
 	})
 
 	It("Should convert again at the open after one that could not write the first head",

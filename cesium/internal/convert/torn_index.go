@@ -36,7 +36,7 @@ func (h *handle) settle(c *clock) error {
 	)
 	for k, p := range c.ptrs {
 		x := stretch{pointer: p, first: c.first[k], last: c.last[k]}
-		if p.start > 0 && p.start == x.first && p.end == x.last+1 {
+		if c.count(k) > 0 && p.start > 0 && p.start == x.first && p.end == x.last+1 {
 			// The stamps at its place prove its time range.
 			x.tear = 0
 		}

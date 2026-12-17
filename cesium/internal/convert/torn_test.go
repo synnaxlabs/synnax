@@ -43,6 +43,8 @@ type tornRoot struct {
 	indexRolls, dataRolls []int
 	// text is true for string samples.
 	text bool
+	// unsteady names the old file whose reads never agree, or is empty for none.
+	unsteady string
 }
 
 // every returns the stamps from first to last, 10 ns apart.
@@ -190,9 +192,13 @@ func (r tornRoot) convertLogs() ([]int, *observer.ObservedLogs) {
 	root.channel(data(dt))
 	doffs := r.write(root, 2, r.values, r.dataRolls, r.text, r.data)
 	ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+	var readFS xfs.FS = fs
+	if r.unsteady != "" {
+		readFS = unsteadyFS{FS: fs, name: r.unsteady}
+	}
 	s := MustSucceed(convert.Read(convert.Config{
 		Instrumentation: ins,
-		FS:              fs,
+		FS:              readFS,
 		Codec:           codec,
 		Pointers:        pointers,
 	})).Snapshot
@@ -476,12 +482,6 @@ var _ = Describe("Torn records", func() {
 			stamps: every(10, 120),
 			values: append(every(10, 30), every(70, 90)...),
 		}, upTo(0, 6)),
-		Entry("fewer samples than stamps, and a record after it", 0, tornRoot{
-			index:  whole,
-			data:   []record{{10, 31, 1, 2}, {31, 81, 3, 5}},
-			stamps: every(10, 80),
-			values: every(10, 80),
-		}, upTo(3, 8)),
 		Entry("fewer samples than stamps in the last record", 1, tornRoot{
 			index:  whole,
 			data:   []record{{10, 31, 0, 3}, {31, 81, 3, 2}},
@@ -1449,5 +1449,100 @@ var _ = Describe("Torn records", func() {
 			},
 			[]int{3},
 		),
+	)
+	DescribeTable(
+		"Should take no sample from an old data file with no two agreeing reads in "+
+			"three, by a data record torn in its size",
+		func(text bool, tear, kept int) {
+			r, n := tornRoot{
+				index:     whole,
+				data:      []record{{10, 41, 0, 4}, {41, 81, 4, 4}},
+				stamps:    every(10, 80),
+				values:    every(10, 80),
+				dataRolls: []int{4},
+				text:      text,
+				unsteady:  "2/2.domain",
+			}.torn(2, 1, tear)
+			Expect(r.convert()).To(Equal(upTo(0, n+kept)))
+		},
+		// The conversion reads no byte of a fixed-type data file, so none is unread.
+		Entry("fixed, torn after 22 bytes", false, 22, 8),
+		Entry("fixed, torn after 24 bytes", false, 24, 8),
+		Entry("text, torn after 22 bytes", true, 22, 4),
+		Entry("text, torn after 24 bytes", true, 24, 4),
+	)
+	DescribeTable(
+		"Should keep the samples of a torn index record that holds stamps beside a "+
+			"torn one that holds none",
+		func(tear int) {
+			// The record with stamps ends past its last stamp, so they do not prove its
+			// range. The record with no stamps points past the end of its file. It lies
+			// 20 records after the other, so the next sector edge cuts it 8 bytes
+			// sooner.
+			index := []record{{10, 85, 0, 8}}
+			for i := range 19 {
+				t := telem.TimeStamp(90 + 10*i)
+				index = append(index, record{t - 9, t + 1, 8 + i, 1})
+			}
+			index = append(index, record{10, 81, 27, 2})
+			r, n := tornRoot{
+				index:  index,
+				data:   []record{{10, 81, 0, 8}, {81, 271, 8, 19}},
+				stamps: every(10, 270),
+				values: every(10, 270),
+			}.torn(1, 0, tear)
+			Expect(r.convert()).To(Equal(upTo(0, n+27)))
+		},
+		Entry("torn after 10 and 2 bytes", 10),
+		Entry("torn after 16 and 8 bytes", 16),
+		Entry("torn after 18 and 10 bytes", 18),
+		Entry("torn after 24 and 16 bytes", 24),
+	)
+	DescribeTable(
+		"Should keep a data record with one stamp more than samples that a sector "+
+			"edge splits between its times and its size only when it has a count",
+		func(text bool, kept []int) {
+			r := tornRoot{
+				index:  whole,
+				data:   []record{{10, 31, 1, 2}, {31, 81, 3, 5}},
+				stamps: every(10, 80),
+				values: every(10, 80),
+				text:   text,
+			}
+			for _, tear := range between {
+				moved, n := r.torn(2, 0, tear)
+				want := upTo(0, n)
+				for _, i := range kept {
+					want = append(want, i+n)
+				}
+				Expect(moved.convert()).To(Equal(want), "tear %d", tear)
+			}
+		},
+		// The count proves that an old delete stored the start one stamp early.
+		Entry("a fixed type starts one stamp later", false, upTo(1, 8)),
+		// A text record has no count without a walk of every sample.
+		Entry("a text record goes", true, upTo(3, 8)),
+	)
+
+	DescribeTable(
+		"Should start a fixed-type data record that an old delete stored one stamp "+
+			"early one stamp later, when a sector edge cuts it between its times and "+
+			"its size",
+		func(tear int) {
+			r, n := tornRoot{
+				index:  whole,
+				data:   []record{{10, 11, 0, 1}, {20, 51, 2, 3}},
+				stamps: every(10, 80),
+				values: every(10, 80),
+			}.torn(2, 1, tear)
+			want := upTo(0, n+1)
+			Expect(r.convert()).To(Equal(append(want, upTo(n+2, n+5)...)))
+		},
+		Entry("torn after 10 bytes", 10),
+		Entry("torn after 12 bytes", 12),
+		Entry("torn after 14 bytes", 14),
+		Entry("torn after 16 bytes", 16),
+		Entry("torn after 18 bytes", 18),
+		Entry("torn after 20 bytes", 20),
 	)
 })

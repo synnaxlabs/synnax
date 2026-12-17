@@ -42,7 +42,8 @@ import (
 //     or else from its end (splitter.repairWhole).
 //  3. A torn one keeps only what no whole one holds, counted from the side that one
 //     write gave. One cut between its start and its size has no such side, so it needs
-//     as many samples as stamps and no sign of two records (splitter.repairTorn).
+//     as many samples as stamps, or a bound that an old delete stored one sample off,
+//     and no sign of two records (splitter.repairTorn).
 
 // sectorSize is the least that a disk writes whole. The old layout rewrites an
 // index.domain in place and never syncs it, so after a power loss each sector of the
@@ -140,25 +141,33 @@ func (s *splitter) repair(d pointer) (p pointer, ok bool, err error) {
 // a proof, by a stamp or by a pointer that is not stale, and a hole always stops d.
 func (s *splitter) repairWhole(d pointer) (_ pointer, ok bool, err error) {
 	from, err := s.start(d.start)
-	if err != nil || from.k == len(s.c.ptrs) {
-		return d, true, err
+	if err != nil {
+		return pointer{}, false, err
+	}
+	if from.k == len(s.c.ptrs) {
+		return d, true, nil
 	}
 	covered := from.first == d.start || s.c.covered(d.start, from)
 	stop, holed := s.c.hole(from.k, d.end)
 	stale := s.c.staleIn(d.timeRange())
 	if covered && !holed && !stale {
-		d, err = s.shifted(d, from)
-		return d, true, err
+		if d, err = s.shifted(d, from); err != nil {
+			return pointer{}, false, err
+		}
+		return d, true, nil
 	}
 	lead, ok, err := s.lead(d, from)
-	if err != nil || !ok {
+	if err != nil {
+		return pointer{}, false, err
+	}
+	if !ok {
 		// split drops a pointer that nothing places.
-		return d, true, err
+		return d, true, nil
 	}
 	from.pos, from.lost = from.pos-lead, 0
 	_, how, err := s.compare(d, from)
 	if err != nil {
-		return d, false, err
+		return pointer{}, false, err
 	}
 	_, gap := s.c.gap(d.timeRange())
 	counted := !gap && how == equal
@@ -175,8 +184,11 @@ func (s *splitter) repairWhole(d pointer) (_ pointer, ok bool, err error) {
 		d.end, d.cut = min(d.end, s.c.ptrs[stop].end), true
 		return d, true, nil
 	}
-	if ok, err = s.endsAt(d.end); err != nil || !ok {
-		return d, false, err
+	if ok, err = s.endsAt(d.end); err != nil {
+		return pointer{}, false, err
+	}
+	if !ok {
+		return d, false, nil
 	}
 	return s.after(d, d.start, d.offset)
 }
@@ -191,6 +203,18 @@ func (s *splitter) repairWhole(d pointer) (_ pointer, ok bool, err error) {
 // count to trust. A d of a variable type stays as stored, since its count takes a walk
 // of every sample.
 func (s *splitter) shifted(d pointer, from spot) (pointer, error) {
+	p, err := s.shiftedBound(d, from)
+	if err != nil {
+		return pointer{}, err
+	}
+	if p.start != d.start || p.end != d.end {
+		s.h.tornWarn(s.key, moved, p)
+	}
+	return p, nil
+}
+
+// shiftedBound is shifted with no log line.
+func (s *splitter) shiftedBound(d pointer, from spot) (pointer, error) {
 	if s.density == 0 || d.cut || from.lost > 0 || !s.writeStart(d.start, from) {
 		return d, nil
 	}
@@ -215,7 +239,6 @@ func (s *splitter) shifted(d pointer, from spot) (pointer, error) {
 	if err != nil || !ok {
 		return d, err
 	}
-	s.h.tornWarn(s.key, moved, p)
 	return p, nil
 }
 
@@ -312,7 +335,8 @@ func (s *splitter) stampAfter(from spot, i uint32) (telem.TimeStamp, error) {
 // repairTorn returns d, a torn record, placed by the fields that come from one write.
 // It keeps no time and no byte that a whole record holds, and an overlap with one stops
 // its count. One cut between its start and its size has no fields that join its times
-// to its samples. It stays with as many samples as stamps, unless joinsTwo finds two
+// to its samples. It stays with as many samples as stamps, or with a bound that an old
+// delete stored one sample off put right (shiftedTorn), unless joinsTwo finds two
 // records in it. With another count it stays only as the last record, which a writer
 // was making longer, and counts from its start.
 func (s *splitter) repairTorn(d pointer) (_ pointer, ok bool, err error) {
@@ -337,6 +361,15 @@ func (s *splitter) repairTorn(d pointer) (_ pointer, ok bool, err error) {
 			return d, true, nil
 		}
 	}
+	if !d.startTorn() && !d.sizeTorn() {
+		p, moved, err := s.shiftedTorn(d)
+		if err != nil {
+			return pointer{}, false, err
+		}
+		if moved {
+			return p, true, nil
+		}
+	}
 	switch {
 	case d.startTorn():
 		return s.tornStart(d)
@@ -357,6 +390,42 @@ func (s *splitter) repairTorn(d pointer) (_ pointer, ok bool, err error) {
 	return s.ahead(d, d.offset+d.size)
 }
 
+// shiftedTorn returns d, a torn record cut between its times and its size, with a bound
+// that an old delete stored one sample off put right, as shifted does for a whole
+// record. ok is false unless d has a covered start, no hole and no stale pointer in
+// its range, and the moved record then matches with no gap in its range and no sign of
+// two records.
+func (s *splitter) shiftedTorn(d pointer) (_ pointer, ok bool, err error) {
+	from, err := s.start(d.start)
+	if err != nil {
+		return pointer{}, false, err
+	}
+	if from.k == len(s.c.ptrs) || s.c.staleIn(d.timeRange()) ||
+		from.first != d.start && !s.c.covered(d.start, from) {
+		return pointer{}, false, nil
+	}
+	if _, holed := s.c.hole(from.k, d.end); holed {
+		return pointer{}, false, nil
+	}
+	p, err := s.shiftedBound(d, from)
+	if err != nil || p.start == d.start && p.end == d.end {
+		return pointer{}, false, err
+	}
+	at, n, ok, err := s.matches(p)
+	if err != nil || !ok {
+		return pointer{}, false, err
+	}
+	if _, gap := s.c.gap(p.timeRange()); gap {
+		return pointer{}, false, nil
+	}
+	joins, err := s.joinsTwo(p, at, n)
+	if err != nil || joins {
+		return pointer{}, false, err
+	}
+	s.h.tornWarn(s.key, moved, p)
+	return p, true, nil
+}
+
 // matches reports whether d shares no time and no byte with a whole record, and holds
 // as many samples as its range has stamps. from is where d starts in the index, and n
 // is its number of samples.
@@ -371,7 +440,10 @@ func (s *splitter) matches(d pointer) (from spot, n uint32, ok bool, err error) 
 		return spot{}, 0, false, err
 	}
 	n, how, err := s.compare(d, from)
-	return from, n, how == equal, err
+	if err != nil {
+		return spot{}, 0, false, err
+	}
+	return from, n, how == equal, nil
 }
 
 // room returns the time and the offset up to which no whole record holds the time of d
