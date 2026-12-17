@@ -10,9 +10,8 @@
 package state
 
 import (
-	"slices"
-
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -57,6 +56,9 @@ func (c *core) replace(r *log.Replace) error {
 		}
 	}
 	sealed := ownedPointers(ptrs).clip()
+	if err := checkOffsets(r.New, sealed, r.Length); err != nil {
+		return errors.Wrapf(err, "replace of segment %d", r.Old)
+	}
 	sp := spanOf(sealed)
 	s.dur.sealed, s.dur.length, s.dur.tailCRC = true, r.Length, r.TailCRC
 	s.dur.pointers, s.dur.span = sealed, sp
@@ -72,8 +74,7 @@ func (c *core) replace(r *log.Replace) error {
 
 // checkReplace returns an error that wraps ErrRefused when r breaks a rule: its old
 // segment is sealed, its new segment is a new one of the same key, clock, and type, and
-// its pointers copy those of the old segment in stream order within the length of the
-// new one.
+// its pointers copy those of the old segment.
 func (c *core) checkReplace(r *log.Replace) error {
 	old, s := c.segments[r.Old], c.segments[r.New]
 	switch {
@@ -97,20 +98,6 @@ func (c *core) checkReplace(r *log.Replace) error {
 			"replace of segment %d, whose pointers differ from the copy",
 			r.Old,
 		)
-	case !rising(r.Pointers):
-		return refuse(
-			"replace of segment %d by %d, whose pointers overlap or fall out of "+
-				"stream order",
-			r.Old,
-			r.New,
-		)
-	case !within(r.Pointers, r.Length):
-		return refuse(
-			"replace of segment %d by %d, whose pointers end past its length %d",
-			r.Old,
-			r.New,
-			r.Length,
-		)
 	}
 	return nil
 }
@@ -131,22 +118,3 @@ func copied(ptrs Pointers, dst []log.Pointer) bool {
 	}
 	return true
 }
-
-// rising reports whether ptrs rise in stream order with no overlap.
-func rising(ptrs []log.Pointer) bool {
-	for i := 1; i < len(ptrs); i++ {
-		if uint64(ptrs[i].Offset) < end(ptrs[i-1]) {
-			return false
-		}
-	}
-	return true
-}
-
-// within reports whether each pointer of ptrs ends at or before length.
-func within(ptrs []log.Pointer, length uint32) bool {
-	return !slices.ContainsFunc(ptrs, func(p log.Pointer) bool {
-		return end(p) > uint64(length)
-	})
-}
-
-func end(p log.Pointer) uint64 { return uint64(p.Offset) + uint64(p.Length) }
