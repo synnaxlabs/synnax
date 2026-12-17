@@ -1605,6 +1605,27 @@ describe("Dialog", () => {
       expect(lines).toEqual([1]);
     });
 
+    it("should keep a width that a component rule gives it", async () => {
+      // One class in the layer of Lyra's components, the lowest place a caller's rule
+      // can be.
+      const sized = document.createElement("style");
+      sized.textContent = "@layer lyra.components { .sized { width: 200px; } }";
+      document.head.appendChild(sized);
+      onTestFinished(() => sized.remove());
+      await renderThemed(
+        <Dialog.Frame>
+          <Dialog.Trigger>Menu</Dialog.Trigger>
+          <Dialog.Dialog className="sized">
+            <p>{LONG_TEXT}</p>
+          </Dialog.Dialog>
+        </Dialog.Frame>,
+      );
+      await userEvent.click(button("Menu"));
+      const dialog = page.getByRole("dialog").element();
+      await placed(dialog);
+      expect(dialog.getBoundingClientRect().width).toBe(200);
+    });
+
     it("should open on its first side again after it closes", async () => {
       await renderThemed(<Stretching />);
       await userEvent.click(button("Menu"));
