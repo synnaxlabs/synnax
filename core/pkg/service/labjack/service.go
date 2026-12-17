@@ -152,7 +152,19 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				_ string,
 				_, c *ReadConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
-				return nil, validateRanges(ctx, snap, s.Devices, *c)
+				model, _, err := modelOf(ctx, snap, s.Devices, *c)
+				if err != nil {
+					return nil, err
+				}
+				v := validate.New()
+				config.ValidateReadSize(
+					v,
+					c.SampleRate,
+					c.StreamRate,
+					readRegisters(*c, model),
+				)
+				v.Exec(func() error { return validateRanges(model, *c) })
+				return nil, v.Error()
 			},
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 				v4.ReconcileReadChannels(c.Channels)

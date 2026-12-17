@@ -25,33 +25,121 @@
 extern "C" {
 #endif
 
-/// @brief writer persistence/streaming mode. Values match the WriterMode enum used
-/// by the other clients; DEFAULT (0) resolves to persist+stream.
+/// @brief whether a writer persists its data, streams it, or both. The values match
+/// the WriterMode enum of the other clients.
 typedef enum {
-    SYNNAX_WRITER_MODE_DEFAULT = 0, // (persist + stream)
+    /// @brief persist and stream.
+    SYNNAX_WRITER_MODE_DEFAULT = 0,
     SYNNAX_WRITER_MODE_PERSIST_STREAM = 1,
     SYNNAX_WRITER_MODE_PERSIST = 2,
     SYNNAX_WRITER_MODE_STREAM = 3,
 } SynnaxWriterMode;
 
-/// @brief opens a writer over the given channel keys; param order mirrors TS/Python
-/// open_writer. authorities is NULL for absolute on all, length 1 to broadcast, or
-/// length channel_count for per-channel; auto_index_persist_interval ns falls back to
-/// 1s when <= 0. On success writes the handle to *out_writer and returns 0.
-SYNNAX_EXPORT int32_t synnax_writer_open(
-    SynnaxClient *client,
-    int64_t start,
+/// @brief allocates options for synnax_writer_open with every option at its default:
+/// no channels, no start, absolute authority on every channel, an empty subject name,
+/// SYNNAX_WRITER_MODE_DEFAULT, auto commit on, and an auto index persist interval of
+/// 1 s.
+/// @returns the options, or NULL when the allocation fails. Free them with
+/// synnax_writer_options_free.
+SYNNAX_EXPORT SynnaxWriterOptions *synnax_writer_options_new(void);
+
+/// @brief frees writer options. Safe on NULL.
+SYNNAX_EXPORT void synnax_writer_options_free(SynnaxWriterOptions *options);
+
+/// @brief sets the keys of the channels to write to. The setter copies channels. NULL
+/// with a nonzero count is a validation error.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_channels(
+    SynnaxWriterOptions *options,
     const uint32_t *channels,
     size_t channel_count,
+    SynnaxError *err
+);
+
+/// @brief sets the timestamp, in nanoseconds since the Unix epoch, where the time range
+/// that the writer claims begins. 0 claims no time until the first write.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_start(
+    SynnaxWriterOptions *options,
+    int64_t start,
+    SynnaxError *err
+);
+
+/// @brief sets the control authority of each channel. A count of 0 gives absolute
+/// authority on every channel, a count of 1 sets one authority for every channel, and
+/// otherwise the count must equal the channel count. The setter copies authorities.
+/// NULL with a nonzero count is a validation error.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_authorities(
+    SynnaxWriterOptions *options,
     const uint8_t *authorities,
     size_t authority_count,
+    SynnaxError *err
+);
+
+/// @brief sets the name that identifies the writer in control transfers. NULL clears
+/// it. The setter copies subject_name.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_subject_name(
+    SynnaxWriterOptions *options,
     const char *subject_name,
+    SynnaxError *err
+);
+
+/// @brief sets the control group of the writer, 0 by default.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_subject_group(
+    SynnaxWriterOptions *options,
     uint32_t subject_group,
+    SynnaxError *err
+);
+
+/// @brief sets the mode of the writer to a SynnaxWriterMode. A value outside
+/// SynnaxWriterMode is a validation error.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_mode(
+    SynnaxWriterOptions *options,
     int32_t mode,
+    SynnaxError *err
+);
+
+/// @brief sets whether the open fails when another writer controls one of the channels:
+/// 0 opens and drops the writes to those channels, and any other value fails the open.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_err_on_unauthorized(
+    SynnaxWriterOptions *options,
     int32_t err_on_unauthorized,
-    int32_t enable_auto_commit,
+    SynnaxError *err
+);
+
+/// @brief sets whether the writer commits each write, on by default: 0 waits for
+/// synnax_writer_commit, and any other value commits each write.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_commit(
+    SynnaxWriterOptions *options,
+    int32_t auto_commit,
+    SynnaxError *err
+);
+
+/// @brief sets the interval, in nanoseconds, at which an auto commit writer makes its
+/// commits durable, 1 s by default. -1 makes every auto commit durable.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index_persist_interval(
+    SynnaxWriterOptions *options,
     int64_t auto_index_persist_interval,
+    SynnaxError *err
+);
+
+/// @brief sets whether the Core makes the timestamps of an index channel that a write
+/// leaves out: 0 needs every index in each write, and any other value lets the Core
+/// make them.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index(
+    SynnaxWriterOptions *options,
     int32_t auto_index,
+    SynnaxError *err
+);
+
+/// @brief opens a writer. The caller keeps options and may free them after the call.
+/// Each open gives the writer a new subject key.
+/// @param client the client to write through. NULL is a validation error.
+/// @param options the options of the writer. NULL is a validation error.
+/// @param out_writer receives the writer on success. Free it with synnax_writer_close.
+/// @param err receives the error on failure. May be NULL.
+/// @returns SYNNAX_CODE_OK on success, or the code of the error.
+SYNNAX_EXPORT int32_t synnax_writer_open(
+    const SynnaxClient *client,
+    const SynnaxWriterOptions *options,
     SynnaxWriter **out_writer,
     SynnaxError *err
 );
@@ -90,7 +178,7 @@ SYNNAX_EXPORT int32_t synnax_writer_write_strings(
 );
 
 /// @brief commits pending writes, writing the committed end timestamp (ns) to
-/// out_end_ts when non-NULL. Unnecessary under enable_auto_commit.
+/// out_end_ts when non-NULL. Unnecessary when auto commit is on.
 SYNNAX_EXPORT int32_t
 synnax_writer_commit(SynnaxWriter *writer, int64_t *out_end_ts, SynnaxError *err);
 

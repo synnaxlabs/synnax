@@ -163,6 +163,11 @@ const activationZSchema = z.object({
    * continuous when every output does (`->`).
    */
   kind: edgeKindZ,
+  /** path contains the key of each member down to the one that starts. */
+  path: z
+    .string()
+    .array()
+    .default(() => []),
 });
 type ActivationZSchema = typeof activationZSchema;
 export interface ActivationZ extends ActivationZSchema {}
@@ -253,6 +258,7 @@ export type Scope = {
   steps: Members;
   transitions: Transition[];
   label: string;
+  start: string[];
 };
 export const scopeZ: z.ZodType<Scope> = z.object({
   /** key is the scope identifier. */
@@ -290,6 +296,11 @@ export const scopeZ: z.ZodType<Scope> = z.object({
    * shown.
    */
   label: z.string(),
+  /** start contains the key of each member down to the one the scope starts at. */
+  start: z
+    .string()
+    .array()
+    .default(() => []),
 });
 const irZSchema = z.object({
   /** functions contains function template definitions. */
