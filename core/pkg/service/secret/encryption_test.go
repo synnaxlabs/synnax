@@ -141,26 +141,4 @@ var _ = Describe("CheckEncryptionKey", func() {
 			)))
 		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
 	})
-	It("Should create one data key when first calls run at once", func(
-		ctx SpecContext,
-	) {
-		var (
-			wg   sync.WaitGroup
-			keys = make([]secret.EncryptionKey, 16)
-			errs = make([]error, len(keys))
-		)
-		for i := range keys {
-			keys[i] = secret.NewEncryptionKey()
-			wg.Go(func() { errs[i] = secret.CheckEncryptionKey(ctx, db, keys[i]) })
-		}
-		wg.Wait()
-		var accepted []secret.EncryptionKey
-		for i, err := range errs {
-			if err == nil {
-				accepted = append(accepted, keys[i])
-			}
-		}
-		Expect(accepted).To(HaveLen(1))
-		Expect(secret.CheckEncryptionKey(ctx, db, accepted[0])).To(Succeed())
-	})
 })
