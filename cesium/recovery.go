@@ -164,7 +164,53 @@ func (r *recovery) unused(incomplete []uint64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return r.zeros(b, 1, 0)
+	unused, err := r.zeros(b, 1, 0)
+	if err != nil || !unused {
+		return false, err
+	}
+	name, err := r.stored()
+	if err != nil {
+		return false, err
+	}
+	if name != "" {
+		return false, errors.Wrapf(
+			place.ErrCorrupt,
+			"the root holds %s, and the heads and logs of its database are lost",
+			name,
+		)
+	}
+	return true, nil
+}
+
+// stored returns the name of a file that only a running database makes, or no name when
+// the root holds none: a part, or a segment or check file of a channel directory.
+func (r *recovery) stored() (string, error) {
+	infos, err := r.fs.List("")
+	if err != nil {
+		return "", err
+	}
+	for _, info := range infos {
+		name := info.Name()
+		if !info.IsDir() {
+			if _, ok := generationOf(name, ".part"); ok {
+				return name, nil
+			}
+			continue
+		}
+		if _, err = dirNameToKey(name); err != nil {
+			continue
+		}
+		files, err := r.fs.List(name)
+		if err != nil {
+			return "", err
+		}
+		for _, file := range files {
+			if segmentFile(file.Name()) {
+				return name + "/" + file.Name(), nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // zeros reports whether b, the bytes of the log of generation, holds only zeros from

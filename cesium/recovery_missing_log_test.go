@@ -16,6 +16,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -224,6 +225,56 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			}.Encode(0))
 		}),
 	)
+
+	DescribeTable(
+		"Should refuse each open of a root that holds data and no head or log, "+
+			"and change no file",
+		func(ctx SpecContext, name string, also func()) {
+			commitTo(ctx, 2)
+			for _, info := range MustSucceed(fs.List("")) {
+				if ext := path.Ext(info.Name()); ext == ".head" || ext == ".log" {
+					remove(info.Name())
+				}
+			}
+			also()
+			before := files()
+			Expect(before).To(HaveKey(MatchRegexp(name)))
+			for range 2 {
+				Expect(open(ctx)).Error().To(And(
+					MatchError(place.ErrCorrupt),
+					MatchError(MatchRegexp(
+						"the root holds "+name+", and the heads and logs of its "+
+							"database are lost",
+					)),
+				))
+				Expect(files()).To(Equal(before))
+			}
+		},
+		Entry("when a segment is left", `\d+/[0-9a-f]{16}\.seg`, func() {}),
+		Entry("when a segment is left beside a create that a crash cut short",
+			`\d+/[0-9a-f]{16}\.seg`,
+			func() {
+				Expect(xfs.WriteFile(fs, log.Name(1), make([]byte, log.BlockSize))).
+					To(Succeed())
+				Expect(xfs.WriteFile(fs, checkpoint.Name(1), nil)).To(Succeed())
+			},
+		),
+		Entry("when only a part is left", `[0-9a-f]{16}\.part`, func() {
+			dir := strconv.FormatUint(uint64(key), 10)
+			for _, info := range MustSucceed(fs.List(dir)) {
+				remove(path.Join(dir, info.Name()))
+			}
+			Expect(xfs.WriteFile(fs, "0000000000000001.part", []byte{1})).
+				To(Succeed())
+		}),
+	)
+
+	It("Should open a new database in a root whose channel directory holds no file",
+		func(ctx SpecContext) {
+			Expect(MustSucceed(fs.Sub("1")).Exists("")).To(BeTrue())
+			session(ctx, func(*cesium.DB) {})
+			Expect(fs.Exists(checkpoint.Name(1))).To(BeTrue())
+		})
 
 	DescribeTable(
 		"Should refuse each open of a root that lost its heads or log 1, and "+
