@@ -1462,8 +1462,8 @@ var _ = Describe("Layer", func() {
 			})).Error().To(MatchError(ContainSubstring(
 				"the secrets key does not match the key that encrypted",
 			)))
-			_, _, err := node.DB.Get([]byte("sy_password_data_key"))
-			Expect(err).To(MatchError(query.ErrNotFound))
+			Expect(node.DB.Get([]byte("sy_password_data_key"))).
+				Error().To(MatchError(query.ErrNotFound))
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			session, _ := MustSucceed2(layer.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
