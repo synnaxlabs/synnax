@@ -385,6 +385,36 @@ TEST(Receiver, KeepsGroupsAlignedWithTheirIndexes) {
     ASSERT_EQ(fr.series->at(3).values<double>(), (std::vector{9.0}));
 }
 
+/// @brief it should name the index channel whose device time is stalled, and follow the
+/// device time again after a reset.
+TEST(Receiver, ForgetsStalledDeviceTimeOnReset) {
+    Config cfg(synnax::icd::JSONPayload{}, synnax::icd::DelimitedFraming{});
+    synnax::icd::FloatJSONField v;
+    v.name = "v";
+    v.pointer = "/v";
+    cfg.bind<synnax::icd::JSONPayload>(v, 2);
+    synnax::icd::TimestampJSONField time;
+    time.name = "t";
+    time.pointer = "/t";
+    time.time_format = "unix_sec";
+    cfg.bind<synnax::icd::JSONPayload>(time, 1);
+    cfg.channels[1] = channel(1, x::telem::TIMESTAMP_T, 1);
+    cfg.channels[1].name = "device_time";
+    cfg.read.index = cfg.read.bindings.back().field;
+    auto r = create(cfg);
+    Memory t;
+    t.push("{\"t\":100,\"v\":1}\n{\"t\":50,\"v\":2}\n");
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(r.stalled(), std::vector<std::string>{"device_time"});
+    r.reset();
+    ASSERT_TRUE(r.stalled().empty());
+    t.push("{\"t\":50,\"v\":2}\n");
+    x::telem::Frame after;
+    ASSERT_NIL(r.read(t, after).error);
+    ASSERT_EQ(after.at<std::int64_t>(1, 0), (50 * x::telem::SECOND).nanoseconds());
+}
+
 /// @brief it should leave the frames past BATCH for the next read, which reads them
 /// without waiting for the transport.
 TEST(Receiver, LeavesFramesPastBatchForNextRead) {

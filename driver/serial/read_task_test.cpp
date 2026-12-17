@@ -66,10 +66,14 @@ protected:
         std::optional<synnax::bus::Poll> poll = std::nullopt,
         const std::string &start = ""
     ) {
-        const bus::testutil::Lines lines;
-        auto entry = lines.entry;
-        entry.start_request.assign(start.begin(), start.end());
-        entry.poll = std::move(poll);
+        bus::testutil::Lines lines;
+        lines.entry.start_request.assign(start.begin(), start.end());
+        lines.entry.poll = std::move(poll);
+        this->create(props, lines);
+    }
+
+    /// @brief creates the task that reads lines on the port of props.
+    void create(const Settings &props, const bus::testutil::Lines &lines) {
         this->device = Device{.key = "device", .name = "device", .props = props};
         this->task = bus::testutil::read_task(
             this->ctx,
@@ -77,7 +81,7 @@ protected:
             [ports = this->ports, dev = this->device] { return ports->acquire(dev); },
             this->claims,
             "device",
-            entry,
+            lines.entry,
             lines.ic,
             false,
             this->writes
@@ -172,6 +176,38 @@ TEST_F(SerialReadTask, SendsStartRequestAgainWhenTaskRestarts) {
     this->task->stop("stop", true);
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EQ(this->peer_read(2), "S\n");
+}
+
+/// @brief it should show a warning while the time in the lines is behind the last
+/// stamp, and follow that time after the task restarts.
+TEST_F(SerialReadTask, WarnsWhileDeviceTimeIsBehind) {
+    synnax::icd::TimestampJSONField t;
+    t.key = x::uuid::create();
+    t.name = "t";
+    t.pointer = "/t";
+    t.time_format = "unix_sec";
+    synnax::icd::FloatJSONField v;
+    v.key = x::uuid::create();
+    v.name = "v";
+    v.pointer = "/v";
+    bus::testutil::Lines lines;
+    lines.ic.messages[0].payload = synnax::icd::JSONPayload{.fields = {t, v}};
+    auto &read = lines.entry.messages[0];
+    read.index = t.key;
+    read.bindings = {{.field = t.key, .channel = 1}, {.field = v.key, .channel = 2}};
+    this->create(this->props(), lines);
+    ASSERT_TRUE(this->task->start("start", this->cancel));
+    this->peer_write("{\"t\":100,\"v\":1}\n{\"t\":50,\"v\":2}\n");
+    ASSERT_EVENTUALLY_EQ(this->last_status().message, "Device time not advancing");
+    this->task->stop("stop", true);
+    const auto before = this->writes->writes->size();
+    ASSERT_TRUE(this->task->start("start", this->cancel));
+    this->peer_write("{\"t\":50,\"v\":2}\n");
+    ASSERT_EVENTUALLY_GE(this->writes->writes->size(), before + 1);
+    ASSERT_EQ(
+        this->writes->writes->at(before).at<std::int64_t>(1, 0),
+        (50 * x::telem::SECOND).nanoseconds()
+    );
 }
 
 /// @brief it should warn when the port fails while the task reads, and read again once

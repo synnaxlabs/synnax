@@ -1807,6 +1807,69 @@ TEST(HTTPReadTask, KeepsRunningWhenResponseTimeRepeats) {
             << status.message << ": " << status.description;
 }
 
+/// @brief it should stamp a response whose time goes back after the last one and warn,
+/// write nothing for the same response again, and follow the time of the response after
+/// a start.
+TEST(HTTPReadTask, WarnsWhileResponseTimeGoesBack) {
+    auto time_route = route("/a", R"({"time": 1699996400, "value": 2.5})");
+    time_route.first_bodies = {R"({"time": 1700000000, "value": 1.5})"};
+    testutil::Server server(testutil::ServerConfig{.routes = {time_route}});
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    auto time = field<synnax::icd::TimestampJSONField>("/time");
+    time.time_format = "unix_sec";
+    const auto ep = create_message_endpoint(
+        client,
+        "/a",
+        synnax::icd::JSONPayload{
+            .fields = {time, field<synnax::icd::FloatJSONField>("/value")}
+        },
+        {x::telem::TIMESTAMP_T, x::telem::FLOAT64_T},
+        0
+    );
+    const auto [source, processor] = make_source(
+        client,
+        create_config({ep}),
+        server.base_url()
+    );
+    x::breaker::Breaker breaker(x::breaker::Config{.name = "test"});
+    breaker.start();
+    x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
+    const x::telem::Timestamp now(1'700'000'000 * x::telem::SECOND);
+
+    x::telem::Frame first;
+    auto res = source->read(breaker, first);
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    ASSERT_EQ(first.at<x::telem::Timestamp>(ep.index.key, 0), now);
+
+    x::telem::Frame back;
+    res = source->read(breaker, back);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.warning.message, "Device time not advancing");
+    EXPECT_EQ(
+        res.warning.description,
+        "The time of " + ep.index.name +
+            " stopped or went back. Samples use the clock of the Driver until it moves "
+            "on. Check the clock of the device."
+    );
+    ASSERT_GT(back.at<x::telem::Timestamp>(ep.index.key, 0), now);
+
+    x::telem::Frame same;
+    res = source->read(breaker, same);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.warning.message, "Device time not advancing");
+    EXPECT_TRUE(same.empty());
+
+    ASSERT_NIL(source->start("", breaker));
+    x::telem::Frame restarted;
+    res = source->read(breaker, restarted);
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    ASSERT_EQ(restarted.at<x::telem::Timestamp>(ep.index.key, 0), now - x::telem::HOUR);
+}
+
 /// @brief it should fail to configure a task whose server does not exist.
 TEST(HTTPReadTask, ConfigureRejectsMissingServer) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());

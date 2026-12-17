@@ -8,8 +8,11 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -538,6 +541,98 @@ TEST_F(TestReadTask, testKeepsRunningWhenNodeTimeRepeats) {
     for (const auto &status: this->ctx->snapshot())
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR)
             << status.message << ": " << status.description;
+}
+
+/// @brief it should stamp each sample of a block after the last one, write nothing for
+/// the same block again, show the stopped time beside another warning, and follow the
+/// times of the node after a start.
+TEST_F(TestReadTask, testStampsBlockWhoseTimesRepeatAndGoBack) {
+    const UA_DateTime base = UA_DateTime_fromUnixTime(1700000000);
+    std::array<UA_DateTime, testutil::DOUBLE_ARRAY_SIZE> times{
+        base,
+        base,
+        base + UA_DATETIME_SEC,
+        base - 3600 * UA_DATETIME_SEC,
+        base - 3600 * UA_DATETIME_SEC,
+    };
+    UA_Variant value;
+    const auto *type = &UA_TYPES[UA_TYPES_DATETIME];
+    UA_Variant_setArray(&value, times.data(), times.size(), type);
+    auto server_cfg = testutil::ServerConfig::create_default();
+    server_cfg.test_nodes
+        .emplace_back(1, "TestTimes", &UA_TYPES[UA_TYPES_DATETIME], value, "Times");
+    testutil::Server timed(server_cfg);
+    ASSERT_TRUE(timed.start_and_wait());
+    const auto stored = ASSERT_NIL_P(
+        testutil::create_server(
+            *this->ctx->client,
+            this->task.rack,
+            {.endpoint = timed.endpoint()}
+        )
+    );
+    const auto other_index = ASSERT_NIL_P(this->ctx->client->channels.create(
+        make_unique_channel_name("other_index"),
+        x::telem::TIMESTAMP_T,
+        0,
+        true
+    ));
+    const auto missing = ASSERT_NIL_P(this->ctx->client->channels.create(
+        make_unique_channel_name("missing"),
+        x::telem::FLOAT64_T,
+        other_index.key,
+        false
+    ));
+    auto cfg = this->create_array_cfg();
+    cfg["device"] = stored.key.to_string();
+    cfg["channels"].push_back(
+        {{"node_id", "NS=1;S=TestTimes"}, {"channel", this->index_channel.key}}
+    );
+    cfg["channels"].push_back(
+        {{"node_id", "NS=1;S=NonExistentNode"}, {"channel", missing.key}}
+    );
+    auto p = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    ArrayReadTaskSource
+        source(this->ctx->client, this->conn_pool, this->reader, std::move(task_cfg));
+    x::breaker::Breaker breaker;
+    constexpr std::int64_t SECOND = 1'000'000'000;
+    constexpr std::int64_t FIRST = 1'700'000'000 * SECOND;
+    const std::vector<std::int64_t> stamps{
+        FIRST,
+        FIRST + 1,
+        FIRST + SECOND,
+        FIRST + SECOND + 1,
+        FIRST + SECOND + 2,
+    };
+    const std::string stopped = " The time of " + this->index_channel.name +
+                                " stopped or went back. Samples use the clock of the "
+                                "Driver until it moves on. Check the clock of the "
+                                "device.";
+    for (int i = 0; i < 2; i++) {
+        ASSERT_NIL(source.start("start_cmd", this->cancel));
+        x::telem::Frame fr;
+        auto res = source.read(breaker, fr);
+        ASSERT_NIL(res.error);
+        EXPECT_EQ(res.warning.message, "Received bad values");
+        EXPECT_TRUE(res.warning.description.ends_with(stopped))
+            << res.warning.description;
+        ASSERT_EQ(fr.size(), 2);
+        for (int j = 0; j < static_cast<int>(stamps.size()); j++) {
+            EXPECT_EQ(
+                fr.at<std::int64_t>(this->index_channel.key, j),
+                stamps[static_cast<std::size_t>(j)]
+            );
+            EXPECT_EQ(fr.at<double>(this->double_channel.key, j), j + 1);
+        }
+        x::telem::Frame same;
+        res = source.read(breaker, same);
+        ASSERT_NIL(res.error);
+        EXPECT_TRUE(res.warning.description.ends_with(stopped))
+            << res.warning.description;
+        EXPECT_TRUE(same.empty());
+        ASSERT_NIL(source.stop());
+    }
 }
 
 /// @brief it should skip every channel on the index of a missing node, and name the

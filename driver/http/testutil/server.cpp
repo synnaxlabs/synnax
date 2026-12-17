@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -96,9 +97,11 @@ struct Server::Impl {
         const Route &route,
         const std::shared_ptr<std::atomic<int>> &counter
     ) {
+        const auto answered = std::make_shared<std::atomic<std::size_t>>(0);
         auto handler = [this,
                         route,
-                        counter](const httplib::Request &req, httplib::Response &res) {
+                        counter,
+                        answered](const httplib::Request &req, httplib::Response &res) {
             log_request(req);
             if (route.delay > x::telem::TimeSpan::ZERO()) {
                 // Wakes on stop so tests never wait out a long route.
@@ -136,7 +139,12 @@ struct Server::Impl {
                 res.set_content(R"({"status":"ok"})", route.content_type);
             } else {
                 res.status = route.status_code;
-                res.set_content(route.response_body, route.content_type);
+                const auto n = answered->fetch_add(1);
+                res.set_content(
+                    n < route.first_bodies.size() ? route.first_bodies[n]
+                                                  : route.response_body,
+                    route.content_type
+                );
             }
         };
 

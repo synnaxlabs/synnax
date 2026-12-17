@@ -30,6 +30,8 @@ struct Route {
     int status_code = 200;
     /// @brief response body content.
     std::string response_body;
+    /// @brief the bodies of the first requests, in order, before response_body.
+    std::vector<std::string> first_bodies;
     /// @brief Content-Type header.
     std::string content_type = "application/json";
     /// @brief delay before responding.

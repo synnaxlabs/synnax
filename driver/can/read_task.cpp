@@ -67,7 +67,6 @@ x::errors::Error Source::start(const std::string &, x::breaker::Breaker &) {
     auto [sub, err] = this->subscribe();
     if (err) return err;
     this->sub = std::move(sub);
-    this->reader.reset();
     return x::errors::NIL;
 }
 
@@ -101,7 +100,6 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
                 .description = parse_err.data(),
             };
     }
-    common::add_stalled_clocks(res.warning, this->reader.stalled());
     return res;
 }
 
