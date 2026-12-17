@@ -322,6 +322,7 @@ describe("Haul.useDropTarget on a button", () => {
     expect(ring(target)).toContain(resolve("var(--haul-over-border-color)"));
     expect(computed(target, "outline-color")).toBe(resolve("var(--pluto-primary-z)"));
     expect(computed(target, "outline-width")).toBe("1px");
+    expect(computed(target, "outline-offset")).toBe("0px");
   });
 
   it("should keep the tint over the fill of a hovered button", async () => {

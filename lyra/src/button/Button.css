@@ -487,10 +487,11 @@
             var(--pluto-drop-region-border-color);
     }
 
-    /* A row keeps its own edge: an outline there reads as the focus ring. */
+    /* A small target under the cursor gets an accent edge on its border, with no gap,
+       so it does not read as the offset focus ring. A wide row needs only the ring. */
     &[data-drag-over]:not(.lyra-list__item) {
         outline: 1px solid var(--pluto-primary-z);
-        outline-offset: var(--pluto-focus-ring-offset);
+        outline-offset: 0;
         z-index: 2;
     }
 
