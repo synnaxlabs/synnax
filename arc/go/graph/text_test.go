@@ -103,6 +103,13 @@ func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, erro
 	return nil, errStorage
 }
 
+// failingNames is a channel resolver whose storage fails at each lookup by name.
+type failingNames struct{ StaticResolver }
+
+func (failingNames) Resolve(context.Context, string) (*symbol.Symbol, error) {
+	return nil, errStorage
+}
+
 func flow(edges []graph.Edge, specs ...nodeSpec) graph.Graph {
 	nodes, inputs := buildNodes(specs...)
 	return graph.Graph{Nodes: nodes, Edges: edges, Inputs: inputs}
@@ -603,12 +610,12 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
-	It(
-		"Should return a lookup error that is not about a missing symbol",
-		func(ctx SpecContext) {
-			root := NewRoot(failingResolver{textChannels})
-			Expect(graph.ToText(ctx, sensorTo("select", "output", nil), root)).
+	DescribeTable("Should return a lookup error that is not about a missing symbol",
+		func(ctx SpecContext, r symbol.Resolver) {
+			Expect(graph.ToText(ctx, sensorTo("select", "output", nil), NewRoot(r))).
 				Error().To(MatchError(errStorage))
 		},
+		Entry("a lookup by key", failingResolver{textChannels}),
+		Entry("a lookup by name", failingNames{textChannels}),
 	)
 })
