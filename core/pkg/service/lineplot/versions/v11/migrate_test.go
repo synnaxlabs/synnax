@@ -117,6 +117,14 @@ var _ = Describe("Migration", func() {
 		}))
 	})
 
+	It("Should reject a plot with a range reference with no variant", func(
+		ctx SpecContext,
+	) {
+		Expect(v11.MigrateLinePlot(ctx, v10.LinePlot{
+			Ranges: []rangerv1.Ref{{}},
+		})).Error().To(MatchError(ContainSubstring("unknown range reference variant")))
+	})
+
 	It("Should reject a range reference with no variant", func(ctx SpecContext) {
 		Expect(rangerv4.MigrateRef(ctx, rangerv1.Ref{})).Error().
 			To(MatchError(ContainSubstring("unknown range reference variant")))
