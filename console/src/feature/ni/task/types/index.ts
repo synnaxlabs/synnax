@@ -115,6 +115,25 @@ export const SCALE_SCHEMAS = {
 export const createScale = (type: ScaleType): Scale =>
   SCALE_SCHEMAS[type].parse({ type });
 
+const validateScales = ({
+  value: channels,
+  issues,
+}: z.core.ParsePayload<Array<AIChannel | AOChannel | CIChannel>>) =>
+  channels.forEach((channel, i) => {
+    if (!("customScale" in channel)) return;
+    const { customScale } = channel;
+    const result = SCALE_SCHEMAS[customScale.type].safeParse(customScale);
+    result.error?.issues.forEach(({ message, path }) =>
+      issues.push({
+        code: "custom",
+        message,
+        continue: true,
+        path: [i, "customScale", ...path],
+        input: channels,
+      }),
+    );
+  });
+
 export type AIChannel = ni.AIChannel;
 export type AIChannelType = ni.device.AIChannelType;
 export const AI_CHANNEL_SCHEMAS = ni.AI_CHANNEL_SCHEMAS;
@@ -369,6 +388,7 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.aiChannelZ)
+      .check(validateScales)
       .check(Task.validateReadChannels)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
@@ -392,6 +412,7 @@ export const deployCounterReadConfigZ = ni.counterReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.ciChannelZ)
+      .check(validateScales)
       .check(Task.validateReadChannels)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
@@ -424,6 +445,7 @@ export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
   stateRate: deployStateRateZ,
   channels: z
     .array(aoChannelZ)
+    .check(validateScales)
     .check(Task.validateWriteChannels)
     .check(Task.validateEnabledChannel)
     .check(Task.validateChannelDevices),
