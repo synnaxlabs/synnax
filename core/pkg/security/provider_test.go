@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -293,7 +292,7 @@ var _ = Describe("OtelProvider", func() {
 							FS:           fs,
 							KeySize:      testutil.SmallKeySize,
 							KeyAlgorithm: a,
-							Hosts:        []address.Address{"localhost"},
+							Hosts:        []string{"localhost"},
 						}))
 					}
 					Expect(newFactory(caAlgorithm).CreateCAPair()).To(Succeed())

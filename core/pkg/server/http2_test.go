@@ -68,7 +68,7 @@ var _ = Describe("HTTP/2", func() {
 			FS:      fs,
 			KeySize: testutil.SmallKeySize,
 		}))
-		src := MustSucceed(auto.NewSource(ca, "localhost:0"))
+		src := MustSucceed(auto.NewSource(ca, "localhost"))
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		anchors = certPool(MustSucceed(l.TrustAnchorsPEM()))
 		router := MustSucceed(fhttp.NewRouter(
@@ -389,7 +389,7 @@ func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 		FS:      fs,
 		KeySize: testutil.SmallKeySize,
 	}))
-	src := MustSucceed(auto.NewSource(ca, "localhost:0"))
+	src := MustSucceed(auto.NewSource(ca, "localhost"))
 	srv := MustSucceed(server.Serve(server.Config{
 		Listeners: []server.Listener{
 			{Address: localhost, TLS: prov.TLSConfigFor(src)},
