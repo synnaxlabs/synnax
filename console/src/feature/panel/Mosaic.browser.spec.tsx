@@ -700,25 +700,32 @@ describe("Panel.Mosaic channel drop", () => {
   const createChannel = async (dataType: DataType): Promise<channel.Channel> =>
     await client.channels.create({ name: uniqueName("ch"), dataType, virtual: true });
 
+  // Shows the hauled count, so a spec knows the drag has rendered before it reads a
+  // highlight.
   const ChannelSource = ({ keys }: { keys: channel.Key[] }): ReactElement => {
     const { startDrag } = Haul.useDrag({ type: "test-source" });
+    const { items } = Haul.useDraggingState();
     return (
       <button
         aria-label="Drag channel"
         onDragStart={(event) =>
           startDrag({ event, items: keys.map(Channel.createHaulItem), preview: null })
         }
-      />
+      >
+        {`hauling ${items.length}`}
+      </button>
     );
   };
 
   const renderWithSource = async (
     keys: channel.Key[],
     preloadedState?: ConsolePreloadedState,
+    as: Client = client,
   ): Promise<{ store: TestStore; drop: (target: Element) => void }> => {
     const proj = await client.projects.create({ name: uniqueName("proj") });
     const { wrapper, store } = await setup(
       withSelectedProject(proj.key, preloadedState),
+      as,
     );
     render(
       <Haul.Provider>
@@ -732,6 +739,7 @@ describe("Panel.Mosaic channel drop", () => {
       await screen.findByRole("button", { name: "Drag channel" }),
       drag,
     );
+    await screen.findByText(`hauling ${keys.length}`);
     return { store, drop: (target) => fireEvent.drop(target, drag) };
   };
 
@@ -774,9 +782,10 @@ describe("Panel.Mosaic channel drop", () => {
     expect(channels.y1).toEqual([ch.key]);
   });
 
-  it("should refuse a channel that a plot cannot draw", async () => {
-    const ch = await createChannel(DataType.STRING);
-    const { store, drop } = await renderWithSource([ch.key]);
+  const expectRefused = async (
+    store: TestStore,
+    drop: (target: Element) => void,
+  ): Promise<void> => {
     const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
     expect(dropHighlight(empty)).toBe("none");
     drop(empty);
@@ -786,5 +795,22 @@ describe("Panel.Mosaic channel drop", () => {
         { timeout: 300 },
       ),
     ).rejects.toThrow();
+  };
+
+  it("should refuse a channel that a plot cannot draw", async () => {
+    const ch = await createChannel(DataType.STRING);
+    const { store, drop } = await renderWithSource([ch.key]);
+    await expectRefused(store, drop);
+  });
+
+  it("should refuse a channel from a viewer who cannot create a plot", async () => {
+    const ch = await createChannel(DataType.FLOAT32);
+    const { store, drop } = await renderWithSource(
+      [ch.key],
+      undefined,
+      await roles.get("Viewer"),
+    );
+    await screen.findByText("No panels open");
+    await expectRefused(store, drop);
   });
 });
