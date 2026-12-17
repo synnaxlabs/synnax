@@ -497,13 +497,11 @@ protected:
             std::string read;
             for (std::size_t j = 0; j < values.size(); ++j) {
                 if (this->cfg.indexes[j] != idx) continue;
+                const auto &value = values[j].value();
                 if constexpr (std::is_same_v<T, x::telem::SampleValue>)
-                    common::DeviceClock::append(
-                        read,
-                        x::telem::Series(values[j].value())
-                    );
+                    common::DeviceClock::append(read, x::telem::Series(value));
                 else
-                    common::DeviceClock::append(read, values[j].value());
+                    common::DeviceClock::append(read, value);
             }
             if (clock.repeats(read)) {
                 skipped.insert(idx);
