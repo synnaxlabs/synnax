@@ -706,6 +706,7 @@ export default class Synnax extends framer.Client {
       unary,
       cache,
       users: this.users,
+      caller: () => this.auth.subject,
     });
     this.projects = new project.Client({
       unary,
