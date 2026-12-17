@@ -601,6 +601,24 @@ describe("niceBounds", () => {
     });
   });
 
+  it("should keep the bounds of an axis with room for fewer than three ticks", () => {
+    expect(axis.niceBounds({ lower: -1, upper: 11 }, 100, SPACING)).toEqual({
+      lower: -1,
+      upper: 11,
+    });
+    expect(axis.niceBounds({ lower: 9, upper: 21 }, 200, SPACING)).toEqual({
+      lower: 9,
+      upper: 21,
+    });
+  });
+
+  it("should round on an axis with room for three ticks", () => {
+    expect(axis.niceBounds({ lower: -1, upper: 11 }, 225, SPACING)).toEqual({
+      lower: -5,
+      upper: 15,
+    });
+  });
+
   it("should leave empty and infinite bounds as they are", () => {
     expect(axis.niceBounds({ lower: 5, upper: 5 }, SIZE, SPACING)).toEqual({
       lower: 5,

@@ -180,18 +180,22 @@ export class YAxis
   }: YAxisLayoutContext): [scale.Transform, Error | null, SegmentSnapshot | null] {
     const [b, err, snapshot] = this.iBounds(hold, () => this.dataBounds(coordinates));
     const dir = direction.swap(direction.construct(this.state.location));
+    // The snapshot keeps the rounded bounds, so a hold does not round them again for a
+    // new plot size.
+    const held = hold && this.internal.segmentSnapshot != null;
+    const rounded = held ? b : this.roundToTicks(b, box.height(plot));
     return [
-      scale.Transform.scale<number>(this.roundToTicks(b, box.height(plot)))
+      scale.Transform.scale<number>(rounded)
         .scale(1)
         .translate(-box.root(viewport)[dir])
         .magnify(1 / box.dim(viewport, dir)),
       err,
-      snapshot,
+      snapshot == null ? null : { ...snapshot, segments: [rounded] },
     ];
   }
 
-  // roundToTicks moves each automatic end of b on a linear axis out to a tick of an axis
-  // of size pixels.
+  // roundToTicks moves each automatic end of b on a linear axis out to a tick of an
+  // axis of size pixels.
   private roundToTicks(b: bounds.Bounds, size: number): bounds.Bounds {
     const { type, tickSpacing, manualBounds, bounds: manual } = this.state;
     if (type !== "linear") return b;

@@ -295,20 +295,21 @@ const fraction = (ms: number): string =>
 
 /**
  * @returns b with each end moved out to a tick of a linear axis of size pixels, so
- * both ends of the axis show a tick.
+ * both ends of the axis show a tick. An axis with room for fewer than three ticks keeps
+ * b, as rounding to so coarse a step would squeeze the data.
  */
 export const niceBounds = (
   b: bounds.Bounds,
   size: number,
   tickSpacing: number,
 ): bounds.Bounds => {
-  if (!bounds.isFinite(b) || b.lower >= b.upper) return b;
-  const [lower, upper] = scaleLinear()
-    .domain([b.lower, b.upper])
-    .nice(calcTickCount(size, tickSpacing))
-    .domain();
+  const count = calcTickCount(size, tickSpacing);
+  if (!bounds.isFinite(b) || b.lower >= b.upper || count < MIN_NICE_TICKS) return b;
+  const [lower, upper] = scaleLinear().domain([b.lower, b.upper]).nice(count).domain();
   return { lower, upper };
 };
+
+const MIN_NICE_TICKS = 3;
 
 const calcTickCount = (size: number, pixelsPerTick: number): number => {
   const tickCount = Math.floor(size / pixelsPerTick);
