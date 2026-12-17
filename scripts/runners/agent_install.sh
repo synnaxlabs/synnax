@@ -10,11 +10,11 @@
 # included in the file licenses/APL.txt.
 
 # Installs agent_boot.py at a commit on an Ubuntu runner and restarts the agent. Also
-# installs start-runner.sh, the job-started.sh hook, and github-runner.service for the
-# runner name prefix and labels of the runner's pool, swap compressed in RAM, and
-# runner-disk-floor.service, which keeps 5 GB free on the disk between jobs. A
-# running GitHub runner keeps running until its next start. With --no-runner <name>, it
-# installs the agent alone.
+# installs start-runner.sh, the job-started.sh hook and the go-cache-floor.sh it calls,
+# github-runner.service for the runner name prefix and labels of the runner's pool,
+# swap compressed in RAM, and runner-disk-floor.service, which keeps 5 GB free on the
+# disk between jobs. A running GitHub runner keeps running until its next start. With
+# --no-runner <name>, it installs the agent alone.
 
 set -euo pipefail
 
@@ -39,7 +39,7 @@ flags="--host $host --secure"
 if [[ -n $name ]]; then
     flags+=" --runner-name $name --no-runner"
 else
-    files+=(start-runner.sh job-started.sh disk-floor.sh)
+    files+=(start-runner.sh go-cache-floor.sh job-started.sh disk-floor.sh)
     [[ -x $runner/config.sh ]] || {
         echo "no GitHub runner in $runner" >&2
         exit 1
@@ -62,8 +62,9 @@ for file in "${files[@]}"; do
     curl -fsSL -o "$staging/$file" "$source/$file"
 done
 if [[ -z $name ]]; then
-    # A rename gives a new inode, so a running runner keeps reading the old script.
-    for script in start-runner.sh job-started.sh; do
+    # A rename gives a new inode, so a running runner keeps reading the old script. The
+    # hook calls go-cache-floor.sh, so that script goes first.
+    for script in start-runner.sh go-cache-floor.sh job-started.sh; do
         install -m 755 "$staging/$script" "$runner/$script.new"
         mv "$runner/$script.new" "$runner/$script"
         rm "$staging/$script"

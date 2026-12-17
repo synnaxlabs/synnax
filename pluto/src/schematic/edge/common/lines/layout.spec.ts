@@ -635,6 +635,58 @@ describe("Lines.layout", () => {
   });
 
   describe("tee fittings", () => {
+    const junction: Lines.Body = {
+      ...body("j", { x: 204, y: 4 }, "center", { width: 32, height: 32 }),
+      arms: ["left", "right", "bottom"],
+    };
+    const below = body("c", { x: 200, y: 200 });
+    const branches = [
+      pipe("aj", end("a", 40, 20, "right"), end("j", 204, 20, "left")),
+      pipe("jb", end("j", 236, 20, "right"), end("b", 400, 20, "left")),
+      pipe("jc", end("j", 220, 36, "bottom"), end("c", 220, 200, "top")),
+    ];
+
+    it("should align a tee's open arms when the first pipe is offset by one pixel", () => {
+      const vent = body("b", { x: 400, y: 1 });
+      const lines = layout(
+        [junction, vent],
+        [pipe("jb", end("j", 236, 20, "right"), end("b", 400, 21, "left"))],
+      );
+      expect(lines.get("jb")!.points[0]).toEqual({ x: 220, y: 21 });
+      const tips = [...lines.values()].filter((l) => l.openArm).map((l) => l.points[1]);
+      expect(tips).toEqual([
+        { x: 204, y: 21 },
+        { x: 220, y: 37 },
+      ]);
+    });
+
+    it("should replace each open arm in place as a pipe joins the tee", () => {
+      const store = Lines.createStore();
+      for (const count of [0, 1, 2, 3]) {
+        const pipes = branches.slice(0, count);
+        const lines = layout([A, B, below, { ...junction, fitting: "olet" }], pipes);
+        store.commit([...lines.values()]);
+        expect(store.get().map((l) => l.key)).toEqual(pipes.map((p) => p.key));
+        expect(store.drawn()).toHaveLength(3);
+        expect(store.drawn().filter((l) => l.openArm)).toHaveLength(3 - count);
+        expect(store.drawn().flatMap((l) => l.joint?.shapes ?? [])).not.toHaveLength(0);
+        expect(
+          store
+            .drawn()
+            .flatMap((l) => l.fittings ?? [])
+            .filter((f) => f?.look === "olet"),
+        ).toHaveLength(1);
+      }
+    });
+
+    it("should match a pipe's width and leave signal lines free of pipe arms", () => {
+      const wide = { ...branches[0], width: Lines.tubeWidth(4), strokeWidth: 4 };
+      const lines = layout([A, junction], [wide]);
+      expect([...lines.values()].map((l) => l.width)).toEqual([20, 20, 20]);
+      const signal = { ...branches[0], variant: "electric", tubular: false, width: 2 };
+      expect(layout([A, junction], [signal]).size).toBe(1);
+    });
+
     // tee lays out a run from a to b through a tee, and a branch down to c. wide sets
     // which arms of the run draw a size wider than the branch.
     const tee = (

@@ -10,7 +10,7 @@
 import json
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 import freighter
 from x.exceptions import Error, ExceptionPayload, Provider, Registry
@@ -169,6 +169,14 @@ class TooLargeError(ValidationError):
     """
 
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.too_large"
+
+
+def _too_large(subject: Literal["change", "file"], e: freighter.RequestTooLarge) -> str:
+    if e.size is None or e.limit is None:
+        return f"the Core or a proxy on the way refused the {subject} as too large"
+    if subject == "change":
+        return "the change is larger than the Core takes in one request"
+    return f"the file has {e.size:,} bytes, and an import takes at most {e.limit:,}"
 
 
 @dataclass

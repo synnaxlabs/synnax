@@ -165,15 +165,21 @@ public:
     /// @brief how long a unary call waits for its response when its context sets no
     /// deadline. Each attempt of a retried call gets the full time.
     const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT;
+    /// @brief ends each request that has no canceler of its own. Null ends none.
+    const std::shared_ptr<Canceler> canceler;
 
     /// @brief instantiates a gRPC pool that connects with the provided credentials.
     explicit Pool(
         const std::shared_ptr<::grpc::ChannelCredentials> &credentials =
             ::grpc::InsecureChannelCredentials(),
         const Keepalive keepalive = {},
-        const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT
+        const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT,
+        std::shared_ptr<Canceler> canceler = nullptr
     ):
-        credentials(credentials), keepalive(keepalive), unary_timeout(unary_timeout) {}
+        credentials(credentials),
+        keepalive(keepalive),
+        unary_timeout(unary_timeout),
+        canceler(std::move(canceler)) {}
 
     /// @brief instantiates a gRPC pool that fails every call with err. Use it when
     /// building the credentials fails.
@@ -262,7 +268,7 @@ public:
     ) override {
         Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
         ctx.deadline = opts.deadline;
-        ctx.canceler = opts.canceler;
+        ctx.canceler = opts.canceler != nullptr ? opts.canceler : this->pool->canceler;
         for (const auto &[k, v]: opts.params)
             ctx.set(k, v);
         return mw.exec(ctx, this, request);
@@ -465,7 +471,7 @@ public:
         const std::shared_ptr<Canceler> &canceler
     ) override {
         auto ctx = Context(priv::PROTOCOL, this->base_target.child(target), STREAM);
-        ctx.canceler = canceler;
+        ctx.canceler = canceler != nullptr ? canceler : this->pool->canceler;
         auto v = nullptr;
         auto [stream, err] = this->mw.exec(ctx, this, v);
         return {std::move(stream), err};

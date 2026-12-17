@@ -300,13 +300,12 @@ export const teeLookOf = (
   return body ?? config.ends ?? ends;
 };
 
-/** @returns whether a person sets the ends look of the tank or symbol that the config
- * draws. A built-in that draws its own ends takes none: a line part, an olet or block
- * tee, or a plate exchanger, which flanges its ports. */
-export const takesEnds = (config: Config): boolean =>
+/** @returns whether the given port takes the pipe ends style. Without a port, returns
+ * whether any pipe connection on the node takes that style. */
+export const takesEnds = (config: Config, port?: string): boolean =>
   config.variant === "tank" ||
   (config.variant === SYMBOL_VARIANT &&
-    !(config.spec.type === "builtin" && fixedEnds(config.spec.name)));
+    !(config.spec.type === "builtin" && fixedEnds(config.spec.name, port)));
 
 /** isPart returns true when the config draws a line part, which takes its pipe to its
  * center. */

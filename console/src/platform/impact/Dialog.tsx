@@ -263,6 +263,8 @@ const pathGroups = (
 const pathDescription = (text: string, changes: boolean): string =>
   changes ? `${text} ${CHANGES_BELOW}` : text;
 
+export const IMPORT_TOO_LARGE = "The file is larger than the Core takes.";
+
 const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   delete: {
     icon: <Icon.Channel />,
@@ -486,7 +488,7 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
         : "Check the channels below before you import the file.",
     failure: (names) => `Failed to import ${names[0]}`,
     denied: (names) => `Cannot import ${names[0]}`,
-    tooLarge: "The file is larger than the Core takes.",
+    tooLarge: IMPORT_TOO_LARGE,
     groups: (_, countOf, toggledOf) => {
       const oneLink = countOf("keep") === 1;
       const oneDrop = countOf("drop") === 1;

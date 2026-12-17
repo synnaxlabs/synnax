@@ -177,7 +177,7 @@ def _no_tls_fix(
         # Synnax Desktop runs its Core without TLS and saves that choice in its file.
         if embedded:
             return "restart Synnax Desktop, which saves the options of its Core again"
-        return 'run sy login again and answer y to "Connect without TLS?"'
+        return "run `sy login` again with --insecure"
     return "set insecure=True or SYNNAX_CLIENT_INSECURE=true"
 
 
@@ -248,11 +248,10 @@ class Synnax(framer.Client):
         api_key: str = "",
     ):
         """Creates a new client. Each option comes from the argument, then from its
-        SYNNAX_* environment variable, then from the default. When neither gives a host,
-        the Core that `sy login` saved, or else the Core of Synnax Desktop on this
-        computer, comes before the default. The credentials and the TLS options
-        (insecure, ca_cert) each come whole from the first source that sets one of
-        them.
+        SYNNAX_CLIENT_* environment variable, then from the default. When neither gives
+        a host, the Core that `sy login` saved, or else the Core of Synnax Desktop on
+        this computer, comes before the default. The credentials and the TLS options
+        (insecure, ca_cert) each come whole from the first source that sets one of them.
 
         :param host: Hostname of a Core in the Synnax cluster.
         :param port: Port of the Core.
@@ -277,7 +276,8 @@ class Synnax(framer.Client):
             so a slow link that carries large frames needs a longer timeout. A bare
             number is seconds.
         :param clock_skew_threshold: The maximum allowable clock skew between this
-            host and Synnax Core before a warning is issued. Defaults to 1 second.
+            host and Synnax Core before a warning is issued. Defaults to 1 second. A
+            slow connection raises it by half the round trip.
         :param api_key: API key to authenticate with, in place of a username and
             password.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
