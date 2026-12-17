@@ -131,7 +131,11 @@ export interface SetViewportPayload
 export interface StoreViewportPayload
   extends KeyedPayload, Omit<ViewportState, "renderTrigger"> {}
 
-export interface SetSelectionPayload extends KeyedPayload, SelectionState {}
+export interface SetSelectionPayload extends KeyedPayload {
+  box: box.Box;
+}
+
+export interface StoreSelectionTimeRangePayload extends KeyedPayload, SelectionState {}
 
 export interface StoreBreaksPayload extends StoreViewportPayload {
   open: number[];
@@ -221,11 +225,19 @@ export const { actions, reducer } = createSlice({
       },
     ),
     setSelection: withSelectedState<SetSelectionPayload, SliceState>(
-      (state, { payload }) => {
-        const { key: _key, windowKey: _windowKey, ...rest } = payload;
-        state.selection = { ...state.selection, ...rest };
+      (state, { payload: { box: b } }) => {
+        state.selection = { box: b, timeRange: null };
       },
     ),
+    // The time range of a box arrives after the box. A later selection or view change
+    // replaces the box, and the late time range then does not apply.
+    storeSelectionTimeRange: withSelectedState<
+      StoreSelectionTimeRangePayload,
+      SliceState
+    >((state, { payload: { box: b, timeRange } }) => {
+      if (!box.equals(state.selection.box, b)) return;
+      state.selection.timeRange = timeRange;
+    }),
     storeBreaks: withSelectedState<StoreBreaksPayload, SliceState>(
       (state, { payload: { open, pan, zoom, selection } }) => {
         state.breaks.open = open;
@@ -309,6 +321,7 @@ export const {
   setViewport,
   storeViewport,
   setSelection,
+  storeSelectionTimeRange,
   storeBreaks,
   setActiveToolbarTab,
   setControlHold,
@@ -344,6 +357,7 @@ export const MIDDLEWARE = [
     setViewport,
     storeViewport,
     setSelection,
+    storeSelectionTimeRange,
     storeBreaks,
     setActiveToolbarTab,
     setControlHold,

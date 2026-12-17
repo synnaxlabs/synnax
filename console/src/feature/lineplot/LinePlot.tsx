@@ -307,7 +307,7 @@ const ContextMenuContent = ({
   const name = Base.useName({});
   const { undo, canUndo } = Base.useUndo({});
   const { redo, canRedo } = Base.useRedo({});
-  const { box: selection, timeRange } = Session.LinePlot.useSelectSelection();
+  const { timeRange } = Session.LinePlot.useSelectSelection();
   const openCreateRange = Range.useCreateModal();
   const hasRangeCreatePermission = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const handleError = Status.useErrorHandler();
@@ -350,7 +350,7 @@ const ContextMenuContent = ({
           editable={editable}
         />
       )}
-      {compare == null && !box.areaIsZero(selection) && (
+      {compare == null && timeRange != null && (
         <>
           <Menu.CopyItem
             itemKey="iso"
@@ -479,15 +479,13 @@ const Internal = (): ReactElement => {
   const handleError = Status.useErrorHandler();
 
   const handleSelect = (b: box.Box) => {
-    if (box.areaIsZero(b)) {
-      dispatch(Session.LinePlot.setSelection({ key, box: b, timeRange: null }));
-      return;
-    }
+    dispatch(Session.LinePlot.setSelection({ key, box: b }));
+    if (box.areaIsZero(b)) return;
     handleError(async () => {
       const bounds = await linePlotRef.current?.getXBounds(box.xBounds(b));
       if (bounds == null) return;
       const timeRange = { start: bounds.x1.lower, end: bounds.x1.upper };
-      dispatch(Session.LinePlot.setSelection({ key, box: b, timeRange }));
+      dispatch(Session.LinePlot.storeSelectionTimeRange({ key, box: b, timeRange }));
     }, "Failed to select a time range");
   };
 

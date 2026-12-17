@@ -196,16 +196,59 @@ describe("LinePlot Slice", () => {
         store.dispatch(LinePlot.setViewport({ key: KEY, pan: { x: 1, y: 1 } }));
         store.dispatch(LinePlot.storeViewport({ key: KEY, ...ZERO_VIEWPORT }));
         store.dispatch(
-          LinePlot.setSelection({
-            key: KEY,
-            box: box.construct(0, 0, 1, 1),
-            timeRange: null,
-          }),
+          LinePlot.setSelection({ key: KEY, box: box.construct(0, 0, 1, 1) }),
         );
       });
       const doc = docOf();
       expect(doc?.viewport).not.toHaveProperty("windowKey");
       expect(doc?.selection).not.toHaveProperty("windowKey");
+    });
+  });
+
+  describe("selection", () => {
+    const A = box.construct({ x: 0.1, y: 0 }, { x: 0.2, y: 1 });
+    const B = box.construct({ x: 0.5, y: 0 }, { x: 0.6, y: 1 });
+    const TIME_RANGE = { start: 100, end: 200 };
+    const select = (b: box.Box) =>
+      store.dispatch(LinePlot.setSelection({ key: KEY, box: b }));
+    const storeTimeRange = (b: box.Box) =>
+      store.dispatch(
+        LinePlot.storeSelectionTimeRange({ key: KEY, box: b, timeRange: TIME_RANGE }),
+      );
+
+    it("should store the time range of the selected box", () => {
+      act(() => {
+        select(A);
+        storeTimeRange(A);
+      });
+      expect(docOf()?.selection).toEqual({ box: A, timeRange: TIME_RANGE });
+    });
+
+    it("should clear the time range of the last box on a new selection", () => {
+      act(() => {
+        select(A);
+        storeTimeRange(A);
+        select(B);
+      });
+      expect(docOf()?.selection).toEqual({ box: B, timeRange: null });
+    });
+
+    it("should drop a time range that arrives after a new selection", () => {
+      act(() => {
+        select(A);
+        select(B);
+        storeTimeRange(A);
+      });
+      expect(docOf()?.selection.timeRange).toBeNull();
+    });
+
+    it("should drop a time range that arrives after a view change", () => {
+      act(() => {
+        select(A);
+        store.dispatch(LinePlot.storeViewport({ key: KEY, ...ZERO_VIEWPORT }));
+        storeTimeRange(A);
+      });
+      expect(docOf()?.selection.timeRange).toBeNull();
     });
   });
 
@@ -236,7 +279,10 @@ describe("LinePlot Slice", () => {
     it("should keep the time range of the selection", () => {
       const timeRange = { start: 100, end: 200 };
       act(() => {
-        store.dispatch(LinePlot.setSelection({ key: KEY, box: SELECTION, timeRange }));
+        store.dispatch(LinePlot.setSelection({ key: KEY, box: SELECTION }));
+        store.dispatch(
+          LinePlot.storeSelectionTimeRange({ key: KEY, box: SELECTION, timeRange }),
+        );
         storeBreaks();
       });
       expect(docOf()?.selection.timeRange).toEqual(timeRange);

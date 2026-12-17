@@ -18,6 +18,8 @@ import { describe, expect, it } from "vitest";
 import { LinePlot } from "@/feature/lineplot";
 import {
   createPreloadedState,
+  createXBoundsRegistry,
+  dragSelect,
   openPlotContextMenu,
   renderLinePlot,
   STUB_REGISTRY,
@@ -107,16 +109,40 @@ describe("LinePlot tab content", () => {
   });
 
   describe("selection", () => {
+    it("should store the time range of the box at the end of a select drag", async () => {
+      const { key, result, store } = await renderLinePlot(InPointer, {
+        additionalRegistry: createXBoundsRegistry({
+          lower: 1_000_000_000,
+          upper: 2_000_000_000,
+        }),
+      });
+      const timeRange = () =>
+        documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.selection
+          .timeRange;
+      dragSelect(result.container, { x: 20, y: 20 }, { x: 80, y: 80 });
+      await waitFor(() =>
+        expect(timeRange()).toEqual({
+          start: 1_000_000_000,
+          end: 2_000_000_000,
+        }),
+      );
+    });
+
     // On a rolling plot the data moves under the box, so the time range at the end of
-    // the drag is the one the user selected.
+    // the drag is the one the user selected, not the one under the box now.
     it("should copy the time range stored at the end of the drag", async () => {
       const writeText = stubClipboardWriteText();
-      const timeRange = { start: 1_000_000_000, end: 2_000_000_000 };
       const { result } = await renderLinePlot(InPointer, {
-        additionalRegistry: STUB_REGISTRY,
+        additionalRegistry: createXBoundsRegistry({
+          lower: 5_000_000_000,
+          upper: 6_000_000_000,
+        }),
         preloadedState: (key) =>
           createPreloadedState(key, {
-            selection: { box: box.construct(0.1, 0, 0.2, 1), timeRange },
+            selection: {
+              box: box.construct(0.1, 0, 0.2, 1),
+              timeRange: { start: 1_000_000_000, end: 2_000_000_000 },
+            },
           }),
       });
       openPlotContextMenu(result.container);
@@ -124,6 +150,19 @@ describe("LinePlot tab content", () => {
       await waitFor(() =>
         expect(writeText).toHaveBeenCalledWith("new TimeRange(1000000000, 2000000000)"),
       );
+    });
+
+    it("should offer no selection items when no time range is stored", async () => {
+      const { result } = await renderLinePlot(InPointer, {
+        additionalRegistry: STUB_REGISTRY,
+        preloadedState: (key) =>
+          createPreloadedState(key, {
+            selection: { box: box.construct(0.1, 0, 0.2, 1), timeRange: null },
+          }),
+      });
+      openPlotContextMenu(result.container);
+      expect(await screen.findByText("Reload Console")).toBeDefined();
+      expect(screen.queryByText("Copy TypeScript time range")).toBeNull();
     });
   });
 });
