@@ -303,17 +303,20 @@ export class GLProgram extends render.GLProgram {
     this.drawSegments(vertices.length / BRIDGE_ATTRS.length);
   }
 
-  // Points each attribute of locs at a sample of series, from sample on.
+  // Points each attribute of locs at a sample of series, from sample on. Only the y
+  // attributes of the uint8 program are integers, so a uint8 x converts to float.
   private bindSamples(series: Series, locs: number[], sample: number): void {
     const { gl } = this.renderCtx;
     const glDataType = render.glDataType(series);
     const density = glDataType.density.valueOf();
+    const uint8 = glDataType.equals(DataType.UINT8);
+    const type = uint8 ? gl.UNSIGNED_BYTE : gl.FLOAT;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.renderCtx.buffers.get(series));
     locs.forEach((loc, i) => {
       const offset = (sample + i) * density;
-      if (glDataType.equals(DataType.UINT8))
-        gl.vertexAttribIPointer(loc, 1, gl.UNSIGNED_BYTE, density, offset);
-      else gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, density, offset);
+      if (uint8 && locs === Y_ATTRS)
+        gl.vertexAttribIPointer(loc, 1, type, density, offset);
+      else gl.vertexAttribPointer(loc, 1, type, false, density, offset);
     });
   }
 
