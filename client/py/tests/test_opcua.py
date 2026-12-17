@@ -133,6 +133,12 @@ class TestOPCReadTask:
         task = sy.opcua.ReadTask(device=uuid4())
         assert task.config.model_dump()["sampling"] == {"type": "unary"}
 
+    def test_schema_rates_by_default(self) -> None:
+        """Should sample at 50 Hz and stream at 25 Hz when no rates are given."""
+        task = sy.opcua.ReadTask(device=uuid4())
+        assert task.config.sample_rate == sy.Rate(50)
+        assert task.config.stream_rate == sy.Rate(25)
+
     def test_array_sampling(self) -> None:
         """Should write the array sampling and its size."""
         task = sy.opcua.ReadTask(
