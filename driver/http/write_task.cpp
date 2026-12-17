@@ -168,6 +168,7 @@ common::Warning WriteTaskSink::held_warning() {
     std::vector<std::string> description;
     if (!dropped.empty()) {
         std::vector<std::string> names;
+        names.reserve(channels.size());
         for (const auto channel: channels)
             names.push_back(this->command_name(channel).value());
         const std::string commands = names.size() == 1 ? "command" : "commands";
