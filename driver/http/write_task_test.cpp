@@ -1908,6 +1908,31 @@ TEST(HTTPWriteTask, POST408And429AreResent) {
     }
 }
 
+/// @brief it should hold a POST command that gets a 425 for a retry, since the server
+/// did not act on it.
+TEST(HTTPWriteTask, POST425IsResent) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 425,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(frame));
+    const auto held = sink->held_warning();
+    EXPECT_EQ(held.message, "Retrying command");
+    EXPECT_EQ(held.description.find(NOT_RESENT), std::string::npos) << held.description;
+}
+
 /// @brief it should hold a POST command that never reached the device for a retry.
 TEST(HTTPWriteTask, UnsentPOSTIsResent) {
     auto cfg = single_endpoint_cfg();

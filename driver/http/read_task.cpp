@@ -179,6 +179,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     std::size_t failed = 0;
     std::size_t rejected = 0;
     std::size_t unreachable = 0;
+    std::size_t unsupported = 0;
 
     for (std::size_t i = 0; i < this->requests.size(); i++) {
         const auto &[resp, req_err] = results[i];
@@ -198,6 +199,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
 
         if (auto status_err = errors::from_status(resp.status_code); status_err) {
             rejected++;
+            if (status_err.matches(errors::UNSUPPORTED_ERROR)) unsupported++;
             auto msg = req.describe() + " returned " + std::to_string(resp.status_code);
             if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
             warnings.push_back(msg);
@@ -245,15 +247,17 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
             std::to_string(skipped) + " requests"
         );
     // An error, not a warning, so the pipeline breaker backs off from a device that
-    // rejects every request. Always temporary: a 401 during a token refresh or a 404
-    // while a device reboots must not stop the task.
+    // rejects every request. Temporary unless the server does not support a request: a
+    // 401 during a token refresh or a 404 while a device reboots must not stop the
+    // task.
     if (const auto failures = skipped + failed + rejected;
         failures == this->requests.size()) {
-        res.error = x::errors::Error(
-            unreachable == failures ? errors::UNREACHABLE_ERROR
-                                    : errors::TEMPORARY_ERROR,
-            x::strings::join(warnings, "; ")
-        );
+        auto type = errors::TEMPORARY_ERROR;
+        if (unsupported > 0)
+            type = errors::UNSUPPORTED_ERROR;
+        else if (unreachable == failures)
+            type = errors::UNREACHABLE_ERROR;
+        res.error = x::errors::Error(type, x::strings::join(warnings, "; "));
         return res;
     }
     std::string overrun;
