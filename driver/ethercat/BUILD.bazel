@@ -76,7 +76,10 @@ cc_test(
 cc_test(
     name = "sync_test",
     srcs = ["sync_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":store",
         "//client/cpp/status",
@@ -149,7 +152,10 @@ cc_test(
         "scan_task_test.cpp",
         "write_task_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":slaves",

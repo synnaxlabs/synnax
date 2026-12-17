@@ -65,7 +65,6 @@ Device struct {
             every scan, so it follows a rename.
         """
         @filter
-        @go validate  pattern "^[^,:/]*$" "Alias must not contain a comma, a colon, or a slash"
         @index lookup
         @patch
     }

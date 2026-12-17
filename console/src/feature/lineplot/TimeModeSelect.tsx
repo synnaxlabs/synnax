@@ -39,17 +39,14 @@ const TOOLTIPS: Record<Mode, string> = {
 export const TimeModeSelect = (): ReactElement | null => {
   const key = LinePlot.useKey();
   const { dispatch } = LinePlot.useDispatch();
-  const { type, timeMode } = LinePlot.useXAxis({ axisKey: "x1" });
+  const { kind } = LinePlot.useXAxis({ axisKey: "x1" });
+  const channel = LinePlot.useXAxisChannel({ axisKey: "x1" });
+  const timeMode = kind.type === "time" ? kind.mode : undefined;
   const refs = LinePlot.useRanges();
   const handleChange = (next: Mode) =>
     dispatch({
       key,
-      actions: [
-        lineplot.setAxisTimeMode({
-          key: "x1",
-          timeMode: next === "absolute" ? undefined : next,
-        }),
-      ],
+      actions: [lineplot.setXChannel({ channel, kind: { type: "time", mode: next } })],
     });
   const item = (mode: Mode) => (
     <Select.Item itemKey={mode} size="medium" tooltip={TOOLTIPS[mode]}>
@@ -60,7 +57,7 @@ export const TimeModeSelect = (): ReactElement | null => {
     </Select.Item>
   );
   const offered = timeMode === "relative" || refs.some(lineplot.hasZero);
-  if (type !== "time" || !offered) return null;
+  if (timeMode == null || !offered) return null;
   return (
     <Select.Buttons<Mode>
       variant="outlined"
