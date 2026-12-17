@@ -75,7 +75,10 @@ cc_test(
 cc_test(
     name = "credentials_test",
     srcs = ["credentials_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":connection",
         "//client/cpp/testutil",

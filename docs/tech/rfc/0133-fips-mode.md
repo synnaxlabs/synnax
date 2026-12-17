@@ -178,7 +178,7 @@ OpenSSL. Linux and Windows are not proven yet.
 
 OpenSSL refuses a certificate whose name holds invalid UTF-8, so the Driver reports that
 cause. FIPS mode needs its own group list, because OpenSSL rejects a whole list that
-holds X25519 (`freighter/cpp/grpc/grpc.h:45`).
+holds X25519 (`freighter/cpp/grpc/grpc.h:49`).
 
 | Computer                           | Module in FIPS mode                      |
 | ---------------------------------- | ---------------------------------------- |

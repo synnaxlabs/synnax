@@ -17,6 +17,7 @@ import {
   createPanelProject,
   createTestClient,
   expectLive,
+  holdRequests,
   waitForStreamLive,
 } from "@/testutil";
 import type { user } from "@/user";
@@ -110,6 +111,107 @@ describe("Panel Client", () => {
       expect(expectLive(client.panels.watch(pan.key).getCached()).name).toEqual(
         pan.name,
       );
+    });
+
+    it("should not resend a stored batch when a different request fails", async () => {
+      const other = await createPanel();
+      let sent = 0;
+      const writer = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            const result = await next(ctx);
+            if (ctx.target.endsWith("/panel/dispatch") && ++sent === 2)
+              await client.panels.rename(other.key, "");
+            return result;
+          },
+        ],
+      });
+      const { key } = await writer.panels.create({ name: id.create(), project: proj });
+      const hold = holdRequests(writer, "/panel/dispatch");
+      const first = writer.panels.rename(key, "first");
+      await expect.poll(hold.sent).toBe(1);
+      const two = writer.panels.rename(key, "second");
+      const three = writer.panels.rename(key, "third");
+      hold.release();
+      await first;
+      const results = await Promise.allSettled([two, three]);
+      expect(sent).toBe(2);
+      expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+      expect((await createTestClient().panels.retrieve(key)).name).toBe("third");
+    });
+
+    it("should settle a rename batched with a refused rename once both settle", async () => {
+      // Holds each rename until the spec lets it go.
+      const gates: Array<PromiseWithResolvers<void>> = [];
+      const held = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            if (ctx.target.endsWith("/panel/dispatch")) {
+              const gate = Promise.withResolvers<void>();
+              gates.push(gate);
+              await gate.promise;
+            }
+            return await next(ctx);
+          },
+        ],
+      });
+      await held.connect();
+      await waitForStreamLive(held.connection);
+      const pan = await held.panels.create({
+        name: `panel-${id.create()}`,
+        project: proj,
+      });
+      const first = held.panels.rename(pan.key, "first");
+      await expect.poll(() => gates).toHaveLength(1);
+      const good = held.panels.rename(pan.key, "good");
+      const refused = held.panels.rename(pan.key, "");
+      gates[0].resolve();
+      await first;
+      await expect.poll(() => gates).toHaveLength(2);
+      let atSettle: string | undefined;
+      const settled = held.panels.settled(pan.key).then(() => {
+        atSettle = expectLive(held.panels.watch(pan.key).getCached()).name;
+      });
+      // The Core refuses the batch, and each rename then goes out alone.
+      gates[1].resolve();
+      await expect.poll(() => gates).toHaveLength(3);
+      gates[2].resolve();
+      await good;
+      await expect.poll(() => gates).toHaveLength(4);
+      gates[3].resolve();
+      await expect(refused).rejects.toThrow("name: required");
+      await settled;
+      expect(atSettle).toEqual("good");
+      expect((await createTestClient().panels.retrieve(pan.key)).name).toEqual("good");
+    });
+
+    it("should undo a whole gesture after the Core refuses its last rename", async () => {
+      const writer = createTestClient();
+      await writer.connect();
+      await waitForStreamLive(writer.connection);
+      const { panels } = writer;
+      const { key } = await panels.create({ name: id.create(), project: proj });
+      const hold = holdRequests(writer, "/panel/dispatch");
+      const first = panels.rename(key, "before");
+      await expect.poll(hold.sent).toBe(1);
+      const gesture = panels.beginTransaction(key);
+      const rename = panels.beginTransaction(key, "first rename");
+      rename.add(panel.set({ path: ["name"], value: "middle" }));
+      const middle = rename.commit();
+      const after = panels.dispatch(key, panel.set({ path: ["name"], value: "after" }));
+      const refused = panels.rename(key, "");
+      expect(await gesture.commit({ gathers: true })).toBe(false);
+      hold.release();
+      await expect(refused).rejects.toThrow("name: required");
+      await Promise.all([first, middle, after]);
+      await panels.settled(key);
+      expect(hold.sent()).toBe(5);
+      expect((await createTestClient().panels.retrieve(key)).name).toBe("after");
+      expect(await panels.undo(key)).toBe(true);
+      await panels.settled(key);
+      expect((await createTestClient().panels.retrieve(key)).name).toBe("before");
+      expect(expectLive(panels.watch(key).getCached()).name).toBe("before");
+      expect(panels.hasUndo(key)).toBe(false);
     });
   });
 
