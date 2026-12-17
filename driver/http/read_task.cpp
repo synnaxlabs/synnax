@@ -246,18 +246,25 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
             "The device was unreachable, so the Driver did not send " +
             std::to_string(skipped) + " requests"
         );
+    // A 501 or a 505 comes back on every tick, so its endpoint can never work.
+    if (unsupported > 0) {
+        fr.clear();
+        res.error = x::errors::Error(
+            errors::UNSUPPORTED_ERROR,
+            x::strings::join(warnings, "; ")
+        );
+        return res;
+    }
     // An error, not a warning, so the pipeline breaker backs off from a device that
-    // rejects every request. Temporary unless the server does not support a request: a
-    // 401 during a token refresh or a 404 while a device reboots must not stop the
-    // task.
+    // rejects every request. Always temporary: a 401 during a token refresh or a 404
+    // while a device reboots must not stop the task.
     if (const auto failures = skipped + failed + rejected;
         failures == this->requests.size()) {
-        auto type = errors::TEMPORARY_ERROR;
-        if (unsupported > 0)
-            type = errors::UNSUPPORTED_ERROR;
-        else if (unreachable == failures)
-            type = errors::UNREACHABLE_ERROR;
-        res.error = x::errors::Error(type, x::strings::join(warnings, "; "));
+        res.error = x::errors::Error(
+            unreachable == failures ? errors::UNREACHABLE_ERROR
+                                    : errors::TEMPORARY_ERROR,
+            x::strings::join(warnings, "; ")
+        );
         return res;
     }
     std::string overrun;

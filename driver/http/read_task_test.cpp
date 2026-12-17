@@ -710,15 +710,21 @@ TEST(HTTPReadTask, AllEndpoints4xxBacksOff) {
     EXPECT_NE(res.error.data().find("/b returned 403: forbidden"), std::string::npos);
 }
 
-/// @brief it should stop the task with a critical error when every endpoint fails and
-/// one gets a 501 or a 505, since the server does not support the request.
+/// @brief it should stop the task with a critical error when an endpoint gets a 501 or
+/// a 505, whether the other endpoint fails or succeeds, since the server does not
+/// support the request.
 TEST(HTTPReadTask, UnsupportedRequestStopsTask) {
-    for (const int code: {501, 505}) {
+    for (const auto &[code, other]: std::vector<std::pair<int, int>>{
+             {501, 503},
+             {505, 503},
+             {501, 200},
+             {505, 200},
+         }) {
         testutil::Server server(
             testutil::ServerConfig{
                 .routes = {
                     route("/a", "unsupported", code),
-                    route("/b", "unavailable", 503),
+                    route("/b", R"({"value": 1.0})", other),
                 },
             }
         );
@@ -730,12 +736,14 @@ TEST(HTTPReadTask, UnsupportedRequestStopsTask) {
             create_config(create_value_endpoints(client, {"/a", "/b"})),
             server.base_url()
         );
-        ASSERT_OCCURRED_AS(res.error, errors::UNSUPPORTED_ERROR) << code;
-        EXPECT_TRUE(res.error.matches(errors::CRITICAL_ERROR)) << code;
+        ASSERT_OCCURRED_AS(res.error, errors::UNSUPPORTED_ERROR)
+            << code << " " << other;
+        EXPECT_TRUE(res.error.matches(errors::CRITICAL_ERROR)) << code << " " << other;
         EXPECT_NE(
             res.error.data().find("/a returned " + std::to_string(code)),
             std::string::npos
-        ) << code;
+        ) << code
+          << " " << other;
     }
 }
 
