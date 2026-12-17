@@ -332,7 +332,7 @@ const ContentDrop = ({
   disabled,
   children,
 }: ContentDropProps): ReactElement => {
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: "Panel.Mosaic.Content",
     key: tabKey,
     canDrop: ({ items }) => !disabled && filterYielding(items).length > 0,

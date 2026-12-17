@@ -14,7 +14,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -64,50 +64,55 @@ const RangeSource = ({ range }: { range: ranger.Payload }): ReactElement => {
   );
 };
 
-describe("Log tab content drop", () => {
-  it("should open a range dropped on a log as a new tab", async () => {
-    const project = await createPanelProject(client);
-    const lg = await client.logs.create({ project, name: uniqueName("log") });
-    const rng = await client.ranges.create({
-      name: uniqueName("range"),
-      timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(10)),
-    });
-    const p = await client.panels.create({
-      key: uuid.create(),
-      name: uniqueName("panel"),
-      project,
-      root: {
-        variant: "leaf",
-        tabs: [
-          { variant: "resource", key: uuid.create(), resource: log.resourceID(lg.key) },
-        ],
-      },
-    });
-    const { wrapper, store } = await createConsoleWrapper({
-      client,
-      additionalRegistry: REGISTRY,
-      preloadedState: withSelectedProject(project, {
-        [Session.Panel.SLICE_NAME]: {
-          ...Session.Panel.ZERO_SLICE_STATE,
-          windows: {
-            [Drift.MAIN_WINDOW]: {
-              ...Session.Panel.ZERO_WINDOW_STATE,
-              selected: p.key,
-            },
+const renderLogPanel = async () => {
+  const project = await createPanelProject(client);
+  const lg = await client.logs.create({ project, name: uniqueName("log") });
+  const rng = await client.ranges.create({
+    name: uniqueName("range"),
+    timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+  });
+  const p = await client.panels.create({
+    key: uuid.create(),
+    name: uniqueName("panel"),
+    project,
+    root: {
+      variant: "leaf",
+      tabs: [
+        { variant: "resource", key: uuid.create(), resource: log.resourceID(lg.key) },
+      ],
+    },
+  });
+  const { wrapper, store } = await createConsoleWrapper({
+    client,
+    additionalRegistry: REGISTRY,
+    preloadedState: withSelectedProject(project, {
+      [Session.Panel.SLICE_NAME]: {
+        ...Session.Panel.ZERO_SLICE_STATE,
+        windows: {
+          [Drift.MAIN_WINDOW]: {
+            ...Session.Panel.ZERO_WINDOW_STATE,
+            selected: p.key,
           },
         },
-      }),
-    });
-    await act(async () => {
-      render(
-        <HaulProvider>
-          <RangeSource range={rng.payload} />
-          <ProbeMosaic types={["range"]} tabs={Log.TABS} />
-        </HaulProvider>,
-        { wrapper },
-      );
-    });
-    await screen.findByText("No channels configured");
+      },
+    }),
+  });
+  await act(async () => {
+    render(
+      <HaulProvider>
+        <RangeSource range={rng.payload} />
+        <ProbeMosaic types={["range"]} tabs={Log.TABS} />
+      </HaulProvider>,
+      { wrapper },
+    );
+  });
+  await screen.findByText("No channels configured");
+  return { rng, store };
+};
+
+describe("Log tab content drop", () => {
+  it("should open a range dropped on a log as a new tab", async () => {
+    const { rng, store } = await renderLogPanel();
     await userEvent.dragAndDrop(
       screen.getByText("range source"),
       await screen.findByRole("log"),
@@ -118,5 +123,22 @@ describe("Log tab content drop", () => {
       variant: "resource",
       resource: ranger.resourceID(rng.key),
     });
+  });
+
+  it("should show the drop highlight above a log while a range is over it", async () => {
+    await renderLogPanel();
+    const target = await screen.findByRole("log");
+    fireEvent.dragStart(screen.getByText("range source"), {
+      dataTransfer: new DataTransfer(),
+    });
+    fireEvent.dragEnter(target);
+    fireEvent.dragOver(target, { screenX: 1, screenY: 1 });
+    const content = target.closest(".pluto-panel-mosaic__content-drop");
+    if (content == null) throw new Error("no tab content");
+    await expect
+      .poll(() => getComputedStyle(content, "::before").display)
+      .toBe("block");
+    const overlay = Number(getComputedStyle(content, "::before").zIndex);
+    expect(overlay).toBeGreaterThan(Number(getComputedStyle(target).zIndex) || 0);
   });
 });
