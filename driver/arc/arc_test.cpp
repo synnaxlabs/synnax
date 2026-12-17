@@ -5402,8 +5402,9 @@ TEST_F(OutageTest, KeepsNestedCalculationOfDeletedChannelThatArcReads) {
     this->start(*task);
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
-    this->publish(a.key, 1.0f);
-    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
+    this->publish(a.key, 2.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 5.0f));
+    EXPECT_FALSE(this->wrote(out.key, 6.0f));
 }
 
 /// @brief it should drop a nested calculation that an edit leaves unread.
