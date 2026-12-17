@@ -107,6 +107,8 @@ struct Spill {
         /// @brief the channels that the task held at the write, when not all of them.
         /// The spill stores these.
         std::optional<x::telem::Frame> held;
+        /// @brief the channels that the filter dropped from the frame at its write.
+        std::vector<std::uint32_t> dropped;
     };
     /// @brief the frames that the spill thread has not yet stored.
     std::deque<Pending> pending;
@@ -397,6 +399,9 @@ class Forwarder {
         /// @brief for a frame of which the task held some channels at the write,
         /// those channels.
         x::telem::Frame held;
+        /// @brief for a frame that the write filtered, the channels that the filter
+        /// dropped.
+        std::vector<std::uint32_t> dropped;
     };
 
     /// @brief which channels of a frame the task held at its write. The spool keeps
@@ -1035,7 +1040,11 @@ class Forwarder {
             else if (entry.held == Held::SOME)
                 kept[i] = kept_of(*fr, entry.extra->held.shallow_copy());
             else if (entry.held == Held::ALL)
-                kept[i] = Kept{.frame = fr->shallow_copy()};
+                kept[i] = Kept{
+                    .frame = fr->shallow_copy(),
+                    .dropped = entry.extra != nullptr ? entry.extra->dropped
+                                                      : std::vector<std::uint32_t>{},
+                };
         }
         // The frames after the last change of the batch keep the channels from before
         // the first change in the queue. The writer queues a change before the
@@ -1805,7 +1814,8 @@ class Forwarder {
         x::telem::Frame &fr,
         const size_t bytes,
         const bool filtered,
-        std::optional<x::telem::Frame> &held
+        std::optional<x::telem::Frame> &held,
+        std::vector<std::uint32_t> &dropped
     ) {
         std::unique_lock lock(run.mu);
         run.cv.wait(lock, [&] {
@@ -1813,7 +1823,9 @@ class Forwarder {
                    run.pending_bytes + bytes <= this->spill_size || this->interrupted;
         });
         if (run.ending) return false;
-        run.pending.push_back({std::move(fr), filtered, std::move(held)});
+        run.pending.push_back(
+            {std::move(fr), filtered, std::move(held), std::move(dropped)}
+        );
         run.pending_bytes += bytes;
         lock.unlock();
         run.cv.notify_all();
@@ -1833,10 +1845,11 @@ class Forwarder {
             lock.unlock();
             size_t stored = 0;
             size_t refused = 0;
-            for (const auto &[fr, filtered, held]: frames) {
+            for (const auto &[fr, filtered, held, dropped]: frames) {
                 stored += frame_bytes(fr);
                 Kept kept;
                 const auto *out = &fr;
+                const auto *drops = &dropped;
                 if (this->filter && !filtered) {
                     {
                         // An authority change sets before under the lock before the
@@ -1848,14 +1861,18 @@ class Forwarder {
                         );
                     }
                     out = &kept.frame;
+                    drops = &kept.dropped;
                 } else if (held) {
                     kept = kept_of(fr, held->shallow_copy());
                     out = &kept.frame;
+                    drops = &kept.dropped;
                 }
                 if (out->empty()) continue;
                 const auto unstore = [&] {
                     run.unstored.push_back(
-                        out == &fr ? Kept{.frame = fr.shallow_copy()} : std::move(kept)
+                        out == &fr
+                            ? Kept{.frame = fr.shallow_copy(), .dropped = dropped}
+                            : std::move(kept)
                     );
                 };
                 // The frames after a refused one stay in memory, in order. Only the
@@ -1867,7 +1884,7 @@ class Forwarder {
                 x::errors::Error err;
                 if (run.writer == nullptr)
                     std::tie(run.writer, err) = this->open_segment(true, true);
-                if (!err) err = run.writer->write(*out, kept.dropped);
+                if (!err) err = run.writer->write(*out, *drops);
                 if (!err) {
                     run.err = x::errors::NIL;
                     continue;
@@ -3289,9 +3306,12 @@ private:
         // outage happen in this Driver.
         auto held = std::move(routed.kept);
         bool filtered = routed.checked;
+        std::vector<std::uint32_t> dropped;
         if (!this->reachable.load(std::memory_order_relaxed)) {
             if (held) {
-                fr = std::move(*held);
+                auto kept = kept_of(fr, std::move(*held));
+                fr = std::move(kept.frame);
+                dropped = std::move(kept.dropped);
                 held.reset();
                 if (fr.empty()) {
                     std::lock_guard lock(this->mu);
@@ -3299,7 +3319,9 @@ private:
                 }
             }
             if (this->filter && !filtered) {
-                fr = this->filter(fr);
+                auto kept = kept_of(fr, this->filter(fr));
+                fr = std::move(kept.frame);
+                dropped.insert(dropped.end(), kept.dropped.begin(), kept.dropped.end());
                 filtered = true;
                 if (fr.empty()) {
                     std::lock_guard lock(this->mu);
@@ -3318,26 +3340,39 @@ private:
             }
             // A spill that the spool refused takes no more frames.
             if (run == nullptr || run->refused) {
-                auto [started, err] = this->queue_frame(fr, bytes, filtered, held);
+                auto [started, err] = this->queue_frame(
+                    fr,
+                    bytes,
+                    filtered,
+                    held,
+                    dropped
+                );
                 if (err || started == nullptr) return err;
                 run = std::move(started);
             }
-            if (this->spill_to(*run, fr, bytes, filtered, held)) return x::errors::NIL;
+            if (this->spill_to(*run, fr, bytes, filtered, held, dropped))
+                return x::errors::NIL;
         }
     }
 
-    /// @brief the queue entry of fr. filtered and held are as queue_frame takes them.
+    /// @brief the queue entry of fr. filtered, held, and dropped are as queue_frame
+    /// takes them.
     static Entry frame_entry(
         x::telem::Frame &fr,
         const size_t bytes,
         const bool filtered,
-        std::optional<x::telem::Frame> &held
+        std::optional<x::telem::Frame> &held,
+        std::vector<std::uint32_t> &dropped
     ) {
         Entry entry{.op = std::move(fr), .bytes = bytes};
         if (!filtered) return entry;
-        if (!held)
+        if (!held) {
             entry.held = Held::ALL;
-        else if (held->empty())
+            if (!dropped.empty())
+                entry.extra = std::make_unique<Extra>(
+                    Extra{.dropped = std::move(dropped)}
+                );
+        } else if (held->empty())
             entry.held = Held::NONE;
         else {
             entry.held = Held::SOME;
@@ -3353,7 +3388,8 @@ private:
         x::telem::Frame &fr,
         const size_t bytes,
         const bool filtered,
-        std::optional<x::telem::Frame> &held
+        std::optional<x::telem::Frame> &held,
+        std::vector<std::uint32_t> &dropped
     ) {
         const auto fits = [&] {
             // With a spool, a frame that finds the queue of this forwarder empty goes
@@ -3386,7 +3422,9 @@ private:
                 return {nullptr, this->err};
             }
             if (reserved)
-                wake = this->push_locked(frame_entry(fr, bytes, filtered, held));
+                wake = this->push_locked(
+                    frame_entry(fr, bytes, filtered, held, dropped)
+                );
             else if (
                 this->spool != nullptr && (!this->spool_refused || this->reachable)
             ) {
