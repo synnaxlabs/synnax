@@ -293,6 +293,23 @@ const hourMinute = (date: Date): string =>
 const fraction = (ms: number): string =>
   Math.round(ms).toString().padStart(3, "0").replace(/0+$/, "");
 
+/**
+ * @returns b with each end moved out to a tick of a linear axis of size pixels, so
+ * both ends of the axis show a tick.
+ */
+export const niceBounds = (
+  b: bounds.Bounds,
+  size: number,
+  tickSpacing: number,
+): bounds.Bounds => {
+  if (!bounds.isFinite(b) || b.lower >= b.upper) return b;
+  const [lower, upper] = scaleLinear()
+    .domain([b.lower, b.upper])
+    .nice(calcTickCount(size, tickSpacing))
+    .domain();
+  return { lower, upper };
+};
+
 const calcTickCount = (size: number, pixelsPerTick: number): number => {
   const tickCount = Math.floor(size / pixelsPerTick);
   return tickCount > 0 ? tickCount : 1;
