@@ -168,6 +168,16 @@ describe("crude inputs", () => {
     );
   });
 
+  it("should start a range of bigints as of a number", () => {
+    expect(Ranger.moveToStage(range, "in_progress", 50)).toEqual(
+      new TimeRange(50n, 200n),
+    );
+  });
+
+  it("should read the stage of a range of bigints at a TimeStamp", () => {
+    expect(Ranger.getStage(range, new TimeStamp(200n))).toBe("completed");
+  });
+
   it("should describe the changes between two ranges of numbers", () => {
     const start = Number(TimeStamp.now().add(TimeSpan.HOUR).valueOf());
     const changes = Ranger.describeChanges(
