@@ -3019,8 +3019,8 @@ func (p *Plugin) applyValidation(
 	if isString {
 		zodType = applyStringRules(zodType, rules, fieldName, data)
 	}
-	if effectiveType == "uuid" && refusesZero {
-		zodType = refuseNilUUID(zodType, rules, fieldName)
+	if effectiveType == "uuid" {
+		zodType = refuseNilUUID(zodType, rules, fieldName, refusesZero)
 	}
 	if effectiveType == "bytes" {
 		zodType = applyBytesRules(zodType, rules, fieldName, data)
@@ -3189,18 +3189,25 @@ func refusesZero(field resolution.Field) bool {
 // nilUUID is the UUID with every bit zero, which a required UUID refuses.
 const nilUUID = "00000000-0000-0000-0000-000000000000"
 
-// refuseNilUUID refuses the nil UUID for a required UUID. The string rules refuse an
-// empty one first, so a form that starts the field at "" reports it as required.
-func refuseNilUUID(zodType string, rules *validation.Rules, fieldName string) string {
-	if !rules.Required {
+// refuseNilUUID refuses the nil UUID for a required UUID that refusesZero allows, and
+// for a UUID with a non_nil rule, which an optional UUID checks when present. The
+// string rules refuse an empty one first, so a form that starts the field at "" reports
+// it as required.
+func refuseNilUUID(
+	zodType string,
+	rules *validation.Rules,
+	fieldName string,
+	refusesZero bool,
+) string {
+	message := casing.Label(fieldName) + " is required"
+	switch {
+	case rules.Required && refusesZero:
+	case rules.NonNil:
+		message = casing.Label(fieldName) + " must not be the nil UUID"
+	default:
 		return zodType
 	}
-	return fmt.Sprintf(
-		"%s.refine((v) => v !== %q, %q)",
-		zodType,
-		nilUUID,
-		casing.Label(fieldName)+" is required",
-	)
+	return fmt.Sprintf("%s.refine((v) => v !== %q, %q)", zodType, nilUUID, message)
 }
 
 func applyStringRules(

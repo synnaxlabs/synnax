@@ -116,9 +116,8 @@ export const synnaxParamsZ = z.object({
   secure: z.boolean().optional(),
   /**
    * The PEM text of a CA certificate that signs the Core's certificate. In Node.js and
-   * Bun, the client trusts only this CA. Insecure true with it is an error. Node.js
-   * and Bun only: in Deno, leave it out and start Deno with --cert, which adds the CA
-   * to Deno's default certificates.
+   * Bun, the client trusts only this CA. In Deno, it also trusts Deno's default
+   * certificates. Insecure true with it is an error, and a page cannot use it.
    */
   caCert: z
     .string()
@@ -484,12 +483,12 @@ export default class Synnax extends framer.Client {
    * A Synnax client must be closed when it is no longer needed. This stops the
    * connection machine and closes the change stream.
    * @param props.caCert - The PEM text of a CA certificate that signs the Core's
-   * certificate. In Node and Bun, the client trusts only this CA. When props.insecure
-   * and props.caCert are both left out, defaults to the text of the file at
-   * SYNNAX_CLIENT_CA_CERT, except in Deno, where TLS trusts the store that --cert or
-   * DENO_CERT fills. The key helper of Synnax Desktop runs before the first login. If
-   * it is gone or fails, that login rejects with an APIKeyUnavailableError, and the
-   * connection status gives the reason "auth".
+   * certificate. In Node and Bun, the client trusts only this CA. In Deno, it also
+   * trusts Deno's default certificates. When props.insecure and props.caCert are both
+   * left out, defaults to the text of the file at SYNNAX_CLIENT_CA_CERT, which Deno
+   * reads only with --allow-read. The key helper of Synnax Desktop runs before the
+   * first login. If it is gone or fails, that login rejects with an
+   * APIKeyUnavailableError, and the connection status gives the reason "auth".
    * @param props.tlsProxy - The base URL of a TLS proxy that opens the TLS connection
    * to the Core and checks its certificate. The client sends each request to
    * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
@@ -504,8 +503,8 @@ export default class Synnax extends framer.Client {
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
    * read, if Synnax Desktop is too old, if props.tlsProxy is set with props.insecure
-   * true or props.secure false, or if props.caCert is set in Deno or in a page, such as
-   * a browser or an Electron renderer.
+   * true or props.secure false, or if props.caCert is set in a page, such as a browser
+   * or an Electron renderer.
    * @throws {Error} if props.caCert is set with props.insecure true or with
    * props.tlsProxy, or if props.tlsProxy is not an http or https URL.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
@@ -515,11 +514,10 @@ export default class Synnax extends framer.Client {
     checkRuntime();
     // A page, such as an Electron renderer with nodeIntegration, reads no variables.
     const node = runtime.usesNodeNetwork();
-    const system = env.nodeSystem();
     const { loadAPIKey, ...resolved } = env.resolveParams(
       params,
       node ? globalThis.process?.env : undefined,
-      system,
+      env.nodeSystem(),
     );
     const parsedParams = zod.parse(constructorParamsZ, resolved);
     const {
@@ -538,11 +536,6 @@ export default class Synnax extends framer.Client {
           "the CA certificate to the operating system certificate store, or connect " +
           "from the Electron main process.",
       );
-    // Deno's WebSocket cannot use the CA, so the client's change stream never opens.
-    if (caCert != null && system?.caCertUnsupported === true)
-      throw new ValidationError(
-        "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
-      );
     const { tlsProxy } = parsedParams;
     let connector = caCert == null ? defaultConnector() : trustCA(caCert);
     if (tlsProxy != null) connector = viaTLSProxy(tlsProxy, connector);
@@ -557,10 +550,9 @@ export default class Synnax extends framer.Client {
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
     });
-    const caCertUnsupported = system?.caCertUnsupported === true;
-    transport.use(createErrorsMiddleware(address, caCertUnsupported));
+    transport.use(createErrorsMiddleware(address));
     const tokenless = new Transport({ url: address, insecure, connector });
-    tokenless.use(createErrorsMiddleware(address, caCertUnsupported));
+    tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
     const retrieveChannels: framer.ChannelRetriever = async (lookups) =>
       (

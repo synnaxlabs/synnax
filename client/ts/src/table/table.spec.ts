@@ -923,6 +923,7 @@ describe("store", () => {
       project: project.key,
       name: `table-${id.create()}`,
     });
+    await waitForStreamLive(client.connection);
     await client.tables.delete(created.key);
     await expect
       .poll(() => query.Deleted.matches(client.tables.watch(created.key).getCached()))

@@ -20,6 +20,7 @@ import {
   createTestClient,
   expectLive,
   recordStream,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -362,9 +363,7 @@ describe("Sift environment", async () => {
       const name = token();
       const e = await create(name);
       const types: resource.Type[] = ["sift_environment"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       const stream = await recordStream(client, [sift.environment.SET_CHANNEL_NAME]);
       await client.sift.environments.dispatch(
         e.key,

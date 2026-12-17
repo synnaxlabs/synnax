@@ -19,6 +19,7 @@ import {
   CERTIFICATE,
   createTestClient,
   expectLive,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -315,9 +316,7 @@ describe("Kafka cluster", async () => {
       const name = token();
       const b = await create(name);
       const types: resource.Type[] = ["kafka_cluster"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       await client.kafka.clusters.dispatch(
         b.key,
         kafka.cluster.set({ path: ["name"], value: `${name} renamed` }),
