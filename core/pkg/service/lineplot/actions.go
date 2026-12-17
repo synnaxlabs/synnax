@@ -416,15 +416,14 @@ type axisFields struct {
 // axisPointer returns pointers to the fields of the axis with the given key so
 // handlers can set into it in place, or false if the key is not a valid axis.
 func axisPointer(a *Axes, k AxisKey) (axisFields, bool) {
-	if k == AxisKeyX1 {
+	var y *YAxis
+	switch k {
+	case AxisKeyX1:
 		x := &a.X1
 		return axisFields{
 			&x.Label, &x.LabelDirection, &x.LabelLevel,
 			&x.Bounds, &x.ManualBounds, &x.TickSpacing,
 		}, true
-	}
-	var y *YAxis
-	switch k {
 	case AxisKeyY1:
 		y = &a.Y1
 	case AxisKeyY2:

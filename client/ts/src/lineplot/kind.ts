@@ -30,8 +30,8 @@ export const xAxisKindOf = (
 };
 
 /**
- * @returns the payload that sets the x channel of a plot to ch, or to no channel when ch
- * is undefined, with the kind that matches its data type.
+ * @returns the payload that sets the x channel of a plot to ch, or to no channel when
+ * ch is undefined, with the kind that matches its data type.
  */
 export const xChannelPayload = (
   ch: { key: channel.Key; dataType: DataType } | undefined,

@@ -14,6 +14,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	v8 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v8"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 )
 
 var yAxisKeys = []YAxisKey{YAxisKeyY1, YAxisKeyY2, YAxisKeyY3, YAxisKeyY4}
@@ -41,15 +42,15 @@ func ReconcileLines(plot Key, channels Channels, existing []Line) []Line {
 			byIdentity[id] = l
 		}
 	}
-	kept := make(map[identity]struct{}, len(existing))
+	kept := make(set.Set[identity], len(existing))
 	lines := make([]Line, 0, len(existing))
 	for _, yAxis := range yAxisKeys {
 		for _, yChannel := range yAxisChannels(channels, yAxis) {
 			id := identity{yAxis, yChannel}
-			if _, ok := kept[id]; ok {
+			if kept.Contains(id) {
 				continue
 			}
-			kept[id] = struct{}{}
+			kept.Add(id)
 			l, ok := byIdentity[id]
 			if !ok {
 				l = Line{}
