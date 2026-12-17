@@ -1599,6 +1599,18 @@ Node union on variant {
 			Entry("with an escaped brace", `^\\{[a-z]+\\}$`),
 		)
 
+		It("Should accept a portable pattern on an action payload field", func() {
+			_, diag := Analyze(`
+				Device struct {
+					key uint32
+					action Rename {
+						host string { @validate pattern "^[a-z0-9-]+$" }
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
 		It("Should accept a unique rule on a scalar field of the items", func() {
 			_, diag := Analyze(`
 				Mode enum { a = "a" }
@@ -1786,6 +1798,37 @@ Node union on variant {
 					name string { @validate pattern "^é+$" }
 				}
 			`, "test.Device.name has a pattern rule with é, which Go, JavaScript"),
+			Entry("with a portable pattern with a negated class in an action", `
+				Device struct {
+					key uint32
+					action Rename {
+						name string { @validate pattern "^[^/]+$" }
+					}
+				}
+			`, "test.Device.Rename.name has a pattern rule with [^, which Go"),
+			Entry(
+				"with a portable pattern with a Unicode class in an action with a base",
+				`
+				Named struct {
+					name string
+				}
+				Device struct {
+					key uint32
+					action Rename extends Named {
+						label string { @validate pattern "^\\p{L}+$" }
+					}
+				}
+			`,
+				"test.Device.Rename.label has a pattern rule with \\p, which Go",
+			),
+			Entry("with a portable pattern with non-ASCII text in a union action", `
+				Shape union on kind {
+					a {}
+					action Rename {
+						name string { @validate pattern "^é+$" }
+					}
+				}
+			`, "test.Shape.Rename.name has a pattern rule with é, which Go"),
 			Entry("with a portable pattern with a POSIX class", `
 				Device struct {
 					name string { @validate pattern "^[[:alpha:]]+$" }
