@@ -52,11 +52,18 @@ var _ = Describe("Axis actions", func() {
 					LabelDirection: spatial.DirectionY,
 				},
 			),
+			lineplot.NewSetAxisLabelDirectionAction(
+				lineplot.SetAxisLabelDirectionPayload{
+					Key:            lineplot.AxisKeyY2,
+					LabelDirection: spatial.DirectionY,
+				},
+			),
 			lineplot.NewSetAxisLabelLevelAction(lineplot.SetAxisLabelLevelPayload{
 				Key:        lineplot.AxisKeyY4,
 				LabelLevel: text.LevelH2,
 			}),
 		))
+		Expect(res.Axes.Y2.LabelDirection).To(Equal(spatial.DirectionY))
 		Expect(res.Axes.Y3.LabelDirection).To(Equal(spatial.DirectionY))
 		Expect(res.Axes.Y4.LabelLevel).To(Equal(text.LevelH2))
 	})
