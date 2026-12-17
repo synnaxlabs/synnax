@@ -11,6 +11,7 @@ package cesium
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/resource"
@@ -459,10 +460,12 @@ func (w *Writer) Commit(
 // theirs. When the clock has stamps to commit and skip holds it, no channel ends. It
 // returns true when the clock keeps its domain for skip. A nil skip skips nothing. A
 // commit that syncs ends as Sync does when ctx ends in the wait for stamps: its commit
-// stays visible.
+// stays visible. On the pointer log layout, clocks limit the end to the groups of
+// those clocks, and the other groups neither commit nor end.
 func (w *Writer) EndDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
+	clocks ...ChannelKey,
 ) (bool, error) {
 	w.guard.check()
 	w.lock.Lock()
@@ -474,6 +477,9 @@ func (w *Writer) EndDomain(
 	if len(w.groups) > 0 {
 		var partial bool
 		if err := w.eachGroup(func(g *logWriter) error {
+			if len(clocks) > 0 && !slices.Contains(clocks, g.clock) {
+				return nil
+			}
 			kept, err := g.endStretch(ctx, skip)
 			partial = partial || kept
 			return err
