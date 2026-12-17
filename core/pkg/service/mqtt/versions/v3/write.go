@@ -39,11 +39,11 @@ func MigrateWriteTarget(ctx context.Context, old v2.WriteTarget) (WriteTarget, e
 	if err != nil {
 		return WriteTarget{}, err
 	}
-	oldSp, ok := old.Variant.(v2.SparkplugWriteTarget)
-	if !ok {
+	oldSp, wasSp := old.Variant.(v2.SparkplugWriteTarget)
+	sp, isSp := t.Variant.(SparkplugWriteTarget)
+	if !wasSp || !isSp {
 		return t, nil
 	}
-	sp := t.Variant.(SparkplugWriteTarget)
 	switch {
 	case oldSp.Channel != 0:
 		sp.Command.Variant = ChannelWriteCommand{Channel: oldSp.Channel}

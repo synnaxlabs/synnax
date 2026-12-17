@@ -613,7 +613,8 @@ var _ = Describe("WriteMigration", func() {
 			commands := lo.Map(
 				read(ctx, old.Key).Targets,
 				func(t v3.WriteTarget, _ int) v3.WriteCommandVariant {
-					return t.Variant.(v3.SparkplugWriteTarget).Command.Variant
+					sp, ok := t.Variant.(v3.SparkplugWriteTarget)
+					return MustBeOk(sp, ok).Command.Variant
 				},
 			)
 			Expect(commands).To(HaveExactElements(
