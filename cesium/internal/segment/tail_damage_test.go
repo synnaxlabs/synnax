@@ -146,3 +146,107 @@ var _ = Describe("Checking committed tail damage", func() {
 		Expect(fullFailed).To(BeFalse())
 	})
 })
+
+type resumeFS struct {
+	xfs.FS
+	offset          int64
+	failures, reads int
+}
+
+func (fs *resumeFS) Open(name string, flag int) (xfs.File, error) {
+	f, err := fs.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return resumeFile{File: f, fs: fs}, nil
+}
+
+type resumeFile struct {
+	xfs.File
+	fs *resumeFS
+}
+
+func (f resumeFile) ReadAt(p []byte, off int64) (int, error) {
+	n, err := f.File.ReadAt(p, off)
+	if off == f.fs.offset && n > 0 {
+		f.fs.reads++
+		if f.fs.reads <= f.fs.failures {
+			p[0] ^= 1
+		}
+	}
+	return n, err
+}
+
+var _ = Describe("Resuming a checked length walk", func() {
+	const block = segment.BlockSize
+	cfg := segment.Config{
+		ID: 1, Clock: 1, Variable: true,
+		DataType: uint8(telem.CodeOf(telem.StringT)),
+	}
+	DescribeTable("reading a split length",
+		func(left, offset, failures int) {
+			fs := &resumeFS{FS: xfs.NewMem(), offset: int64(offset), failures: failures}
+			b := MustSucceed(segment.NewBudget(1, 1, func(f func()) { f() }))
+			h := MustOpen(b.Create(fs, "tail.seg"))
+			w := MustSucceed(segment.NewWriter(h, cfg))
+			split := block - left
+			first := split + 4 + 257
+			data := make([]byte, first+8)
+			binary.LittleEndian.PutUint32(data, uint32(split-4))
+			binary.LittleEndian.PutUint32(data[split:], 257)
+			Expect(w.Write(data)).To(Succeed())
+			Expect(b.Sync([]*segment.Handle{h})).To(Succeed())
+			length, crc := w.Commit()
+			s := segment.Committed{Config: cfg, Length: int64(length), TailCRC: crc}
+			rd := segment.NewReader(nil)
+			raw := MustSucceed(xfs.ReadFile(fs.FS, "tail.seg"))
+			_, damaged, _, err := s.Damage(rd, bytes.NewReader(raw))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(damaged).To(BeFalse())
+			resumed, err := segment.Resume(rd, h, s)
+			Expect(fs.reads).To(Equal(2))
+			if failures == 2 {
+				Expect(err).To(MatchError(place.ErrCorrupt))
+				Expect(resumed).To(BeNil())
+				return
+			}
+			Expect(err).NotTo(HaveOccurred())
+			rest := make([]byte, 3*block-len(data))
+			binary.LittleEndian.PutUint32(rest, uint32(2*block-len(data)-4))
+			Expect(resumed.Write(rest)).To(Succeed())
+			Expect(b.Sync([]*segment.Handle{h})).To(Succeed())
+			raw = MustSucceed(xfs.ReadFile(fs.FS, "tail.seg"))
+			second := raw[cfg.FileOffset(2*block)-16:]
+			Expect(binary.LittleEndian.Uint32(second)).To(Equal(uint32(2)))
+			Expect(
+				binary.LittleEndian.Uint32(second[4:]),
+			).To(Equal(uint32(first - block)))
+			third := raw[cfg.FileOffset(3*block)-16:]
+			Expect(binary.LittleEndian.Uint32(third)).To(Equal(uint32(5)))
+		},
+		Entry("retries the full block with one byte left", 1, 0, 1),
+		Entry("retries the trailer with two bytes left", 2, block, 1),
+		Entry("retries the tail with three bytes left", 3, block+16, 1),
+		Entry("rejects a bad full block", 1, 0, 2),
+		Entry("rejects a bad trailer", 2, block, 2),
+		Entry("rejects a bad tail", 3, block+16, 2),
+	)
+
+	DescribeTable("refusing a checked length past the committed end",
+		func(size int) {
+			b := MustSucceed(segment.NewBudget(1, 1, func(f func()) { f() }))
+			h := MustOpen(b.Create(xfs.NewMem(), "tail.seg"))
+			data := []byte{1, 0, 0, 0}[:size]
+			Expect(MustSucceed(h.WriteAt(data, 0))).To(Equal(size))
+			Expect(b.Sync([]*segment.Handle{h})).To(Succeed())
+			s := segment.Committed{
+				Config: cfg, Length: int64(size),
+				TailCRC: place.Segment(0, 1, 0, 1, cfg.DataType, 1).Sum(data),
+			}
+			Expect(segment.Resume(segment.NewReader(nil), h, s)).Error().
+				To(MatchError(place.ErrCorrupt))
+		},
+		Entry("in the prefix", 3),
+		Entry("in the payload", 4),
+	)
+})
