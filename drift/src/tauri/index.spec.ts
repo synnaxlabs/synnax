@@ -123,6 +123,18 @@ describe("TauriRuntime", () => {
       expect(JSON.stringify(args["plugin:window|set_size"])).toContain('"height":700');
     });
 
+    it("should take crude minimum and maximum dimensions", async () => {
+      const runtime = new TauriRuntime();
+      await runtime.setMinSize({ x: 300, y: 200 });
+      await runtime.setMaxSize([1200, 900]);
+      expect(JSON.stringify(args["plugin:window|set_min_size"])).toContain(
+        '"width":300',
+      );
+      expect(JSON.stringify(args["plugin:window|set_max_size"])).toContain(
+        '"height":900',
+      );
+    });
+
     it("should take a crude position", async () => {
       const area = { position: { x: 0, y: 0 }, size: { width: 2000, height: 1000 } };
       responses["plugin:window|available_monitors"] = [
