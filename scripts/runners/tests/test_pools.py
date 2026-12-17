@@ -38,7 +38,7 @@ class TestPools:
     def test_should_map_the_cpp_pool_apart_from_the_build_pool(self) -> None:
         assert pool_of(CPP | {"Linux"}) == "ubuntu-cpp-bot"
 
-    def test_should_map_a_build_bot_that_takes_cpp_jobs_to_the_build_pool(
+    def test_should_map_a_build_bot_with_the_cpp_label_to_the_build_pool(
         self,
     ) -> None:
         assert pool_of(BUILD | CPP) == "ubuntu-build-bot"
