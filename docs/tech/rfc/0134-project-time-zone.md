@@ -64,9 +64,13 @@ one into the other in their head reads the wrong data, and nothing warns them.
 
 `schemas/synnax/project.oracle` gains `time_zone string?`, an IANA name. A new project
 has none. The Core checks the name with `x/go/tz` (`Database.Load`, `x/go/tz/tz.go:61`)
-on every create and set, and rejects an unknown name with a validation error. A
-`tz.Database` is not safe for concurrent use, so each check opens its own (`tz.Open`,
-`x/go/tz/tz.go:55`); all of them share one decoded index.
+on every create and set, and rejects an unknown name with a validation error. `Load`
+ignores case, so the Core stores the canonical name (`loc.String()`), not the string the
+client sent: `america/chicago` is stored as `America/Chicago`. A blank or
+whitespace-only name is an error. Clearing the zone is a Remove that sets it to nil, and
+the Core skips the check for it. A `tz.Database` is not safe for concurrent use, so each
+check opens its own (`tz.Open`, `x/go/tz/tz.go:55`); all of them share one decoded
+index.
 
 The zone is a plain string, not an Oracle enum: the IANA list changes with each release
 of the zone database, and the Core already embeds that list. Project v4 adds the field
@@ -74,7 +78,16 @@ with the generated `autoMigrateProject`, following v3
 (`core/pkg/service/project/versions/v3/migrate.go`).
 
 The Python and TypeScript clients gain the field through generation. Their project
-clients set it with the generic `patch.Set` action that renames use.
+clients set it with the generic `patch.Set` action that renames use. Path actions edit a
+hand-written document that holds only `name` and `group`
+(`core/pkg/service/project/actions.go:45`, `client/ts/src/project/actions.ts:23`), so
+Phase 2 adds `time_zone` to both. The field stays optional, so a Remove clears it. The
+`Writer` checks the zone after `Reduce`, in `Create` and `Apply`
+(`core/pkg/service/project/writer.go:39`, `:67`).
+
+A project bundle carries its zone in its manifest, which today holds only the name
+(`core/pkg/service/project/bundle/bundle.go:188`, `:625`). Export writes the zone, and
+import sets it on the new project.
 
 ### 4.1 Who can change it
 
@@ -91,8 +104,10 @@ screen shift, and the toast says why.
 
 Logs stored `time_zone` since a stable release, so their choice moves to the project:
 
-- A project whose logs mostly use `UTC` gets `UTC`. A tie or a majority of `local`
-  leaves it with no zone.
+- The vote writes only to a project whose `time_zone` is unset. It never clears or
+  replaces a zone that someone set before Phase 9.
+- A project with no zone whose logs mostly use `UTC` gets `UTC`. A tie or a majority of
+  `local` writes nothing.
 - A log with no project changes nothing.
 - The per-channel `timestamp_config.time_zone` is dropped without a vote. It formats the
   values of a timestamp channel, which now follow the project zone like every other
@@ -100,11 +115,13 @@ Logs stored `time_zone` since a stable release, so their choice moves to the pro
 
 The vote runs as a `migrate.New` entry (`gorp/migrate/migrate.go:46`) in the log chain,
 before the log v7 entry that drops the fields. It reads each log in its v6 shape, counts
-the zones per project, and writes the projects in the same transaction. The project
-table opens and migrates first (`core/pkg/service/layer.go:1111` and `:1148`), which is
-the same order that `OwnersMigration` relies on (`core/pkg/service/log/versions/v3`).
-Imported log files migrate through `versions/imex` the same way, with no vote: an
-imported log joins a project that already has a zone or none.
+the zones per project, and writes the projects with no zone in the same transaction. The
+project table opens and migrates first (`core/pkg/service/layer.go:1111` and `:1148`),
+which is the same order that `OwnersMigration` relies on
+(`core/pkg/service/log/versions/v3`). A single imported log file migrates through
+`versions/imex` with no vote: it joins a project that already has a zone or none. A
+project bundle from an older Core has v6 logs and no zone in its manifest, so its import
+runs the same vote on its logs.
 
 In a project whose logs used both zones, the logs on the losing side show different
 clock times after the upgrade. The stored data does not change. The release notes say
@@ -112,15 +129,24 @@ so.
 
 ### 4.3 The zone in the Console
 
-The Console reads the open project's zone with the optional project selector
-(`console/src/session/project/selectors.ts:21`) and passes it to Pluto. A Pluto provider
-pushes it into the Aether worker with `Aether.useUnidirectional`, as the color provider
-does (`pluto/src/color/Provider.tsx:26`), because ticks, tooltips, and the log layout
-run in the worker. `Pluto.Context` mounts above the project guard
-(`console/src/app/App.tsx:61`), so with no open project the display zone is the
-computer's.
+Lyra owns the display zone context, because toasts, `TelemText.TimeStamp`, and
+`Input.DateTime` live in Lyra, which cannot import Pluto. The Pluto provider wraps it,
+as `pluto/src/color/Provider.tsx` wraps the Lyra color provider, and pushes the zone
+into the Aether worker with `Aether.useUnidirectional`, because ticks, tooltips, and the
+log layout run in the worker.
 
-Every component that shows or reads a time takes the display zone from that provider.
+The Console's zone source mounts below `Pluto.Provider`, which creates the client
+(`console/src/app/pluto/Context.tsx`). The session selector
+(`console/src/session/project/selectors.ts:21`) gives only the open project's key. The
+source retrieves that project with a Flux retrieve that watches project changes, as
+`pluto/src/project/queries.ts` does, so a change reaches every window. With no open
+project, the display zone is the computer's.
+
+If `Intl` rejects the stored name, for example because the webview's zone data is older
+than the Core's, the Console uses the computer's zone and shows a status: message
+"Unknown time zone", with a description that names the zone.
+
+Every component that shows or reads a time takes the display zone from the Lyra context.
 None takes a zone prop of its own from a stored setting; that is the "no overrides"
 principle in code.
 
@@ -128,11 +154,13 @@ principle in code.
 
 `TimeZone` today is `"local" | "UTC"` (`schemas/x/telem.oracle:365`), and every
 zone-aware method of `TimeStamp` branches on `"UTC"` (`x/ts/src/telem/time.ts:139`,
-`:154`, `:447`, `:480`). These methods take a display zone instead: `"local"`, `"UTC"`,
-or an IANA name. Formatting uses `Intl.DateTimeFormat` with `timeZone`, which every
-supported browser and the Tauri webviews resolve against their own zone database.
-Formatters are made once per zone and format, never per call, since a new formatter
-costs 22 to 35 µs (SY-7699, SY-7700).
+`:154`, `:447`, `:480`). These methods take a hand-written `telem.DisplayZone` instead,
+defined in `x/ts/src/telem/time.ts`: `"local"`, `"UTC"`, or an IANA name. The generated
+`TimeZone` stays unchanged until Phase 9, so the Core does not accept IANA names in
+`log.time_zone`, and Phase 1 changes no schema. Formatting uses `Intl.DateTimeFormat`
+with `timeZone`, which every supported browser and the Tauri webviews resolve against
+their own zone database. Formatters are made once per zone and format, never per call,
+since a new formatter costs 22 to 35 µs (SY-7699, SY-7700).
 
 Offsets come from the same formatters, not from `getTimezoneOffset`, which knows only
 the computer's zone. No new library is added: no zone library is installed today, and
@@ -145,11 +173,14 @@ shifts each instant by the display zone's offset at that instant, ticks the shif
 times with the `utc*` intervals, and shifts each tick back. Labels format in the display
 zone. Across a daylight saving change the offset changes inside the domain, so the shift
 is per instant, and `gapOf` (`ticks.ts`) measures gaps in zone time, not computer time.
+The segmented and multi-day paths change the same way: `segmentTicks`, `anchorLabel`,
+`evenlySpaceTwoDayTicks`, and `normalTickLabel` stop using the computer's calendar.
 
 When the project has a zone and the time axis has no title of its own
 (`schemas/synnax/lineplot.oracle:156`, `label = ""`), the axis shows the title
-`Time (CDT)` with the current zone label. The DOM draws it in
-`pluto/src/lineplot/Axis.tsx` and the worker measures it in
+`Time (CDT)`. The label comes from the plotted domain, not the current date. A domain
+that crosses a daylight saving change shows both labels: `Time (CST/CDT)`. The DOM draws
+it in `pluto/src/lineplot/Axis.tsx` and the worker measures it in
 `pluto/src/lineplot/aether/axis.ts:224`, so both get the same string. A plot
 screenshotted into a test report keeps its zone.
 
@@ -170,9 +201,10 @@ Line times and day rows use the display zone (`pluto/src/log/aether/layout.ts:10
 Toasts and expanded task statuses show the arrival time in the display zone
 (`lyra/src/status/Notification.tsx:94`,
 `console/src/platform/task/controls/Status.tsx:122`). When the display zone differs from
-the computer's, the time carries the zone label: `14:05:32 CDT`. A toast is about now,
-so without the label it would look wrong next to the computer's clock. With no project
-open, the time uses the computer's zone with no label.
+the computer's, the time carries the zone label: `14:05:32 CDT`. The check compares
+resolved offsets, not raw names, so `US/Central` on a Chicago computer shows no label. A
+toast is about now, so without the label it would look wrong next to the computer's
+clock. With no project open, the time uses the computer's zone with no label.
 
 Times that the Core already wrote into error text, such as a time range in a storage
 error, stay as they are.
@@ -249,40 +281,44 @@ clock. And the plot axis names the zone, since engineering report figures do ("T
 
 ## 7 Implementation phases
 
-No phase changes what a person sees until a project has a zone, and no Console control
-sets one until Phase 8. Phases 1 to 7 therefore merge dark without a flag; RFC 0058 has
-none. Phase 9 moves the logs and runs the migration, so it lands after the setting
-exists.
+Phases 3 to 7 build the provider and feed it the computer's zone. The Console reads the
+project zone only from Phase 8, so every display path is in before any zone shows. A
+zone that a script sets after Phase 2 has no effect in the Console before Phase 8. So
+Phases 1 to 7 merge dark without a flag. Phase 9 moves the logs and runs the migration,
+so it lands after the setting exists.
 
 - **Phase 1: Zones in `x`.** `TimeStamp` formats, offsets, and compares days in any IANA
   zone, with cached formatters.
-- **Phase 2: The project field.** Project v4, the Core check, and generated clients.
-- **Phase 3: The display zone in Pluto.** The provider, the Aether binding, and the
-  Console wiring from the open project.
-- **Phase 4: Line plots.** Zone-shifted ticks, the axis title, the tooltip, the range
-  strip, and the legend.
+- **Phase 2: The project field.** Project v4, the Core check, the path action documents,
+  the bundle manifest, and generated clients.
+- **Phase 3: The display zone provider.** The Lyra context, the Pluto provider, and the
+  Aether binding, fed the computer's zone.
+- **Phase 4: Line plots.** Zone-shifted ticks, segmented and multi-day ticks, the axis
+  title, the tooltip, the range strip, and the legend.
 - **Phase 5: Text times and statuses.** Lyra's time text, toasts, task statuses, the
   range timeline, and the other Console sites that format a time.
 - **Phase 6: Typed times.** Rebuild PR #8380 on the display zone. PRs #5108, #5109, and
   #5115 rebase onto it.
 - **Phase 7: The site clock.** The top bar clock, hidden while no zone is set.
-- **Phase 8: The setting.** The context menu item, the zone list, and the change toast.
-- **Phase 9: Logs move to the project.** The vote, log v7 without the zone fields, the
-  day row label, the toolbar without its selects, and the client changes.
+- **Phase 8: The setting.** The watched project retrieve that feeds the provider, the
+  `Intl` fallback status, the context menu item, the zone list, and the change toast.
+- **Phase 9: Logs move to the project.** The vote on upgrade and on bundle import, log
+  v7 without the zone fields, the day row label, the toolbar without its selects, and
+  the client changes.
 - **Phase 10: Docs.** A page on project time zones in `site/docs`.
 
-| Phase | Scope                                            | Touches                                                                                                                                      | Depends on |
-| ----- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Format times in any IANA zone in `x`             | `x/ts/src/telem`                                                                                                                             | -          |
-| 2     | Add an optional time zone to projects            | `schemas/synnax/project.oracle`, `core/pkg/service/project`, `client/ts/src/project`, `client/py/synnax/project`                             | -          |
-| 3     | Pass the project time zone to Pluto              | `pluto/src/telem`, `console/src/app/pluto`                                                                                                   | 1, 2       |
-| 4     | Draw line plot times in the project time zone    | `pluto/src/vis/axis`, `pluto/src/lineplot`                                                                                                   | 3          |
-| 5     | Show text times and statuses in the project zone | `lyra/src/telem/text`, `lyra/src/status`, `console/src/platform`, `console/src/feature/range`                                                | 3          |
-| 6     | Read typed times in the project time zone        | `lyra/src/input/time`                                                                                                                        | 3          |
-| 7     | Show a site clock in the top bar                 | `console/src/app/nav/bar`                                                                                                                    | 3          |
-| 8     | Set the project time zone in the Console         | `console/src/feature/project`                                                                                                                | 2, 3       |
-| 9     | Move the log time zone to its project            | `schemas/synnax/log.oracle`, `core/pkg/service/log`, `pluto/src/log`, `console/src/feature/log`, `client/ts/src/log`, `client/py/synnax/log` | 2, 3, 8    |
-| 10    | Document project time zones                      | `site/docs`                                                                                                                                  | 9          |
+| Phase | Scope                                            | Touches                                                                                                                                                                         | Depends on       |
+| ----- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| 1     | Format times in any IANA zone in `x`             | `x/ts/src/telem`                                                                                                                                                                | -                |
+| 2     | Add an optional time zone to projects            | `schemas/synnax/project.oracle`, `core/pkg/service/project`, `core/pkg/service/imex`, `client/ts/src/project`, `client/py/synnax/project`                                       | -                |
+| 3     | Add a display zone provider to Lyra and Pluto    | `lyra/src`, `pluto/src/telem`, `console/src/app/pluto`                                                                                                                          | 1                |
+| 4     | Draw line plot times in the display zone         | `pluto/src/vis/axis`, `pluto/src/lineplot`                                                                                                                                      | 3                |
+| 5     | Show text times and statuses in the display zone | `lyra/src/telem/text`, `lyra/src/status`, `console/src/platform`, `console/src/feature/range`                                                                                   | 3                |
+| 6     | Read typed times in the display zone             | `lyra/src/input/time`                                                                                                                                                           | 3                |
+| 7     | Show a site clock in the top bar                 | `console/src/app/nav/bar`                                                                                                                                                       | 3                |
+| 8     | Set the project time zone in the Console         | `console/src/feature/project`, `console/src/app/pluto`                                                                                                                          | 2, 3, 4, 5, 6, 7 |
+| 9     | Move the log time zone to its project            | `schemas/synnax/log.oracle`, `core/pkg/service/log`, `core/pkg/service/project/bundle`, `pluto/src/log`, `console/src/feature/log`, `client/ts/src/log`, `client/py/synnax/log` | 2, 3, 8          |
+| 10    | Document project time zones                      | `site/docs`                                                                                                                                                                     | 9                |
 
 Compatibility: the migration in Phase 9 keeps each project's dominant log zone. Phase 9
 is the one release where the Python and TypeScript log members disappear.
