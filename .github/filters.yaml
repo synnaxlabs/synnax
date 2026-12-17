@@ -50,6 +50,7 @@ go: &go
   - .github/scripts/go_compile_cpu.py
   - .github/scripts/go_build_suites.py
   - .github/scripts/go_shard_suites.py
+  - .github/scripts/go_suite_times.py
   - .github/go-suite-times/**
   - .github/workflows/test.go.yaml
   - .golangci.yaml
