@@ -327,10 +327,10 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
         base,
         base + x::telem::MILLISECOND * static_cast<int64_t>(want.size())
     };
-    ASSERT_EVENTUALLY_EQ(stored_values(*client, data, bounds).size(), want.size());
-    ASSERT_EQ(stored_values(*client, data, bounds), want);
+    // The close commits the frames that the live writer sent since its last commit.
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_EQ(stored_values(*client, data, bounds), want);
 }
 
 /// @brief it should store every live frame that it sent after a frame that the Core
@@ -396,10 +396,10 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     for (size_t i = 0; i < want.size(); i++)
         want[i] = static_cast<float>(i);
     const x::telem::TimeRange bounds{base, base + x::telem::SECOND};
-    ASSERT_EVENTUALLY_EQ(stored_values(*client, data, bounds).size(), want.size());
-    ASSERT_EQ(stored_values(*client, data, bounds), want);
+    // The close commits the frames that the live writer sent since its last commit.
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_EQ(stored_values(*client, data, bounds), want);
 }
 
 /// @brief it should read the range of the stored data that holds a time, from the time
