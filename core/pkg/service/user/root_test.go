@@ -226,7 +226,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 			auth.Credentials{Username: "alpha", Password: "p2"},
 			owner,
 		)
-		Expect(err).To(HaveOccurred())
+		Expect(err).To(MatchError(ContainSubstring("decrypt the stored hash")))
 		Expect(err).ToNot(MatchError(auth.ErrInvalidCredentials))
 	})
 	It("Should keep the stored hash when the password matches", func(ctx SpecContext) {
