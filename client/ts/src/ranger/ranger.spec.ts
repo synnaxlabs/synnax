@@ -779,9 +779,9 @@ describe("range", () => {
       });
       await remote.ranges.retrieve(child.key);
       await waitForStreamLive(client.connection);
-      expect(expectLive(client.ranges.watch(parent.key).getCached()).hasChildren).toBe(
-        true,
-      );
+      await expect
+        .poll(() => expectLive(client.ranges.watch(parent.key).getCached()).hasChildren)
+        .toBe(true);
       await remote.ranges.setParent(child.key, null);
       await expect
         .poll(() => expectLive(client.ranges.watch(parent.key).getCached()).hasChildren)
@@ -797,9 +797,9 @@ describe("range", () => {
         parent: parent.key,
       });
       await waitForStreamLive(client.connection);
-      expect(expectLive(client.ranges.watch(parent.key).getCached()).hasChildren).toBe(
-        true,
-      );
+      await expect
+        .poll(() => expectLive(client.ranges.watch(parent.key).getCached()).hasChildren)
+        .toBe(true);
       await remote.ranges.delete(child.key);
       await expect
         .poll(() => expectLive(client.ranges.watch(parent.key).getCached()).hasChildren)
