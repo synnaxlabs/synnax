@@ -44,10 +44,9 @@ import (
 //
 // An error that is marked with ErrHandoffRefused is one of from, which then gives no
 // key, or of a from that is to. The caller closes from, and the next write of to claims
-// the keys. Handoff fails
-// with a validation error when one of the writers does not write on clock or stores no
-// samples. It moves nothing on an error, and closes neither writer.
-// Other sessions may use from during Handoff, and to may not be in use.
+// the keys. Handoff fails with a validation error when one of the writers does not
+// write on clock or stores no samples. It moves nothing on an error, and closes neither
+// writer. Other sessions may use from during Handoff, and to may not be in use.
 func (db *DB) Handoff(
 	ctx context.Context,
 	clock ChannelKey,
@@ -165,8 +164,7 @@ func handoff(
 
 // waitStamps waits until the stamps that the commits of g need are durable, with the
 // lock of w free. It returns nil when the clock took them back, which the next sync of
-// g
-// reports.
+// g reports.
 func (w *Writer) waitStamps(ctx context.Context, g *logWriter) error {
 	if !g.e.appends.enter() {
 		return ErrDBClosed

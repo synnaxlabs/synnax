@@ -235,8 +235,7 @@ func (w *Writer) Close(ctx context.Context) error {
 // DB.Handoff moves the channel to the writer. Write claims such a channel itself once
 // its holder closed, and goes on with the open segment that the holder left. Write asks
 // skip once for a channel that another writer claims. A writer of channels without
-// their
-// clock takes its clock at the first write that holds a series of it, unless skip
+// their clock takes its clock at the first write that holds a series of it, unless skip
 // returns true for the clock. The take commits the samples that the writer wrote
 // before, of every channel and with no skip, then claims the clock. It fails where that
 // commit fails, or where an open of the clock at the write's first stamp fails. When
