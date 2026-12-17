@@ -288,7 +288,9 @@ func TestIndexGroupHandoffRefusal(t *testing.T) {
 				if path == "failed" {
 					fr := telem.UnaryFrame(uint32(11), telem.NewSeriesV[float32](1))
 					_, _, failed := from.Write(ctx, fr, nil)
-					g.Expect(failed).To(HaveOccurred())
+					g.Expect(errors.Is(failed, validate.ErrValidation)).To(BeTrue())
+					g.Expect(failed).
+						To(MatchError(ContainSubstring("received no data for index channel")))
 					err = db.Handoff(ctx, from, to)
 					g.Expect(errors.Is(err, cesium.ErrHandoffRefused)).To(BeTrue())
 					g.Expect(errors.Is(err, failed)).To(BeTrue())
