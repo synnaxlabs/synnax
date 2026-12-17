@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { Tree } from "@/feature/range/tree";
 import { createTestLabel } from "@/platform/label/testutil";
 import { createTestRange } from "@/platform/range/testutil";
-import { createConsoleWrapper, renderSuspended } from "@/testutil";
+import { createConsoleWrapper, HaulProvider, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
 
@@ -55,7 +55,12 @@ const Harness = ({ label }: { label: label.Key }): ReactElement => {
 
 const renderTree = async (label: label.Key, names: string[]): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({ client });
-  await renderSuspended(<Harness label={label} />, { wrapper });
+  await renderSuspended(
+    <HaulProvider>
+      <Harness label={label} />
+    </HaulProvider>,
+    { wrapper },
+  );
   for (const name of names) await screen.findByRole("listitem", { name });
 };
 
