@@ -108,10 +108,11 @@ do not reach Core streamers. A Core error on either writer closes both.
 - **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
   by default. The live writer commits once `commit_interval` (1 s) passes after a send,
   or once 1,024 frames, or 512 KB in at least 16 frames, wait since its last commit. The
-  task thread then reuses the confirmed frames. Large frames, which a commit stops for a
-  round trip, commit at most once per 16 frames. The queue size does not count the
-  frames that wait for a commit, so a writer also commits its 512 KB once the frames
-  that all tasks hold this way reach a 16th of the queue size.
+  task thread then reuses the confirmed frames of up to 64 KB, which fit the 1 MB of
+  sent frames that it keeps for reuse. Large frames, which a commit stops for a round
+  trip, commit at most once per 16 frames. The queue size does not count the frames that
+  wait for a commit, so a writer also commits its 512 KB once the frames that all tasks
+  hold this way reach a 16th of the queue size.
 - **Frames the Core holds**: After a lost commit response or a restart, the Core can
   hold replayed frames, or a frame of the queue that a lost writer sent. The live writer
   has no start, so the Core reports such a frame at a write, not at the open. The client
