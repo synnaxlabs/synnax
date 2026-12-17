@@ -942,7 +942,7 @@ func scalarChecks(
 	var checks []constraintCheckData
 	switch {
 	case base == "uuid":
-		if required {
+		if required || rules.NonNil {
 			checks = append(checks, check("non_zero", ""))
 		}
 	case resolution.IsStringPrimitive(base):

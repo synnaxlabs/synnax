@@ -1492,6 +1492,39 @@ Node union on variant {
 		)
 
 		DescribeTable(
+			"Should reject a misplaced non_nil or required rule on a UUID",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("non_nil on a string field", `
+				Entry struct {
+					value string { @validate non_nil }
+				}
+			`, "test.Entry.value has a non_nil rule, but its type is not a UUID"),
+			Entry("non_nil on a UUID type", `
+				Key uuid { @validate non_nil }
+			`, "test.Key has a non_nil rule, which only a field can have"),
+			Entry("required on an optional UUID field", `
+				Entry struct {
+					owner uuid? { @validate required }
+				}
+			`, "test.Entry.owner is an optional UUID with a required rule"),
+		)
+
+		It("Should accept a non_nil rule on a UUID field", func() {
+			_, diag := Analyze(`
+				Key uuid
+				Entry struct {
+					owner uuid? { @validate non_nil }
+					key   Key? { @validate non_nil }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable(
 			"Should reject a max_bytes rule on a type that is not a string",
 			func(source, want string) {
 				_, diag := Analyze(source, "test", loader)
@@ -4397,7 +4430,7 @@ Node union on variant {
 				}
 
 				Child struct extends Parent {
-					key uuid? @validate required
+					key uuid? @validate non_nil
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
