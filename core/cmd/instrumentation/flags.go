@@ -28,8 +28,8 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagDebug,
 		false,
-		"Serve metrics and profiling routes with no login, and use development "+
-			"logging. Do not use it in production",
+		"Serve profiling routes with no login, use development logging, and turn "+
+			"on debug logs in the embedded Driver. Do not use it in production",
 	)
 	cmd.Flags().String(FlagLogFilePath, "./synnax-logs/synnax.log", "Log file path")
 	cmd.Flags().Int(FlagLogFileMaxSize, 50, "Maximum size of log file in MB")
