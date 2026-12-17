@@ -603,18 +603,19 @@ class Task final : public task::Task {
             );
         }
 
-        /// @returns an error if a calculated channel that the Arc reads was deleted.
-        /// The Arc then no longer compiles, though the Core can still return the
-        /// calculations of an Arc that it compiled before the delete.
-        [[nodiscard]] x::errors::Error check_reads() const {
+        /// @returns true if a calculated channel that the Arc reads was deleted, and
+        /// an error if the retrieve failed for another reason.
+        [[nodiscard]] std::pair<bool, x::errors::Error> reads_deleted() const {
             std::vector<synnax::channel::Key> keys;
             for (const auto key: this->task.runtime->read_channels)
                 if (std::ranges::any_of(this->dependencies, [&](const auto &dep) {
                         return dep.first == key;
                     }))
                     keys.push_back(key);
-            if (keys.empty()) return x::errors::NIL;
-            return this->client->channels.retrieve(keys).second;
+            if (keys.empty()) return {false, x::errors::NIL};
+            const auto err = this->client->channels.retrieve(keys).second;
+            if (err.matches(x::errors::NOT_FOUND)) return {true, x::errors::NIL};
+            return {false, err};
         }
 
         x::errors::Error reload() {
@@ -622,7 +623,12 @@ class Task final : public task::Task {
             if (err) return err;
             auto loaded = x::json::to_array(compiled.calculations);
             if (loaded == this->loaded) return x::errors::NIL;
-            if (const auto reads_err = this->check_reads()) return reads_err;
+            // The Core compiled the Arc before the delete of a channel that it reads,
+            // so its calculations leave that channel out. The delete asks for another
+            // reload, which the Core rejects, and the Arc keeps its calculations.
+            const auto [deleted, reads_err] = this->reads_deleted();
+            if (reads_err) return reads_err;
+            if (deleted) return x::errors::NIL;
             auto [calc, load_err] = Calculator::load(
                 compiled.calculations,
                 this->cfg,
