@@ -107,9 +107,9 @@ func stopGraphTasks(
 	for _, c := range cfgs {
 		arcKeys[c.Key] = c.ArcKey
 	}
-	w := statuses.NewWriter(tx)
+	stats := make([]task.Status, 0, len(stopped))
 	for _, t := range stopped {
-		s := task.Status{
+		stats = append(stats, task.Status{
 			Owner:   new(t.ResourceID()),
 			Name:    t.Name,
 			Variant: status.VariantError,
@@ -122,10 +122,7 @@ func stopGraphTasks(
 			),
 			Details: task.StatusDetails{Rack: t.Rack},
 			Time:    telem.Now(),
-		}
-		if err := w.Set(ctx, &s); err != nil {
-			return err
-		}
+		})
 	}
-	return nil
+	return statuses.NewWriter(tx).SetMany(ctx, &stats)
 }

@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -113,6 +114,19 @@ var _ = Describe("ConvertGraph", func() {
 			Expect(rawOf(a)).To(Equal("import ( status )\n\n" + ch.Name +
 				" -> gt(b=500) -> status.set(" +
 				`key_or_name="alarm", message="Pressure high", variant="error")` + "\n"))
+		})
+
+	It("Should return an error for a graph with no text form that JSON cannot hold",
+		func(ctx SpecContext) {
+			a := heldGraph(graph.Graph{
+				Nodes: graph.Nodes{{Key: "a"}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"a": {"type": "select", "bound": math.Inf(1)},
+				},
+			})
+			Expect(
+				convert(ctx, &a),
+			).To(MatchError(ContainSubstring("unsupported value")))
 		})
 
 	It("Should keep a graph that reads a channel that does not exist as a comment",
