@@ -37,12 +37,11 @@ type Group struct {
 	// out. The writer calls it once when the stamps of its commits against the stored
 	// stamps of Index are not durable, with no lock of the database held: in Sync and
 	// in a Commit that syncs before it waits for them, and in Close on a background
-	// context.
-	// Close does not wait: when the stamps are still not durable, it takes back the
-	// commits that no sync made durable, and its error keeps the error of SyncClock.
-	// The writer does not call SyncClock for stamps that the clock took back, so a
-	// caller that synced every writer of the clock may hold the lock that SyncClock
-	// takes.
+	// context. Close does not wait: when the stamps are still not durable, it takes
+	// back the commits that no sync made durable, and its error keeps the error of
+	// SyncClock. The writer does not call SyncClock for stamps that the clock took
+	// back, so a caller that synced every writer of the clock may hold the lock that
+	// SyncClock takes.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error
@@ -52,8 +51,7 @@ type Group struct {
 type WriterConfig struct {
 	// Groups sets the groups of the writer on the pointer log layout, each with an
 	// index of its own. Start, Bounded, Inheriting, Unstored, and Holder apply to every
-	// group.
-	// Leave Clock and Channels unset when you supply groups.
+	// group. Leave Clock and Channels unset when you supply groups.
 	//
 	// [OPTIONAL]
 	Groups []Group

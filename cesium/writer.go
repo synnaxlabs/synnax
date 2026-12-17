@@ -281,15 +281,14 @@ func (w *Writer) commitGroups(
 // Commit makes the written samples of the writer available to reads, except the
 // channels for which skip returns true. It returns the end of the commit, or the latest
 // end of the groups of a writer of several groups, which commit one by one. With
-// nothing
-// to commit, it returns the end of the last commit, or the start of the writer before
-// its first commit. The returned bool is true when it skipped a channel of an index
-// with samples to commit. The end is then zero on the old layout. On the pointer log
-// layout, it is the end of the last commit, or the start of the writer before its first
-// commit. The samples of a skipped channel stay uncommitted, and a later commit that
-// does not skip the channel stores them. On the old layout, after a write that skips
-// the channel and lands in another, that commit ends the channel at the stamp of its
-// own last sample. On the old layout, Commit also leaves a channel whose samples a
+// nothing to commit, it returns the end of the last commit, or the start of the writer
+// before its first commit. The returned bool is true when it skipped a channel of an
+// index with samples to commit. The end is then zero on the old layout. On the pointer
+// log layout, it is the end of the last commit, or the start of the writer before its
+// first commit. The samples of a skipped channel stay uncommitted, and a later commit
+// that does not skip the channel stores them. On the old layout, after a write that
+// skips the channel and lands in another, that commit ends the channel at the stamp of
+// its own last sample. On the old layout, Commit also leaves a channel whose samples a
 // commit already stored, and does not call skip for it. A nil skip skips nothing. On
 // the old layout, after a write that skipped a channel and landed in no channel, the
 // next commit commits nothing, unless a later write landed in a channel. A Commit that
