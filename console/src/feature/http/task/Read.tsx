@@ -22,6 +22,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -152,6 +153,19 @@ const SelectChannel = (p: PChannel.SelectSingleProps) => (
   <PChannel.SelectSingle {...p} location="bottom" />
 );
 
+/** Selects no channel. As the zero key, it names no channel for the select to read. */
+const NO_CHANNEL: channel.Key = 0;
+
+const NO_CHANNEL_FOOTER = (
+  <>
+    <Menu.Divider />
+    <Select.Item<channel.Key> itemKey={NO_CHANNEL} textValue="No channel">
+      <Icon.None />
+      No channel
+    </Select.Item>
+  </>
+);
+
 /** Writes the status code and chosen headers of each response to channels. */
 const ResponseSection = ({ path }: { path: deep.Path<ReadEndpoint> }) => {
   const { set, mode } = PForm.useContext();
@@ -174,11 +188,15 @@ const ResponseSection = ({ path }: { path: deep.Path<ReadEndpoint> }) => {
         padHelpText={false}
         emptiable
       >
-        {({ onChange, ...p }) => (
+        {({ value, onChange, ...p }) => (
           <SelectChannel
             {...p}
+            value={value ?? NO_CHANNEL}
             allowNone
-            onChange={(key: channel.Key | null) => onChange(key ?? undefined)}
+            footer={NO_CHANNEL_FOOTER}
+            onChange={(key: channel.Key | null) =>
+              onChange(key == null || key === NO_CHANNEL ? undefined : key)
+            }
           />
         )}
       </PForm.Field>
