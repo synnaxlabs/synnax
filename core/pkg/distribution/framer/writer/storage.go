@@ -173,9 +173,13 @@ func (s *Service) clockWriters(
 	}
 	for _, clock := range clocks {
 		c := &clockWriter{
-			clock:  clock,
-			ts:     s.cfg.TS,
-			member: newClockMember(cfg.ControlSubject, keys[clock], cfg.Start),
+			clock: clock,
+			ts:    s.cfg.TS,
+			member: &clockMember{
+				subject: cfg.ControlSubject,
+				keys:    keys[clock],
+				end:     cfg.Start,
+			},
 		}
 		if syncs {
 			entry, err := s.controls.clockEntry(byKey[clock])
@@ -193,7 +197,7 @@ func (s *Service) clockWriters(
 			c.synced = syncs && slices.Contains(keys[clock], clock)
 		} else {
 			c.shares = sharing && slices.Contains(keys[clock], clock)
-			c.lacked = make([]bool, 0, len(c.member.keys))
+			c.lacked = make([]cesium.ChannelKey, 0, len(c.member.keys))
 			c.skipLacked = c.lackedAtRead
 		}
 		ws = append(ws, c)
