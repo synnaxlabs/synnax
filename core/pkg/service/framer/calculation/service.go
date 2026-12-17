@@ -707,7 +707,7 @@ func sameOperation(a, b calculation.Operation) bool {
 }
 
 func sameWindow(a, b calculation.Window) bool {
-	return a.Duration == b.Duration && samePointee(a.Reset, b.Reset)
+	return samePointee(a.Duration, b.Duration) && samePointee(a.Reset, b.Reset)
 }
 
 func samePointee[T comparable](a, b *T) bool {
