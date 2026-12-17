@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -104,16 +105,24 @@ var _ = Describe("Clocks of many channels", func() {
 		}
 	})
 
-	It("Should commit a write that holds only the last channel of a large clock", func(
-		ctx SpecContext,
-	) {
-		w := open(ctx, "w", clockA, control.AuthorityAbsolute)
-		Expect(w.Write(frameOf(10, clockA))).To(BeTrue())
-		last := clockA[len(clockA)-1]
-		Expect(w.Write(frame.NewUnary(last, telem.NewSeriesV[int64](11)))).
-			To(BeTrue())
+	It("Should commit a write that holds the channels of a large clock last and in "+
+		"reverse", func(ctx SpecContext) {
+		w := open(ctx, "w", append(clockA, clockB...), control.AuthorityAbsolute)
+		fr := frameOf(10, clockA)
+		keys := slices.Clone(fr.KeysSlice())
+		series := slices.Clone(fr.SeriesSlice())
+		slices.Reverse(keys)
+		slices.Reverse(series)
+		b := frameOf(10, clockB)
+		fr = frame.NewMulti(
+			append(b.KeysSlice(), keys...),
+			append(b.SeriesSlice(), series...),
+		)
+		Expect(w.Write(fr)).To(BeTrue())
 		Expect(commit(w)).To(BeTrue())
-		Expect(stored(ctx, last)).To(Equal(int64(2)))
+		for _, key := range append(clockA, clockB...) {
+			Expect(stored(ctx, key)).To(Equal(int64(1)))
+		}
 	})
 
 	It("Should commit a write that holds no channel of a large clock", func(
@@ -153,10 +162,16 @@ var _ = Describe("Clocks of many channels", func() {
 	It("Should write each channel of a large clock except the one that another "+
 		"session controls", func(ctx SpecContext) {
 		last := clockA[len(clockA)-1]
-		open(ctx, "holder", channel.Keys{last}, 200)
+		holder := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+			ControlSubject: control.Subject{Key: "holder", Name: "holder"},
+			Keys:           channel.Keys{last},
+			Start:          10 * telem.SecondTS,
+			Authorities:    []control.Authority{200},
+		}))
 		low := open(ctx, "low", clockA, 100)
 		Expect(low.Write(frameOf(10, clockA))).To(BeFalse())
 		commit(low)
+		Expect(holder.Close()).To(Succeed())
 		for _, key := range clockA[:len(clockA)-1] {
 			Expect(stored(ctx, key)).To(Equal(int64(1)))
 		}
