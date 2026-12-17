@@ -121,7 +121,7 @@ In Python, `transport` is `sy.tls.TLSTransport()`, which trusts the system roots
 trust one authority, pass
 `server_trust=sy.tls.CertificateAuthorityServerTrust(certificate=ca.key)`, where `ca` is
 a certificate that Synnax keeps. In TypeScript, `transport` is `{ type: "tls" }`, and
-its `server_trust` is `{ type: "certificate_authority", certificate: ca.key }`.
+its `serverTrust` is `{ type: "certificate_authority", certificate: ca.key }`.
 
 <Note.Note variant="warning">
   Use **No validation** only for a broker with a self-signed certificate on a network
