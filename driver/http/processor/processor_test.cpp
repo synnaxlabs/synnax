@@ -453,19 +453,28 @@ struct RedirectCase {
     Method received_method;
     /// @brief body that the redirect target receives.
     std::string received_body;
+    /// @brief whether the request is marked idempotent.
+    bool idempotent = false;
 };
 
 void PrintTo(const RedirectCase &c, std::ostream *os) {
-    *os << to_string(c.method) << " " << c.status_code << " body=" << c.body;
+    *os << to_string(c.method) << " " << c.status_code << " body=" << c.body
+        << " idempotent=" << c.idempotent;
 }
 
 class RedirectTest : public ::testing::TestWithParam<RedirectCase> {};
 
 /// @brief it should send the method and body again to the redirect target, except
-/// that a 303, or a 302 after a POST, sends a GET with no body.
+/// that a 303, or a 302 after a request that is not idempotent, sends a GET with no
+/// body.
 TEST_P(RedirectTest, SendsMethodAndBodyToTarget) {
     const auto
-        &[method, body, status_code, received_method, received_body] = GetParam();
+        &[method,
+          body,
+          status_code,
+          received_method,
+          received_body,
+          idempotent] = GetParam();
     const auto server = serve({
         {
             .method = method,
@@ -481,6 +490,7 @@ TEST_P(RedirectTest, SendsMethodAndBodyToTarget) {
     });
     auto req = make_request(server->base_url(), "/old", method);
     req.body = body;
+    req.idempotent = idempotent;
 
     Processor proc;
     const auto resp = ASSERT_NIL_P(proc.execute(req));
@@ -495,19 +505,26 @@ TEST_P(RedirectTest, SendsMethodAndBodyToTarget) {
 
 std::vector<RedirectCase> redirect_cases() {
     std::vector<RedirectCase> cases;
-    for (const auto code: {301, 302, 307, 308}) {
-        for (const std::string body: {R"({"on":1})", ""})
-            for (const auto method: {Method::POST, Method::PUT, Method::PATCH}) {
-                if (method == Method::POST && code == 302)
+    for (const std::string body: {R"({"on":1})", ""}) {
+        for (const auto code: {301, 302, 307, 308}) {
+            cases.push_back({Method::PUT, body, code, Method::PUT, body});
+            for (const auto method: {Method::POST, Method::PATCH}) {
+                cases.push_back({method, body, code, method, body, true});
+                // A 301 fails a request that is not idempotent: see
+                // RedirectMovedFailsRequestThatIsNotIdempotent.
+                if (code == 302)
                     cases.push_back({method, body, code, Method::GET, ""});
-                else
+                else if (code != 301)
                     cases.push_back({method, body, code, method, body});
             }
-        cases.push_back({Method::DEL, "", code, Method::DEL, ""});
-    }
-    for (const std::string body: {R"({"on":1})", ""})
-        for (const auto method: {Method::POST, Method::PUT, Method::PATCH})
+        }
+        for (const auto method: {Method::POST, Method::PUT, Method::PATCH}) {
             cases.push_back({method, body, 303, Method::GET, ""});
+            cases.push_back({method, body, 303, Method::GET, "", true});
+        }
+    }
+    for (const auto code: {301, 302, 307, 308})
+        cases.push_back({Method::DEL, "", code, Method::DEL, ""});
     cases.push_back({Method::DEL, "", 303, Method::GET, ""});
     cases.push_back(
         {Method::OPTIONS, R"({"on":1})", 302, Method::OPTIONS, R"({"on":1})"}
@@ -548,6 +565,40 @@ TEST(ProcessorTest, RedirectPostRedirectGetSendsCommandOnce) {
     EXPECT_EQ(reqs[1].path, "/status");
     EXPECT_EQ(reqs[1].method, Method::GET);
     EXPECT_EQ(reqs[1].body, "");
+}
+
+/// @brief it should fail a request that is not idempotent on a 301, name the new path
+/// without its query, and send nothing to it.
+TEST(ProcessorTest, RedirectMovedFailsRequestThatIsNotIdempotent) {
+    for (const auto method: {Method::POST, Method::PATCH}) {
+        for (const std::string body: {R"({"on":1})", ""}) {
+            const auto server = serve({
+                {
+                    .method = method,
+                    .path = "/old",
+                    .status_code = 301,
+                    .redirect_to = "/new?api_key=secret",
+                },
+                {.method = method, .path = "/new"},
+                route("/new"),
+            });
+            auto req = make_request(server->base_url(), "/old", method);
+            req.body = body;
+
+            Processor proc;
+            const auto [resp, err] = proc.execute(req);
+            ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+            EXPECT_EQ(
+                err.data(),
+                "the device moved the endpoint to /new (301 Moved Permanently). Set "
+                "the endpoint path to it."
+            );
+            EXPECT_TRUE(resp.sent);
+            const auto reqs = server->received_requests();
+            ASSERT_EQ(reqs.size(), 1);
+            EXPECT_EQ(reqs[0].path, "/old");
+        }
+    }
 }
 
 /// @brief it should refuse a redirect to another origin without sending the API key.

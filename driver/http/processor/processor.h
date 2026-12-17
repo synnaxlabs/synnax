@@ -76,6 +76,11 @@ private:
         std::string origin;
         /// @brief origin of a redirect target the transfer refused to send to.
         std::string refused_origin;
+        /// @brief true when sending the request twice has the same effect as once.
+        bool idempotent = false;
+        /// @brief path of a 301 target that the transfer refused to send a request
+        /// that is not idempotent to.
+        std::string moved_to;
     };
 
     /// @brief a pending request waiting to be picked up by the event loop.
