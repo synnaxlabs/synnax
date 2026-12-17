@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -23,6 +24,7 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/errors/errors.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -71,7 +73,8 @@ struct Store {
     /// @returns no resource when none matches.
     virtual std::pair<std::optional<D>, x::errors::Error> find(const D &found) = 0;
 
-    /// @brief creates the resources, and sets the key of each one.
+    /// @brief creates the resources, and sets the key of each one. It creates all of
+    /// them or none.
     virtual x::errors::Error create(std::vector<D> &resources) = 0;
 
     /// @brief writes the identity fields of merged that differ from stored, and keeps
@@ -89,6 +92,8 @@ struct Store {
 /// and marks hardware that a scan no longer finds as disconnected. It never deletes.
 /// When the status details of D have a `connected` field, Sync sets it: true for
 /// hardware that the latest scan found, false otherwise.
+/// When the Core refuses to create a resource, Sync creates the others, and sends the
+/// refused resource again only once a scan finds it with a changed identity.
 /// Sync is safe for concurrent use. Calls to sync run one at a time, and signals do not
 /// wait for the store calls of a scan.
 template<typename D>
@@ -115,12 +120,91 @@ class Sync {
     std::unordered_map<std::string, std::pair<x::telem::Timestamp, x::telem::Timestamp>>
         reports;
 
+    /// @brief a resource that the Core refused to create, and the error it gave.
+    struct Refusal {
+        D resource;
+        x::errors::Error err;
+    };
+
+    /// @brief the refused resources by match key. Sync writes it under scan_mu and mu.
+    std::unordered_map<std::string, Refusal> refusals;
+
     /// @brief a found resource and what the scan decided for it.
     struct Result {
         std::string match;
         std::uint64_t version = 0;
         D resource;
     };
+
+    /// @brief returns the error that a scan reports for a refused resource.
+    static x::errors::Error refused_error(const std::string &match, const Refusal &r) {
+        return {
+            r.err,
+            "The Core refused to create " + r.resource.name + " (" + match +
+                "): " + r.err.data(),
+        };
+    }
+
+    /// @brief creates the resources of to_create, and drops each one that it fails to
+    /// create. When the Core refuses the batch, it creates them one at a time, so that
+    /// one refused resource does not block the others. Requires scan_mu.
+    void create(
+        std::vector<Result> &to_create,
+        std::vector<x::errors::Error> &refused,
+        const std::function<void(const x::errors::Error &)> &keep
+    ) {
+        std::vector<D> batch;
+        batch.reserve(to_create.size());
+        for (const auto &res: to_create)
+            batch.push_back(res.resource);
+        const auto err = this->store->create(batch);
+        if (!err) {
+            for (std::size_t i = 0; i < batch.size(); i++)
+                to_create[i].resource = std::move(batch[i]);
+            return;
+        }
+        if (to_create.size() == 1 || !rejected(err)) {
+            LOG(WARNING) << this->log_prefix << "failed to create resources: " << err;
+            if (to_create.size() == 1 && rejected(err))
+                this->refuse(to_create.front(), err, refused);
+            else
+                keep(err);
+            to_create.clear();
+            return;
+        }
+        std::vector<Result> created;
+        for (auto &res: to_create) {
+            std::vector<D> one{res.resource};
+            if (const auto one_err = this->store->create(one)) {
+                LOG(WARNING) << this->log_prefix << "failed to create "
+                             << res.resource.name << ": " << one_err;
+                if (rejected(one_err))
+                    this->refuse(res, one_err, refused);
+                else
+                    keep(one_err);
+                continue;
+            }
+            res.resource = std::move(one.at(0));
+            created.push_back(std::move(res));
+        }
+        to_create = std::move(created);
+    }
+
+    [[nodiscard]] static bool rejected(const x::errors::Error &err) {
+        return synnax::errors::classify(err) == synnax::errors::Kind::REJECTED;
+    }
+
+    /// @brief records that the Core refused to create res. Requires scan_mu.
+    void refuse(
+        Result &res,
+        const x::errors::Error &err,
+        std::vector<x::errors::Error> &refused
+    ) {
+        Refusal refusal{.resource = std::move(res.resource), .err = err};
+        refused.push_back(refused_error(res.match, refusal));
+        std::lock_guard lock(this->mu);
+        this->refusals.insert_or_assign(res.match, std::move(refusal));
+    }
 
     /// @brief returns whether a scan on this rack can move stored to this rack. A
     /// resource moves when another rack has not changed its status for the takeover
@@ -251,7 +335,8 @@ public:
     /// @param since the signals() of the scan before it read the Core. Sync skips a
     /// resource that a signal dropped after it. Defaults to the start of the call.
     /// @returns the error of the rack retrieve, which ends the scan before it changes
-    /// any resource. Otherwise, the first error, after it tries every resource.
+    /// any resource. Otherwise, the first error, after it tries every resource, or an
+    /// error that names each found resource that the Core refused to create.
     x::errors::Error sync(
         std::vector<D> found,
         const std::optional<std::uint64_t> since = std::nullopt
@@ -267,6 +352,7 @@ public:
             start = since.value_or(this->epoch);
         }
         if (const auto err = this->track_held()) return err;
+        std::vector<x::errors::Error> refused;
         std::vector<Result> results;
         std::vector<std::optional<D>> snapshot;
         {
@@ -298,6 +384,18 @@ public:
             auto &res = results[i];
             auto stored = std::move(snapshot[i]);
             if (!stored.has_value()) {
+                if (const auto it = this->refusals.find(res.match);
+                    it != this->refusals.end()) {
+                    auto merged = this->store->merge_identity(
+                        it->second.resource,
+                        res.resource
+                    );
+                    if (merged.to_json() == it->second.resource.to_json()) {
+                        refused.push_back(refused_error(res.match, it->second));
+                        continue;
+                    }
+                    res.resource = std::move(merged);
+                }
                 auto [got, err] = this->store->find(res.resource);
                 if (err) {
                     keep(err);
@@ -336,20 +434,7 @@ public:
                 return this->dropped(res.match, res.resource.key, start);
             });
         }
-        if (!to_create.empty()) {
-            std::vector<D> created;
-            created.reserve(to_create.size());
-            for (const auto &res: to_create)
-                created.push_back(res.resource);
-            if (const auto err = this->store->create(created)) {
-                LOG(WARNING) << this->log_prefix
-                             << "failed to create resources: " << err;
-                keep(err);
-                to_create.clear();
-            } else
-                for (std::size_t i = 0; i < created.size(); i++)
-                    to_create[i].resource = std::move(created[i]);
-        }
+        if (!to_create.empty()) this->create(to_create, refused, keep);
         std::vector<D> statuses;
         {
             std::lock_guard lock(this->mu);
@@ -357,6 +442,7 @@ public:
             std::vector<decltype(D::key)> present_keys;
             for (auto *results: {&updated, &to_create})
                 for (auto &res: *results) {
+                    this->refusals.erase(res.match);
                     present.insert(res.match);
                     present_keys.push_back(res.resource.key);
                     this->apply(res);
@@ -375,7 +461,11 @@ public:
             }
         }
         if (!statuses.empty()) keep(this->store->set_statuses(statuses));
-        return first_err;
+        if (first_err || refused.empty()) return first_err;
+        std::string desc;
+        for (const auto &err: refused)
+            desc += (desc.empty() ? "" : " ") + err.data();
+        return {refused.front(), desc};
     }
 
     /// @brief tracks the resources that the Core holds on the rack, so that get sees
@@ -398,6 +488,15 @@ public:
         const auto it = this->tracked.find(match_key);
         if (it == this->tracked.end()) return std::nullopt;
         return it->second;
+    }
+
+    /// @brief returns the resource with the match key that the Core refused to create,
+    /// as Sync last sent it.
+    [[nodiscard]] std::optional<D> refused(const std::string &match_key) {
+        std::lock_guard lock(this->mu);
+        const auto it = this->refusals.find(match_key);
+        if (it == this->refusals.end()) return std::nullopt;
+        return it->second.resource;
     }
 
     /// @brief tracks a resource that the Core reports as set, so that a scan keeps the

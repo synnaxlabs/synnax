@@ -102,7 +102,7 @@ public:
     x::errors::Error sync(const std::vector<Device> &scanned);
 
     /// @brief returns the stored hardware of the scanned device, if the Driver holds
-    /// the device.
+    /// the device or the Core refused to create it.
     [[nodiscard]] std::optional<synnax::ni::device::Hardware>
     stored_hardware(const Device &scanned);
 

@@ -114,7 +114,10 @@ x::errors::Error Resources::sync(const std::vector<Device> &scanned) {
 
 std::optional<synnax::ni::device::Hardware>
 Resources::stored_hardware(const Device &scanned) {
-    const auto dev = this->devices.get(match_key(scanned));
+    const auto match = match_key(scanned);
+    auto dev = this->devices.get(match);
+    // The hardware of a refused device stays as read, so a scan does not read it again.
+    if (!dev.has_value()) dev = this->devices.refused(match);
     if (!dev.has_value()) return std::nullopt;
     return dev->hardware;
 }

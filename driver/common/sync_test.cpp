@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -18,6 +19,7 @@
 
 #include "gtest/gtest.h"
 
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -60,7 +62,12 @@ struct FakeStore final : Store<Resource> {
     std::vector<Resource> identity_updates;
     std::vector<Resource> statuses;
     int creates = 0;
+    /// @brief the serial numbers of each create call.
+    std::vector<std::vector<std::string>> created;
     x::errors::Error create_err;
+    /// @brief the serial numbers that the Core refuses. A create that holds one fails
+    /// whole.
+    std::vector<std::string> refused;
     x::errors::Error retrieve_err;
     x::errors::Error find_err;
     x::errors::Error update_err;
@@ -110,7 +117,13 @@ struct FakeStore final : Store<Resource> {
 
     x::errors::Error create(std::vector<Resource> &resources) override {
         this->creates++;
+        auto &serials = this->created.emplace_back();
+        for (const auto &r: resources)
+            serials.push_back(r.serial);
         if (this->create_err) return this->create_err;
+        for (const auto &r: resources)
+            if (std::ranges::find(this->refused, r.serial) != this->refused.end())
+                return x::errors::Error(x::errors::VALIDATION, "invalid model");
         for (auto &r: resources) {
             r.key = "key-" + r.serial;
             this->stored.push_back(r);
@@ -260,16 +273,74 @@ TEST(Sync, KeepsHardwareOnAnActiveRack) {
     ASSERT_TRUE(store->statuses.empty());
 }
 
-/// @brief it should create hardware again on the next scan after a create fails.
+/// @brief it should create hardware again on the next scan after a create fails for
+/// now.
 TEST(Sync, RetriesFailedCreate) {
     auto [sync, store] = new_sync();
-    store->create_err = x::errors::Error(x::errors::VALIDATION, "rejected");
-    ASSERT_OCCURRED_AS(sync->sync({found("01A")}), x::errors::VALIDATION);
+    store->create_err = x::errors::Error(freighter::UNREACHABLE, "unreachable");
+    ASSERT_OCCURRED_AS(sync->sync({found("01A")}), freighter::UNREACHABLE);
     ASSERT_FALSE(sync->get("01A").has_value());
     store->create_err = x::errors::NIL;
     ASSERT_NIL(sync->sync({found("01A")}));
     ASSERT_EQ(store->creates, 2);
     ASSERT_TRUE(sync->get("01A").has_value());
+}
+
+/// @brief it should create the other hardware of a batch when the Core refuses one,
+/// and name the refused hardware in the error.
+TEST(Sync, CreatesHardwareBesideRefusedHardware) {
+    auto [sync, store] = new_sync();
+    store->refused = {"02B"};
+    const auto err = sync->sync({found("01A"), found("02B"), found("03C")});
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_EQ(err.data(), "The Core refused to create NI 9205 (02B): invalid model");
+    ASSERT_EQ(store->stored.size(), 2);
+    ASSERT_TRUE(sync->get("01A").has_value());
+    ASSERT_FALSE(sync->get("02B").has_value());
+    ASSERT_TRUE(sync->get("03C").has_value());
+    ASSERT_EQ(sync->refused("02B").value().model, "9205");
+}
+
+/// @brief it should not send refused hardware again while a scan finds it unchanged.
+TEST(Sync, SkipsUnchangedRefusedHardware) {
+    auto [sync, store] = new_sync();
+    store->refused = {"02B"};
+    ASSERT_OCCURRED_AS(
+        sync->sync({found("01A"), found("02B"), found("03C")}),
+        x::errors::VALIDATION
+    );
+    const auto creates = store->creates;
+    const auto err = sync->sync({found("01A"), found("02B"), found("03C")});
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_EQ(err.data(), "The Core refused to create NI 9205 (02B): invalid model");
+    ASSERT_EQ(store->creates, creates);
+    ASSERT_EQ(store->stored.size(), 2);
+}
+
+/// @brief it should send refused hardware again once a scan finds it with a changed
+/// identity.
+TEST(Sync, RetriesChangedRefusedHardware) {
+    auto [sync, store] = new_sync();
+    store->refused = {"02B"};
+    ASSERT_OCCURRED_AS(sync->sync({found("02B")}), x::errors::VALIDATION);
+    ASSERT_EQ(store->creates, 1);
+    store->refused.clear();
+    ASSERT_NIL(sync->sync({found("02B", "9211")}));
+    ASSERT_EQ(store->created.back(), std::vector<std::string>{"02B"});
+    ASSERT_EQ(sync->get("02B").value().model, "9211");
+    ASSERT_FALSE(sync->refused("02B").has_value());
+}
+
+/// @brief it should create no hardware one at a time when a batch fails for now.
+TEST(Sync, KeepsBatchWhenCreateFailsForNow) {
+    auto [sync, store] = new_sync();
+    store->create_err = x::errors::Error(freighter::UNREACHABLE, "unreachable");
+    ASSERT_OCCURRED_AS(
+        sync->sync({found("01A"), found("02B")}),
+        freighter::UNREACHABLE
+    );
+    ASSERT_EQ(store->creates, 1);
+    ASSERT_FALSE(sync->refused("01A").has_value());
 }
 
 /// @brief it should keep the configuration that a set signal reports while a scan
